@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use phoebis_oauth::ClaimOutcome;
 use phoebis_routing::{
-    account_window_id, is_weekly_window, whole_points, UtilizationSample, WindowReading, HOUR_MS,
-    WINDOW_DROP_POINTS,
+    account_window_id, is_weekly_window, same_reset, whole_points, UtilizationSample,
+    WindowReading, HOUR_MS, WINDOW_DROP_POINTS,
 };
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, Statement};
@@ -194,9 +194,10 @@ fn events_of<T: serde::de::DeserializeOwned>(
 /// or after the end), a row stored under `seven_day_overage_included` folded into `seven_day_fable` with the newer
 /// reading standing, and a reading with no utilization skipped. A reading with no reset instant shows no open week. A
 /// reset of an account in `term_ends` at or after its end is left out, so the week the end cut short counts once, and
-/// so is a drop at or after the end. Ordered by account, window, then `reset_at` and `observed_at`, each newest first,
-/// so a week's reset stands ahead of a drop inside that week. No rollup and no stored figure: the history is the events
-/// the purge still holds. Each `TermEnd` holds the account's end and the pairs of its `term_ended` rows.
+/// so is a drop at or after the end. Ordered by account, window, then week and `observed_at`, each newest first. A week
+/// opens at its newest reset and holds each row whose reset `same_reset` joins with that one, so a week's reset stands
+/// ahead of a drop inside that week. No rollup and no stored figure: the history is the events the purge still holds.
+/// Each `TermEnd` holds the account's end and the pairs of its `term_ended` rows.
 pub fn unused_allowance(
     conn: &Connection,
     accounts: &[String],
@@ -347,5 +348,21 @@ pub fn unused_allowance(
             .then_with(|| b.reset_at.cmp(&a.reset_at))
             .then_with(|| b.observed_at.cmp(&a.observed_at))
     });
+    // Two sources name one reset up to a second apart, and a tolerance is not transitive in a comparator, so the weeks
+    // are formed first.
+    let mut week = 0;
+    while week < rows.len() {
+        let opened = &rows[week];
+        let len = rows[week..]
+            .iter()
+            .take_while(|row| {
+                row.account_id == opened.account_id
+                    && row.window == opened.window
+                    && same_reset(row.reset_at, opened.reset_at)
+            })
+            .count();
+        rows[week..week + len].sort_by_key(|row| std::cmp::Reverse(row.observed_at));
+        week += len;
+    }
     Ok(rows)
 }

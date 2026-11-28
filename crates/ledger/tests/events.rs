@@ -3911,6 +3911,53 @@ fn a_term_end_s_row_names_no_pair_it_was_not_handed() {
     );
 }
 
+#[test]
+fn a_weeks_own_reset_stands_ahead_of_its_claims_whose_resets_read_a_moment_later() {
+    let (db, _dir) = common::temp_ledger();
+    let clock = |utilization_before: f64, reset_at: i64, at: i64| {
+        event_of(&RouterEvent::WindowReset {
+            account_id: "a".into(),
+            window: "seven_day".into(),
+            utilization_before,
+            reset_at,
+            next_reset: None,
+            observed: "clock",
+            restored: false,
+            at,
+            plan: None,
+            tier: None,
+        })
+        .expect("a reset row")
+    };
+    for row in [
+        // The week's own reset, named 0.6 s under its claims' reset and announced after both.
+        clock(0.4, 1_209_599_400, 1_209_700_000),
+        window_dropped("a", "seven_day", 0.7, 0.02, 1_209_600_000, 800_000_000),
+        window_dropped("a", "seven_day", 0.9, 0.02, 1_209_600_000, 700_000_000),
+        // The week before, announced between the two claims, so an order by observation alone splits the week.
+        clock(0.3, 604_800_000, 750_000_000),
+    ] {
+        db.insert_event(&row).unwrap();
+    }
+    let rows = db
+        .read_blocking(|c| unused_allowance(c, &["a".into()], 0, 2_000_000_000, &BTreeMap::new()))
+        .unwrap();
+    let order: Vec<(&str, i64)> = rows
+        .iter()
+        .map(|row| (row.source.as_str(), row.observed_at))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("clock", 1_209_700_000),
+            ("claim", 800_000_000),
+            ("claim", 700_000_000),
+            ("clock", 750_000_000),
+        ],
+        "one week's rows by their observation, the week before behind them"
+    );
+}
+
 #[tokio::test]
 async fn a_wind_down_the_previous_run_announced_is_not_written_again() {
     let up = FakeUpstream::start(vec![]).await;
