@@ -15,7 +15,7 @@ import { keyFeaturesNaming, poolFeaturesNaming } from '@/lib/accountUses';
 import { type Clock, wallClock } from '@/lib/clock';
 import { has, lookup } from '@/lib/counts';
 import { foldClassifier, foldEffort, foldRequestClass, foldSpeed, servedMissReason, servingResponse } from '@/lib/dimensions';
-import { keyLifetime, tokensTotal } from '@/lib/format';
+import { tokensTotal } from '@/lib/format';
 import { modelRulesRefusal, poolWarnings, type NumericKeepaliveKey } from '@/lib/forms';
 import { matchesPattern } from '@/lib/pattern';
 import { matchesPattern as matchesModelPattern, processRules } from '@/lib/patterns';
@@ -24,7 +24,7 @@ import { compareOrderKeys, compareRequests, orderKeyOf, requestOrder, type Order
 import { movedFrom } from '@/lib/routingLog';
 import { WINDOW_HOURS, WINDOW_KEY } from '@/lib/windows';
 import { ACCOUNTS, NO_CREDENTIAL, QUOTA_HISTORY, accountById, blankAccountRow, cleanPollAt, featureGrantsOf, lastReadingOf, usageOf } from './accounts';
-import { RECONCILIATIONS, breakdownOf, burnOf, placementsOf, reconciliationsOf, refusalCategoriesOf, rewritesOf, seriesOf, unusedAllowanceOf, wholeHoursOf } from './analytics';
+import { RECONCILIATIONS, breakdownOf, burnOf, placementsOf, reconciliationsOf, refusalCategoriesOf, rewritesOf, selectsKey, seriesOf, unusedAllowanceOf, wholeHoursOf } from './analytics';
 import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpiringOf } from './attention';
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, repeatedId, sameConditions, withAttachments } from './guardrails';
@@ -447,17 +447,9 @@ const keyIdsOf = (keys: readonly Pick<ApiKey, 'id' | 'poolId'>[], poolId: string
  */
 const poolPins = (p: Pick<Pool, 'id'>, keys: readonly Pick<ApiKey, 'id' | 'poolId'>[]): number => pinsUnderPool(keyIdsOf(keys, p.id));
 
-/**
- * The route's `keys=` rule: `<id>@<generation>` names one lifetime and a bare id the live key's, so an earlier
- * holder's rows answer only to their own selector, and the reserved id `-` reaches the requests that hold no key at
- * any generation.
- */
-const selectsKey = (selector: string, r: RequestLog, live: Map<string, number>) =>
-  selector === '-' ? r.keyId === null : r.keyId !== null && (selector.includes('@') ? keyLifetime(r.keyId, r.keyGeneration) === selector : r.keyId === selector && live.get(selector) === r.keyGeneration);
-
 function matchesQuery(r: RequestLog, q: RequestQuery, live: Map<string, number>): boolean {
   // A request the router never attributed to a key matches the reserved id alone.
-  if (q.keyIds?.length && !q.keyIds.some((k) => selectsKey(k, r, live))) return false;
+  if (q.keyIds?.length && !q.keyIds.some((k) => selectsKey(k, { keyGeneration: r.keyGeneration, keyId: r.keyId ?? '-' }, live))) return false;
   // The route reaches a request filed under no pool through the `-` selector, as the rollups file it.
   if (q.poolIds?.length && !q.poolIds.includes(r.poolId ?? '-')) return false;
   // The route files a request no attempt served under the unattributed id, as the rollups do.

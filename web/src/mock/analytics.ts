@@ -148,15 +148,19 @@ const GROUP_KEY: Record<AnalyticsGroupBy, (r: HourlyRollup) => string> = {
 };
 
 /**
- * The route's selector rule: `<id>@<generation>` names one lifetime, a bare id the live key's, and `-` the rows
- * the router never attributed. A bare id the story does not hold selects nothing, as the route answers it.
+ * The route's `keys=` rule over a row whose missing key reads `-`: `<id>@<generation>` names one lifetime, a bare id
+ * the live key's, and `-` the rows that the router never attributed. The reserved id has no generation, so
+ * `-@<generation>` names no row, as the router's filter answers. `live` holds each standing key's generation.
  */
-function selectsKey(selector: string, r: Pick<HourlyRollup, 'keyGeneration' | 'keyId'>): boolean {
+export function selectsKey(selector: string, r: Pick<HourlyRollup, 'keyGeneration' | 'keyId'>, live: ReadonlyMap<string, number>): boolean {
   if (selector === '-') return r.keyId === '-';
+  if (r.keyId === '-') return false;
   if (selector.includes('@')) return keyLifetime(r.keyId, r.keyGeneration) === selector;
-  const live = keyById.get(selector);
-  return live !== undefined && r.keyId === selector && Date.parse(live.createdAt) === r.keyGeneration;
+  return r.keyId === selector && live.get(selector) === r.keyGeneration;
 }
+
+/** The story's standing keys by id with each one's generation, which a bare selector reads. */
+const LIVE_KEYS: ReadonlyMap<string, number> = new Map([...keyById.values()].map((k) => [k.id, Date.parse(k.createdAt)]));
 
 /**
  * Whether a row falls on the side the funding filter keeps, as the route reads it off the row's own funding: `plan` is
@@ -170,7 +174,7 @@ function passesFunding(r: HourlyRollup, funding: AnalyticsQuery['funding']): boo
 /** Whether a row passes the account, key and pool filters, an empty or missing list passing every row. */
 function passesMembers(r: HourlyRollup, q: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'poolIds'>): boolean {
   if (q.accountIds?.length && !q.accountIds.includes(r.accountId)) return false;
-  if (q.keyIds?.length && !q.keyIds.some((selector) => selectsKey(selector, r))) return false;
+  if (q.keyIds?.length && !q.keyIds.some((selector) => selectsKey(selector, r, LIVE_KEYS))) return false;
   if (q.poolIds?.length && !q.poolIds.includes(r.poolId)) return false;
   return true;
 }
@@ -829,7 +833,7 @@ export function rewritesOf(rollups: AccountRollup[], requests: RequestLog[], eve
  */
 function passesRequestFilters(r: RequestLog, q: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'keyIds' | 'models' | 'poolIds' | 'userAgents'>): boolean {
   if (q.accountIds?.length && !q.accountIds.includes(r.accountId ?? '-')) return false;
-  if (q.keyIds?.length && !q.keyIds.some((selector) => selectsKey(selector, { keyGeneration: r.keyGeneration, keyId: r.keyId ?? '-' }))) return false;
+  if (q.keyIds?.length && !q.keyIds.some((selector) => selectsKey(selector, { keyGeneration: r.keyGeneration, keyId: r.keyId ?? '-' }, LIVE_KEYS))) return false;
   if (q.poolIds?.length && !q.poolIds.includes(r.poolId ?? '-')) return false;
   if (q.models?.length && !q.models.some((m) => m.toLowerCase() === r.canonicalModel)) return false;
   if (q.userAgents?.length && !q.userAgents.some((p) => matchesPattern(p, agentTokenOf(r.userAgent)))) return false;
