@@ -1,6 +1,6 @@
 import { encodeMembers, encodeModelRules, encodeTtlRules, isoOrNull } from '@/api/decode';
 import type {
-  Account, AllowanceReset, Attempt, AttemptWindow, CohortHold, DecisionKind, DecisionRecord, DecisionSummary, Exhaustion, MoveCause, PinReason, Placement, PrefixEntry, RecordBudget, RecordCandidate, RecordCompletion, RecordCooldown, RecordHold, RecordOutcome,
+  Account, AllowanceReset, Attempt, AttemptWindow, CohortHold, DecisionKind, DecisionRecord, DecisionSummary, Exhaustion, MoveCause, PinReason, Placement, PrefixEntry, RecordCandidate, RecordCompletion, RecordCooldown, RecordHold, RecordOutcome,
   PoolKeepalive, RecordPin, RecordRequest, RecordSettings, Refusal, RequestEvent, RequestLog, ResetOutcome, RoutingEvent, RoutingLogPage, RoutingLogQuery, Score, Subscription, SummaryFact, WalkFact, WalkStep,
 } from '@/api/types';
 import { DECISION_KIND_VALUES } from '@/api/types';
@@ -9,7 +9,7 @@ import { lookup } from '@/lib/counts';
 import { servingAttempt } from '@/lib/dimensions';
 import { placementHit } from '@/lib/format';
 import { SHED_CAUSES, SHED_MARK_SHARE } from '@/lib/presets';
-import { MODEL_SCOPE_PREFIX, endOf, flagOf, isPaidSource, readWindows, windowOf } from '@/lib/quota';
+import { MODEL_SCOPE_PREFIX, endOf, isPaidSource, readWindows, windowOf } from '@/lib/quota';
 import { compareRows, movedFrom } from '@/lib/routingLog';
 import { reservationRoundsRun } from '@/lib/selection';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
@@ -20,13 +20,13 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
 import { SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SLOWED_SESSION_ID, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, carriesConversation, cooldownOf, failsOver, holds, inOverageAt, migrationAt, oauthWindows, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, requestById, resentInPlace, sweepAfter, type CooldownRow } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SLOWED_SESSION_ID, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, failsOver, holds, inOverageAt, migrationAt, oauthWindows, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, requestById, resentInPlace, stateAt, sweepAfter, type CooldownRow } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
 import { round } from './round';
 import { TABLES } from './samples';
-import { DAY, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, OVERFLOW_LAPSED_AT, OVERFLOW_PAUSED_AT, RESEARCH_BUDGET_AT, clock, endOfMonth, iso, startOfDay, startOfMonth } from './time';
+import { DAY, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, OVERFLOW_LAPSED_AT, OVERFLOW_PAUSED_AT, RESEARCH_BUDGET_AT, clock, iso, startOfDay } from './time';
 
 /** Why a move rule fired, as the trace's `moved` names it. A failover's reasons move the pin from the task instead. */
 const RULES = ['spent', 'overage', 'return_to_plan', 'drain', 'shed'] as const;
@@ -314,41 +314,6 @@ const cooldownRows: CooldownRow[] = [
 ];
 // A story attempt set the row its account carries now, so one cooldown is listed once.
 const COOLDOWNS: CooldownRow[] = [...new Map(cooldownRows.map((c) => [`${c.accountId}|${c.scope}|${c.until}`, c])).values()];
-
-/** A member's spend as the ledger reported it at `at`: research crossed its day's budget at 12:41:07. */
-function budgetsAt(pool: PoolSeed, accountId: string, at: number): RecordBudget[] {
-  const member = pool.members.find((m) => m.accountId === accountId);
-  if (!member) return [];
-  const spentOf = (period: 'day' | 'month') => {
-    const now = member.spends.find((s) => s.period === period)?.spentUsd ?? 0;
-    return accountId === 'research' && period === 'day' && at < RESEARCH_BUDGET_AT ? 19.62 : now;
-  };
-  const rows: RecordBudget[] = [];
-  if (member.budgetDailyUsd !== null) rows.push({ budgetUsd: member.budgetDailyUsd, observedAt: iso(at), period: 'day', periodEnd: iso(startOfDay(at) + DAY), periodStart: iso(startOfDay(at)), spentUsd: spentOf('day') });
-  if (member.budgetMonthlyUsd !== null) rows.push({ budgetUsd: member.budgetMonthlyUsd, observedAt: iso(at), period: 'month', periodEnd: iso(endOfMonth(at)), periodStart: iso(startOfMonth(at)), spentUsd: spentOf('month') });
-  return rows;
-}
-
-/** The account's state at `at`: the Overflow workspace's credit balance ran out at 11:30:12. */
-const stateAt = (a: Account, at: number): string => {
-  if (a.id === 'overflow') return at < OVERFLOW_LAPSED_AT ? 'ready' : 'funding_required';
-  return flagOf(a.status) ?? 'ready';
-};
-
-/** Whether the account's routing was on at `at`: the operator paused the Overflow workspace at 11:33:00. */
-const enabledAt = (a: Account, at: number): boolean => (a.id === 'overflow' ? at < OVERFLOW_PAUSED_AT : a.routingEnabled);
-
-/**
- * The usage credits a fast request draws: nightly's spend cap was raised at 11:30:12, and secondary's plan has
- * none.
- */
-const creditsAt = (accountId: string, at: number): RecordCandidate['credits'] => {
-  if (accountId === 'primary') return { blocked: null, disabledReason: null, enabled: true, observedAt: iso(at - MINUTE), utilization: 0.3 };
-  if (accountId === 'secondary') return { blocked: 'extra_usage_disabled', disabledReason: null, enabled: false, observedAt: iso(at - MINUTE), utilization: null };
-  if (accountId !== 'nightly') return null;
-  const capped = at < NIGHTLY_CAP_RAISED;
-  return { blocked: capped ? 'org_spend_cap_reached' : null, disabledReason: null, enabled: true, observedAt: iso(at - MINUTE), utilization: capped ? 1 : 0.31 };
-};
 
 /**
  * What keeps a member out of the eligible set, in the engine's order: the operator's state, an ended subscription, a

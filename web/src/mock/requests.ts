@@ -1,7 +1,7 @@
 import { agentTokenOf, clientLeft, couldNotCache, countDropped, latencyHistogramsOf, plus } from '@/api/fold';
 import type {
-  AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, FeatureCall, InputTransformations, PinMigrationReason, Placement,
-  PriceCells, QuotaSample, RateLimitWindow, RequestEvent, RequestKind, RequestLog, RequestOutcome, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
+  Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, FeatureCall, InputTransformations, PinMigrationReason, Placement,
+  PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestEvent, RequestKind, RequestLog, RequestOutcome, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
 } from '@/api/types';
 import type { GuardrailMatch } from '@/api/types';
 import { classLegendOf, keptWarmTokens } from '@/lib/analytics';
@@ -14,17 +14,17 @@ import { byteOrder, tokensTotal } from '@/lib/format';
 import { fnv1a } from '@/lib/hash';
 import { emptyHistogram, histogramOf } from '@/lib/histogram';
 import { TRANSFORMATION_KEYS } from '@/lib/inputTransformations';
-import { MODEL_SCOPE_PREFIX, endOf, isPaidSource, readWindows } from '@/lib/quota';
+import { MODEL_SCOPE_PREFIX, endOf, flagOf, isPaidSource, readWindows } from '@/lib/quota';
 import { WINDOW_KEY } from '@/lib/windows';
 import { ACCOUNTS, QUOTA_HISTORY, SAMPLED_WINDOWS, SHARED_WINDOWS, accountById, lastReadingOf, rankTier, sharedWindowsOf } from './accounts';
 import type { HourlyRollup } from './analytics';
 import { cellsFor, promptOf } from './catalog';
 import { leadOf, leftPerHour, paceDeadline } from './lead';
-import { RETIRED, affinityTtlMsOf, keyById, poolById, storyAccountOf } from './pools';
+import { RETIRED, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { createRng, type Rng } from './rng';
 import { round } from './round';
 import { ACCOUNT_ROLLUP_SAMPLE, REQUEST_SAMPLE, TABLES, tablesFor } from './samples';
-import { DAY, DELETED_HOLDER_END, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, OVERFLOW_LAPSED_AT, OVERFLOW_PAUSED_AT, RESEARCH_BUDGET_AT, clock, daysAgo, iso, startOfHour } from './time';
+import { DAY, DELETED_HOLDER_END, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, OVERFLOW_LAPSED_AT, OVERFLOW_PAUSED_AT, RESEARCH_BUDGET_AT, clock, daysAgo, endOfMonth, iso, startOfDay, startOfHour, startOfMonth } from './time';
 
 const rng = createRng(7_331);
 // The upstream's own ids draw from a stream of their own, so they move no draw of the rows.
@@ -447,31 +447,61 @@ export const STORY_HOUR_FROM = NOW - HOUR;
 
 export const HAIKU = 'claude-haiku-4-5-20251001';
 
-/**
- * The story's timed account gates, by the word a pin's release names for each. `servable` keeps an attempt off an
- * account a gate holds and `releaseReasonsOf` names the gate, so both read one set of instants.
- */
-const STORY_GATES: Record<'budget' | 'fast_credits' | 'funding_required' | 'paused', { accountId: string; holds: (at: number, fast: boolean) => boolean }> = {
-  budget: { accountId: 'research', holds: (at) => at >= RESEARCH_BUDGET_AT },
-  fast_credits: { accountId: 'nightly', holds: (at, fast) => fast && at < NIGHTLY_CAP_RAISED },
-  funding_required: { accountId: 'overflow', holds: (at) => at >= OVERFLOW_LAPSED_AT },
-  paused: { accountId: 'overflow', holds: (at) => at >= OVERFLOW_PAUSED_AT },
+/** A member's spend as the ledger reported it at `at`: research crossed its day's budget at 12:41:07. */
+export function budgetsAt(pool: PoolSeed, accountId: string, at: number): RecordBudget[] {
+  const member = pool.members.find((m) => m.accountId === accountId);
+  if (!member) return [];
+  const spentOf = (period: 'day' | 'month') => {
+    const now = member.spends.find((s) => s.period === period)?.spentUsd ?? 0;
+    return accountId === 'research' && period === 'day' && at < RESEARCH_BUDGET_AT ? 19.62 : now;
+  };
+  const rows: RecordBudget[] = [];
+  if (member.budgetDailyUsd !== null) rows.push({ budgetUsd: member.budgetDailyUsd, observedAt: iso(at), period: 'day', periodEnd: iso(startOfDay(at) + DAY), periodStart: iso(startOfDay(at)), spentUsd: spentOf('day') });
+  if (member.budgetMonthlyUsd !== null) rows.push({ budgetUsd: member.budgetMonthlyUsd, observedAt: iso(at), period: 'month', periodEnd: iso(endOfMonth(at)), periodStart: iso(startOfMonth(at)), spentUsd: spentOf('month') });
+  return rows;
+}
+
+/** The account's state at `at`: the Overflow workspace's credit balance ran out at 11:30:12. */
+export const stateAt = (a: Account, at: number): string => {
+  if (a.id === 'overflow') return at < OVERFLOW_LAPSED_AT ? 'ready' : 'funding_required';
+  return flagOf(a.status) ?? 'ready';
 };
-const gated = (word: keyof typeof STORY_GATES, accountId: string, at: number, fast: boolean): boolean => STORY_GATES[word].accountId === accountId && STORY_GATES[word].holds(at, fast);
+
+/** Whether the account's routing was on at `at`: the operator paused the Overflow workspace at 11:33:00. */
+export const enabledAt = (a: Account, at: number): boolean => (a.id === 'overflow' ? at < OVERFLOW_PAUSED_AT : a.routingEnabled);
 
 /**
- * Whether an account could take a request at `atMs` by the story's own account facts, so no attempt lands where the
- * decision card would show the account out: secondary, which serves Sonnet 4.5 alone, reads its 5-hour window spent
- * from 14:02:11 and cools on it from 14:07:51 to 14:55. Primary's fast lane cools from 14:27:00 to 14:42 and it
- * rejects Haiku from 14:24:10 to 15:24. Nightly's usage credits take a fast request once its spend cap is raised at
- * 11:30:12. The Overflow workspace needs funding from 11:30:12, and research spends its day's budget at 12:41:07.
+ * The usage credits a fast request draws: nightly's spend cap was raised at 11:30:12, and secondary's plan has
+ * none.
  */
-export function servable(accountId: string, atMs: number, model: string, fast: boolean): boolean {
+export const creditsAt = (accountId: string, at: number): RecordCandidate['credits'] => {
+  if (accountId === 'primary') return { blocked: null, disabledReason: null, enabled: true, observedAt: iso(at - MINUTE), utilization: 0.3 };
+  if (accountId === 'secondary') return { blocked: 'extra_usage_disabled', disabledReason: null, enabled: false, observedAt: iso(at - MINUTE), utilization: null };
+  if (accountId !== 'nightly') return null;
+  const capped = at < NIGHTLY_CAP_RAISED;
+  return { blocked: capped ? 'org_spend_cap_reached' : null, disabledReason: null, enabled: true, observedAt: iso(at - MINUTE), utilization: capped ? 1 : 0.31 };
+};
+
+/** Whether the member's spend in `pool` reached one of its budgets at `at`, never where the request holds no pool. */
+const budgetReachedAt = (pool: PoolSeed | undefined, accountId: string, at: number): boolean =>
+  pool !== undefined && budgetsAt(pool, accountId, at).some((b) => b.spentUsd !== null && b.spentUsd >= b.budgetUsd);
+
+/**
+ * Whether an account could take a request of `pool` at `atMs` by the account readers the routing log's records read,
+ * so no attempt lands where the decision card would show the account out: secondary, which serves Sonnet 4.5 alone,
+ * reads its 5-hour window spent from 14:02:11 and cools on it from 14:07:51 to 14:55. Primary's fast lane cools from
+ * 14:27:00 to 14:42 and it rejects Haiku from 14:24:10 to 15:24. Nightly's usage credits take a fast request once its
+ * spend cap is raised at 11:30:12. The Overflow workspace needs funding from 11:30:12, and research spends its day's
+ * budget in the pool at 12:41:07, which a request with no pool never reads.
+ */
+export function servable(pool: PoolSeed | undefined, accountId: string, atMs: number, model: string, fast: boolean): boolean {
   const within = (from: number, to: number) => atMs >= from && atMs < to;
   if (accountId === 'secondary') return !within(clock(14, 2, 11), clock(14, 55));
   // Primary's two spans are its seed's cooldowns: a fast scope holds a fast request, a model scope that model.
   if (accountId === 'primary') return !accountById.get('primary')!.cooldowns.some((c) => (c.scope === 'fast' ? fast : c.scope === `${MODEL_SCOPE_PREFIX}${model}`) && within(Date.parse(c.setAt), Date.parse(c.until)));
-  return !(Object.keys(STORY_GATES) as (keyof typeof STORY_GATES)[]).some((w) => gated(w, accountId, atMs, fast));
+  const account = accountById.get(accountId);
+  if (account !== undefined && (!enabledAt(account, atMs) || stateAt(account, atMs) !== 'ready')) return false;
+  return !(fast && creditsAt(accountId, atMs)?.blocked) && !budgetReachedAt(pool, accountId, atMs);
 }
 
 /** An account a request is handed to, or a story attempt's, walks its windows back at a fixed factor, not a draw. */
@@ -569,11 +599,11 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     const outcome: AttemptOutcome = upstreamStatus === 200 ? 'succeeded' : upstreamStatus === 429 ? 'rate_limited' : 'upstream_error';
     // Secondary serves Sonnet 4.5 alone, so it takes a request only as its last attempt, where the request is the
     // Sonnet 4.5 turn it serves rather than the model the lane drew.
-    const untried = (id: string) => !trail.includes(id) && servable(id, cursor, model, fast) && !(!last && id === UNPRICED_ACCOUNT);
+    const untried = (id: string) => !trail.includes(id) && servable(poolById.get(lane.poolId), id, cursor, model, fast) && !(!last && id === UNPRICED_ACCOUNT);
     const handedTo = count ? countOrder(lane.accountIds.filter(untried), lane.poolId, cursor, model, drawnId)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
     if (handedTo === undefined) ended = true;
     // The trail `drawnHead` reads, on the hand-off the usage draw is sized by.
-    const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
+    const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(poolById.get(lane.poolId), id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
     const drawnTo = drawnUntried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && drawnUntried(id));
     if (drawnTo === undefined) drawnEnded = true;
     if (!drawnEnded) drawnTrail.push(drawnTo ?? drawnId);
@@ -634,7 +664,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     const stillFast = fast && !sonnet45;
     const members = (poolById.get(lane.poolId)?.members ?? []).map((m) => m.accountId);
     for (const accountId of count ? countOrder(members, lane.poolId, cursor, model, '') : members) {
-      if (attempts.some((a) => a.accountId === accountId) || !servable(accountId, cursor, model, stillFast) || (stillFast && accountId === UNPRICED_ACCOUNT)) continue;
+      if (attempts.some((a) => a.accountId === accountId) || !servable(poolById.get(lane.poolId), accountId, cursor, model, stillFast) || (stillFast && accountId === UNPRICED_ACCOUNT)) continue;
       const leg = onAccount(tail, accountId, cursor);
       const refuses = accountId === UNPRICED_ACCOUNT && !sonnet45;
       attempts.push({
@@ -944,22 +974,31 @@ export const holds = (c: { scope: string; window: string }, model: string, fast:
  */
 const coolingHolds = (reason: string, setFor: string, model: string, fast: boolean) => holds(cooldownOf(reason, setFor), model, fast);
 
-/** Whether an answer's cooldown keeps the account from a request at `at`, before any later use lifted it. */
-function coolingAt(accountId: string, at: number, model: string, fast: boolean): boolean {
-  return REQUESTS.some((r) =>
-    r.attempts.some((a) => {
+/** The router's order of a row's scopes, in which the earlier scope wins a tie of two rows' ends. */
+const scopeRank = (scope: string) => (scope === 'account' ? 0 : scope === 'fast' ? 1 : 2);
+
+/**
+ * The cooldown an answer set that keeps the account from a request at `at`, before any later use lifted it, with its
+ * row's scope: of the rows that hold the request, the one that ends last, as the router's `blocking_cooldown` takes it.
+ */
+function coolingAt(accountId: string, at: number, model: string, fast: boolean): { scope: string; until: number } | undefined {
+  let held: { scope: string; until: number } | undefined;
+  for (const r of REQUESTS) {
+    for (const a of r.attempts) {
       const set = a.cooldownSet;
-      if (!set || a.accountId !== accountId) return false;
-      const from = attemptEnd(a);
-      return at >= from && at < Date.parse(set.until) && coolingHolds(set.reason, r.canonicalModel, model, fast);
-    }),
-  );
+      if (!set || a.accountId !== accountId) continue;
+      const row = { scope: cooldownOf(set.reason, r.canonicalModel).scope, until: Date.parse(set.until) };
+      if (at < attemptEnd(a) || at >= row.until || !coolingHolds(set.reason, r.canonicalModel, model, fast)) continue;
+      if (held === undefined || held.until < row.until || (held.until === row.until && scopeRank(row.scope) < scopeRank(held.scope))) held = row;
+    }
+  }
+  return held;
 }
 
 /** Whether a request could wait on the account at `at`: one it could be served by then, which no cooldown holds. */
 const holdableAt = (r: RequestLog, accountId: string, at: number) => {
   const fast = r.shape.requestedSpeed === 'fast';
-  return servable(accountId, at, r.canonicalModel, fast) && !coolingAt(accountId, at, r.canonicalModel, fast);
+  return servable(poolById.get(r.poolId ?? ''), accountId, at, r.canonicalModel, fast) && coolingAt(accountId, at, r.canonicalModel, fast) === undefined;
 };
 
 /**
@@ -2362,22 +2401,27 @@ const MIGRATION_REASONS: { value: PinMigrationReason; weight: number }[] = [
 
 /**
  * The reasons the router's release names for the row on `accountId` a request's first selection read, in the router's
- * order, as the story's account facts give them: an account that does not serve the model, the operator's pause, the
- * account's state, a cooldown that holds the request, the usage credits a fast request lacks, a reached budget, plan
- * overage under a pool that does not allow it, and a spent plan window. The row idle past its pool's window leads with
- * `expired`, and a row that none of them holds is `released`, each as its caller writes it.
+ * order, as the account readers answer at the first attempt's start: an account that does not serve the model, the
+ * operator's pause, the account's state where it cannot serve, the one cooldown the router names (the fast lane's own
+ * row as `fast_rate_limit`), the usage credits a fast request lacks, a reached budget, plan overage under a pool that
+ * does not allow it, and a spent plan window. The row idle past its pool's window leads with `expired`, and a row that
+ * none of them holds is `released`, each as its caller writes it.
  */
 function releaseReasonsOf(r: RequestLog, accountId: string): string[] {
   const at = Date.parse(r.attempts[0].startedAt);
   const fast = r.shape.requestedSpeed === 'fast';
-  const overage = inOverageAt(accountId, at) && poolById.get(r.poolId ?? '')?.overagePolicy !== 'allow';
+  const pool = poolById.get(r.poolId ?? '');
+  const account = accountById.get(accountId);
+  const state = account === undefined ? 'ready' : stateAt(account, at);
+  const cooling = coolingAt(accountId, at, r.canonicalModel, fast);
+  const overage = inOverageAt(accountId, at) && pool?.overagePolicy !== 'allow';
   return [
     ...(serves(accountId, r.canonicalModel) ? [] : ['unserved']),
-    ...(gated('paused', accountId, at, fast) ? ['paused'] : []),
-    ...(gated('funding_required', accountId, at, fast) ? ['funding_required'] : []),
-    ...(coolingAt(accountId, at, r.canonicalModel, fast) ? ['cooldown'] : []),
-    ...(gated('fast_credits', accountId, at, fast) ? ['fast_credits'] : []),
-    ...(gated('budget', accountId, at, fast) ? ['budget'] : []),
+    ...(account !== undefined && !enabledAt(account, at) ? ['paused'] : []),
+    ...(state === 'ready' ? [] : [state]),
+    ...(cooling === undefined ? [] : [cooling.scope === 'fast' ? 'fast_rate_limit' : 'cooldown']),
+    ...(fast && creditsAt(accountId, at)?.blocked ? ['fast_credits'] : []),
+    ...(budgetReachedAt(pool, accountId, at) ? ['budget'] : []),
     ...(!fast && overage ? ['overage'] : []),
     ...(!fast && spentWindows(oauthWindows(accountId, at, () => SERVED_FACTOR)).length > 0 ? ['spent'] : []),
   ];
