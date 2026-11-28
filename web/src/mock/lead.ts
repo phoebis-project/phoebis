@@ -75,9 +75,13 @@ export function paceOf(
 /**
  * The router's lead over pace, as the account answer carries it, computed by the mock in the router's place: the
  * window's utilization less the share of it elapsed from its start to the earlier of its reset and the account's end
- * (`endOf`), clamped to 0 to 1, and the utilization alone without a reset. The production bundle reads the field.
+ * (`endOf`), clamped to 0 to 1, the utilization alone without a reset, and null for a window with no share. The
+ * production bundle reads the field.
  */
-export function leadOf(window: { resetsAt: string | null; utilization: number }, lengthMs: number, now: number, end: number | null): number {
+export function leadOf(window: { resetsAt: string | null; utilization: number }, lengthMs: number, now: number, end: number | null): number;
+export function leadOf(window: { resetsAt: string | null; utilization: number | null }, lengthMs: number, now: number, end: number | null): number | null;
+export function leadOf(window: { resetsAt: string | null; utilization: number | null }, lengthMs: number, now: number, end: number | null): number | null {
+  if (window.utilization === null) return null;
   if (window.resetsAt === null) return window.utilization;
   const reset = Date.parse(window.resetsAt);
   const start = reset - lengthMs;

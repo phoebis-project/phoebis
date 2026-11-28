@@ -3949,7 +3949,7 @@ function accountRollups(): AccountRollup[] {
       const reset = resetsAt === null ? null : Date.parse(resetsAt);
       // The route answers no deadline without a reset, even where the account's end stands.
       const deadline = reset === null ? null : iso(Math.min(reset, accountEnd ?? reset));
-      const read: WindowSample = { deadline, lead: sample.utilization === null ? null : leadOf({ resetsAt, utilization: sample.utilization }, w.periodHours * HOUR, sampledMs, accountEnd), resetsAt, sampledAt: sample.at, utilization: sample.utilization };
+      const read: WindowSample = { deadline, lead: leadOf({ resetsAt, utilization: sample.utilization }, w.periodHours * HOUR, sampledMs, accountEnd), resetsAt, sampledAt: sample.at, utilization: sample.utilization };
       windows[key] = read;
     }
     return windows;

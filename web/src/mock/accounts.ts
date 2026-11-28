@@ -695,7 +695,7 @@ export const ACCOUNTS: Account[] = SEEDS.map(({ scopes, ...a }: Seed) => {
   // Standing in for the router, which answers each window's lead toward the earlier of its reset and the account's end,
   // and none for a window with no share.
   const end = endOf({ ...a, subscription }, NOW);
-  const led = (w: RateLimitWindow): RateLimitWindow => ({ ...w, lead: w.utilization === null ? null : leadOf({ resetsAt: w.resetsAt, utilization: w.utilization }, w.periodHours * HOUR, NOW, end) });
+  const led = (w: RateLimitWindow): RateLimitWindow => ({ ...w, lead: leadOf(w, w.periodHours * HOUR, NOW, end) });
   // The poll no longer asks an account whose plan ended, so the route shows no reset of it.
   const limitResets = a.planEndedAt === null ? decodeLimitResets(limitResetsWire(a.id, RESET_BLOCKS, NOW)) : null;
   const reading = { fableWindow: a.planEndedAt === null && a.fableWindow !== null ? led(a.fableWindow) : null, windows: a.planEndedAt === null ? a.windows.map(led) : [] };
