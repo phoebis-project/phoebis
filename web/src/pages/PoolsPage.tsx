@@ -33,7 +33,7 @@ import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
 import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, GroupedDialog, GroupLink, Input, Menu, Meter, NumberInput, PageLink, ReadFailed, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS_CODEC, sortDirOf, type PoolsAddress } from '@/lib/address';
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
-import { regimeWord } from '@/lib/costs';
+import { defaultRegime, regimeOptions } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { fmtCompact, fmtDuration, fmtHours, fmtInt, fmtPct, fmtPeriodEnd, fmtShortTime, fmtUsd, messageOf, noun, plural, shortModel } from '@/lib/format';
 import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
@@ -617,7 +617,7 @@ function PoolCard({
   const regimes = poolRegimes(pool);
   // Null until the operator chooses, so the start value follows the lists as they arrive. '' is the base.
   const [chosen, setChosen] = useState<string | null>(null);
-  const regime = chosen !== null && (chosen === '' || regimes.includes(chosen)) ? chosen : regimes.includes('interactive') ? 'interactive' : '';
+  const regime = chosen !== null && (chosen === '' || regimes.includes(chosen)) ? chosen : defaultRegime(regimes);
   const tiers = selectionOrder(pool, accounts ?? [], now, regime || null);
   const grouped = kindOrdered(pool);
   const sentence = poolStatusSentence(pool, accounts, now, tiers);
@@ -705,7 +705,7 @@ function PoolCard({
         {regimes.length > 0 && (
           <span className="pool__regime">
             <span>Regime</span>
-            <Segmented ariaLabel={`Regime of ${pool.name}`} value={regime} onChange={setChosen} options={[...regimes.map((r) => ({ label: regimeWord(r), value: r })), { label: regimeWord(null), value: '' }]} />
+            <Segmented ariaLabel={`Regime of ${pool.name}`} value={regime} onChange={setChosen} options={regimeOptions(regimes)} />
           </span>
         )}
         <table className="table serving">

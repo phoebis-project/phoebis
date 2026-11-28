@@ -62,6 +62,14 @@ const BASE_CLIENTS = 'Claude Code CLI headless mode, the Agent SDK, Claude in Sl
 /** The headline word of a regime, the raw key for one the map lacks, and "Headless" for the base (null). */
 export const regimeWord = (name: string | null): string => (name === null ? BASE_WORD : (lookup(REGIME_WORD, name) ?? name));
 
+/** The regime a control starts on: `interactive` where the list names it, since the interactive client is the
+ *  traffic an operator runs, else the base (''). */
+export const defaultRegime = (regimes: readonly string[]): string => (regimes.includes('interactive') ? 'interactive' : '');
+
+/** A regime control's options: each regime in the list's order under its word, and the base last. */
+export const regimeOptions = (regimes: readonly string[]): { label: string; value: string }[] =>
+  [...regimes.map((r) => ({ label: regimeWord(r), value: r })), { label: regimeWord(null), value: '' }];
+
 /** The clients a regime prices: its entrypoints' client names in alphabetical order, each named once, a token the map
  *  lacks read raw. The base's fixed list for null. The order compares letters, so a raw lowercase token sorts among
  *  the capitalized names rather than after them all. */
