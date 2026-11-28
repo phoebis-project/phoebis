@@ -4251,10 +4251,10 @@ await emailLines('/accounts/primary the head reads the email under the name', [[
   });
   await m.navigate('/accounts/primary');
   {
-    // A confirm whose reload fails: the list keeps its rows, so the page lands on the first account rather than
-    // holding a URL no row answers, where the detail pane would draw nothing until the next refresh. On a mount of
-    // its own, so the failed read's standing reaches none of the checks that follow, and on the pinned clock, so no
-    // auto reload tick or the read that resumes it as the dialog closes takes the armed failure in the reload's place.
+    // A confirm whose reload fails: the list keeps its rows without the new one, so the page moves to the new row's
+    // address once that read has failed and draws the missing-account note there. On a mount of its own, so the
+    // failed read's standing reaches none of the checks that follow, and on the pinned clock, so no auto reload tick
+    // or the read that resumes it as the dialog closes takes the armed failure in the reload's place.
     const lost = await mount('/accounts/primary', { now: CLOCK_ORIGIN });
     const fieldIn = (dlg, label) => [...(dlg?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === label)?.querySelector('input') ?? null;
     const type = async (input, value) => {
@@ -4276,14 +4276,13 @@ await emailLines('/accounts/primary the head reads the email under the name', [[
     const submitted = await until(lost, () => buttonIn(lamp, 'Confirm')?.disabled === false);
     failNextCall('listAccounts', '/admin/accounts', 'the registry is unavailable', { quiet: true });
     buttonIn(lamp, 'Confirm')?.click();
-    // The address reads primary before the confirm too, so the wait holds for the closed dialog with it: the confirm
-    // moves the address to the new row's before the dialog closes, and the failed reload lands back here.
-    const landed = await until(lost, () => openDialogs(lost).length === 0 && lost.location().pathname === '/accounts/primary' && lost.container.querySelector('.accounts__detail .detail') !== null);
+    const note = () => (lost.container.querySelector('.accounts__detail')?.textContent ?? '').includes('No account holds the id fresh-lamp');
+    const landed = await until(lost, () => openDialogs(lost).length === 0 && lost.location().pathname === '/accounts/fresh-lamp' && note());
     const listed = [...lost.container.querySelectorAll('.account-row__name')].map((n) => n.textContent?.trim() ?? '');
     results.push({
-      name: '/accounts a confirm whose reload fails lands on the first account with its detail drawn',
-      ok: submitted && landed && openDialogs(lost).length === 0 && !listed.includes('Fresh lamp') && lost.location().pathname === '/accounts/primary' && lost.container.querySelector('.accounts__detail .detail') !== null,
-      missing: [`Confirm enabled ${submitted}, landed ${landed}`, `${openDialogs(lost).length} open`, listed.join(', '), lost.location().pathname, lost.container.querySelector('.accounts__detail .detail') ? 'detail drawn' : 'no detail'],
+      name: "/accounts a confirm whose reload fails keeps the new account's address and draws the missing-account note",
+      ok: submitted && landed && openDialogs(lost).length === 0 && !listed.includes('Fresh lamp') && lost.location().pathname === '/accounts/fresh-lamp' && note(),
+      missing: [`Confirm enabled ${submitted}, landed ${landed}`, `${openDialogs(lost).length} open`, listed.join(', '), lost.location().pathname, note() ? 'note drawn' : 'no note'],
     });
     lost.unmount();
     await api.deleteAccount('fresh-lamp').catch((e) => {
@@ -6157,9 +6156,9 @@ await forView('/accounts', async () => {
     missing: [JSON.stringify(drawn)],
   });
 });
-// The delete's move is a bare /accounts, read on the list from before the delete, so where the deleted row is the
-// router's first that list still names it. A stand-in lists the case's own account ahead of the story's rows, which
-// makes it the router's first, and the mock's registry goes back as the story holds it.
+// The delete moves to a bare /accounts once the list has been read again, and the redirect there reads the router's
+// first row of that list. A stand-in lists the case's own account ahead of the story's rows, which makes it the router's
+// first, and the mock's registry goes back as the story holds it.
 await forView('/accounts', async () => {
   const { listAccounts } = api;
   let drawn;
@@ -6194,10 +6193,45 @@ await forView('/accounts', async () => {
     missing: [JSON.stringify(drawn)],
   });
 });
-// A confirm on a router with no other account, whose reload fails: the list from before the confirm holds no row, so no
-// first account stands for the redirect and the address keeps the row's id. The router holds that id, so no note draws,
-// and the id lets go once a read lists the row. A stand-in lists the case's own row alone, so the registry reads empty
-// ahead of the confirm, and the mock's rows go back as the story holds them.
+// A delete of the router's first row whose list read fails: that read keeps the list from before the delete, which still
+// names the row first, so the redirect from the bare /accounts passes the row by. A stand-in lists the case's own account
+// ahead of the story's rows, and the mock's registry goes back as the story holds it.
+await forView('/accounts', async () => {
+  const { listAccounts } = api;
+  let drawn;
+  try {
+    await api.createAccount({ id: 'foremost', kind: 'oauth', label: 'Foremost', secret: null });
+    api.listAccounts = async () => {
+      const rows = await listAccounts.call(api);
+      return [...rows.filter((a) => a.id === 'foremost'), ...rows.filter((a) => a.id !== 'foremost')];
+    };
+    const page = await mount('/accounts/foremost', { now: CLOCK_ORIGIN });
+    [...(page.container.querySelector('.detail__head')?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Delete account')?.click();
+    const ready = await until(page, () => buttonIn(openDialogs(page).pop(), 'Delete')?.disabled === false);
+    failNextCall('listAccounts', '/admin/accounts', 'the registry is unavailable', { quiet: true });
+    buttonIn(openDialogs(page).pop(), 'Delete')?.click();
+    const left = await until(page, () => /^\/accounts\/./.test(page.location().pathname) && page.location().pathname !== '/accounts/foremost');
+    await page.settle(200);
+    drawn = { left, path: page.location().pathname, ready };
+    page.unmount();
+  } finally {
+    api.listAccounts = listAccounts;
+    await api.deleteAccount('foremost').catch((e) => {
+      if (e?.status !== 404) throw e;
+    });
+  }
+  const ids = new Set((await api.listAccounts()).map((a) => a.id));
+  const landed = drawn?.path.startsWith('/accounts/') ? decodeURIComponent(drawn.path.slice('/accounts/'.length)) : null;
+  results.push({
+    name: '/accounts a delete of the first row whose list read fails leaves for another account',
+    ok: drawn?.ready === true && drawn.left && landed !== null && landed !== 'foremost' && ids.has(landed),
+    missing: [JSON.stringify(drawn ?? null)],
+  });
+});
+// A confirm on a router with no other account, whose reload fails: the page moves to the row's id once that read has
+// failed, and with no loaded list that holds the row it draws the missing-account note there. The id lets go once a
+// read lists the row. A stand-in lists the case's own row alone, so the registry reads empty ahead of the confirm, and
+// the mock's rows go back as the story holds them.
 await forView('/accounts', async () => {
   const { listAccounts } = api;
   let drawn;
@@ -6248,8 +6282,8 @@ await forView('/accounts', async () => {
     });
   }
   results.push({
-    name: '/accounts a confirmed pairing on an empty registry whose read failed keeps its address and draws no note',
-    ok: drawn?.submitted === true && drawn.landed && drawn.failed.path === '/accounts/solo-loft' && drawn.failed.text.includes('No account to show') && !drawn.failed.text.includes('No account holds the id'),
+    name: '/accounts a confirmed pairing on an empty registry whose read failed keeps its address and draws the missing-account note',
+    ok: drawn?.submitted === true && drawn.landed && drawn.failed.path === '/accounts/solo-loft' && !drawn.failed.text.includes('No account to show') && drawn.failed.text.includes('No account holds the id'),
     missing: [`Confirm enabled ${drawn?.submitted}, landed ${drawn?.landed}`, JSON.stringify(drawn?.failed ?? null)],
   });
   results.push({
@@ -6258,9 +6292,9 @@ await forView('/accounts', async () => {
     missing: [`interval ${drawn?.interval}`, `reads per 2 s ${JSON.stringify(drawn?.reads ?? null)}`, `windows ${drawn?.windows}, hint ${drawn?.hint}`],
   });
 });
-// A delete of the router's last account: the delete's move reads the list from before the delete, which still holds the
-// row, so the first account passes by it and the address stays bare until the reload lands with no row. A stand-in
-// lists the case's own account alone, and the mock's rows go back as the story holds them.
+// A delete of the router's last account: the delete moves to a bare /accounts once the list has been read again, which
+// holds no row, so no first account stands for the redirect and the address stays bare. A stand-in lists the case's own
+// account alone, and the mock's rows go back as the story holds them.
 await forView('/accounts', async () => {
   const { listAccounts } = api;
   let drawn;

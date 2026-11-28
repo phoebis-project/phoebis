@@ -23,7 +23,8 @@ export interface Loaded<T> {
   /** When the answer in `data` landed, as an ISO instant; null until the first one. */
   fetchedAt: string | null;
   loading: boolean;
-  reload: () => void;
+  /** Reads again, and settles once that read has landed or failed, so a caller can order a step behind it. */
+  reload: () => Promise<void>;
   /** `data` does not answer the current deps, which `data` is kept through for a caller that tolerates an older answer. */
   stale: boolean;
 }
@@ -219,6 +220,10 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [nonce, setNonce] = useState(0);
+  // The reloads still out, each under the nonce its bump set. A read of the load effect settles each one whose bump its
+  // run has reached, as it lands or fails, so a reload whose read a newer one replaced settles with the newer.
+  const bumps = useRef(0);
+  const reloads = useRef<{ nonce: number; settle: () => void }[]>([]);
   // The effects outlive renders, so they read the current load, deps and stamp through refs.
   const latest = useLatest({ deps, load });
   // The deps the load effect keys on, replaced only when an element differs, so a caller's new array with the same
@@ -277,7 +282,16 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
     run.current = current;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a read for new deps starts here, and the page draws its loading state until it lands
     setLoading(true);
-    settle(counted(inFlight, latest.current.load()), () => current.alive, held);
+    const read = counted(inFlight, latest.current.load());
+    settle(read, () => current.alive, held);
+    // Chained behind settle's arms, so a reload settles once its read's answer or failure stands in the hook's state.
+    const release = () => {
+      if (!current.alive) return;
+      const due = reloads.current.filter((r) => r.nonce <= nonce);
+      reloads.current = reloads.current.filter((r) => r.nonce > nonce);
+      for (const r of due) r.settle();
+    };
+    read.then(release, release);
     return () => {
       current.alive = false;
     };
@@ -309,7 +323,13 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
   }, [latest, paused, refreshMs, settle]);
 
   const stale = error !== null || (loadedFor !== null && !sameDeps(loadedFor, deps));
-  return { current: stale ? null : data, data, error, fetchedAt, loading, reload: () => setNonce((n) => n + 1), stale };
+  const reload = () =>
+    new Promise<void>((resolve) => {
+      bumps.current += 1;
+      reloads.current.push({ nonce: bumps.current, settle: resolve });
+      setNonce(bumps.current);
+    });
+  return { current: stale ? null : data, data, error, fetchedAt, loading, reload, stale };
 }
 
 /**

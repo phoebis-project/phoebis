@@ -108,6 +108,8 @@ the first release, 0.1.0.
   analytics group row as never null, and a client generated from the document loses the null case of the four.
 - The log lines of the session engine's save and load name the session engine and its sessions and agents in place of
   "keepalive". A log filter or an alert that matches the old texts has to change.
+- After an account is created or deleted, the Accounts page moves on once the list has been read again, and a failed
+  read behind a new account shows the missing-account note at that account's address.
 
 ## 0.1.0
 

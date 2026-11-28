@@ -25,7 +25,6 @@ import { accountHref, accountMeterHref, ACCOUNTS_CODEC, ACCOUNT_SORT_KEYS, REQUE
 import { ALLOWANCE_SUBTITLE, FREE_NOTE, allowanceFigure, allowanceSpan, allowanceWindows, drawnInstant, drawnRows, drawsFreeNote, newestResets, ownShareHover, pairOf, resetHover, resetInstant, weeklyResetsKey, weeksFigure, type AllowanceFigure } from '@/lib/allowance';
 import { hintPlan } from '@/lib/analytics';
 import { clock } from '@/lib/clock';
-import { confirmedRow, nextCreatedRow, type CreatedRow } from '@/lib/createdRow';
 import { ACCOUNTS_DIMENSIONS } from '@/lib/filterBar';
 import { fmtAbsolute, fmtCredits, fmtDate, fmtDated, fmtDayMonth, fmtDayShort, fmtDuration, fmtEndsIn, fmtInt, fmtRelative, messageOf, pct, plural, upperFirst } from '@/lib/format';
 import { accountPatchOf, advancesOwnToken, derivedId, endZoneLabel, FEATURE_LABEL, subscriptionEndFormOf, subscriptionEndRefusal, tickCanceled, type SubscriptionEndForm } from '@/lib/forms';
@@ -97,24 +96,15 @@ export function AccountsPage() {
 
   const selected = accounts.data?.find((a) => a.id === accountId) ?? null;
   const listedIds = useMemo(() => new Set((accounts.data ?? []).map((a) => a.id)), [accounts.data]);
-  // The row a confirmed pairing created: the read that lists it lands after the URL names it, so the redirect below
-  // leaves that URL alone for the span of that read. The phase follows the read's loading flag rather than the list
-  // changing, since a failed read keeps the old list and would otherwise hold the guard until the next refresh. A read
-  // that ends without the row keeps its id until the URL, once it has named the id, leaves it, or a later read lists
-  // the row, so the note never denies a row the router holds. The router commits the confirm's navigation in a
-  // transition, which can land after that read has ended, so until the URL names the id the guard reads another URL as
-  // that navigation still on its way.
-  const [created, setCreated] = useState<CreatedRow | null>(null);
-  if (created !== null) {
-    const next = nextCreatedRow(created, { accountId, listed: listedIds.has(created.id), loading: accounts.loading });
-    if (next !== created) setCreated(next);
-  }
+  // The row a confirm awaits a reading for, until a loaded list holds it.
+  const [unlisted, setUnlisted] = useState<string | null>(null);
+  if (unlisted !== null && listedIds.has(unlisted)) setUnlisted(null);
   // The account whose first usage poll a confirm started, whether the pairing created its row or filled a slot, until
-  // the list's row for it carries a window or the list no longer holds it. It stands apart from `created`, which the
-  // confirm's reload ends before the reading lands, and a row that reload has yet to bring in counts as held while
-  // `created` names it.
+  // the list's row for it carries a window or the list no longer holds it. It stands apart from `unlisted`, which the
+  // first list that holds the row ends before the reading lands, and a row that no loaded list holds yet counts as held
+  // while `unlisted` names it, so a failed read behind the confirm keeps the page reading the list.
   const [awaiting, setAwaiting] = useState<string | null>(null);
-  if (awaiting !== null && accounts.data !== null && created?.id !== awaiting) {
+  if (awaiting !== null && accounts.data !== null && unlisted !== awaiting) {
     const row = accounts.data.find((a) => a.id === awaiting);
     if (row === undefined || readWindows(row).length > 0) setAwaiting(null);
   }
@@ -133,19 +123,18 @@ export function AccountsPage() {
     timer = clock.setTimeout(step, FIRST_READING_EVERY_MS);
     return () => clock.clearTimeout(timer);
   }, [awaiting, intervalMs, reread]);
-  // The row this page's delete removed, until a loaded list no longer holds it, since the delete's move reads the list
-  // from before the delete.
+  // The row this page's delete removed, until a loaded list no longer holds it, since a failed read behind the delete
+  // keeps the list from before it.
   const [deleted, setDeleted] = useState<string | null>(null);
   if (deleted !== null && accounts.data !== null && !listedIds.has(deleted)) setDeleted(null);
   // A bare /accounts leads to the router's first account the list shows, so the detail never opens on a row the filters
-  // hide. Where they hide every row it is the router's first. A row that this page just deleted is passed by, since the
-  // list holds it until the reload lands. The row of a confirmed pairing whose read failed lands there too, since the
-  // router holds that id and the note would deny it. Each other id the list lacks keeps its URL for the note.
+  // hide. Where they hide every row it is the router's first. A row that this page just deleted is passed by, since a
+  // failed read behind the delete keeps the list that holds it. Each id the list lacks keeps its URL for the note.
   const first = accounts.data?.find((a) => a.id !== deleted && list.includes(a)) ?? accounts.data?.find((a) => a.id !== deleted);
   useEffect(() => {
     if (!accounts.data || selected || first === undefined) return;
-    if (accountId === undefined || (created?.phase === 'unlisted' && accountId === created.id)) navigate(accountAt(location, first.id), { replace: true });
-  }, [accounts.data, accountId, created, first, location, navigate, selected]);
+    if (accountId === undefined) navigate(accountAt(location, first.id), { replace: true });
+  }, [accounts.data, accountId, first, location, navigate, selected]);
 
   return (
     <PopoverHost.Provider value={host}>
@@ -204,9 +193,8 @@ export function AccountsPage() {
         </aside>
         <section className="accounts__detail">
           {/* The selected account's detail, a skeleton until the list loads, the note for an id the router does not
-              hold, and the words of an empty registry. A bare /accounts and the row a confirm created draw no note
-              while the redirect above moves them or the read that lists the row is out: they draw nothing, or the words
-              of an empty registry where the list holds no row. */}
+              hold, and the words of an empty registry. A bare /accounts draws no note while the redirect above moves
+              it: it draws nothing, or the words of an empty registry where the list holds no row. */}
           {selected ? (
             <Descriptions>
               {/* Keyed by the account, so a save still running when the operator moves on answers into its own
@@ -215,7 +203,7 @@ export function AccountsPage() {
             </Descriptions>
           ) : accounts.data === null ? (
             <Skeleton height={400} />
-          ) : accountId !== undefined && accountId !== created?.id ? (
+          ) : accountId !== undefined ? (
             <EmptyState
               title={`No account holds the id ${accountId}`}
               body="The ledger keeps its requests."
@@ -242,16 +230,16 @@ export function AccountsPage() {
         <PairingDialog
           pairing={pairing}
           onClose={() => setPairing(null)}
-          onPaired={(preview, confirmed) => {
+          onPaired={async (preview, confirmed) => {
             const start = pairing?.start ?? null;
             setPairing(null);
-            accounts.reload();
             notify(`Paired ${preview.email}`);
-            if (confirmed.firstPollInFlight) setAwaiting(confirmed.accountId);
-            if (start !== null && 'id' in start) {
-              setCreated(confirmedRow(start.id));
-              navigate(accountAt(location, start.id));
+            if (confirmed.firstPollInFlight) {
+              setAwaiting(confirmed.accountId);
+              setUnlisted(confirmed.accountId);
             }
+            await accounts.reload();
+            if (start !== null && 'id' in start) navigate(accountAt(location, start.id));
           }}
         />
       </div>
@@ -287,7 +275,7 @@ function AccountRow({ account, active, now }: { account: Account; active: boolea
   );
 }
 
-function AccountDetail({ account, awaitingReading, generation, now, onToast, onPair, onChanged, onDeleted, settings }: { account: Account; awaitingReading: boolean; generation: number; now: number; onChanged: () => void; onDeleted: (id: string) => void; onPair: (repair: boolean) => void; onToast: (m: string) => void; settings: Loaded<Settings> }) {
+function AccountDetail({ account, awaitingReading, generation, now, onToast, onPair, onChanged, onDeleted, settings }: { account: Account; awaitingReading: boolean; generation: number; now: number; onChanged: () => Promise<void>; onDeleted: (id: string) => void; onPair: (repair: boolean) => void; onToast: (m: string) => void; settings: Loaded<Settings> }) {
   const navigate = useNavigate();
   const { week } = useAppSettings();
   // An API-key account and a usage-based seat report no plan window, so neither draws the allowance block or the trend,
@@ -325,8 +313,8 @@ function AccountDetail({ account, awaitingReading, generation, now, onToast, onP
     setAnswered(null);
   }
   const current = answered ?? account;
-  // The list holds its refresh while anything here is open or running, and the hold leaves with the detail: Delete
-  // account navigates away inside its action, so the detail can unmount before `busy` clears.
+  // The list holds its refresh while anything here is open or running, and the hold leaves with the detail: the list
+  // read behind Delete account drops the deleted row, so the detail can unmount before `busy` clears.
   useHold(busy || editing || endForm !== null, 'dialog');
   const mounted = useRef(true);
   useEffect(() => {
@@ -354,14 +342,19 @@ function AccountDetail({ account, awaitingReading, generation, now, onToast, onP
   const trendEmptyBody = trendWithheld ? noWindowSentence(account, now) : 'Quota samples appear after the first successful quota fetch.';
   /**
    * The router's answer once it took the change, null once it refused. An editor's refusal reaches its own callout, or
-   * the shell's toast naming the account once the operator left it, since the callout left with the detail.
+   * the shell's toast naming the account once the operator left it, since the callout left with the detail. A `next`
+   * step runs once the list has been read again, with the detail busy until then.
    */
-  const run = async <T,>(action: () => Promise<T>, done: string | ((result: T) => string), onRefused?: (refusal: EditorRefusal) => void): Promise<{ answer: T } | null> => {
+  const run = async <T,>(action: () => Promise<T>, done: string | ((result: T) => string), onRefused?: (refusal: EditorRefusal) => void, next?: () => void): Promise<{ answer: T } | null> => {
     setBusy(true);
     try {
       const answer = await action();
       onToast(typeof done === 'string' ? done : done(answer));
-      onChanged();
+      if (next === undefined) onChanged();
+      else {
+        await onChanged();
+        next();
+      }
       return { answer };
     } catch (e) {
       const message = messageOf(e);
@@ -789,11 +782,15 @@ function AccountDetail({ account, awaitingReading, generation, now, onToast, onP
         open={deleting}
         onClose={() => setDeleting(false)}
         onDelete={() =>
-          void run(async () => {
-            await api.deleteAccount(account.id);
-            onDeleted(account.id);
-            navigate('/accounts');
-          }, 'Deleted')
+          void run(
+            async () => {
+              await api.deleteAccount(account.id);
+              onDeleted(account.id);
+            },
+            'Deleted',
+            undefined,
+            () => navigate('/accounts'),
+          )
         }
       />
     </div>

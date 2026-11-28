@@ -384,7 +384,9 @@ test("a read for other deps never reports the old deps' failed route recovered, 
   assert.deepEqual([seen.at(-1).data, recovered], ['b', []], "key b's answer says nothing of key a's route");
   await show('c');
   down.delete('c');
-  act(() => seen.at(-1).reload());
+  act(() => {
+    seen.at(-1).reload();
+  });
   await settled();
   assert.deepEqual([seen.at(-1).data, recovered], ['c', ['/admin/models/c']], 'Try again on the same deps reports its route recovered');
 });
@@ -444,6 +446,32 @@ test("a pause's end under an out load reads nothing until the next tick", async 
   act(() => clock.tick(30_000));
   assert.deepEqual(calls, ['a', 'b', 'b'], 'the next tick reads');
   await settled();
+});
+
+test('a reload settles when its read lands and not before', async () => {
+  frozen();
+  const reads = held();
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const seen = [];
+  act(() => root.render(h(KeyedProbe, { id: 'a', load: reads.load, seen })));
+  reads.calls[0].resolve('first');
+  await settled();
+  let reloaded = false;
+  let reload = null;
+  act(() => {
+    reload = seen.at(-1).reload().then(() => {
+      reloaded = true;
+    });
+  });
+  await settled();
+  assert.deepEqual([reads.calls.length, reloaded], [2, false], 'the reload reads again, and its read is still out');
+  reads.calls[1].resolve('second');
+  await settled();
+  await reload;
+  assert.equal(seen.at(-1).data, 'second', "the reload settles with its read's answer in the data");
 });
 
 const toast = (id, message, kind, path = null) => ({ id, kind, message, path });
