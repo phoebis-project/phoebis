@@ -2041,8 +2041,8 @@ struct ShareRow<'a> {
     model: &'a str,
     at: i64,
     usage: PinUsage,
-    /// The thinking tokens among `usage.output`.
-    thinking: u64,
+    /// The thinking tokens among `usage.output`, as the attempt reports them.
+    thinking: Option<u64>,
     overage: Option<bool>,
     speed: Option<&'a str>,
     client: Option<&'a str>,
@@ -2062,7 +2062,7 @@ impl Default for ShareRow<'_> {
             model: "claude-fable-5-1",
             at: WEEKDAY_OFF_PEAK,
             usage: usage(1_000, 100),
-            thinking: 0,
+            thinking: None,
             overage: None,
             speed: None,
             client: None,
@@ -2110,7 +2110,7 @@ fn plant_share_at(db: &LedgerDb, row: ShareRow<'_>, prices: &PriceRevisions) {
             cache_write_5m_tokens: Some(row.usage.write_5m),
             cache_write_1h_tokens: Some(row.usage.write_1h),
             output_tokens: Some(row.usage.output),
-            thinking_tokens: Some(row.thinking),
+            thinking_tokens: row.thinking,
             overage_in_use: row.overage,
             speed: row.speed.map(String::from),
             // The landing records no tier for an api_key account, whose rows price in dollars alone.
@@ -3898,7 +3898,7 @@ async fn a_billed_groups_split_answers_both_writes_and_the_thinking_share_beside
                 write_1h: 20_000,
                 output: 10_000,
             },
-            thinking: 4_000,
+            thinking: Some(4_000),
             ..ShareRow::default()
         },
         &prices,
@@ -4004,7 +4004,7 @@ async fn a_plan_funded_groups_equivalent_split_answers_the_same_seven_keys() {
                 write_1h: 200,
                 output: 8_000,
             },
-            thinking: 2_000,
+            thinking: Some(2_000),
             ..ShareRow::default()
         },
         &prices,
@@ -11016,7 +11016,7 @@ async fn a_billed_rows_thinking_share_prices_at_the_entry_in_force_when_each_req
     let (db, _dir) = common::temp_ledger();
     let db = std::sync::Arc::new(db);
     let prices = PriceRevisions::from_yaml(OUTPUT_DOUBLED_IN_ONE_HOUR, "test").unwrap();
-    for (id, minute, thinking) in [("early", 10, 100_000), ("late", 45, 0)] {
+    for (id, minute, thinking) in [("early", 10, Some(100_000)), ("late", 45, None)] {
         plant_share_at(
             &db,
             ShareRow {
@@ -11059,7 +11059,7 @@ async fn a_plan_rows_thinking_share_prices_once_across_a_cost_entry_inside_its_h
     let (db, _dir) = common::temp_ledger();
     let db = std::sync::Arc::new(db);
     let prices = priced_table("claude-sonnet-5-5", 1.0);
-    for (id, minute, thinking) in [("early", 10, 100_000), ("late", 45, 0)] {
+    for (id, minute, thinking) in [("early", 10, Some(100_000)), ("late", 45, None)] {
         plant_share_at(
             &db,
             ShareRow {
