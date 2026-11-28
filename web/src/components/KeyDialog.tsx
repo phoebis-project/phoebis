@@ -6,7 +6,7 @@ import { FEATURE_WORD_VALUES } from '@/api/types';
 import { PatternEditor, useCatalogSuggestions } from '@/components/PatternEditor';
 import { OptionList } from '@/components/ui/OptionList';
 import { Popover } from '@/components/ui/Popover';
-import { IconInfo, IconPlus } from '@/components/ui/icons';
+import { IconPlus } from '@/components/ui/icons';
 import { Badge, Button, CopyButton, Dialog, ErrorState, Expert, Field, GroupedDialog, Input, NumberInput, PageLink, ReadFailed, Refusal, RowActions, Segmented, Select, Skeleton, StaleRefusal, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { clock } from '@/lib/clock';
 import { messageOf, plural } from '@/lib/format';
@@ -254,12 +254,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
   const bodiesOf = (): Record<KeyGroup, ReactNode> => ({
     key: (
       <>
-        {moving && (
-          <div className="callout callout--warning" role="status">
-            <IconInfo size={16} />
-            <div>Moving this key ends its current session pins.</div>
-          </div>
-        )}
+        <Warning when={moving}>Moving this key ends its current session pins.</Warning>
         <div className="cells">
           <Field label="Name" className="cell--half" hint={!existing && name.trim() ? `Id: ${slug(name.trim())}` : undefined}>
             <Input value={name} onChange={(e) => set('name', e.target.value)} placeholder="workstation" autoFocus aria-invalid={invalid('Name')} />

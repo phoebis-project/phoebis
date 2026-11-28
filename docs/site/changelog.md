@@ -110,6 +110,7 @@ the first release, 0.1.0.
   "keepalive". A log filter or an alert that matches the old texts has to change.
 - After an account is created or deleted, the Accounts page moves on once the list has been read again, and a failed
   read behind a new account shows the missing-account note at that account's address.
+- The key dialog's notice on a pool move draws the warning icon and is announced when a move is picked.
 
 ## 0.1.0
 

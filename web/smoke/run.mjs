@@ -11928,6 +11928,34 @@ await forView('/keys', async () => {
   });
   page.unmount();
 });
+// A status region that mounts together with its text is not announced, so the notice on a pool move stands as an empty
+// region in the Key group from the dialog's opening and takes its text once another pool is picked. The mock's laptop,
+// whose edit is canceled.
+await forView('/keys', async () => {
+  const page = await mount('/keys', { now: CLOCK_ORIGIN });
+  [...page.container.querySelectorAll('.card--table tbody tr')].find((r) => r.children[0]?.querySelector('b')?.textContent?.trim() === 'laptop')?.querySelector('.menu__trigger')?.click();
+  await page.settle(120);
+  [...page.container.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === 'Edit')?.click();
+  await page.settle(400);
+  const dlg = openDialogs(page).pop() ?? null;
+  const key = group(dlg, 'Key');
+  const region = key?.querySelector('[role="status"]') ?? null;
+  const before = { children: region?.childElementCount ?? null, text: region?.textContent ?? null };
+  const select = [...(key?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === 'Pool')?.querySelector('select') ?? null;
+  const other = [...(select?.options ?? [])].find((o) => o.value !== select?.value)?.value ?? null;
+  if (select && other !== null) {
+    Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(select, other);
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await page.settle(100);
+  }
+  const after = { icon: (region?.querySelector('svg') ?? null) !== null, same: region !== null && key?.querySelector('[role="status"]') === region, text: region?.textContent?.trim() ?? '' };
+  page.unmount();
+  results.push({
+    name: "/keys the key dialog's notice on a pool move stands empty until a move is picked",
+    ok: region !== null && before.children === 0 && before.text === '' && other !== null && after.same && after.text !== '' && after.icon,
+    missing: [region ? 'a status region in the Key group' : 'no status region in the Key group', `before the pick ${JSON.stringify(before)}`, `picked ${other}`, `behind the pick ${JSON.stringify(after)}`],
+  });
+});
 await forView('/keys', async () => {
   const page = await mount('/keys', { now: CLOCK_ORIGIN });
   const spy = countCalls('listKeys');
