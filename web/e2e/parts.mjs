@@ -70,3 +70,12 @@ export async function fanOut(parts, start) {
   const failed = runs.find((run) => run.status !== 0);
   return { runs, status: failed ? failed.status : 0 };
 }
+
+/**
+ * Prints a walk's failure list and marks the process failed. The process then ends on its own once its output has
+ * drained, which an exit call would cut short on a pipe.
+ */
+export function failWalk(failures) {
+  console.error(`${failures.length} failures:\n  ${failures.join('\n  ')}`);
+  process.exitCode = 1;
+}

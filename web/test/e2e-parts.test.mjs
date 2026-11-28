@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { fanOut, selectParts } from '../e2e/parts.mjs';
 
 const WALK_KEYS = ['light', 'dark', 'light-github', 'dark-github'];
@@ -51,4 +53,15 @@ test('the selection answers the parts its words name and throws on a word that n
   assert.deepEqual(selectParts('rest,light,light', WALK_KEYS), ['light', 'rest']);
   assert.deepEqual(selectParts(undefined, WALK_KEYS), ['light', 'dark', 'light-github', 'dark-github', 'rest']);
   assert.throws(() => selectParts('ligth', WALK_KEYS), /ligth/);
+});
+
+test("a walk's failure list past a pipe's buffer all reaches the pass", async () => {
+  const pass = await fanOut(['light'], () => {
+    const walk = spawn(process.execPath, [fileURLToPath(new URL('./stub-walk.mjs', import.meta.url))], { stdio: ['inherit', 'pipe', 'pipe'] });
+    // Holds the thread, so the walk prints past what its pipe holds and ends before the first chunk is read.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    return walk;
+  });
+  const lines = pass.runs[0].output.filter(({ stream }) => stream === 'stderr').map(({ chunk }) => chunk).join('').trimEnd().split('\n');
+  assert.deepEqual([pass.status, lines[0], lines.at(-1), lines.length], [1, '40000 failures:', '  failure 39999', 40001]);
 });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { keyOf, selectParts, walksOf } from './parts.mjs';
+import { failWalk, keyOf, selectParts, walksOf } from './parts.mjs';
 
 const base = process.env.PHOEBIS_E2E_BASE ?? 'http://127.0.0.1:8081';
 const secret = process.env.PHOEBIS_E2E_SECRET;
@@ -14883,14 +14883,13 @@ try {
 }
 await browser.close().catch((error) => failures.push(`closing the browser: ${error.message}`));
 
-if (failures.length) {
-  console.error(`${failures.length} failures:\n  ${failures.join('\n  ')}`);
-  process.exit(1);
+if (failures.length) failWalk(failures);
+else {
+  // The router's pass under `cargo test` reads its view count off the words before " views in 2 themes", which its
+  // walks, the default palette's two, print.
+  const modes = new Set(walks.map((walk) => walk.mode)).size;
+  const palettes = new Set(walks.map((walk) => walk.palette)).size;
+  const walked = walks.length === 0 ? 'no walk over the views' : `${VIEWS.filter((view) => mock || !view.mockOnly).length} views in ${modes} ${modes === 1 ? 'theme' : 'themes'}${palettes > 1 ? ` under ${palettes} palettes` : ''}`;
+  console.log(`browser pass: ${walked} (${parts.join(', ')}), screenshots under ${shots}`);
+  for (const line of measurements) console.log(`  ${line}`);
 }
-// The router's pass under `cargo test` reads its view count off the words before " views in 2 themes", which its walks,
-// the default palette's two, print.
-const modes = new Set(walks.map((walk) => walk.mode)).size;
-const palettes = new Set(walks.map((walk) => walk.palette)).size;
-const walked = walks.length === 0 ? 'no walk over the views' : `${VIEWS.filter((view) => mock || !view.mockOnly).length} views in ${modes} ${modes === 1 ? 'theme' : 'themes'}${palettes > 1 ? ` under ${palettes} palettes` : ''}`;
-console.log(`browser pass: ${walked} (${parts.join(', ')}), screenshots under ${shots}`);
-for (const line of measurements) console.log(`  ${line}`);

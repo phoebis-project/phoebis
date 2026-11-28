@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { launch } from './launch.mjs';
-import { closingLines, VIEWS } from './parts.mjs';
+import { closingLines, exitAfterDrain, VIEWS } from './parts.mjs';
 
 // Where the run holds several views and `SMOKE_JOBS` is not 1, this starts one runner of this file per view side by
 // side and ends the process.
@@ -33520,11 +33520,11 @@ if (problems.length) {
   for (const p of [...new Set(problems)].slice(0, 30)) console.log('  ' + p);
 }
 const status = failed.length || problems.length ? 1 : 0;
-if (process.send === undefined) process.exit(status);
+if (process.send === undefined) await exitAfterDrain(status);
 else {
   const blockOf = results.map(() => 0);
   for (const { block, count, first } of ran) blockOf.fill(block, first, first + count);
   const report = { blocks: blockCount, checks: results.map((r, i) => [blockOf[i], r.name, r.ok]), peak: process.resourceUsage().maxRSS, ran: ran.map(({ block }) => block), rows: requests.length };
   // The exit waits for the send, so the report leaves ahead of the channel's close.
-  process.send(report, () => process.exit(status));
+  process.send(report, () => exitAfterDrain(status));
 }

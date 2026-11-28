@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { fanOut, jobsOf, joinReports, selectViews, VIEWS } from '../smoke/parts.mjs';
 
 /**
@@ -74,4 +76,39 @@ test('the join keys a check by its block, name and occurrence, and counts a chec
 test('the selection keeps a path outside the list and answers the list where no word names a view', () => {
   assert.deepEqual(selectViews(['/keys', '/nope']), ['/keys', '/nope']);
   assert.deepEqual(selectViews([]), VIEWS);
+});
+
+/**
+ * Holds the thread, so a child prints past what its pipe holds and ends before the first chunk is read. A process that
+ * exits ahead of its piped output then loses the rest on each run, where a reader that keeps up would show it only
+ * now and then.
+ */
+const hold = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const stub = (name) => fileURLToPath(new URL(name, import.meta.url));
+
+test("a runner's lines past a pipe's buffer all reach a launcher that reads late", async () => {
+  const [run] = await fanOut(['/a'], 1, () => {
+    const runner = spawn(process.execPath, [stub('./stub-runner.mjs')], { env: { ...process.env, STUB_LINES: '40000' }, stdio: ['inherit', 'pipe', 'pipe', 'ipc'] });
+    hold(500);
+    return runner;
+  });
+  const lines = run.output.filter(({ stream }) => stream === 'stdout').map(({ chunk }) => chunk).join('').trimEnd().split('\n');
+  assert.deepEqual([lines.length, lines.at(-1), run.status], [40000, 'line 39999', 0]);
+});
+
+test("a launcher's print past a pipe's buffer all reaches a reader that starts late", async () => {
+  // Each stub runner ends with no exit call, so its 14,000 lines reach the launcher whole and a missing line names
+  // the launcher's own exit.
+  const env = { ...process.env, SMOKE_JOBS: '3', SMOKE_ONLY: '/,/accounts,/analytics', STUB_LINES: '14000', STUB_NO_EXIT: '1' };
+  const launcher = spawn(process.execPath, [stub('./stub-launch.mjs')], { env, stdio: ['inherit', 'pipe', 'pipe'] });
+  hold(2000);
+  let text = '';
+  launcher.stdout.on('data', (chunk) => {
+    text += chunk;
+  });
+  launcher.stderr.resume();
+  await new Promise((resolve) => launcher.on('close', resolve));
+  const lines = text.trimEnd().split('\n');
+  assert.deepEqual([lines.filter((line) => line.startsWith('line ')).length, lines.filter((line) => line.startsWith('smoke of ')).length], [42000, 3]);
+  assert.match(lines.at(-1), /^3 views, 3 side by side/);
 });

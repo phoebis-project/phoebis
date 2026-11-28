@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { closingLines, fanOut, jobsOf, joinReports, selectViews, wordsOf } from './parts.mjs';
+import { closingLines, exitAfterDrain, fanOut, jobsOf, joinReports, selectViews, wordsOf } from './parts.mjs';
 
 /** Leads a view's lines, so `grep -e '^smoke of ' -e '^FAIL'` places each failing case under its view. */
 const headerOf = ({ report, seconds, view }) => {
@@ -48,5 +48,5 @@ export async function launch(runner) {
   const failed = runs.filter((run) => run.status !== 0).map((run) => run.view);
   if (failed.length > 0) console.log(`failed: ${failed.join(' ')}`);
   console.log(`${views.length} views, ${limit} side by side, ${Math.round((performance.now() - began) / 1000)} s`);
-  process.exit(failed.length > 0 ? 1 : 0);
+  await exitAfterDrain(failed.length > 0 ? 1 : 0);
 }

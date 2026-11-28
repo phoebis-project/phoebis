@@ -144,3 +144,13 @@ export function closingLines({ blocks, filter, passed, rows, skipped, total }) {
     `fixture rows: ${rows} requests`,
   ];
 }
+
+/**
+ * Ends this process with `status` once its stdout and its stderr have drained, since an exit ahead of a piped stream
+ * drops the text that the pipe has not taken yet. The exit stays, behind the drain, because the smoke's open handles
+ * would hold the process. The promise never settles, so a caller that awaits it runs nothing more.
+ */
+export function exitAfterDrain(status) {
+  process.exitCode = status;
+  return new Promise(() => process.stdout.write('', () => process.stderr.write('', () => process.exit(status))));
+}
