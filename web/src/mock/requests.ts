@@ -397,9 +397,9 @@ export const SECONDARY_WEEK_OVER_AT = clock(13, 3);
  * 09:55 and reads 70% from the 640k-token conversation's placement at 10:52:30, too far along for its rewrite but with
  * room for the two sessions placed just before 11:00, then runs hot, so it leads its pace by the pool's 0.9 margin
  * through the 11:00 shedding round and the shed move after it, and reads spent from the head of 14:02:11. Its 7-day
- * window holds all's ceiling of 0.75 from the walk back's last reading there at 11:46:20 until `SECONDARY_WEEK_OVER_AT`,
- * and reads the walk back's figures from then on: a week over the ceiling with no burn waits an hour before it fires,
- * so the renewal of 14:02:10 reads it inside that wait.
+ * window holds all's ceiling of 0.75 from the walk back's last reading there at 11:46:20 until
+ * `SECONDARY_WEEK_OVER_AT`, and reads the walk back's figures from then on: a week over the ceiling with no burn waits
+ * an hour before it fires, so the renewal of 14:02:10 reads it inside that wait.
  */
 const STORY_READINGS: Record<string, Partial<Record<WindowId, { at: number; utilization: number }[]>>> = {
   nightly: {
@@ -1579,8 +1579,8 @@ function storySeeds(): StorySeed[] {
     answered('secondary', t(10, 59, 10), 7_000, { agentId: 'e90b', id: 'req_f3b6d218-85a', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheWrite5m: 72_000, input: 2_600, output: 1_300 } }),
     answered('secondary', t(10, 58, 59), 3_000, { agentId: 'e90b', id: 'req_e5a1c093-4d7', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheWrite5m: 40_800, input: 1_500, output: 700 } }),
     // The first turn of the session's subagent f2c8, placed on secondary in the minute before the 11:00 round and still
-    // running through it, so the round reads its pin with no prompt size and no burn. It reads no cache, so the rollups'
-    // draws for the hour stay where they were.
+    // running through it, so the round reads its pin with no prompt size and no burn. It reads no cache, so the
+    // rollups' draws for the hour stay where they were.
     answered('secondary', t(10, 59, 40), 30_000, { agentId: 'f2c8', id: 'req_f2c8d417-a60', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', unseeded: true, usage: { cacheWrite5m: 24_300, input: 1_900, output: 1_150 } }),
     answered('research', t(12, 40, 58), 9_000, { agentId: 'main', id: BUDGET_CROSSING_ID, keyId: 'ci', model: HAIKU, requestClass: 'main', session: 'cd9a5904', usage: { input: 6_200, output: 2_900 } }),
     {
@@ -1973,7 +1973,9 @@ function guardrailSeeds(): StorySeed[] {
   ];
 }
 
-/** The ids of the story's seeds that carry a match, the fork rows and the blocked rows: the one source of a mock match. */
+/**
+ * The ids of the story's seeds that carry a match, the fork rows and the blocked rows: the one source of a mock match.
+ */
 export const GUARDRAIL_STORY_IDS: ReadonlySet<string> = new Set(guardrailSeeds().filter((s) => (s.guardrails ?? []).length > 0).map((s) => s.id));
 /** The seeds in the fork's shape, whose captured body is the fork's. */
 const FORK_IDS: ReadonlySet<string> = new Set(guardrailSeeds().filter((s) => s.fork).map((s) => s.id));
@@ -2129,7 +2131,10 @@ const SEATED = new Set<string>();
  * seconds after the load, below rows a page read at the load already shows.
  */
 const LATE_REQUEST_ID = 'req_7a3f0c26-d81';
-/** Past the first auto reload poll of a page read as the mock loads, so that poll lands nothing and a later one lands it. */
+/**
+ * Past the first auto reload poll of a page read as the mock loads, so that poll lands nothing and a later one lands
+ * it.
+ */
 const LATE_LANDING_MS = 6_000;
 let landings: Map<string, number> | null = null;
 
@@ -3677,9 +3682,9 @@ const HOUR_PROBE_LEAD = 55 * MINUTE;
 /**
  * The work pool keeps the idle notebook session's cache warm after its one long-context turn, and the session never
  * comes back: the hour recipe's one probe finds the entry gone ahead of its expiry and writes the prefix again on the
- * hour, the pool's one-hour idle window then runs out, and the probe settles wasted on that limit. That write costs more
- * than the credits studio's sessions earn in the pool, so the pool's probes cost more than they saved, the story's one
- * pool whose net saving reads under zero.
+ * hour, the pool's one-hour idle window then runs out, and the probe settles wasted on that limit. That write costs
+ * more than the credits studio's sessions earn in the pool, so the pool's probes cost more than they saved, the story's
+ * one pool whose net saving reads under zero.
  */
 function idleWarming(rows: RequestLog[]): HourlyRollup[] {
   const r = rows.find((x) => x.id === IDLE_NOTEBOOK_REQUEST_ID);
