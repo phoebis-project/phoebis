@@ -1318,9 +1318,14 @@ export const FLEET_SESSION_ID = '8b1f4c2e-6a93-4d07-b5e2-3c9a7f1d4e68';
 export const WORKSHOP_SESSION_ID = '4a7c2e9b-1d58-4f36-b0e3-7c5a9d2f1e84';
 /** The sessions whose pins' cache entries live for an hour: five of studio's notebook sessions and the workshop's. */
 const HOUR_ENTRY_SESSION_IDS: ReadonlySet<string> = new Set([ACCOUNT_BOUND_SESSION_ID, MARKED_SESSION_IDS[0], MARKED_SESSION_IDS[1], OPENING_SESSION_IDS[1], SLOWED_SESSION_ID, WORKSHOP_SESSION_ID]);
+/**
+ * The shortest lifetime of a cache entry, the router's and the upstream's: no entry ends inside it, so a turn that
+ * reads its cache expired stands at least that far behind the report that wrote the entry.
+ */
+export const SHORTEST_CACHE_LIFETIME = 5 * MINUTE;
 /** The TTL of the cache entries of a session's pins, as each pin's line carries it in `cacheTtlMs`. The walk's
  *  expiry and the lines both read it, so the fact on an attempt and the line cannot part. */
-export const pinCacheTtlOf = (sessionId: string | null): number => (sessionId !== null && HOUR_ENTRY_SESSION_IDS.has(sessionId) ? HOUR : 5 * MINUTE);
+export const pinCacheTtlOf = (sessionId: string | null): number => (sessionId !== null && HOUR_ENTRY_SESSION_IDS.has(sessionId) ? HOUR : SHORTEST_CACHE_LIFETIME);
 const releasedAtRequest = new Set<string>();
 /**
  * The ids of the requests whose pin's row carried the router's mark of an ended agent at the request, as their serving
@@ -2125,11 +2130,6 @@ const pinEndOf = (r: Pick<RequestLog, 'kind'>, last: Attempt, renews: boolean): 
   return r.kind === 'count_tokens' ? 'keep' : 'place';
 };
 
-/**
- * The shortest lifetime of a cache entry, the router's and the upstream's: no entry ends inside it, so a turn that
- * reads its cache expired stands at least that far behind the report that wrote the entry.
- */
-const SHORTEST_CACHE_LIFETIME = 5 * MINUTE;
 /** The rows in the order the streams drew them, which the passes that draw per row walk, so a seated row keeps its
  *  draws. */
 const DRAWN_ORDER: readonly RequestLog[] = [...REQUESTS];

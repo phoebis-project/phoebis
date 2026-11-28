@@ -20,7 +20,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
 import { SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SLOWED_SESSION_ID, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, failsOver, holds, inOverageAt, migrationAt, oauthWindows, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, requestById, resentInPlace, stateAt, sweepAfter, type CooldownRow } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, failsOver, holds, inOverageAt, migrationAt, oauthWindows, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, requestById, resentInPlace, stateAt, sweepAfter, type CooldownRow } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -32,7 +32,6 @@ import { DAY, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, OVERFLOW_LAPSED_AT, OVERFLO
 const RULES = ['spent', 'overage', 'return_to_plan', 'drain', 'shed'] as const;
 const FAILOVER_REASONS = ['cooldown', 'fast_lane'];
 const FIVE_HOURS = 5 * HOUR;
-const FIVE_MINUTES = 5 * MINUTE;
 /** How long a booking lives before the purge expires it, the router's `IN_FLIGHT_RECLAIM_MS`. */
 const RESERVATION_MS = HOUR;
 
@@ -343,11 +342,11 @@ function obstacleOf(a: Account, pool: PoolSeed, at: number, model: string, fast:
 
 /** The prefix TTL the pool's rules give a request: the plan's per class and model, the metered rules on a key. */
 function ttlOf(pool: PoolSeed, kind: Account['kind'], subagent: boolean, model: string): number {
-  if (!pool.cacheTtl.enabled) return FIVE_MINUTES;
+  if (!pool.cacheTtl.enabled) return SHORTEST_CACHE_LIFETIME;
   const rules = kind === 'api_key' ? pool.cacheTtl.metered : pool.cacheTtl.plan;
   const rule = rules.models.find((m) => m.model === model);
   const ttl = subagent ? (rule?.subagent ?? rules.subagent) : (rule?.main ?? rules.main);
-  return ttl === '1h' ? HOUR : FIVE_MINUTES;
+  return ttl === '1h' ? HOUR : SHORTEST_CACHE_LIFETIME;
 }
 
 const entry = (boundary: string, o: { at: number; depth: number; prefixTokens: number; refusedBy?: string | null; ttlMs: number; writtenAt: number }): PrefixEntry => ({
@@ -2238,7 +2237,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
     const prefix: Spec['prefix'] = {};
     const rung = s?.placement ?? null;
     if (rung && rung.rung !== 'with_main') {
-      const ttl = pool ? ttlOf(pool, accountById.get(a.accountId)?.kind ?? 'oauth', r.agentId !== 'main', r.canonicalModel) : FIVE_MINUTES;
+      const ttl = pool ? ttlOf(pool, accountById.get(a.accountId)?.kind ?? 'oauth', r.agentId !== 'main', r.canonicalModel) : SHORTEST_CACHE_LIFETIME;
       const boundary = rung.rung === 'static' ? staticBoundary(r.agentId, rung.depth) : `message|${r.sessionId ?? r.id}|${rung.depth}`;
       const found = entry(boundary, { at: start, depth: rung.depth, prefixTokens: rung.prefixTokens, ttlMs: ttl, writtenAt: start - 2 * MINUTE });
       prefix[a.accountId] = rung.rung === 'static' ? { static: found, staticMatch: found } : { content: found, contentMatch: found };
@@ -2425,7 +2424,7 @@ function storySpecs(): Spec[] {
   const at =(id: string, seq: number, attempt: number, when: number, kind: DecisionKind, accountId: string | null, extra: Partial<Spec> = {}): Spec => ({ accountId, at: when, attempt, attempted: [], kind, pin: 'none', request: requestById.get(id)!, seq, story: true, ...extra });
   const live = (cause = 'continues_pin', idleMs = 60_000, warmth: 'cold' | 'refresh' | 'untouched' = 'refresh') => ({ cause, idleMs, warmth });
   const mainStatic = (when: number, writtenAt: number, refusedBy: string | null = null) => entry(staticBoundary('main', 2), { at: when, depth: 2, prefixTokens: 31_200, refusedBy, ttlMs: HOUR, writtenAt });
-  const cohort = (when: number, refusedBy: string | null = null) => entry(staticBoundary('e90b', 1), { at: when, depth: 1, prefixTokens: 18_400, refusedBy, ttlMs: FIVE_MINUTES, writtenAt: t(14, 19, 52) });
+  const cohort = (when: number, refusedBy: string | null = null) => entry(staticBoundary('e90b', 1), { at: when, depth: 1, prefixTokens: 18_400, refusedBy, ttlMs: SHORTEST_CACHE_LIFETIME, writtenAt: t(14, 19, 52) });
   const message = (session: string, depth: number, prefixTokens: number, when: number, writtenAt: number, ttlMs: number) => entry(`message|${sessionId(session)}|${depth}`, { at: when, depth, prefixTokens, ttlMs, writtenAt });
   const placedStatic: Placement = { depth: 2, prefixTokens: 31_200, rung: 'static' };
   // Secondary's sessions burn its 5-hour window at their sum while the round runs and its marks are pending.
@@ -2474,7 +2473,7 @@ function storySpecs(): Spec[] {
   };
   const TIE_SCORE = 0.003;
   const tieBurns = { nightly: { five_hour: 0.02, seven_day: spareOf('nightly') - TIE_SCORE }, primary: { five_hour: 0.03, seven_day: spareOf('primary') - TIE_SCORE } };
-  const overflowStatic = (when: number) => entry(staticBoundary('main', 2), { at: when, depth: 2, prefixTokens: 31_200, ttlMs: FIVE_MINUTES, writtenAt: when - 2 * MINUTE });
+  const overflowStatic = (when: number) => entry(staticBoundary('main', 2), { at: when, depth: 2, prefixTokens: 31_200, ttlMs: SHORTEST_CACHE_LIFETIME, writtenAt: when - 2 * MINUTE });
   return [
     // Two of the round's sessions placed on secondary just before it. Every pin a beat renews or moves is a request's.
     at('req_e5a1c093-4d7', 1, 1, t(10, 58, 59), 'placed', 'secondary'),
@@ -2497,7 +2496,7 @@ function storySpecs(): Spec[] {
       inFlight: overflowFull,
       pin: live('continues_pin', 560_000),
       pinFigures: { burn: { five_hour: 0.0142, seven_day: 0.0016 }, tokens: 88_000 },
-      prefix: { secondary: { content: message('c64358b5', 10, 72_000, t(11, 8, 30), t(11, 6, 2), FIVE_MINUTES), contentMatch: null } },
+      prefix: { secondary: { content: message('c64358b5', 10, 72_000, t(11, 8, 30), t(11, 6, 2), SHORTEST_CACHE_LIFETIME), contentMatch: null } },
       rule: 'shed',
     }),
     // The desktop Fable conversation's morning on primary, whose week leaves a room of about 0.31 all morning. While
