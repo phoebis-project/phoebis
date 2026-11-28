@@ -39,7 +39,7 @@
       },
       "attempted": [],
       "holds": [],
-      "registry_revision": 72,
+      "registry_revision": 74,
       "body_tokens": 0
     },
     "pin": {
@@ -221,7 +221,9 @@
         "runway_ms": null,
         "fit": "fits",
         "binding": null,
-        "burn": {},
+        "burn": {
+          "seven_day_fable": 0.0
+        },
         "factor": null
       },
       {
@@ -443,7 +445,7 @@
       "in_overage": false,
       "pin_written": {
         "action": "created",
-        "epoch": 11,
+        "epoch": 16,
         "lane": "claude-sonnet-5|standard|none|-",
         "refresh_stamped": true,
         "hashes_stamped": true

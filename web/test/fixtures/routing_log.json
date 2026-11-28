@@ -4,7 +4,7 @@
     "rows": [
       {
         "type": "event",
-        "id": 143,
+        "id": 153,
         "at": 1791721060000,
         "kind": "router_started",
         "account_id": null,
@@ -28,7 +28,7 @@
       },
       {
         "type": "event",
-        "id": 103,
+        "id": 113,
         "at": 1791721000065,
         "kind": "registry_changed",
         "account_id": null,
@@ -52,7 +52,7 @@
       },
       {
         "type": "event",
-        "id": 101,
+        "id": 111,
         "at": 1791721000064,
         "kind": "registry_changed",
         "account_id": null,
@@ -76,7 +76,7 @@
       },
       {
         "type": "event",
-        "id": 98,
+        "id": 108,
         "at": 1791721000063,
         "kind": "registry_changed",
         "account_id": null,
@@ -100,7 +100,7 @@
       },
       {
         "type": "event",
-        "id": 97,
+        "id": 107,
         "at": 1791721000062,
         "kind": "registry_changed",
         "account_id": null,
@@ -134,7 +134,7 @@
       },
       {
         "type": "event",
-        "id": 96,
+        "id": 106,
         "at": 1791721000061,
         "kind": "registry_changed",
         "account_id": null,
@@ -1188,7 +1188,7 @@
       },
       {
         "type": "event",
-        "id": 95,
+        "id": 105,
         "at": 1791721000060,
         "kind": "registry_changed",
         "account_id": null,
@@ -2242,7 +2242,7 @@
       },
       {
         "type": "event",
-        "id": 94,
+        "id": 104,
         "at": 1791721000059,
         "kind": "registry_changed",
         "account_id": null,
@@ -2266,7 +2266,7 @@
       },
       {
         "type": "event",
-        "id": 93,
+        "id": 103,
         "at": 1791721000058,
         "kind": "registry_changed",
         "account_id": null,
@@ -2290,7 +2290,7 @@
       },
       {
         "type": "event",
-        "id": 92,
+        "id": 102,
         "at": 1791721000057,
         "kind": "registry_changed",
         "account_id": null,
@@ -2314,7 +2314,7 @@
       },
       {
         "type": "event",
-        "id": 91,
+        "id": 101,
         "at": 1791721000056,
         "kind": "registry_changed",
         "account_id": null,
@@ -2338,7 +2338,7 @@
       },
       {
         "type": "event",
-        "id": 90,
+        "id": 100,
         "at": 1791721000055,
         "kind": "registry_changed",
         "account_id": null,
@@ -2362,7 +2362,7 @@
       },
       {
         "type": "event",
-        "id": 89,
+        "id": 99,
         "at": 1791721000054,
         "kind": "registry_changed",
         "account_id": null,
@@ -2386,7 +2386,7 @@
       },
       {
         "type": "event",
-        "id": 88,
+        "id": 98,
         "at": 1791721000053,
         "kind": "registry_changed",
         "account_id": null,
@@ -2410,7 +2410,7 @@
       },
       {
         "type": "event",
-        "id": 87,
+        "id": 97,
         "at": 1791721000052,
         "kind": "registry_changed",
         "account_id": null,
@@ -2434,7 +2434,7 @@
       },
       {
         "type": "event",
-        "id": 86,
+        "id": 96,
         "at": 1791721000051,
         "kind": "registry_changed",
         "account_id": null,
@@ -2458,7 +2458,7 @@
       },
       {
         "type": "event",
-        "id": 85,
+        "id": 95,
         "at": 1791721000050,
         "kind": "registry_changed",
         "account_id": null,
@@ -2482,7 +2482,7 @@
       },
       {
         "type": "event",
-        "id": 84,
+        "id": 94,
         "at": 1791721000049,
         "kind": "registry_changed",
         "account_id": null,
@@ -2506,7 +2506,7 @@
       },
       {
         "type": "event",
-        "id": 83,
+        "id": 93,
         "at": 1791721000048,
         "kind": "registry_changed",
         "account_id": null,
@@ -2530,7 +2530,7 @@
       },
       {
         "type": "event",
-        "id": 82,
+        "id": 92,
         "at": 1791721000047,
         "kind": "registry_changed",
         "account_id": null,
@@ -2554,7 +2554,7 @@
       },
       {
         "type": "event",
-        "id": 81,
+        "id": 91,
         "at": 1791721000046,
         "kind": "registry_changed",
         "account_id": null,
@@ -2578,7 +2578,7 @@
       },
       {
         "type": "event",
-        "id": 80,
+        "id": 90,
         "at": 1791721000045,
         "kind": "registry_changed",
         "account_id": null,
@@ -2602,7 +2602,7 @@
       },
       {
         "type": "event",
-        "id": 79,
+        "id": 89,
         "at": 1791721000044,
         "kind": "registry_changed",
         "account_id": null,
@@ -2626,7 +2626,7 @@
       },
       {
         "type": "event",
-        "id": 78,
+        "id": 88,
         "at": 1791721000043,
         "kind": "registry_changed",
         "account_id": null,
@@ -2650,7 +2650,7 @@
       },
       {
         "type": "event",
-        "id": 77,
+        "id": 87,
         "at": 1791721000042,
         "kind": "registry_changed",
         "account_id": null,
@@ -2674,7 +2674,7 @@
       },
       {
         "type": "event",
-        "id": 76,
+        "id": 86,
         "at": 1791721000041,
         "kind": "registry_changed",
         "account_id": null,
@@ -2698,7 +2698,7 @@
       },
       {
         "type": "event",
-        "id": 75,
+        "id": 85,
         "at": 1791721000040,
         "kind": "registry_changed",
         "account_id": null,
@@ -2722,7 +2722,7 @@
       },
       {
         "type": "event",
-        "id": 74,
+        "id": 84,
         "at": 1791721000039,
         "kind": "registry_changed",
         "account_id": null,
@@ -2746,7 +2746,7 @@
       },
       {
         "type": "event",
-        "id": 73,
+        "id": 83,
         "at": 1791721000038,
         "kind": "registry_changed",
         "account_id": null,
@@ -2770,7 +2770,7 @@
       },
       {
         "type": "event",
-        "id": 72,
+        "id": 82,
         "at": 1791721000037,
         "kind": "registry_changed",
         "account_id": null,
@@ -2794,7 +2794,7 @@
       },
       {
         "type": "event",
-        "id": 71,
+        "id": 81,
         "at": 1791721000036,
         "kind": "registry_changed",
         "account_id": null,
@@ -2818,7 +2818,7 @@
       },
       {
         "type": "event",
-        "id": 70,
+        "id": 80,
         "at": 1791721000035,
         "kind": "registry_changed",
         "account_id": null,
@@ -2842,7 +2842,7 @@
       },
       {
         "type": "event",
-        "id": 69,
+        "id": 79,
         "at": 1791721000034,
         "kind": "registry_changed",
         "account_id": null,
@@ -2866,7 +2866,7 @@
       },
       {
         "type": "event",
-        "id": 68,
+        "id": 78,
         "at": 1791721000033,
         "kind": "registry_changed",
         "account_id": null,
@@ -2890,7 +2890,7 @@
       },
       {
         "type": "event",
-        "id": 67,
+        "id": 77,
         "at": 1791721000032,
         "kind": "registry_changed",
         "account_id": null,
@@ -2914,7 +2914,7 @@
       },
       {
         "type": "event",
-        "id": 66,
+        "id": 76,
         "at": 1791721000031,
         "kind": "registry_changed",
         "account_id": null,
@@ -2938,7 +2938,7 @@
       },
       {
         "type": "event",
-        "id": 65,
+        "id": 75,
         "at": 1791721000030,
         "kind": "registry_changed",
         "account_id": null,
@@ -2962,7 +2962,7 @@
       },
       {
         "type": "event",
-        "id": 64,
+        "id": 74,
         "at": 1791721000029,
         "kind": "registry_changed",
         "account_id": null,
@@ -2986,7 +2986,7 @@
       },
       {
         "type": "event",
-        "id": 63,
+        "id": 73,
         "at": 1791721000028,
         "kind": "registry_changed",
         "account_id": null,
@@ -3010,7 +3010,7 @@
       },
       {
         "type": "event",
-        "id": 62,
+        "id": 72,
         "at": 1791721000027,
         "kind": "registry_changed",
         "account_id": null,
@@ -3034,7 +3034,7 @@
       },
       {
         "type": "event",
-        "id": 61,
+        "id": 71,
         "at": 1791721000026,
         "kind": "registry_changed",
         "account_id": null,
@@ -3058,7 +3058,7 @@
       },
       {
         "type": "event",
-        "id": 60,
+        "id": 70,
         "at": 1791721000025,
         "kind": "registry_changed",
         "account_id": null,
@@ -3082,7 +3082,7 @@
       },
       {
         "type": "event",
-        "id": 59,
+        "id": 69,
         "at": 1791721000024,
         "kind": "registry_changed",
         "account_id": null,
@@ -3106,7 +3106,7 @@
       },
       {
         "type": "event",
-        "id": 58,
+        "id": 68,
         "at": 1791721000023,
         "kind": "registry_changed",
         "account_id": null,
@@ -3130,7 +3130,7 @@
       },
       {
         "type": "event",
-        "id": 57,
+        "id": 67,
         "at": 1791721000022,
         "kind": "registry_changed",
         "account_id": null,
@@ -3154,7 +3154,7 @@
       },
       {
         "type": "event",
-        "id": 56,
+        "id": 66,
         "at": 1791721000021,
         "kind": "registry_changed",
         "account_id": null,
@@ -3178,7 +3178,7 @@
       },
       {
         "type": "event",
-        "id": 55,
+        "id": 65,
         "at": 1791721000020,
         "kind": "registry_changed",
         "account_id": null,
@@ -3202,7 +3202,7 @@
       },
       {
         "type": "event",
-        "id": 54,
+        "id": 64,
         "at": 1791721000019,
         "kind": "registry_changed",
         "account_id": null,
@@ -3226,7 +3226,7 @@
       },
       {
         "type": "event",
-        "id": 53,
+        "id": 63,
         "at": 1791721000018,
         "kind": "registry_changed",
         "account_id": null,
@@ -3250,7 +3250,7 @@
       },
       {
         "type": "event",
-        "id": 52,
+        "id": 62,
         "at": 1791721000017,
         "kind": "registry_changed",
         "account_id": null,
@@ -3274,7 +3274,7 @@
       },
       {
         "type": "event",
-        "id": 51,
+        "id": 61,
         "at": 1791721000016,
         "kind": "registry_changed",
         "account_id": null,
@@ -3298,7 +3298,7 @@
       },
       {
         "type": "event",
-        "id": 50,
+        "id": 60,
         "at": 1791721000015,
         "kind": "registry_changed",
         "account_id": null,
@@ -3322,7 +3322,7 @@
       },
       {
         "type": "event",
-        "id": 49,
+        "id": 59,
         "at": 1791721000014,
         "kind": "registry_changed",
         "account_id": null,
@@ -3346,7 +3346,7 @@
       },
       {
         "type": "event",
-        "id": 48,
+        "id": 58,
         "at": 1791721000013,
         "kind": "registry_changed",
         "account_id": null,
@@ -3370,7 +3370,7 @@
       },
       {
         "type": "event",
-        "id": 47,
+        "id": 57,
         "at": 1791721000012,
         "kind": "registry_changed",
         "account_id": null,
@@ -3394,7 +3394,7 @@
       },
       {
         "type": "event",
-        "id": 46,
+        "id": 56,
         "at": 1791721000011,
         "kind": "registry_changed",
         "account_id": null,
@@ -3418,7 +3418,7 @@
       },
       {
         "type": "event",
-        "id": 45,
+        "id": 55,
         "at": 1791721000010,
         "kind": "registry_changed",
         "account_id": null,
@@ -3442,7 +3442,7 @@
       },
       {
         "type": "event",
-        "id": 44,
+        "id": 54,
         "at": 1791721000009,
         "kind": "registry_changed",
         "account_id": null,
@@ -3466,7 +3466,7 @@
       },
       {
         "type": "event",
-        "id": 43,
+        "id": 53,
         "at": 1791721000008,
         "kind": "registry_changed",
         "account_id": null,
@@ -3490,7 +3490,7 @@
       },
       {
         "type": "event",
-        "id": 42,
+        "id": 52,
         "at": 1791721000007,
         "kind": "registry_changed",
         "account_id": null,
@@ -3514,7 +3514,7 @@
       },
       {
         "type": "event",
-        "id": 41,
+        "id": 51,
         "at": 1791721000006,
         "kind": "registry_changed",
         "account_id": null,
@@ -3538,7 +3538,7 @@
       },
       {
         "type": "event",
-        "id": 40,
+        "id": 50,
         "at": 1791721000005,
         "kind": "registry_changed",
         "account_id": null,
@@ -3562,7 +3562,7 @@
       },
       {
         "type": "event",
-        "id": 39,
+        "id": 49,
         "at": 1791721000004,
         "kind": "registry_changed",
         "account_id": null,
@@ -3586,7 +3586,7 @@
       },
       {
         "type": "event",
-        "id": 38,
+        "id": 48,
         "at": 1791721000003,
         "kind": "registry_changed",
         "account_id": null,
@@ -3610,7 +3610,7 @@
       },
       {
         "type": "event",
-        "id": 37,
+        "id": 47,
         "at": 1791721000002,
         "kind": "registry_changed",
         "account_id": null,
@@ -3869,7 +3869,7 @@
         "fact": [
           {
             "key": "epoch",
-            "value": 10,
+            "value": 15,
             "unit": "count",
             "entity": null
           }
@@ -4478,7 +4478,7 @@
       },
       {
         "type": "event",
-        "id": 142,
+        "id": 152,
         "at": 1791721000000,
         "kind": "limit_reset_claimed",
         "account_id": "business",
@@ -4500,7 +4500,7 @@
           "label": "Launch reset",
           "outcome": "used",
           "reason": null,
-          "request_id": "d55f2af6-d04f-403c-983c-b71c71a68ff2",
+          "request_id": "f98c9947-0769-4585-9744-0c02155d95b1",
           "resets_left": 0,
           "result": "reset",
           "status": 200,
@@ -4509,7 +4509,7 @@
       },
       {
         "type": "event",
-        "id": 121,
+        "id": 131,
         "at": 1791721000000,
         "kind": "window_cleared",
         "account_id": "business",
@@ -4531,7 +4531,7 @@
       },
       {
         "type": "event",
-        "id": 114,
+        "id": 124,
         "at": 1791721000000,
         "kind": "cooldown_set",
         "account_id": "direct",
@@ -4552,7 +4552,7 @@
       },
       {
         "type": "event",
-        "id": 113,
+        "id": 123,
         "at": 1791721000000,
         "kind": "cooldown_set",
         "account_id": "business",
@@ -4573,7 +4573,7 @@
       },
       {
         "type": "event",
-        "id": 112,
+        "id": 122,
         "at": 1791721000000,
         "kind": "cooldown_cleared",
         "account_id": "business",
@@ -4591,7 +4591,7 @@
       },
       {
         "type": "event",
-        "id": 111,
+        "id": 121,
         "at": 1791721000000,
         "kind": "fast_credits_changed",
         "account_id": "business",
@@ -4616,7 +4616,7 @@
       },
       {
         "type": "event",
-        "id": 110,
+        "id": 120,
         "at": 1791721000000,
         "kind": "overage_ended",
         "account_id": "business",
@@ -4633,7 +4633,7 @@
       },
       {
         "type": "event",
-        "id": 108,
+        "id": 118,
         "at": 1791721000000,
         "kind": "pin_migrated",
         "account_id": "direct",
@@ -4647,7 +4647,7 @@
         "detail": {
           "agent_id": "main",
           "from_account": "business",
-          "epoch": 14,
+          "epoch": 19,
           "reason": "spent",
           "fit": "fits",
           "runway_ms": null,
@@ -4657,7 +4657,7 @@
       },
       {
         "type": "event",
-        "id": 107,
+        "id": 117,
         "at": 1791721000000,
         "kind": "window_spent",
         "account_id": "business",
@@ -4678,7 +4678,7 @@
       },
       {
         "type": "event",
-        "id": 106,
+        "id": 116,
         "at": 1791721000000,
         "kind": "registry_changed",
         "account_id": "business",
@@ -4702,7 +4702,7 @@
       },
       {
         "type": "event",
-        "id": 105,
+        "id": 115,
         "at": 1791721000000,
         "kind": "pin_migrated",
         "account_id": "direct",
@@ -4716,7 +4716,7 @@
         "detail": {
           "agent_id": "main",
           "from_account": "business",
-          "epoch": 13,
+          "epoch": 18,
           "reason": "paused",
           "fit": "fits",
           "runway_ms": null,
@@ -4729,7 +4729,7 @@
       },
       {
         "type": "event",
-        "id": 104,
+        "id": 114,
         "at": 1791721000000,
         "kind": "registry_changed",
         "account_id": "business",
@@ -4753,7 +4753,7 @@
       },
       {
         "type": "event",
-        "id": 102,
+        "id": 112,
         "at": 1791721000000,
         "kind": "pin_created",
         "account_id": "business",
@@ -4766,12 +4766,12 @@
         "actor": null,
         "detail": {
           "agent_id": "main",
-          "epoch": 12
+          "epoch": 17
         }
       },
       {
         "type": "event",
-        "id": 100,
+        "id": 110,
         "at": 1791721000000,
         "kind": "pin_created",
         "account_id": "business",
@@ -4784,12 +4784,12 @@
         "actor": null,
         "detail": {
           "agent_id": "main",
-          "epoch": 11
+          "epoch": 16
         }
       },
       {
         "type": "event",
-        "id": 99,
+        "id": 109,
         "at": 1791721000000,
         "kind": "pin_created",
         "account_id": "business",
@@ -4802,7 +4802,141 @@
         "actor": null,
         "detail": {
           "agent_id": "main",
-          "epoch": 10
+          "epoch": 15
+        }
+      },
+      {
+        "type": "event",
+        "id": 39,
+        "at": 1791721000000,
+        "kind": "registry_changed",
+        "account_id": null,
+        "key_id": "tablet",
+        "pool_id": null,
+        "session_id": null,
+        "agent_id": null,
+        "model": null,
+        "request_id": null,
+        "actor": "admin",
+        "detail": {
+          "kind": "key_created",
+          "target": "tablet",
+          "diff": {
+            "label": "Tablet",
+            "pool_id": "slowed",
+            "enabled": true,
+            "expires_at": null,
+            "model_rules": [],
+            "model_rules_mode": "extend",
+            "long_context_twins": true,
+            "companion_permissions": [
+              "allowance",
+              "keepalive"
+            ],
+            "body_capture_hours": null,
+            "prefix": "GsNUtPJ1",
+            "auto_mode_server": null,
+            "feature_accounts": {
+              "artifacts": {
+                "mode": "inherit",
+                "account_id": null
+              },
+              "connectors": {
+                "mode": "inherit",
+                "account_id": null
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "event",
+        "id": 38,
+        "at": 1791721000000,
+        "kind": "registry_changed",
+        "account_id": null,
+        "key_id": null,
+        "pool_id": "slowed",
+        "session_id": null,
+        "agent_id": null,
+        "model": null,
+        "request_id": null,
+        "actor": "admin",
+        "detail": {
+          "kind": "pool_members_set",
+          "target": "slowed",
+          "diff": {
+            "members": [
+              {
+                "account_id": "slowed-plan",
+                "priority": 0,
+                "budget_daily_usd": null,
+                "budget_monthly_usd": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "event",
+        "id": 37,
+        "at": 1791721000000,
+        "kind": "registry_changed",
+        "account_id": null,
+        "key_id": null,
+        "pool_id": "slowed",
+        "session_id": null,
+        "agent_id": null,
+        "model": null,
+        "request_id": null,
+        "actor": "admin",
+        "detail": {
+          "kind": "pool_created",
+          "target": "slowed",
+          "diff": {
+            "label": "Slowed",
+            "enabled": true,
+            "strategy": "priority",
+            "affinity_ttl_seconds": 7200,
+            "overage_policy": "prefer_plan",
+            "five_hour_ceiling": 0.95,
+            "weekly_ceiling": 1.0,
+            "model_rules": [],
+            "body_capture_hours": 0,
+            "prefer_subscription": true,
+            "shed_cap": 0.5,
+            "burn_average_seconds": 1800,
+            "shed_dwell_seconds": 900,
+            "load_shedding": true,
+            "fable_reservation_shedding": false,
+            "migrate_when_spent": true,
+            "warm_sessions": "when_needed",
+            "slow_down": true,
+            "slow_down_stretch_seconds": 600,
+            "slow_down_hold_seconds": 60,
+            "retry_in_place_seconds": 60,
+            "in_flight_cap": 16,
+            "overage_move_grace_minutes": 30,
+            "wind_down_minutes": 30,
+            "return_to_plan": "always",
+            "return_to_plan_dwell_seconds": 900,
+            "cache_ttl": {},
+            "cache_diagnostics": false,
+            "thinking_diagnostics": false,
+            "affinity_mode": "always",
+            "subagent_placement": "by_strategy",
+            "session_placement": "by_strategy",
+            "min_shared_prefix_tokens": 20000,
+            "auto_mode_server": true,
+            "feature_accounts": {
+              "artifacts": null,
+              "connectors": null
+            },
+            "keepalive.enabled": false,
+            "keepalive.max_idle_seconds": 3600,
+            "keepalive.max_parked_seconds": null,
+            "keepalive.scheduled_horizon_seconds": null
+          }
         }
       },
       {
@@ -5352,7 +5486,7 @@
       },
       {
         "type": "event",
-        "id": 109,
+        "id": 119,
         "at": 1791720940000,
         "kind": "overage_started",
         "account_id": "business",
@@ -5366,8 +5500,76 @@
         "detail": null
       },
       {
+        "type": "decision",
+        "request_id": "r-slowed-2",
+        "seq": 1,
+        "attempt": 1,
+        "attempt_count": null,
+        "at": 1791719800000,
+        "kind": "renewed",
+        "probe": false,
+        "key_id": "tablet",
+        "pool_id": "slowed",
+        "session_id": "s-slowed",
+        "agent_id": "main",
+        "model": "claude-sonnet-4-6",
+        "account_id": "slowed-plan",
+        "from_account_id": null,
+        "by": {
+          "kind": "none",
+          "value": "",
+          "tier": null
+        },
+        "fact": [
+          {
+            "key": "five_hour",
+            "value": 0.8,
+            "unit": "percent",
+            "entity": null
+          }
+        ],
+        "rule": null,
+        "strategy": "priority",
+        "tier": null,
+        "rung": null,
+        "score": null,
+        "runner_up": null,
+        "skipped": 0,
+        "warmth": {
+          "verdict": "refresh",
+          "cause": "chainless"
+        },
+        "hold": null,
+        "exhaustion": null,
+        "refusal": null,
+        "fast": false,
+        "cache": null,
+        "status": null
+      },
+      {
         "type": "event",
-        "id": 124,
+        "id": 46,
+        "at": 1791719800000,
+        "kind": "slow_down_started",
+        "account_id": "slowed-plan",
+        "key_id": null,
+        "pool_id": "slowed",
+        "session_id": null,
+        "agent_id": null,
+        "model": null,
+        "request_id": null,
+        "actor": null,
+        "detail": {
+          "factor": 0.4430979057915315,
+          "stretch_ms": 4677978,
+          "threshold_ms": 600000,
+          "demand": 0.14508241507230088,
+          "reset": 1791728200000
+        }
+      },
+      {
+        "type": "event",
+        "id": 134,
         "at": 1791719320000,
         "kind": "slow_down_ended",
         "account_id": "business",
@@ -5410,7 +5612,7 @@
       },
       {
         "type": "event",
-        "id": 117,
+        "id": 127,
         "at": 1791718840000,
         "kind": "mark_cleared",
         "account_id": "business",
@@ -5435,7 +5637,7 @@
       },
       {
         "type": "event",
-        "id": 118,
+        "id": 128,
         "at": 1791718480000,
         "kind": "reservation_expired",
         "account_id": "business",
@@ -5458,7 +5660,7 @@
       },
       {
         "type": "event",
-        "id": 141,
+        "id": 151,
         "at": 1791718420000,
         "kind": "registry_changed",
         "account_id": null,
@@ -5486,7 +5688,7 @@
       },
       {
         "type": "event",
-        "id": 140,
+        "id": 150,
         "at": 1791718360000,
         "kind": "refresh_uncertain",
         "account_id": "business",
@@ -5504,7 +5706,7 @@
       },
       {
         "type": "event",
-        "id": 139,
+        "id": 149,
         "at": 1791718300000,
         "kind": "refresh_failed",
         "account_id": "business",
@@ -5545,7 +5747,7 @@
       },
       {
         "type": "event",
-        "id": 138,
+        "id": 148,
         "at": 1791718240000,
         "kind": "refresh_succeeded",
         "account_id": "business",
@@ -5564,7 +5766,7 @@
       },
       {
         "type": "event",
-        "id": 137,
+        "id": 147,
         "at": 1791718180000,
         "kind": "account_state_changed",
         "account_id": "business",
@@ -5584,7 +5786,7 @@
       },
       {
         "type": "event",
-        "id": 136,
+        "id": 146,
         "at": 1791718120000,
         "kind": "ledger_gap",
         "account_id": null,
@@ -5602,7 +5804,7 @@
       },
       {
         "type": "event",
-        "id": 123,
+        "id": 133,
         "at": 1791718120000,
         "kind": "slow_down_started",
         "account_id": "business",
@@ -5623,7 +5825,7 @@
       },
       {
         "type": "event",
-        "id": 135,
+        "id": 145,
         "at": 1791718060000,
         "kind": "budget_period_ended",
         "account_id": "business",
@@ -5642,7 +5844,7 @@
       },
       {
         "type": "event",
-        "id": 134,
+        "id": 144,
         "at": 1791718000000,
         "kind": "budget_reached",
         "account_id": "business",
@@ -5663,7 +5865,7 @@
       },
       {
         "type": "event",
-        "id": 133,
+        "id": 143,
         "at": 1791717940000,
         "kind": "catalog_changed",
         "account_id": "business",
@@ -5686,7 +5888,7 @@
       },
       {
         "type": "event",
-        "id": 127,
+        "id": 137,
         "at": 1791717880000,
         "kind": "poll_backoff_ended",
         "account_id": "business",
@@ -5706,7 +5908,7 @@
       },
       {
         "type": "event",
-        "id": 116,
+        "id": 126,
         "at": 1791717820000,
         "kind": "mark_cleared",
         "account_id": "business",
@@ -5731,7 +5933,7 @@
       },
       {
         "type": "event",
-        "id": 126,
+        "id": 136,
         "at": 1791717760000,
         "kind": "poll_backoff_started",
         "account_id": "business",
@@ -5752,7 +5954,7 @@
       },
       {
         "type": "event",
-        "id": 122,
+        "id": 132,
         "at": 1791717700000,
         "kind": "window_reset",
         "account_id": "business",
@@ -5775,7 +5977,7 @@
       },
       {
         "type": "event",
-        "id": 130,
+        "id": 140,
         "at": 1791717640000,
         "kind": "poll_failed",
         "account_id": "business",
@@ -5795,7 +5997,7 @@
       },
       {
         "type": "event",
-        "id": 120,
+        "id": 130,
         "at": 1791717640000,
         "kind": "wind_down_started",
         "account_id": "business",
@@ -5814,7 +6016,7 @@
       },
       {
         "type": "event",
-        "id": 132,
+        "id": 142,
         "at": 1791717580000,
         "kind": "plan_restored",
         "account_id": "business",
@@ -5834,7 +6036,7 @@
       },
       {
         "type": "event",
-        "id": 119,
+        "id": 129,
         "at": 1791717580000,
         "kind": "warm_prefix_expired",
         "account_id": "direct",
@@ -5861,7 +6063,7 @@
       },
       {
         "type": "event",
-        "id": 131,
+        "id": 141,
         "at": 1791717520000,
         "kind": "plan_ended",
         "account_id": "business",
@@ -5881,7 +6083,7 @@
       },
       {
         "type": "event",
-        "id": 129,
+        "id": 139,
         "at": 1791717520000,
         "kind": "poll_backoff_ended",
         "account_id": "business",
@@ -5901,7 +6103,7 @@
       },
       {
         "type": "event",
-        "id": 115,
+        "id": 125,
         "at": 1791717520000,
         "kind": "shedding_round",
         "account_id": "business",
@@ -5971,7 +6173,7 @@
       },
       {
         "type": "event",
-        "id": 128,
+        "id": 138,
         "at": 1791717460000,
         "kind": "poll_backoff_started",
         "account_id": "business",
@@ -5992,7 +6194,7 @@
       },
       {
         "type": "event",
-        "id": 125,
+        "id": 135,
         "at": 1791717460000,
         "kind": "shedding_round",
         "account_id": "business",

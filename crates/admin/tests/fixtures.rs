@@ -122,14 +122,14 @@ fn shape_reads_a_member_that_only_a_later_element_of_an_array_carries() {
 
 /// Every secret this capture plants or the router mints for it, bound where it is created so a seed that
 /// grows a new one has to name it here as well. The two literals are the harness's own configuration.
-fn planted(access_token: &str, refresh_token: &str, key_secret: &str) -> Vec<String> {
+fn planted(access_token: &str, refresh_token: &str, key_secrets: &[&str]) -> Vec<String> {
     let mut needles: Vec<String> = ["admin-secret", "sk-ant-"]
         .into_iter()
         .map(str::to_string)
         .collect();
     needles.push(access_token.into());
     needles.push(refresh_token.into());
-    needles.push(key_secret.into());
+    needles.extend(key_secrets.iter().map(|secret| secret.to_string()));
     needles
 }
 
@@ -430,6 +430,33 @@ const FABLE_FACTOR: f64 = 0.25;
 /// The share of the Fable week in `business`'s one seeded clock hour, the peak hour that a reservation reads.
 const FABLE_HOUR_SHARE: f64 = 0.01;
 
+/// The model of the burning pin of `slowed-plan`, which no other pin of the capture draws.
+const SLOWED_MODEL: &str = "claude-sonnet-4-6";
+
+/// The model of the pin of `s-marked`, which no other pin of the capture draws.
+const MARKED_MODEL: &str = "claude-fable-5-2";
+
+/// The capture's burn rate: one input token a second burns the whole window an hour, on two windows alone. The 5-hour
+/// window of `SLOWED_MODEL` is the one the slow-down's stretch test reads. The Fable week of `MARKED_MODEL` is the one
+/// the round on `business` fires on, so the 5-hour window of `business`, which the spent story reads at its wall, stays
+/// unpriced. Every other pin and window prices nothing, as the harness's pricer answers without a rate, so no other
+/// pin's figures move.
+fn seeded_rate(
+    window: &str,
+    _entrypoint: Option<&str>,
+    _tier: &str,
+    model: &str,
+    burn: &phoebis_store::PinBurn,
+    _at: i64,
+) -> Option<f64> {
+    matches!(
+        (model, window),
+        (SLOWED_MODEL, phoebis_routing::FIVE_HOUR)
+            | (MARKED_MODEL, phoebis_routing::SEVEN_DAY_FABLE)
+    )
+    .then(|| burn.input / 3_600.0)
+}
+
 /// Waits until the ledger's mirror has copied the newest registry change past `baseline`, the store's newest change id
 /// when the rig built its parts. The mirror copies on a tick of its own, so without the wait the rows a later write
 /// lands take their ids from the host's speed. The newest change is matched by its `at`, `kind` and `target`, and the
@@ -491,8 +518,75 @@ async fn every_route_is_captured_and_holds_its_shape() {
         })
         .unwrap();
     assert!(hour_landed, "the Fable hour lands on the seeded account");
-    let parts =
-        common::admin_parts_full_on_polled(store, clock_cell, MIRROR_POLL, FABLE_FACTOR).await;
+    // Both tokens are bound rather than written inline, so the no-secret guard reads the exact values this seed plants.
+    let access_token = "oat-fixture";
+    let refresh_token = "ort-fixture";
+    // A Max 5x account that the pool `slowed` below slows, so the account fixtures carry the slow-down entry the router
+    // writes, its `slow_down` the one member of an account row that no other seed gives a value. Paired on the seed's
+    // two bound tokens with its tier named ahead of the router's start, so the snapshot the router loads holds it and
+    // the mirror counts no pairing of it. The capture's one account on its tier.
+    store
+        .insert_account(&AccountRow {
+            label: "Slowed plan".into(),
+            identity: Some(Identity {
+                account_uuid: "00000000-0000-4000-8000-000000000013".into(),
+                email: "slowed@example.invalid".into(),
+                organization_uuid: Some("00000000-0000-4000-8000-000000000014".into()),
+            }),
+            state_cause: StateCause::Paired,
+            ..AccountRow::for_tests("slowed-plan", AccountKind::Oauth)
+        })
+        .unwrap();
+    store
+        .commit_credentials(
+            "slowed-plan",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new(access_token),
+                refresh_token: Some(Secret::new(refresh_token)),
+                issued_at: common::NOW,
+                expires_at: common::NOW + 3_600_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
+    store.set_profile(
+        "slowed-plan",
+        r#"{"account":{"uuid":"p","email":"slowed@example.invalid","display_name":"Slowed"},"organization":{"uuid":"q","name":"Slowed Org","organization_type":"claude_max","billing_type":"stripe_subscription","rate_limit_tier":"default_claude_max_5x","has_extra_usage_enabled":false}}"#,
+        &SubscriptionRow {
+            tier: Some("default_claude_max_5x".into()),
+            since: None,
+            trial_ends_at: None,
+        },
+    ).unwrap();
+    // `business` and `direct` read bound on `claude-fable-5`, the model of `s-dropped` and of no other pin, so that pin's
+    // move to `direct` drops the thinking it holds of `business` and the pin fixtures carry a drop's size and cost, two
+    // members that no other seed gives a value. Stored ahead of the router's start, which loads the pairs once.
+    store
+        .write_routing(|tx| {
+            tx.replace_thinking_binding(&phoebis_store::ThinkingBindingRow {
+                model: "claude-fable-5".into(),
+                account_a: "business".into(),
+                incarnation_a: 1,
+                account_b: "direct".into(),
+                incarnation_b: 1,
+                bound: true,
+                observed_at: common::NOW - 20 * 3_600_000,
+            })
+        })
+        .unwrap();
+    let parts = common::admin_parts_full_on_polled_rated(
+        store,
+        clock_cell,
+        MIRROR_POLL,
+        FABLE_FACTOR,
+        seeded_rate,
+    )
+    .await;
     // The mirror's own starting point, since the harness writes the registry before it spawns the ledger and never
     // after.
     let baseline = parts
@@ -524,10 +618,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .store
         .set_state("business", AccountState::Ready, StateCause::Paired)
         .unwrap();
-    // Far from expiry, so reading usage never triggers a refresh of its own against the fake. Both tokens are
-    // bound rather than written inline, so the no-secret guard reads the exact values this seed plants.
-    let access_token = "oat-fixture";
-    let refresh_token = "ort-fixture";
+    // Far from expiry, so reading usage never triggers a refresh of its own against the fake.
     parts
         .store
         .commit_credentials(
@@ -790,7 +881,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .to_string();
     // The key's generation is the stamp the store gave it, read back rather than assumed.
     let key_generation = parts.store.api_key("desktop").unwrap().unwrap().created_at;
-    let planted = planted(access_token, refresh_token, &key_secret);
+    let planted = planted(access_token, refresh_token, &[&key_secret]);
     let mut key_created = created.clone();
     // No fixture carries a secret shaped like a real one, so the stand-in stays whatever the capture mints.
     key_created["secret"] = j!("phoebis-fixture");
@@ -2968,6 +3059,371 @@ async fn every_route_is_captured_and_holds_its_shape() {
             input_transformations: None,
         })
         .await;
+    // The pool `slowed` with the slow-down on, a stretch of ten minutes and a hold of a minute, over its one member,
+    // `slowed-plan`, so the pool fixtures carry the switch on and the account fixtures a slowed account. Its TTL of two
+    // hours keeps the account's pin, placed a minute before the routing log's hour, through the capture, and its label
+    // sorts after Main's, so `main` stays the list's first pool. Its key `tablet` holds that pin.
+    let response = post(app, "/admin/pools", r#"{"id":"slowed","label":"Slowed","strategy":"priority","affinity_ttl_seconds":7200,"slow_down":true,"slow_down_stretch_seconds":600,"slow_down_hold_seconds":60,"members":[{"account_id":"slowed-plan","priority":0}]}"#, Some(&cookie)).await;
+    assert_eq!(response.status(), 201, "the slowed pool is created");
+    let tablet = json(
+        post(
+            app,
+            "/admin/keys",
+            r#"{"id":"tablet","label":"Tablet","pool_id":"slowed"}"#,
+            Some(&cookie),
+        )
+        .await,
+    )
+    .await;
+    let tablet_secret = tablet["secret"]
+        .as_str()
+        .expect("a created key answers its secret once")
+        .to_string();
+    let planted = crate::planted(access_token, refresh_token, &[&key_secret, &tablet_secret]);
+    let tablet_generation = parts.store.api_key("tablet").unwrap().unwrap().created_at;
+    mirror_caught_up(&parts, baseline).await;
+    // The seeds of a marked, a dropped, a bound and a fast pin, the members no other seed gives a value. The four pins
+    // sit under `desktop` on `business`, placed 26 hours back on a clock stepped there: outside the trailing day the
+    // analytics read, and past the thirty burn averages after which a burn reads zero, so the marked pin's priced burn
+    // reads nothing at the capture's instant and no figure of `business` that a story reads moves. The stepped clock
+    // keeps each of them inside the pool's TTL for a purge until its last renewal below, and no admin route is asked
+    // while it stands, since a session's idle time reads the clock.
+    let back = now - 26 * 3_600_000;
+    parts
+        .clock_cell
+        .store(back + 300_000, std::sync::atomic::Ordering::SeqCst);
+    let on_business = |model: &str| -> Vec<_> {
+        phoebis_routing::resolve(&parts.router.snapshot(), &key_row, model, model)
+            .expect("the pool's model rules allow the model")
+            .into_iter()
+            .filter(|c| c.account_id == "business")
+            .collect()
+    };
+    let pin_of = |answer: &phoebis_routing::SelectAnswer, what: &str| match &answer.result {
+        phoebis_routing::SelectResult::Selected(selection) => selection
+            .pin
+            .clone()
+            .expect("a session's selection holds a pin"),
+        other => panic!("{what} answers a selection, not {other:?}"),
+    };
+    // `s-dropped`: a pin of `claude-fable-5` that holds 9,000 tokens of thinking of `business`, so its move to `direct`,
+    // whose pair with `business` reads bound on that model, drops them, and the pin fixtures carry the drop's size and
+    // cost. Placed ahead of the marked pin, so its fresh placement finds no warm priced pin to book a burn by.
+    let dropped_model = "claude-fable-5";
+    let answer = parts
+        .router
+        .select(phoebis_routing::SelectRequest {
+            canonical_model: dropped_model.into(),
+            folded_model: dropped_model.into(),
+            candidates: on_business(dropped_model),
+            now: back,
+            received_at: back,
+            lane: lane_key(dropped_model, "standard", "none", "-"),
+            ..asked(&parts, key_generation, "r-dropped", 1, Some("s-dropped"))
+        })
+        .await
+        .unwrap();
+    let dropped_pin = pin_of(&answer, "the dropped session's one member");
+    drop(answer);
+    parts
+        .router
+        .report(phoebis_routing::Report::PinRenewed {
+            pin: dropped_pin.clone(),
+            now: back + 1_000,
+            usage: Some(phoebis_routing::PinUsage {
+                input: 46_000,
+                ..phoebis_routing::PinUsage::default()
+            }),
+            keepalive: false,
+            cache_ttl_ms: 300_000,
+            fast: false,
+            turn_end: phoebis_routing::RenewalEnd::Turn,
+            thinking_tokens: Some(9_000),
+            input_transformations: None,
+        })
+        .await;
+    // `s-marked`: a pin of `MARKED_MODEL`, the one pin the capture's rate prices on the Fable week. Its 18,000 input
+    // tokens fold over the pool's 30-minute average to ten a second, ten Fable weeks an hour, so with the week at 0.12
+    // its projection five hours out reads far over the wall and the round below marks it, and the pin fixtures carry a
+    // mark.
+    let answer = parts
+        .router
+        .select(phoebis_routing::SelectRequest {
+            canonical_model: MARKED_MODEL.into(),
+            folded_model: MARKED_MODEL.into(),
+            candidates: on_business(MARKED_MODEL),
+            now: back + 2_000,
+            received_at: back + 2_000,
+            lane: lane_key(MARKED_MODEL, "standard", "none", "-"),
+            ..asked(&parts, key_generation, "r-marked", 1, Some("s-marked"))
+        })
+        .await
+        .unwrap();
+    let marked_pin = pin_of(&answer, "the marked session's one member");
+    drop(answer);
+    parts
+        .router
+        .report(phoebis_routing::Report::PinRenewed {
+            pin: marked_pin.clone(),
+            now: back + 3_000,
+            usage: Some(phoebis_routing::PinUsage {
+                input: 18_000,
+                ..phoebis_routing::PinUsage::default()
+            }),
+            keepalive: false,
+            cache_ttl_ms: 300_000,
+            fast: false,
+            turn_end: phoebis_routing::RenewalEnd::Turn,
+            thinking_tokens: None,
+            input_transformations: None,
+        })
+        .await;
+    // The next two turns of `s-dropped` run through its pin with every member of the pool a candidate. Each runs the
+    // shed rule on `business`: the first stamps the Fable week over the wall, and the second, past the wait that a wall
+    // minutes out sets, fires the round that marks the week's one priced pin. The pin of the turns holds no priced burn,
+    // so the round leaves it where it stands.
+    for (request_id, at) in [
+        ("r-dropped-2", back + 60_000),
+        ("r-dropped-3", back + 240_000),
+    ] {
+        let answer = parts
+            .router
+            .select(phoebis_routing::SelectRequest {
+                canonical_model: dropped_model.into(),
+                folded_model: dropped_model.into(),
+                candidates: phoebis_routing::resolve(
+                    &parts.router.snapshot(),
+                    &key_row,
+                    dropped_model,
+                    dropped_model,
+                )
+                .expect("the pool's model rules allow the model"),
+                now: at,
+                received_at: at,
+                lane: lane_key(dropped_model, "standard", "none", "-"),
+                ..asked(&parts, key_generation, request_id, 1, Some("s-dropped"))
+            })
+            .await
+            .unwrap();
+        match &answer.result {
+            phoebis_routing::SelectResult::Selected(selection) => assert_eq!(
+                selection.account.id, "business",
+                "the dropped session's turn stays on its pin's account"
+            ),
+            other => panic!("the dropped session's turn answers a selection, not {other:?}"),
+        }
+        drop(answer);
+    }
+    // `s-bound`: a main turn of `claude-sonnet-5` whose body holds account state, so its pin reads account-bound, and
+    // its answer's 12,000 input tokens give the pin a size beside the move cost that no round can price for it.
+    let answer = parts
+        .router
+        .select(phoebis_routing::SelectRequest {
+            candidates: on_business("claude-sonnet-5"),
+            portability: phoebis_routing::Portability::Hold,
+            now: back + 245_000,
+            received_at: back + 245_000,
+            ..asked(&parts, key_generation, "r-bound", 1, Some("s-bound"))
+        })
+        .await
+        .unwrap();
+    let bound_pin = pin_of(&answer, "the bound session's one member");
+    drop(answer);
+    parts
+        .router
+        .report(phoebis_routing::Report::PinRenewed {
+            pin: bound_pin.clone(),
+            now: back + 246_000,
+            usage: Some(phoebis_routing::PinUsage {
+                input: 12_000,
+                ..phoebis_routing::PinUsage::default()
+            }),
+            keepalive: false,
+            cache_ttl_ms: 300_000,
+            fast: false,
+            turn_end: phoebis_routing::RenewalEnd::Turn,
+            thinking_tokens: None,
+            input_transformations: None,
+        })
+        .await;
+    // `s-fast`: a turn of `claude-sonnet-5` on the fast lane, answered fast, so its pin reads fast. A fast request books
+    // nothing.
+    let fast_lane = lane_key("claude-sonnet-5", "fast", "none", "-");
+    let answer = parts
+        .router
+        .select(phoebis_routing::SelectRequest {
+            candidates: on_business("claude-sonnet-5"),
+            now: back + 250_000,
+            received_at: back + 250_000,
+            lane: fast_lane,
+            fast: true,
+            ..asked(&parts, key_generation, "r-fast", 1, Some("s-fast"))
+        })
+        .await
+        .unwrap();
+    let fast_pin = pin_of(&answer, "the fast session's one member");
+    drop(answer);
+    parts
+        .router
+        .report(phoebis_routing::Report::PinRenewed {
+            pin: fast_pin.clone(),
+            now: back + 251_000,
+            usage: Some(phoebis_routing::PinUsage {
+                input: 7_000,
+                ..phoebis_routing::PinUsage::default()
+            }),
+            keepalive: false,
+            cache_ttl_ms: 300_000,
+            fast: true,
+            turn_end: phoebis_routing::RenewalEnd::Turn,
+            thinking_tokens: None,
+            input_transformations: None,
+        })
+        .await;
+    // The four renewed at last inside the pool's TTL and before the capture's instant, a minute apart, with no usage, so
+    // no burn folds again, a purge at the capture's clock keeps each pin, and each session sorts behind the rows renewed
+    // at the capture's instant.
+    for (pin, at) in [
+        (marked_pin, now - 240_000),
+        (bound_pin, now - 180_000),
+        (dropped_pin, now - 120_000),
+        (fast_pin, now - 60_000),
+    ] {
+        parts
+            .router
+            .report(phoebis_routing::Report::PinRenewed {
+                pin,
+                now: at,
+                usage: None,
+                keepalive: false,
+                cache_ttl_ms: 300_000,
+                fast: false,
+                turn_end: phoebis_routing::RenewalEnd::Turn,
+                thinking_tokens: None,
+                input_transformations: None,
+            })
+            .await;
+    }
+    let pins = parts.router.pins().await.unwrap();
+    assert!(
+        pins.iter()
+            .any(|p| p.session_id == "s-marked" && p.mark.is_some()),
+        "the round marks the Fable week's one priced pin: {pins:?}"
+    );
+    parts
+        .clock_cell
+        .store(now, std::sync::atomic::Ordering::SeqCst);
+    // `slowed-plan` at 0.8 of its 5-hour window with the reset two hours out, read ahead of its pin's placement, and the
+    // ledger's sample of the same head, so the account's hour in the analytics carries a 5-hour peak beside its pin.
+    let slowed_bucket = phoebis_ledger::bucket_of(placed_at - 60_000);
+    parts
+        .router
+        .report(phoebis_routing::Report::Sample {
+            account_id: "slowed-plan".into(),
+            sample: phoebis_routing::UtilizationSample {
+                observed_at: slowed_bucket * 1_000,
+                ..Default::default()
+            }
+            .with(
+                phoebis_routing::FIVE_HOUR,
+                phoebis_routing::WindowReading {
+                    utilization: 0.8,
+                    reset: Some(now + 7_200_000),
+                    observed_at: slowed_bucket * 1_000,
+                    source: phoebis_routing::WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+            incarnation: 1,
+            source_request_id: None,
+        })
+        .await;
+    parts
+        .db
+        .insert_samples(
+            &[QuotaSampleRecord {
+                account_id: "slowed-plan".into(),
+                bucket: slowed_bucket,
+                window: "five_hour".into(),
+                utilization: Some(0.8),
+                reset_at: Some(now + 7_200_000),
+                source: phoebis_ledger::SampleSource::Head,
+                observed_at: slowed_bucket * 1_000,
+            }],
+            None,
+        )
+        .unwrap();
+    // Its pin `s-slowed` under `tablet`, placed a minute before the routing log's hour, its turn's 270 input tokens
+    // folded over the pool's 30-minute average to 0.15 a second, 0.15 of the window an hour at the capture's rate. Its
+    // next turn, twenty minutes before the capture's instant, reads the window reaching the ceiling of 0.95 more than an
+    // hour before its reset, a stretch past the pool's ten minutes, so the selection slows the account and opens its
+    // span there, inside the hour after which the purge drops an entry that no selection wrote again. At the capture's
+    // instant the span has stood two thirds of the 30-minute average, so its ramp reads apart from the speed of 1 that
+    // no hold moved.
+    let slowed_turn = |request_id: &str, at: i64| {
+        let snapshot = parts.router.snapshot();
+        let tablet_row = snapshot
+            .key("tablet")
+            .expect("the tablet key is in the snapshot")
+            .clone();
+        phoebis_routing::SelectRequest {
+            key_id: "tablet".into(),
+            key_generation: tablet_generation,
+            canonical_model: SLOWED_MODEL.into(),
+            folded_model: SLOWED_MODEL.into(),
+            candidates: phoebis_routing::resolve(
+                &snapshot,
+                &tablet_row,
+                SLOWED_MODEL,
+                SLOWED_MODEL,
+            )
+            .expect("the slowed pool allows the model"),
+            now: at,
+            received_at: at,
+            lane: lane_key(SLOWED_MODEL, "standard", "none", "-"),
+            ..asked(&parts, key_generation, request_id, 1, Some("s-slowed"))
+        }
+    };
+    let answer = parts
+        .router
+        .select(slowed_turn("r-slowed", placed_at))
+        .await
+        .unwrap();
+    let slowed_pin = pin_of(&answer, "the slowed session's one member");
+    drop(answer);
+    let slowed_at = now - 1_200_000;
+    parts
+        .router
+        .report(phoebis_routing::Report::PinRenewed {
+            pin: slowed_pin,
+            now: slowed_at - 60_000,
+            usage: Some(phoebis_routing::PinUsage {
+                input: 270,
+                ..phoebis_routing::PinUsage::default()
+            }),
+            keepalive: false,
+            cache_ttl_ms: 300_000,
+            fast: false,
+            turn_end: phoebis_routing::RenewalEnd::Turn,
+            thinking_tokens: None,
+            input_transformations: None,
+        })
+        .await;
+    let answer = parts
+        .router
+        .select(slowed_turn("r-slowed-2", slowed_at))
+        .await
+        .unwrap();
+    drop(answer);
+    let slowed = parts.router.projections("slowed").await.unwrap();
+    assert!(
+        slowed
+            .iter()
+            .filter_map(|p| p.slow_down)
+            .any(|entry| entry.factor < 1.0),
+        "the selection slows the account: {slowed:?}"
+    );
     for (name, route) in [
         ("account", "/admin/accounts/business"),
         ("account_catalog", "/admin/accounts/business/catalog"),
@@ -3992,10 +4448,10 @@ async fn routing_stories(
         },
     );
 
-    // The kinds no report or route of this harness writes, each as its writer builds it: the harness's router prices
-    // no burn, so it marks no pin, books no reservation and slows no account, and the round, its mark leaving with the
-    // pin's move, another pin's mark healed, a booking its request ended without usage and a slow-down's span are
-    // seeded here.
+    // The kinds no story of this harness writes, each as its writer builds it: the harness's router prices the burn of
+    // two seeded pins alone, the marked pin, whose round ran 26 hours back, and the slowed account's pin, so no story
+    // marks a pin, books a reservation or slows an account, and the round, its mark leaving with the pin's move, another
+    // pin's mark healed, a booking its request ended without usage and a slow-down's span are seeded here.
     let at = |minute: i64| hour_ago + minute * 60_000;
     let routed = [
         RouterEvent::SheddingRound {

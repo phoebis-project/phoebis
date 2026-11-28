@@ -1902,7 +1902,7 @@ test('a decision record decodes its six blocks and the completion', () => {
   assert.deepEqual(r.walk[5].facts[0], { accountId: null, key: 'depth', unit: 'count', value: 1 });
   assert.deepEqual(r.walk[1].facts[0], { accountId: 'business', key: 'standing', unit: null, value: 'eligible' });
   assert.deepEqual([r.outcome.kind, r.outcome.accountId, r.outcome.rung], ['placed', 'business', { depth: 1, prefixTokens: 31200, rung: 'static' }]);
-  assert.deepEqual(r.outcome.pinWritten, { action: 'created', epoch: 11, hashesStamped: true, lane: 'claude-sonnet-5|standard|none|-', refreshStamped: true });
+  assert.deepEqual(r.outcome.pinWritten, { action: 'created', epoch: 16, hashesStamped: true, lane: 'claude-sonnet-5|standard|none|-', refreshStamped: true });
   assert.deepEqual(r.outcome.pinEvents, [{ kind: 'pin_created', reason: null }]);
   assert.equal(r.outcome.completion.hit, true);
   assert.deepEqual(r.outcome.completion.cacheMapWritten, [{ accountId: 'business', depth: 1, prefixTokens: 31200, tier: 'message', ttlMs: 300_000 }]);
@@ -2504,7 +2504,7 @@ test("a pool's pin decodes each nullable member as the capture holds it", () => 
   // held to the first captured row that holds a value for it.
   const pins = fixture('pool_pins').pins.map(d.decodePoolPin);
   assert.deepEqual(
-    { burn: pins[0].burn, burnAt: pins[5].burnAt, burnUnit: pins[0].burnUnit, burnWindow: pins[0].burnWindow, moveCost: pins[5].moveCost, moveSize: pins[5].moveSize, warmUntil: pins[0].warmUntil },
+    { burn: pins[3].burn, burnAt: pins[9].burnAt, burnUnit: pins[3].burnUnit, burnWindow: pins[3].burnWindow, moveCost: pins[9].moveCost, moveSize: pins[9].moveSize, warmUntil: pins[3].warmUntil },
     { burn: 0, burnAt: '2026-10-11T12:16:40.000Z', burnUnit: 'window_share', burnWindow: 'five_hour', moveCost: 0.0010833333333333333, moveSize: 52_000, warmUntil: '2026-10-11T12:21:40.000Z' },
   );
 });

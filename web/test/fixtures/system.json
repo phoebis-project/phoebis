@@ -10,7 +10,7 @@
     "dead": [],
     "ledger": {
       "schema_version": 6,
-      "written": 72,
+      "written": 90,
       "dropped": 0,
       "write_failures": 0,
       "write_retries": 0,

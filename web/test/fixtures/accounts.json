@@ -536,6 +536,96 @@
         "spend": null
       },
       {
+        "id": "slowed-plan",
+        "companion_id": "2d886c84",
+        "kind": "oauth",
+        "label": "Slowed plan",
+        "enabled": true,
+        "canceled": false,
+        "plan_ended_at": null,
+        "state": "ready",
+        "funding_retry_at": null,
+        "identity": {
+          "email": "slowed@example.invalid",
+          "account_uuid": "00000000-0000-4000-8000-000000000013",
+          "organization_uuid": "00000000-0000-4000-8000-000000000014"
+        },
+        "credential": {
+          "access_expires_at": 1791724600000,
+          "refresh_expires_at": null,
+          "generation": 1,
+          "last_refresh_at": null,
+          "last_error": null,
+          "quarantined": false
+        },
+        "lifecycle_generation": 1,
+        "revision": 4294967297,
+        "cooldowns": [],
+        "overage": null,
+        "profile": {
+          "billing_type": "stripe_subscription",
+          "display_name": "Slowed",
+          "has_extra_usage_enabled": false,
+          "organization_name": "Slowed Org",
+          "organization_type": "claude_max",
+          "plan_display_name": null,
+          "rate_limit_tier": "default_claude_max_5x"
+        },
+        "subscription": {
+          "plan": "max_5x",
+          "tier": "default_claude_max_5x",
+          "since": null,
+          "trial_ends_at": null,
+          "ends_at": null
+        },
+        "windows": [
+          {
+            "id": "five_hour",
+            "utilization": 0.8,
+            "resets_at": 1791728200000,
+            "observed_at": 1791717000000,
+            "projection": 0.9489755911374229,
+            "horizon": 1791728200000,
+            "burn": 0.07448779556871143,
+            "demand": 0.07448779556871143,
+            "lead": 0.20000000000000007
+          }
+        ],
+        "slow_down": {
+          "factor": 0.4430979057915315,
+          "speed": 1.0,
+          "since": 1791719800000,
+          "ramp": 0.6666666666666666,
+          "stretch_ms": 4677978,
+          "threshold_ms": 600000,
+          "stretch_projection": 1.1143452326566519,
+          "hold_ms": 60000
+        },
+        "fast_lane": null,
+        "feature_grants": [
+          "artifacts"
+        ],
+        "limit_resets": null,
+        "extra_usage": null,
+        "pool": {
+          "pool_id": "slowed",
+          "priority": 0
+        },
+        "requests": {
+          "last_24h": 0,
+          "last_7d": 0,
+          "lifetime": 0
+        },
+        "usage": {
+          "error": null,
+          "fetched_at": 1791717000000,
+          "held_until": null,
+          "poll": null
+        },
+        "usage_based": false,
+        "spend": null
+      },
+      {
         "id": "usage-seat",
         "companion_id": "4d142e3b",
         "kind": "oauth",

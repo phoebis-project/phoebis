@@ -210,7 +210,7 @@ test("a pool's pins are one GET under the pool's encoded id, and answer the body
   const body = JSON.parse(readFileSync(new URL('./fixtures/pool_pins.json', import.meta.url), 'utf8')).body;
   const calls = stub(() => answer(200, body));
   const pins = await new HttpApi().listPoolPins('team/a');
-  assert.deepEqual([calls.map((c) => [c.init.method ?? 'GET', c.url]), pins.length, pins[0].keyId], [[['GET', '/admin/pools/team%2Fa/pins']], 8, 'desktop']);
+  assert.deepEqual([calls.map((c) => [c.init.method ?? 'GET', c.url]), pins.length, pins[0].keyId], [[['GET', '/admin/pools/team%2Fa/pins']], 12, 'desktop']);
 });
 
 test('the accounts list is one GET, and no usage route is read', async () => {

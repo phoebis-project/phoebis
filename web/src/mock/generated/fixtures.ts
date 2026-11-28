@@ -983,6 +983,96 @@ export const FIXTURES: Record<string, Fixture> = {
           "spend": null
         },
         {
+          "id": "slowed-plan",
+          "companion_id": "2d886c84",
+          "kind": "oauth",
+          "label": "Slowed plan",
+          "enabled": true,
+          "canceled": false,
+          "plan_ended_at": null,
+          "state": "ready",
+          "funding_retry_at": null,
+          "identity": {
+            "email": "slowed@example.invalid",
+            "account_uuid": "00000000-0000-4000-8000-000000000013",
+            "organization_uuid": "00000000-0000-4000-8000-000000000014"
+          },
+          "credential": {
+            "access_expires_at": 1791724600000,
+            "refresh_expires_at": null,
+            "generation": 1,
+            "last_refresh_at": null,
+            "last_error": null,
+            "quarantined": false
+          },
+          "lifecycle_generation": 1,
+          "revision": 4294967297,
+          "cooldowns": [],
+          "overage": null,
+          "profile": {
+            "billing_type": "stripe_subscription",
+            "display_name": "Slowed",
+            "has_extra_usage_enabled": false,
+            "organization_name": "Slowed Org",
+            "organization_type": "claude_max",
+            "plan_display_name": null,
+            "rate_limit_tier": "default_claude_max_5x"
+          },
+          "subscription": {
+            "plan": "max_5x",
+            "tier": "default_claude_max_5x",
+            "since": null,
+            "trial_ends_at": null,
+            "ends_at": null
+          },
+          "windows": [
+            {
+              "id": "five_hour",
+              "utilization": 0.8,
+              "resets_at": 1791728200000,
+              "observed_at": 1791717000000,
+              "projection": 0.9489755911374229,
+              "horizon": 1791728200000,
+              "burn": 0.07448779556871143,
+              "demand": 0.07448779556871143,
+              "lead": 0.20000000000000007
+            }
+          ],
+          "slow_down": {
+            "factor": 0.4430979057915315,
+            "speed": 1,
+            "since": 1791719800000,
+            "ramp": 0.6666666666666666,
+            "stretch_ms": 4677978,
+            "threshold_ms": 600000,
+            "stretch_projection": 1.1143452326566519,
+            "hold_ms": 60000
+          },
+          "fast_lane": null,
+          "feature_grants": [
+            "artifacts"
+          ],
+          "limit_resets": null,
+          "extra_usage": null,
+          "pool": {
+            "pool_id": "slowed",
+            "priority": 0
+          },
+          "requests": {
+            "last_24h": 0,
+            "last_7d": 0,
+            "lifetime": 0
+          },
+          "usage": {
+            "error": null,
+            "fetched_at": 1791717000000,
+            "held_until": null,
+            "poll": null
+          },
+          "usage_based": false,
+          "spend": null
+        },
+        {
           "id": "usage-seat",
           "companion_id": "4d142e3b",
           "kind": "oauth",
@@ -1223,6 +1313,45 @@ export const FIXTURES: Record<string, Fixture> = {
               "pins_migrated_out": 0,
               "windows": {
                 "five_hour": null,
+                "seven_day": null,
+                "seven_day_fable": null
+              }
+            }
+          ]
+        },
+        {
+          "account_id": "slowed-plan",
+          "peak": {
+            "five_hour": 0.8,
+            "seven_day": null,
+            "seven_day_overage_included": null
+          },
+          "overage_seconds": 0,
+          "cooldown_seconds": 0,
+          "pins": {
+            "created": 1,
+            "migrated_in": 0,
+            "migrated_out": 0
+          },
+          "hours": [
+            {
+              "hour": 1791716400000,
+              "utilization_5h_max": 0.8,
+              "utilization_7d_max": null,
+              "utilization_7d_oi_max": null,
+              "overage_seconds": 0,
+              "cooldown_seconds": 0,
+              "pins_created": 1,
+              "pins_migrated_in": 0,
+              "pins_migrated_out": 0,
+              "windows": {
+                "five_hour": {
+                  "utilization": 0.8,
+                  "reset_at": 1791728200000,
+                  "deadline": 1791728200000,
+                  "lead": 0.4222222222222223,
+                  "sampled_at": 1791717000000
+                },
                 "seven_day": null,
                 "seven_day_fable": null
               }
@@ -13946,7 +14075,7 @@ export const FIXTURES: Record<string, Fixture> = {
         }
       ],
       "sessions": {
-        "active_pins": 8
+        "active_pins": 13
       }
     }
   },
@@ -13991,7 +14120,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         "attempted": [],
         "holds": [],
-        "registry_revision": 72,
+        "registry_revision": 74,
         "body_tokens": 0
       },
       "pin": {
@@ -14173,7 +14302,9 @@ export const FIXTURES: Record<string, Fixture> = {
           "runway_ms": null,
           "fit": "fits",
           "binding": null,
-          "burn": {},
+          "burn": {
+            "seven_day_fable": 0
+          },
           "factor": null
         },
         {
@@ -14395,7 +14526,7 @@ export const FIXTURES: Record<string, Fixture> = {
         "in_overage": false,
         "pin_written": {
           "action": "created",
-          "epoch": 11,
+          "epoch": 16,
           "lane": "claude-sonnet-5|standard|none|-",
           "refresh_stamped": true,
           "hashes_stamped": true
@@ -14481,7 +14612,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "direct"
         ],
         "holds": [],
-        "registry_revision": 72,
+        "registry_revision": 74,
         "body_tokens": 0
       },
       "pin": {
@@ -14647,7 +14778,9 @@ export const FIXTURES: Record<string, Fixture> = {
           "runway_ms": null,
           "fit": "fits",
           "binding": null,
-          "burn": {},
+          "burn": {
+            "seven_day_fable": 0
+          },
           "factor": null
         },
         {
@@ -14911,7 +15044,7 @@ export const FIXTURES: Record<string, Fixture> = {
         "in_overage": false,
         "pin_written": {
           "action": "created",
-          "epoch": 10,
+          "epoch": 15,
           "lane": "claude-sonnet-5|standard|none|-",
           "refresh_stamped": true,
           "hashes_stamped": false
@@ -15681,25 +15814,82 @@ export const FIXTURES: Record<string, Fixture> = {
             "equivalent": null,
             "requests": 19
           }
+        },
+        {
+          "id": "tablet",
+          "label": "Tablet",
+          "notes": null,
+          "pool_id": "slowed",
+          "enabled": true,
+          "revoked_at": null,
+          "expires_at": null,
+          "model_rules": [],
+          "model_rules_mode": "extend",
+          "long_context_twins": true,
+          "companion_permissions": [
+            "allowance",
+            "keepalive"
+          ],
+          "body_capture_hours": null,
+          "effective_body_capture_hours": 0,
+          "auto_mode_server": null,
+          "effective_auto_mode_server": true,
+          "feature_accounts": {
+            "artifacts": {
+              "mode": "inherit",
+              "account_id": null
+            },
+            "connectors": {
+              "mode": "inherit",
+              "account_id": null
+            }
+          },
+          "effective_feature_accounts": {
+            "artifacts": null,
+            "connectors": null
+          },
+          "prefix": "GsNUtPJ1",
+          "created_at": 1791721000000,
+          "updated_at": 1791721000000,
+          "revision": 6189767511104,
+          "rotated_at": null,
+          "last_used_at": null,
+          "retired_secret_last_used_at": null,
+          "sessions_on_retired_secret": 0,
+          "guardrails": [],
+          "pool_guardrails": [],
+          "usage_7d": {
+            "billed_usd": 0,
+            "cost_usd": 0,
+            "equivalent": 0,
+            "requests": 0,
+            "tokens": 0
+          },
+          "lifetime": {
+            "billed_usd": 0,
+            "cost_usd": 0,
+            "equivalent": 0,
+            "requests": 0
+          }
         }
       ]
     }
   },
   "oauth_session": {
-    "route": "GET /admin/oauth/sessions/8nUM4icJZYZihjVC8c0NgSJxicKKP9XlvCBKnyyEIqI",
+    "route": "GET /admin/oauth/sessions/4pHsXgBwBI7IrJmx53raz5CTIwH2tKt7xACuNIGC7_g",
     "body": {
       "account_id": "business",
       "expires_at": 1791721600000,
-      "id": "8nUM4icJZYZihjVC8c0NgSJxicKKP9XlvCBKnyyEIqI",
+      "id": "4pHsXgBwBI7IrJmx53raz5CTIwH2tKt7xACuNIGC7_g",
       "status": "pending"
     }
   },
   "pairing_started": {
     "route": "POST /admin/oauth/sessions",
     "body": {
-      "id": "8nUM4icJZYZihjVC8c0NgSJxicKKP9XlvCBKnyyEIqI",
-      "authorization_url": "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A60693%2Fcallback&scope=org%3Acreate_api_key%20user%3Aprofile%20user%3Ainference%20user%3Asessions%3Aclaude_code%20user%3Amcp_servers%20user%3Afile_upload%20user%3Aplugins&code_challenge=aTxs9tpPIagFmjV5T8bAKmTAf0yT8-E9-FqppjTptIQ&code_challenge_method=S256&state=4pHsXgBwBI7IrJmx53raz5CTIwH2tKt7xACuNIGC7_g",
-      "redirect_uri": "http://localhost:60693/callback",
+      "id": "4pHsXgBwBI7IrJmx53raz5CTIwH2tKt7xACuNIGC7_g",
+      "authorization_url": "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A59528%2Fcallback&scope=org%3Acreate_api_key%20user%3Aprofile%20user%3Ainference%20user%3Asessions%3Aclaude_code%20user%3Amcp_servers%20user%3Afile_upload%20user%3Aplugins&code_challenge=TVloh-bccI1g2yYIkZQUcMqgvYmppb0JUEYR4SvOstU&code_challenge_method=S256&state=HI6t69r9Th6rs2x1naXF8LQ_2pn1Av_R5PDXgn3PMcs",
+      "redirect_uri": "http://localhost:59528/callback",
       "expires_at": 1791721600000
     }
   },
@@ -15707,6 +15897,69 @@ export const FIXTURES: Record<string, Fixture> = {
     "route": "GET /admin/pools/main/pins",
     "body": {
       "pins": [
+        {
+          "key_id": "desktop",
+          "session_id": "s-bound",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": "business",
+          "account_bound": true,
+          "burn": 0,
+          "burn_at": 1791721000000,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "ended": false,
+          "fast": false,
+          "mark": null,
+          "move_cost": null,
+          "move_drop_cost": null,
+          "move_drop_size": null,
+          "move_size": 12000,
+          "warm": false,
+          "warm_until": 1791627945000
+        },
+        {
+          "key_id": "desktop",
+          "session_id": "s-dropped",
+          "agent_id": "main",
+          "model": "claude-fable-5",
+          "account_id": "business",
+          "account_bound": false,
+          "burn": 0,
+          "burn_at": 1791721000000,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "ended": false,
+          "fast": false,
+          "mark": null,
+          "move_cost": 0.020277777777777777,
+          "move_drop_cost": 0.01,
+          "move_drop_size": 36000,
+          "move_size": 73000,
+          "warm": false,
+          "warm_until": 1791627940000
+        },
+        {
+          "key_id": "desktop",
+          "session_id": "s-fast",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": "business",
+          "account_bound": false,
+          "burn": 0,
+          "burn_at": 1791721000000,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "ended": false,
+          "fast": true,
+          "mark": null,
+          "move_cost": 0.00014583333333333335,
+          "move_drop_cost": null,
+          "move_drop_size": null,
+          "move_size": 7000,
+          "warm": false,
+          "warm_until": 1791627950000
+        },
         {
           "key_id": "desktop",
           "session_id": "s-fixture",
@@ -15748,6 +16001,31 @@ export const FIXTURES: Record<string, Fixture> = {
           "move_size": null,
           "warm": true,
           "warm_until": 1791721300000
+        },
+        {
+          "key_id": "desktop",
+          "session_id": "s-marked",
+          "agent_id": "main",
+          "model": "claude-fable-5-2",
+          "account_id": "business",
+          "account_bound": false,
+          "burn": 0,
+          "burn_at": 1791721000000,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "ended": false,
+          "fast": false,
+          "mark": {
+            "on": "business",
+            "at": 1791627640000,
+            "window": "seven_day_fable"
+          },
+          "move_cost": 0.004,
+          "move_drop_cost": null,
+          "move_drop_size": null,
+          "move_size": 18000,
+          "warm": false,
+          "warm_until": 1791627702000
         },
         {
           "key_id": "desktop",
@@ -16238,7 +16516,7 @@ export const FIXTURES: Record<string, Fixture> = {
                   "period_end": 1793491200000
                 }
               ],
-              "active_pins": 6,
+              "active_pins": 10,
               "pace_score": 0.004642857142857143,
               "fable_reservation": 0.22,
               "burn": null,
@@ -16321,7 +16599,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_24h": 0.07972499999999999,
           "billed_24h": 0.0178,
           "equivalent_24h": null,
-          "active_pins": 8,
+          "active_pins": 12,
           "traffic_24h": [
             {
               "at": 1791633600000,
@@ -16690,6 +16968,365 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed_24h": 0,
           "equivalent_24h": 0,
           "active_pins": 0,
+          "traffic_24h": [
+            {
+              "at": 1791633600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791637200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791640800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791644400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791648000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791651600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791655200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791658800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791662400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791666000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791669600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791673200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791676800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791680400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791684000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791687600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791691200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791694800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791698400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791702000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791705600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791709200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791712800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791716400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791720000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            }
+          ],
+          "guardrails": [],
+          "warnings": []
+        },
+        {
+          "id": "slowed",
+          "label": "Slowed",
+          "enabled": true,
+          "strategy": "priority",
+          "prefer_subscription": true,
+          "affinity_ttl_seconds": 7200,
+          "overage_policy": "prefer_plan",
+          "affinity_mode": "always",
+          "subagent_placement": "by_strategy",
+          "session_placement": "by_strategy",
+          "min_shared_prefix_tokens": 20000,
+          "five_hour_ceiling": 0.95,
+          "weekly_ceiling": 1,
+          "model_rules": [],
+          "load_shedding": true,
+          "fable_reservation_shedding": false,
+          "shed_cap": 0.5,
+          "burn_average_seconds": 1800,
+          "shed_dwell_seconds": 900,
+          "migrate_when_spent": true,
+          "warm_sessions": "when_needed",
+          "slow_down": true,
+          "slow_down_stretch_seconds": 600,
+          "slow_down_hold_seconds": 60,
+          "retry_in_place_seconds": 60,
+          "in_flight_cap": 16,
+          "overage_move_grace_minutes": 30,
+          "wind_down_minutes": 30,
+          "return_to_plan": "always",
+          "return_to_plan_dwell_seconds": 900,
+          "moves_per_hour": {},
+          "keepalive": {
+            "enabled": false,
+            "max_idle_seconds": 3600,
+            "max_parked_seconds": null,
+            "scheduled_horizon_seconds": null
+          },
+          "keepalive_resolved": {
+            "break_even_seconds": {
+              "min": 11760,
+              "max": 158760
+            },
+            "horizon_seconds": {
+              "min": 11760,
+              "max": 158760
+            },
+            "idle_seconds": {
+              "min": 3600,
+              "max": 3600
+            },
+            "idle_share": {
+              "min": 0.022222222222222223,
+              "max": 0.3
+            },
+            "parked_seconds": {
+              "min": 11760,
+              "max": 158760
+            }
+          },
+          "cache_ttl": {
+            "enabled": false,
+            "inject_when_absent": false,
+            "metered": {
+              "main": "5m",
+              "models": [],
+              "subagent": "5m"
+            },
+            "plan": {
+              "main": "1h",
+              "models": [],
+              "subagent": "1h"
+            }
+          },
+          "cache_diagnostics": false,
+          "thinking_diagnostics": false,
+          "auto_mode_server": true,
+          "feature_accounts": {
+            "artifacts": null,
+            "connectors": null
+          },
+          "body_capture_hours": 0,
+          "created_at": 1791721000000,
+          "updated_at": 1791721000000,
+          "revision": 6189767511104,
+          "members": [
+            {
+              "account_id": "slowed-plan",
+              "priority": 0,
+              "eligible": "eligible",
+              "regime_fits": [
+                {
+                  "regime": null,
+                  "fit": "fits",
+                  "runway_ms": 7249510
+                },
+                {
+                  "regime": "interactive",
+                  "fit": "fits",
+                  "runway_ms": 7249510
+                }
+              ],
+              "kind": "oauth",
+              "budget_daily_usd": null,
+              "budget_monthly_usd": null,
+              "budget_until": null,
+              "spends": [],
+              "active_pins": 1,
+              "pace_score": 0.005952380952380952,
+              "fable_reservation": null,
+              "burn": null,
+              "factor": 0.4430979057915315,
+              "speed": 1
+            }
+          ],
+          "keys": [
+            {
+              "id": "tablet",
+              "label": "Tablet",
+              "prefix": "GsNUtPJ1",
+              "enabled": true
+            }
+          ],
+          "status": "active",
+          "requests_24h": 0,
+          "cost_24h": 0,
+          "billed_24h": 0,
+          "equivalent_24h": 0,
+          "active_pins": 1,
           "traffic_24h": [
             {
               "at": 1791633600000,
@@ -20656,7 +21293,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "rows": [
         {
           "type": "event",
-          "id": 143,
+          "id": 153,
           "at": 1791721060000,
           "kind": "router_started",
           "account_id": null,
@@ -20680,7 +21317,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 103,
+          "id": 113,
           "at": 1791721000065,
           "kind": "registry_changed",
           "account_id": null,
@@ -20704,7 +21341,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 101,
+          "id": 111,
           "at": 1791721000064,
           "kind": "registry_changed",
           "account_id": null,
@@ -20728,7 +21365,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 98,
+          "id": 108,
           "at": 1791721000063,
           "kind": "registry_changed",
           "account_id": null,
@@ -20752,7 +21389,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 97,
+          "id": 107,
           "at": 1791721000062,
           "kind": "registry_changed",
           "account_id": null,
@@ -20786,7 +21423,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 96,
+          "id": 106,
           "at": 1791721000061,
           "kind": "registry_changed",
           "account_id": null,
@@ -21840,7 +22477,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 95,
+          "id": 105,
           "at": 1791721000060,
           "kind": "registry_changed",
           "account_id": null,
@@ -22894,7 +23531,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 94,
+          "id": 104,
           "at": 1791721000059,
           "kind": "registry_changed",
           "account_id": null,
@@ -22918,7 +23555,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 93,
+          "id": 103,
           "at": 1791721000058,
           "kind": "registry_changed",
           "account_id": null,
@@ -22942,7 +23579,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 92,
+          "id": 102,
           "at": 1791721000057,
           "kind": "registry_changed",
           "account_id": null,
@@ -22966,7 +23603,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 91,
+          "id": 101,
           "at": 1791721000056,
           "kind": "registry_changed",
           "account_id": null,
@@ -22990,7 +23627,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 90,
+          "id": 100,
           "at": 1791721000055,
           "kind": "registry_changed",
           "account_id": null,
@@ -23014,7 +23651,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 89,
+          "id": 99,
           "at": 1791721000054,
           "kind": "registry_changed",
           "account_id": null,
@@ -23038,7 +23675,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 88,
+          "id": 98,
           "at": 1791721000053,
           "kind": "registry_changed",
           "account_id": null,
@@ -23062,7 +23699,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 87,
+          "id": 97,
           "at": 1791721000052,
           "kind": "registry_changed",
           "account_id": null,
@@ -23086,7 +23723,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 86,
+          "id": 96,
           "at": 1791721000051,
           "kind": "registry_changed",
           "account_id": null,
@@ -23110,7 +23747,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 85,
+          "id": 95,
           "at": 1791721000050,
           "kind": "registry_changed",
           "account_id": null,
@@ -23134,7 +23771,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 84,
+          "id": 94,
           "at": 1791721000049,
           "kind": "registry_changed",
           "account_id": null,
@@ -23158,7 +23795,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 83,
+          "id": 93,
           "at": 1791721000048,
           "kind": "registry_changed",
           "account_id": null,
@@ -23182,7 +23819,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 82,
+          "id": 92,
           "at": 1791721000047,
           "kind": "registry_changed",
           "account_id": null,
@@ -23206,7 +23843,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 81,
+          "id": 91,
           "at": 1791721000046,
           "kind": "registry_changed",
           "account_id": null,
@@ -23230,7 +23867,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 80,
+          "id": 90,
           "at": 1791721000045,
           "kind": "registry_changed",
           "account_id": null,
@@ -23254,7 +23891,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 79,
+          "id": 89,
           "at": 1791721000044,
           "kind": "registry_changed",
           "account_id": null,
@@ -23278,7 +23915,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 78,
+          "id": 88,
           "at": 1791721000043,
           "kind": "registry_changed",
           "account_id": null,
@@ -23302,7 +23939,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 77,
+          "id": 87,
           "at": 1791721000042,
           "kind": "registry_changed",
           "account_id": null,
@@ -23326,7 +23963,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 76,
+          "id": 86,
           "at": 1791721000041,
           "kind": "registry_changed",
           "account_id": null,
@@ -23350,7 +23987,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 75,
+          "id": 85,
           "at": 1791721000040,
           "kind": "registry_changed",
           "account_id": null,
@@ -23374,7 +24011,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 74,
+          "id": 84,
           "at": 1791721000039,
           "kind": "registry_changed",
           "account_id": null,
@@ -23398,7 +24035,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 73,
+          "id": 83,
           "at": 1791721000038,
           "kind": "registry_changed",
           "account_id": null,
@@ -23422,7 +24059,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 72,
+          "id": 82,
           "at": 1791721000037,
           "kind": "registry_changed",
           "account_id": null,
@@ -23446,7 +24083,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 71,
+          "id": 81,
           "at": 1791721000036,
           "kind": "registry_changed",
           "account_id": null,
@@ -23470,7 +24107,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 70,
+          "id": 80,
           "at": 1791721000035,
           "kind": "registry_changed",
           "account_id": null,
@@ -23494,7 +24131,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 69,
+          "id": 79,
           "at": 1791721000034,
           "kind": "registry_changed",
           "account_id": null,
@@ -23518,7 +24155,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 68,
+          "id": 78,
           "at": 1791721000033,
           "kind": "registry_changed",
           "account_id": null,
@@ -23542,7 +24179,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 67,
+          "id": 77,
           "at": 1791721000032,
           "kind": "registry_changed",
           "account_id": null,
@@ -23566,7 +24203,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 66,
+          "id": 76,
           "at": 1791721000031,
           "kind": "registry_changed",
           "account_id": null,
@@ -23590,7 +24227,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 65,
+          "id": 75,
           "at": 1791721000030,
           "kind": "registry_changed",
           "account_id": null,
@@ -23614,7 +24251,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 64,
+          "id": 74,
           "at": 1791721000029,
           "kind": "registry_changed",
           "account_id": null,
@@ -23638,7 +24275,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 63,
+          "id": 73,
           "at": 1791721000028,
           "kind": "registry_changed",
           "account_id": null,
@@ -23662,7 +24299,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 62,
+          "id": 72,
           "at": 1791721000027,
           "kind": "registry_changed",
           "account_id": null,
@@ -23686,7 +24323,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 61,
+          "id": 71,
           "at": 1791721000026,
           "kind": "registry_changed",
           "account_id": null,
@@ -23710,7 +24347,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 60,
+          "id": 70,
           "at": 1791721000025,
           "kind": "registry_changed",
           "account_id": null,
@@ -23734,7 +24371,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 59,
+          "id": 69,
           "at": 1791721000024,
           "kind": "registry_changed",
           "account_id": null,
@@ -23758,7 +24395,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 58,
+          "id": 68,
           "at": 1791721000023,
           "kind": "registry_changed",
           "account_id": null,
@@ -23782,7 +24419,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 57,
+          "id": 67,
           "at": 1791721000022,
           "kind": "registry_changed",
           "account_id": null,
@@ -23806,7 +24443,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 56,
+          "id": 66,
           "at": 1791721000021,
           "kind": "registry_changed",
           "account_id": null,
@@ -23830,7 +24467,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 55,
+          "id": 65,
           "at": 1791721000020,
           "kind": "registry_changed",
           "account_id": null,
@@ -23854,7 +24491,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 54,
+          "id": 64,
           "at": 1791721000019,
           "kind": "registry_changed",
           "account_id": null,
@@ -23878,7 +24515,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 53,
+          "id": 63,
           "at": 1791721000018,
           "kind": "registry_changed",
           "account_id": null,
@@ -23902,7 +24539,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 52,
+          "id": 62,
           "at": 1791721000017,
           "kind": "registry_changed",
           "account_id": null,
@@ -23926,7 +24563,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 51,
+          "id": 61,
           "at": 1791721000016,
           "kind": "registry_changed",
           "account_id": null,
@@ -23950,7 +24587,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 50,
+          "id": 60,
           "at": 1791721000015,
           "kind": "registry_changed",
           "account_id": null,
@@ -23974,7 +24611,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 49,
+          "id": 59,
           "at": 1791721000014,
           "kind": "registry_changed",
           "account_id": null,
@@ -23998,7 +24635,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 48,
+          "id": 58,
           "at": 1791721000013,
           "kind": "registry_changed",
           "account_id": null,
@@ -24022,7 +24659,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 47,
+          "id": 57,
           "at": 1791721000012,
           "kind": "registry_changed",
           "account_id": null,
@@ -24046,7 +24683,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 46,
+          "id": 56,
           "at": 1791721000011,
           "kind": "registry_changed",
           "account_id": null,
@@ -24070,7 +24707,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 45,
+          "id": 55,
           "at": 1791721000010,
           "kind": "registry_changed",
           "account_id": null,
@@ -24094,7 +24731,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 44,
+          "id": 54,
           "at": 1791721000009,
           "kind": "registry_changed",
           "account_id": null,
@@ -24118,7 +24755,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 43,
+          "id": 53,
           "at": 1791721000008,
           "kind": "registry_changed",
           "account_id": null,
@@ -24142,7 +24779,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 42,
+          "id": 52,
           "at": 1791721000007,
           "kind": "registry_changed",
           "account_id": null,
@@ -24166,7 +24803,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 41,
+          "id": 51,
           "at": 1791721000006,
           "kind": "registry_changed",
           "account_id": null,
@@ -24190,7 +24827,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 40,
+          "id": 50,
           "at": 1791721000005,
           "kind": "registry_changed",
           "account_id": null,
@@ -24214,7 +24851,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 39,
+          "id": 49,
           "at": 1791721000004,
           "kind": "registry_changed",
           "account_id": null,
@@ -24238,7 +24875,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 38,
+          "id": 48,
           "at": 1791721000003,
           "kind": "registry_changed",
           "account_id": null,
@@ -24262,7 +24899,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 37,
+          "id": 47,
           "at": 1791721000002,
           "kind": "registry_changed",
           "account_id": null,
@@ -24521,7 +25158,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "fact": [
             {
               "key": "epoch",
-              "value": 10,
+              "value": 15,
               "unit": "count",
               "entity": null
             }
@@ -25130,7 +25767,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 142,
+          "id": 152,
           "at": 1791721000000,
           "kind": "limit_reset_claimed",
           "account_id": "business",
@@ -25152,7 +25789,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "label": "Launch reset",
             "outcome": "used",
             "reason": null,
-            "request_id": "d55f2af6-d04f-403c-983c-b71c71a68ff2",
+            "request_id": "f98c9947-0769-4585-9744-0c02155d95b1",
             "resets_left": 0,
             "result": "reset",
             "status": 200,
@@ -25161,7 +25798,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 121,
+          "id": 131,
           "at": 1791721000000,
           "kind": "window_cleared",
           "account_id": "business",
@@ -25183,7 +25820,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 114,
+          "id": 124,
           "at": 1791721000000,
           "kind": "cooldown_set",
           "account_id": "direct",
@@ -25204,7 +25841,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 113,
+          "id": 123,
           "at": 1791721000000,
           "kind": "cooldown_set",
           "account_id": "business",
@@ -25225,7 +25862,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 112,
+          "id": 122,
           "at": 1791721000000,
           "kind": "cooldown_cleared",
           "account_id": "business",
@@ -25243,7 +25880,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 111,
+          "id": 121,
           "at": 1791721000000,
           "kind": "fast_credits_changed",
           "account_id": "business",
@@ -25268,7 +25905,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 110,
+          "id": 120,
           "at": 1791721000000,
           "kind": "overage_ended",
           "account_id": "business",
@@ -25285,7 +25922,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 108,
+          "id": 118,
           "at": 1791721000000,
           "kind": "pin_migrated",
           "account_id": "direct",
@@ -25299,7 +25936,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "detail": {
             "agent_id": "main",
             "from_account": "business",
-            "epoch": 14,
+            "epoch": 19,
             "reason": "spent",
             "fit": "fits",
             "runway_ms": null,
@@ -25309,7 +25946,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 107,
+          "id": 117,
           "at": 1791721000000,
           "kind": "window_spent",
           "account_id": "business",
@@ -25330,7 +25967,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 106,
+          "id": 116,
           "at": 1791721000000,
           "kind": "registry_changed",
           "account_id": "business",
@@ -25354,7 +25991,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 105,
+          "id": 115,
           "at": 1791721000000,
           "kind": "pin_migrated",
           "account_id": "direct",
@@ -25368,7 +26005,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "detail": {
             "agent_id": "main",
             "from_account": "business",
-            "epoch": 13,
+            "epoch": 18,
             "reason": "paused",
             "fit": "fits",
             "runway_ms": null,
@@ -25381,7 +26018,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 104,
+          "id": 114,
           "at": 1791721000000,
           "kind": "registry_changed",
           "account_id": "business",
@@ -25405,7 +26042,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 102,
+          "id": 112,
           "at": 1791721000000,
           "kind": "pin_created",
           "account_id": "business",
@@ -25418,12 +26055,12 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 12
+            "epoch": 17
           }
         },
         {
           "type": "event",
-          "id": 100,
+          "id": 110,
           "at": 1791721000000,
           "kind": "pin_created",
           "account_id": "business",
@@ -25436,12 +26073,12 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 11
+            "epoch": 16
           }
         },
         {
           "type": "event",
-          "id": 99,
+          "id": 109,
           "at": 1791721000000,
           "kind": "pin_created",
           "account_id": "business",
@@ -25454,7 +26091,141 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 10
+            "epoch": 15
+          }
+        },
+        {
+          "type": "event",
+          "id": 39,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": "tablet",
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "key_created",
+            "target": "tablet",
+            "diff": {
+              "label": "Tablet",
+              "pool_id": "slowed",
+              "enabled": true,
+              "expires_at": null,
+              "model_rules": [],
+              "model_rules_mode": "extend",
+              "long_context_twins": true,
+              "companion_permissions": [
+                "allowance",
+                "keepalive"
+              ],
+              "body_capture_hours": null,
+              "prefix": "GsNUtPJ1",
+              "auto_mode_server": null,
+              "feature_accounts": {
+                "artifacts": {
+                  "mode": "inherit",
+                  "account_id": null
+                },
+                "connectors": {
+                  "mode": "inherit",
+                  "account_id": null
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 38,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "slowed",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_members_set",
+            "target": "slowed",
+            "diff": {
+              "members": [
+                {
+                  "account_id": "slowed-plan",
+                  "priority": 0,
+                  "budget_daily_usd": null,
+                  "budget_monthly_usd": null
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 37,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "slowed",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_created",
+            "target": "slowed",
+            "diff": {
+              "label": "Slowed",
+              "enabled": true,
+              "strategy": "priority",
+              "affinity_ttl_seconds": 7200,
+              "overage_policy": "prefer_plan",
+              "five_hour_ceiling": 0.95,
+              "weekly_ceiling": 1,
+              "model_rules": [],
+              "body_capture_hours": 0,
+              "prefer_subscription": true,
+              "shed_cap": 0.5,
+              "burn_average_seconds": 1800,
+              "shed_dwell_seconds": 900,
+              "load_shedding": true,
+              "fable_reservation_shedding": false,
+              "migrate_when_spent": true,
+              "warm_sessions": "when_needed",
+              "slow_down": true,
+              "slow_down_stretch_seconds": 600,
+              "slow_down_hold_seconds": 60,
+              "retry_in_place_seconds": 60,
+              "in_flight_cap": 16,
+              "overage_move_grace_minutes": 30,
+              "wind_down_minutes": 30,
+              "return_to_plan": "always",
+              "return_to_plan_dwell_seconds": 900,
+              "cache_ttl": {},
+              "cache_diagnostics": false,
+              "thinking_diagnostics": false,
+              "affinity_mode": "always",
+              "subagent_placement": "by_strategy",
+              "session_placement": "by_strategy",
+              "min_shared_prefix_tokens": 20000,
+              "auto_mode_server": true,
+              "feature_accounts": {
+                "artifacts": null,
+                "connectors": null
+              },
+              "keepalive.enabled": false,
+              "keepalive.max_idle_seconds": 3600,
+              "keepalive.max_parked_seconds": null,
+              "keepalive.scheduled_horizon_seconds": null
+            }
           }
         },
         {
@@ -26004,7 +26775,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 109,
+          "id": 119,
           "at": 1791720940000,
           "kind": "overage_started",
           "account_id": "business",
@@ -26018,8 +26789,76 @@ export const FIXTURES: Record<string, Fixture> = {
           "detail": null
         },
         {
+          "type": "decision",
+          "request_id": "r-slowed-2",
+          "seq": 1,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791719800000,
+          "kind": "renewed",
+          "probe": false,
+          "key_id": "tablet",
+          "pool_id": "slowed",
+          "session_id": "s-slowed",
+          "agent_id": "main",
+          "model": "claude-sonnet-4-6",
+          "account_id": "slowed-plan",
+          "from_account_id": null,
+          "by": {
+            "kind": "none",
+            "value": "",
+            "tier": null
+          },
+          "fact": [
+            {
+              "key": "five_hour",
+              "value": 0.8,
+              "unit": "percent",
+              "entity": null
+            }
+          ],
+          "rule": null,
+          "strategy": "priority",
+          "tier": null,
+          "rung": null,
+          "score": null,
+          "runner_up": null,
+          "skipped": 0,
+          "warmth": {
+            "verdict": "refresh",
+            "cause": "chainless"
+          },
+          "hold": null,
+          "exhaustion": null,
+          "refusal": null,
+          "fast": false,
+          "cache": null,
+          "status": null
+        },
+        {
           "type": "event",
-          "id": 124,
+          "id": 46,
+          "at": 1791719800000,
+          "kind": "slow_down_started",
+          "account_id": "slowed-plan",
+          "key_id": null,
+          "pool_id": "slowed",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": null,
+          "detail": {
+            "factor": 0.4430979057915315,
+            "stretch_ms": 4677978,
+            "threshold_ms": 600000,
+            "demand": 0.14508241507230088,
+            "reset": 1791728200000
+          }
+        },
+        {
+          "type": "event",
+          "id": 134,
           "at": 1791719320000,
           "kind": "slow_down_ended",
           "account_id": "business",
@@ -26062,7 +26901,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 117,
+          "id": 127,
           "at": 1791718840000,
           "kind": "mark_cleared",
           "account_id": "business",
@@ -26087,7 +26926,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 118,
+          "id": 128,
           "at": 1791718480000,
           "kind": "reservation_expired",
           "account_id": "business",
@@ -26110,7 +26949,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 141,
+          "id": 151,
           "at": 1791718420000,
           "kind": "registry_changed",
           "account_id": null,
@@ -26138,7 +26977,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 140,
+          "id": 150,
           "at": 1791718360000,
           "kind": "refresh_uncertain",
           "account_id": "business",
@@ -26156,7 +26995,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 139,
+          "id": 149,
           "at": 1791718300000,
           "kind": "refresh_failed",
           "account_id": "business",
@@ -26197,7 +27036,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 138,
+          "id": 148,
           "at": 1791718240000,
           "kind": "refresh_succeeded",
           "account_id": "business",
@@ -26216,7 +27055,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 137,
+          "id": 147,
           "at": 1791718180000,
           "kind": "account_state_changed",
           "account_id": "business",
@@ -26236,7 +27075,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 136,
+          "id": 146,
           "at": 1791718120000,
           "kind": "ledger_gap",
           "account_id": null,
@@ -26254,7 +27093,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 123,
+          "id": 133,
           "at": 1791718120000,
           "kind": "slow_down_started",
           "account_id": "business",
@@ -26275,7 +27114,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 135,
+          "id": 145,
           "at": 1791718060000,
           "kind": "budget_period_ended",
           "account_id": "business",
@@ -26294,7 +27133,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 134,
+          "id": 144,
           "at": 1791718000000,
           "kind": "budget_reached",
           "account_id": "business",
@@ -26315,7 +27154,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 133,
+          "id": 143,
           "at": 1791717940000,
           "kind": "catalog_changed",
           "account_id": "business",
@@ -26338,7 +27177,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 127,
+          "id": 137,
           "at": 1791717880000,
           "kind": "poll_backoff_ended",
           "account_id": "business",
@@ -26358,7 +27197,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 116,
+          "id": 126,
           "at": 1791717820000,
           "kind": "mark_cleared",
           "account_id": "business",
@@ -26383,7 +27222,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 126,
+          "id": 136,
           "at": 1791717760000,
           "kind": "poll_backoff_started",
           "account_id": "business",
@@ -26404,7 +27243,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 122,
+          "id": 132,
           "at": 1791717700000,
           "kind": "window_reset",
           "account_id": "business",
@@ -26427,7 +27266,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 130,
+          "id": 140,
           "at": 1791717640000,
           "kind": "poll_failed",
           "account_id": "business",
@@ -26447,7 +27286,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 120,
+          "id": 130,
           "at": 1791717640000,
           "kind": "wind_down_started",
           "account_id": "business",
@@ -26466,7 +27305,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 132,
+          "id": 142,
           "at": 1791717580000,
           "kind": "plan_restored",
           "account_id": "business",
@@ -26486,7 +27325,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 119,
+          "id": 129,
           "at": 1791717580000,
           "kind": "warm_prefix_expired",
           "account_id": "direct",
@@ -26513,7 +27352,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 131,
+          "id": 141,
           "at": 1791717520000,
           "kind": "plan_ended",
           "account_id": "business",
@@ -26533,7 +27372,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 129,
+          "id": 139,
           "at": 1791717520000,
           "kind": "poll_backoff_ended",
           "account_id": "business",
@@ -26553,7 +27392,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 115,
+          "id": 125,
           "at": 1791717520000,
           "kind": "shedding_round",
           "account_id": "business",
@@ -26623,7 +27462,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 128,
+          "id": 138,
           "at": 1791717460000,
           "kind": "poll_backoff_started",
           "account_id": "business",
@@ -26644,7 +27483,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 125,
+          "id": 135,
           "at": 1791717460000,
           "kind": "shedding_round",
           "account_id": "business",
@@ -27771,6 +28610,206 @@ export const FIXTURES: Record<string, Fixture> = {
         {
           "key_id": "desktop",
           "key_generation": 1791721000000,
+          "session_id": "s-fast",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": "business",
+          "placements": 0,
+          "pinned_at": 1791627650000,
+          "last_used_at": 1791720940000,
+          "last_request_at": null,
+          "last_inference_at": null,
+          "first_request_at": null,
+          "user_agent": null,
+          "spend": null,
+          "day": {
+            "requests": {},
+            "usd": 0,
+            "billed_usd": {},
+            "equivalent": 0
+          },
+          "pinned": true,
+          "burn": 0,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "burn_equivalent": 0,
+          "burn_usd": 0,
+          "burn_at": 1791721000000,
+          "runway_ms": null,
+          "runway_bounded": null,
+          "factor": null,
+          "speed": null,
+          "cycle_ms": null,
+          "cache_ttl_ms": 300000,
+          "warm": false,
+          "last_input_tokens": 7000,
+          "effort": null,
+          "last_refresh_at": 1791627650000,
+          "shed": null,
+          "mark": null,
+          "ended": false,
+          "fast": true,
+          "account_bound": false,
+          "move_cost": 0.00014583333333333335,
+          "move_size": 7000,
+          "move_drop_size": null,
+          "move_drop_cost": null,
+          "historical": false,
+          "companion": "none",
+          "companion_since": null,
+          "agents": 1,
+          "agent_contexts": [
+            {
+              "agent_id": "main",
+              "model": "claude-sonnet-5",
+              "account_id": "business",
+              "effort": null,
+              "last_input_tokens": 7000,
+              "cache_ttl_ms": 300000,
+              "last_used_at": 1791720940000,
+              "warm": false,
+              "warm_until": 1791627950000,
+              "burn": 0,
+              "burn_unit": "window_share",
+              "burn_window": "five_hour",
+              "burn_equivalent": 0,
+              "burn_usd": 0,
+              "burn_at": 1791721000000,
+              "pinned_at": 1791627650000,
+              "ended": false,
+              "fast": true,
+              "account_bound": false,
+              "move_cost": 0.00014583333333333335,
+              "move_size": 7000,
+              "move_drop_size": null,
+              "move_drop_cost": null,
+              "lifecycle": null
+            }
+          ],
+          "agent_facts": [],
+          "agent_requests": [],
+          "facts": {
+            "branch": null,
+            "cwd": null,
+            "project": null,
+            "repository": null,
+            "repository_root": null,
+            "title": null
+          },
+          "keepalive": {
+            "cause": null,
+            "last_guard": null,
+            "next_probe_at": null,
+            "state": null
+          },
+          "lifecycle": null,
+          "presence_age_seconds": null,
+          "forked_from": null,
+          "fork_depth": null
+        },
+        {
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
+          "session_id": "s-dropped",
+          "agent_id": "main",
+          "model": "claude-fable-5",
+          "account_id": "business",
+          "placements": 0,
+          "pinned_at": 1791627400000,
+          "last_used_at": 1791720880000,
+          "last_request_at": null,
+          "last_inference_at": null,
+          "first_request_at": null,
+          "user_agent": null,
+          "spend": null,
+          "day": {
+            "requests": {},
+            "usd": 0,
+            "billed_usd": {},
+            "equivalent": 0
+          },
+          "pinned": true,
+          "burn": 0,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "burn_equivalent": 0,
+          "burn_usd": 0,
+          "burn_at": 1791721000000,
+          "runway_ms": null,
+          "runway_bounded": false,
+          "factor": null,
+          "speed": null,
+          "cycle_ms": 180000,
+          "cache_ttl_ms": 300000,
+          "warm": false,
+          "last_input_tokens": 46000,
+          "effort": null,
+          "last_refresh_at": 1791627640000,
+          "shed": null,
+          "mark": null,
+          "ended": false,
+          "fast": false,
+          "account_bound": false,
+          "move_cost": 0.020277777777777777,
+          "move_size": 73000,
+          "move_drop_size": 36000,
+          "move_drop_cost": 0.01,
+          "historical": false,
+          "companion": "none",
+          "companion_since": null,
+          "agents": 1,
+          "agent_contexts": [
+            {
+              "agent_id": "main",
+              "model": "claude-fable-5",
+              "account_id": "business",
+              "effort": null,
+              "last_input_tokens": 46000,
+              "cache_ttl_ms": 300000,
+              "last_used_at": 1791720880000,
+              "warm": false,
+              "warm_until": 1791627940000,
+              "burn": 0,
+              "burn_unit": "window_share",
+              "burn_window": "five_hour",
+              "burn_equivalent": 0,
+              "burn_usd": 0,
+              "burn_at": 1791721000000,
+              "pinned_at": 1791627400000,
+              "ended": false,
+              "fast": false,
+              "account_bound": false,
+              "move_cost": 0.020277777777777777,
+              "move_size": 73000,
+              "move_drop_size": 36000,
+              "move_drop_cost": 0.01,
+              "lifecycle": null
+            }
+          ],
+          "agent_facts": [],
+          "agent_requests": [],
+          "facts": {
+            "branch": null,
+            "cwd": null,
+            "project": null,
+            "repository": null,
+            "repository_root": null,
+            "title": null
+          },
+          "keepalive": {
+            "cause": null,
+            "last_guard": null,
+            "next_probe_at": null,
+            "state": null
+          },
+          "lifecycle": null,
+          "presence_age_seconds": null,
+          "forked_from": null,
+          "fork_depth": null
+        },
+        {
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
           "session_id": "s2",
           "agent_id": null,
           "model": "claude-sonnet-5-5",
@@ -27875,6 +28914,310 @@ export const FIXTURES: Record<string, Fixture> = {
               }
             }
           ],
+          "facts": {
+            "branch": null,
+            "cwd": null,
+            "project": null,
+            "repository": null,
+            "repository_root": null,
+            "title": null
+          },
+          "keepalive": {
+            "cause": null,
+            "last_guard": null,
+            "next_probe_at": null,
+            "state": null
+          },
+          "lifecycle": null,
+          "presence_age_seconds": null,
+          "forked_from": null,
+          "fork_depth": null
+        },
+        {
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
+          "session_id": "s-bound",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": "business",
+          "placements": 0,
+          "pinned_at": 1791627645000,
+          "last_used_at": 1791720820000,
+          "last_request_at": null,
+          "last_inference_at": null,
+          "first_request_at": null,
+          "user_agent": null,
+          "spend": null,
+          "day": {
+            "requests": {},
+            "usd": 0,
+            "billed_usd": {},
+            "equivalent": 0
+          },
+          "pinned": true,
+          "burn": 0,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "burn_equivalent": 0,
+          "burn_usd": 0,
+          "burn_at": 1791721000000,
+          "runway_ms": null,
+          "runway_bounded": null,
+          "factor": null,
+          "speed": null,
+          "cycle_ms": null,
+          "cache_ttl_ms": 300000,
+          "warm": false,
+          "last_input_tokens": 12000,
+          "effort": null,
+          "last_refresh_at": 1791627645000,
+          "shed": null,
+          "mark": null,
+          "ended": false,
+          "fast": false,
+          "account_bound": true,
+          "move_cost": null,
+          "move_size": 12000,
+          "move_drop_size": null,
+          "move_drop_cost": null,
+          "historical": false,
+          "companion": "none",
+          "companion_since": null,
+          "agents": 1,
+          "agent_contexts": [
+            {
+              "agent_id": "main",
+              "model": "claude-sonnet-5",
+              "account_id": "business",
+              "effort": null,
+              "last_input_tokens": 12000,
+              "cache_ttl_ms": 300000,
+              "last_used_at": 1791720820000,
+              "warm": false,
+              "warm_until": 1791627945000,
+              "burn": 0,
+              "burn_unit": "window_share",
+              "burn_window": "five_hour",
+              "burn_equivalent": 0,
+              "burn_usd": 0,
+              "burn_at": 1791721000000,
+              "pinned_at": 1791627645000,
+              "ended": false,
+              "fast": false,
+              "account_bound": true,
+              "move_cost": null,
+              "move_size": 12000,
+              "move_drop_size": null,
+              "move_drop_cost": null,
+              "lifecycle": null
+            }
+          ],
+          "agent_facts": [],
+          "agent_requests": [],
+          "facts": {
+            "branch": null,
+            "cwd": null,
+            "project": null,
+            "repository": null,
+            "repository_root": null,
+            "title": null
+          },
+          "keepalive": {
+            "cause": null,
+            "last_guard": null,
+            "next_probe_at": null,
+            "state": null
+          },
+          "lifecycle": null,
+          "presence_age_seconds": null,
+          "forked_from": null,
+          "fork_depth": null
+        },
+        {
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
+          "session_id": "s-marked",
+          "agent_id": "main",
+          "model": "claude-fable-5-2",
+          "account_id": "business",
+          "placements": 0,
+          "pinned_at": 1791627402000,
+          "last_used_at": 1791720760000,
+          "last_request_at": null,
+          "last_inference_at": null,
+          "first_request_at": null,
+          "user_agent": null,
+          "spend": null,
+          "day": {
+            "requests": {},
+            "usd": 0,
+            "billed_usd": {},
+            "equivalent": 0
+          },
+          "pinned": true,
+          "burn": 0,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "burn_equivalent": 0,
+          "burn_usd": null,
+          "burn_at": 1791721000000,
+          "runway_ms": null,
+          "runway_bounded": false,
+          "factor": null,
+          "speed": null,
+          "cycle_ms": null,
+          "cache_ttl_ms": 300000,
+          "warm": false,
+          "last_input_tokens": 18000,
+          "effort": null,
+          "last_refresh_at": 1791627402000,
+          "shed": null,
+          "mark": {
+            "on": "business",
+            "at": 1791627640000,
+            "window": "seven_day_fable"
+          },
+          "ended": false,
+          "fast": false,
+          "account_bound": false,
+          "move_cost": 0.004,
+          "move_size": 18000,
+          "move_drop_size": null,
+          "move_drop_cost": null,
+          "historical": false,
+          "companion": "none",
+          "companion_since": null,
+          "agents": 1,
+          "agent_contexts": [
+            {
+              "agent_id": "main",
+              "model": "claude-fable-5-2",
+              "account_id": "business",
+              "effort": null,
+              "last_input_tokens": 18000,
+              "cache_ttl_ms": 300000,
+              "last_used_at": 1791720760000,
+              "warm": false,
+              "warm_until": 1791627702000,
+              "burn": 0,
+              "burn_unit": "window_share",
+              "burn_window": "five_hour",
+              "burn_equivalent": 0,
+              "burn_usd": null,
+              "burn_at": 1791721000000,
+              "pinned_at": 1791627402000,
+              "ended": false,
+              "fast": false,
+              "account_bound": false,
+              "move_cost": 0.004,
+              "move_size": 18000,
+              "move_drop_size": null,
+              "move_drop_cost": null,
+              "lifecycle": null
+            }
+          ],
+          "agent_facts": [],
+          "agent_requests": [],
+          "facts": {
+            "branch": null,
+            "cwd": null,
+            "project": null,
+            "repository": null,
+            "repository_root": null,
+            "title": null
+          },
+          "keepalive": {
+            "cause": null,
+            "last_guard": null,
+            "next_probe_at": null,
+            "state": null
+          },
+          "lifecycle": null,
+          "presence_age_seconds": null,
+          "forked_from": null,
+          "fork_depth": null
+        },
+        {
+          "key_id": "tablet",
+          "key_generation": 1791721000000,
+          "session_id": "s-slowed",
+          "agent_id": "main",
+          "model": "claude-sonnet-4-6",
+          "account_id": "slowed-plan",
+          "placements": 0,
+          "pinned_at": 1791717340000,
+          "last_used_at": 1791719800000,
+          "last_request_at": null,
+          "last_inference_at": null,
+          "first_request_at": null,
+          "user_agent": null,
+          "spend": null,
+          "day": {
+            "requests": {},
+            "usd": 0,
+            "billed_usd": {},
+            "equivalent": 0
+          },
+          "pinned": true,
+          "burn": 0.00002145248512378889,
+          "burn_unit": "window_share",
+          "burn_window": "five_hour",
+          "burn_equivalent": 0.00000893853546824537,
+          "burn_usd": 0.0008044681921420834,
+          "burn_at": 1791721000000,
+          "runway_ms": null,
+          "runway_bounded": false,
+          "factor": 0.4430979057915315,
+          "speed": 1,
+          "cycle_ms": null,
+          "cache_ttl_ms": 300000,
+          "warm": false,
+          "last_input_tokens": 270,
+          "effort": null,
+          "last_refresh_at": 1791719800000,
+          "shed": null,
+          "mark": null,
+          "ended": false,
+          "fast": false,
+          "account_bound": false,
+          "move_cost": null,
+          "move_size": 270,
+          "move_drop_size": null,
+          "move_drop_cost": null,
+          "historical": false,
+          "companion": "none",
+          "companion_since": null,
+          "agents": 1,
+          "agent_contexts": [
+            {
+              "agent_id": "main",
+              "model": "claude-sonnet-4-6",
+              "account_id": "slowed-plan",
+              "effort": null,
+              "last_input_tokens": 270,
+              "cache_ttl_ms": 300000,
+              "last_used_at": 1791719800000,
+              "warm": false,
+              "warm_until": 1791720100000,
+              "burn": 0.00002145248512378889,
+              "burn_unit": "window_share",
+              "burn_window": "five_hour",
+              "burn_equivalent": 0.00000893853546824537,
+              "burn_usd": 0.0008044681921420834,
+              "burn_at": 1791721000000,
+              "pinned_at": 1791717340000,
+              "ended": false,
+              "fast": false,
+              "account_bound": false,
+              "move_cost": null,
+              "move_size": 270,
+              "move_drop_size": null,
+              "move_drop_cost": null,
+              "lifecycle": null
+            }
+          ],
+          "agent_facts": [],
+          "agent_requests": [],
           "facts": {
             "branch": null,
             "cwd": null,
@@ -29068,7 +30411,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "dead": [],
       "ledger": {
         "schema_version": 6,
-        "written": 72,
+        "written": 90,
         "dropped": 0,
         "write_failures": 0,
         "write_retries": 0,

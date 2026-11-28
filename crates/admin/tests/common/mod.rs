@@ -236,6 +236,31 @@ pub async fn admin_parts_full_on_polled(
             ..LedgerConfig::default()
         },
         Some(factor),
+        None,
+    )
+    .await
+}
+
+/// `admin_parts_full_on_polled` with its router's pricer also pricing a pin's burn per window through `rate`, the
+/// closure `SharePricer::with_rate` takes, where that harness's pricer prices no burn: the capture prices the pins its
+/// rate names, so a round can mark one and the slow-down can slow its account, and every other pin stays unpriced.
+pub async fn admin_parts_full_on_polled_rated(
+    store: Arc<Store>,
+    clock_cell: Arc<AtomicI64>,
+    event_poll: Duration,
+    factor: f64,
+    rate: impl Fn(&str, Option<&str>, &str, &str, &PinBurn, i64) -> Option<f64> + Send + Sync + 'static,
+) -> Full {
+    full_on_equivalent(
+        store,
+        clock_cell,
+        PlanTables::shipped(),
+        LedgerConfig {
+            event_poll,
+            ..LedgerConfig::default()
+        },
+        Some(factor),
+        Some(Box::new(rate)),
     )
     .await
 }
@@ -251,19 +276,24 @@ pub async fn admin_parts_full_on_equivalent(
     costs: PlanTables,
     ledger_config: LedgerConfig,
 ) -> Full {
-    full_on_equivalent(store, clock_cell, costs, ledger_config, None).await
+    full_on_equivalent(store, clock_cell, costs, ledger_config, None, None).await
 }
 
-/// The one build of `admin_parts_full_on_equivalent` and `admin_parts_full_on_polled`. Its pricer wires the equivalent
-/// and the regimes of the revision in force at each call from `costs`, as the router's start wires
-/// `SharePricer::with_equivalent` and `SharePricer::with_regimes`, and answers `factor` for the Fable week where one is
-/// given, so the capture's factor leaves the equivalent's harness as it is.
+/// The closure `SharePricer::with_rate` takes, boxed for the one build below.
+type BurnRate = dyn Fn(&str, Option<&str>, &str, &str, &PinBurn, i64) -> Option<f64> + Send + Sync;
+
+/// The one build of `admin_parts_full_on_equivalent`, `admin_parts_full_on_polled` and
+/// `admin_parts_full_on_polled_rated`. Its pricer wires the equivalent and the regimes of the revision in force at each
+/// call from `costs`, as the router's start wires `SharePricer::with_equivalent` and `SharePricer::with_regimes`,
+/// answers `factor` for the Fable week where one is given and prices a pin's burn through `rate` where one is given, so
+/// the capture's factor and rate leave the equivalent's harness as it is.
 async fn full_on_equivalent(
     store: Arc<Store>,
     clock_cell: Arc<AtomicI64>,
     costs: PlanTables,
     ledger_config: LedgerConfig,
     factor: Option<f64>,
+    rate: Option<Box<BurnRate>>,
 ) -> Full {
     let tables = costs.clone();
     let regime_tables = costs.clone();
@@ -294,6 +324,10 @@ async fn full_on_equivalent(
         Some(factor) => share.with_week_factor(move |window, _| {
             (window == phoebis_routing::SEVEN_DAY_FABLE).then_some(factor)
         }),
+        None => share,
+    };
+    let share = match rate {
+        Some(rate) => share.with_rate(rate),
         None => share,
     };
     full_from(
