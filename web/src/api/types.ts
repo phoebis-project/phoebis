@@ -76,7 +76,10 @@ export interface Spend {
 
 export interface Cooldown {
   reason: string;
-  /** What the cooldown covers, as the router spells it: `account`, `fast` (the fast lane's rate limit), `fast_credits` (its usage-credits refusal), or `model:<id>`. Clearing one names this. */
+  /**
+   * What the cooldown covers, as the router spells it: `account`, `fast` (the fast lane's rate limit), `fast_credits`
+   * (its usage-credits refusal), or `model:<id>`. Clearing one names this.
+   */
   scope: string;
   setAt: string;
   until: string;
@@ -87,7 +90,10 @@ export interface Credential {
   accessTokenExpiresAt: string | null;
   lastError: string | null;
   lastRefreshAt: string | null;
-  /** The newest refresh attempt is unresolved or lost its answer, and the store opens no other attempt until it resolves. */
+  /**
+   * The newest refresh attempt is unresolved or lost its answer, and the store opens no other attempt until it
+   * resolves.
+   */
   quarantined: boolean;
   refreshTokenExpiresAt: string | null;
 }
@@ -105,7 +111,9 @@ export interface Subscription {
   /** The operator's saved end, standing only while `Account.canceled` is set, and null otherwise. */
   endsAt: string | null;
   organizationType: string;
-  /** The plan the router resolved from the profile's organization type and tier, null while no profile document stands. */
+  /**
+   * The plan the router resolved from the profile's organization type and tier, null while no profile document stands.
+   */
   plan: PlanWord | null;
   /** `organization.plan_display_name` of the stored profile (`Ultra` on the `default_claude_max_20x` tier), null when
    *  the document lacks it. */
@@ -131,7 +139,10 @@ export interface FastLaneReading {
 
 /** The slow-down entry in force on an account, as the router last read it at a pinned selection. */
 export interface AccountSlowDown {
-  /** The burn the 5-hour window can still carry to its reset over the demand, from 0 to 1: under 1 the account is slowed. */
+  /**
+   * The burn the 5-hour window can still carry to its reset over the demand, from 0 to 1: under 1 the account is
+   * slowed.
+   */
   factor: number;
   /** The pool's `slow_down_hold_seconds`, the longest one request waits, in milliseconds. */
   holdMs: number;
@@ -234,7 +245,10 @@ export interface Account {
   kind: AccountKind;
   label: string;
   limitResets: LimitResets | null;
-  /** The router's own reading of whether requests bill as overage; `since` is null when a usage sample, not a response, reported it. */
+  /**
+   * The router's own reading of whether requests bill as overage. `since` is null when a usage sample, not a response,
+   * reported it.
+   */
   overage: { inUse: boolean; observedAt: string; reset: string | null; since: string | null } | null;
   plan: string | null;
   /** The instant a profile read found the account's organization holding no plan, null while a plan stands. */
@@ -267,7 +281,10 @@ export interface Account {
   windows: RateLimitWindow[];
 }
 
-/** What the operator pasted: a whole callback URL, which carries its own state, or the bare code with the state the pairing started under. */
+/**
+ * What the operator pasted: a whole callback URL, which carries its own state, or the bare code with the state the
+ * pairing started under.
+ */
 export type PairingInput = { code: string; state: string } | { url: string };
 
 /** What a pairing starts on: an existing OAuth row, or a row the confirm creates under `id` with `label`. */
@@ -277,7 +294,9 @@ export interface PairingSession {
   authorizeUrl: string;
   expiresAt: string;
   id: string;
-  /** Loopback address the router registered for this pairing; nothing listens on it, so the browser only ever shows it. */
+  /**
+   * Loopback address the router registered for this pairing. Nothing listens on it, so the browser only ever shows it.
+   */
   redirectUri: string;
   state: string;
 }
@@ -319,7 +338,10 @@ export interface ModelRule {
 }
 
 export const MODEL_RULES_MODE_VALUES = ['extend', 'replace'] as const;
-/** How a key's own list meets its pool's: `extend` appends the pool's entries after the key's own, `replace` leaves them out. */
+/**
+ * How a key's own list meets its pool's: `extend` appends the pool's entries after the key's own, `replace` leaves them
+ * out.
+ */
 export type ModelRulesMode = (typeof MODEL_RULES_MODE_VALUES)[number];
 
 /** A live model-scoped cooldown on one of a pool's members, attached to the rule entry whose pattern covers it. */
@@ -450,7 +472,9 @@ export interface PoolKeepalive {
   maxIdleSeconds: number;
   /** How long a park on a background command or a subagent is probed. Null is the recipe's break-even. */
   maxParkedSeconds: number | null;
-  /** A park on a scheduled wakeup is probed while the wake is at most this far away. Null is the recipe's break-even. */
+  /**
+   * A park on a scheduled wakeup is probed while the wake is at most this far away. Null is the recipe's break-even.
+   */
   scheduledHorizonSeconds: number | null;
 }
 
@@ -565,7 +589,10 @@ export interface PoolKey {
 }
 
 export const RETURN_TO_PLAN_VALUES = ['always', 'never', 'when_cold'] as const;
-/** When a session on an API-key member returns to a subscription member: at once when cold and after the dwell when warm, only when cold, or never. */
+/**
+ * When a session on an API-key member returns to a subscription member: at once when cold and after the dwell when
+ * warm, only when cold, or never.
+ */
 export type ReturnToPlan = (typeof RETURN_TO_PLAN_VALUES)[number];
 
 export const WARM_SESSIONS_VALUES = ['always', 'never', 'when_needed'] as const;
@@ -663,7 +690,10 @@ export interface Pool {
   shedCap: number;
   /** Seconds a member that shed waits before its next round, and a session shed off it stays away. */
   shedDwellSeconds: number;
-  /** Holds each request of a held class before it is forwarded, so a member whose window would pass the ceiling reaches its reset under it. */
+  /**
+   * Holds each request of a held class before it is forwarded, so a member whose window would pass the ceiling reaches
+   * its reset under it.
+   */
   slowDown: boolean;
   /** The longest one request waits for the slow-down. */
   slowDownHoldSeconds: number;
@@ -837,7 +867,10 @@ export interface CohortHold {
   /** The holds' waits summed, in milliseconds, whether a slot freed or the bound ran out. */
   heldMs: number;
   waitedOn: string[];
-  /** Each wait with its reason (`cap`, `reset`, `slow_down`, `rewrite`), oldest first, and none on a row from before the member. */
+  /**
+   * Each wait with its reason (`cap`, `reset`, `slow_down`, `rewrite`), oldest first, and none on a row from before the
+   * member.
+   */
   waits: { heldMs: number; reason: string }[];
 }
 
@@ -1051,7 +1084,10 @@ export interface RequestLog {
   userAgent: string | null;
 }
 
-/** The bytes each side stored and the bytes it ran to, as the ledger counted them; `seen - stored` is what a cut dropped. */
+/**
+ * The bytes each side stored and the bytes it ran to, as the ledger counted them. `seen - stored` is what a cut
+ * dropped.
+ */
 export interface CapturedBodies {
   request: unknown;
   requestBytesSeen: number;
@@ -1621,9 +1657,9 @@ export interface RecordCompletion {
 }
 
 /**
- * A hold: `cap` waits for a slot, `reset` for the spent window's reset at `until`, `slow_down` for the pin's deadline at
- * `until`, `rewrite` for the head of the request that carried a move, `waitsFor`, bounded at `until`. The slow-down's
- * figures are set under `slow_down` alone and read null on a record from before them.
+ * A hold: `cap` waits for a slot, `reset` for the spent window's reset at `until`, `slow_down` for the pin's deadline
+ * at `until`, `rewrite` for the head of the request that carried a move, `waitsFor`, bounded at `until`. The
+ * slow-down's figures are set under `slow_down` alone and read null on a record from before them.
  */
 export interface RecordHold {
   accountId: string;
@@ -1675,7 +1711,10 @@ export interface RecordOutcome {
   pinEvents: { kind: string; reason: string | null }[];
   pinWritten: { action: string; epoch: number; hashesStamped: boolean; lane: string; refreshStamped: boolean } | null;
   refusal: Refusal | null;
-  /** What the decision booked on the account until the usage replaces it: the rewrite and the burn per hour by plan window. */
+  /**
+   * What the decision booked on the account until the usage replaces it: the rewrite and the burn per hour by plan
+   * window.
+   */
   reservation: { accountId: string; burn: Record<string, number>; expiresAt: string; rewrite: Record<string, number> } | null;
   rule: string | null;
   rung: Placement | null;
@@ -1898,7 +1937,10 @@ export interface LatencyHistograms {
   ttftMs: number[];
 }
 
-/** Why probes a recipe had already paid for went unanswered: the stop that left them, or a request after them that read no cache. */
+/**
+ * Why probes a recipe had already paid for went unanswered: the stop that left them, or a request after them that read
+ * no cache.
+ */
 export type WastedProbeReason = 'cold_return' | 'evicted' | 'expired' | 'horizon' | 'idle_limit' | 'parked_limit' | 'released' | 'replaced' | 'session_ended';
 
 /** An hour's last quota sample of one window: `lead` null for a sample that reported the reset alone, `sampledAt`
@@ -1920,7 +1962,9 @@ export interface AccountRollup {
   /** Null for a window the hour holds no utilization sample of. */
   peak: { '5h': number | null; '7d': number | null; '7d_fable': number | null };
   pins: { created: number; migratedIn: number; migratedOut: number };
-  /** Keyed by the ledger's window ids, never folded: an hour's last sample per window, absent where the hour holds none. */
+  /**
+   * Keyed by the ledger's window ids, never folded: an hour's last sample per window, absent where the hour holds none.
+   */
   windows: Partial<Record<string, WindowSample>>;
 }
 
@@ -2015,7 +2059,9 @@ export interface RewritesAnswer {
   /** One point per bucket as `points` has, empty on an answer from before the member. */
   held: HeldPoint[];
   moves: Record<string, number>;
-  /** Each reason's moves by the fit of the destination they landed on (`fits`, `rewrite_only`, `least_bad`, `unknown`). */
+  /**
+   * Each reason's moves by the fit of the destination they landed on (`fits`, `rewrite_only`, `least_bad`, `unknown`).
+   */
   movesByReasonAndFit: Record<string, Record<string, number>>;
   points: RewritePoint[];
 }
@@ -2104,7 +2150,10 @@ export type ParkKind = (typeof PARK_KIND_VALUES)[number];
 export type CompanionState = 'none' | 'reporting' | 'silent';
 
 export const BURN_UNIT_VALUES = ['usd', 'window_share'] as const;
-/** Which figure a pin's burn reads: the share of the account's own 5-hour window per hour on plan quota, dollars per hour off it. */
+/**
+ * Which figure a pin's burn reads: the share of the account's own 5-hour window per hour on plan quota, dollars per
+ * hour off it.
+ */
 export type BurnUnit = (typeof BURN_UNIT_VALUES)[number];
 
 export const LIFECYCLE_VALUES = ['busy', 'idle', 'parked', 'registered', 'released', 'unknown'] as const;
@@ -2304,7 +2353,10 @@ export interface Session extends BurnFigures, MoveFigures {
   forkDepth: number | null;
   /** The session this one branched from, null for one that branched from none. */
   forkedFrom: string | null;
-  /** A generation no live key holds: the ledger's memory of an earlier holder of this key id. Read-only, no recipe, no release. */
+  /**
+   * A generation no live key holds: the ledger's memory of an earlier holder of this key id. Read-only, no recipe, no
+   * release.
+   */
   historical: boolean;
   keepalive: {
     /**
@@ -2463,7 +2515,9 @@ export interface Regime {
   entrypoints: string[];
   peakCapacityFactor: WindowFactors;
 }
-/** The subscription cost model as the ledger loaded it, the file's keys in camel case and its maps in the file's order. */
+/**
+ * The subscription cost model as the ledger loaded it, the file's keys in camel case and its maps in the file's order.
+ */
 export interface SubscriptionCosts {
   capacity: CapacityRows;
   effective: string;

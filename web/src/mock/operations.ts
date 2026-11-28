@@ -112,8 +112,8 @@ const sessionSpec: ({
   noEffort?: true;
   /**
    * The story request whose move wrote the row's pin on its account. The row and main's line date their pin by the
-   * move, and `stamped` gives the row the no-return stamp the move left. The row pairs it with `lastUseFromRows`, which
-   * carries the rule that the later of the move and the row's last request is its last use.
+   * move, and `stamped` gives the row the no-return stamp the move left. A row that also holds `lastUseFromRows` reads
+   * the later of the move and its last request as its last use, and a row without it keeps its rolled one.
    */
   pinnedBy?: { requestId: string; stamped?: true };
   /**
@@ -956,8 +956,9 @@ function movedPinOf(r: Pick<KeepaliveRecipe, 'agentId' | 'cause' | 'keyId' | 'mo
 }
 
 /**
- * The states of a line whose prompt the engine keeps. An ended line's recipe was discarded, and a not retained line's
- * request was never kept.
+ * The states in which a line of the story keeps its prompt. An ended line's recipe was discarded, and a not retained
+ * line's request was never kept. The router reads the kept prompt itself, so a story line that holds one of these
+ * states with no prompt needs a member of its own.
  */
 const KEPT_STATES: ReadonlySet<RecipeState> = new Set<RecipeState>(['held', 'paused', 'retained']);
 
