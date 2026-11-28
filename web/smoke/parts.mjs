@@ -1,6 +1,6 @@
-// The smoke's fan-out: the views a run holds, the cap on its runners, the runners themselves and the join of their
-// reports. `run.mjs` runs its blocks at its import, so what a unit test reads of the fan-out stands here, and
-// `launch.mjs` holds the one call that starts processes.
+// The smoke's fan-out: the views a run holds, the cap on its runners, the runners themselves, the join of their
+// reports and the end of a process behind its output. `run.mjs` runs its blocks at its import, so what a unit test
+// reads of the fan-out stands here, and `launch.mjs` holds the one call that starts processes.
 
 /**
  * Each view a block of `run.mjs` names, in the order a fan-out prints them. A run that holds several views starts one

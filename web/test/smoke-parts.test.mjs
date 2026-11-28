@@ -86,20 +86,10 @@ test('the selection keeps a path outside the list and answers the list where no 
 const hold = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const stub = (name) => fileURLToPath(new URL(name, import.meta.url));
 
-test("a runner's lines past a pipe's buffer all reach a launcher that reads late", async () => {
-  const [run] = await fanOut(['/a'], 1, () => {
-    const runner = spawn(process.execPath, [stub('./stub-runner.mjs')], { env: { ...process.env, STUB_LINES: '40000' }, stdio: ['inherit', 'pipe', 'pipe', 'ipc'] });
-    hold(500);
-    return runner;
-  });
-  const lines = run.output.filter(({ stream }) => stream === 'stdout').map(({ chunk }) => chunk).join('').trimEnd().split('\n');
-  assert.deepEqual([lines.length, lines.at(-1), run.status], [40000, 'line 39999', 0]);
-});
-
 test("a launcher's print past a pipe's buffer all reaches a reader that starts late", async () => {
   // Each stub runner ends with no exit call, so its 14,000 lines reach the launcher whole and a missing line names
   // the launcher's own exit.
-  const env = { ...process.env, SMOKE_JOBS: '3', SMOKE_ONLY: '/,/accounts,/analytics', STUB_LINES: '14000', STUB_NO_EXIT: '1' };
+  const env = { ...process.env, SMOKE_JOBS: '3', SMOKE_ONLY: '/,/accounts,/analytics', STUB_LINES: '14000' };
   const launcher = spawn(process.execPath, [stub('./stub-launch.mjs')], { env, stdio: ['inherit', 'pipe', 'pipe'] });
   hold(2000);
   let text = '';

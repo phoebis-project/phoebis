@@ -1,6 +1,6 @@
 // The browser pass's parts: each walk over the views, by the key its measures lead their lines with, and `rest`, the
-// measures behind the walks that belong to no walk. `views.mjs` runs the parts `PHOEBIS_E2E_WALKS` names, and
-// `mock-pass.mjs` starts one `views.mjs` per part, side by side.
+// measures behind the walks that belong to no walk. `views.mjs` runs the parts `PHOEBIS_E2E_WALKS` names and ends a
+// part that failed through `failWalk`, and `mock-pass.mjs` starts one `views.mjs` per part, side by side.
 
 const REST = 'rest';
 
