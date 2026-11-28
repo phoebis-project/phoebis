@@ -1119,6 +1119,11 @@ interface StorySeed {
   geo?: StoryGeo;
   /** The guardrails that matched, in the order they ran. The one marked blocked refused the request. */
   guardrails?: GuardrailMatch[];
+  /**
+   * A row whose records the routing log writes by hand, where it derives each other row's. `STORY_IDS` holds these
+   * rows.
+   */
+  handWritten?: true;
   held?: CohortHold;
   id: string;
   keyId: string;
@@ -1160,30 +1165,6 @@ interface StorySeed {
   userAgent?: string;
 }
 
-/**
- * The routing log's hand-written requests: the story hour, the morning's shedding round and its move, nightly's
- * Fable-week round, the least-bad move onto nightly and the wait for its head, the hold for nightly's reset,
- * studio's slowed sessions in work with the round their stretch fires, and the client's two classifier calls. The
- * gate's two refusals on ci sit among them with no decision, since the gate writes none.
- */
-export const STORY_IDS = new Set([
-  'req_0b7c2d94-e61', 'req_1d9c3e55-0b2', 'req_1eaa9bc1-a18', 'req_2b9e4c7f-d36', 'req_2c7d9f15-b63', 'req_2d8e5b13-f40', 'req_2d8f6b14-a79', 'req_2e7c90a1-6d4',
-  'req_2f9a6c4e-d84', 'req_31f0b7c2-6e1', 'req_3a9f5d12-b84', 'req_3b8e51f4-0a9', 'req_3c7f2e98-d16', 'req_3d7b9e2f-a41', 'req_3e2b9d47-c18', 'req_3e7a5c19-f84', 'req_3f8c1d94-b57',
-  'req_4a9c3e7b-a27', 'req_4b0e9d17-c31', 'req_4b9e2c71-a35',
-  'req_4d9a1e6b-c20',
-  'req_4e8b1d36-f72', 'req_4f2a8d6e-b7a', 'req_51d0e2b8-7a0', 'req_5a8e3c07-d19', 'req_5b2e8d47-c19', 'req_5c7e2a9d-b14', 'req_5d1f8c3a-b27',
-  'req_5d6f1b3a-e27', 'req_5e2f7a19-b03',
-  'req_5e3c8a41-d27', 'req_5f2c8b19-d73',
-  'req_63a8d2f5-b17',
-  'req_69e30548-32e', 'req_6a1c9e47-b90', 'req_6b3e8d1a-c73', 'req_6c3a9e27-5b1', 'req_6d0b3f85-a14', 'req_6d2a9f41-c37', 'req_6e1f3b98-a24', 'req_71b5f2c8-e40', 'req_7a2d4c18-e95', 'req_7a3f0c26-d81',
-  'req_7c4a1e86-d39', 'req_7e2b9f40-c81', 'req_7e4f1a9c-f16', 'req_868264bc-611', 'req_8c41f2d7-a93', 'req_8d4b7f2c-f58', 'req_8e1c4a6d-b52', 'req_8e1d5a36-c92', 'req_9a07c4e1-d55', 'req_9b4f1c62-a07', 'req_9c4a7e12-f08', 'req_9d4c1a73-e58', 'req_9e1b4c63-a52',
-  'req_9f2e7c5a-c49', 'req_a1f04c2e-7b3', 'req_a2c94e7b-f15', 'req_a3d8f1b6-c25', 'req_a6c19e73-5d2', 'req_a96e3d52-b18', 'req_b1e7c4a9-a69', 'req_b2bed817-a58',
-  'req_b4d29e61-a73', 'req_b72e9d05-c14', 'req_b7d43a90-e26', 'req_b8c3e9d4-e61', 'req_c3a71e58-b46', 'req_c41d0311-200', 'req_c5d8e2b7-e95', 'req_c8f2a61d-b74', 'req_c90d3f61-a28', 'req_d06a4e73-c29', 'req_d27f5a83-e14', 'req_d2a8f6c1-d50',
-  'req_d4e8a7b2-916', 'req_da52d141-a5a', 'req_e0a4c6f2-118', 'req_e1b6d4f8-b38', 'req_e2c7a4f9-d13', 'req_e4a92c17-b60', 'req_e5a1c093-4d7', 'req_e61f0b48-c25', 'req_e83b2d65-c57',
-  'req_ef099b34-453', 'req_f15c7a28-d63',
-  'req_f1c8e3a5-29d',
-  'req_f3b6d218-85a', 'req_f6a1d3e8-e47', 'req_f8085653-422',
-]);
 /** The four-attempt failover whose first account refused a model it does not serve. */
 export const REJECTION_STORY_ID = 'req_7015b657-290';
 /** The failover whose pick ties two tier mates on Pace, which the runway breaks. */
@@ -1476,11 +1457,11 @@ function storySeeds(): StorySeed[] {
     answered('nightly', NOW - minutes * MINUTE, ms, { agentId, id, keyId: 'desktop', model: 'claude-opus-5', requestClass: agentId === 'main' ? 'main' : 'subagent', session: FINISHED_SESSION_ID, unseeded: true, usage });
   // The main agent's turns of three morning conversations, each of which keeps its key, model and account.
   const fableMorning = (at: number, ms: number, id: string, usage: Partial<Usage>): StorySeed =>
-    answered('nightly', at, ms, { agentId: 'main', id, keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: FABLE_MORNING_SESSION_ID, unseeded: true, usage });
+    answered('nightly', at, ms, { agentId: 'main', handWritten: true, id, keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: FABLE_MORNING_SESSION_ID, unseeded: true, usage });
   const opusMorning = (at: number, ms: number, id: string, usage: Partial<Usage>): StorySeed =>
     answered('nightly', at, ms, { agentId: 'main', id, keyId: 'laptop', model: 'claude-opus-5', requestClass: 'main', session: OPUS_MORNING_SESSION_ID, unseeded: true, usage });
   const reservationFable = (at: number, ms: number, id: string, usage: Partial<Usage>): StorySeed =>
-    answered('primary', at, ms, { agentId: 'main', id, keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: RESERVATION_FABLE_SESSION_ID, unseeded: true, usage });
+    answered('primary', at, ms, { agentId: 'main', handWritten: true, id, keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: RESERVATION_FABLE_SESSION_ID, unseeded: true, usage });
   // The job's earlier runner, a raw Messages client the gate refuses before reading its body: the row carries
   // the code, the user agent and the label, no model and no session, as the relay lands one.
   const BATCH_AGENT = 'phoebis-batch/0.9 (external, ci)';
@@ -1489,7 +1470,7 @@ function storySeeds(): StorySeed[] {
     // body and so reads the pin, fails over to nightly and writes its prefix cold there: the pin moves and the recipe
     // stays on primary. The probe due at `MOVED_PIN_PROBE_DUE` passed the gate on primary, and its selection meets the
     // moved pin and sends nothing.
-    answered('primary', t(14, 25), 4_000, { agentId: MOVED_PIN_AGENT_ID, id: MOVED_PIN_TURN_ID, keyId: 'desktop', model: 'claude-sonnet-5', requestClass: 'subagent', session: 'bcc805b6', unseeded: true, usage: { cacheWrite5m: 18_400, input: 1_200, output: 640 } }),
+    answered('primary', t(14, 25), 4_000, { agentId: MOVED_PIN_AGENT_ID, handWritten: true, id: MOVED_PIN_TURN_ID, keyId: 'desktop', model: 'claude-sonnet-5', requestClass: 'subagent', session: 'bcc805b6', unseeded: true, usage: { cacheWrite5m: 18_400, input: 1_200, output: 640 } }),
     {
       agentId: MOVED_PIN_AGENT_ID,
       at: t(14, 29),
@@ -1499,6 +1480,7 @@ function storySeeds(): StorySeed[] {
         { accountId: 'primary', at: t(14, 29), cooldown: retryAfter(t(14, 29, 1)), ms: 1_000, status: 429 },
         { accountId: 'nightly', at: t(14, 29, 1), ms: 2_000, status: 200 },
       ],
+      handWritten: true,
       id: MOVED_PIN_CALL_ID,
       keyId: 'desktop',
       model: 'claude-sonnet-5',
@@ -1507,9 +1489,9 @@ function storySeeds(): StorySeed[] {
       unseeded: true,
       usage: { cacheWrite5m: 18_900, input: 1_400, output: 120 },
     },
-    { agentId: MOVED_PIN_AGENT_ID, at: MOVED_PIN_PROBE_DUE + 400, attempts: [], errorCode: 'accounts_unavailable', id: MOVED_PIN_PROBE_ID, keyId: 'desktop', kind: 'probe', model: 'claude-sonnet-5', outcome: 'rejected', requestClass: 'subagent', session: 'bcc805b6', status: 503, unseeded: true },
+    { agentId: MOVED_PIN_AGENT_ID, at: MOVED_PIN_PROBE_DUE + 400, attempts: [], errorCode: 'accounts_unavailable', handWritten: true, id: MOVED_PIN_PROBE_ID, keyId: 'desktop', kind: 'probe', model: 'claude-sonnet-5', outcome: 'rejected', requestClass: 'subagent', session: 'bcc805b6', status: 503, unseeded: true },
     // An answer the upstream ran on its priority tier.
-    answered('primary', t(14, 27, 28), 6_400, { agentId: 'main', id: 'req_f8085653-422', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', tier: 'priority', usage: { cacheRead: 48_100, cacheWrite1h: 2_100, input: 3_900, output: 1_250 } }),
+    answered('primary', t(14, 27, 28), 6_400, { agentId: 'main', handWritten: true, id: 'req_f8085653-422', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', tier: 'priority', usage: { cacheRead: 48_100, cacheWrite1h: 2_100, input: 3_900, output: 1_250 } }),
     {
       agentId: 'main',
       at: t(14, 26, 58),
@@ -1517,6 +1499,7 @@ function storySeeds(): StorySeed[] {
         { accountId: 'primary', at: t(14, 26, 58), cooldown: { reason: 'fast_rate_limit', until: t(14, 42) }, ms: 2_000, status: 429 },
         { accountId: 'nightly', at: t(14, 27, 1), ms: 9_800, status: 200 },
       ],
+      handWritten: true,
       id: 'req_4b0e9d17-c31',
       keyId: 'desktop',
       model: 'claude-opus-5-5',
@@ -1532,6 +1515,7 @@ function storySeeds(): StorySeed[] {
         { accountId: 'nightly', at: t(14, 24, 10), ms: 2_000, status: 200 },
       ],
       canonical: HAIKU,
+      handWritten: true,
       id: 'req_2e7c90a1-6d4',
       keyId: 'laptop',
       model: 'claude-haiku-4-5',
@@ -1544,6 +1528,7 @@ function storySeeds(): StorySeed[] {
       at: t(14, 21, 12),
       attempts: [{ accountId: 'primary', at: t(14, 21, 14), ms: 5_200, status: 200 }],
       cacheMarker: false,
+      handWritten: true,
       held: { cohort: 'primary', heldMs: 2_000, waitedOn: ['primary'], waits: [{ heldMs: 2_000, reason: 'cap' }] },
       id: 'req_69e30548-32e',
       keyId: 'desktop',
@@ -1552,24 +1537,24 @@ function storySeeds(): StorySeed[] {
       session: '89cd1c92',
       usage: { input: 19_600, output: 820 },
     },
-    answered('primary', t(14, 19, 2), 7_100, { agentId: 'main', errorCode: 'overloaded_error', id: 'req_9a07c4e1-d55', outcome: 'failed', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', usage: { cacheRead: 44_900, cacheWrite1h: 1_800, input: 2_600, output: 960 } }),
+    answered('primary', t(14, 19, 2), 7_100, { agentId: 'main', errorCode: 'overloaded_error', handWritten: true, id: 'req_9a07c4e1-d55', outcome: 'failed', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', usage: { cacheRead: 44_900, cacheWrite1h: 1_800, input: 2_600, output: 960 } }),
     // The runner sends again on its key after its revocation at 14:17:30, which the selection refuses. Refused before
     // it resolved a model, the request carries no model, as the router records it.
-    { agentId: 'main', at: t(14, 18, 5), attempts: [], errorCode: 'auth_unknown', id: 'req_6c3a9e27-5b1', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: 'main', session: 'cd9a5904', status: 401 },
+    { agentId: 'main', at: t(14, 18, 5), attempts: [], errorCode: 'auth_unknown', handWritten: true, id: 'req_6c3a9e27-5b1', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: 'main', session: 'cd9a5904', status: 401 },
     // A compacted conversation renews its pin cold and writes its prefix afresh.
-    answered('primary', t(14, 17, 52), 3_300, { agentId: 'main', contextCompacted: 'auto', errorCode: 'stream_incomplete', id: 'req_31f0b7c2-6e1', outcome: 'incomplete', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: '4ef130f1', usage: { cacheWrite5m: 22_900, input: 1_100, output: 410 } }),
-    { agentId: 'main', at: t(14, 16, 40), attempts: [], cacheMarker: false, errorCode: 'accounts_exhausted', id: 'req_51d0e2b8-7a0', keyId: 'ci', model: HAIKU, outcome: 'exhausted', requestClass: 'main', session: 'cd9a5904', status: 429 },
-    { agentId: null, at: t(14, 15, 48), attempts: [], client: 'other', errorCode: 'client_not_allowed', id: 'req_9b4f1c62-a07', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: null, session: null, status: 403, userAgent: BATCH_AGENT },
-    { agentId: null, at: t(14, 15, 12), attempts: [], client: 'other', errorCode: 'client_not_allowed', id: 'req_2d8e5b13-f40', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: null, session: null, status: 403, userAgent: BATCH_AGENT },
-    { agentId: 'main', at: t(14, 14, 2), attempts: [], clientDrift: 'hash', errorCode: 'client_drift', id: 'req_e0a4c6f2-118', keyId: 'laptop', model: 'claude-sonnet-4-5', outcome: 'rejected', refused: true, requestClass: 'main', session: '5eeed6ce', status: 403, userAgent: 'claude-cli/2.1.271 (external, cli)' },
+    answered('primary', t(14, 17, 52), 3_300, { agentId: 'main', contextCompacted: 'auto', errorCode: 'stream_incomplete', handWritten: true, id: 'req_31f0b7c2-6e1', outcome: 'incomplete', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: '4ef130f1', usage: { cacheWrite5m: 22_900, input: 1_100, output: 410 } }),
+    { agentId: 'main', at: t(14, 16, 40), attempts: [], cacheMarker: false, errorCode: 'accounts_exhausted', handWritten: true, id: 'req_51d0e2b8-7a0', keyId: 'ci', model: HAIKU, outcome: 'exhausted', requestClass: 'main', session: 'cd9a5904', status: 429 },
+    { agentId: null, at: t(14, 15, 48), attempts: [], client: 'other', errorCode: 'client_not_allowed', handWritten: true, id: 'req_9b4f1c62-a07', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: null, session: null, status: 403, userAgent: BATCH_AGENT },
+    { agentId: null, at: t(14, 15, 12), attempts: [], client: 'other', errorCode: 'client_not_allowed', handWritten: true, id: 'req_2d8e5b13-f40', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: null, session: null, status: 403, userAgent: BATCH_AGENT },
+    { agentId: 'main', at: t(14, 14, 2), attempts: [], clientDrift: 'hash', errorCode: 'client_drift', handWritten: true, id: 'req_e0a4c6f2-118', keyId: 'laptop', model: 'claude-sonnet-4-5', outcome: 'rejected', refused: true, requestClass: 'main', session: '5eeed6ce', status: 403, userAgent: 'claude-cli/2.1.271 (external, cli)' },
     // The same client's next request carried no class header, so the contract refused it before any account was chosen.
-    { agentId: 'main', at: t(14, 14, 20), attempts: [], clientContract: 'class_header', errorCode: 'client_contract', id: 'req_f1c8e3a5-29d', keyId: 'laptop', model: 'claude-sonnet-4-5', outcome: 'rejected', refused: true, requestClass: null, session: '5eeed6ce', status: 403, userAgent: 'claude-cli/2.1.271 (external, cli)' },
-    answered('primary', t(14, 11, 44), 8_300, { agentId: 'main', id: 'req_b2bed817-a58', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', usage: { cacheRead: 30_900, cacheWrite1h: 21_400, input: 1_900, output: 1_480 } }),
+    { agentId: 'main', at: t(14, 14, 20), attempts: [], clientContract: 'class_header', errorCode: 'client_contract', handWritten: true, id: 'req_f1c8e3a5-29d', keyId: 'laptop', model: 'claude-sonnet-4-5', outcome: 'rejected', refused: true, requestClass: null, session: '5eeed6ce', status: 403, userAgent: 'claude-cli/2.1.271 (external, cli)' },
+    answered('primary', t(14, 11, 44), 8_300, { agentId: 'main', handWritten: true, id: 'req_b2bed817-a58', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', usage: { cacheRead: 30_900, cacheWrite1h: 21_400, input: 1_900, output: 1_480 } }),
     // The model takes no inference geography parameter, so its answer reports the geography as not available.
-    answered('primary', t(14, 9, 41), 4_800, { agentId: 'main', geo: 'not_available', id: 'req_ef099b34-453', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: '4ef130f1', usage: { cacheWrite5m: 31_000, input: 9_800, output: 2_100 } }),
+    answered('primary', t(14, 9, 41), 4_800, { agentId: 'main', geo: 'not_available', handWritten: true, id: 'req_ef099b34-453', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: '4ef130f1', usage: { cacheWrite5m: 31_000, input: 9_800, output: 2_100 } }),
     // A token count follows its subagent's pin to secondary before its window is spent, so it never meets the cooldown
     // the 429 at 14:07:50 starts.
-    answered('secondary', t(14, 1, 50), 300, { agentId: 'e90b', bodyTokens: 41_000, id: 'req_3b8e51f4-0a9', keyId: 'desktop', kind: 'count_tokens', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b' }),
+    answered('secondary', t(14, 1, 50), 300, { agentId: 'e90b', bodyTokens: 41_000, handWritten: true, id: 'req_3b8e51f4-0a9', keyId: 'desktop', kind: 'count_tokens', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b' }),
     // The keepalive's probe follows its pin to secondary, whose 429 cools the account, and the router then answers the
     // probe its pinned member's cooldown.
     {
@@ -1577,6 +1562,7 @@ function storySeeds(): StorySeed[] {
       at: t(14, 6, 30),
       attempts: [{ accountId: 'secondary', at: t(14, 6, 30), cooldown: retryAfter(t(14, 6, 31)), head5h: 1, ms: 1_000, status: 429 }],
       errorCode: 'accounts_exhausted',
+      handWritten: true,
       id: 'req_c41d0311-200',
       keyId: 'desktop',
       kind: 'probe',
@@ -1586,7 +1572,7 @@ function storySeeds(): StorySeed[] {
       session: '229bf72c',
       status: 429,
     },
-    answered('primary', t(14, 5, 12), 7_900, { agentId: 'main', id: 'req_da52d141-a5a', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: '0d588de5', usage: { cacheRead: 30_100, cacheWrite1h: 14_800, input: 2_200, output: 1_120 } }),
+    answered('primary', t(14, 5, 12), 7_900, { agentId: 'main', handWritten: true, id: 'req_da52d141-a5a', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: '0d588de5', usage: { cacheRead: 30_100, cacheWrite1h: 14_800, input: 2_200, output: 1_120 } }),
     // Secondary answers a 429 that rejects no plan window while its head reads the 5-hour window spent: the account
     // cools for the retry-after alone and the turn fails over.
     {
@@ -1596,6 +1582,7 @@ function storySeeds(): StorySeed[] {
         { accountId: 'secondary', at: t(14, 2, 10), cooldown: retryAfter(t(14, 2, 11)), head5h: 1, ms: 1_000, status: 429 },
         { accountId: 'primary', at: t(14, 2, 11), ms: 6_600, status: 200 },
       ],
+      handWritten: true,
       id: 'req_1d9c3e55-0b2',
       keyId: 'desktop',
       model: 'claude-sonnet-4-5',
@@ -1604,24 +1591,24 @@ function storySeeds(): StorySeed[] {
       usage: { cacheWrite1h: 58_900, input: 4_100, output: 1_310 },
     },
     // The turns that place the hour's sessions on secondary before its spent edge: the pins the beats after them read.
-    answered('secondary', t(14, 1, 40), 6_000, { agentId: 'main', id: 'req_d4e8a7b2-916', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: '229bf72c', usage: { cacheWrite1h: 46_000, input: 1_200, output: 520 } }),
-    answered('secondary', t(14, 1, 35), 12_000, { agentId: 'main', id: 'req_c90d3f61-a28', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: '0d588de5', usage: { cacheWrite1h: 44_600, input: 1_800, output: 870 } }),
-    answered('secondary', t(14, 1, 30), 4_000, { agentId: 'e90b', id: 'req_b72e9d05-c14', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheWrite5m: 39_500, input: 1_400, output: 610 } }),
-    answered('secondary', t(14, 0, 10), 14_000, { agentId: 'main', id: 'req_a1f04c2e-7b3', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: 'bcc805b6', usage: { cacheWrite1h: 58_900, input: 2_300, output: 1_040 } }),
-    answered('secondary', t(11, 0), 6_200, { agentId: 'e90b', id: 'req_1eaa9bc1-a18', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheRead: 40_800, cacheWrite5m: 1_200, input: 1_700, output: 900 } }),
-    answered('primary', t(11, 8, 30), 9_400, { agentId: 'e90b', id: 'req_868264bc-611', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheWrite5m: 72_000, input: 3_000, output: 1_600 } }),
+    answered('secondary', t(14, 1, 40), 6_000, { agentId: 'main', handWritten: true, id: 'req_d4e8a7b2-916', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: '229bf72c', usage: { cacheWrite1h: 46_000, input: 1_200, output: 520 } }),
+    answered('secondary', t(14, 1, 35), 12_000, { agentId: 'main', handWritten: true, id: 'req_c90d3f61-a28', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: '0d588de5', usage: { cacheWrite1h: 44_600, input: 1_800, output: 870 } }),
+    answered('secondary', t(14, 1, 30), 4_000, { agentId: 'e90b', handWritten: true, id: 'req_b72e9d05-c14', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheWrite5m: 39_500, input: 1_400, output: 610 } }),
+    answered('secondary', t(14, 0, 10), 14_000, { agentId: 'main', handWritten: true, id: 'req_a1f04c2e-7b3', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: 'bcc805b6', usage: { cacheWrite1h: 58_900, input: 2_300, output: 1_040 } }),
+    answered('secondary', t(11, 0), 6_200, { agentId: 'e90b', handWritten: true, id: 'req_1eaa9bc1-a18', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheRead: 40_800, cacheWrite5m: 1_200, input: 1_700, output: 900 } }),
+    answered('primary', t(11, 8, 30), 9_400, { agentId: 'e90b', handWritten: true, id: 'req_868264bc-611', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheWrite5m: 72_000, input: 3_000, output: 1_600 } }),
     // A laptop conversation's three turns on secondary, each inside all's affinity window of the one ahead. The second
     // is the first selection that reads secondary's 5-hour window over all's ceiling, which stamps it a wait ahead of
     // the 11:00 round. The third runs to 10:50:08, so the conversation's pin stands on secondary at every purge sweep
     // from the stamp to the round, which walks it.
     answered('secondary', t(10, 29, 40), 9_200, { agentId: 'main', id: 'req_9e6b3d07-a52', keyId: 'laptop', model: 'claude-sonnet-4-5', requestClass: 'main', session: CLIMB_SESSION_ID, unseeded: true, usage: { cacheWrite1h: 58_900, input: 1_900, output: 880 } }),
-    answered('secondary', t(10, 39, 30), 8_600, { agentId: 'main', id: 'req_5f2c8b19-d73', keyId: 'laptop', model: 'claude-sonnet-4-5', requestClass: 'main', session: CLIMB_SESSION_ID, unseeded: true, usage: { cacheRead: 60_800, cacheWrite1h: 900, input: 700, output: 720 } }),
-    answered('secondary', t(10, 49, 10), 58_000, { agentId: 'main', id: 'req_b7d43a90-e26', keyId: 'laptop', model: 'claude-sonnet-4-5', requestClass: 'main', session: CLIMB_SESSION_ID, unseeded: true, usage: { cacheRead: 62_400, cacheWrite1h: 900, input: 700, output: 3_100 } }),
+    answered('secondary', t(10, 39, 30), 8_600, { agentId: 'main', handWritten: true, id: 'req_5f2c8b19-d73', keyId: 'laptop', model: 'claude-sonnet-4-5', requestClass: 'main', session: CLIMB_SESSION_ID, unseeded: true, usage: { cacheRead: 60_800, cacheWrite1h: 900, input: 700, output: 720 } }),
+    answered('secondary', t(10, 49, 10), 58_000, { agentId: 'main', handWritten: true, id: 'req_b7d43a90-e26', keyId: 'laptop', model: 'claude-sonnet-4-5', requestClass: 'main', session: CLIMB_SESSION_ID, unseeded: true, usage: { cacheRead: 62_400, cacheWrite1h: 900, input: 700, output: 3_100 } }),
     // The subagent turns that place two of the round's sessions on secondary just before it, and the keepalive's probe
     // of the first, which renews its pin without walking past a rule.
-    answered('secondary', t(10, 59, 30), 900, { agentId: 'e90b', id: 'req_0b7c2d94-e61', keyId: 'desktop', kind: 'probe', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheRead: 40_800, output: 1 } }),
-    answered('secondary', t(10, 59, 10), 7_000, { agentId: 'e90b', id: 'req_f3b6d218-85a', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheWrite5m: 72_000, input: 2_600, output: 1_300 } }),
-    answered('secondary', t(10, 58, 59), 3_000, { agentId: 'e90b', id: 'req_e5a1c093-4d7', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheWrite5m: 40_800, input: 1_500, output: 700 } }),
+    answered('secondary', t(10, 59, 30), 900, { agentId: 'e90b', handWritten: true, id: 'req_0b7c2d94-e61', keyId: 'desktop', kind: 'probe', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheRead: 40_800, output: 1 } }),
+    answered('secondary', t(10, 59, 10), 7_000, { agentId: 'e90b', handWritten: true, id: 'req_f3b6d218-85a', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheWrite5m: 72_000, input: 2_600, output: 1_300 } }),
+    answered('secondary', t(10, 58, 59), 3_000, { agentId: 'e90b', handWritten: true, id: 'req_e5a1c093-4d7', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheWrite5m: 40_800, input: 1_500, output: 700 } }),
     // The first turn of the session's subagent f2c8, placed on secondary in the minute before the 11:00 round and still
     // running through it, so the round reads its pin with no prompt size and no burn. It reads no cache, so the
     // rollups' draws for the hour stay where they were.
@@ -1645,27 +1632,28 @@ function storySeeds(): StorySeed[] {
       usage: { cacheRead: 21_400, cacheWrite5m: 3_100, input: 1_500, output: 880 },
     },
     // Primary's head arrived and the relay could not decode the stream after it, so it forwarded none and answered 502.
-    answered('primary', t(14, 22, 48), 1_900, { agentId: 'main', errorCode: 'stream_undecodable', id: 'req_5e2f7a19-b03', keyId: 'laptop', model: 'claude-sonnet-4-5', outcome: 'failed', requestClass: 'main', session: CLIENT_SESSION_ID, status: 502 }),
+    answered('primary', t(14, 22, 48), 1_900, { agentId: 'main', errorCode: 'stream_undecodable', handWritten: true, id: 'req_5e2f7a19-b03', keyId: 'laptop', model: 'claude-sonnet-4-5', outcome: 'failed', requestClass: 'main', session: CLIENT_SESSION_ID, status: 502 }),
     // The client's retry of that turn: primary's head arrived and went out under its 200, and the body ended short
     // where the relay could not decode the stream past what it had forwarded, so the request is incomplete.
-    answered('primary', t(14, 22, 53), 2_400, { agentId: 'main', errorCode: 'stream_undecodable', id: 'req_5e3c8a41-d27', keyId: 'laptop', model: 'claude-sonnet-4-5', outcome: 'incomplete', outputUnreported: true, requestClass: 'main', session: CLIENT_SESSION_ID, usage: { input: 3_200 } }),
+    answered('primary', t(14, 22, 53), 2_400, { agentId: 'main', errorCode: 'stream_undecodable', handWritten: true, id: 'req_5e3c8a41-d27', keyId: 'laptop', model: 'claude-sonnet-4-5', outcome: 'incomplete', outputUnreported: true, requestClass: 'main', session: CLIENT_SESSION_ID, usage: { input: 3_200 } }),
     // A Fable turn on primary's plan whose bodies were captured, so the drawer reads a plan-funded answer of the model.
-    answered('primary', t(14, 23, 30), 8_200, { agentId: 'main', capturedBodies: true, id: 'req_a6c19e73-5d2', keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: '4ef130f1', usage: { cacheRead: 52_300, cacheWrite1h: 3_400, input: 2_100, output: 1_650, thinking: 640 } }),
+    answered('primary', t(14, 23, 30), 8_200, { agentId: 'main', capturedBodies: true, handWritten: true, id: 'req_a6c19e73-5d2', keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: '4ef130f1', usage: { cacheRead: 52_300, cacheWrite1h: 3_400, input: 2_100, output: 1_650, thinking: 640 } }),
     // The main agent's one turn in the session the mod released whole later. The release ends the keepalive record
     // alone, so the pin this turn wrote stays.
-    answered('primary', t(14, 3), 5_600, { agentId: 'main', id: 'req_7a2d4c18-e95', keyId: 'desktop', model: 'claude-sonnet-5', requestClass: 'main', session: RELEASED_SESSION_ID, usage: { cacheWrite1h: 15_800, input: 2_300, output: 960 } }),
+    answered('primary', t(14, 3), 5_600, { agentId: 'main', handWritten: true, id: 'req_7a2d4c18-e95', keyId: 'desktop', model: 'claude-sonnet-5', requestClass: 'main', session: RELEASED_SESSION_ID, usage: { cacheWrite1h: 15_800, input: 2_300, output: 960 } }),
     // A long conversation's turn the Overflow workspace answers, and its next turn once the cache there has gone cold,
     // which returns it to a plan: primary fits but is full and the rest fall short of the ceiling with its 640k-token
     // rewrite, so the move lands on the least bad one, and nightly's window is spent within the hour. The first turn
     // thinks, so the move has a block to drop.
-    answered('overflow', t(10, 52, 30), 14_000, { agentId: 'main', id: 'req_4e8b1d36-f72', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FORCED_SESSION_ID, usage: { cacheRead: 612_000, cacheWrite5m: 24_000, input: 2_800, output: 1_900, thinking: 700 } }),
-    answered('nightly', t(11, 1, 50), 21_000, { agentId: 'main', id: FORCED_MOVE_ID, keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FORCED_SESSION_ID, usage: { cacheWrite1h: 640_000, input: 3_100, output: 2_400 } }),
+    answered('overflow', t(10, 52, 30), 14_000, { agentId: 'main', handWritten: true, id: 'req_4e8b1d36-f72', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FORCED_SESSION_ID, usage: { cacheRead: 612_000, cacheWrite5m: 24_000, input: 2_800, output: 1_900, thinking: 700 } }),
+    answered('nightly', t(11, 1, 50), 21_000, { agentId: 'main', handWritten: true, id: FORCED_MOVE_ID, keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FORCED_SESSION_ID, usage: { cacheWrite1h: 640_000, input: 3_100, output: 2_400 } }),
     // The conversation's next request a second later waits on nightly for the move's head, which comes a second on,
     // and then reads the prefix the move wrote.
     {
       agentId: 'main',
       at: t(11, 1, 51),
       attempts: [{ accountId: 'nightly', at: t(11, 1, 52), ms: 9_800, status: 200 }],
+      handWritten: true,
       held: { cohort: null, heldMs: 1_000, waitedOn: ['nightly'], waits: [{ heldMs: 1_000, reason: 'rewrite' }] },
       id: REWRITE_HELD_ID,
       keyId: 'desktop',
@@ -1684,6 +1672,7 @@ function storySeeds(): StorySeed[] {
         { accountId: 'nightly', at: t(13, 10, 20), cooldown: rateLimited(t(13, 11)), head5h: 1, ms: 900, status: 429 },
         { accountId: 'nightly', at: t(13, 11), ms: 9_000, status: 200 },
       ],
+      handWritten: true,
       held: { cohort: null, heldMs: 39_000, waitedOn: ['nightly'], waits: [{ heldMs: 39_000, reason: 'reset' }] },
       id: 'req_9d4c1a73-e58',
       keyId: 'desktop',
@@ -1709,26 +1698,26 @@ function storySeeds(): StorySeed[] {
     opusMorning(t(8, 19, 5), 75_000, 'req_f4a17c3e-d28', { cacheWrite1h: 58_400, input: 2_600, output: 2_900, thinking: 1_200 }),
     // Two turns of nightly's Fable session in the morning, before its overage: the first places the session, and the
     // second's renewal runs the round its 7-day Fable window fires while the 5-hour window is under the hold.
-    answered('nightly', t(8, 21, 40), 11_200, { agentId: 'main', id: 'req_3e2b9d47-c18', keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: '89cd1c92', unfiled: true, usage: { cacheWrite1h: 78_400, input: 2_600, output: 1_720, thinking: 610 } }),
-    answered('nightly', t(8, 30), 9_400, { agentId: 'main', id: 'req_3e7a5c19-f84', keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: '89cd1c92', usage: { cacheRead: 81_000, cacheWrite1h: 2_600, input: 2_400, output: 1_480, thinking: 520 } }),
+    answered('nightly', t(8, 21, 40), 11_200, { agentId: 'main', handWritten: true, id: 'req_3e2b9d47-c18', keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: '89cd1c92', unfiled: true, usage: { cacheWrite1h: 78_400, input: 2_600, output: 1_720, thinking: 610 } }),
+    answered('nightly', t(8, 30), 9_400, { agentId: 'main', handWritten: true, id: 'req_3e7a5c19-f84', keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: '89cd1c92', usage: { cacheRead: 81_000, cacheWrite1h: 2_600, input: 2_400, output: 1_480, thinking: 520 } }),
     // Three more turns of the laptop conversation, inside the dwell of nightly's Fable-week round. Its pin was swept at
     // 08:30:40, so the first places it on nightly afresh. The second renews it while the Fable session's pin stands
     // past its window ahead of the sweep of 08:40:40, and the third renews it behind that sweep, so a round on nightly
     // reads the Fable week at the second turn and not at the third.
-    opusMorning(t(8, 35), 62_000, 'req_5a8e3c07-d19', { cacheRead: 61_000, cacheWrite1h: 3_100, input: 2_400, output: 2_600, thinking: 1_100 }),
-    opusMorning(t(8, 40, 20), 48_000, 'req_b4d29e61-a73', { cacheRead: 66_500, cacheWrite1h: 2_700, input: 2_200, output: 2_400, thinking: 1_000 }),
-    opusMorning(t(8, 41, 30), 52_000, 'req_e61f0b48-c25', { cacheRead: 71_400, cacheWrite1h: 2_500, input: 2_100, output: 2_200, thinking: 900 }),
+    { ...opusMorning(t(8, 35), 62_000, 'req_5a8e3c07-d19', { cacheRead: 61_000, cacheWrite1h: 3_100, input: 2_400, output: 2_600, thinking: 1_100 }), handWritten: true },
+    { ...opusMorning(t(8, 40, 20), 48_000, 'req_b4d29e61-a73', { cacheRead: 66_500, cacheWrite1h: 2_700, input: 2_200, output: 2_400, thinking: 1_000 }), handWritten: true },
+    { ...opusMorning(t(8, 41, 30), 52_000, 'req_e61f0b48-c25', { cacheRead: 71_400, cacheWrite1h: 2_500, input: 2_100, output: 2_200, thinking: 900 }), handWritten: true },
     // A fresh session placed by the spare rate: secondary falls short of the ceiling and its burn outruns its pace.
-    answered('primary', t(13, 45), 3_800, { agentId: 'main', id: 'req_2c7d9f15-b63', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: 'b81e4f2a-7c3d-4a90-8e65-2d1f0c9b7a34', usage: { cacheWrite5m: 24_500, input: 2_900, output: 640 } }),
+    answered('primary', t(13, 45), 3_800, { agentId: 'main', handWritten: true, id: 'req_2c7d9f15-b63', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: 'b81e4f2a-7c3d-4a90-8e65-2d1f0c9b7a34', usage: { cacheWrite5m: 24_500, input: 2_900, output: 640 } }),
     // A fresh placement whose reservation the answer's usage replaces.
-    answered('primary', t(13, 41, 15), 7_200, { agentId: 'main', id: 'req_7a3f0c26-d81', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'c5d2e8a1-4f6b-4b17-a9c3-6e0d2f8b1a57', usage: { cacheWrite1h: 38_400, input: 2_600, output: 1_150 } }),
+    answered('primary', t(13, 41, 15), 7_200, { agentId: 'main', handWritten: true, id: 'req_7a3f0c26-d81', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'c5d2e8a1-4f6b-4b17-a9c3-6e0d2f8b1a57', usage: { cacheWrite1h: 38_400, input: 2_600, output: 1_150 } }),
     // A renewal on primary whose round finds no sibling with runway for either pin. It follows the placement of
     // 14:11:44 on the same account, so its member names a message primary holds, and the upstream's comparison was
     // still running when its answer went out.
-    answered('primary', t(14, 12, 30), 5_600, { agentId: 'main', id: 'req_6e1f3b98-a24', keyId: 'desktop', model: 'claude-sonnet-5-5', pending: true, requestClass: 'main', session: 'd7167642', usage: { cacheRead: 52_300, cacheWrite1h: 900, input: 2_100, output: 870 } }),
+    answered('primary', t(14, 12, 30), 5_600, { agentId: 'main', handWritten: true, id: 'req_6e1f3b98-a24', keyId: 'desktop', model: 'claude-sonnet-5-5', pending: true, requestClass: 'main', session: 'd7167642', usage: { cacheRead: 52_300, cacheWrite1h: 900, input: 2_100, output: 870 } }),
     // A desktop session placed on secondary before its spent edge, whose next turn secondary answers with a 429 on the
     // spent 5-hour window while primary is full, so the turn fails over to primary.
-    answered('secondary', t(14, 1, 45), 5_000, { agentId: 'main', id: 'req_d2a8f6c1-d50', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: FAILED_OVER_SESSION_ID, usage: { cacheWrite1h: 52_000, input: 1_600, output: 700 } }),
+    answered('secondary', t(14, 1, 45), 5_000, { agentId: 'main', handWritten: true, id: 'req_d2a8f6c1-d50', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: FAILED_OVER_SESSION_ID, usage: { cacheWrite1h: 52_000, input: 1_600, output: 700 } }),
     {
       agentId: 'main',
       at: t(14, 7, 50),
@@ -1736,6 +1725,7 @@ function storySeeds(): StorySeed[] {
         { accountId: 'secondary', at: t(14, 7, 50), cooldown: rateLimited(t(14, 55)), head5h: 1, ms: 900, status: 429 },
         { accountId: 'primary', at: t(14, 7, 51), ms: 7_400, status: 200 },
       ],
+      handWritten: true,
       id: 'req_b8c3e9d4-e61',
       keyId: 'desktop',
       model: 'claude-sonnet-4-5',
@@ -1746,17 +1736,18 @@ function storySeeds(): StorySeed[] {
     // Studio's sessions in work, each 5-hour reading the story's own. The closed span: a session placed at 09:11:24
     // whose first turn after the placement reads the account and opens the span in the last 77 minutes of the window
     // that resets at 10:29.
-    answered('studio', t(9, 11, 24), 6_000, { agentId: 'main', id: 'req_5c7e2a9d-b14', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: OPENING_SESSION_IDS[0], unfiled: true, usage: { cacheWrite1h: 33_000, input: 1_900, output: 820 } }, { head5h: 0.7987 }),
-    answered('studio', t(9, 12), 5_800, { agentId: 'main', id: 'req_a3d8f1b6-c25', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: OPENING_SESSION_IDS[0], usage: { cacheRead: 34_900, cacheWrite1h: 1_600, input: 1_500, output: 640 } }, { head5h: 0.8 }),
+    answered('studio', t(9, 11, 24), 6_000, { agentId: 'main', handWritten: true, id: 'req_5c7e2a9d-b14', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: OPENING_SESSION_IDS[0], unfiled: true, usage: { cacheWrite1h: 33_000, input: 1_900, output: 820 } }, { head5h: 0.7987 }),
+    answered('studio', t(9, 12), 5_800, { agentId: 'main', handWritten: true, id: 'req_a3d8f1b6-c25', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: OPENING_SESSION_IDS[0], usage: { cacheRead: 34_900, cacheWrite1h: 1_600, input: 1_500, output: 640 } }, { head5h: 0.8 }),
     // The morning session: its placement's head reads room for a fresh session to the 10:29 reset, so the engine
     // keeps it on studio over the annex. Its second turn after the placement waits 36 s for the slow-down and then
     // renews on its pin, and its turns after the reset read the account at full speed again.
-    answered('studio', t(10, 11), 6_200, { agentId: 'main', id: 'req_3d7b9e2f-a41', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_MORNING_SESSION_ID, usage: { cacheWrite1h: 31_000, input: 1_800, output: 760 } }, { head5h: 0.905 }),
-    answered('studio', t(10, 11, 36), 4_900, { agentId: 'main', id: 'req_2b9e4c7f-d36', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_MORNING_SESSION_ID, usage: { cacheRead: 32_800, cacheWrite1h: 700, input: 1_100, output: 520 } }, { head5h: 0.9345 }),
+    answered('studio', t(10, 11), 6_200, { agentId: 'main', handWritten: true, id: 'req_3d7b9e2f-a41', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_MORNING_SESSION_ID, usage: { cacheWrite1h: 31_000, input: 1_800, output: 760 } }, { head5h: 0.905 }),
+    answered('studio', t(10, 11, 36), 4_900, { agentId: 'main', handWritten: true, id: 'req_2b9e4c7f-d36', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_MORNING_SESSION_ID, usage: { cacheRead: 32_800, cacheWrite1h: 700, input: 1_100, output: 520 } }, { head5h: 0.9345 }),
     {
       agentId: 'main',
       at: t(10, 12),
       attempts: [{ accountId: 'studio', at: t(10, 12, 36), head5h: 0.9377, ms: 5_400, status: 200 }],
+      handWritten: true,
       held: { cohort: null, heldMs: 36_000, waitedOn: ['studio'], waits: [{ heldMs: 36_000, reason: 'slow_down' }] },
       id: 'req_8e1c4a6d-b52',
       keyId: 'notebook',
@@ -1765,26 +1756,27 @@ function storySeeds(): StorySeed[] {
       session: SLOWED_MORNING_SESSION_ID,
       usage: { cacheRead: 34_600, cacheWrite1h: 1_200, input: 1_400, output: 690 },
     },
-    answered('studio', t(10, 38, 20), 5_600, { agentId: 'main', id: 'req_f6a1d3e8-e47', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_MORNING_SESSION_ID, usage: { cacheRead: 37_200, cacheWrite1h: 1_300, input: 1_500, output: 710 } }, { head5h: 0.01 }),
-    answered('studio', t(10, 40, 36), 5_000, { agentId: 'main', id: 'req_8d4b7f2c-f58', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_MORNING_SESSION_ID, usage: { cacheRead: 40_000, cacheWrite1h: 900, input: 1_200, output: 560 } }, { head5h: 0.02 }),
+    answered('studio', t(10, 38, 20), 5_600, { agentId: 'main', handWritten: true, id: 'req_f6a1d3e8-e47', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_MORNING_SESSION_ID, usage: { cacheRead: 37_200, cacheWrite1h: 1_300, input: 1_500, output: 710 } }, { head5h: 0.01 }),
+    answered('studio', t(10, 40, 36), 5_000, { agentId: 'main', handWritten: true, id: 'req_8d4b7f2c-f58', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_MORNING_SESSION_ID, usage: { cacheRead: 40_000, cacheWrite1h: 900, input: 1_200, output: 560 } }, { head5h: 0.02 }),
     // The open span: a session placed at 13:47:24, whose head reads room for it to the 15:29 reset and whose first turn
     // after the placement reads the account and opens the span, then the two the round marks, then the slowed one's
     // main and subagent turns.
-    answered('studio', t(13, 47, 24), 6_900, { agentId: 'main', id: 'req_b1e7c4a9-a69', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: OPENING_SESSION_IDS[1], usage: { cacheWrite1h: 48_600, input: 2_200, output: 930 } }, { head5h: 0.822 }),
-    answered('studio', t(13, 48), 5_200, { agentId: 'main', id: 'req_4f2a8d6e-b7a', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: OPENING_SESSION_IDS[1], usage: { cacheRead: 50_800, input: 1_200, output: 610 } }, { head5h: 0.8267 }),
-    answered('studio', t(13, 50, 30), 6_800, { agentId: 'main', id: 'req_6b3e8d1a-c73', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: MARKED_SESSION_IDS[0], usage: { cacheWrite1h: 36_000, input: 2_000, output: 820 } }, { head5h: 0.832 }),
-    answered('studio', t(13, 53, 10), 5_900, { agentId: 'main', id: 'req_2f9a6c4e-d84', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: MARKED_SESSION_IDS[1], usage: { cacheWrite1h: 28_000, input: 2_000, output: 640, thinking: 480 } }, { head5h: 0.8376 }),
-    answered('studio', t(13, 58, 40), 7_300, { agentId: 'main', id: 'req_c5d8e2b7-e95', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_SESSION_ID, usage: { cacheWrite1h: 64_000, input: 2_400, output: 910 } }, { head5h: 0.8491 }),
-    answered('studio', t(13, 59, 5), 3_100, { agentId: '7b2e', canonical: HAIKU, id: 'req_7e4f1a9c-f16', keyId: 'notebook', model: 'claude-haiku-4-5', requestClass: 'subagent', session: SLOWED_SESSION_ID, usage: { cacheWrite1h: 58_600, input: 2_400, output: 380 } }, { head5h: 0.85 }),
+    answered('studio', t(13, 47, 24), 6_900, { agentId: 'main', handWritten: true, id: 'req_b1e7c4a9-a69', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: OPENING_SESSION_IDS[1], usage: { cacheWrite1h: 48_600, input: 2_200, output: 930 } }, { head5h: 0.822 }),
+    answered('studio', t(13, 48), 5_200, { agentId: 'main', handWritten: true, id: 'req_4f2a8d6e-b7a', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: OPENING_SESSION_IDS[1], usage: { cacheRead: 50_800, input: 1_200, output: 610 } }, { head5h: 0.8267 }),
+    answered('studio', t(13, 50, 30), 6_800, { agentId: 'main', handWritten: true, id: 'req_6b3e8d1a-c73', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: MARKED_SESSION_IDS[0], usage: { cacheWrite1h: 36_000, input: 2_000, output: 820 } }, { head5h: 0.832 }),
+    answered('studio', t(13, 53, 10), 5_900, { agentId: 'main', handWritten: true, id: 'req_2f9a6c4e-d84', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: MARKED_SESSION_IDS[1], usage: { cacheWrite1h: 28_000, input: 2_000, output: 640, thinking: 480 } }, { head5h: 0.8376 }),
+    answered('studio', t(13, 58, 40), 7_300, { agentId: 'main', handWritten: true, id: 'req_c5d8e2b7-e95', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_SESSION_ID, usage: { cacheWrite1h: 64_000, input: 2_400, output: 910 } }, { head5h: 0.8491 }),
+    answered('studio', t(13, 59, 5), 3_100, { agentId: '7b2e', canonical: HAIKU, handWritten: true, id: 'req_7e4f1a9c-f16', keyId: 'notebook', model: 'claude-haiku-4-5', requestClass: 'subagent', session: SLOWED_SESSION_ID, usage: { cacheWrite1h: 58_600, input: 2_400, output: 380 } }, { head5h: 0.85 }),
     // The first marked session's next turn reads the stretch past the threshold, which starts the safety wait.
-    answered('studio', t(14, 2, 30), 6_100, { agentId: 'main', id: 'req_4a9c3e7b-a27', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: MARKED_SESSION_IDS[0], usage: { cacheRead: 36_000, cacheWrite1h: 2_500, input: 1_500, output: 700 } }, { head5h: 0.8572 }),
-    answered('studio', t(14, 3, 36), 6_600, { agentId: 'main', id: 'req_e1b6d4f8-b38', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_SESSION_ID, usage: { cacheRead: 64_000, cacheWrite1h: 3_200, input: 1_800, output: 880 } }, { head5h: 0.8584 }),
+    answered('studio', t(14, 2, 30), 6_100, { agentId: 'main', handWritten: true, id: 'req_4a9c3e7b-a27', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: MARKED_SESSION_IDS[0], usage: { cacheRead: 36_000, cacheWrite1h: 2_500, input: 1_500, output: 700 } }, { head5h: 0.8572 }),
+    answered('studio', t(14, 3, 36), 6_600, { agentId: 'main', handWritten: true, id: 'req_e1b6d4f8-b38', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: SLOWED_SESSION_ID, usage: { cacheRead: 64_000, cacheWrite1h: 3_200, input: 1_800, output: 880 } }, { head5h: 0.8584 }),
     // The slowed request: its pin's cycle is 42 s, so at half speed it waits 42 s before it is forwarded, and its
     // renewal runs the round the stretch fires once the safety wait has passed.
     {
       agentId: 'main',
       at: t(14, 4, 18),
       attempts: [{ accountId: 'studio', at: t(14, 5), head5h: 0.86, ms: 7_000, status: 200 }],
+      handWritten: true,
       held: { cohort: null, heldMs: 42_000, waitedOn: ['studio'], waits: [{ heldMs: 42_000, reason: 'slow_down' }] },
       id: 'req_9f2e7c5a-c49',
       keyId: 'notebook',
@@ -1795,8 +1787,8 @@ function storySeeds(): StorySeed[] {
     },
     // The account-bound session, placed after the round inside its dwell: its placement names state that studio
     // holds, and its auxiliary call follows the bound pin there, so the call runs no rule and reads no slow-down.
-    answered('studio', t(14, 8), 6_000, { agentId: 'main', id: 'req_7c4a1e86-d39', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: ACCOUNT_BOUND_SESSION_ID, unseeded: true, usage: { cacheWrite1h: 30_000, input: 1_800, output: 700 } }, { head5h: 0.8632 }),
-    answered('studio', t(14, 12), 1_000, { agentId: 'main', id: ACCOUNT_BOUND_CALL_ID, keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'auxiliary', session: ACCOUNT_BOUND_SESSION_ID, unseeded: true, usage: { input: 1_200, output: 90 } }, { head5h: 0.8675 }),
+    answered('studio', t(14, 8), 6_000, { agentId: 'main', handWritten: true, id: 'req_7c4a1e86-d39', keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'main', session: ACCOUNT_BOUND_SESSION_ID, unseeded: true, usage: { cacheWrite1h: 30_000, input: 1_800, output: 700 } }, { head5h: 0.8632 }),
+    answered('studio', t(14, 12), 1_000, { agentId: 'main', handWritten: true, id: ACCOUNT_BOUND_CALL_ID, keyId: 'notebook', model: 'claude-sonnet-5-5', requestClass: 'auxiliary', session: ACCOUNT_BOUND_SESSION_ID, unseeded: true, usage: { input: 1_200, output: 90 } }, { head5h: 0.8675 }),
     // A long-context notebook session early in the day, whose one turn writes its prefix on the hour and which never
     // comes back: the turn `idleWarming` probes after.
     answered('studio', NOW - 20 * HOUR, 21_000, { agentId: 'main', id: IDLE_NOTEBOOK_REQUEST_ID, keyId: 'notebook', model: 'claude-opus-5-5', requestClass: 'main', session: IDLE_NOTEBOOK_SESSION_ID, usage: { cacheWrite1h: 150_000, input: 3_100, output: 1_700 } }),
@@ -1813,13 +1805,13 @@ function storySeeds(): StorySeed[] {
     reservationFable(t(10, 43), 10_200, 'req_d06a4e73-c29', { cacheRead: 47_200, cacheWrite1h: 900, input: 700, output: 1_230, thinking: 460 }),
     reservationFable(t(10, 52, 50), 9_000, 'req_71b5f2c8-e40', { cacheRead: 48_800, cacheWrite1h: 900, input: 700, output: 1_150, thinking: 430 }),
     reservationFable(t(11, 2, 40), 90_000, 'req_f15c7a28-d63', { cacheRead: 50_400, cacheWrite1h: 900, input: 700, output: 6_800, thinking: 5_200 }),
-    answered('primary', t(11, 5, 10), 7_400, { agentId: 'main', id: 'req_a96e3d52-b18', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: RESERVATION_MARKED_SESSION_ID, unseeded: true, usage: { cacheWrite5m: 34_000, input: 2_000, output: 980 } }),
+    answered('primary', t(11, 5, 10), 7_400, { agentId: 'main', handWritten: true, id: 'req_a96e3d52-b18', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: RESERVATION_MARKED_SESSION_ID, unseeded: true, usage: { cacheWrite5m: 34_000, input: 2_000, output: 980 } }),
     // The shed session's next turn inside all's affinity window, which renews the pin the round's move wrote on primary
     // and reads the source the move left on it.
-    answered('primary', t(11, 13, 40), 5_600, { agentId: 'e90b', id: 'req_5d1f8c3a-b27', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheRead: 75_000, cacheWrite5m: 1_900, input: 1_400, output: 820 } }),
+    answered('primary', t(11, 13, 40), 5_600, { agentId: 'e90b', handWritten: true, id: 'req_5d1f8c3a-b27', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheRead: 75_000, cacheWrite5m: 1_900, input: 1_400, output: 820 } }),
     // The failed-over session's next turn inside the window, which renews the pin the failover landed on primary and
     // reads the source the landing left on it.
-    answered('primary', t(14, 13, 5), 6_100, { agentId: 'main', id: 'req_e2c7a4f9-d13', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: FAILED_OVER_SESSION_ID, usage: { cacheRead: 56_700, cacheWrite1h: 1_300, input: 1_500, output: 760 } }),
+    answered('primary', t(14, 13, 5), 6_100, { agentId: 'main', handWritten: true, id: 'req_e2c7a4f9-d13', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: FAILED_OVER_SESSION_ID, usage: { cacheRead: 56_700, cacheWrite1h: 1_300, input: 1_500, output: 760 } }),
     // The two subagent turns the classifier calls below judge, on primary, each ending before its call: a5e1's before
     // 12:41:08 and d8f3's between that call and its own at 12:41:10, so each call's last ended turn is its own agent's.
     // They read no cache, so the rollups' draws for the hour stay where they were.
@@ -1827,8 +1819,8 @@ function storySeeds(): StorySeed[] {
     answered('primary', t(12, 40, 56), 13_000, { agentId: 'd8f3', id: JUDGED_TURN_IDS[1], keyId: 'laptop', model: HAIKU, requestClass: 'subagent', session: FORK_SESSION_ID, unseeded: true, usage: { cacheWrite5m: 16_900, input: 1_800, output: 520 } }),
     // Two auto-mode classifier calls of the laptop session the summary forks run in, each judging a subagent's tool
     // call on primary's plan. They read no cache, so the rollups' draws for the hour stay where they were.
-    answered('primary', t(12, 41, 8), 1_100, { agentId: 'a5e1', classifier: 'client', id: 'req_4d9a1e6b-c20', keyId: 'laptop', model: 'claude-sonnet-5', requestClass: 'auxiliary', session: FORK_SESSION_ID, usage: { input: 3_400, output: 14 } }),
-    answered('primary', t(12, 41, 10), 2_300, { agentId: 'd8f3', classifier: 'client', id: 'req_63a8d2f5-b17', keyId: 'laptop', model: 'claude-sonnet-5', requestClass: 'auxiliary', session: FORK_SESSION_ID, usage: { input: 3_900, output: 260 } }),
+    answered('primary', t(12, 41, 8), 1_100, { agentId: 'a5e1', classifier: 'client', handWritten: true, id: 'req_4d9a1e6b-c20', keyId: 'laptop', model: 'claude-sonnet-5', requestClass: 'auxiliary', session: FORK_SESSION_ID, usage: { input: 3_400, output: 14 } }),
+    answered('primary', t(12, 41, 10), 2_300, { agentId: 'd8f3', classifier: 'client', handWritten: true, id: 'req_63a8d2f5-b17', keyId: 'laptop', model: 'claude-sonnet-5', requestClass: 'auxiliary', session: FORK_SESSION_ID, usage: { input: 3_900, output: 260 } }),
     ...guardrailSeeds(),
     // The router's one stop of the day cut two laptop requests as its drain window closed, before it went down at
     // 06:11:58: a stream whose head had gone out, and a request no head had reached yet.
@@ -1843,6 +1835,7 @@ function storySeeds(): StorySeed[] {
         { accountId: 'overflow', at: t(8, 16, 20), cooldown: retryAfter(t(8, 16, 20) + 600), ms: 600, status: 429 },
         { accountId: 'primary', at: t(8, 16, 21), ms: 6_900, status: 200 },
       ],
+      handWritten: true,
       id: TIE_STORY_ID,
       keyId: 'desktop',
       model: 'claude-sonnet-5-5',
@@ -1870,13 +1863,13 @@ function storySeeds(): StorySeed[] {
     // all's affinity window and is the first selection that reads primary's 5-hour window over all's ceiling, which
     // stamps it a wait ahead of the afternoon round. The second comes behind the sweep that takes that pin and lands
     // on primary again, so a pin of all stands there at every purge sweep until the failover of 14:02:11.
-    answered('primary', t(13, 31, 30), 6_400, { agentId: 'main', id: 'req_c3a71e58-b46', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: RESET_HELD_SESSION_ID, unseeded: true, usage: { cacheRead: 44_100, cacheWrite1h: 1_300, input: 1_400, output: 800 } }),
-    answered('primary', t(13, 52, 30), 5_900, { agentId: 'main', id: 'req_7e2b9f40-c81', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: RESET_HELD_SESSION_ID, unseeded: true, usage: { cacheRead: 45_400, cacheWrite1h: 1_100, input: 1_200, output: 760 } }),
+    answered('primary', t(13, 31, 30), 6_400, { agentId: 'main', handWritten: true, id: 'req_c3a71e58-b46', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: RESET_HELD_SESSION_ID, unseeded: true, usage: { cacheRead: 44_100, cacheWrite1h: 1_300, input: 1_400, output: 800 } }),
+    answered('primary', t(13, 52, 30), 5_900, { agentId: 'main', handWritten: true, id: 'req_7e2b9f40-c81', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: RESET_HELD_SESSION_ID, unseeded: true, usage: { cacheRead: 45_400, cacheWrite1h: 1_100, input: 1_200, output: 760 } }),
     // The keepalive's two answered probes of the session that failed over to primary at 14:02:11, each inside all's
     // affinity window of the use ahead of it, so the session's pin still stands where its recipe has a third probe in
     // flight at the mock's instant.
-    answered('primary', t(14, 11, 40), 900, { agentId: 'main', id: 'req_6d0b3f85-a14', keyId: 'desktop', kind: 'probe', model: 'claude-sonnet-4-5', requestClass: 'main', session: 'bcc805b6', unseeded: true, usage: { cacheRead: 63_000, output: 1 } }),
-    answered('primary', t(14, 20, 40), 900, { agentId: 'main', id: 'req_e4a92c17-b60', keyId: 'desktop', kind: 'probe', model: 'claude-sonnet-4-5', requestClass: 'main', session: 'bcc805b6', unseeded: true, usage: { cacheRead: 63_000, output: 1 } }),
+    answered('primary', t(14, 11, 40), 900, { agentId: 'main', handWritten: true, id: 'req_6d0b3f85-a14', keyId: 'desktop', kind: 'probe', model: 'claude-sonnet-4-5', requestClass: 'main', session: 'bcc805b6', unseeded: true, usage: { cacheRead: 63_000, output: 1 } }),
+    answered('primary', t(14, 20, 40), 900, { agentId: 'main', handWritten: true, id: 'req_e4a92c17-b60', keyId: 'desktop', kind: 'probe', model: 'claude-sonnet-4-5', requestClass: 'main', session: 'bcc805b6', unseeded: true, usage: { cacheRead: 63_000, output: 1 } }),
     // The parked desktop session's Opus turn on primary, which fast mode serves, 6 min 30 s ahead of the afternoon
     // round, so the round finds the session's fast-lane pin there.
     answered('primary', t(14, 6), 4_300, { agentId: 'main', id: 'req_b4d92e06-a17', keyId: 'desktop', model: 'claude-opus-5', requestClass: 'main', session: 'd7167642', unseeded: true, usage: { cacheRead: 9_400, input: 1_257, output: 420 } }),
@@ -1928,8 +1921,10 @@ function storySeeds(): StorySeed[] {
     answered('primary', t(9, 47, 30), 8_100, { agentId: 'main', id: DELETED_MOVE_ID, keyId: 'desktop', model: 'claude-sonnet-5', requestClass: 'main', session: RETIRED_SESSION_ID, unseeded: true, usage: { cacheWrite1h: 41_800, input: 1_700, output: 980 } }),
     // Two laptop turns in the request log's first hour, which the Dashboard's day leaves out. The relay answers the
     // rejection with the 503 it raises on the chosen account's body, and the router files the bare 502 under its
-    // status, since the body names no error type.
-    { agentId: 'main', at: firstHour + 20 * MINUTE, attempts: [], capturedBodies: false, errorCode: 'accounts_unavailable', id: UNAVAILABLE_TURN_ID, keyId: 'laptop', model: 'claude-sonnet-5-5', outcome: 'rejected', requestClass: 'main', session: 'b3e8f14c-6a27-4d95-8c10-7e2a5d9f3b61', status: 503 },
+    // status, since the body names no error type. The routing log writes the rejection's record by hand: it derives the
+    // record of a request no attempt reached as an exhaustion, while the router placed this one before the relay
+    // rejected it.
+    { agentId: 'main', at: firstHour + 20 * MINUTE, attempts: [], capturedBodies: false, errorCode: 'accounts_unavailable', handWritten: true, id: UNAVAILABLE_TURN_ID, keyId: 'laptop', model: 'claude-sonnet-5-5', outcome: 'rejected', requestClass: 'main', session: 'b3e8f14c-6a27-4d95-8c10-7e2a5d9f3b61', status: 503 },
     { agentId: 'main', at: firstHour + 35 * MINUTE, attempts: [{ accountId: 'primary', at: firstHour + 35 * MINUTE, ms: 1_200, status: 502 }], capturedBodies: false, errorCode: 'upstream_502', id: BARE_502_TURN_ID, keyId: 'laptop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'e5c27a9d-1f48-4b63-a0d7-9c3e6b2f8a15', unseeded: true },
     // The log's oldest row, in a lane hour of its own, the one turn of a session no other row names, so no later row
     // reads its pin and every seeded draw stays where it was. The relay sends a request that never reached the upstream
@@ -2023,14 +2018,17 @@ function guardrailSeeds(): StorySeed[] {
 export const GUARDRAIL_STORY_IDS: ReadonlySet<string> = new Set(guardrailSeeds().filter((s) => (s.guardrails ?? []).length > 0).map((s) => s.id));
 /** The seeds in the fork's shape, whose captured body is the fork's. */
 const FORK_IDS: ReadonlySet<string> = new Set(guardrailSeeds().filter((s) => s.fork).map((s) => s.id));
-// Seeded by hand as the routing log's rows are, so the draws after the rows leave them as the story wrote them, and the
-// routing log derives no decision for them: a block is refused before any selection.
-for (const id of GUARDRAIL_STORY_IDS) STORY_IDS.add(id);
-// The rejection is written whole too, so the draws after the rows leave it as the story wrote it. The routing log
-// derives the record of a request no attempt reached as an exhaustion, while the router placed this one before the
-// relay rejected it, so its record is the story's.
-STORY_IDS.add(UNAVAILABLE_TURN_ID);
 const STORY_SEEDS = storySeeds();
+/**
+ * The routing log's hand-written requests: the story hour, the morning's shedding round and its move, nightly's
+ * Fable-week round, the least-bad move onto nightly and the wait for its head, the hold for nightly's reset,
+ * studio's slowed sessions in work with the round their stretch fires, the client's two classifier calls and the
+ * relay's rejection of the day before. The gate's two refusals on ci sit among them with no decision, since the gate
+ * writes none. The guardrail rows join them, seeded by hand as the routing log's rows are, so the draws after the rows
+ * leave them as the story wrote them, and the routing log derives no decision for them: a block is refused before any
+ * selection.
+ */
+export const STORY_IDS: ReadonlySet<string> = new Set([...STORY_SEEDS.filter((s) => s.handWritten).map((s) => s.id), ...GUARDRAIL_STORY_IDS]);
 export const UNSEEDED_IDS: ReadonlySet<string> = new Set(STORY_SEEDS.filter((s) => s.unseeded).map((s) => s.id));
 /** The story's rows whose stream ended before the answer reported its output count. */
 const OUTPUT_UNREPORTED_IDS: ReadonlySet<string> = new Set(STORY_SEEDS.filter((s) => s.outputUnreported).map((s) => s.id));
