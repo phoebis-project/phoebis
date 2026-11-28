@@ -2,11 +2,9 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Expert, Field, GroupedDialog, GroupLink, Input, type DialogGroup } from '@/components/ui/primitives';
 import { POOL_GROUPS, type PoolGroup } from '@/lib/forms';
-import { POOL_RAIL } from '@/lib/poolRail';
+import { POOL_CREATE_MARKS, POOL_RAIL } from '@/lib/poolRail';
 
 const list = (value: string | null) => (value ?? '').split(',').filter(Boolean);
-// A copy of the pool dialog's create marks, so the fixture draws the page's words without importing the page.
-const CREATE_MARKS: Partial<Record<PoolGroup, string>> = { guardrails: 'after saving', identity: 'needed', keys: 'after saving' };
 
 export default function GroupedDialogFixture() {
   // `?refused=<id>,<id>` marks groups refused, since the dot widens a rail entry and the pass measures that state;
@@ -51,7 +49,7 @@ export default function GroupedDialogFixture() {
       expertOnly: only,
       id,
       label,
-      mark: create ? CREATE_MARKS[id] : undefined,
+      mark: create ? POOL_CREATE_MARKS[id] : undefined,
       parent,
       refused: refused.includes(id),
     };

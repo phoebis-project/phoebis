@@ -22,3 +22,6 @@ export const POOL_RAIL: Record<PoolGroup, { label: string; parent: string }> = {
   slowDown: { label: 'Slow-down', parent: 'Load' },
   utilization: { label: 'Windows', parent: 'Load' },
 };
+
+/** What a first pool needs, said on the create dialog's rail. The words stay while the refusal dots come and go. */
+export const POOL_CREATE_MARKS: Partial<Record<PoolGroup, string>> = { guardrails: 'after saving', identity: 'needed', keys: 'after saving' };
