@@ -207,8 +207,16 @@ pub fn bucket_of(at_ms: i64) -> i64 {
 pub struct CostSplit {
     pub input_usd: f64,
     pub cache_read_usd: f64,
+    /// The two writes summed, a part of `total`.
     pub cache_write_usd: f64,
+    /// The 5-minute write's share of `cache_write_usd`.
+    pub cache_write_5m_usd: f64,
+    /// The one-hour write's share of `cache_write_usd`.
+    pub cache_write_1h_usd: f64,
+    /// The whole output, a part of `total`.
     pub output_usd: f64,
+    /// The share of `output_usd` that the thinking tokens cost, at the output cell.
+    pub thinking_usd: f64,
 }
 
 impl CostSplit {
@@ -220,7 +228,22 @@ impl CostSplit {
         self.input_usd += o.input_usd;
         self.cache_read_usd += o.cache_read_usd;
         self.cache_write_usd += o.cache_write_usd;
+        self.cache_write_5m_usd += o.cache_write_5m_usd;
+        self.cache_write_1h_usd += o.cache_write_1h_usd;
         self.output_usd += o.output_usd;
+        self.thinking_usd += o.thinking_usd;
+    }
+
+    /// The split with the dollars of `thinking` of its `output` tokens, a share of `output_usd` and no part of
+    /// `total`. One price group of a span holds one output cell, so the share is exact for a group's summed counts
+    /// and for one part of a row.
+    pub fn with_thinking(mut self, thinking: u64, output: u64) -> CostSplit {
+        self.thinking_usd = if output == 0 {
+            0.0
+        } else {
+            self.output_usd * thinking as f64 / output as f64
+        };
+        self
     }
 }
 

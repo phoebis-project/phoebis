@@ -1409,13 +1409,14 @@ three. Under the Max and Ultra weeks the figures wait on the settings, so the se
 answer. Where that read fails, the tiles draw the read's error and the cards their error state. Under All in dollars,
 Billed dollars and Dollar equivalent Cost draws the tiles Estimated cost, Billed dollars or Dollar equivalent, Cost per
 request and Cost per 1k output tokens, then Cost by the chosen group as a chart and a table (Requests, Cost, Input,
-Cache read, Cache write, Output, Per request, Per 1k output) and the Cost split as one ring in dollars (Input, Cache
-read, Cache write, Output). Every position draws Fast mode spend. A billed keepalive probe's dollars count in the cost
-and the billed dollars, while its request and its tokens follow the Include probes toggle, and under All in dollars and
-Billed dollars with the toggle off the tab's head says so, in a session view as well: "A billed probe's dollars count
-whatever the Include probes toggle says". The prices behind the dollars are on [Pricing](statistics.md#pricing), and the
-cost model behind the subscription figures on [Plan meter](statistics.md#plan-meter). Cost follows every filter of the
-bar.
+Cache read, Cache write 5m, Cache write 1h, Thinking, Output, Per request, Per 1k output) and the Cost split as one ring
+in dollars (Input, Cache read, Cache write 5m, Cache write 1h, Thinking, Output). The Output column and the Output slice
+leave the thinking share out, which the Thinking column and slice show. Every position draws Fast mode spend. A billed
+keepalive probe's dollars count in the cost and the billed dollars, while its request and its tokens follow the Include
+probes toggle, and under All in dollars and Billed dollars with the toggle off the tab's head says so, in a session view
+as well: "A billed probe's dollars count whatever the Include probes toggle says". The prices behind the dollars are on
+[Pricing](statistics.md#pricing), and the cost model behind the subscription figures on [Plan
+meter](statistics.md#plan-meter). Cost follows every filter of the bar.
 
 ![The Analytics view: the Cache warming tab](assets/analytics-cache-warming-light.png#only-light)
 ![The Analytics view: the Cache warming tab](assets/analytics-cache-warming-dark.png#only-dark)

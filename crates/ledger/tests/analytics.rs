@@ -2028,9 +2028,10 @@ fn the_speed_filter_reads_the_serving_attempts_speed() {
     );
 }
 
-/// One request for the share cases, through `insert_request`: the attempt's five token counts as given, its head's
-/// overage flag and its answer's speed as named, the account tier it recorded, a client where a case needs the row
-/// keyed apart from a credit, and the classifier standing where a case marks the client's own classifier call.
+/// One request for the share cases, through `insert_request`: the attempt's five token counts and its thinking count as
+/// given, its head's overage flag and its answer's speed as named, the account tier it recorded, a client where a case
+/// needs the row keyed apart from a credit, and the classifier standing where a case marks the client's own classifier
+/// call.
 struct ShareRow<'a> {
     id: &'a str,
     key: &'a str,
@@ -2040,6 +2041,8 @@ struct ShareRow<'a> {
     model: &'a str,
     at: i64,
     usage: PinUsage,
+    /// The thinking tokens among `usage.output`.
+    thinking: u64,
     overage: Option<bool>,
     speed: Option<&'a str>,
     client: Option<&'a str>,
@@ -2059,6 +2062,7 @@ impl Default for ShareRow<'_> {
             model: "claude-fable-5-1",
             at: WEEKDAY_OFF_PEAK,
             usage: usage(1_000, 100),
+            thinking: 0,
             overage: None,
             speed: None,
             client: None,
@@ -2106,6 +2110,7 @@ fn plant_share_at(db: &LedgerDb, row: ShareRow<'_>, prices: &PriceRevisions) {
             cache_write_5m_tokens: Some(row.usage.write_5m),
             cache_write_1h_tokens: Some(row.usage.write_1h),
             output_tokens: Some(row.usage.output),
+            thinking_tokens: Some(row.thinking),
             overage_in_use: row.overage,
             speed: row.speed.map(String::from),
             // The landing records no tier for an api_key account, whose rows price in dollars alone.
@@ -2160,6 +2165,13 @@ fn group<'a>(groups: &'a [GroupRow], key: &str) -> &'a GroupRow {
 
 fn close(got: Option<&f64>, want: f64) -> bool {
     got.is_some_and(|g| (g - want).abs() < 1e-12)
+}
+
+/// `close` for each figure of `got` against the figure in the same place of `want`.
+fn close_all<const N: usize>(got: [f64; N], want: [f64; N]) -> bool {
+    got.iter()
+        .zip(want)
+        .all(|(got, want)| close(Some(got), want))
 }
 
 fn with_probes() -> RollupFilter {
@@ -3800,12 +3812,25 @@ async fn the_equivalent_split_s_four_kinds_sum_to_the_figure_and_the_cache_halve
     let split = fable.equivalent_split.as_ref().expect("the row priced");
     assert_eq!(
         split.keys().copied().collect::<Vec<_>>(),
-        ["input", "cache_read", "cache_write", "output"],
+        [
+            "input",
+            "cache_read",
+            "cache_write",
+            "output",
+            "cache_write_5m",
+            "cache_write_1h",
+            "thinking"
+        ],
         "{fable:?}"
     );
+    let parts = [
+        split["input"],
+        split["cache_read"],
+        split["cache_write"],
+        split["output"],
+    ];
     assert!(
-        split.values().all(|part| *part > 0.0)
-            && (split.values().sum::<f64>() - figure).abs() < 1e-12,
+        parts.iter().all(|part| *part > 0.0) && (parts.iter().sum::<f64>() - figure).abs() < 1e-12,
         "the four kinds sum to the figure: {fable:?}"
     );
     let half = |usage: PinUsage| {
@@ -3829,6 +3854,194 @@ async fn the_equivalent_split_s_four_kinds_sum_to_the_figure_and_the_cache_halve
     assert!(
         (split["cache_read"] - half(read)).abs() < 1e-12,
         "the split's cache read is the figure's cache half: {fable:?}"
+    );
+}
+
+/// One model's standard cells per million tokens, each write at its own: input 3.00, cache read 0.30, 5-minute write
+/// 3.75, one-hour write 6.00 and output 15.00. The row carries no long-context cells, which a prompt of 360,000 tokens
+/// would price in.
+fn two_write_cells(model: &str) -> PriceRevisions {
+    one_entry(
+        model,
+        ModelRow {
+            standard: ModelPrice {
+                input: 3.0,
+                cache_read: 0.3,
+                cache_write_5m: 3.75,
+                cache_write_1h: 6.0,
+                output: 15.0,
+            },
+            fast: None,
+            long_context: None,
+        },
+    )
+}
+
+/// A billed row of 100,000 input, 200,000 cache read, 40,000 5-minute write, 20,000 one-hour write and 10,000 output
+/// tokens, 4,000 of them thinking, reads $0.30, $0.06, $0.27 and $0.15 in its four parts, $0.78 in all, and beside them
+/// the writes' $0.15 and $0.12 at their own cells and the thinking's $0.06 at the output cell.
+#[tokio::test]
+async fn a_billed_groups_split_answers_both_writes_and_the_thinking_share_beside_its_four_parts() {
+    let (db, _dir) = common::temp_ledger();
+    let db = std::sync::Arc::new(db);
+    let prices = two_write_cells("claude-opus-5-5");
+    plant_share_at(
+        &db,
+        ShareRow {
+            id: "r-billed",
+            account_kind: AccountKind::ApiKey,
+            model: "claude-opus-5-5",
+            usage: PinUsage {
+                input: 100_000,
+                cache_read: 200_000,
+                write_5m: 40_000,
+                write_1h: 20_000,
+                output: 10_000,
+            },
+            thinking: 4_000,
+            ..ShareRow::default()
+        },
+        &prices,
+    );
+    let (from, to) = hour_range(WEEKDAY_OFF_PEAK);
+    let groups = breakdown_paged(
+        &db,
+        &RollupFilter::default(),
+        &LiveKeys::default(),
+        from,
+        to,
+        GroupBy::All,
+        &prices,
+        &share_tables(),
+        NOW,
+    )
+    .await
+    .unwrap();
+    let all = group(&groups, "all");
+    assert!(
+        close(Some(&all.cost_usd), 0.78) && close(Some(&all.billed_usd), 0.78),
+        "{all:?}"
+    );
+    // Input, cache read, cache write and output, then the 5-minute write, the one-hour write and the thinking share.
+    let want = [0.30, 0.06, 0.27, 0.15, 0.15, 0.12, 0.06];
+    let cost = &all.cost;
+    assert!(
+        close_all(
+            [
+                cost.input,
+                cost.cache_read,
+                cost.cache_write,
+                cost.output,
+                cost.cache_write_5m,
+                cost.cache_write_1h,
+                cost.thinking,
+            ],
+            want
+        ),
+        "the dollars: {all:?}"
+    );
+    let billed = &all.billed;
+    assert!(
+        close_all(
+            [
+                billed.input,
+                billed.cache_read,
+                billed.cache_write,
+                billed.output,
+                billed.cache_write_5m,
+                billed.cache_write_1h,
+                billed.thinking,
+            ],
+            want
+        ),
+        "the billed dollars: {all:?}"
+    );
+}
+
+/// A cost model whose two writes weigh apart: Sonnet 5.5 at weight 1, a token of input at 1 unit, of cache read at 0.1,
+/// of 5-minute write at 1.25, of one-hour write at 2 and of output at 5, over the 100,000 units of `test_tier`'s 7-day
+/// window.
+const TWO_WRITE_WEIGHTS: &str = "\
+unit: {tier: test_tier, window: seven_day}
+revisions:
+  - effective: 2026-01-01
+    capacity:
+      test_tier: {five_hour: 10000, seven_day: 100000}
+    peak:
+      zone: America/Los_Angeles
+      weekdays: true
+      from_hour: 5
+      to_hour: 11
+      capacity_factor: {five_hour: 0.5, seven_day: 1}
+    type_multiplier: {cache_read: 0.1, cache_write_1h: 2, cache_write_5m: 1.25, input: 1, output: 5}
+    model_weight:
+      claude-sonnet-5-5: 1
+    model_windows: {}
+    overrides: {}
+    tier_order: [fable, opus, sonnet, haiku]
+    model_tier:
+      claude-sonnet-5-5: sonnet
+";
+
+/// A plan row of 1,000 input, 2,000 cache read, 400 5-minute write, 200 one-hour write and 8,000 output tokens, 2,000
+/// of them thinking, weighs 1,000, 200, 500, 400 and 40,000 units under `TWO_WRITE_WEIGHTS`: a figure of 0.421 that its
+/// four parts of 0.01, 0.002, 0.009 and 0.4 sum to, the write's two lifetimes at 0.005 and 0.004, and the thinking at
+/// 0.1, a quarter of the output.
+#[tokio::test]
+async fn a_plan_funded_groups_equivalent_split_answers_the_same_seven_keys() {
+    let (db, _dir) = common::temp_ledger();
+    let db = std::sync::Arc::new(db);
+    let prices = priced_table("claude-sonnet-5-5", 1.0);
+    plant_share_at(
+        &db,
+        ShareRow {
+            id: "r-plan",
+            model: "claude-sonnet-5-5",
+            usage: PinUsage {
+                input: 1_000,
+                cache_read: 2_000,
+                write_5m: 400,
+                write_1h: 200,
+                output: 8_000,
+            },
+            thinking: 2_000,
+            ..ShareRow::default()
+        },
+        &prices,
+    );
+    let tables =
+        phoebis_ledger::test_tables::tables(CostRevisions::from_yaml(TWO_WRITE_WEIGHTS).unwrap());
+    let (from, to) = hour_range(WEEKDAY_OFF_PEAK);
+    let groups = breakdown_paged(
+        &db,
+        &RollupFilter::default(),
+        &LiveKeys::default(),
+        from,
+        to,
+        GroupBy::All,
+        &prices,
+        &tables,
+        NOW,
+    )
+    .await
+    .unwrap();
+    let all = group(&groups, "all");
+    assert!(close(all.cost_equivalent.as_ref(), 0.421), "{all:?}");
+    let split = all.equivalent_split.as_ref().expect("the row priced");
+    assert!(
+        close_all(
+            [
+                split["input"],
+                split["cache_read"],
+                split["cache_write"],
+                split["output"],
+                split["cache_write_5m"],
+                split["cache_write_1h"],
+                split["thinking"],
+            ],
+            [0.01, 0.002, 0.009, 0.4, 0.005, 0.004, 0.1]
+        ),
+        "{all:?}"
     );
 }
 
@@ -4054,7 +4267,15 @@ async fn a_classifier_rows_cache_equivalents_and_split_read_zero_beside_its_zero
         .expect("the marked group's split is priced, not empty");
     assert_eq!(
         marked_split.keys().copied().collect::<Vec<_>>(),
-        ["input", "cache_read", "cache_write", "output"],
+        [
+            "input",
+            "cache_read",
+            "cache_write",
+            "output",
+            "cache_write_5m",
+            "cache_write_1h",
+            "thinking"
+        ],
         "{marked:?}"
     );
     assert!(
@@ -4062,10 +4283,16 @@ async fn a_classifier_rows_cache_equivalents_and_split_read_zero_beside_its_zero
         "the marked group's split: {marked:?}"
     );
     assert!(
-        plain
-            .equivalent_split
-            .as_ref()
-            .is_some_and(|split| split.len() == 4 && split.values().all(|part| *part > 0.0)),
+        plain.equivalent_split.as_ref().is_some_and(|split| {
+            [
+                split["input"],
+                split["cache_read"],
+                split["cache_write"],
+                split["output"],
+            ]
+            .iter()
+            .all(|part| *part > 0.0)
+        }),
         "the plain group's split: {plain:?}"
     );
 }
@@ -10765,6 +10992,107 @@ async fn a_cost_entry_inside_an_hour_weighs_each_plan_request_at_the_entry_in_fo
     assert_eq!(
         (all.plan_requests, all.plan_output_tokens),
         (2, 10),
+        "{all:?}"
+    );
+}
+
+/// Opus 5.5's output at $10 per million tokens, and at $20 from 18:30 UTC on 2026-01-15, an instant inside the 18:00
+/// hour, its other cells the same in both entries.
+const OUTPUT_DOUBLED_IN_ONE_HOUR: &str = "\
+revisions:
+  - effective: 2026-01-01
+    models:
+      claude-opus-5-5: {input: 5, cache_write_5m: 6.25, cache_write_1h: 10, cache_read: 0.5, output: 10}
+  - effective: 2026-01-15T18:30:00Z
+    models:
+      claude-opus-5-5: {input: 5, cache_write_5m: 6.25, cache_write_1h: 10, cache_read: 0.5, output: 20}
+";
+
+/// Two billed requests of 100,000 output tokens on either side of the entry of 18:30, the one at 18:10 all thinking and
+/// the one at 18:45 with none, read $1.00 and $2.00 of output, and $1.00 of thinking: the first request's share at the
+/// cell in force when it arrived.
+#[tokio::test]
+async fn a_billed_rows_thinking_share_prices_at_the_entry_in_force_when_each_request_arrived() {
+    let (db, _dir) = common::temp_ledger();
+    let db = std::sync::Arc::new(db);
+    let prices = PriceRevisions::from_yaml(OUTPUT_DOUBLED_IN_ONE_HOUR, "test").unwrap();
+    for (id, minute, thinking) in [("early", 10, 100_000), ("late", 45, 0)] {
+        plant_share_at(
+            &db,
+            ShareRow {
+                id,
+                account_kind: AccountKind::ApiKey,
+                model: "claude-opus-5-5",
+                at: ms(2026, 1, 15, 18, minute),
+                usage: usage(0, 100_000),
+                thinking,
+                ..ShareRow::default()
+            },
+            &prices,
+        );
+    }
+    let groups = breakdown_paged(
+        &db,
+        &RollupFilter::default(),
+        &LiveKeys::default(),
+        split_hour(),
+        split_hour() + 3_600_000,
+        GroupBy::All,
+        &prices,
+        &phoebis_ledger::test_tables::subscription_costs(),
+        NOW,
+    )
+    .await
+    .unwrap();
+    let all = &groups[0];
+    assert!(
+        close(Some(&all.cost.output), 3.0) && close(Some(&all.cost.thinking), 1.0),
+        "{all:?}"
+    );
+}
+
+/// The same two requests on a plan account under `DOUBLED_WEIGHT_IN_ONE_HOUR` weigh 1,000,000 units of output at 18:10
+/// and 2,000,000 at 18:45, a figure of 1,000 and 2,000 over the 1,000 units of the 7-day window: the output reads 3,000
+/// and the thinking 1,000, the first request's output at the weight in force when it arrived.
+#[tokio::test]
+async fn a_plan_rows_thinking_share_prices_once_across_a_cost_entry_inside_its_hour() {
+    let (db, _dir) = common::temp_ledger();
+    let db = std::sync::Arc::new(db);
+    let prices = priced_table("claude-sonnet-5-5", 1.0);
+    for (id, minute, thinking) in [("early", 10, 100_000), ("late", 45, 0)] {
+        plant_share_at(
+            &db,
+            ShareRow {
+                id,
+                model: "claude-sonnet-5-5",
+                at: ms(2026, 1, 15, 18, minute),
+                usage: usage(0, 100_000),
+                thinking,
+                ..ShareRow::default()
+            },
+            &prices,
+        );
+    }
+    let tables = phoebis_ledger::test_tables::tables(
+        CostRevisions::from_yaml(DOUBLED_WEIGHT_IN_ONE_HOUR).unwrap(),
+    );
+    let groups = breakdown_paged(
+        &db,
+        &RollupFilter::default(),
+        &LiveKeys::default(),
+        split_hour(),
+        split_hour() + 3_600_000,
+        GroupBy::All,
+        &prices,
+        &tables,
+        NOW,
+    )
+    .await
+    .unwrap();
+    let all = &groups[0];
+    let split = all.equivalent_split.as_ref().expect("the rows priced");
+    assert!(
+        close(split.get("output"), 3_000.0) && close(split.get("thinking"), 1_000.0),
         "{all:?}"
     );
 }

@@ -2048,8 +2048,11 @@ pub struct TokenSplit {
 pub struct CostSplitJson {
     pub cache_read: f64,
     pub cache_write: f64,
+    pub cache_write_1h: f64,
+    pub cache_write_5m: f64,
     pub input: f64,
     pub output: f64,
+    pub thinking: f64,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -2307,8 +2310,9 @@ pub struct GroupRow {
     /// The dollars of the billed rows alone (`fast`, `overage`, `billed`).
     pub billed_usd: f64,
     pub billed: CostSplitJson,
-    /// The plan rows' Pro-week figure by token kind, `input`, `cache_read`, `cache_write` and `output`, which sum to
-    /// `cost_equivalent`, `None` where that is.
+    /// The plan rows' Pro-week figure by token kind, `None` where `cost_equivalent` is. `input`, `cache_read`,
+    /// `cache_write` and `output` sum to `cost_equivalent`, and `cache_write_5m`, `cache_write_1h` and `thinking` are
+    /// shares of `cache_write` and of `output`.
     pub equivalent_split: Option<IndexMap<&'static str, f64>>,
 }
 
@@ -2602,8 +2606,11 @@ fn cost_split_json(usd: &CostSplit) -> CostSplitJson {
     CostSplitJson {
         cache_read: usd.cache_read_usd,
         cache_write: usd.cache_write_usd,
+        cache_write_1h: usd.cache_write_1h_usd,
+        cache_write_5m: usd.cache_write_5m_usd,
         input: usd.input_usd,
         output: usd.output_usd,
+        thinking: usd.thinking_usd,
     }
 }
 
@@ -2859,15 +2866,19 @@ struct SplitSum {
     cache_read: f64,
     cache_write: f64,
     output: f64,
+    cache_write_5m: f64,
+    cache_write_1h: f64,
+    thinking: f64,
     unpriced: bool,
 }
 
 impl SplitSum {
-    /// The cache parts are the halves `EquivalentSums` priced for the row through the same `week`, so only the input
-    /// and output parts are priced here.
+    /// The cache read and the summed write are the halves `EquivalentSums` priced for the row through the same `week`,
+    /// so each other part is priced here, the `thinking` tokens as output.
     fn add(
         &mut self,
         usage: PinUsage,
+        thinking: u64,
         (read_part, write_part): CacheHalves,
         week: impl Fn(PinUsage) -> Option<f64>,
     ) {
@@ -2882,13 +2893,29 @@ impl SplitSum {
                 output: usage.output,
                 ..PinUsage::default()
             }),
+            week(PinUsage {
+                write_5m: usage.write_5m,
+                ..PinUsage::default()
+            }),
+            week(PinUsage {
+                write_1h: usage.write_1h,
+                ..PinUsage::default()
+            }),
+            week(PinUsage {
+                output: thinking,
+                ..PinUsage::default()
+            }),
         ];
         match parts {
-            [Some(input), Some(cache_read), Some(cache_write), Some(output)] => {
+            [Some(input), Some(cache_read), Some(cache_write), Some(output), Some(cache_write_5m), Some(cache_write_1h), Some(thinking)] =>
+            {
                 self.input += input;
                 self.cache_read += cache_read;
                 self.cache_write += cache_write;
                 self.output += output;
+                self.cache_write_5m += cache_write_5m;
+                self.cache_write_1h += cache_write_1h;
+                self.thinking += thinking;
             }
             _ => self.unpriced = true,
         }
@@ -2901,6 +2928,9 @@ impl SplitSum {
                 ("cache_read", self.cache_read),
                 ("cache_write", self.cache_write),
                 ("output", self.output),
+                ("cache_write_5m", self.cache_write_5m),
+                ("cache_write_1h", self.cache_write_1h),
+                ("thinking", self.thinking),
             ])
         })
     }
@@ -2943,7 +2973,7 @@ impl PlanSums {
     fn add(
         &mut self,
         row: &RollupRow,
-        usage: PinUsage,
+        part: Part,
         key: &RowKey<'_>,
         priced: Priced,
         costs: &PlanTables,
@@ -2954,10 +2984,10 @@ impl PlanSums {
         let price = |usage: PinUsage| price_equivalent_at(costs, key, usage);
         let halves = self
             .equivalent
-            .add_priced(row, usage, counted, priced.equivalent, price);
+            .add_priced(row, part.usage, counted, priced.equivalent, price);
         // The halves are priced for a counted part with tokens alone, the parts the split takes.
         if let Some(halves) = halves {
-            self.split.add(usage, halves, price);
+            self.split.add(part.usage, part.thinking, halves, price);
         }
     }
 }
@@ -3130,7 +3160,11 @@ impl GroupSums {
             let row_shares = share_row
                 .then(|| row_priced.plan_shares(&own_key))
                 .flatten();
-            let usd = row_priced.usd.clone().unwrap_or_default();
+            let usd = row_priced
+                .usd
+                .clone()
+                .unwrap_or_default()
+                .with_thinking(part.thinking, part.usage.output);
             if row.kind == Kind::Probe.as_str() {
                 entry.dollars.probe_usd += usd.total();
             }
@@ -3145,7 +3179,7 @@ impl GroupSums {
             if plan {
                 entry
                     .plan
-                    .add(row, part.usage, &price_key, row_priced, costs, counted);
+                    .add(row, part, &price_key, row_priced, costs, counted);
             }
             if let (Some(sums), Some(row_shares)) = (entry.shares.as_mut(), row_shares) {
                 sums.add(row_shares);
@@ -3825,12 +3859,20 @@ impl SideKey {
 }
 
 /// One earlier side of a boundary hour: the requests received under `at` and at or after the instant before it (the
-/// hour's first millisecond for the first side), as the five token counts `deltas_of` files under each rollup row key.
+/// hour's first millisecond for the first side), as the five token counts and the thinking count that `deltas_of`
+/// files under each rollup row key.
 #[derive(Clone, Debug)]
 pub(crate) struct Side {
     /// The instant of the entry that ends the side, in milliseconds.
     pub(crate) at: i64,
-    pub(crate) counts: BTreeMap<SideKey, PinUsage>,
+    pub(crate) counts: BTreeMap<SideKey, SideCounts>,
+}
+
+/// What one earlier side of a boundary hour holds under a row key: the value of `Side::counts`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SideCounts {
+    pub(crate) usage: PinUsage,
+    pub(crate) thinking: u64,
 }
 
 /// The requests one statement of attempts binds, well under SQLite's limit on bound parameters.
@@ -3867,9 +3909,10 @@ pub(crate) fn earlier_sides(
         for (request, attempts) in with_attempts(conn, requests)? {
             let side = &mut sides[instants.partition_point(|at| *at <= request.received_at)];
             for mut delta in deltas_of(&request, &attempts, prices) {
-                let usage = delta.usage();
+                let (usage, thinking) = (delta.usage(), delta.thinking_tokens);
                 let counts = side.counts.entry(SideKey::take(&mut delta)).or_default();
-                *counts = usage_sum(*counts, usage);
+                counts.usage = usage_sum(counts.usage, usage);
+                counts.thinking += thinking;
             }
         }
         Ok(())
@@ -4062,12 +4105,14 @@ impl Sides {
     }
 }
 
-/// One part of a stored row: the instant it prices at and its five token counts.
+/// One part of a stored row: the instant it prices at, its five token counts and its thinking count.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Part {
     /// In milliseconds.
     pub(crate) at: i64,
     pub(crate) usage: PinUsage,
+    /// The thinking tokens among `usage.output`.
+    pub(crate) thinking: u64,
 }
 
 impl Part {
@@ -4076,6 +4121,7 @@ impl Part {
         Part {
             at: last_millisecond(row.hour),
             usage: row.usage(),
+            thinking: row.thinking_tokens,
         }
     }
 }
@@ -4115,9 +4161,10 @@ pub(crate) fn row_parts(row: &RollupRow, sides: &Sides) -> Parts {
     let mut earlier: Vec<Part> = hour
         .iter()
         .filter_map(|side| {
-            side.counts.get(&key).map(|usage| Part {
+            side.counts.get(&key).map(|counts| Part {
                 at: side.at - 1,
-                usage: *usage,
+                usage: counts.usage,
+                thinking: counts.thinking,
             })
         })
         .collect();
@@ -4127,11 +4174,16 @@ pub(crate) fn row_parts(row: &RollupRow, sides: &Sides) -> Parts {
     let summed = earlier
         .iter()
         .fold(PinUsage::default(), |sum, part| usage_sum(sum, part.usage));
-    let Some(rest) = usage_less(whole.usage, summed) else {
+    let thinking: u64 = earlier.iter().map(|part| part.thinking).sum();
+    let (Some(rest), Some(rest_thinking)) = (
+        usage_less(whole.usage, summed),
+        whole.thinking.checked_sub(thinking),
+    ) else {
         return Parts::Whole(std::iter::once(whole));
     };
     earlier.push(Part {
         usage: rest,
+        thinking: rest_thinking,
         ..whole
     });
     earlier.retain(|part| tokens_of(part.usage) > 0);
@@ -7103,6 +7155,7 @@ mod tests {
         let part = Part {
             at: last_millisecond(row.hour),
             usage: row.usage(),
+            thinking: 0,
         };
         let read = priced(&row, part, &prices, &costs, HOUR * 1_000);
         assert_eq!(read.shares, None, "{read:?}");
@@ -7160,7 +7213,11 @@ mod tests {
         let mut plan = PlanSums::default();
         plan.add(
             &row,
-            row.usage(),
+            Part {
+                at: last_millisecond(row.hour),
+                usage: row.usage(),
+                thinking: 0,
+            },
             &row.price_key(last_millisecond(row.hour), at),
             Priced {
                 equivalent: Some(sentinel),
@@ -7302,9 +7359,12 @@ mod tests {
             at: HOUR * 1_000 + 1_800_000,
             counts: BTreeMap::from([(
                 SideKey::of(&row),
-                PinUsage {
-                    input: 150,
-                    ..PinUsage::default()
+                SideCounts {
+                    usage: PinUsage {
+                        input: 150,
+                        ..PinUsage::default()
+                    },
+                    thinking: 0,
                 },
             )]),
         };
@@ -7365,6 +7425,7 @@ mod tests {
         let part = Part {
             at: last_millisecond(row.hour),
             usage: row.usage(),
+            thinking: 0,
         };
         let usd = priced(row, part, &prices, &costs, row.hour * 1_000)
             .usd
@@ -7438,6 +7499,7 @@ mod tests {
                 let part = Part {
                     at: last_millisecond(d.hour),
                     usage: d.usage(),
+                    thinking: 0,
                 };
                 priced(d, part, &prices, &costs, d.hour * 1_000)
                     .usd

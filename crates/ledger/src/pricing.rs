@@ -498,15 +498,19 @@ impl PriceTable {
     }
 }
 
-/// The four figures of five counts at the per-million cells `p`, the two writes summed.
+/// The figures of five counts at the per-million cells `p`: the four parts, and each write beside their sum.
 fn split_of(counts: phoebis_routing::PinUsage, p: &ModelPrice) -> CostSplit {
     let at = |tokens: u64, price: f64| tokens as f64 * price / 1_000_000.0;
+    let cache_write_5m_usd = at(counts.write_5m, p.cache_write_5m);
+    let cache_write_1h_usd = at(counts.write_1h, p.cache_write_1h);
     CostSplit {
         input_usd: at(counts.input, p.input),
         cache_read_usd: at(counts.cache_read, p.cache_read),
-        cache_write_usd: at(counts.write_5m, p.cache_write_5m)
-            + at(counts.write_1h, p.cache_write_1h),
+        cache_write_usd: cache_write_5m_usd + cache_write_1h_usd,
+        cache_write_5m_usd,
+        cache_write_1h_usd,
         output_usd: at(counts.output, p.output),
+        thinking_usd: 0.0,
     }
 }
 

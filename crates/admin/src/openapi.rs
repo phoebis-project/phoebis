@@ -856,8 +856,9 @@ pub(crate) struct BreakdownRow {
     pub billed_usd: f64,
     /// `billed_usd` by token kind.
     pub billed: CostSplitView,
-    /// The plan-funded rows' Pro-week figure by token kind, `input`, `cache_read`, `cache_write` and `output`, null
-    /// where a row priced nothing, summing to `cost_equivalent`.
+    /// The plan-funded rows' Pro-week figure by token kind, null where a row priced nothing. `input`, `cache_read`,
+    /// `cache_write` and `output` sum to `cost_equivalent`, and `cache_write_5m`, `cache_write_1h` and `thinking` are
+    /// shares of `cache_write` and of `output`.
     pub equivalent_split: Option<BTreeMap<String, f64>>,
 }
 
@@ -884,8 +885,14 @@ pub(crate) struct TokenSplitView {
 pub(crate) struct CostSplitView {
     pub cache_read: f64,
     pub cache_write: f64,
+    /// The one-hour write's share of `cache_write`.
+    pub cache_write_1h: f64,
+    /// The 5-minute write's share of `cache_write`.
+    pub cache_write_5m: f64,
     pub input: f64,
     pub output: f64,
+    /// The share of `output` that the thinking tokens cost.
+    pub thinking: f64,
 }
 
 #[derive(Serialize, ToSchema)]

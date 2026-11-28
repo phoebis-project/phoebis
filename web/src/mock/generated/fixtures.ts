@@ -1400,8 +1400,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost": {
             "cache_read": 0.0019749999999999998,
             "cache_write": 0.010000000000000004,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.010000000000000004,
             "input": 0.042200000000000015,
-            "output": 0.022000000000000006
+            "output": 0.022000000000000006,
+            "thinking": 0.0088
           },
           "cost_usd": 0.07617500000000002,
           "errors": {
@@ -1834,8 +1837,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed": {
             "cache_read": 0.00030000000000000003,
             "cache_write": 0.0025,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.0025,
             "input": 0.01,
-            "output": 0.005
+            "output": 0.005,
+            "thinking": 0.002
           },
           "equivalent_split": null
         },
@@ -1872,8 +1878,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost": {
             "cache_read": 0.00005,
             "cache_write": 0.0005,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.0005,
             "input": 0.002,
-            "output": 0.001
+            "output": 0.001,
+            "thinking": 0.0004
           },
           "cost_usd": 0.00355,
           "errors": {},
@@ -2296,14 +2305,20 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed": {
             "cache_read": 0,
             "cache_write": 0,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0,
             "input": 0,
-            "output": 0
+            "output": 0,
+            "thinking": 0
           },
           "equivalent_split": {
             "input": 0.000013333333333333333,
             "cache_read": 1.6666666666666668e-7,
             "cache_write": 0.0000033333333333333333,
-            "output": 0.000006666666666666667
+            "output": 0.000006666666666666667,
+            "cache_write_5m": 0.0000033333333333333333,
+            "cache_write_1h": 0,
+            "thinking": 0.000002666666666666667
           }
         }
       ]
@@ -2347,8 +2362,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost": {
             "cache_read": 0.0018249999999999998,
             "cache_write": 0.009000000000000003,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.009000000000000003,
             "input": 0.03820000000000001,
-            "output": 0.020000000000000004
+            "output": 0.020000000000000004,
+            "thinking": 0.008000000000000002
           },
           "cost_usd": 0.06902500000000002,
           "errors": {
@@ -2779,8 +2797,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed": {
             "cache_read": 0.0001,
             "cache_write": 0.001,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.001,
             "input": 0.004,
-            "output": 0.002
+            "output": 0.002,
+            "thinking": 0.0008
           },
           "equivalent_split": null
         },
@@ -2815,8 +2836,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost": {
             "cache_read": 0.00015000000000000001,
             "cache_write": 0.001,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.001,
             "input": 0.004,
-            "output": 0.002
+            "output": 0.002,
+            "thinking": 0.0008
           },
           "cost_usd": 0.00715,
           "errors": {},
@@ -3240,14 +3264,20 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed": {
             "cache_read": 0.00015000000000000001,
             "cache_write": 0.001,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.001,
             "input": 0.004,
-            "output": 0.002
+            "output": 0.002,
+            "thinking": 0.0008
           },
           "equivalent_split": {
             "input": 0,
             "cache_read": 0,
             "cache_write": 0,
-            "output": 0
+            "output": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "thinking": 0
           }
         },
         {
@@ -3281,8 +3311,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost": {
             "cache_read": 0,
             "cache_write": 0,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0,
             "input": 0,
-            "output": 0
+            "output": 0,
+            "thinking": 0
           },
           "cost_usd": 0,
           "errors": {},
@@ -3706,14 +3739,20 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed": {
             "cache_read": 0,
             "cache_write": 0,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0,
             "input": 0,
-            "output": 0
+            "output": 0,
+            "thinking": 0
           },
           "equivalent_split": {
             "input": 0,
             "cache_read": 0,
             "cache_write": 0,
-            "output": 0
+            "output": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "thinking": 0
           }
         },
         {
@@ -3747,8 +3786,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost": {
             "cache_read": 0.00005,
             "cache_write": 0.0005,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.0005,
             "input": 0.002,
-            "output": 0.001
+            "output": 0.001,
+            "thinking": 0.0004
           },
           "cost_usd": 0.00355,
           "errors": {},
@@ -4171,14 +4213,20 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed": {
             "cache_read": 0.00005,
             "cache_write": 0.0005,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.0005,
             "input": 0.002,
-            "output": 0.001
+            "output": 0.001,
+            "thinking": 0.0004
           },
           "equivalent_split": {
             "input": 0,
             "cache_read": 0,
             "cache_write": 0,
-            "output": 0
+            "output": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "thinking": 0
           }
         }
       ]
@@ -4222,8 +4270,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost": {
             "cache_read": 0.00005,
             "cache_write": 0.0005,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.0005,
             "input": 0.002,
-            "output": 0.001
+            "output": 0.001,
+            "thinking": 0.0004
           },
           "cost_usd": 0.00355,
           "errors": {},
@@ -4646,14 +4697,20 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed": {
             "cache_read": 0.00005,
             "cache_write": 0.0005,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.0005,
             "input": 0.002,
-            "output": 0.001
+            "output": 0.001,
+            "thinking": 0.0004
           },
           "equivalent_split": {
             "input": 0,
             "cache_read": 0,
             "cache_write": 0,
-            "output": 0
+            "output": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "thinking": 0
           }
         },
         {
@@ -4687,8 +4744,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost": {
             "cache_read": 0.0019749999999999998,
             "cache_write": 0.010000000000000004,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.010000000000000004,
             "input": 0.042200000000000015,
-            "output": 0.022000000000000006
+            "output": 0.022000000000000006,
+            "thinking": 0.0088
           },
           "cost_usd": 0.07617500000000002,
           "errors": {
@@ -5120,8 +5180,11 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed": {
             "cache_read": 0.00025,
             "cache_write": 0.002,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0.002,
             "input": 0.008,
-            "output": 0.004
+            "output": 0.004,
+            "thinking": 0.0016
           },
           "equivalent_split": null
         }
@@ -7796,8 +7859,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.000125,
                 "cache_write": 0.0025,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0025,
                 "input": 0.01,
-                "output": 0.005
+                "output": 0.005,
+                "thinking": 0.002
               },
               "cost_usd": 0.017625000000000002,
               "errors": {},
@@ -8220,14 +8286,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0,
                 "cache_write": 0,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0,
                 "input": 0,
-                "output": 0
+                "output": 0,
+                "thinking": 0
               },
               "equivalent_split": {
                 "input": 0.00008888888888888889,
                 "cache_read": 0.000001111111111111111,
                 "cache_write": 0.000022222222222222223,
-                "output": 0.000044444444444444447
+                "output": 0.000044444444444444447,
+                "cache_write_5m": 0.000022222222222222223,
+                "cache_write_1h": 0,
+                "thinking": 0.000017777777777777777
               }
             }
           ]
@@ -8271,8 +8343,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.0015999999999999999,
                 "cache_write": 0.006000000000000002,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.006000000000000002,
                 "input": 0.024200000000000006,
-                "output": 0.013000000000000005
+                "output": 0.013000000000000005,
+                "thinking": 0.005200000000000001
               },
               "cost_usd": 0.04480000000000001,
               "errors": {
@@ -8703,14 +8778,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0.0002,
                 "cache_write": 0.002,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.002,
                 "input": 0.008,
-                "output": 0.004
+                "output": 0.004,
+                "thinking": 0.0016
               },
               "equivalent_split": {
                 "input": 0.00010800000000000001,
                 "cache_read": 0.000004333333333333334,
                 "cache_write": 0.000026666666666666667,
-                "output": 0.00006000000000000001
+                "output": 0.00006000000000000001,
+                "cache_write_5m": 0.000026666666666666667,
+                "cache_write_1h": 0,
+                "thinking": 0.000024
               }
             },
             {
@@ -8746,8 +8827,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.00005,
                 "cache_write": 0.0005,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0005,
                 "input": 0.002,
-                "output": 0.001
+                "output": 0.001,
+                "thinking": 0.0004
               },
               "cost_usd": 0.00355,
               "errors": {},
@@ -9170,14 +9254,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0,
                 "cache_write": 0,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0,
                 "input": 0,
-                "output": 0
+                "output": 0,
+                "thinking": 0
               },
               "equivalent_split": {
                 "input": 0.000013333333333333333,
                 "cache_read": 1.6666666666666668e-7,
                 "cache_write": 0.0000033333333333333333,
-                "output": 0.000006666666666666667
+                "output": 0.000006666666666666667,
+                "cache_write_5m": 0.0000033333333333333333,
+                "cache_write_1h": 0,
+                "thinking": 0.000002666666666666667
               }
             }
           ]
@@ -9217,8 +9307,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.00025,
                 "cache_write": 0.0015,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0015,
                 "input": 0.008,
-                "output": 0.004
+                "output": 0.004,
+                "thinking": 0.0016
               },
               "cost_usd": 0.01375,
               "errors": {
@@ -9644,8 +9737,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0.0001,
                 "cache_write": 0.0005,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0005,
                 "input": 0.002,
-                "output": 0.001
+                "output": 0.001,
+                "thinking": 0.0004
               },
               "equivalent_split": null
             }
@@ -9780,8 +9876,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.000125,
                 "cache_write": 0.0025,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0025,
                 "input": 0.01,
-                "output": 0.005
+                "output": 0.005,
+                "thinking": 0.002
               },
               "cost_usd": 0.017625000000000002,
               "errors": {},
@@ -10208,14 +10307,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0,
                 "cache_write": 0,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0,
                 "input": 0,
-                "output": 0
+                "output": 0,
+                "thinking": 0
               },
               "equivalent_split": {
                 "input": 0.00008888888888888889,
                 "cache_read": 0.000001111111111111111,
                 "cache_write": 0.000022222222222222223,
-                "output": 0.000044444444444444447
+                "output": 0.000044444444444444447,
+                "cache_write_5m": 0.000022222222222222223,
+                "cache_write_1h": 0,
+                "thinking": 0.000017777777777777777
               }
             }
           ]
@@ -10258,8 +10363,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.00155,
                 "cache_write": 0.005500000000000001,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.005500000000000001,
                 "input": 0.022200000000000004,
-                "output": 0.012
+                "output": 0.012,
+                "thinking": 0.0048000000000000004
               },
               "cost_usd": 0.04125000000000001,
               "errors": {
@@ -10690,14 +10798,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0.0001,
                 "cache_write": 0.001,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.001,
                 "input": 0.004,
-                "output": 0.002
+                "output": 0.002,
+                "thinking": 0.0008
               },
               "equivalent_split": {
                 "input": 0.00012133333333333335,
                 "cache_read": 0.000004500000000000001,
                 "cache_write": 0.00003,
-                "output": 0.00006666666666666667
+                "output": 0.00006666666666666667,
+                "cache_write_5m": 0.00003,
+                "cache_write_1h": 0,
+                "thinking": 0.000026666666666666667
               }
             },
             {
@@ -10731,8 +10845,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.00005,
                 "cache_write": 0.0005,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0005,
                 "input": 0.002,
-                "output": 0.001
+                "output": 0.001,
+                "thinking": 0.0004
               },
               "cost_usd": 0.00355,
               "errors": {},
@@ -11155,14 +11272,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0.00005,
                 "cache_write": 0.0005,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0005,
                 "input": 0.002,
-                "output": 0.001
+                "output": 0.001,
+                "thinking": 0.0004
               },
               "equivalent_split": {
                 "input": 0,
                 "cache_read": 0,
                 "cache_write": 0,
-                "output": 0
+                "output": 0,
+                "cache_write_5m": 0,
+                "cache_write_1h": 0,
+                "thinking": 0
               }
             },
             {
@@ -11196,8 +11319,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0,
                 "cache_write": 0,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0,
                 "input": 0,
-                "output": 0
+                "output": 0,
+                "thinking": 0
               },
               "cost_usd": 0,
               "errors": {},
@@ -11621,14 +11747,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0,
                 "cache_write": 0,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0,
                 "input": 0,
-                "output": 0
+                "output": 0,
+                "thinking": 0
               },
               "equivalent_split": {
                 "input": 0,
                 "cache_read": 0,
                 "cache_write": 0,
-                "output": 0
+                "output": 0,
+                "cache_write_5m": 0,
+                "cache_write_1h": 0,
+                "thinking": 0
               }
             },
             {
@@ -11662,8 +11794,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.00005,
                 "cache_write": 0.0005,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0005,
                 "input": 0.002,
-                "output": 0.001
+                "output": 0.001,
+                "thinking": 0.0004
               },
               "cost_usd": 0.00355,
               "errors": {},
@@ -12086,14 +12221,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0.00005,
                 "cache_write": 0.0005,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0005,
                 "input": 0.002,
-                "output": 0.001
+                "output": 0.001,
+                "thinking": 0.0004
               },
               "equivalent_split": {
                 "input": 0,
                 "cache_read": 0,
                 "cache_write": 0,
-                "output": 0
+                "output": 0,
+                "cache_write_5m": 0,
+                "cache_write_1h": 0,
+                "thinking": 0
               }
             }
           ]
@@ -12132,8 +12273,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.00015000000000000001,
                 "cache_write": 0.001,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.001,
                 "input": 0.006,
-                "output": 0.003
+                "output": 0.003,
+                "thinking": 0.0012000000000000001
               },
               "cost_usd": 0.01015,
               "errors": {
@@ -12558,8 +12702,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0,
                 "cache_write": 0,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0,
                 "input": 0,
-                "output": 0
+                "output": 0,
+                "thinking": 0
               },
               "equivalent_split": null
             },
@@ -12594,8 +12741,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost": {
                 "cache_read": 0.0001,
                 "cache_write": 0.0005,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0005,
                 "input": 0.002,
-                "output": 0.001
+                "output": 0.001,
+                "thinking": 0.0004
               },
               "cost_usd": 0.0036,
               "errors": {},
@@ -13018,14 +13168,20 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed": {
                 "cache_read": 0.0001,
                 "cache_write": 0.0005,
+                "cache_write_1h": 0,
+                "cache_write_5m": 0.0005,
                 "input": 0.002,
-                "output": 0.001
+                "output": 0.001,
+                "thinking": 0.0004
               },
               "equivalent_split": {
                 "input": 0,
                 "cache_read": 0,
                 "cache_write": 0,
-                "output": 0
+                "output": 0,
+                "cache_write_5m": 0,
+                "cache_write_1h": 0,
+                "thinking": 0
               }
             }
           ]

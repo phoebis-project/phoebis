@@ -36,8 +36,11 @@
         "cost": {
           "cache_read": 0.00005,
           "cache_write": 0.0005,
+          "cache_write_1h": 0.0,
+          "cache_write_5m": 0.0005,
           "input": 0.002,
-          "output": 0.001
+          "output": 0.001,
+          "thinking": 0.0004
         },
         "cost_usd": 0.00355,
         "errors": {},
@@ -460,14 +463,20 @@
         "billed": {
           "cache_read": 0.00005,
           "cache_write": 0.0005,
+          "cache_write_1h": 0.0,
+          "cache_write_5m": 0.0005,
           "input": 0.002,
-          "output": 0.001
+          "output": 0.001,
+          "thinking": 0.0004
         },
         "equivalent_split": {
           "input": 0.0,
           "cache_read": 0.0,
           "cache_write": 0.0,
-          "output": 0.0
+          "output": 0.0,
+          "cache_write_5m": 0.0,
+          "cache_write_1h": 0.0,
+          "thinking": 0.0
         }
       },
       {
@@ -501,8 +510,11 @@
         "cost": {
           "cache_read": 0.0019749999999999998,
           "cache_write": 0.010000000000000004,
+          "cache_write_1h": 0.0,
+          "cache_write_5m": 0.010000000000000004,
           "input": 0.042200000000000015,
-          "output": 0.022000000000000006
+          "output": 0.022000000000000006,
+          "thinking": 0.0088
         },
         "cost_usd": 0.07617500000000002,
         "errors": {
@@ -934,8 +946,11 @@
         "billed": {
           "cache_read": 0.00025,
           "cache_write": 0.002,
+          "cache_write_1h": 0.0,
+          "cache_write_5m": 0.002,
           "input": 0.008,
-          "output": 0.004
+          "output": 0.004,
+          "thinking": 0.0016
         },
         "equivalent_split": null
       }
