@@ -47,6 +47,8 @@ test("a window's state hover reads the missing share ahead of the missing reset"
   const resetsAt = '2026-10-28T09:00:00Z';
   assert.ok(d.stateWordTitle({ resetsAt, utilization: null }).includes(d.fmtAbsolute(resetsAt)), 'no share beside a reset, so the hover names the reset');
   assert.match(d.stateWordTitle({ resetsAt: null, utilization: 0.2 }), /no reset/, 'a share with no reset, so the hover names the missing reset');
+  assert.match(d.stateWordTitle({ resetsAt: null, utilization: 0 }), /not opened/, 'nothing used and no reset, so the hover names a window that has not opened');
+  assert.doesNotMatch(d.stateWordTitle({ resetsAt: null, utilization: null }), /resets/, 'no share and no reset, so the hover names no reset');
 });
 
 test('the largest share reads the shares that the windows hold, and null where none holds one', () => {

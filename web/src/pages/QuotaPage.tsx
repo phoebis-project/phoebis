@@ -16,7 +16,7 @@ import { Badge, Button, EmptyState, ErrorState, Meter, MeterAbsent, Pill, Segmen
 import { QUOTA_CODEC, QUOTA_SORT_KEYS, sortDirOf, type QuotaAddress } from '@/lib/address';
 import { CELL_MIN_PX, cellsFit, fmtAbsolute, fmtCredits, fmtDayShort, fmtEndsIn, fmtMinor, fmtMinute, fmtPct, fmtRelative, fmtShortHour, fmtShortTime, formatIn, getTimeFormat, messageOf, noun, plural, upperFirst } from '@/lib/format';
 import { useAsync, useHashSection, useNow, useQueryFilters, useResizeObserver } from '@/lib/hooks';
-import { STATUS_LABEL, STATUS_TONE, burnWords, canceledEndOf, endOf, extraUsageState, hasSpendReading, isExpired, isQuotaListed, leadOf, meterTone, noResetWord, onTimeline, paceWords, pollReading, projectionWords, remainingOf, remainingTimeShare, resetOf, shareLeft, slowedOf, soonestResetAt, spendLeftOf, spendResetTitle, stateWordTitle, timelineLanes, windowOf, type ExtraUsageState, type SlowedDown } from '@/lib/quota';
+import { STATUS_LABEL, STATUS_TONE, burnWords, canceledEndOf, endOf, extraUsageState, hasSpendReading, isExpired, isQuotaListed, leadOf, meterTone, noResetWord, onTimeline, paceWords, pollReading, projectionWords, remainingOf, remainingTimeShare, resetOf, shareLeft, slowedOf, soonestResetAt, spendLeftOf, spendResetTitle, stateWordTitle, timelineLanes, windowOf, windowStateOf, type ExtraUsageState, type SlowedDown } from '@/lib/quota';
 import { clearsWords, readsFull, resetChip, resetMarks } from '@/lib/resets';
 import { slowDownChip } from '@/lib/selection';
 import { orderRows, type SortFigure } from '@/lib/sort';
@@ -503,12 +503,12 @@ function LaneChip({ label, window: w, now }: { label: string; now: number; windo
   );
   if (!w) return muted('n/a', `This plan reports no ${label.toLowerCase()}`);
   if (isExpired(w, now)) return muted('reset', `reset ${fmtAbsolute(w.resetsAt)}, no reading since`);
-  const word = noResetWord(w);
-  if (word === 'not open') return muted('not open', `the ${label.toLowerCase()} has not opened, so it has no reset yet`);
+  const state = windowStateOf(w);
+  if (state === 'not_open') return muted('not open', `the ${label.toLowerCase()} has not opened, so it has no reset yet`);
   const remaining = remainingOf(w);
   if (remaining === null) return muted('not reported', stateWordTitle(w));
   return (
-    <span className={`tl-chip tl-chip--${meterTone(remaining)}`} title={`${fmtPct(remaining)} of the ${label.toLowerCase()} left, ${word === null ? `resets ${fmtAbsolute(w.resetsAt)}` : 'no reset reported'}`}>
+    <span className={`tl-chip tl-chip--${meterTone(remaining)}`} title={`${fmtPct(remaining)} of the ${label.toLowerCase()} left, ${state === null ? `resets ${fmtAbsolute(w.resetsAt)}` : 'no reset reported'}`}>
       {label} <b className="tl-chip__pct num">{fmtPct(remaining)} left</b>
     </span>
   );

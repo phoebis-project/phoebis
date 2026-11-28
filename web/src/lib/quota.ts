@@ -109,26 +109,39 @@ export const planOverage = (account: Pick<Account, 'overage' | 'usageBased'>): A
 /** A window whose reset has passed with no reading since: the card and the timeline agree on this one test. */
 export const isExpired = (w: Pick<RateLimitWindow, 'resetsAt'>, now: number) => w.resetsAt !== null && Date.parse(w.resetsAt) < now;
 
-/** The state of a window: not reported where the router holds no share of it, with or without a reset, else for a
- *  window with no reset not open at a utilization of exactly 0, since the window never started, and not reported at
- *  any other utilization, and null for a window that carries a share and a reset. */
-export const noResetWord = (w: Pick<RateLimitWindow, 'resetsAt' | 'utilization'>): 'not open' | 'not reported' | null =>
-  w.utilization === null ? 'not reported' : w.resetsAt !== null ? null : w.utilization === 0 ? 'not open' : 'not reported';
+type WindowState = 'no_reset' | 'no_share' | 'not_open';
 
-/** The hover of a window with a share and no reset by its state, which `stateWordTitle` reads. */
-const NO_RESET_TITLE: Readonly<Record<'not open' | 'not reported', string>> = {
-  'not open': 'this window has not opened, so it has no reset yet',
-  'not reported': 'the poll reported no reset for this window',
+/** The state of a window that draws a word in place of its reset: `no_share` where the router holds no share of it,
+ *  with or without a reset, else for a window with no reset `not_open` at a utilization of exactly 0, since the
+ *  window never started, and `no_reset` at any other utilization. Null for a window with a share and a reset. */
+export const windowStateOf = (w: Pick<RateLimitWindow, 'resetsAt' | 'utilization'>): WindowState | null =>
+  w.utilization === null ? 'no_share' : w.resetsAt !== null ? null : w.utilization === 0 ? 'not_open' : 'no_reset';
+
+/** The word each state draws in the reset's place. */
+const STATE_WORD: Readonly<Record<WindowState, 'not open' | 'not reported'>> = {
+  no_reset: 'not reported',
+  no_share: 'not reported',
+  not_open: 'not open',
 };
-/** The hover of "not reported" on a window whose share the router does not hold. */
-const NO_WINDOW_SHARE_TITLE = "the router holds no reading of this window's share";
-/** The hover of a window's state: the missing share's where the router holds none, with the reset where the window
- *  carries one, the missing reset's by the window's state word where it has a share and no reset, and the reset's
- *  instant where it has both. */
+/** The hover of each state's word, which `stateWordTitle` reads. */
+const STATE_TITLE: Readonly<Record<WindowState, string>> = {
+  no_reset: 'the poll reported no reset for this window',
+  no_share: "the router holds no reading of this window's share",
+  not_open: 'this window has not opened, so it has no reset yet',
+};
+
+/** The word of a window's state by its row of `STATE_WORD`. */
+export const noResetWord = (w: Pick<RateLimitWindow, 'resetsAt' | 'utilization'>): 'not open' | 'not reported' | null => {
+  const state = windowStateOf(w);
+  return state === null ? null : STATE_WORD[state];
+};
+
+/** The hover of a window's state, with the reset joined to the missing share's where the window carries one, and the
+ *  reset's instant for a window with a share and a reset. */
 export const stateWordTitle = (w: Pick<RateLimitWindow, 'resetsAt' | 'utilization'>): string => {
-  if (w.utilization === null) return w.resetsAt === null ? NO_WINDOW_SHARE_TITLE : `${NO_WINDOW_SHARE_TITLE}, resets ${fmtAbsolute(w.resetsAt)}`;
-  const word = noResetWord(w);
-  return word === null ? `resets ${fmtAbsolute(w.resetsAt)}` : NO_RESET_TITLE[word];
+  const state = windowStateOf(w);
+  if (state === null) return `resets ${fmtAbsolute(w.resetsAt)}`;
+  return state === 'no_share' && w.resetsAt !== null ? `${STATE_TITLE.no_share}, resets ${fmtAbsolute(w.resetsAt)}` : STATE_TITLE[state];
 };
 
 /** A slow-down entry inside its span, as `slowedOf` answers it. */
@@ -142,7 +155,7 @@ export function slowedOf(account: Account, now: number): SlowedDown | null {
   const slowDown = account.slowDown ?? null;
   const w5 = windowOf(account, '5h');
   // The `since` test narrows the member and not the entry, so the answer spells the narrowed member out.
-  return slowDown !== null && slowDown.since !== null && slowDown.speed < 1 && w5 !== null && !isExpired(w5, now) && noResetWord(w5) !== 'not open' ? { ...slowDown, since: slowDown.since } : null;
+  return slowDown !== null && slowDown.since !== null && slowDown.speed < 1 && w5 !== null && !isExpired(w5, now) && windowStateOf(w5) !== 'not_open' ? { ...slowDown, since: slowDown.since } : null;
 }
 
 /**
@@ -214,7 +227,7 @@ export function projectionWords(w: Pick<RateLimitWindow, 'burn' | 'horizon' | 'p
  *  reading, as the Quota cell's expired line does, and one that has not opened has nothing to project, though the
  *  router answers its horizon five hours out. */
 export function projectionParts(w: Pick<RateLimitWindow, 'burn' | 'horizon' | 'projection' | 'resetsAt' | 'utilization'>, now: number, compact = false): [string, string] | null {
-  if (noResetWord(w) === 'not open' || isExpired(w, now)) return null;
+  if (windowStateOf(w) === 'not_open' || isExpired(w, now)) return null;
   if (w.projection === null || w.horizon === null || w.utilization === null) return null;
   if (w.utilization >= 1) return ['0% left', 'now'];
   const horizon = Date.parse(w.horizon);
@@ -236,7 +249,7 @@ export function projectionParts(w: Pick<RateLimitWindow, 'burn' | 'horizon' | 'p
 /** The burn behind a projection, `the sessions on this account burn 7.3% an hour`. Null without a burn, and for a
  *  window that has not opened, which has nothing to project. */
 export function burnWords(w: Pick<RateLimitWindow, 'burn' | 'resetsAt' | 'utilization'>): string | null {
-  return w.burn === null || noResetWord(w) === 'not open' ? null : `the sessions on this account burn ${fmtPct(w.burn, 1)} an hour`;
+  return w.burn === null || windowStateOf(w) === 'not_open' ? null : `the sessions on this account burn ${fmtPct(w.burn, 1)} an hour`;
 }
 
 export const isSubscription = (account: Pick<Account, 'kind'>) => account.kind === 'oauth';
