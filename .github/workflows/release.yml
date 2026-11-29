@@ -63,10 +63,14 @@ jobs:
           printf '%s' "$version" | grep -Eq "$form" \
             || { echo "Cargo.toml states a workspace version that is not X.Y.Z or X.Y.Z-suffix"; exit 1; }
           # The heading is compared as fixed text and never as a pattern: a line matches where it is the heading or
-          # goes on behind it with a space.
+          # goes on behind it with a space. A carriage return at a line's end is dropped first, so a page with CRLF
+          # line endings reads the same.
           section() {
-            awk -v heading="## $1" '$0 == heading || index($0, heading " ") == 1 { found = 1 } END { exit !found }' \
-              docs/site/changelog.md
+            awk -v heading="## $1" '
+              { sub(/\r$/, "") }
+              $0 == heading || index($0, heading " ") == 1 { found = 1 }
+              END { exit !found }
+            ' docs/site/changelog.md
           }
           amd64='{"platform":"linux/amd64","runner":"ubuntu-24.04","slug":"linux-amd64",'
           amd64+='"target":"x86_64-unknown-linux-musl"}'

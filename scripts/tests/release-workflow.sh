@@ -128,3 +128,9 @@ tree=$(new_tree 0.1.0 0.1.0)
 run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
 expect_status "a dispatch whose version has its changelog section" 0
 expect_output "a dispatch whose version has its changelog section" push=false
+
+tree=$(new_tree 0.1.0)
+printf '## 0.1.0\r\n' > "$tree/docs/site/changelog.md"
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
+expect_status "a dispatch over a changelog with CRLF line endings" 0
+expect_output "a dispatch over a changelog with CRLF line endings" push=false
