@@ -662,12 +662,6 @@ impl Store {
         subscription_term_in(&conn, id)
     }
 
-    /// Every account's extras by account id, in one statement, so a list of accounts reads them once where
-    /// `account_extras_of` and `subscription_term` read one row each.
-    pub fn account_extras(&self) -> Result<BTreeMap<String, AccountExtras>, StoreError> {
-        all_extras(&self.conn.lock().expect(LOCK_POISONED))
-    }
-
     /// Every account with its extras, read under one take of the connection lock, so a state and the instant it began
     /// come from one state of the registry.
     pub fn accounts_with_extras(&self) -> Result<Vec<(AccountRow, AccountExtras)>, StoreError> {
@@ -682,7 +676,7 @@ impl Store {
             .collect())
     }
 
-    /// One account's `account_extras` entry, `None` for an unknown id, for a view of that account alone.
+    /// One account's extras, `None` for an unknown id, for a view of that account alone.
     pub fn account_extras_of(&self, id: &str) -> Result<Option<AccountExtras>, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
         let extras = conn
@@ -855,9 +849,9 @@ impl SubscriptionTerm {
     }
 }
 
-/// What `Store::account_extras` answers for one account: the stored `profile_json` document, parsed, what
-/// `subscription_term` answers for it, the stored limit reset block with its read's instant and its epoch, when the
-/// row was created and when its state last changed.
+/// What `Store::account_extras_of` answers for one account and `Store::accounts_with_extras` pairs with each row: the
+/// stored `profile_json` document, parsed, what `subscription_term` answers for it, the stored limit reset block with
+/// its read's instant and its epoch, when the row was created and when its state last changed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccountExtras {
     /// When the row was created, in epoch milliseconds: a new account under a deleted id starts over here.

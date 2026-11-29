@@ -2473,6 +2473,60 @@ async fn the_account_view_warns_on_a_tier_it_cannot_read_and_answers_as_if_no_su
     );
 }
 
+/// A tier column the store cannot read fails the list's one extras read whole, so the list still answers every account,
+/// the one with a stored profile and tier as for an account with neither stored.
+#[tokio::test]
+async fn the_accounts_list_answers_each_account_with_no_profile_and_no_subscription_when_the_extras_read_fails(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let clock_cell = Arc::new(std::sync::atomic::AtomicI64::new(common::NOW));
+    let store = Arc::new(
+        phoebis_store::Store::open(
+            &path,
+            &phoebis_store::StorageKey::generate(),
+            common::clock_of(&clock_cell),
+        )
+        .unwrap(),
+    );
+    let parts = common::admin_parts_full_on(store, clock_cell).await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    parts
+        .store
+        .set_profile(
+            "business",
+            r#"{"account":{"uuid":"u","email":"business@example.invalid","display_name":"Biz"}}"#,
+            &phoebis_store::SubscriptionRow {
+                tier: Some("default_claude_max_5x".into()),
+                since: None,
+                trial_ends_at: None,
+            },
+        )
+        .unwrap();
+    // The list's extras read names the column, so the rename fails it.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE accounts RENAME COLUMN subscription_tier TO subscription_tier_held;",
+    )
+    .unwrap();
+    drop(conn);
+    let listed = get(&parts.app, "/admin/accounts", Some(&cookie)).await;
+    assert_eq!(listed.status(), 200);
+    let listed = json(listed).await;
+    let accounts = listed["accounts"].as_array().unwrap();
+    let ids: Vec<&str> = accounts
+        .iter()
+        .map(|account| account["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["business", "direct"]);
+    assert_eq!(
+        (&accounts[0]["profile"], &accounts[0]["subscription"]),
+        (&serde_json::Value::Null, &serde_json::Value::Null),
+        "the extras read fails whole on the column, so the list answers business as for an account with no profile \
+         and no subscription stored"
+    );
+}
+
 #[tokio::test]
 async fn listing_one_more_account_takes_the_store_no_more_often() {
     let (app, _up, store, _router) = common::admin_parts().await;

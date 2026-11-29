@@ -616,12 +616,27 @@ async fn whoami(Extension(caller): Extension<Caller>) -> Response {
     ),
 )]
 async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
-    let rows = match state.store.accounts() {
-        Ok(rows) => rows,
-        Err(error) => return store_failure(error),
+    // One read, so a row and its extras are one state of the registry.
+    let (rows, extras) = match state.store.accounts_with_extras() {
+        Ok(pairs) => {
+            let (rows, extras): (Vec<_>, BTreeMap<_, _>) = pairs
+                .into_iter()
+                .map(|(row, extras)| {
+                    let id = row.id.clone();
+                    (row, (id, extras))
+                })
+                .unzip();
+            (rows, Ok(extras))
+        }
+        // The joined read fails whole on one row whose extras do not decode, so the list takes its rows alone and still
+        // answers every account.
+        Err(error) => match state.store.accounts() {
+            Ok(rows) => (rows, Err(error)),
+            Err(error) => return store_failure(error),
+        },
     };
     // One ask for what every row shares: the router and the ledger each answer once for the whole list.
-    let ctx = account_context(&state, &rows).await;
+    let ctx = account_context(&state, &rows, extras).await;
     let mut accounts = Vec::with_capacity(rows.len());
     for row in &rows {
         accounts.push(account_view(&state, row, &ctx).await);
@@ -2385,8 +2400,8 @@ pub(crate) struct AccountContext {
     pub extra_polled: Vec<phoebis_ledger::ExtraUsageSampleRecord>,
     /// The newest extra-usage row per account that carries a share, which a later head naming the reset alone lacks.
     pub extra_share: Vec<phoebis_ledger::ExtraUsageSampleRecord>,
-    /// Each account's profile, subscription and term, read once. A row the read lacks, one created since or every row
-    /// after a failed read, reads its own.
+    /// Each account's profile, subscription and term, read once, a list's in the read that answers its rows. A row the
+    /// read lacks, one deleted since or every row after a failed read, reads its own.
     pub extras: BTreeMap<String, phoebis_store::AccountExtras>,
     /// The router's retry instant per `funding_required` account.
     pub funding_retries: BTreeMap<String, i64>,
@@ -2482,22 +2497,17 @@ fn slow_down_view(ctx: &AccountContext, account_id: &str) -> Option<AccountSlowD
     })
 }
 
-pub(crate) async fn account_context(state: &AdminState, rows: &[AccountRow]) -> AccountContext {
+pub(crate) async fn account_context(
+    state: &AdminState,
+    rows: &[AccountRow],
+    extras: Result<BTreeMap<String, AccountExtras>, StoreError>,
+) -> AccountContext {
     let now = (state.clock)();
     let hour = phoebis_ledger::hour_of(now);
     let (day_start, to) = phoebis_ledger::trailing_day_hours(now);
     let week_start = crate::lifetime::week_start(hour);
     // The projections ask each member's pool, so the registry is read before the join.
     let members = state.store.all_pool_members().unwrap_or_default();
-    let extras = match rows {
-        [row] => state.store.account_extras_of(&row.id).map(|extras| {
-            extras
-                .map(|extras| (row.id.clone(), extras))
-                .into_iter()
-                .collect()
-        }),
-        _ => state.store.account_extras(),
-    };
     // The whole read fails on one row that does not decode, so each account then reads its own and that row alone
     // answers no profile and no term.
     let extras = extras.unwrap_or_else(|error| {
@@ -3077,7 +3087,13 @@ pub(crate) struct Verify {
 /// Never a token, in any branch: an account view is the one place a credential could plausibly be shown
 /// and must not be.
 pub(crate) async fn account_json(state: &AdminState, row: &AccountRow) -> Account {
-    let ctx = account_context(state, std::slice::from_ref(row)).await;
+    let extras = state.store.account_extras_of(&row.id).map(|extras| {
+        extras
+            .map(|extras| (row.id.clone(), extras))
+            .into_iter()
+            .collect()
+    });
+    let ctx = account_context(state, std::slice::from_ref(row), extras).await;
     account_view(state, row, &ctx).await
 }
 
