@@ -21683,6 +21683,202 @@ fn in_a_round_another_pin_subtracts_by_its_own_static_hash() {
     );
 }
 
+/// The round of `in_a_round_another_pin_subtracts_by_its_own_static_hash` beside `pins`: `heavy` and the request's own
+/// `small` warm on `a`, `a` at 0.967 of its 5-hour window resetting an hour out, each of `siblings` at 0.1, and the
+/// projection's wait on `a` passed. A walked pin burning 0.4 input tokens a second over a last prompt of 100,000 covers
+/// the target of 0.002 an hour as `heavy` does, at a smaller rewrite, so the round marks it.
+fn planning(s: &RegistrySnapshot, pins: Vec<PinRow>, siblings: &[&str]) -> RoutingState {
+    let mut on_a = vec![
+        PinRow {
+            last_input_tokens: 600_000,
+            ..burning("heavy", "a", 3.0, true, T)
+        },
+        PinRow {
+            last_input_tokens: 10_000,
+            ..burning("small", "a", 0.1, true, T)
+        },
+    ];
+    on_a.extend(pins);
+    let mut st = rounding(on_a);
+    st.record_sample("a", refreshing(0.967, T + HOUR, T + 72 * HOUR, T - 500), 0);
+    for sibling in siblings {
+        st.record_sample(
+            sibling,
+            refreshing(0.1, T + HOUR, T + 72 * HOUR, T - 500),
+            0,
+        );
+    }
+    past_the_wait(&mut st, s, "p", "a", T);
+    st
+}
+
+/// The destination and the Pro-week rewrite that `req`'s round plans for `session`'s pin.
+fn planned_move(
+    st: &mut RoutingState,
+    s: &RegistrySnapshot,
+    req: &SelectRequest,
+    session: &str,
+) -> (Option<String>, Option<f64>) {
+    let round = decide(st, s, req, &mut rng())
+        .shed_round
+        .expect("the round ran")
+        .facts;
+    let row = round_pin(&round, session);
+    (row.planned.clone(), row.rewrite)
+}
+
+#[test]
+fn a_round_plans_a_pin_at_the_sibling_that_holds_its_static_prefix_ahead_of_the_strategys_first() {
+    // Priority ranks b first among a's siblings.
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2)],
+        ..Pool::default()
+    });
+    // A subagent's pin opens the static rung under the suite's `by_cohort`, and c holds its static prefix live.
+    let mut st = planning(
+        &s,
+        vec![PinRow {
+            agent_id: "sub-1".into(),
+            last_input_tokens: 100_000,
+            static_hash: Some("y".into()),
+            ..burning("held", "a", 0.4, true, T)
+        }],
+        &["b", "c"],
+    );
+    st.affinity().write().unwrap().record(&static_report(
+        "c",
+        &[("y", 30_000)],
+        &standard_lane(),
+        T - 10 * MINUTE,
+    ));
+    let (planned, rewrite) = planned_move(&mut st, &s, &auxiliary(&s, "small", T), "held");
+    assert_eq!(planned.as_deref(), Some("c"));
+    assert!(
+        near(rewrite, 70_000.0 / 60_000_000.0),
+        "the Pro-week figure of the 70,000 tokens past c's prefix: {rewrite:?}"
+    );
+}
+
+#[test]
+fn a_round_plans_a_subagents_pin_at_its_mains_account() {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2)],
+        subagent_placement: SubagentPlacement::WithMain,
+        ..Pool::default()
+    });
+    // The main pin of the subagent's session stands on c, used a second ago, inside the affinity's hour.
+    let mut st = planning(
+        &s,
+        vec![
+            PinRow {
+                agent_id: "sub-1".into(),
+                last_input_tokens: 100_000,
+                ..burning("s1", "a", 0.4, true, T)
+            },
+            burning("s1", "c", 0.1, true, T),
+        ],
+        &["b", "c"],
+    );
+    let (planned, _) = planned_move(&mut st, &s, &auxiliary(&s, "small", T), "s1");
+    assert_eq!(planned.as_deref(), Some("c"));
+}
+
+#[test]
+fn a_round_plans_a_pin_at_the_sibling_that_holds_its_stored_tail_ahead_of_the_strategys_first() {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2), ("d", 3)],
+        ..Pool::default()
+    });
+    let mut st = planning(
+        &s,
+        vec![PinRow {
+            last_input_tokens: 100_000,
+            tail_hash: Some("m2".into()),
+            ..burning("held", "a", 0.4, true, T)
+        }],
+        &["b", "c", "d"],
+    );
+    // c holds the entry at the pin's stored tail, and d the entry at the round request's own boundary, which another
+    // pin's conversation does not hold.
+    seed_affinity(
+        &st,
+        vec![
+            affinity_row(
+                &s,
+                "claude-sonnet-5",
+                "m2",
+                AffinityChain::Message,
+                "c",
+                T - 10 * MINUTE,
+                HOUR,
+                50_000,
+                "held",
+            ),
+            affinity_row(
+                &s,
+                "claude-sonnet-5",
+                "r1",
+                AffinityChain::Message,
+                "d",
+                T - 10 * MINUTE,
+                HOUR,
+                50_000,
+                "small",
+            ),
+        ],
+    );
+    let req = SelectRequest {
+        boundaries: Arc::from(["r1".to_string()]),
+        ..auxiliary(&s, "small", T)
+    };
+    let (planned, _) = planned_move(&mut st, &s, &req, "held");
+    assert_eq!(planned.as_deref(), Some("c"));
+}
+
+#[test]
+fn a_round_plans_no_pin_at_a_sibling_that_holds_its_prefix_and_that_it_does_not_fit() {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2)],
+        ..Pool::default()
+    });
+    let mut st = planning(
+        &s,
+        vec![PinRow {
+            last_input_tokens: 100_000,
+            tail_hash: Some("m2".into()),
+            ..burning("held", "a", 0.4, true, T)
+        }],
+        &["b"],
+    );
+    // c holds the pin's stored tail at 0.93 of its window two hours from its reset: the rewrite of 0.01 lands under the
+    // ceiling, and the pin's 0.004 an hour then takes c to 0.948 at its reset, over the move's line of 0.946.
+    st.record_sample(
+        "c",
+        refreshing(0.93, T + 2 * HOUR, T + 72 * HOUR, T - 500),
+        0,
+    );
+    seed_affinity(
+        &st,
+        vec![affinity_row(
+            &s,
+            "claude-sonnet-5",
+            "m2",
+            AffinityChain::Message,
+            "c",
+            T - 10 * MINUTE,
+            HOUR,
+            50_000,
+            "held",
+        )],
+    );
+    let (planned, rewrite) = planned_move(&mut st, &s, &auxiliary(&s, "small", T), "held");
+    assert_eq!(planned.as_deref(), Some("b"));
+    assert!(
+        near(rewrite, 100_000.0 / 60_000_000.0),
+        "the Pro-week figure of the whole prompt: {rewrite:?}"
+    );
+}
+
 #[test]
 fn a_failovers_landing_books_its_body_less_the_static_prefix_that_the_destination_holds() {
     let s = tiered(Pool {

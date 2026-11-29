@@ -44,6 +44,8 @@ the first release, 0.1.0.
   reservation.
 - A reservation's round no longer runs, and holds back no other round, on an account whose sessions of another model
   have no priced burn.
+- A shedding round plans each session at the account its own move would take, so the round prices the move with the
+  cache that this account holds, and the move cost of the Sessions view and of a pool's pins reads that account too.
 
 ## 0.1.0
 

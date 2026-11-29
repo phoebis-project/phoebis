@@ -6564,11 +6564,13 @@ pub(crate) fn move_read(
 }
 
 /// The shed rule's destination for `pin` among the eligible siblings, as its own move would read it: the no-return
-/// keep, the allowance filter and the cap as `gate` applies them, the order `fits` alone ranked by the strategy with
-/// the longest runway breaking its tie, as `rank` reads them, so the plan names the account the pin's own move lands
-/// on when nothing changes before its next request, save a tie the runway leaves under Pace or Priority, where the
-/// plan names the first tied candidate and the move draws one of them at random. `planned` holds the reservations the
-/// round planned for its earlier marks, which the fit counts on their destinations. `None` when nothing fits.
+/// keep, the allowance filter and the cap as `gate` applies them, then among the siblings the pin fits the one the
+/// placement's rungs name (`rung_destination`), else the strategy's first with the longest runway breaking its tie, as
+/// `rank` reads them. So the plan names the account the pin's own move lands on when nothing changes before its next
+/// request, save a tie the runway leaves under Pace or Priority, where the plan names the first tied candidate and the
+/// move draws one of them at random. `current` marks the request's own pin, whose rungs read the request itself.
+/// `planned` holds the reservations the round planned for its earlier marks, which the fit counts on their
+/// destinations. `None` when nothing fits.
 #[allow(clippy::too_many_arguments)]
 fn destination_of(
     state: &RoutingState,
@@ -6578,6 +6580,7 @@ fn destination_of(
     request: &SelectRequest,
     eligible: &[&Candidate],
     pin: &PinRow,
+    current: bool,
     planned: &[Reservation],
     now: i64,
     fallback_ms: i64,
@@ -6619,6 +6622,11 @@ fn destination_of(
         .into_iter()
         .map(|(c, _)| c)
         .collect();
+    if let Some(placed) = rung_destination(
+        state, snapshot, affinity, pool, request, pin, current, &fits, now,
+    ) {
+        return reads.into_iter().find(|(id, _)| *id == placed.account_id);
+    }
     let ranked = rank(
         state,
         snapshot,
@@ -6635,6 +6643,57 @@ fn destination_of(
     reads.into_iter().find(|(id, _)| *id == chosen)
 }
 
+/// The sibling among `fits` that the placement's rungs name for `pin`, as the pin's own move runs them ahead of the
+/// strategy: `placement_of` over `fits`, on the request itself for the request's own pin and, for any other pin, on a
+/// request shaped from its row, whose message chain is the row's `tail_hash` alone, whose parent is `main` and which
+/// passes the cache gate, since the row keeps neither the parent nor the marker. `None` where no rung answers. Its
+/// steps go to a recorder of its own, so the decision's record gains none.
+#[allow(clippy::too_many_arguments)]
+fn rung_destination<'a>(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    affinity: &AffinityMap,
+    pool: &PoolRow,
+    req: &SelectRequest,
+    pin: &PinRow,
+    current: bool,
+    fits: &[&'a Candidate],
+    now: i64,
+) -> Option<&'a Candidate> {
+    // The rungs read an entry's liveness at the round's instant, since a standing request carries an instant of 0, at
+    // which every entry would read live.
+    let shaped = if current {
+        SelectRequest { now, ..req.clone() }
+    } else {
+        SelectRequest {
+            key_id: pin.key_id.clone(),
+            key_generation: pin.key_generation,
+            session_id: pin.session_id.clone(),
+            agent_id: pin.agent_id.clone(),
+            parent_agent_id: None,
+            boundaries: pin.tail_hash.iter().cloned().collect(),
+            marker: true,
+            now,
+            ..req.clone()
+        }
+    };
+    placement_of(
+        state,
+        snapshot,
+        pool,
+        &shaped,
+        Figures::Pin(pin),
+        affinity,
+        fits,
+        window_for(&pin.model),
+        None,
+        &[],
+        &[],
+        &mut Recorder::default(),
+    )
+    .map(|(candidate, _)| candidate)
+}
+
 /// `destination_of`'s destination for `pin` with the `move_read` at it, or with none where it finds none.
 #[allow(clippy::too_many_arguments)]
 fn move_at(
@@ -6645,6 +6704,7 @@ fn move_at(
     req: &SelectRequest,
     eligible: &[&Candidate],
     pin: &PinRow,
+    current: bool,
     planned: &[Reservation],
     now: i64,
     fallback_ms: i64,
@@ -6658,6 +6718,7 @@ fn move_at(
         req,
         eligible,
         pin,
+        current,
         planned,
         now,
         fallback_ms,
@@ -6746,6 +6807,7 @@ pub(crate) fn standing_move_read(
                 &request,
                 &eligible,
                 pin,
+                false,
                 &[],
                 now,
                 fallback_ms,
@@ -7026,6 +7088,7 @@ fn shed_round(
                 &req,
                 eligible,
                 &row,
+                current_row,
                 &[],
                 now,
                 fallback_ms,
@@ -7153,6 +7216,7 @@ fn shed_round(
                 &req,
                 eligible,
                 p,
+                current,
                 planned,
                 now,
                 fallback_ms,

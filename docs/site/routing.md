@@ -648,10 +648,10 @@ exists. A move's fit reads the windows the destination's window set holds, so a 
 sibling without a reading of a window the model draws that its set holds, or whose tier the profile has not named, reads
 least bad for a move, since its rewrite cannot be priced there. A placement reads such an account as untouched instead:
 an OAuth account without a tier fits with an unbounded runway, so of its windows only a spent one keeps a fresh session
-off it, however high its utilization reads. The shed rule moves a marked pin only to a destination it fits, in the same
-order, the strategy first and the longest runway among its ties, and keeps the mark otherwise. The decision record names
-the order the gate took, lists every sibling it read with its projection, rewrite, runway and verdict, and names the
-siblings the runway kept where it narrowed the strategy's tie.
+off it, however high its utilization reads. The shed rule moves a marked pin only to a destination it fits, the one the
+placement's rungs name, else in the same order, the strategy first and the longest runway among its ties, and keeps the
+mark otherwise. The decision record names the order the gate took, lists every sibling it read with its projection,
+rewrite, runway and verdict, and names the siblings the runway kept where it narrowed the strategy's tie.
 
 **Spent** The pinned account's allowance for the session's model is spent: the model's own week and both shared windows
 for a model with a week of its own, the shared plan windows otherwise (any of those readings at or above 1.0), while
@@ -801,49 +801,53 @@ make its heavy neighbor markable. A pin whose burn the cost model cannot price c
 (`unpriced`), so a session is never shed on a guess, and while such a pin stands unmarked it is the pin that stays, so
 the round refuses no mark as `last_pin`. A pin the shed rule's gate finds no destination for is skipped as `no_runway`
 and counts nothing. Every other pin is marked with the destination the gate planned for it, and the walk counts that
-destination's planned rewrite and burn for the pins after it, so two marks do not take one sibling's headroom twice. A
-pin is indivisible, so the order serves a target larger than one pin's burn, and once the burn of a pin the walk has not
-reached covers what the target still asks, the walk picks instead: among the pins whose burn covers the rest and for
-which the gate finds a destination, it marks the one whose move costs the least, a warm pin its rewrite on that
-destination plus the share of the thinking its move drops, counted as output, each as the Pro share of the pin's model
-week, or of the 7-day window where the model has no week, the window the pick compares on, and a cold pin the dropped
-thinking's share alone, since its cache is rewritten wherever it runs next (under `warm_sessions` `always` every pin its
-rewrite and its drop, as the order ignores warmth there), the first in the order among equals, and the marking ends
-there with the target met. A move's cost is the share its rewrite and its dropped thinking spend on the scarce weekly
-windows, since the 5-hour window refills. The pin the pick marked carries the note `cheapest` in the round's record and
-event, every pin the pick read carries the runway the gate read for it, unbounded where it passes its window's reset,
-and its rewrite as the Pro-week figure, the share of the Pro 7-day window a Pro account would spend on it, with the
-window the pick compared on beside it, which the routing log reads in the chosen week, and a pick that finds no covering
-pin with a destination leaves the walk to the order, which marks a pin only where its burn covers at least a tenth of
-what the target still asks, warm or cold. A pin under that share stays as it is (`sliver`), since its move relieves too
-little of the rest, and the round's record names the share as `mark_share`. A pin whose burn carries the removed burn
-past the target stays marked, and the walk stops there. A round that marks nothing records why: `no_runway` when no
-priced pin had a destination, `sliver` when the order left a pin under a tenth of the rest, `off_window`, `ended`,
-`account_bound` or `no_burn` when it walked no pin and a pin it left out carried that word, `unpriced` when no burn was
-priced, `last_pin` when every pin the target asked for would have left too little burn unmarked, and `standing` when
-every pin walked was a pending move. Either way the round is recorded, so the dwell holds.
+destination's planned rewrite and burn for the pins after it, so two marks do not take one sibling's headroom twice. The
+round plans each pin at the account its own next request would take, among the siblings that the pin fits: the one that
+holds the deepest live cache entry of the conversation, else for a subagent under `with_main` its main agent's account,
+else for a subagent under `by_cohort` or a main conversation under `by_warm_prefix` the one that holds its static
+prefix, else the strategy's pick. For a pin other than the request's own it reads the conversation by the pin's last
+boundary alone. A pin is indivisible, so the order serves a target larger than one pin's burn, and once the burn of a
+pin the walk has not reached covers what the target still asks, the walk picks instead: among the pins whose burn covers
+the rest and for which the gate finds a destination, it marks the one whose move costs the least, a warm pin its rewrite
+on that destination plus the share of the thinking its move drops, counted as output, each as the Pro share of the pin's
+model week, or of the 7-day window where the model has no week, the window the pick compares on, and a cold pin the
+dropped thinking's share alone, since its cache is rewritten wherever it runs next (under `warm_sessions` `always` every
+pin its rewrite and its drop, as the order ignores warmth there), the first in the order among equals, and the marking
+ends there with the target met. A move's cost is the share its rewrite and its dropped thinking spend on the scarce
+weekly windows, since the 5-hour window refills. The pin the pick marked carries the note `cheapest` in the round's
+record and event, every pin the pick read carries the runway the gate read for it, unbounded where it passes its
+window's reset, and its rewrite as the Pro-week figure, the share of the Pro 7-day window a Pro account would spend on
+it, with the window the pick compared on beside it, which the routing log reads in the chosen week, and a pick that
+finds no covering pin with a destination leaves the walk to the order, which marks a pin only where its burn covers at
+least a tenth of what the target still asks, warm or cold. A pin under that share stays as it is (`sliver`), since its
+move relieves too little of the rest, and the round's record names the share as `mark_share`. A pin whose burn carries
+the removed burn past the target stays marked, and the walk stops there. A round that marks nothing records why:
+`no_runway` when no priced pin had a destination, `sliver` when the order left a pin under a tenth of the rest,
+`off_window`, `ended`, `account_bound` or `no_burn` when it walked no pin and a pin it left out carried that word,
+`unpriced` when no burn was priced, `last_pin` when every pin the target asked for would have left too little burn
+unmarked, and `standing` when every pin walked was a pending move. Either way the round is recorded, so the dwell holds.
 
 A marked session moves at its next real request, the request that ran the round included, since the mark check follows
 the round. A mark on a pin whose session holds account state moves nothing until a portable turn of the conversation
 ends that state, or until a request bound by web search results alone leaves the pin because its account cannot serve in
-time. A marked session moves only to a sibling it fits, the one the strategy ranks first with the longest runway among
-its ties, never within `shed_dwell_seconds` back to an account that shed it, and with none it renews in place and keeps
-its mark. A mark from a round on plan quota moves a standard request alone: a fast-mode request of the marked session
-stays where it is. A pin on an account cooling for the session's model, marked or not, is replaced rather than renewed,
-with `cooldown` among its reasons: the selection's renew step does not renew it, and the placement that takes its place
-on another account moves the session, its mark clearing as `moved`. The round on the account still runs, since a
-cooldown can hold one model alone. An unmarked pin never moves for utilization. A mark holds until the pin moves, is
-released or expires, or its account heals: when the account's projection on the marked window reads under the line its
-horizon sets (the wall at the account's end or the window's own reset, the window's own ceiling at the five-hour bound)
-at the pin's next request, or, for a mark the stretch made, when the stretch reads at or under
-`slow_down_stretch_seconds`, the mark clears and the pin stays. On a pool that sheds on the Fable reservation, a
-`seven_day` mark on a pin whose model draws no model week heals only once the account's 7-day room also reads at or
-above its reservation, so a mark of the reservation's round stands while either test reads over and does not clear on
-the projection alone before its pin moves. A later round adds its marks beside the standing ones. `shed_dwell_seconds`
-(default 900) thus has two roles, the pause between two rounds on one account and the time a shed session keeps off the
-account that shed it. The marks live on the pins' rows in the registry, beside each account's last round, so a restart
-neither forgets a mark nor starts a fresh round inside the dwell. A held request does not survive one (the relay's open
-connection closes and the client retries), and the routing log's router started row says so.
+time. A marked session moves only to a sibling it fits, the one the placement's rungs name, else the one the strategy
+ranks first with the longest runway among its ties, never within `shed_dwell_seconds` back to an account that shed it,
+and with none it renews in place and keeps its mark. A mark from a round on plan quota moves a standard request alone: a
+fast-mode request of the marked session stays where it is. A pin on an account cooling for the session's model, marked
+or not, is replaced rather than renewed, with `cooldown` among its reasons: the selection's renew step does not renew
+it, and the placement that takes its place on another account moves the session, its mark clearing as `moved`. The round
+on the account still runs, since a cooldown can hold one model alone. An unmarked pin never moves for utilization. A
+mark holds until the pin moves, is released or expires, or its account heals: when the account's projection on the
+marked window reads under the line its horizon sets (the wall at the account's end or the window's own reset, the
+window's own ceiling at the five-hour bound) at the pin's next request, or, for a mark the stretch made, when the
+stretch reads at or under `slow_down_stretch_seconds`, the mark clears and the pin stays. On a pool that sheds on the
+Fable reservation, a `seven_day` mark on a pin whose model draws no model week heals only once the account's 7-day room
+also reads at or above its reservation, so a mark of the reservation's round stands while either test reads over and
+does not clear on the projection alone before its pin moves. A later round adds its marks beside the standing ones.
+`shed_dwell_seconds` (default 900) thus has two roles, the pause between two rounds on one account and the time a shed
+session keeps off the account that shed it. The marks live on the pins' rows in the registry, beside each account's last
+round, so a restart neither forgets a mark nor starts a fresh round inside the dwell. A held request does not survive
+one (the relay's open connection closes and the client retries), and the routing log's router started row says so.
 
 **Warmth** A pin stays warm while its last refresh is younger than the cache TTL in force for it. A `main`, `subagent`
 or `compaction` request ([`x-claude-code-request-class`](client.md#claude_code_gateway_hint_headers)) refreshes it, and
