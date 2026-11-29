@@ -1627,9 +1627,9 @@ pub struct RoutingState {
     /// are, and it leaves with the row in `take_pin`, so a restart holds none.
     head_marks: HashMap<PinKey, HeadMark>,
     in_flight: InFlight,
-    /// Each lapsed agent's record by the key of the pin the purge took as expired, that key's dated form once a
-    /// resolution moved it. A placement of the agent reads the record in place of a fresh session's figures. Written
-    /// through and loaded at the start.
+    /// Each lapsed agent's record by the key of the pin that the purge took as expired or that a client error released,
+    /// that key's dated form once a resolution moved it. A placement of the agent reads the record in place of a fresh
+    /// session's figures. Written through and loaded at the start.
     lapsed_agents: HashMap<PinKey, LapsedAgentRow>,
     /// The ledger's last-answered spend per pool member and budgeted period, by `(pool_id, account_id, period)`;
     /// memory only.
@@ -1986,6 +1986,11 @@ impl RoutingState {
     pub(crate) fn take_lapsed_agent(&mut self, key: &PinKey) -> Option<LapsedAgentRow> {
         let key = self.canonical_key(key);
         self.lapsed_agents.remove(&*key)
+    }
+
+    /// Keeps `record` under its pin's key in place of the record the key held, as the purge keeps an expired pin's.
+    pub(crate) fn keep_lapsed_agent(&mut self, record: LapsedAgentRow) {
+        self.lapsed_agents.insert(record.key(), record);
     }
 
     /// The held pin to change in place, found as `pin` finds it: a change that keeps the epoch, as a renewal's.

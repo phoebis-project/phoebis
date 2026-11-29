@@ -34,7 +34,7 @@ use crate::select::{
 };
 use crate::state::{
     all_plan_windows, burn_average_ms, burn_decayed, ceiling, default_burn_average_ms, fold_usage,
-    is_plan_window, is_weekly_window, latest_full_reset, mark_holds, oldest_kept_hour,
+    is_plan_window, is_weekly_window, lapsed_of, latest_full_reset, mark_holds, oldest_kept_hour,
     plan_windows, round_in_dwell, shed_dwell_ms, slow_down_hold_ms, spend_reset_estimate,
     standing_mark, trace_stands, wait_until, AccountTicket, BurnUnit, CreditsState, DroppedBlocks,
     EvidenceSource, InFlight, MemberSpend, Observation, OverageEvidence, PinRef, PinUsage,
@@ -897,8 +897,8 @@ pub enum Report {
         lifecycle_generation: u64,
         credential_generation: u64,
     },
-    /// A pin the relay releases because the request that created it ended in a client error; the next request of
-    /// the session is a fresh placement, not a move.
+    /// A pin the relay releases because the request that created it ended in a client error. The release keeps a
+    /// lapsed agent's record of the row, so the session's next request is placed from that record and not moved.
     PinReleased {
         pin: PinRef,
         incarnation: u64,
@@ -4497,11 +4497,19 @@ impl Task {
                 ) {
                     return;
                 }
-                // Nothing enters `invalidated`: the pin never served, so the session's next request is a fresh
-                // placement rather than a move away from it.
+                // Nothing enters `invalidated`, since the pin never served. The refusal says nothing about the
+                // session's figures or about where its account state lives, so the row leaves a record as an idle
+                // expiry does.
                 self.state.remove_pin(&key);
                 let now = (self.clock)();
-                let pool_id = key_pool_id(&self.snapshot(), &key.key_id);
+                let snapshot = self.snapshot();
+                let pool_id = key_pool_id(&snapshot, &key.key_id);
+                let record = snapshot.key_pool(&key.key_id).map(|pool| {
+                    lapsed_of(
+                        &current,
+                        self.state.slow_down_speed(pool, &current.account_id, now),
+                    )
+                });
                 self.emit(RouterEvent::pin_expired(
                     &key,
                     &current.account_id,
@@ -4512,7 +4520,12 @@ impl Task {
                 if let Some(event) = cleared_mark(&current, "released", pool_id, now) {
                     self.emit(event);
                 }
-                self.write(vec![StateWrite::DeletePin(key)]);
+                let mut writes = vec![StateWrite::DeletePin(key)];
+                if let Some(record) = record {
+                    self.state.keep_lapsed_agent(record.clone());
+                    writes.push(StateWrite::UpsertLapsedAgent(record));
+                }
+                self.write(writes);
             }
             Report::PinRenewed {
                 mut pin,

@@ -70,6 +70,8 @@ the first release, 0.1.0.
   alone, as for an API-key account, so such a request goes without a credit that the upstream would have applied inside
   one organization. A body of those four kinds that spells the token twice or with an escaped key toward such an account
   is refused `400` with the code `body_shape`.
+- A session keeps its burn figures and, for a request that holds account state, its account across a request that the
+  upstream refused with a client error.
 
 ## 0.1.0
 

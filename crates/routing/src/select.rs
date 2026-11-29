@@ -2117,16 +2117,17 @@ fn run(
     // The row's account stands among the request's candidates, which step 3 reads for a request bound by web search
     // results alone.
     let mut serves = false;
-    // The account and the incarnation that hold the session's state once its pin expired for idleness, while the
-    // snapshot carries them and the pin's last use lies inside `LAPSED_AGENT_MS`: the row's that idled out, else the
-    // lapsed agent's record's, to which the bind ahead of step 4 holds a request of the hold class.
+    // The account and the incarnation that hold the session's state once its pin expired for idleness or a client
+    // error released it, while the snapshot carries them and the pin's last use lies inside `LAPSED_AGENT_MS`: the
+    // row's that idled out, else the lapsed agent's record's, to which the bind ahead of step 4 holds a request of the
+    // hold class.
     let mut lapsed_holder: Option<Holder> = None;
     // What a placement of a returning agent reads in place of a fresh session's figures while the pin's last use lies
-    // inside `LAPSED_AGENT_MS`: the record the purge left under the request's key, or the one a row idle past the TTL
-    // stands in for, since the same selection writes the pin that carries the figures. An owned copy, since the booking
-    // and the pin's write borrow the state mutably. A token count, a probe and a request that follows a bound row or
-    // record place no pin, so they read neither. The second member says the state holds it as a record, which the pin's
-    // write takes.
+    // inside `LAPSED_AGENT_MS`: the record that the purge or a release at a client error left under the request's key,
+    // or the one a row idle past the TTL stands in for, since the same selection writes the pin that carries the
+    // figures. An owned copy, since the booking and the pin's write borrow the state mutably. A token count, a probe
+    // and a request that follows a bound row or record place no pin, so they read neither. The second member says the
+    // state holds it as a record, which the pin's write takes.
     let mut lapsed: Option<(LapsedAgentRow, bool)> = None;
     let reads_lapsed = !(request.count || request.probe);
     if let Some(session) = session {
@@ -2381,11 +2382,12 @@ fn run(
         if eligible.is_empty() { "none" } else { "match" },
         standing,
     );
-    // A request of the hold class whose session's pin expired for idleness stays bound to the account that holds the
-    // state it references, for as long as the idle row or the lapsed agent's record stands, the pin's last use lies
-    // inside `LAPSED_AGENT_MS` and the snapshot carries that holder: no measure shows a second account resolving a file
-    // or a container, so no other is tried. `bound_to` is that account's candidate in the eligible set. An account
-    // outside it fences the request below, and so does one in it that `spent_fence` refuses for its allowance.
+    // A request of the hold class whose session's pin expired for idleness or a client error released it stays bound to
+    // the account that holds the state it references, for as long as the idle row or the lapsed agent's record stands,
+    // the pin's last use lies inside `LAPSED_AGENT_MS` and the snapshot carries that holder: no measure shows a second
+    // account resolving a file or a container, so no other is tried. `bound_to` is that account's candidate in the
+    // eligible set. An account outside it fences the request below, and so does one in it that `spent_fence` refuses
+    // for its allowance.
     let bound = lapsed_holder
         .as_ref()
         .filter(|_| request.portability == Portability::Hold)

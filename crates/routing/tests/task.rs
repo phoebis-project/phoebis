@@ -1837,8 +1837,8 @@ async fn a_return_arriving_while_the_backlog_holds_the_pins_release_lands_the_re
         .unwrap();
     assert_eq!(
         handle.writer_status().deferred,
-        2,
-        "the last filler and the pin's row, where the return's upsert replaced the release"
+        3,
+        "the last filler, the pin's row and the record's row, each where the return's write replaced the release's"
     );
     hold.release();
     wait_for(DRAINED, || {
@@ -11270,6 +11270,10 @@ async fn a_released_and_recreated_pin_s_mark_does_not_survive_a_restart() {
         ),
         other => panic!("{other:?}"),
     }
+    // b spends its window, so the fresh pin lands on a, though the burn it takes from s1's record reads a over the
+    // ceiling.
+    handle.report(windows("b", 1.0, 0.1, AT + 500)).await;
+    handle.samples().await.unwrap();
     now.store(AT + 1_000, Ordering::SeqCst);
     assert_eq!(
         landed_on(
@@ -11285,7 +11289,8 @@ async fn a_released_and_recreated_pin_s_mark_does_not_survive_a_restart() {
 
     now.store(AT + 2_000, Ordering::SeqCst);
     let handle = spawn(store.clone(), clock(&now), priced_config()).unwrap();
-    // With s1's burn gone, 0.93 keeps a's projection over the ceiling, so the dwell alone holds a second round off.
+    // The fresh pin carries s1's burn from its record, so a's projection reads over the ceiling and the dwell alone
+    // holds a second round off.
     handle.report(windows("a", 0.93, 0.3, AT + 2_000)).await;
     handle.report(windows("b", 0.1, 0.1, AT + 2_000)).await;
     handle.samples().await.unwrap();
@@ -20324,6 +20329,112 @@ async fn a_lapsed_agents_record_reaches_the_store_at_the_purge_and_leaves_it_at_
         records(),
         ["kept"],
         "the return takes s1's record off the store, and the record inside its 7 days stands"
+    );
+}
+
+#[tokio::test]
+async fn a_session_whose_fresh_pin_drew_a_client_error_is_placed_again_with_its_own_burn() {
+    use phoebis_routing::MigrateReason;
+    let store = shedding_store(&["a", "b"]);
+    with_tier(&store, "a");
+    with_tier(&store, "b");
+    // s1 burns 4.0 input tokens a second, 0.04 of the 5-hour window an hour, and s2's warm pin burns 1.0, so a fresh
+    // session's median books 0.01.
+    for pin in [
+        stored_pin(&store, "s1", "a", 1, 4.0),
+        PinRow {
+            last_refresh_at: AT - 1_000,
+            ..stored_pin(&store, "s2", "a", 2, 1.0)
+        },
+    ] {
+        store.upsert_pin(&pin).unwrap();
+    }
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(store.clone(), clock(&now), priced_config()).unwrap();
+    handle.report(windows("a", 1.0, 0.3, AT)).await;
+    handle.report(windows("b", 0.1, 0.1, AT)).await;
+    handle.samples().await.unwrap();
+    assert_eq!(
+        landed_on(
+            handle
+                .select(quota_turn(&handle, Some("s1"), AT))
+                .await
+                .unwrap()
+        ),
+        ("b".into(), Some(MigrateReason::Spent)),
+        "a spends its window, and the spent move hands s1's burn to its new row on b"
+    );
+    // b answers the moved request with a 400.
+    handle
+        .report(Report::PinReleased {
+            pin: session_pin(&handle, "s1").await,
+            incarnation: 1,
+            lifecycle_generation: 1,
+            credential_generation: 1,
+        })
+        .await;
+    // Asked behind the release, so the loop has handled it ahead of the subscription.
+    handle.pins().await.unwrap();
+    now.store(AT + 1_000, Ordering::SeqCst);
+    let mut events = handle.subscribe_events();
+    handle
+        .select(quota_turn(&handle, Some("s1"), AT + 1_000))
+        .await
+        .unwrap();
+    let booked = next_decision(&mut events)
+        .await
+        .1
+        .outcome
+        .reservation
+        .and_then(|reservation| reservation.burn.get(FIVE_HOUR).copied());
+    assert!(
+        close(booked, 0.04),
+        "the session's own burn in place of the median: {booked:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_hold_class_request_behind_a_released_pin_returns_to_the_refused_requests_account() {
+    // b first in the pool's order, so the strategy places a fresh session on b.
+    let store = shedding_store(&["b", "a"]);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let hold = |handle: &RouterHandle, request_id: &str, at: i64| SelectRequest {
+        request_id: request_id.into(),
+        portability: Portability::Hold,
+        ..request(handle, Some("s1"), at)
+    };
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    // b already tried, so the session's first request, which references account state, lands on a.
+    assert_eq!(
+        landed_on(
+            handle
+                .select(SelectRequest {
+                    attempted: vec!["b".into()],
+                    ..hold(&handle, "r-1", 1_000)
+                })
+                .await
+                .unwrap()
+        )
+        .0,
+        "a"
+    );
+    // a answers the request with a 404, and the router starts again on the same store ahead of the session's next
+    // request, so the record binds it from the store alone.
+    handle
+        .report(Report::PinReleased {
+            pin: session_pin(&handle, "s1").await,
+            incarnation: 1,
+            lifecycle_generation: 1,
+            credential_generation: 1,
+        })
+        .await;
+    handle.shutdown().await.unwrap();
+    now.store(2_000, Ordering::SeqCst);
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    assert_eq!(
+        landed_on(handle.select(hold(&handle, "r-2", 2_000)).await.unwrap()).0,
+        "a",
+        "the released pin's record binds the session to the account that holds its state"
     );
 }
 
