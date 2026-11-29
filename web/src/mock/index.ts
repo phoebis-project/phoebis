@@ -301,6 +301,12 @@ export const SESSIONS_FAIL_KEY = 'phoebis.mockSessionsFail';
 const sessionsFail = (): boolean => switchSet(SESSIONS_FAIL_KEY);
 
 /**
+ * Set to stand in for a settings read that fails: the read answers a `503`, and each figure from the settings blanks.
+ */
+export const SETTINGS_FAIL_KEY = 'phoebis.mockSettingsFail';
+const settingsFail = (): boolean => switchSet(SETTINGS_FAIL_KEY);
+
+/**
  * Set to stand in for a router that runs another build: each answer names a build other than the bundle's, as an
  * answer's header names it to the transport's `call`, which the mock never goes through, so the shell draws its reload
  * banner.
@@ -1418,6 +1424,7 @@ export class MockApi implements Api {
   }
 
   getSettings() {
+    if (settingsFail()) return Promise.reject(new ApiError(503, 'store busy', null));
     return latency(this.settings);
   }
 

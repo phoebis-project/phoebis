@@ -3040,6 +3040,41 @@ async function poolTileFigures(theme) {
   if (mock && missing.length > 0) say(`the read holds no subject to compare: ${missing.join(', ')}. Both sizes read ${json}`);
 }
 
+/** The mock's switch that fails every settings read, as a read that never reaches the router. */
+const SETTINGS_FAIL_SWITCH = 'phoebis.mockSettingsFail';
+
+/**
+ * The Pools view's tile row under the mock's settings failure switch, on a load of its own: the cost tile draws a dash
+ * over the note could not load, and the note's top lies at or under the dash's foot within half a pixel, since the row
+ * gives the note a track of its own while a tile draws one. The failed read blanks each other figure that the view
+ * takes from the settings, so the note is all it reads. The page loads again without the switch, so the shot and the
+ * measures after it read the story whole.
+ */
+async function poolTileNote(theme) {
+  const say = (what) => failures.push(`${theme} /pools tile row's note: ${what}`);
+  let read;
+  try {
+    await page.evaluate((key) => localStorage.setItem(key, '1'), SETTINGS_FAIL_SWITCH);
+    await loadAtOrigin('/pools', '.stat-grid--fit .stat__note');
+    read = await page.evaluate(() => {
+      const tenth = (v) => Math.round(v * 10) / 10;
+      // One tile alone draws a note, and the first figure of the row is another tile's.
+      const note = document.querySelector('.stat-grid--fit .stat__note');
+      const value = note?.closest('.stat')?.querySelector('.stat__value') ?? null;
+      return {
+        note: note === null ? null : { text: note.textContent?.trim() ?? '', top: tenth(note.getBoundingClientRect().top) },
+        value: value === null ? null : { bottom: tenth(value.getBoundingClientRect().bottom), text: value.textContent?.trim() ?? '' },
+      };
+    });
+    measurements.push(`${theme} /pools tile row's note under a failed settings read ${JSON.stringify(read)}`);
+  } finally {
+    await page.evaluate((key) => localStorage.removeItem(key), SETTINGS_FAIL_SWITCH);
+    await loadAtOrigin('/pools', '.pool .serving');
+  }
+  if (read.note?.text !== 'could not load' || read.value?.text !== '-') say(`the cost tile reads ${JSON.stringify(read)}, not the note could not load under a dash`);
+  else if (read.note.top < read.value.bottom - 0.5) say(`the note's top lies ${Math.round((read.value.bottom - read.note.top) * 10) / 10} px above the dash's foot, so the note shares the dash's track: ${JSON.stringify(read)}`);
+}
+
 /**
  * Every pool card's head at 400 and 360 px, where the name, the status, the key count and the two buttons can run out
  * of room. Edit and Delete stand as one group, read as the box around the two buttons: on the title's line, where the
@@ -14630,6 +14665,8 @@ try {
         for (const what of await chevronWeight(`${theme} /sessions row`, page.locator('.srow__chevron > svg'), 14, 1.75)) failures.push(`${theme} /sessions row: ${what}`);
       }
       if (view.path === '/pools') {
+        // First, since it loads the view again, which the measures after it and the shot then read as it first drew.
+        if (mock) await poolTileNote(theme);
         await expertRow(theme);
         await poolChips(theme);
         await poolTooltipColumns(theme);

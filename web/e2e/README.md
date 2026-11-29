@@ -114,7 +114,9 @@ seven tiles, its attention rows ending with their age (the row's last cell, on t
 size, uncut and inside the card, at the pass's viewport and at 400 px), each pool card's tiles and the Pools view's tile
 row under Dollar equivalent at 1200 by 800 and 1280 by 800 (in each card and in the tile row the figures of one row of
 tiles on one top within half a pixel, each tile's label, the rows its label takes and the tops of its box and its figure
-recorded, and in the mock pass a tile labeled Dollar equivalent in each card), the pool card's head at 400 and 360 px
+recorded, and in the mock pass a tile labeled Dollar equivalent in each card), the tile row's note (mock pass, on a load
+of its own under the mock's settings failure switch: the cost tile's dash with the note could not load, the note's top
+at or under the dash's foot), the pool card's head at 400 and 360 px
 (the Edit and Delete buttons one group on the title's line, the group's vertical center within a pixel of the name's, or
 on a line of their own with the group's right edge at the title's, Delete after Edit on one line, both inside the
 title's box, and in the mock pass the named pools' group on the title's line at 400 px), the serving table's columns

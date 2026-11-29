@@ -1353,7 +1353,7 @@
 }
 
 /* A label that takes two rows would put its figure a row under its neighbors', so each of a pool card's tiles lays its
-   label and its figure on two rows of the tiles' grid, and the labels of one row of tiles share a height. The Pools
+   label and its figure on two rows of the tiles' grid, and the labels of one row of tiles share a track. The Pools
    view's tile row takes the same seat on the rows of its own grid. A tile's note takes a third row there, which stands
    only while a tile of the row draws a note, since an empty row would still add its gap to each tile. The
    `stat-grid--fit` class is that row's alone, so no other view's tiles move. */
@@ -1362,6 +1362,8 @@
   display: grid;
   grid-row: span 2;
   grid-template-rows: subgrid;
+  /* A cell keeps its own height, so a figure's hover ends with the figure and not with its track. */
+  align-items: start;
 }
 
 .stat-grid--fit:has(.stat__note) > .stat {
