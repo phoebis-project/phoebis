@@ -14056,8 +14056,15 @@ async fn an_expiry_reports_the_depth_the_entry_was_written_at_when_its_chain_is_
             cause,
             ..
         } => assert_eq!(
-            (root.as_str(), entries, deepest.depth, deepest.tier, cause),
-            ("b1", 2, 3, "message", "ttl")
+            (
+                root.as_str(),
+                entries,
+                deepest.depth,
+                deepest.tier,
+                deepest.written_at,
+                cause
+            ),
+            ("b1", 2, 3, "message", 1_000, "ttl")
         ),
         other => panic!("the root's expiry, not {other:?}"),
     }
@@ -14286,10 +14293,27 @@ async fn a_link_only_report_between_the_lapse_and_the_tick_keeps_the_entrys_even
         .await;
     next_cache_map_write(&mut events).await;
     now.store(300_010, Ordering::SeqCst);
-    assert_eq!(
-        next_warm_prefix_expiry(&mut events).await,
-        ("a".to_string(), "s".to_string(), 1, "ttl")
-    );
+    // The event names the entry's own write at 0, ahead of the refresh that rewrote it at 300,010.
+    match next_event(&mut events).await {
+        phoebis_routing::RouterEvent::WarmPrefixExpired {
+            account_id,
+            root,
+            entries,
+            deepest,
+            cause,
+            ..
+        } => assert_eq!(
+            (
+                account_id.as_str(),
+                root.as_str(),
+                entries,
+                deepest.written_at,
+                cause
+            ),
+            ("a", "s", 1, 0, "ttl")
+        ),
+        other => panic!("a warm prefix expiry, not {other:?}"),
+    }
     no_further_event(&mut events).await;
 }
 

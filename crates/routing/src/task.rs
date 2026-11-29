@@ -22,8 +22,8 @@ use crate::affinity::{
     ConversationQuery, PredecessorQuery, PurgedEntry,
 };
 use crate::record::{
-    BudgetFacts, CacheMapEntry, DecisionRecord, DecisionSummary, MarkClearedFacts, MoveCause,
-    PinEventFacts, RefusalFacts, RefusedRequest, ShedRoundFacts,
+    BudgetFacts, CacheMapEntry, DecisionRecord, DecisionSummary, ExpiredPrefix, MarkClearedFacts,
+    MoveCause, PinEventFacts, RefusalFacts, RefusedRequest, ShedRoundFacts,
 };
 use crate::select::{
     account_end, budget_facts, burn_unit, decide, fresh_fit, fresh_prior, keyed_in, lane_is_fast,
@@ -477,7 +477,8 @@ pub enum RouterEvent {
     },
     /// The cache-map entries of one root on one account whose own cache lifetime ended, or that the purge removed
     /// while still warm, at the pool's affinity TTL or with their account, with the largest among them.
-    /// `deepest.depth` is the ordinal the entry was written at, never the count of entries.
+    /// `deepest.depth` is the ordinal the entry was written at, never the count of entries, and `deepest.written_at`
+    /// is the entry's own write instant, never the tick's.
     WarmPrefixExpired {
         account_id: String,
         key_id: String,
@@ -485,7 +486,7 @@ pub enum RouterEvent {
         model: String,
         lane: String,
         entries: u32,
-        deepest: CacheMapEntry,
+        deepest: ExpiredPrefix,
         cause: &'static str,
         /// The pool the event's key ran in: the pool of the decision's request for an event of a selection, else the
         /// pool the snapshot in force names for the key, `None` for a key the snapshot no longer holds.
@@ -5902,12 +5903,13 @@ impl Task {
                 model: deepest.model.clone(),
                 lane: deepest.entry.lane.clone(),
                 entries: u32::try_from(entries.len()).unwrap_or(u32::MAX),
-                deepest: CacheMapEntry {
+                deepest: ExpiredPrefix {
                     tier: deepest.entry.chain.as_str(),
                     depth: deepest.entry.depth,
                     prefix_tokens: deepest.entry.prefix_tokens,
                     ttl_ms: deepest.entry.ttl_ms,
                     account_id: account_id.to_string(),
+                    written_at: deepest.entry.written_at,
                 },
                 cause,
                 pool_id: key_pool_id(snapshot, &deepest.entry.key_id),

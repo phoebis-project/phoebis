@@ -2283,7 +2283,7 @@ fn two_agents_pin_created_rows_differ_in_their_detail() {
 #[test]
 fn every_event_kind_the_router_emits_is_listed_once_in_the_kinds_alphabetically() {
     use phoebis_ledger::EVENT_KINDS;
-    use phoebis_routing::{CacheMapEntry, CreditsState, PinKeyFacts, ShedRoundFacts, WindowSource};
+    use phoebis_routing::{CreditsState, ExpiredPrefix, PinKeyFacts, ShedRoundFacts, WindowSource};
     assert!(
         EVENT_KINDS.windows(2).all(|pair| pair[0] < pair[1]),
         "alphabetical, each kind once"
@@ -2464,12 +2464,13 @@ fn every_event_kind_the_router_emits_is_listed_once_in_the_kinds_alphabetically(
             model: "m".into(),
             lane: "m|standard|none|-".into(),
             entries: 1,
-            deepest: CacheMapEntry {
+            deepest: ExpiredPrefix {
                 tier: "message",
                 depth: 1,
                 prefix_tokens: 1_000,
                 ttl_ms: 300_000,
                 account_id: "a".into(),
+                written_at: 0,
             },
             cause: "ttl",
             pool_id: None,

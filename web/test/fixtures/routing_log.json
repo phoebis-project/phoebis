@@ -6055,7 +6055,8 @@
             "depth": 3,
             "prefix_tokens": 52000,
             "ttl_ms": 300000,
-            "account_id": "direct"
+            "account_id": "direct",
+            "written_at": 1791717220000
           },
           "lane": "claude-sonnet-5|standard|none|-",
           "cause": "ttl"

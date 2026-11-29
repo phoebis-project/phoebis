@@ -856,6 +856,21 @@ pub struct CacheMapEntry {
     pub account_id: String,
 }
 
+/// The deepest entry that a `warm_prefix_expired` event names: the members of a cache map row and the entry's own
+/// write instant, which with `ttl_ms` says when its cache lifetime ended.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ExpiredPrefix {
+    /// `message` or `static`, the chain the entry belongs to.
+    pub tier: &'static str,
+    /// The boundary's place in its chain, counted from 1.
+    pub depth: u32,
+    pub prefix_tokens: u64,
+    pub ttl_ms: i64,
+    pub account_id: String,
+    /// The entry's own write instant in Unix milliseconds.
+    pub written_at: i64,
+}
+
 /// The identity a refused request has before any selection: what the relay holds at its own refusal sites and what
 /// the task reads off a `SelectRequest` at its three. `attempt` and `seq` are 1 for a relay refusal, the request's
 /// one decision, and `at` and the client's version are as the relay read them. The relay records three refusals before

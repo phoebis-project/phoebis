@@ -1337,7 +1337,7 @@ mod tests {
     #[test]
     fn the_router_s_state_changes_map_to_their_kinds_with_their_columns_and_detail() {
         use phoebis_routing::{
-            CacheMapEntry, CreditsState, PinKeyFacts, ShedPinFacts, ShedRoundFacts, WindowSource,
+            CreditsState, ExpiredPrefix, PinKeyFacts, ShedPinFacts, ShedRoundFacts, WindowSource,
         };
         let key = PinKeyFacts {
             key_id: "k".into(),
@@ -1684,12 +1684,13 @@ mod tests {
             model: "m".into(),
             lane: "m|standard|none|-".into(),
             entries: 2,
-            deepest: CacheMapEntry {
+            deepest: ExpiredPrefix {
                 tier: "message",
                 depth: 3,
                 prefix_tokens: 1_200,
                 ttl_ms: 300_000,
                 account_id: "a".into(),
+                written_at: 1_000,
             },
             cause: "ttl",
             pool_id: Some("p".into()),
@@ -1715,7 +1716,7 @@ mod tests {
             json!({
                 "root": "s1", "entries": 2,
                 "deepest": {"tier": "message", "depth": 3, "prefix_tokens": 1_200, "ttl_ms": 300_000,
-                    "account_id": "a"},
+                    "account_id": "a", "written_at": 1_000},
                 "lane": "m|standard|none|-", "cause": "ttl"
             })
         );

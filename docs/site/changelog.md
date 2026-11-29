@@ -16,6 +16,7 @@ the first release, 0.1.0.
 - The turn that confirms a compaction carries no previous size and counts no expiry between turns.
 - The routing log's event for an expired warm prefix is written when the entry's cache lifetime ends, where it waited
   for the pool's affinity TTL before. An entry that the cache never confirmed writes no such event.
+- The routing log's event for an expired warm prefix names when its entry was written, as `written_at` on its `deepest`.
 
 ## 0.1.0
 

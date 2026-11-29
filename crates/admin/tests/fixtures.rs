@@ -4560,12 +4560,13 @@ async fn routing_stories(
             model: "claude-sonnet-5".into(),
             lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
             entries: 3,
-            deepest: phoebis_routing::CacheMapEntry {
+            deepest: phoebis_routing::ExpiredPrefix {
                 tier: "message",
                 depth: 3,
                 prefix_tokens: 52_000,
                 ttl_ms: 300_000,
                 account_id: "direct".into(),
+                written_at: at(-3),
             },
             cause: "ttl",
             pool_id: Some("main".into()),

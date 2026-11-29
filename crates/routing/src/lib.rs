@@ -24,12 +24,12 @@ pub use guardrails::CompiledGuardrails;
 pub use phoebis_store::canonical_id as canonical_model;
 pub use record::{
     BudgetFacts, By, CacheMapEntry, CandidateFacts, ChainFacts, CooldownFacts, CreditsFacts,
-    DecisionRecord, DecisionSummary, ExhaustionFacts, Fact, FactEntity, FactValue, HoldOutcome,
-    LaneFacts, MarkClearedFacts, MoveCause, ObstacleFacts, Outcome, OverageFacts, PaceFacts,
-    PinEventFacts, PinFacts, PinKeyFacts, PinShed, PinWritten, PrefixEntry, PrefixLookup,
-    RefusalFacts, RefusedRequest, RequestFacts, RequestFlags, ReservationFacts, Score, Settings,
-    ShedPinFacts, ShedRoundFacts, SummaryFact, TermFacts, WalkStep, WarmthFacts, WindowFacts,
-    PARTITION_VALUES, RECORD_VERSION, WALK_STEPS,
+    DecisionRecord, DecisionSummary, ExhaustionFacts, ExpiredPrefix, Fact, FactEntity, FactValue,
+    HoldOutcome, LaneFacts, MarkClearedFacts, MoveCause, ObstacleFacts, Outcome, OverageFacts,
+    PaceFacts, PinEventFacts, PinFacts, PinKeyFacts, PinShed, PinWritten, PrefixEntry,
+    PrefixLookup, RefusalFacts, RefusedRequest, RequestFacts, RequestFlags, ReservationFacts,
+    Score, Settings, ShedPinFacts, ShedRoundFacts, SummaryFact, TermFacts, WalkStep, WarmthFacts,
+    WindowFacts, PARTITION_VALUES, RECORD_VERSION, WALK_STEPS,
 };
 pub use resolve::{resolve, Candidate, ResolveError};
 pub use select::{
