@@ -615,7 +615,7 @@ fn standing(store: &Store, generation: i64, sessions: &[&str]) -> Vec<(String, F
 }
 
 #[test]
-fn an_agents_set_stamped_at_the_cutoff_stays_and_one_a_millisecond_before_it_leaves() {
+fn an_agents_set_stamped_an_hour_before_the_cutoff_stays_and_one_a_millisecond_earlier_leaves() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     let generation = inserted_key(&store);
     store
@@ -642,12 +642,12 @@ fn an_agents_set_stamped_at_the_cutoff_stays_and_one_a_millisecond_before_it_lea
         })
         .unwrap();
     store
-        .purge_companion_facts(Some(1_000_000), 1_000_000)
+        .purge_companion_facts(Some(4_600_000), 1_000_000)
         .unwrap();
     assert_eq!(
         standing(&store, generation, &["s"]),
         vec![("s".to_string(), FactsKind::Agents, "a1".to_string())],
-        "the set stamped at the cutoff stays and the one a millisecond before it leaves"
+        "the set stamped an hour before the cutoff stays and the one a millisecond earlier leaves"
     );
 }
 
@@ -738,7 +738,7 @@ fn a_save_stamps_each_set_of_the_session_whose_row_it_writes_and_no_other_sessio
     store
         .save_engine_state(&EngineBatch {
             sessions: vec![session(generation, "s1")],
-            session_reports: vec![(row_key(generation, "s1"), 2_000)],
+            session_reports: vec![(row_key(generation, "s1"), 3_602_000)],
             facts: vec![facts_set(
                 generation,
                 "s1",
@@ -750,8 +750,9 @@ fn a_save_stamps_each_set_of_the_session_whose_row_it_writes_and_no_other_sessio
             ..EngineBatch::default()
         })
         .unwrap();
-    // Each cutoff lies a millisecond past a filing instant, so a set stands only where the stamp moved it to 2,000.
-    store.purge_companion_facts(Some(1_501), 1_001).unwrap();
+    // The sessions' cutoff lies a millisecond past the titles' filing instant, and the agents' cutoff less the hour a
+    // millisecond past the agents set's, so a set stands only where the save moved its stamp to 3,602,000.
+    store.purge_companion_facts(Some(3_601_501), 1_001).unwrap();
     assert_eq!(
         standing(&store, generation, &["s1", "s2"]),
         vec![
@@ -759,5 +760,49 @@ fn a_save_stamps_each_set_of_the_session_whose_row_it_writes_and_no_other_sessio
             ("s1".to_string(), FactsKind::Title, String::new())
         ],
         "the session's row stamps its earlier set and the one its own batch writes, and no set of another session"
+    );
+}
+
+#[test]
+fn a_save_leaves_an_agents_stamp_at_the_hour_and_moves_one_a_millisecond_further_back() {
+    let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
+    let generation = inserted_key(&store);
+    store
+        .save_engine_state(&EngineBatch {
+            facts: vec![
+                facts_set(
+                    generation,
+                    "s",
+                    FactsKind::Agents,
+                    "a1",
+                    br#"{"name":"buoy-keeper"}"#,
+                    6_400_000,
+                ),
+                facts_set(
+                    generation,
+                    "s",
+                    FactsKind::Agents,
+                    "a2",
+                    br#"{"name":"keel-scraper"}"#,
+                    6_399_999,
+                ),
+            ],
+            ..EngineBatch::default()
+        })
+        .unwrap();
+    store
+        .save_engine_state(&EngineBatch {
+            session_reports: vec![(row_key(generation, "s"), 10_000_000)],
+            ..EngineBatch::default()
+        })
+        .unwrap();
+    // The agents' cutoff less the hour falls at 6,400,001, a millisecond past the stamp of `a1`, so a set stands only
+    // where the save moved its stamp to 10,000,000.
+    store.purge_companion_facts(Some(10_000_001), 0).unwrap();
+    assert_eq!(
+        standing(&store, generation, &["s"]),
+        vec![("s".to_string(), FactsKind::Agents, "a2".to_string())],
+        "the set an hour behind the report keeps its stamp and leaves, and the one a millisecond further back takes \
+         the report's stamp and stays"
     );
 }

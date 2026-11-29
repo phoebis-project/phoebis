@@ -259,7 +259,11 @@ const PURGE_CHANGES: &str = "DELETE FROM registry_changes WHERE id IN ( \
                             WHERE n.target = c.target AND n.kind = c.kind)) \
      ORDER BY c.id LIMIT ?2)";
 
-// A stored set of one kind whose session last reported before the cutoff. The select leads with the kind, so the index
+/// How far the stamp of a set of the kind `agents` may lie behind its session's last report: a save leaves such a stamp
+/// alone, and the purge cuts the kind this much further back, so no set leaves ahead of its lifetime.
+pub(crate) const AGENT_SETS_STAMP_BOUND_MS: i64 = 3_600_000;
+
+// A stored set of one kind whose stamp lies before the cutoff. The select leads with the kind, so the index
 // `companion_facts_seen` serves the cut of each kind.
 const PURGE_FACTS_OF_KIND: &str = "DELETE FROM companion_facts WHERE rowid IN ( \
      SELECT rowid FROM companion_facts WHERE kind = ?3 AND seen_at < ?1 LIMIT ?2)";
@@ -726,9 +730,11 @@ impl Store {
         })
     }
 
-    /// The stored sets whose session last reported before a cutoff, in slices of 1,000, one transaction per slice: the
-    /// kind `agents` before `agents_before_ms`, `None` keeping each, and the kinds `project` and `title` before
-    /// `sessions_before_ms`. The ledger's purge pass calls it once.
+    /// The stored sets whose stamp lies before a cutoff, in slices of 1,000, one transaction per slice: the kind
+    /// `agents` before `agents_before_ms` less one hour, `None` keeping each, and the kinds `project` and `title`
+    /// before `sessions_before_ms`. A save leaves an agents set's stamp up to that hour behind its session's last
+    /// report, so no such set leaves while its session's last report lies at or after `agents_before_ms`. The ledger's
+    /// purge pass calls it once.
     pub fn purge_companion_facts(
         &self,
         agents_before_ms: Option<i64>,
@@ -745,7 +751,8 @@ impl Store {
         {
             // No wildcard arm, so a kind that joins `FactsKind` does not compile until it names its cutoff here.
             let before_ms = match kind {
-                FactsKind::Agents => agents_before_ms,
+                FactsKind::Agents => agents_before_ms
+                    .map(|before_ms| before_ms.saturating_sub(AGENT_SETS_STAMP_BOUND_MS)),
                 FactsKind::Project | FactsKind::Title => Some(sessions_before_ms),
             };
             let Some(before_ms) = before_ms else {

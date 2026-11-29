@@ -6,7 +6,7 @@
 
 use rusqlite::params;
 
-use crate::{crypto, Store, StoreError, LOCK_POISONED};
+use crate::{crypto, Store, StoreError, AGENT_SETS_STAMP_BOUND_MS, LOCK_POISONED};
 
 text_enum! {
     /// The kind of one stored set of reported facts, the word of its row and of the registration's list.
@@ -44,7 +44,8 @@ pub struct FactsRow {
     pub record_version: u32,
     pub value: Vec<u8>,
     /// The instant of the report that filed the set, which a save moves to the session's last report where its batch
-    /// carries that report.
+    /// carries that report. A set of the kind `agents` moves only where its stamp lies more than one hour behind that
+    /// report, so its stamp can trail the session's last report by up to the hour, and the purge allows for it.
     pub seen_at: i64,
 }
 
@@ -129,7 +130,8 @@ pub struct IdleReturnsRow {
 pub struct EngineBatch {
     pub sessions: Vec<CompanionSessionRow>,
     /// `(session, last_report_at)`: the instant of each session's last report, which the save stamps on each stored
-    /// set of the session.
+    /// set of the session, but on a set of the kind `agents` only where the set's stamp lies more than one hour behind
+    /// it. An agents set's stamp can therefore trail the last report by up to the hour, and the purge allows for it.
     pub session_reports: Vec<(SessionRowKey, i64)>,
     pub agents: Vec<CompanionAgentRow>,
     pub warming_agents: Vec<KeepaliveAgentRow>,
@@ -209,9 +211,9 @@ impl Store {
     /// such a set stands, since the leaves run ahead of the writes. The engine names no other row in both halves of a
     /// batch. A removed session deletes no set of reported facts. A warming row that keeps its body leaves the stored
     /// blob and nonce as they are, and one that clears it leaves neither. Each entry of `session_reports` stamps its
-    /// instant on each stored set of its session, a set that the same batch writes among them. A set is written only
-    /// under a key that the registry holds with the set's generation, and a set that this condition refuses fails no
-    /// save.
+    /// instant on each stored set of its session, a set that the same batch writes among them, but on a set of the kind
+    /// `agents` only where the set's stamp lies more than one hour behind the instant. A set is written only under a
+    /// key that the registry holds with the set's generation, and a set that this condition refuses fails no save.
     pub fn save_engine_state(&self, batch: &EngineBatch) -> Result<(), StoreError> {
         // Sealed before the connection is taken, so a large batch holds no other writer behind the cipher.
         let mut sealed_facts = Vec::with_capacity(batch.facts.len());
@@ -419,9 +421,13 @@ impl Store {
         }
         // Behind the sets' upserts, since an upsert writes its own instant over the stamp.
         {
+            // A session can hold many agents sets, so a save rewrites such a set's stamp at most once per bound
+            // rather than at each save. The purge cuts that kind the bound further back, so the lag takes no set out
+            // early.
             let mut stmt = tx.prepare_cached(
                 "UPDATE companion_facts SET seen_at = ?4 \
-                 WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3 AND seen_at <> ?4",
+                 WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3 AND seen_at <> ?4 \
+                 AND (kind <> ?5 OR seen_at < ?4 - ?6)",
             )?;
             for (
                 SessionRowKey {
@@ -432,7 +438,14 @@ impl Store {
                 seen_at,
             ) in &batch.session_reports
             {
-                stmt.execute(params![key_id, key_generation, session_id, seen_at])?;
+                stmt.execute(params![
+                    key_id,
+                    key_generation,
+                    session_id,
+                    seen_at,
+                    FactsKind::Agents,
+                    AGENT_SETS_STAMP_BOUND_MS
+                ])?;
             }
         }
         if let Some(day) = batch.purge_counters_before {
