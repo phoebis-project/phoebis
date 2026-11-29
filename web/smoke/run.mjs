@@ -252,6 +252,19 @@ const escapeOn = async (m) => {
   await m.settle(200);
 };
 /**
+ * What breaks the relation of a mounted section panel and its tab, or null: the panel's `aria-labelledby` resolves to
+ * an element, that element is the selected tab, and the tab's `aria-controls` is the panel's id.
+ */
+const panelTabFault = (panel) => {
+  if (!panel) return 'no panel is mounted';
+  const ref = panel.getAttribute('aria-labelledby');
+  const tab = ref === null ? null : panel.ownerDocument.getElementById(ref);
+  if (!tab) return `the panel ${panel.id} is labeled by ${ref ?? 'nothing'}, which no element carries`;
+  if (tab.getAttribute('role') !== 'tab' || tab.getAttribute('aria-selected') !== 'true') return `the panel ${panel.id} is labeled by ${ref}, which is no selected tab`;
+  const controls = tab.getAttribute('aria-controls');
+  return controls === panel.id ? null : `the tab ${ref} controls ${controls ?? 'nothing'}, not the panel ${panel.id}`;
+};
+/**
  * The attention line's items as an operator reaches them, in rank order: the badges its row shows, then, where the row
  * folds some behind "+N more", the rest from the list that badge opens, which Escape closes again. A line no layout
  * measured folds nothing, so there the row holds them all. Each item reads its text, tone, title and target.
@@ -1919,12 +1932,12 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
       JSON.stringify(tabs) === JSON.stringify(['Accounts true', 'Quota windows false']) &&
       JSON.stringify(lists) === JSON.stringify(['Sections']) &&
       panel?.getAttribute('role') === 'tabpanel' &&
-      panel.getAttribute('aria-labelledby') === 'tab-accounts' &&
+      panelTabFault(panel) === null &&
       names.length > 0 &&
       apiKeys.length > 0 &&
       !names.some((n) => apiKeys.includes(n)) &&
       m.container.querySelector('.timeline') === null,
-    missing: [...tabs, JSON.stringify(lists), names.join(','), m.container.querySelector('.timeline') ? 'a timeline is drawn' : 'no timeline'],
+    missing: [...tabs, JSON.stringify(lists), panelTabFault(panel), names.join(','), m.container.querySelector('.timeline') ? 'a timeline is drawn' : 'no timeline'],
   });
 }
 {
@@ -2895,10 +2908,10 @@ await quotaSection(m, 'Quota windows');
       m.location().hash === '#quota-windows' &&
       m.location().pathname === '/quota' &&
       panel?.getAttribute('role') === 'tabpanel' &&
-      panel.getAttribute('aria-labelledby') === 'tab-quota-windows' &&
+      panelTabFault(panel) === null &&
       panel.querySelector('.timeline') !== null &&
       m.container.querySelector('.qcard') === null,
-    missing: [JSON.stringify(m.location()), m.container.querySelector('.qcard') ? 'a card is drawn' : 'no card', panel?.querySelector('.timeline') ? 'a timeline' : 'no timeline'],
+    missing: [JSON.stringify(m.location()), panelTabFault(panel), m.container.querySelector('.qcard') ? 'a card is drawn' : 'no card', panel?.querySelector('.timeline') ? 'a timeline' : 'no timeline'],
   });
 }
 expect('/quota#quota-windows', m.text(), ['Quota windows', 'Account', '5-hour limit', '7-day limit', 'Fable 7-day limit', 'left ·', 'Weekly', '5-hour', 'Today', 'current window', 'used', 'past window', 'plan ends']);
@@ -24671,7 +24684,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
     const strip = () => [...m.container.querySelectorAll('.section-bar [role="tab"]')];
     results.push({ name: '/analytics the strip lists the seven tabs in order with one selected', ok: JSON.stringify(strip().map((b) => b.textContent?.trim())) === JSON.stringify(['Traffic', 'Burn', 'Latency', 'Cache', 'Cost', 'Cache warming', 'Accounts']) && strip().filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.textContent?.trim()).join() === 'Traffic' && m.container.querySelector('.section-bar [role="tablist"]')?.getAttribute('aria-label') === 'Sections', missing: strip().map((b) => `${b.textContent} ${b.getAttribute('aria-selected')}`) });
     const mounted = () => [...m.container.querySelectorAll('.analytics-section')].map((s) => s.id).join();
-    results.push({ name: '/analytics shows Traffic alone and mounts no other section', ok: mounted() === 'traffic' && m.container.querySelector('#traffic')?.getAttribute('role') === 'tabpanel' && m.container.querySelector('#traffic')?.getAttribute('aria-labelledby') === 'tab-traffic', missing: [mounted()] });
+    results.push({ name: '/analytics shows Traffic alone and mounts no other section', ok: mounted() === 'traffic' && m.container.querySelector('#traffic')?.getAttribute('role') === 'tabpanel' && panelTabFault(m.container.querySelector('#traffic')) === null, missing: [mounted(), panelTabFault(m.container.querySelector('#traffic'))] });
     await tab(m, 'Burn');
     results.push({ name: '/analytics a tab click writes its hash and mounts its section alone', ok: m.location().hash === '#burn' && m.location().pathname === '/analytics' && mounted() === 'burn', missing: [JSON.stringify(m.location()), mounted()] });
     const groupSelect = groupBySelect(m);
