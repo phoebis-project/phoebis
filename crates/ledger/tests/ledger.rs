@@ -10283,6 +10283,57 @@ fn a_record_read_decodes_the_frame_and_composes_the_completion() {
     assert_eq!(read("r9", 1), None, "a request never written");
 }
 
+/// The second decision names attempt 2 on `b`, which closes the first decision's interval after attempt 1, so the
+/// first record reads attempt 1's map and none of attempt 2's.
+#[test]
+fn a_decision_record_reads_the_map_of_the_attempt_it_completed() {
+    let (db, _dir) = common::temp_ledger();
+    let mut failover = logged("r1", 2, 2, 100, "placed");
+    failover.account_id = Some("b".into());
+    failover.record.outcome.account_id = Some("b".into());
+    put_decision(&db, &logged("r1", 1, 1, 100, "placed"));
+    put_decision(&db, &failover);
+    put_request(
+        &db,
+        "r1",
+        &[
+            AttemptRecord {
+                input_transformations: Some(std::collections::BTreeMap::from([(
+                    "thinking.organization_binding_mismatch".to_string(),
+                    InputTransformation {
+                        blocks: 2,
+                        first_message: 0,
+                    },
+                )])),
+                ..logged_attempt("r1", 1, 200, Some(400))
+            },
+            AttemptRecord {
+                account_id: "b".into(),
+                input_transformations: Some(std::collections::BTreeMap::from([(
+                    "redacted_thinking.organization_binding_mismatch".to_string(),
+                    InputTransformation {
+                        blocks: 1,
+                        first_message: 3,
+                    },
+                )])),
+                ..logged_attempt("r1", 2, 200, Some(400))
+            },
+        ],
+        None,
+    );
+    let record = db
+        .read_blocking(|c| phoebis_ledger::decision_record(c, "r1", 1))
+        .unwrap()
+        .expect("the decision is stored");
+    assert_eq!(
+        record["outcome"]["completion"]["input_transformations"],
+        serde_json::json!({
+            "thinking.organization_binding_mismatch": {"blocks": 2, "first_message": 0}
+        }),
+        "the first attempt's map alone, none of the second's"
+    );
+}
+
 #[test]
 fn a_record_frame_naming_a_size_past_the_reader_s_bound_is_refused_unread() {
     let (db, _dir) = common::temp_ledger();
