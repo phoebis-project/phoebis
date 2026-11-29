@@ -47,6 +47,8 @@ pub(crate) struct WarmingState {
     pub bus_gaps: u64,
     /// The last gap's instant, so a reader can tell a recent gap from one long past.
     pub last_bus_gap_at: Option<i64>,
+    /// The requests that the instance check left out since the process started.
+    pub instance_mismatches: u64,
     /// The engine's timing, copied onto the warming's record of every agent it creates.
     pub timing: KeepaliveTiming,
     /// The idle-age counters by pool id and UTC day. A day older than the timing's `idle_return_retention_days` leaves
@@ -78,6 +80,7 @@ impl WarmingState {
             skipped: Vec::new(),
             bus_gaps: 0,
             last_bus_gap_at: None,
+            instance_mismatches: 0,
             timing,
             idle_returns: BTreeMap::new(),
             idle_returns_day: i64::MIN,

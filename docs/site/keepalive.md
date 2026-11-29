@@ -341,11 +341,14 @@ Each state reads these causes:
 - `paused`: `invalid_probe_usage`, `missing_account`, `no_pin`, `partial_cache_coverage`, `probe_authentication_error`,
   `probe_retry_limit`, `repeated_cold_probe`, `request_rejected`, `unexpected_output`, `unsupported_probe`.
 - `not_retained`: `agent_limit`, `awaiting_request`, `fixed_thinking`, `forced_tool`, `headers_too_large`,
-  `instance_mismatch`, `invalid_cache_control`, `invalid_model`, `invalid_request`, `no_cache_evidence`,
-  `request_limit`, `request_too_large`, `session_limit`, `storage_limit`, `structured_output`, `unsupported_shape`.
+  `invalid_cache_control`, `invalid_model`, `invalid_request`, `no_cache_evidence`, `request_limit`,
+  `request_too_large`, `session_limit`, `storage_limit`, `structured_output`, `unsupported_shape`.
 - `ended`: `agent_released`, `agent_unknown`, `bus_gap`, `compacted`, `evicted`, `expired`, `expired_at_restart`,
   `idle_limit`, `instance_replaced`, `key_opted_out`, `opted_out`, `parked_limit`, `reset`, `session_ended`,
   `session_expired`, `session_opted_out`.
+
+While the holder's lease is live, a request that names another instance than the session's registered one shows on no
+agent's row: the overview counts it as `instance_mismatches`, and the log names the session at its first one.
 
 A `held` or `retained` cause reads `paused` while the engine's own pause holds. A probe's structural error
 (`invalid_probe_usage`, `missing_account`, `partial_cache_coverage`, `probe_authentication_error`,

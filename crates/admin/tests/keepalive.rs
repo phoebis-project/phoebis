@@ -2067,6 +2067,45 @@ async fn the_overview_counts_the_plan_funded_answered_probes_apart_from_the_bill
     );
 }
 
+/// Two requests of a second instance on a held session count twice, where the log names the session once. The case
+/// stands in this suite since its build leaves the engine's test feature off, so a count compiled for tests alone
+/// reads 0 here.
+#[tokio::test]
+async fn each_request_under_a_second_instance_id_raises_the_overviews_instance_mismatches() {
+    let parts = common::admin_parts_full().await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    post(&parts.app, "/admin/pools", r#"{"id":"main","label":"Main","strategy":"priority","members":[{"account_id":"direct","priority":0}],"keepalive":{"enabled":true}}"#, Some(&cookie)).await;
+    let secret = common::created_key_secret(
+        &parts.app,
+        &cookie,
+        r#"{"id":"desktop","label":"Desktop","pool_id":"main"}"#,
+    )
+    .await;
+    let generation = common::generation(&parts.store, "desktop");
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &secret,
+        serde_json::json!({
+            "protocol": 1,
+            "event": "session_start",
+            "session_id": "s1",
+            "instance_id": "i1",
+            "sequence": 1
+        }),
+    )
+    .await;
+    // The registration leaves the holder's lease live, so the check refuses both requests.
+    for id in ["r1", "r2"] {
+        parts.keepalive.observe(phoebis_bus::Event::RequestObserved(phoebis_bus::RequestObserved { request_id: id.into(), origin: phoebis_bus::Origin::Client, kind: phoebis_bus::Kind::Inference, key_id: Some("desktop".into()), key_generation: generation, pool_id: Some("main".into()), session_id: Some("s1".into()), agent_id: Some("main".into()), parent_agent_id: None, instance_id: Some("i2".into()), model: "claude-sonnet-5".into(), canonical_model: "claude-sonnet-5".into(), wire_model: "claude-sonnet-5".into(), stream: false, headers: vec![], body: bytes::Bytes::from(r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}"#), body_capture_hours: 0, shape: phoebis_bus::RequestShape::default(), static_hash: None, boundaries: Vec::new().into(), marked: Vec::new().into(), client: phoebis_bus::ClientFacts::default(), auto_mode: None, fork: phoebis_bus::Fork::default(), presented_retired: false, rotation_at: None, guardrail_id: None, guardrails: Vec::new(), received_at: common::NOW, fallback_digest: None, cache_marker: false }));
+    }
+    let overview = json(get(&parts.app, "/admin/keepalive/overview", Some(&cookie)).await).await;
+    assert_eq!(
+        overview["instance_mismatches"].as_u64(),
+        Some(2),
+        "each request of the second instance counts: {overview}"
+    );
+}
+
 #[tokio::test]
 async fn a_session_row_groups_by_key_generation_and_a_historical_row_is_read_only() {
     let parts = common::admin_parts_full().await;

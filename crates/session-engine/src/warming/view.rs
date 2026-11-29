@@ -126,6 +126,8 @@ pub type AgentCounts = KeepaliveAgents;
 #[derive(Debug)]
 pub struct WarmingCounts {
     pub bus_gaps: u64,
+    /// The requests that the instance check left out since the process started.
+    pub instance_mismatches: u64,
     /// The last bus gap's instant, `None` before the first.
     pub last_bus_gap_at: Option<i64>,
     pub retained_bytes: usize,
@@ -226,6 +228,7 @@ impl WarmingState {
     pub(crate) fn counts(&self) -> WarmingCounts {
         WarmingCounts {
             bus_gaps: self.bus_gaps,
+            instance_mismatches: self.instance_mismatches,
             last_bus_gap_at: self.last_bus_gap_at,
             retained_bytes: self.retained,
             running_probes: self.running,

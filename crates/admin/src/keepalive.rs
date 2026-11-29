@@ -28,6 +28,9 @@ pub(crate) struct KeepaliveOverview {
     /// The times the keepalive engine found it had missed bus events.
     pub bus_gaps: u64,
     pub expired_between_turns_24h: u64,
+    /// The requests that arrived on a held session under another instance id than the registered one since the process
+    /// started. The engine follows none of them, so no recipe arms from one.
+    pub instance_mismatches: u64,
     /// The last gap's instant, null before the first gap.
     pub last_bus_gap_at: Option<i64>,
     /// `agents`, `retained_bytes` and `sessions`, each a `count` of what its cap bounds, where a session holds a slot
@@ -274,6 +277,7 @@ pub(crate) async fn overview(
         agents: state.engine.agent_counts(),
         bus_gaps: stats.warming.bus_gaps,
         expired_between_turns_24h: expired,
+        instance_mismatches: stats.warming.instance_mismatches,
         last_bus_gap_at: stats.warming.last_bus_gap_at,
         limits: OverviewLimits {
             agents,
@@ -298,6 +302,7 @@ mod tests {
         agents: AgentCountsView,
         bus_gaps: u64,
         expired_between_turns_24h: u64,
+        instance_mismatches: u64,
         last_bus_gap_at: Option<i64>,
         limits: super::OverviewLimits,
         pools: Vec<super::PoolKeepalive>,
