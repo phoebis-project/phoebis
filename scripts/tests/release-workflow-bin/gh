@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# A fake of GitHub's API for scripts/tests/release-workflow.sh. It answers the two reads that the job publish makes
+# ahead of the tags, from the directory that FAKE_GITHUB names:
+#   release.json   the answer of the read of a release by its id
+#   tag.json       the answer of the read of the commit behind a tag
+# It answers a read of the release that RELEASE_ID names and of the tag that EVENT_TAG names, in the repository that
+# GITHUB_REPOSITORY names, and refuses a read of each other resource with status 2.
+# A read whose file is absent ends with status 1, as gh ends a read that the API refuses.
+set -euo pipefail
+github=${FAKE_GITHUB:?}
+repo=${GITHUB_REPOSITORY:?}
+case "$*" in
+  "api repos/$repo/commits/refs/tags/${EVENT_TAG:?}") answer="$github/tag.json" ;;
+  "api repos/$repo/releases/${RELEASE_ID:?}") answer="$github/release.json" ;;
+  *) echo "the stand-in knows no gh $*" >&2; exit 2 ;;
+esac
+[ -e "$answer" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+cat "$answer"

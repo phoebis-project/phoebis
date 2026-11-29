@@ -456,6 +456,10 @@ jobs:
             type=raw,value=latest,enable=${{ !contains(env.VERSION, '-') }}
             type=sha,prefix=sha-
       - env:
+          EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ github.event.release.id }}
           TAGS: ${{ steps.meta.outputs.tags }}
         working-directory: ${{ runner.temp }}/digests
         run: |
@@ -483,6 +487,20 @@ jobs:
             cat "$RUNNER_TEMP/version-tag.err"
             exit 1
           fi
+          # The run holds the event of the publication, and the release can change behind it. The two reads stand
+          # directly ahead of the first write, so the job tags nothing for a release that is deleted, drafted, marked
+          # again or moved. The seconds between the reads and the write stay open.
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" 2> /dev/null) \
+            || { echo "the release of '$EVENT_TAG' is gone"; exit 1; }
+          [ "$(jq -r '.draft' <<< "$release")" = false ] \
+            || { echo "the release of '$EVENT_TAG' is a draft again"; exit 1; }
+          [ "$(jq -r '.tag_name' <<< "$release")" = "$EVENT_TAG" ] \
+            || { echo "the release of this run no longer names the tag '$EVENT_TAG'"; exit 1; }
+          [ "$(jq -r '.prerelease' <<< "$release")" = "$EVENT_PRERELEASE" ] \
+            || { echo "the prerelease mark of the release '$EVENT_TAG' changed behind its publication"; exit 1; }
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$EVENT_TAG" 2> /dev/null) || tagged='{}'
+          [ "$(jq -r '.sha // empty' <<< "$tagged")" = "$GITHUB_SHA" ] \
+            || { echo "the tag '$EVENT_TAG' no longer names the commit of this run"; exit 1; }
           docker buildx imagetools create "${args[@]}" "${refs[@]}"
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

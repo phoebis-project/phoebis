@@ -635,7 +635,9 @@ its release build with the next dry run or release, and `Tests` covers it until 
    checks that the archive of each target is among the downloaded ones, that the version's own tag is among the tags to
    write and that the pushed digests make a manifest list with amd64 and arm64, and it writes no tag where one of the
    checks fails. It writes no tag either where the version's tag holds another list in the registry, so a second run
-   that built the images again leaves a released version as it is. It then publishes the run's list at
+   that built the images again leaves a released version as it is. Directly ahead of the tags it reads the release
+   again, and it writes no tag where the release is gone or a draft, where its tag or its mark differs from the
+   published one's, or where the tag is gone or names another commit than the run's. It then publishes the run's list at
    `ghcr.io/phoebis-project/phoebis` under `X.Y.Z`, `X.Y`, `X` (from major 1), `latest` and `sha-<short sha>`, with none
    of `X.Y`, `X` and `latest` for a prerelease, and uploads the two archives with `SHA256SUMS` to the release. The
    Dockerfile pins the image's node stage and its runtime base by digest, each with its tag and the day it was resolved

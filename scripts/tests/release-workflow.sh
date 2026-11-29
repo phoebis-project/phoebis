@@ -104,35 +104,43 @@ publish_tags="$image:0.1.0
 $image:0.1
 $image:latest
 $image:sha-0123456"
+run_commit=0123456789abcdef0123456789abcdef01234567
 
 # Makes the directory of one case of the job publish and prints its path: digests/ with one empty file per member of
 # the run's list, named by the member's hex digest, registry/ in the layout that the stand-in for docker reads, with
-# the two members, an empty tags/ and no tag, and assets/, which is empty.
+# the two members, an empty tags/ and no tag, and assets/, which is empty. It also writes github/ in the layout that
+# the stand-in for gh reads, with the release and its tag as published: release.json as
+# {"draft":false,"prerelease":false,"tag_name":"0.1.0"} and tag.json with the run's commit.
 new_publish_case() {
   local dir
   dir=$(mktemp -d "$tmp/publish.XXXXXX")
-  mkdir -p "$dir/digests" "$dir/registry/members" "$dir/registry/tags" "$dir/assets"
+  mkdir -p "$dir/digests" "$dir/registry/members" "$dir/registry/tags" "$dir/assets" "$dir/github"
   touch "$dir/digests/$amd64_member" "$dir/digests/$arm64_member"
   echo '{"architecture":"amd64","os":"linux"}' > "$dir/registry/members/$amd64_member"
   echo '{"architecture":"arm64","os":"linux"}' > "$dir/registry/members/$arm64_member"
+  echo '{"draft":false,"prerelease":false,"tag_name":"0.1.0"}' > "$dir/github/release.json"
+  echo "{\"sha\":\"$run_commit\"}" > "$dir/github/tag.json"
   echo "$dir"
 }
 
 # Copies registry/tags to tags.before, then runs the block of the step that writes the tags inside <case-dir>/digests
 # through run_block, with the stand-ins' directory in front of PATH, RUNNER_TEMP=<case-dir>,
-# FAKE_REGISTRY=<case-dir>/registry, IMAGE=ghcr.io/example-owner/example, VERSION=0.1.0, the TAGS of that version and
-# each NAME=value. Ends with FAIL ahead of the block where a stand-in of scripts/tests/release-workflow-bin is missing
-# or not executable, since the shell's search would skip such a file and the block would call another docker.
+# FAKE_REGISTRY=<case-dir>/registry, IMAGE=ghcr.io/example-owner/example, VERSION=0.1.0, the TAGS of that version,
+# FAKE_GITHUB=<case-dir>/github, an invented GH_TOKEN, RELEASE_ID=1, EVENT_TAG=0.1.0, EVENT_PRERELEASE=false,
+# GITHUB_SHA=<the run's commit> and each NAME=value. Ends with FAIL ahead of the block where a stand-in of
+# scripts/tests/release-workflow-bin is missing or not executable, since the shell's search would skip such a file and
+# the block would call another docker or gh.
 run_tag_step() {
   local dir=$1 name
   shift
-  for name in docker; do
+  for name in docker gh; do
     [ -x "$here/scripts/tests/release-workflow-bin/$name" ] \
       || fail "the stand-in for $name is missing or not executable"
   done
   cp -R "$dir/registry/tags" "$dir/tags.before"
   run_block "$tmp/tags.sh" "$dir/digests" PATH="$here/scripts/tests/release-workflow-bin:$PATH" RUNNER_TEMP="$dir" \
-    FAKE_REGISTRY="$dir/registry" IMAGE="$image" VERSION=0.1.0 TAGS="$publish_tags" "$@"
+    FAKE_REGISTRY="$dir/registry" IMAGE="$image" VERSION=0.1.0 TAGS="$publish_tags" FAKE_GITHUB="$dir/github" \
+    GH_TOKEN=invented-token RELEASE_ID=1 EVENT_TAG=0.1.0 EVENT_PRERELEASE=false GITHUB_SHA="$run_commit" "$@"
 }
 
 # FAIL <case> where registry/tags differs from tags.before.
@@ -268,3 +276,47 @@ touch "$dir/registry/fail-read"
 run_tag_step "$dir"
 expect_status "a publish whose read of the version tag fails" 1
 expect_tags_unmoved "a publish whose read of the version tag fails" "$dir"
+
+# The release and its tag can change while the run builds, so the job reads both again directly ahead of the tags.
+# The first case has each answer as published, and each later case changes one answer, so that its own stop alone can
+# end it.
+dir=$(new_publish_case)
+run_tag_step "$dir"
+expect_status "a publish whose release and tag stand as published" 0
+expect_tags_written "a publish whose release and tag stand as published" "$dir"
+
+dir=$(new_publish_case)
+rm "$dir/github/release.json"
+run_tag_step "$dir"
+expect_status "a publish whose release is gone" 1
+expect_tags_unmoved "a publish whose release is gone" "$dir"
+
+dir=$(new_publish_case)
+echo '{"draft":true,"prerelease":false,"tag_name":"0.1.0"}' > "$dir/github/release.json"
+run_tag_step "$dir"
+expect_status "a publish whose release is a draft again" 1
+expect_tags_unmoved "a publish whose release is a draft again" "$dir"
+
+dir=$(new_publish_case)
+echo '{"draft":false,"prerelease":false,"tag_name":"0.2.0"}' > "$dir/github/release.json"
+run_tag_step "$dir"
+expect_status "a publish whose release names another tag" 1
+expect_tags_unmoved "a publish whose release names another tag" "$dir"
+
+dir=$(new_publish_case)
+echo '{"draft":false,"prerelease":true,"tag_name":"0.1.0"}' > "$dir/github/release.json"
+run_tag_step "$dir"
+expect_status "a publish whose release is marked again" 1
+expect_tags_unmoved "a publish whose release is marked again" "$dir"
+
+dir=$(new_publish_case)
+echo '{"sha":"fedcba9876543210fedcba9876543210fedcba98"}' > "$dir/github/tag.json"
+run_tag_step "$dir"
+expect_status "a publish whose tag names another commit" 1
+expect_tags_unmoved "a publish whose tag names another commit" "$dir"
+
+dir=$(new_publish_case)
+rm "$dir/github/tag.json"
+run_tag_step "$dir"
+expect_status "a publish whose tag is gone" 1
+expect_tags_unmoved "a publish whose tag is gone" "$dir"
