@@ -283,6 +283,32 @@ test("the mock counts a probe's cancel under the client's code as failed, as the
   assert.deepEqual(all && [all.clientCanceled, all.failed, { ...all.errors }], [0, 1, { client_gone: 1 }]);
 });
 
+test("the breakdown prices each row's cache tokens under its own client's tables", async () => {
+  const d = await import('./dist/api.js');
+  // Two plan rows of one hour, alike but for the client: the CLI's label, whose token a regime of the cost file names,
+  // and the SDK's, which no regime names, so it prices under the base tables. Each holds 1,000,000 cache reads and
+  // 100,000 cache writes. The cost file is the shipped one, so the case reads that the two figures part and writes none.
+  // A row the story prices, so its model carries a weight and its hour a band reading.
+  const template = d.ALL_ROLLUPS.find((r) => r.kind === 'inference' && r.funding === 'plan' && r.client === 'claude-code/cli' && r.equivalent > 0);
+  const tokens = { ...template.tokens, cacheRead: 1_000_000, cacheWrite1h: 0, cacheWrite5m: 100_000, output: 0, uncachedInput: 0 };
+  const row = (client) => ({ ...template, client, tokens });
+  const groups = d.breakdownOf([row('claude-code/cli'), row('claude-code/sdk-cli')], { from: template.hour, groupBy: 'client', includeProbes: false, to: iso(Date.parse(template.hour) + HOUR) });
+  const cache = Object.fromEntries(groups.map((g) => [g.key, g.cacheEquivalent]));
+  assert.ok(cache['claude-code/cli'] && cache['claude-code/sdk-cli'], `both clients price their cache tokens: ${JSON.stringify(cache)}`);
+  assert.notDeepEqual(cache['claude-code/cli'], cache['claude-code/sdk-cli']);
+});
+
+test('a window lands under its ceiling and stands on it', async () => {
+  const d = await import('./dist/api.js');
+  // A reading at 0.5 with 0.25 reserved predicts 0.75, under a ceiling of 0.875 at a burn of 0.125 an hour. A rewrite of
+  // 0.0625 lands at 0.8125: (0.875 - 0.8125) / 0.125 is half an hour to the ceiling, 1,800,000 ms, and (1 - 0.8125) /
+  // 0.125 an hour and a half to 1.0, 5,400,000 ms. A rewrite of 0.125 reaches 0.875, the ceiling itself, so it does not
+  // land and has no runway to the ceiling, with (1 - 0.875) / 0.125, an hour or 3,600,000 ms, to 1.0.
+  const reading = { reserved: 0.25, utilization: 0.5 };
+  assert.deepEqual(d.windowFitOf(reading, 0.875, 0.0625, 0.125), { lands: true, runwayMs: 1_800_000, spent: false, wallRunwayMs: 5_400_000 });
+  assert.deepEqual(d.windowFitOf(reading, 0.875, 0.125, 0.125), { lands: false, runwayMs: 0, spent: false, wallRunwayMs: 3_600_000 });
+});
+
 test("the burn answer keeps an unregistered account's plan row in its share and plan dollars, and answers a group only where a row holds a token, priced or not", async () => {
   const d = await import('./dist/api.js');
   const hour = '2026-09-16T10:00:00.000Z';
@@ -4130,6 +4156,15 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(counts.guardrails.map((c) => c.name), counts.guardrails.map((c) => names.get(c.id) ?? null));
     const day = await s.api.getAnalyticsGuardrails('24h');
     assert.deepEqual([day.from, day.to, day.guardrails], [iso(from), iso(s.now), counts.guardrails], "the view's day is the last 24 hours");
+  });
+
+  test(`the guardrail counts hold the bytes of the blocked rows, at ${at}`, async () => {
+    const s = await story;
+    // Of the rows `GUARDRAIL_STORY_IDS` names, large-auxiliary blocks req_a8f3c6d0-e17, req_5d1b8e2f-c64 and
+    // req_0c4e7a91-b5d, each a body of 1,004 captured bytes, 3,012 in all. subagent-status-summary observes those three
+    // and the four summary forks, 1,012 bytes each, and blocks none, so its count holds no byte.
+    const counts = await s.api.getAnalyticsGuardrails('24h');
+    assert.deepEqual(counts.guardrails.map((c) => [c.id, c.blockedBytes]), [['large-auxiliary', 3012], ['subagent-status-summary', 0]]);
   });
 
   test(`the guardrails answer counts a match from the hour that holds a custom range's start, at ${at}`, async () => {

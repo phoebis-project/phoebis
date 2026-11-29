@@ -56,6 +56,11 @@ test('the largest share reads the shares that the windows hold, and null where n
   assert.equal(d.largestShare([{ utilization: null }, { utilization: null }]), null, 'no share on any window');
 });
 
+test('meterTone turns at a remaining half and at a remaining fifth', () => {
+  // The doc's two breaks: green at half the window left and above, amber at a fifth and above, red below.
+  assert.deepEqual([0.5, 0.4999, 0.2, 0.1999].map(d.meterTone), ['good', 'warn', 'warn', 'low']);
+});
+
 test('a plan word the table lacks reads as sent, a key every plain object carries among them', () => {
   assert.equal(d.planWordLabel('some_new_word'), 'some_new_word');
   assert.equal(d.planWordLabel('constructor'), 'constructor', "the table's own keys alone label a word");

@@ -19193,6 +19193,25 @@ await forView('/routing-log', async () => {
     });
   }
   {
+    // The By chip of the probe that stayed for its moved pin (`MOVED_PIN_PROBE_ID` in mock/requests.ts) says why on
+    // hover, and the story probe that stayed for its pinned member's cooldown, whose word says why, carries no hint:
+    // its hover is the chip's own word.
+    const byOf = async (id, seq) => {
+      const { page } = await story(id, seq, 'probe');
+      const chip = rowOf(page, `${id}/${seq}`)?.querySelector('td.routing-log__by .chip');
+      const read = [chip?.textContent ?? null, chip?.getAttribute('title') ?? null];
+      page.unmount();
+      return read;
+    };
+    const moved = await byOf('req_3c7f2e98-d16', 1);
+    const cooled = await byOf('req_c41d0311-200', 2);
+    results.push({
+      name: '/routing-log a probe that stayed for a moved pin says why in its By chip\'s hover',
+      ok: JSON.stringify(moved) === JSON.stringify(['pin moved', "The pin stands on another account than the recipe's, so the probe was not sent."]) && JSON.stringify(cooled) === JSON.stringify(['in cooldown', 'in cooldown']),
+      missing: [JSON.stringify({ cooled, moved })],
+    });
+  }
+  {
     // The auxiliary call of the notebook session that holds state on studio (`ACCOUNT_BOUND_CALL_ID` in
     // mock/requests.ts) follows its pin, so each move rule reads not run, and the Spent station words the cause.
     const { card, page } = await story('req_3a9f5d12-b84');
@@ -26738,6 +26757,17 @@ await forView(['/analytics', '/keys', '/pools', '/quota', '/routing-log', '/sess
     });
   }
   {
+    // A session view folds the request log it reads, and that read asks for the probes too. The story's desktop session
+    // of the keepalive probe req_c41d0311-200 holds ten rows over the day back from the clock, four of them probes, so
+    // with Include probes on its Traffic head counts 10, which a log read that leaves the probes out falls short of.
+    const name = "/analytics a session's log lists the session's probes";
+    const probe = requests.find((r) => r.id === 'req_c41d0311-200');
+    const page = await mount(`/analytics?session=${encodeURIComponent(probe?.sessionId ?? '')}&key=${encodeURIComponent(`${probe?.keyId}@${probe?.keyGeneration}`)}&probes=1&from=2026-09-15T14:30:00.000Z&to=2026-09-16T14:30:00.000Z`, { now: CLOCK_ORIGIN });
+    const counted = total(page);
+    page.unmount();
+    results.push({ name, ok: probe?.kind === 'probe' && counted === 10, missing: [`probe ${probe?.id} ${probe?.kind}`, `counted ${counted}`] });
+  }
+  {
     // A session view's Traffic cards fold the request log over the range itself, while Migration rewrites reads its own
     // route, which sums whole hours from the hour that holds the start up to the hour ceiling of the end. The span runs
     // from 02:30 to 09:30, inside its first and its last hourly bucket, and the clock stands at 14:30: the fold's 02:00
@@ -28921,6 +28951,29 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       name: "/sessions the account-bound row's main line reads the badge bound with its hover in its Account cell",
       ok: lineBadges.length === 1 && JSON.stringify(badgeOf(lineBadges[0])) === JSON.stringify(want),
       missing: [JSON.stringify(lineBadges.map(badgeOf))],
+    });
+  }
+  {
+    // An agent's line reads its own pin's flag: the account-bound notebook session answered with its session bound and
+    // each of its pins unbound keeps the badge in its row's Account cell and draws none on its main line.
+    const BOUND_ID = '2c7e9a41-5b83-4f16-a0d4-8e1b3f6c9d52';
+    const boundRow = live(BOUND_ID);
+    const { listSessions } = api;
+    api.listSessions = async () => (await listSessions.call(api)).map((s) => (s.sessionId === BOUND_ID ? { ...s, agentContexts: s.agentContexts.map((c) => ({ ...c, accountBound: false })) } : s));
+    const page = await mount('/sessions', { now: CLOCK_ORIGIN });
+    const tr = boundRow === undefined ? null : page.container.querySelector(`[id="${sessionRowId(boundRow)}"]`);
+    const rowBadge = [...(sessionCell(page, tr, 'Account')?.querySelectorAll('.badge') ?? [])].find((b) => b.textContent?.trim() === 'bound');
+    tr?.click();
+    await page.settle(150);
+    const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+    const lines = detail?.querySelectorAll('table.agents-table > tbody > tr .agents__account').length ?? 0;
+    const lineBadges = [...(detail?.querySelectorAll('table.agents-table > tbody > tr .agents__account .badge') ?? [])].filter((b) => b.textContent?.trim() === 'bound');
+    page.unmount();
+    api.listSessions = listSessions;
+    results.push({
+      name: "/sessions an agent's line reads its own pin's account-bound flag",
+      ok: boundRow !== undefined && rowBadge !== undefined && lines > 0 && lineBadges.length === 0,
+      missing: [`row badge ${rowBadge !== undefined}`, `${lines} lines`, `${lineBadges.length} line badges`],
     });
   }
   {

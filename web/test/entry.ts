@@ -27,7 +27,7 @@ export {
   REQUEST_OUTCOME_VALUES,
   TEST_VERDICT_VALUES,
 } from '@/api/types';
-export { accountColor, accountSlots } from '@/components/charts/theme';
+export { COUNT_AXIS, accountColor, accountSlots } from '@/components/charts/theme';
 export * from '@/lib/accountUses';
 export * from '@/lib/address';
 export * from '@/lib/allowance';
@@ -77,6 +77,7 @@ export * from '@/lib/windows';
 export { MockApi } from '@/mock';
 export { ACCOUNTS } from '@/mock/accounts';
 export { breakdownOf, burnOf, placementsOf, refusalCategoriesOf, rewritesOf } from '@/mock/analytics';
+export { windowFitOf } from '@/mock/fit';
 export { leadOf } from '@/mock/lead';
 export { SESSIONS, sessionsListedAt } from '@/mock/operations';
 export { poolById } from '@/mock/pools';
