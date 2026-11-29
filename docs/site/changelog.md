@@ -17,6 +17,9 @@ the first release, 0.1.0.
 - The routing log's event for an expired warm prefix is written when the entry's cache lifetime ends, where it waited
   for the pool's affinity TTL before. An entry that the cache never confirmed writes no such event.
 - The routing log's event for an expired warm prefix names when its entry was written, as `written_at` on its `deepest`.
+- The probe counts of the analytics routes and of the Cache warming overview answer `unsent_failed`, the failed probes
+  that the router refused before any attempt. The ledger moves to schema 7 at the first start of this build: 0.1.0 does
+  not open it afterwards, and the backup taken ahead of the upgrade is the way back.
 
 ## 0.1.0
 

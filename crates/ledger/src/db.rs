@@ -858,8 +858,12 @@ macro_rules! attempt_columns {
     };
 }
 
-/// Writes the request and its attempts, answering the rows the id held before, if any: a replacement has to
-/// take its earlier contribution out of every aggregate that was folded from it. `now` is the writer's clock, which
+/// The rows a replaced request held, with the `landed_at` its row carried.
+pub(crate) type ReplacedRequest = (RequestRecord, Vec<AttemptRecord>, Option<i64>);
+
+/// Writes the request and its attempts, answering the rows the id held before, if any, with the `landed_at` that the
+/// replaced row carried, `None` on a row from before the column, which was folded before each step: a replacement has
+/// to take its earlier contribution out of every aggregate that was folded from it. `now` is the writer's clock, which
 /// the row's `landed_at` is stamped from. The row's serving facts are derived here from the attempts it writes, so
 /// every landing path writes them through one rule.
 pub(crate) fn insert_request_in(
@@ -868,8 +872,16 @@ pub(crate) fn insert_request_in(
     attempts: &[AttemptRecord],
     bodies: Option<&BodyRecord>,
     now: i64,
-) -> Result<Option<(RequestRecord, Vec<AttemptRecord>)>, LedgerError> {
-    let previous = request_by_id(tx, &request.id)?;
+) -> Result<Option<ReplacedRequest>, LedgerError> {
+    let previous = match request_by_id(tx, &request.id)? {
+        Some((old_request, old_attempts)) => {
+            let landed_at: Option<i64> = tx
+                .prepare_cached("SELECT landed_at FROM requests WHERE id = ?1")?
+                .query_row(params![request.id], |r| r.get(0))?;
+            Some((old_request, old_attempts, landed_at))
+        }
+        None => None,
+    };
     // A kept-warm credit is recorded at completion while the writer batches, so the mark can be in the table
     // before the request's own row lands here.
     let marked: bool = tx
@@ -1005,9 +1017,17 @@ pub(crate) fn land_request_in(
     prices: &PriceRevisions,
 ) -> Result<(), LedgerError> {
     let previous = insert_request_in(tx, request, attempts, bodies, now)?;
-    let previous = previous.as_ref().map(|(r, a)| (r, a.as_slice()));
+    let previous = previous
+        .as_ref()
+        .map(|(r, a, landed_at)| (r, a.as_slice(), *landed_at));
     crate::rollup::fold_request(tx, request, attempts, previous, prices)?;
-    crate::session_totals::land(tx, request, attempts, previous, prices)
+    crate::session_totals::land(
+        tx,
+        request,
+        attempts,
+        previous.map(|(r, a, _)| (r, a)),
+        prices,
+    )
 }
 
 /// Request rows one slice of the backfill writes at most, the newest first, so the most recent history reads complete
@@ -2614,6 +2634,117 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["s"]
         );
+    }
+
+    /// A ledger stored at step 6, opened by this build, whose hour 0 holds two failed probes of the model `m` with no
+    /// attempt and the row their fold wrote: `p0` from before the landing stamp's column and `p1` landed at 5, so the
+    /// open writes `probe_unsent_from` as 6.
+    fn two_refused_probes_stored_at_step_six(dir: &Path) -> LedgerDb {
+        let path = dir.join("ledger.sqlite");
+        let mut conn = Connection::open(&path).unwrap();
+        prepare(&mut conn, &path, &schema::MIGRATIONS[..5]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO requests (id, received_at, model, canonical_model, stream, kind, origin, status, outcome, \
+               attempts, key_id, pool_id, landed_at) VALUES \
+               ('p0', 1000, 'm', 'm', 0, 'probe', 'keepalive', 429, 'exhausted', 0, 'k', 'p', NULL), \
+               ('p1', 1000, 'm', 'm', 0, 'probe', 'keepalive', 429, 'exhausted', 0, 'k', 'p', 5); \
+             INSERT INTO rollups_hourly (hour, key_id, pool_id, account_id, canonical_model, kind, user_agent, \
+               requests, succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits, \
+               cache_misses, uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, \
+               cache_write_1h_tokens, output_tokens, kept_warm_requests, kept_warm_5m_tokens, wasted_probes, \
+               wasted_probe_reasons_json, ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json, \
+               cache_miss_reasons_json) VALUES \
+               (0, 'k', 'p', '-', 'm', 'probe', '-', 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, \
+                '{}', x'', x'', x'', x'', '{}', '{}');",
+        )
+        .unwrap();
+        drop(conn);
+        LedgerDb::open(&path).unwrap()
+    }
+
+    /// A probe of the stored hour's group that ended `exhausted`, with no attempt or with one attempt that drew a 429.
+    fn exhausted_probe(id: &str, attempted: bool) -> (RequestRecord, Vec<AttemptRecord>) {
+        let request = RequestRecord {
+            id: id.into(),
+            received_at: 1000,
+            key_id: Some("k".into()),
+            pool_id: Some("p".into()),
+            model: "m".into(),
+            canonical_model: "m".into(),
+            kind: "probe".into(),
+            origin: "keepalive".into(),
+            status: Some(429),
+            outcome: "exhausted".into(),
+            attempts: u32::from(attempted),
+            ..Default::default()
+        };
+        let attempts = attempted
+            .then(|| AttemptRecord {
+                request_id: id.into(),
+                attempt: 1,
+                account_id: "a".into(),
+                account_kind: AccountKind::Oauth,
+                started_at: 1000,
+                upstream_status: Some(429),
+                outcome: "rate_limited".into(),
+                ..Default::default()
+            })
+            .into_iter()
+            .collect();
+        (request, attempts)
+    }
+
+    fn land(db: &LedgerDb, (request, attempts): (RequestRecord, Vec<AttemptRecord>)) {
+        db.insert_request(&request, &attempts, None).unwrap();
+    }
+
+    /// The probe counts of the model `m`, the group that both accounts' rows of the hour fall in.
+    fn probes_of_m(db: &LedgerDb) -> (u64, u64) {
+        let rows = db
+            .read_blocking(|c| {
+                crate::rollup::read_rollups(c, 0, i64::MAX, &crate::rollup::RollupSelect::default())
+            })
+            .unwrap();
+        let groups = crate::query::breakdown(
+            &rows,
+            crate::query::GroupBy::Model,
+            true,
+            &crate::query::LiveKeys::default(),
+            &[],
+            &crate::test_tables::api_prices(),
+            &crate::test_tables::subscription_costs(),
+            0,
+        );
+        let probes = &groups
+            .iter()
+            .find(|g| g.key == "m")
+            .expect("the group m is answered")
+            .probes;
+        (probes.failed, probes.unsent_failed)
+    }
+
+    /// `p2` folds its refused probe behind the open, then `p1` and `p0`, which the stored hour counts with none, land
+    /// again with an attempt each: their unfold takes no count out, so `p2`'s stands.
+    #[test]
+    fn a_replaced_probe_of_an_hour_folded_before_the_count_takes_no_newer_probes_count_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = two_refused_probes_stored_at_step_six(dir.path());
+        land(&db, exhausted_probe("p2", false));
+        land(&db, exhausted_probe("p1", true));
+        land(&db, exhausted_probe("p0", true));
+        assert_eq!(probes_of_m(&db), (3, 1), "failed and unsent_failed");
+    }
+
+    /// `p2` lands at the stamp `probe_unsent_from` itself, since the stored stamps end at 5, and `p3` behind it, both
+    /// refused. `p2` lands again with an attempt, so its own count leaves and `p3`'s stays in the row.
+    #[test]
+    fn a_replaced_probe_that_landed_at_the_counts_first_stamp_takes_its_own_count_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = two_refused_probes_stored_at_step_six(dir.path());
+        land(&db, exhausted_probe("p2", false));
+        land(&db, exhausted_probe("p3", false));
+        land(&db, exhausted_probe("p2", true));
+        assert_eq!(probes_of_m(&db), (4, 1), "failed and unsent_failed");
     }
 
     #[tokio::test]

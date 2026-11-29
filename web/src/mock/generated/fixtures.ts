@@ -1816,7 +1816,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "held": 0,
             "ok": 0,
             "plan_ok": 0,
-            "skipped": 0
+            "skipped": 0,
+            "unsent_failed": 0
           },
           "probe_cost_usd": 0,
           "wasted_probes": 0,
@@ -2281,7 +2282,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "held": 0,
             "ok": 0,
             "plan_ok": 0,
-            "skipped": 0
+            "skipped": 0,
+            "unsent_failed": 0
           },
           "probe_cost_usd": 0,
           "wasted_probes": 0,
@@ -2774,7 +2776,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "held": 0,
             "ok": 0,
             "plan_ok": 0,
-            "skipped": 0
+            "skipped": 0,
+            "unsent_failed": 0
           },
           "probe_cost_usd": 0,
           "wasted_probes": 0,
@@ -3240,7 +3243,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "held": 0,
             "ok": 0,
             "plan_ok": 0,
-            "skipped": 0
+            "skipped": 0,
+            "unsent_failed": 0
           },
           "probe_cost_usd": 0,
           "wasted_probes": 0,
@@ -3715,7 +3719,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "held": 0,
             "ok": 0,
             "plan_ok": 0,
-            "skipped": 0
+            "skipped": 0,
+            "unsent_failed": 0
           },
           "probe_cost_usd": 0,
           "wasted_probes": 0,
@@ -4189,7 +4194,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "held": 0,
             "ok": 0,
             "plan_ok": 0,
-            "skipped": 0
+            "skipped": 0,
+            "unsent_failed": 0
           },
           "probe_cost_usd": 0,
           "wasted_probes": 0,
@@ -4673,7 +4679,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "held": 0,
             "ok": 0,
             "plan_ok": 0,
-            "skipped": 0
+            "skipped": 0,
+            "unsent_failed": 0
           },
           "probe_cost_usd": 0,
           "wasted_probes": 0,
@@ -5159,7 +5166,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "held": 0,
             "ok": 0,
             "plan_ok": 0,
-            "skipped": 0
+            "skipped": 0,
+            "unsent_failed": 0
           },
           "probe_cost_usd": 0,
           "wasted_probes": 0,
@@ -8262,7 +8270,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -8754,7 +8763,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -9230,7 +9240,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -9716,7 +9727,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -10279,7 +10291,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -10771,7 +10784,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -11248,7 +11262,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -11723,7 +11738,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -12197,7 +12213,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -12681,7 +12698,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -13144,7 +13162,8 @@ export const FIXTURES: Record<string, Fixture> = {
                 "held": 0,
                 "ok": 0,
                 "plan_ok": 0,
-                "skipped": 0
+                "skipped": 0,
+                "unsent_failed": 0
               },
               "probe_cost_usd": 0,
               "wasted_probes": 0,
@@ -15705,7 +15724,8 @@ export const FIXTURES: Record<string, Fixture> = {
         "held": 0,
         "ok": 0,
         "plan_ok": 0,
-        "skipped": 0
+        "skipped": 0,
+        "unsent_failed": 0
       }
     }
   },
@@ -30567,7 +30587,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "ready": true,
       "dead": [],
       "ledger": {
-        "schema_version": 6,
+        "schema_version": 7,
         "written": 90,
         "dropped": 0,
         "write_failures": 0,

@@ -2110,16 +2110,20 @@ pub struct ProbeCounts {
     /// The answered probes a plan account served.
     pub plan_ok: u64,
     pub skipped: u64,
+    /// The probes of `failed` that the router refused with no attempt.
+    pub unsent_failed: u64,
 }
 
-/// The part of one probe row the probe counts read: its outcome counters and its funding. The ledger's group fold
-/// reads it off a `RollupRow` and the keepalive overview's fold off the narrower row it reads, so both take one rule.
+/// The part of one probe row the probe counts read: its outcome counters, its count of the failed probes that hold no
+/// attempt and its funding. The ledger's group fold reads it off a `RollupRow` and the keepalive overview's fold off the
+/// narrower row it reads, so both take one rule.
 #[derive(Clone, Copy, Debug)]
 pub struct ProbeView {
     pub exhausted: u64,
     pub failed: u64,
     pub funding: Funding,
     pub incomplete: u64,
+    pub probe_unsent: u64,
     pub probes_held: u64,
     pub probes_skipped: u64,
     pub rate_limited: u64,
@@ -2139,6 +2143,7 @@ impl ProbeCounts {
             self.plan_ok += row.succeeded;
         }
         self.skipped += row.probes_skipped;
+        self.unsent_failed += row.probe_unsent;
     }
 }
 

@@ -476,7 +476,8 @@ a probe the router refused with `503 ledger_behind` while its ledger caught up a
 since no account answered it.
 
 `GET /admin/keepalive/overview` sums the last 24 hours of these into `probes_24h` (`failed`, `held`, `ok`, `plan_ok`,
-`skipped`, where `plan_ok` lies inside `ok` and counts the answered probes a subscription window paid for), and per pool
+`skipped`, `unsent_failed`, where `plan_ok` lies inside `ok` and counts the answered probes a subscription window paid
+for, and `unsent_failed` lies inside `failed` and counts the probes the router refused with no attempt), and per pool
 into the probes served, the requests they kept warm and the wasted probes by reason, beside the pool's [idle-age
 counters](#the-return-rate-by-idle-age). It also answers the engine's session count, agent count and retained bytes,
 each beside its cap, and `expired_between_turns_24h`, the requests of the last 24 hours that missed the cache because

@@ -331,6 +331,8 @@ pub struct RollupRow {
     /// Probes the router refused with `503 ledger_behind` while its ledger caught up, sent again later; outside
     /// `failed`, since the account answered nothing.
     pub probes_held: u64,
+    /// The row's failed probe requests that hold no attempt.
+    pub probe_unsent: u64,
     /// The slow-down's waits of the row's requests, each request's `held` waits under `slow_down` summed.
     pub slow_down_held_ms: u64,
     /// The row's requests that waited through a slow-down hold.
@@ -462,6 +464,7 @@ impl RollupRow {
         f(&mut self.wasted_output_tokens, o.wasted_output_tokens);
         f(&mut self.probes_skipped, o.probes_skipped);
         f(&mut self.probes_held, o.probes_held);
+        f(&mut self.probe_unsent, o.probe_unsent);
         f(&mut self.slow_down_held_ms, o.slow_down_held_ms);
         f(&mut self.slow_down_held, o.slow_down_held);
     }
@@ -477,6 +480,7 @@ impl RollupRow {
             failed: self.failed,
             funding: self.funding_kind(),
             incomplete: self.incomplete,
+            probe_unsent: self.probe_unsent,
             probes_held: self.probes_held,
             probes_skipped: self.probes_skipped,
             rate_limited: self.rate_limited,
@@ -541,8 +545,9 @@ impl RollupRow {
     /// `attempts`, the five token counts, `thinking_tokens`, `web_search_requests`, `web_fetch_requests`, the keepalive
     /// counters (`kept_warm_requests`, `kept_warm_5m_tokens`, `kept_warm_1h_tokens`, `probes_skipped`,
     /// `wasted_probes`), the five wasted counts and the refusals map, since a row of refusals alone is a row a reader
-    /// must list. `fold_request` deletes a row it subtracted from only when this holds: a non-serving band row has
-    /// `requests == 0` while another request's attempts still sit in it.
+    /// must list. `probe_unsent` stays out, since each delta that sets it sets `requests` too. `fold_request` deletes a
+    /// row it subtracted from only when this holds: a non-serving band row has `requests == 0` while another request's
+    /// attempts still sit in it.
     pub fn holds_nothing(&self) -> bool {
         let usage = self.usage();
         let wasted = self.wasted_usage();
@@ -836,6 +841,12 @@ pub(crate) fn deltas_under(
             "rejected" => d.rejected = 1,
             _ => {}
         }
+        // The outcome `exhausted` is filed whatever the attempt count, so the attempts alone say that no account was
+        // asked. The count is read, never the attempt rows, which a trail that lost a selection leaves short of it.
+        let failed = d.failed + d.rate_limited + d.exhausted + d.rejected + d.incomplete;
+        if request.kind == Kind::Probe.as_str() && request.attempts == 0 && failed > 0 {
+            d.probe_unsent = 1;
+        }
     }
     // A 401 replay and an unsent retry both run again on the account the request was already on, so only a
     // move between accounts counts.
@@ -1028,9 +1039,9 @@ fn slow_down_held_ms(held: Option<&str>) -> Option<u64> {
     (!slowed.is_empty()).then(|| slowed.iter().sum())
 }
 
-/// The 15 columns of a probe or kept-warm rollup row the keepalive overview folds, which `read_overview_rollups`
+/// The 16 columns of a probe or kept-warm rollup row the keepalive overview folds, which `read_overview_rollups`
 /// answers. The overview reads a day of every row on each poll and holds a reader connection through the decode, so it
-/// reads these alone in place of all 60 a `RollupRow` decodes, the four histograms among them.
+/// reads these alone in place of all 61 a `RollupRow` decodes, the four histograms among them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OverviewRollupRow {
     pub kind: String,
@@ -1043,6 +1054,7 @@ pub struct OverviewRollupRow {
     pub exhausted: u64,
     pub rejected: u64,
     pub incomplete: u64,
+    pub probe_unsent: u64,
     pub probes_held: u64,
     pub probes_skipped: u64,
     pub kept_warm_requests: u64,
@@ -1057,6 +1069,7 @@ impl OverviewRollupRow {
             failed: self.failed,
             funding: Funding::of_rollup(&self.funding),
             incomplete: self.incomplete,
+            probe_unsent: self.probe_unsent,
             probes_held: self.probes_held,
             probes_skipped: self.probes_skipped,
             rate_limited: self.rate_limited,
@@ -1135,11 +1148,30 @@ impl AccountRollupRow {
     }
 }
 
+/// The `meta` key that ledger step 7 writes: the first landing stamp whose request was folded with `probe_unsent`.
+const PROBE_UNSENT_FROM: &str = "probe_unsent_from";
+
+/// Whether a request that landed at `landed_at` was folded with `probe_unsent`: at or above `PROBE_UNSENT_FROM`. A row
+/// from before the landing stamp's column was folded before each step.
+fn folded_with_probe_unsent(
+    tx: &Transaction<'_>,
+    landed_at: Option<i64>,
+) -> Result<bool, LedgerError> {
+    let Some(landed_at) = landed_at else {
+        return Ok(false);
+    };
+    let from: Option<i64> = crate::refold::read_meta(tx, PROBE_UNSENT_FROM)?;
+    Ok(from.is_none_or(|from| landed_at >= from))
+}
+
+/// Folds a landed request into the hourly and account rows. `previous` is the replaced request with its attempts and
+/// the `landed_at` it carried, which tells whether its probe was folded with `probe_unsent`. That stamp is `None` on a
+/// row from before the column, which was folded before each step.
 pub fn fold_request(
     tx: &Transaction<'_>,
     request: &RequestRecord,
     attempts: &[AttemptRecord],
-    previous: Option<(&RequestRecord, &[AttemptRecord])>,
+    previous: Option<(&RequestRecord, &[AttemptRecord], Option<i64>)>,
     prices: &PriceRevisions,
 ) -> Result<(), LedgerError> {
     // A replaced request first leaves the rows it was folded into, under the keys it had then: the same id can
@@ -1148,9 +1180,16 @@ pub fn fold_request(
     // subtraction lands on whatever row the folded key names: none while no request wrote it, so the request counts
     // in both rows, and a later request's row otherwise, where the counters saturate at zero while the totals still
     // balance. Accepted for a record replaced across one restart.
-    if let Some((old_request, old_attempts)) = previous {
-        for old in deltas_of(old_request, old_attempts, prices) {
-            unfold(tx, &old)?;
+    if let Some((old_request, old_attempts, landed_at)) = previous {
+        let mut old = deltas_of(old_request, old_attempts, prices);
+        // A probe folded before ledger step 7 added no `probe_unsent`, so its unfold would take a newer probe's out.
+        if old.iter().any(|d| d.probe_unsent > 0) && !folded_with_probe_unsent(tx, landed_at)? {
+            for d in &mut old {
+                d.probe_unsent = 0;
+            }
+        }
+        for old in &old {
+            unfold(tx, old)?;
         }
     }
     for delta in deltas_of(request, attempts, prices) {
@@ -1175,7 +1214,7 @@ pub fn fold_request(
     // can ever have anything to book: an earlier pass of the same leg (a retry in place, a strip retry, a 401
     // replay) republishes the same trace with no usage yet, and an earlier leg's own attempt carries its own
     // trace regardless of this one's.
-    if let Some((_, old_attempts)) = previous {
+    if let Some((_, old_attempts, _)) = previous {
         if let Some((a, tokens)) = serving_rewrite(old_attempts) {
             // The replaced request's booking comes out, so a replay of the same request never doubles it.
             unfold_account(tx, hour_of(a.started_at), &a.account_id, tokens, |r| {
@@ -1196,7 +1235,7 @@ pub fn fold_request(
     }
     // The three utilization columns are maxima, so a replaced attempt's reading cannot be subtracted out of
     // them: every hour and account its old attempts fed is read again from the raw attempts that remain.
-    if let Some((_, old_attempts)) = previous {
+    if let Some((_, old_attempts, _)) = previous {
         let touched: BTreeSet<(i64, &str)> = old_attempts
             .iter()
             .filter(|a| reads_utilization(a))
@@ -2339,7 +2378,7 @@ pub fn open_cooldown_remainders(
     Ok(remainders)
 }
 
-pub(crate) const COLUMNS: &str = "hour, key_id, key_generation, pool_id, account_id, canonical_model, kind, user_agent, client, effort, request_class, speed, funding, band, tier, requests, succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits, cache_misses, uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, thinking_tokens, web_search_requests, web_fetch_requests, kept_warm_requests, kept_warm_5m_tokens, wasted_probes, wasted_probe_reasons_json, probes_skipped, wasted_input_tokens, wasted_cache_read_tokens, wasted_cache_write_5m_tokens, wasted_cache_write_1h_tokens, wasted_output_tokens, ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json, cache_miss_reasons_json, incomplete, probes_held, slow_down_held_ms, slow_down_held, kept_warm_1h_tokens, classifier, refusals_json, client_canceled, input_transformations_json, uncacheable";
+pub(crate) const COLUMNS: &str = "hour, key_id, key_generation, pool_id, account_id, canonical_model, kind, user_agent, client, effort, request_class, speed, funding, band, tier, requests, succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits, cache_misses, uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, thinking_tokens, web_search_requests, web_fetch_requests, kept_warm_requests, kept_warm_5m_tokens, wasted_probes, wasted_probe_reasons_json, probes_skipped, wasted_input_tokens, wasted_cache_read_tokens, wasted_cache_write_5m_tokens, wasted_cache_write_1h_tokens, wasted_output_tokens, ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json, cache_miss_reasons_json, incomplete, probes_held, slow_down_held_ms, slow_down_held, kept_warm_1h_tokens, classifier, refusals_json, client_canceled, input_transformations_json, uncacheable, probe_unsent";
 const ACCOUNT_COLUMNS: &str = "hour, account_id, utilization_5h_max, utilization_7d_max, utilization_7d_oi_max, overage_seconds, cooldown_seconds, pins_created, pins_migrated_in, pins_migrated_out, rewrite_tokens, migrations_json, wall_early_ms";
 
 /// The rollup key, the table's primary key in its order: the upsert's conflict target, the order a read answers in and
@@ -2507,6 +2546,7 @@ pub(crate) fn write_rollup(conn: &Connection, r: &RollupRow) -> Result<(), Ledge
         r.client_canceled as i64,
         map_json(&r.input_transformations),
         r.uncacheable as i64,
+        r.probe_unsent as i64,
     ])?;
     Ok(())
 }
@@ -2581,6 +2621,7 @@ pub(crate) fn row_to_rollup_at(
         cache_miss_reasons: counts(49)?,
         incomplete: u(50)?,
         probes_held: u(51)?,
+        probe_unsent: u(60)?,
         slow_down_held_ms: u(52)?,
         slow_down_held: u(53)?,
         kept_warm_1h_tokens: u(54)?,
@@ -2733,7 +2774,7 @@ pub fn read_overview_rollups(
     let mut stmt = conn.prepare_cached(
         "SELECT kind, kept_warm_requests, cache_miss_reasons_json, funding, pool_id, account_id, succeeded, failed, \
          rate_limited, exhausted, rejected, incomplete, probes_held, probes_skipped, wasted_probes, \
-         wasted_probe_reasons_json FROM rollups_hourly WHERE hour >= ?1 AND hour < ?2",
+         wasted_probe_reasons_json, probe_unsent FROM rollups_hourly WHERE hour >= ?1 AND hour < ?2",
     )?;
     let mut rows = stmt.query(params![from_hour, to_hour])?;
     let mut expired = 0u64;
@@ -2757,6 +2798,7 @@ pub fn read_overview_rollups(
             exhausted: u(9)?,
             rejected: u(10)?,
             incomplete: u(11)?,
+            probe_unsent: u(16)?,
             probes_held: u(12)?,
             probes_skipped: u(13)?,
             kept_warm_requests,
@@ -4025,6 +4067,10 @@ mod tests {
         assert_eq!(two("a", "b").failovers, 1);
     }
 
+    /// The landing stamp of a replaced request that a fresh ledger folded with `probe_unsent`: the ledger's
+    /// `probe_unsent_from`, which its step wrote over no request.
+    const FOLDED_WITH_PROBE_UNSENT: Option<i64> = Some(1);
+
     #[test]
     fn folding_two_requests_adds_a_replacement_subtracts_its_old_self_and_the_row_round_trips() {
         let (db, _dir) = crate::db::open_temp();
@@ -4094,7 +4140,13 @@ mod tests {
         }];
         db.write(|c| {
             let tx = c.transaction()?;
-            fold_request(&tx, &req, &more, Some((&req, &attempts)), &prices())?;
+            fold_request(
+                &tx,
+                &req,
+                &more,
+                Some((&req, &attempts, FOLDED_WITH_PROBE_UNSENT)),
+                &prices(),
+            )?;
             tx.commit()?;
             Ok(())
         })
@@ -4176,7 +4228,7 @@ mod tests {
                 &tx,
                 &two_bands,
                 &moved,
-                Some((&two_bands, &answered)),
+                Some((&two_bands, &answered, FOLDED_WITH_PROBE_UNSENT)),
                 &prices(),
             )?;
             tx.commit()?;
@@ -4418,7 +4470,7 @@ mod tests {
                 &tx,
                 &first,
                 &serving_alone,
-                Some((&first, &both)),
+                Some((&first, &both, FOLDED_WITH_PROBE_UNSENT)),
                 &prices(),
             )?;
             tx.commit()?;

@@ -304,6 +304,8 @@ pub(crate) struct ProbeCountsView {
     /// price.
     pub plan_ok: u64,
     pub skipped: u64,
+    /// The probes of `failed` that the router refused with no attempt, 0 for an hour folded before the count existed.
+    pub unsent_failed: u64,
 }
 
 /// An agent's recipe. `probes_today` and `credited_today` count from midnight UTC and read 0 on a day that has
@@ -816,7 +818,8 @@ pub(crate) struct BreakdownRow {
     pub histograms: HistogramsView,
     pub percentiles: PercentilesView,
     pub kept_warm: KeptWarmView,
-    /// `ok`, `plan_ok`, `failed`, `held`, and `skipped`, where `held` counts the probes the router refused with
+    /// `ok`, `plan_ok`, `failed`, `unsent_failed`, `held`, and `skipped`, where `unsent_failed` counts the probes of
+    /// `failed` that the router refused with no attempt, and `held` the probes the router refused with
     /// `503 ledger_behind` while its ledger caught up, outside `failed`, the row's `requests` and its error codes.
     pub probes: ProbeCountsView,
     pub probe_cost_usd: f64,

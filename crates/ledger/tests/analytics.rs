@@ -2741,6 +2741,63 @@ fn the_kept_warm_and_probe_counts_count_what_a_plan_account_served_apart() {
     );
 }
 
+/// Four probes of one group and hour: one the router refused with no attempt, one whose one attempt drew a 429, one the
+/// router held while its ledger caught up, and one whose trail lost its selection, which keeps its attempt count beside
+/// no attempt row.
+#[test]
+fn a_failed_probe_counts_as_unsent_only_where_its_attempt_count_is_zero() {
+    let (db, _dir) = common::temp_ledger();
+    let probe = |id: &str, status: u16, outcome: &str, attempts: u32, error_code: Option<&str>| {
+        RequestRecord {
+            id: id.into(),
+            received_at: WEEKDAY_OFF_PEAK,
+            key_id: Some("k".into()),
+            pool_id: Some("p".into()),
+            model: "claude-sonnet-5-5".into(),
+            canonical_model: "claude-sonnet-5-5".into(),
+            kind: "probe".into(),
+            origin: "keepalive".into(),
+            status: Some(status),
+            outcome: outcome.into(),
+            attempts,
+            error_code: error_code.map(String::from),
+            ..Default::default()
+        }
+    };
+    let drew_a_429 = AttemptRecord {
+        request_id: "p-attempted".into(),
+        attempt: 1,
+        account_id: "a".into(),
+        account_kind: AccountKind::Oauth,
+        started_at: WEEKDAY_OFF_PEAK,
+        upstream_status: Some(429),
+        outcome: "rate_limited".into(),
+        ..Default::default()
+    };
+    for (request, attempts) in [
+        (probe("p-refused", 429, "exhausted", 0, None), vec![]),
+        (
+            probe("p-attempted", 429, "exhausted", 1, None),
+            vec![drew_a_429],
+        ),
+        (
+            probe("p-held", 503, "rejected", 0, Some("ledger_behind")),
+            vec![],
+        ),
+        (probe("p-selection-lost", 429, "exhausted", 1, None), vec![]),
+    ] {
+        db.insert_request(&request, &attempts, None).unwrap();
+    }
+    // A group of probe rows alone answers only where probes count as requests.
+    let groups = test_cost_groups(&db, GroupBy::Model, true);
+    let probes = &group(&groups, "claude-sonnet-5-5").probes;
+    assert_eq!(
+        (probes.failed, probes.unsent_failed, probes.held),
+        (3, 1, 1),
+        "the refused probe alone is unsent, the held one stays outside failed: {probes:?}"
+    );
+}
+
 /// The two shared windows of every reader that sums them over the hour of `WEEKDAY_OFF_PEAK`, priced on `costs`.
 async fn shared_sums(
     db: &std::sync::Arc<LedgerDb>,

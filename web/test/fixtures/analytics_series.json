@@ -528,7 +528,8 @@
               "held": 0,
               "ok": 0,
               "plan_ok": 0,
-              "skipped": 0
+              "skipped": 0,
+              "unsent_failed": 0
             },
             "probe_cost_usd": 0.0,
             "wasted_probes": 0,
@@ -1020,7 +1021,8 @@
               "held": 0,
               "ok": 0,
               "plan_ok": 0,
-              "skipped": 0
+              "skipped": 0,
+              "unsent_failed": 0
             },
             "probe_cost_usd": 0.0,
             "wasted_probes": 0,
@@ -1496,7 +1498,8 @@
               "held": 0,
               "ok": 0,
               "plan_ok": 0,
-              "skipped": 0
+              "skipped": 0,
+              "unsent_failed": 0
             },
             "probe_cost_usd": 0.0,
             "wasted_probes": 0,
@@ -1982,7 +1985,8 @@
               "held": 0,
               "ok": 0,
               "plan_ok": 0,
-              "skipped": 0
+              "skipped": 0,
+              "unsent_failed": 0
             },
             "probe_cost_usd": 0.0,
             "wasted_probes": 0,

@@ -1,7 +1,7 @@
 //! The ledger schema at version 1: `account_rollups_hourly`, `attempts`, `bodies`, `cooldown_segments`,
 //! `cooldown_spans`, `decisions`, `events`, `extra_usage_samples`, `kept_warm_marks`, `parked_records`,
 //! `quota_samples`, `request_guardrails`, `requests`, `rollups_hourly`, `routing_conditions` and
-//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 6.
+//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 7.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -543,6 +543,14 @@ const STEP_6: &str = "\
         WHERE agent_id = ''; \
     DELETE FROM meta WHERE key = 'session_totals_fill'";
 
+/// An hour's failed probe requests that hold no attempt, which the router refused before it asked an account. 0 on each
+/// hour folded before the step. A request that landed under the stamp `probe_unsent_from` was folded with no
+/// `probe_unsent`.
+const STEP_7: &str = "\
+    ALTER TABLE rollups_hourly ADD COLUMN probe_unsent INTEGER NOT NULL DEFAULT 0; \
+    INSERT INTO meta (key, value) \
+    SELECT 'probe_unsent_from', CAST(COALESCE(MAX(landed_at), 0) + 1 AS TEXT) FROM requests";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or rebuild a
 /// table, so an older build refuses a newer ledger rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -554,4 +562,5 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (4, STEP_4),
     (5, STEP_5),
     (6, STEP_6),
+    (7, STEP_7),
 ];

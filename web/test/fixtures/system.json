@@ -9,7 +9,7 @@
     "ready": true,
     "dead": [],
     "ledger": {
-      "schema_version": 6,
+      "schema_version": 7,
       "written": 90,
       "dropped": 0,
       "write_failures": 0,
