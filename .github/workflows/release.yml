@@ -7,7 +7,8 @@ on:
   # request, so the list leaves them out, and a change to a file outside it gets its release build with the next dry
   # run. A member's manifest stays in it, since a feature change can pull in C code with no change to Cargo.lock, and
   # a workspace member outside crates/ adds its own line. The three web/ files stay in it, since the image runs npm ci
-  # from the two package files under the node stage's Node and the binary job takes its Node from web/.nvmrc.
+  # from the two package files under the node stage's Node and the binary job takes its Node from web/.nvmrc. The
+  # license stays in it, since the image and each archive carry it and no step of Tests reads it.
   pull_request:
     paths:
       - .dockerignore
@@ -16,6 +17,7 @@ on:
       - Cargo.toml
       - Cross.toml
       - Dockerfile
+      - LICENSE
       - crates/*/Cargo.toml
       - deploy/config.container.yaml
       - rust-toolchain.toml
