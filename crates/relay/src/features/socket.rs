@@ -39,7 +39,7 @@ pub(crate) struct Admitted {
     pub(crate) feature: Feature,
     pub(crate) key_generation: i64,
     pub(crate) key_id: String,
-    /// The account's `(incarnation, lifecycle_generation)`, as `AccountRow` holds both and as `AccessToken` pairs them.
+    /// The account's sign-in, as `AccountRow::sign_in` answers it and as `AccessToken::sign_in` holds it.
     pub(crate) sign_in: (u64, u64),
 }
 
@@ -92,7 +92,7 @@ pub(crate) fn signed_in_as(
 ) -> bool {
     snapshot
         .account(account_id)
-        .is_some_and(|row| (row.incarnation, row.lifecycle_generation) == sign_in)
+        .is_some_and(|row| row.sign_in() == sign_in)
 }
 
 /// The socket row a request falls under: an HTTP/1.1 `GET` whose host and plain path equal a row's, whose head asks

@@ -496,7 +496,7 @@ impl CredentialManager {
         account: &AccountRow,
         rejected_generation: u64,
     ) -> Result<AccessToken, AcquireError> {
-        let held = sign_in(account);
+        let held = account.sign_in();
         // A refresh is shared under the account's id, so one that a call of another sign-in started answers that
         // sign-in's token or refusal, which is not this call's own. The next round reads the row again: it refuses a
         // call of an earlier sign-in, and a call of the current one joins or starts anew, since the finished refresh
@@ -856,7 +856,7 @@ impl Inner {
         held: (u64, u64),
     ) -> Result<AccountRow, AcquireError> {
         let account = self.stored_account(account_id)?;
-        if sign_in(&account) != held {
+        if account.sign_in() != held {
             return Err(AcquireError::Stale);
         }
         Ok(account)
@@ -913,7 +913,7 @@ impl Inner {
             .map_err(store_failure)?
             .ok_or(RefreshFailure::Unpaired)?;
         // A sign-in that landed since the caller's read is not rotated on the word of the earlier one's 401.
-        if held.is_some_and(|held| sign_in(&account) != held) {
+        if held.is_some_and(|held| account.sign_in() != held) {
             return Err(RefreshFailure::Stale);
         }
         match account.state {
@@ -1305,13 +1305,8 @@ fn access_token(account: &AccountRow, bundle: &CredentialBundle) -> AccessToken 
         secret: Secret::new(bundle.access_token.expose()),
         generation: bundle.generation,
         account_uuid: account_uuid(account),
-        sign_in: sign_in(account),
+        sign_in: account.sign_in(),
     }
-}
-
-/// The pair that tells one sign-in of an account id from another, since each sign-in starts its tokens' count at 1.
-fn sign_in(account: &AccountRow) -> (u64, u64) {
-    (account.incarnation, account.lifecycle_generation)
 }
 
 fn account_uuid(account: &AccountRow) -> String {

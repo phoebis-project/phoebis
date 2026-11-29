@@ -188,7 +188,7 @@ async fn feature_call(State(listener): State<Listener>, request: Request) -> Res
         feature,
         key_generation: key.created_at,
         key_id: key.id.clone(),
-        sign_in: (account.incarnation, account.lifecycle_generation),
+        sign_in: account.sign_in(),
     };
     match forward(
         &listener, account, row, method, &parts, body, ending, &admitted, &key.label,

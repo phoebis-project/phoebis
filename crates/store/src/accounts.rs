@@ -132,6 +132,12 @@ impl AccountRow {
     pub fn answers_edit_token(&self, token: u64) -> bool {
         unpack_token(token, EDIT_TOKEN_REVISION_BITS) == (self.incarnation, self.revision)
     }
+
+    /// The row's `(incarnation, lifecycle_generation)`, the pair that tells one sign-in of an account id from another,
+    /// since each sign-in starts its tokens' count at 1.
+    pub fn sign_in(&self) -> (u64, u64) {
+        (self.incarnation, self.lifecycle_generation)
+    }
 }
 
 /// The low bits of a stamp edit token, which carry the `updated_at` millisecond; 42 bits hold every stamp to the

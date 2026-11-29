@@ -303,11 +303,7 @@ pub(super) fn bodiless(method: &'static str, parts: &Parts, host: &str, hop: Hop
 /// and each sign-in starts its tokens' count at 1. As on the model path, a write that landed and is not yet swapped
 /// into the snapshot passes for the one reload it takes.
 fn signed_in(relay: &Relay, account: &AccountRow) -> bool {
-    signed_in_as(
-        &relay.router().snapshot(),
-        &account.id,
-        (account.incarnation, account.lifecycle_generation),
-    )
+    signed_in_as(&relay.router().snapshot(), &account.id, account.sign_in())
 }
 
 /// Whether an answer asks for the account's credential once more: a 401 without `X-Mcp-Error-Code`. A connector that
