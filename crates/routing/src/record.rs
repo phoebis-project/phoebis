@@ -165,7 +165,7 @@ impl RequestFlags {
         RequestFlags {
             fast: request.fast,
             count: request.count,
-            probe: request.probe,
+            probe: request.probe.is_some(),
             portable: request.portability.is_portable(),
             marker: request.marker,
             context_compacted: request.context_compacted,

@@ -7,9 +7,9 @@ use phoebis_oauth::{Clock, ExtraUsage, UsageSnapshot, UsageWindow};
 use phoebis_routing::{
     credits_from_usage, decide, lane_key, resolve, sample_from_usage, shed_dwell_ms, spawn,
     AffinityReport, BandWeight, BurnRates, BurnUnit, ClientClass, ConversationLookup, CreditsState,
-    DecisionRecord, DecisionSummary, Exhaustion, HoldFacts, HoldReason, Judged, JudgedCharge,
-    KeyRefusal, LongContextRates, MemberSpend, MoveCause, PinRef, PinUsage, Portability,
-    PredecessorQuery, Presented, RateTable, Rates, Refusal, RefusalFacts, RefusedKey,
+    DecisionRecord, DecisionSummary, Exhaustion, HoldFacts, HoldReason, Holder, Judged,
+    JudgedCharge, KeyRefusal, LongContextRates, MemberSpend, MoveCause, PinRef, PinUsage,
+    Portability, PredecessorQuery, Presented, RateTable, Rates, Refusal, RefusalFacts, RefusedKey,
     RefusedRequest, RegimeRates, ReloadError, RenewalEnd, Report, ResolveError, RouterConfig,
     RouterHandle, RoutingState, SelectAnswer, SelectRequest, SelectResult, SharePricer,
     SpendResetSource, SpendWindow, UtilizationSample, WindowReading, WindowRestart, WindowSource,
@@ -163,8 +163,7 @@ fn request(
         received_at: now,
         fallback_ms: 60_000,
         revision: s.revision,
-        probe: false,
-        holder: None,
+        probe: None,
         count: false,
         request_class: None,
         context_compacted: false,
@@ -1143,8 +1142,7 @@ async fn a_persisted_resolution_keys_the_dated_pin_after_a_restart_before_any_re
             received_at: now,
             fallback_ms: 60_000,
             revision: s.revision,
-            probe: false,
-            holder: None,
+            probe: None,
             count: false,
             request_class: None,
             context_compacted: false,
@@ -1290,8 +1288,7 @@ async fn resolve_answers_once_the_state_holds_the_spellings_pins_and_cooldowns_u
             received_at: 1_000,
             fallback_ms: 60_000,
             revision: s.revision,
-            probe: false,
-            holder: None,
+            probe: None,
             count: false,
             request_class: None,
             context_compacted: false,
@@ -8372,7 +8369,7 @@ async fn a_probe_after_a_compacted_request_refreshes_warmth() {
     let store = seeded(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
-    let compacted = |now: i64, probe: bool| SelectRequest {
+    let compacted = |now: i64, probe: Option<Holder>| SelectRequest {
         probe,
         request_class: Some("main".into()),
         context_compacted: true,
@@ -8385,7 +8382,7 @@ async fn a_probe_after_a_compacted_request_refreshes_warmth() {
         .await
         .unwrap();
     let mut events = handle.subscribe_events();
-    handle.select(compacted(2_000, false)).await.unwrap();
+    handle.select(compacted(2_000, None)).await.unwrap();
     // A cold turn stamps the refresh as a refreshing one does, so the verdict is what tells the two apart.
     let (_, decided) = next_decision(&mut events).await;
     let read = decided.pin.expect("the compacted request's pin block");
@@ -8401,7 +8398,11 @@ async fn a_probe_after_a_compacted_request_refreshes_warmth() {
         ),
         "the client's compacted request reads the pin cold and rewrites its prefix, which stamps the refresh"
     );
-    let answer = handle.select(compacted(3_000, true)).await.unwrap();
+    let on_a = Holder {
+        account_id: "a".into(),
+        incarnation: 1,
+    };
+    let answer = handle.select(compacted(3_000, Some(on_a))).await.unwrap();
     let SelectResult::Selected(selection) = answer.result else {
         panic!("the probe renews the pin")
     };
@@ -8497,7 +8498,10 @@ async fn a_probe_renewal_from_the_lane_the_session_left_leaves_the_switched_pins
     let probe = selected_pin(
         handle
             .select(SelectRequest {
-                probe: true,
+                probe: Some(Holder {
+                    account_id: "a".into(),
+                    incarnation: 1,
+                }),
                 ..turn(&handle, false, 2_000)
             })
             .await
@@ -10642,7 +10646,10 @@ async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again(
     // still leaves the subagent out.
     handle
         .select(SelectRequest {
-            probe: true,
+            probe: Some(Holder {
+                account_id: "a".into(),
+                incarnation: 1,
+            }),
             ..subagent(at + 500)
         })
         .await
@@ -19569,19 +19576,14 @@ async fn a_probe_of_a_compacted_request_keeps_the_thinking_its_answer_added() {
     let store = thinking_store(&["a", "b"], &[("a", "b", true)]);
     let now = Arc::new(AtomicI64::new(AT));
     let handle = thinking_router(&store, &[stored_pin(&store, "s1", "a", 1, 10.0)], &now).await;
-    let compacted = |request_id: &str, probe: bool| SelectRequest {
+    let compacted = |request_id: &str, probe: Option<Holder>| SelectRequest {
         request_id: request_id.into(),
         probe,
         context_compacted: true,
         ..turn_of(&handle, "s1", "main", SONNET, AT)
     };
     assert_eq!(
-        landed_on(
-            handle
-                .select(compacted("r-compacted", false))
-                .await
-                .unwrap()
-        ),
+        landed_on(handle.select(compacted("r-compacted", None)).await.unwrap()),
         ("a".into(), None)
     );
     handle
@@ -19593,8 +19595,17 @@ async fn a_probe_of_a_compacted_request_keeps_the_thinking_its_answer_added() {
         ))
         .await;
     // The keepalive replays the compacted request, its header among the rest.
+    let on_a = Holder {
+        account_id: "a".into(),
+        incarnation: 1,
+    };
     assert_eq!(
-        landed_on(handle.select(compacted("r-probe", true)).await.unwrap()),
+        landed_on(
+            handle
+                .select(compacted("r-probe", Some(on_a)))
+                .await
+                .unwrap()
+        ),
         ("a".into(), None)
     );
     a_spent(&handle, &["a", "b"], AT).await;

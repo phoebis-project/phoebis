@@ -113,11 +113,9 @@ pub struct SelectRequest {
     pub received_at: i64,
     pub fallback_ms: i64,
     pub revision: u64,
-    /// A keepalive probe's replay of the recipe, from the relay trace's `Kind::Probe`; its headers and body
-    /// are the re-arming request's, so it carries no warmth verdict of its own.
-    pub probe: bool,
-    /// The holder that a probe's recipe was last answered on. `None` on a request that is no probe.
-    pub holder: Option<Holder>,
+    /// A keepalive probe's replay of the recipe, with the holder that the recipe was last answered on. Its headers and
+    /// body are the re-arming request's, so it carries no warmth verdict of its own.
+    pub probe: Option<Holder>,
     /// A `count_tokens` request, from the relay trace's `Kind::CountTokens`: it writes no cache, so it carries
     /// no warmth verdict either, whatever its messages continue.
     pub count: bool,
@@ -490,7 +488,7 @@ pub fn warmth_of(
     request: &SelectRequest,
     affinity: &AffinityMap,
 ) -> (Warmth, WarmthCause) {
-    if request.probe {
+    if request.probe.is_some() {
         return (Warmth::Untouched, WarmthCause::Probe);
     }
     if request.count {
@@ -565,7 +563,7 @@ fn placed_auxiliary_only(request: &SelectRequest) -> bool {
 /// Whether the request carries its session's conversation: a class in `REFRESHING_CLASSES`, or no class. A token
 /// count and a probe never do, whatever class they name: both follow the pin.
 fn carries_conversation(request: &SelectRequest) -> bool {
-    !(request.count || request.probe || placed_auxiliary_only(request))
+    !(request.count || request.probe.is_some() || placed_auxiliary_only(request))
 }
 
 /// The request's two hashes, for a pin it refreshed, colded or created: the static prefix and the last message
@@ -1140,7 +1138,7 @@ fn bound_destination<'a>(
 /// Whether `request` can read a compaction mark: a request of the class `main` or `subagent` that is no probe and no
 /// token count. The one test of the request that `confirms_compaction` makes for a row and `zeroes_on` for a record.
 fn reads_mark(request: &SelectRequest) -> bool {
-    is_turn_class(request.request_class.as_deref()) && !request.probe && !request.count
+    is_turn_class(request.request_class.as_deref()) && request.probe.is_none() && !request.count
 }
 
 /// Whether `request` is the conversation request that reads the mark of `row`: the row's own agent, of the class
@@ -1177,7 +1175,7 @@ pub(crate) fn zeroes_lapsed_sums(kept: &LapsedAgentRow, request: &SelectRequest)
 fn zeroes_on(request: &SelectRequest, marked_prompt: Option<u64>) -> bool {
     // A compacted prompt read a median of 0.168 of the call's, and no turn without a compaction read under one half
     // (0.682 at the 0.1st percentile), so one half parts the two.
-    (request.context_compacted && !request.probe)
+    (request.context_compacted && request.probe.is_none())
         || (reads_mark(request)
             && marked_prompt.is_some_and(|prompt| request.body_tokens.saturating_mul(2) < prompt))
 }
@@ -1518,7 +1516,7 @@ fn spent_fence(
 ) -> Option<Exhaustion> {
     let goes_on = request.portability != Portability::Hold
         || request.count
-        || request.probe
+        || request.probe.is_some()
         || window == SEVEN_DAY
         || holds_allowance(state, snapshot, account_id, window, request.now)
         || overage_funds(state, snapshot, pool, account_id, request.now);
@@ -2139,7 +2137,7 @@ fn run(
     // and a request that follows a bound row or record place no pin, so they read neither. The second member says the
     // state holds it as a record, which the pin's write takes.
     let mut lapsed: Option<(LapsedAgentRow, bool)> = None;
-    let reads_lapsed = !(request.count || request.probe);
+    let reads_lapsed = !(request.count || request.probe.is_some());
     if let Some(session) = session {
         let key = request.pin_key();
         // A slot wait ends at the admission, the request's dispatch, which the relay names as the cap hold's end, so
@@ -2404,8 +2402,10 @@ fn run(
         .map(|holder| holder.account_id.as_str());
     let bound_to = bound.and_then(|account_id| candidate_in(&eligible, account_id));
     // Read once, so the credit's placement and the relay's cut of the token read the same kinds of request.
-    let credit_unread =
-        request.count || request.probe || follows_bound || !request.portability.is_portable();
+    let credit_unread = request.count
+        || request.probe.is_some()
+        || follows_bound
+        || !request.portability.is_portable();
     // A fallback credit token is good on the organization that issued it alone, so the body carrying one goes to that
     // account ahead of the moves and the strategy, which would place it where the upstream refuses the token. The
     // client's classifier call goes ahead of the strategy the same way, to the account its judged turn ended on, where
@@ -2439,7 +2439,7 @@ fn run(
     // A probe warms the pin it was sent for, so it never creates a pin or moves one onto a member no request asked
     // for: a probe that finds no live pin, or a pinned member that cannot serve while a sibling could take it, answers
     // that standing and places nothing. The keepalive reads the obstacle's name off the answer.
-    if request.probe {
+    if let Some(holder) = &request.probe {
         let answered = |rec: &mut Recorder, facts: Vec<Fact>, exhaustion: Exhaustion| {
             rec.step("probe", "answered", facts);
             SelectResult::Exhausted(exhaustion)
@@ -2457,9 +2457,7 @@ fn run(
         };
         // The gate read the pin a moment before this selection, so a request that moved it since meets the probe
         // here: on another holder the probe would write its whole prompt cold.
-        if request.holder.as_ref().is_some_and(|holder| {
-            holder.account_id != current.account_id || holder.incarnation != current.incarnation
-        }) {
+        if holder.account_id != current.account_id || holder.incarnation != current.incarnation {
             let obstacle = PinnedObstacle::PinMoved;
             return (
                 answered(
@@ -2541,7 +2539,7 @@ fn run(
             }
             // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read writes
             // the account's entry and can open its slowed span.
-            if !(request.count || request.probe || follows_bound) {
+            if !(request.count || request.probe.is_some() || follows_bound) {
                 rec.slow_down =
                     slow_down_read(state, snapshot, pool, &current.account_id, request.now);
             }
@@ -2583,7 +2581,7 @@ fn run(
         // A fenced request renews no pin, so a wait that reaches the pin's idle expiry ends in a free placement
         // anyway. A probe warms the pin that it was sent for, so it never leaves that pin's account.
         let waits = request.portability == Portability::Hold
-            || request.probe
+            || request.probe.is_some()
             || end.is_some_and(|end| end < expires_at);
         if waits {
             let exhaustion = fenced(request, &current.account_id, own, rec);
@@ -2643,10 +2641,10 @@ fn run(
         current = as_written(current);
         let mut moved_off = false;
         let ended = subscription_ended(snapshot, &current.account_id, request.now);
-        if request.count || request.probe || follows_bound || ended {
+        if request.count || request.probe.is_some() || follows_bound || ended {
             let reason = if request.count {
                 "count"
-            } else if request.probe {
+            } else if request.probe.is_some() {
                 "probe"
             } else if follows_bound {
                 "account_bound"
@@ -4231,7 +4229,7 @@ pub(crate) fn slowable(request: &SelectRequest, kind: Option<AccountKind>) -> bo
         .as_deref()
         .is_none_or(|class| is_turn_class(Some(class)));
     held_class
-        && !(request.fast || request.probe || request.count)
+        && !(request.fast || request.probe.is_some() || request.count)
         && kind != Some(AccountKind::ApiKey)
 }
 
@@ -4644,8 +4642,7 @@ pub(crate) fn fresh_fit(
         received_at: now,
         fallback_ms: 0,
         revision: 0,
-        probe: false,
-        holder: None,
+        probe: None,
         count: false,
         request_class: None,
         context_compacted: false,
@@ -6577,8 +6574,7 @@ fn standing_request(pin: &PinRow) -> SelectRequest {
         received_at: 0,
         fallback_ms: 0,
         revision: 0,
-        probe: false,
-        holder: None,
+        probe: None,
         count: false,
         request_class: None,
         context_compacted: false,
@@ -7884,7 +7880,7 @@ fn renew(
         }
     }
     // A probe replays another request's headers and body, so the row keeps the entrypoint its own requests stamped.
-    if !request.probe {
+    if request.probe.is_none() {
         renewed.entrypoint.clone_from(&request.entrypoint);
     }
     zero_written_sums(renewed, request);
@@ -8198,7 +8194,7 @@ fn judged_candidate<'a>(
     eligible: &[&'a Candidate],
     window: &str,
 ) -> Option<(&'a Candidate, &'static str)> {
-    if !request.classifier || request.count || request.probe {
+    if !request.classifier || request.count || request.probe.is_some() {
         return None;
     }
     let turn = turn?;
@@ -9755,7 +9751,7 @@ fn finish(
     let (score, runner_up) = read.scores();
     let summary = DecisionSummary {
         kind: outcome.kind,
-        probe: request.probe,
+        probe: request.probe.is_some(),
         by,
         fact,
         rule: outcome.rule,
@@ -9971,7 +9967,7 @@ impl Readings<'_> {
                 "text",
             )]
         };
-        if self.request.probe {
+        if self.request.probe.is_some() {
             let epoch = i64::try_from(renewal.epoch).unwrap_or(i64::MAX);
             return vec![summary_fact("epoch", FactValue::Int(epoch), "count")];
         }
@@ -10522,8 +10518,7 @@ mod banded_tests {
             received_at: T,
             fallback_ms: 60_000,
             revision: snapshot.revision,
-            probe: false,
-            holder: None,
+            probe: None,
             count: false,
             request_class: None,
             context_compacted: false,

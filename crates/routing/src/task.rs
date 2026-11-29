@@ -3571,8 +3571,8 @@ impl Task {
                 // The agent's own request is its return, cleared ahead of the round it may run so that round walks the
                 // pin. A probe replays a request and a classifier call judges a turn, the ended one among them, so
                 // neither is a return.
-                let cleared =
-                    !(request.probe || request.classifier) && self.state.clear_ended(&pin_key);
+                let cleared = !(request.probe.is_some() || request.classifier)
+                    && self.state.clear_ended(&pin_key);
                 let before = self.state.pin(&pin_key).cloned();
                 // Read ahead of the selection, which takes the record it places from. The landing reads it only where
                 // no row stood under the key.

@@ -431,8 +431,7 @@ fn select_request(
         received_at: now,
         fallback_ms: 60_000,
         revision: s.revision,
-        probe: false,
-        holder: None,
+        probe: None,
         count: false,
         request_class: None,
         context_compacted: false,
@@ -453,6 +452,14 @@ fn select_request(
         body_tokens: 0,
         effort: None,
     }
+}
+
+/// The member of a keepalive probe whose recipe was last answered on `account_id` under `incarnation`.
+fn answered_on(account_id: &str, incarnation: u64) -> Option<Holder> {
+    Some(Holder {
+        account_id: account_id.into(),
+        incarnation,
+    })
 }
 
 fn cooled(account: &str, scope: &str, until: i64, window: &str, reason: &str) -> CooldownRow {
@@ -3683,11 +3690,7 @@ fn a_release_class_probe_whose_pins_account_left_the_pool_is_answered_and_placed
     assert_eq!(picked(&select(&mut st, &s, &placing, &mut rng()).0), "a");
     let pin = pinned(&st, "s1");
     let mut probe = SelectRequest {
-        probe: true,
-        holder: Some(Holder {
-            account_id: pin.account_id,
-            incarnation: pin.incarnation,
-        }),
+        probe: answered_on(&pin.account_id, pin.incarnation),
         ..of_class(&s, "s1", Portability::Release, 2_000)
     };
     probe.candidates.retain(|c| c.account_id != "a");
@@ -6489,7 +6492,7 @@ fn a_probe_on_a_pin_whose_member_is_at_its_budget_answers_the_periods_end_and_mo
         }],
     );
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
     };
     let (result, writes) = select(&mut st, &s, &probe, &mut rng());
@@ -6663,7 +6666,7 @@ fn a_probe_on_a_pin_whose_member_spend_is_unknown_answers_the_obstacle_and_moves
     let (s, mut st) = pinned_to_a_budgeted_member();
     st.set_accounting_degraded(true);
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
     };
     let (result, writes) = select(&mut st, &s, &probe, &mut rng());
@@ -6705,7 +6708,7 @@ fn probe_after_a_pin_on_a(
         "a serves the session's first request"
     );
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..request(
             at_probe,
             Some("s1"),
@@ -6850,7 +6853,7 @@ fn a_probe_that_tried_its_pinned_account_with_no_sibling_left_answers_the_pools_
     );
     st.record_cooldown(cooled("b", "account", 10_000, "five_hour", "rate_limit"));
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..request(&s, Some("s1"), "claude-sonnet-5", true, &["a"], 2_000)
     };
     let (result, writes) = select(&mut st, &s, &probe, &mut rng());
@@ -6896,7 +6899,7 @@ fn a_probe_whose_attempt_marked_its_pinned_account_with_no_sibling_left_answers_
     );
     st.record_cooldown(cooled("b", "account", 10_000, "five_hour", "rate_limit"));
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..request(&marked, Some("s1"), "claude-sonnet-5", true, &["a"], 2_000)
     };
     let (result, writes) = select(&mut st, &marked, &probe, &mut rng());
@@ -6928,7 +6931,7 @@ fn a_probe_on_a_marked_pin_renews_it_in_place_and_the_next_real_request_moves_it
     let mut st = marked_s1(10.0, 5.0, 0.80);
     st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T), 0);
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..auxiliary(&s, "s1", T)
     };
     let d = decide(&mut st, &s, &probe, &mut rng());
@@ -6976,7 +6979,7 @@ fn probe_on_a_after(
     );
     edit(&mut st);
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..request(at_probe, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
     };
     let probe = if fast_probe { fast(probe) } else { probe };
@@ -7130,7 +7133,7 @@ fn a_probe_whose_pin_idled_past_the_ttl_answers_no_pin_and_leaves_the_row_to_the
     // One millisecond past the pool's affinity TTL of an hour.
     let idle = 1_000 + HOUR + 1;
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], idle)
     };
     let (result, writes) = select(&mut st, &s, &probe, &mut rng());
@@ -7175,11 +7178,7 @@ fn probe_naming(s: &RegistrySnapshot, holder: (&str, u64)) -> (SelectResult, Vec
         "b serves the session's first request"
     );
     let probe = SelectRequest {
-        probe: true,
-        holder: Some(Holder {
-            account_id: holder.0.into(),
-            incarnation: holder.1,
-        }),
+        probe: answered_on(holder.0, holder.1),
         ..request(s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
     };
     select(&mut st, s, &probe, &mut rng())
@@ -11833,7 +11832,7 @@ fn a_probe_never_colds_a_pin() {
     ];
     for (shape, probe) in probes {
         let probe = SelectRequest {
-            probe: true,
+            probe: answered_on("a", 1),
             ..probe
         };
         let before = pinned(&st, "s1");
@@ -12193,7 +12192,7 @@ fn a_renewal_restamps_the_effort_a_client_request_names_and_a_probes_renewal_kee
         "a client request naming another word restamps the row and the pin it hands out"
     );
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..with_effort(classed(&s, "main", T + 2_000), Some("max"))
     };
     let (result, writes) = select(&mut st, &s, &probe, &mut rng());
@@ -12542,7 +12541,7 @@ fn warmth_of_names_the_branch_that_decided_each_verdict() {
         (
             "a keepalive probe",
             SelectRequest {
-                probe: true,
+                probe: answered_on("a", 1),
                 ..plain()
             },
             (Warmth::Untouched, WarmthCause::Probe),
@@ -14016,7 +14015,7 @@ fn a_probe_leaves_the_mark_and_the_sums() {
     let mut st = loaded(vec![compacted_pin()]);
     // The keepalive replays the agent's main turn, its class among the rest.
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..turn_of_body(&s, 20_000, T)
     };
     select(&mut st, &s, &probe, &mut rng());
@@ -17564,7 +17563,7 @@ fn a_renewal_records_five_no_move_lines_and_their_facts() {
     );
     let epoch = pinned(&st, "s1").epoch;
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], T + 2_000)
     };
     let d = decide(&mut st, &s, &probe, &mut rng());
@@ -19063,7 +19062,7 @@ fn a_request_filtered_off_pinning_names_its_pin_pinning_off() {
 fn a_refused_probe_reads_as_a_probe_and_keeps_what_its_request_carried() {
     let s = snapshot(Pool::default());
     let req = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         request_class: Some("subagent".into()),
         context_compacted: true,
         marker: true,
@@ -20892,7 +20891,7 @@ fn a_count_request_a_probe_and_a_renewal_book_nothing() {
         &mut st,
         &s,
         &SelectRequest {
-            probe: true,
+            probe: answered_on("a", 1),
             ..placing(&s, "r-probe", "s3", T)
         },
         &mut rng(),
@@ -26362,7 +26361,7 @@ fn a_pool_with_the_slow_down_off_an_api_key_account_and_an_unread_window_read_no
     let mut st = pins();
     reading(&mut st, "a", 0.80, 2 * HOUR, T);
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..main_turn(&unread, "s1", T)
     };
     let d = decide(&mut st, &unread, &probe, &mut rng());
@@ -26756,7 +26755,7 @@ fn a_pins_cycle_folds_from_its_arrivals_and_an_exempt_class_folds_nothing() {
         (
             "probe",
             SelectRequest {
-                probe: true,
+                probe: answered_on("a", 1),
                 ..main_turn(&s, "s1", T + 45_000)
             },
         ),
@@ -28095,7 +28094,7 @@ fn the_exempt_classes_are_never_held() {
         &mut st,
         "probe",
         SelectRequest {
-            probe: true,
+            probe: answered_on("a", 1),
             ..main_turn(&on, "s2", at)
         },
     );
@@ -28382,7 +28381,7 @@ fn an_exempt_request_passes_a_standing_deadline_unheld_and_folds_nothing() {
             (
                 "probe",
                 SelectRequest {
-                    probe: true,
+                    probe: answered_on("a", 1),
                     ..main_turn(s, "s1", at)
                 },
             ),
@@ -30038,7 +30037,7 @@ fn at_the_ceiling_the_factor_is_zero_and_the_probes_pass_unheld() {
         (
             "probe",
             SelectRequest {
-                probe: true,
+                probe: answered_on("a", 1),
                 ..main_turn(&on, "s1", at)
             },
         ),
@@ -34267,7 +34266,7 @@ fn a_live_pin_of_the_hold_class_on_a_spent_model_week_is_answered_spent_under_ne
         "a token count of the session keeps its pin's account"
     );
     let probe = SelectRequest {
-        probe: true,
+        probe: answered_on("a", 1),
         ..turn
     };
     assert_eq!(

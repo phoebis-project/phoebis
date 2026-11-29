@@ -937,8 +937,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             received_at: now,
             fallback_ms: 60_000,
             revision: snapshot.revision,
-            probe: false,
-            holder: None,
+            probe: None,
             count: false,
             request_class: None,
             context_compacted: false,
@@ -1063,8 +1062,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             received_at: now,
             fallback_ms: 60_000,
             revision: snapshot.revision,
-            probe: false,
-            holder: None,
+            probe: None,
             count: false,
             request_class: None,
             context_compacted: false,
@@ -1901,8 +1899,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
                 received_at: placed_at,
                 fallback_ms: 60_000,
                 revision: snapshot.revision,
-                probe: false,
-                holder: None,
+                probe: None,
                 count: false,
                 request_class: None,
                 context_compacted: false,
@@ -3982,8 +3979,7 @@ fn asked(
         received_at: common::NOW,
         fallback_ms: 60_000,
         revision: snapshot.revision,
-        probe: false,
-        holder: None,
+        probe: None,
         count: false,
         request_class: None,
         context_compacted: false,
@@ -4277,7 +4273,15 @@ async fn routing_stories(
     let probe = parts
         .router
         .select(SelectRequest {
-            probe: true,
+            probe: Some(phoebis_routing::Holder {
+                account_id: "business".into(),
+                incarnation: parts
+                    .router
+                    .snapshot()
+                    .account("business")
+                    .expect("the business account is in the snapshot")
+                    .incarnation,
+            }),
             ..asked(parts, key_generation, "r-probe", 1, Some("s-warm"))
         })
         .await
