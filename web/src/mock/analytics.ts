@@ -1035,7 +1035,7 @@ const CLAIM_JOIN_MS = HOUR;
  * cleared where its figure after reads under the margin, and the row reads `plan_changed` where the drop's event
  * names a changed pair, else `claim`.
  */
-function dropCleared(drop: EventSeed, window: string, utilization: number, events: EventSeed[]): 'claim' | 'plan_changed' | null {
+function dropSource(drop: EventSeed, window: string, utilization: number, events: EventSeed[]): 'claim' | 'plan_changed' | null {
   const at = Date.parse(drop.at);
   const claim = events
     .filter((e) => e.kind === 'limit_reset_claimed' && e.accountId === drop.accountId && e.detail.outcome === 'used' && Date.parse(e.at) <= at && at - Date.parse(e.at) <= CLAIM_JOIN_MS)
@@ -1049,7 +1049,7 @@ function dropCleared(drop: EventSeed, window: string, utilization: number, event
  * The weekly resets in range per subscription account as the route answers them, from the story's `window_reset` rows
  * with the pair each event carries, a `claim` or a `plan_changed` row for each `window_dropped` row in range that
  * cleared its window, at the drop's instant with the share left before it and the week's unchanged reset, its word as
- * `dropCleared` reads it, and, for an account whose term ended in range, one `term_ended` reset per weekly window at
+ * `dropSource` reads it, and, for an account whose term ended in range, one `term_ended` reset per weekly window at
  * the end, its share the last reading of the window's quota history strictly before the end, as the ledger reads
  * `observed_at < end`. Its pair is the one the router's stored reading of the window carries, for which the window's
  * newest sample of the history stands in: the pair the story stores for a reading at that sample's instant, and null
@@ -1088,7 +1088,7 @@ export function unusedAllowanceOf(events: EventSeed[], accounts: Account[], hist
           add(d.window, { observedAt: e.at, plan: d.plan, resetAt: iso(d.reset_at), shareLeft: leftOf(d.utilization_before), source: d.observed, tier: d.tier });
         } else if (e.kind === 'window_dropped') {
           const d = e.detail as DropDetail;
-          const source = hoursOfKey(d.window) !== 168 || (elapsed !== null && at >= elapsed) ? null : dropCleared(e, d.window, d.utilization, claims.get(a.id) ?? []);
+          const source = hoursOfKey(d.window) !== 168 || (elapsed !== null && at >= elapsed) ? null : dropSource(e, d.window, d.utilization, claims.get(a.id) ?? []);
           if (source === null) continue;
           add(d.window, { observedAt: e.at, plan: d.plan, resetAt: iso(d.reset), shareLeft: leftOf(d.utilization_before), source, tier: d.tier });
         }
