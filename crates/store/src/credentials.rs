@@ -7,7 +7,8 @@ use rusqlite::types::{FromSql, FromSqlResult, ValueRef};
 use rusqlite::{params, Connection, OptionalExtension};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::{crypto, StorageKey, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
+use crate::accounts::account_in;
+use crate::{crypto, AccountRow, StorageKey, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
 
 // The gate of `open_refresh_attempt` reads an attempt still in flight alone. An attempt resolved `uncertain` does
 // not block here: the refresh manager spaces the retry by its floor, and the startup quarantine still reads the
@@ -277,6 +278,22 @@ pub struct RefreshHistory {
     pub refresh_expires_at: Option<i64>,
 }
 
+/// Whether the read for a refresh opened the account's attempt.
+pub enum RefreshAttempt {
+    /// `reads_bundle` or `open` declined, or no bundle stands.
+    Declined,
+    Opened(u64),
+    /// Another attempt of the account is in flight.
+    Pending,
+}
+
+/// An account's row and bundle as one state of the store held them, with the refresh attempt that state opened.
+pub struct RefreshRead {
+    pub account: AccountRow,
+    pub attempt: RefreshAttempt,
+    pub bundle: Option<CredentialBundle>,
+}
+
 impl LastAttempt {
     /// `None` for an attempt still in flight.
     pub fn settled(&self) -> Option<Settled> {
@@ -382,6 +399,48 @@ fn open_tokens(
     Ok(serde_json::from_slice(&plaintext)?)
 }
 
+/// Shared by `Store::credentials` and `Store::read_for_refresh`, which reads the bundle inside its own transaction.
+fn credentials_in(
+    conn: &Connection,
+    key: &StorageKey,
+    account_id: &str,
+) -> Result<Option<CredentialBundle>, StoreError> {
+    let row: Option<CredentialRow> = conn
+        .query_row(
+            "SELECT generation, sealed, nonce, issued_at, expires_at, refresh_expires_at, scopes, lifecycle_generation \
+             FROM credentials WHERE account_id = ?1",
+            params![account_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
+        )
+        .optional()?;
+    let Some((
+        generation,
+        sealed,
+        nonce,
+        issued_at,
+        expires_at,
+        refresh_expires_at,
+        scopes,
+        lifecycle_generation,
+    )) = row
+    else {
+        return Ok(None);
+    };
+
+    let tokens = open_tokens(key, account_id, generation, &nonce, &sealed)?;
+
+    Ok(Some(CredentialBundle {
+        access_token: Secret::new(&tokens.access_token),
+        refresh_token: tokens.refresh_token.as_deref().map(Secret::new),
+        issued_at,
+        expires_at,
+        refresh_expires_at,
+        scopes,
+        generation: generation as u64,
+        lifecycle_generation: lifecycle_generation as u64,
+    }))
+}
+
 // The columns `row_to_resolved_attempt` reads, in its order.
 const RESOLVED_ATTEMPT_SELECT: &str =
     "SELECT id, account_id, started_at, resolved_at, outcome, detail, lifecycle_generation, \
@@ -459,6 +518,32 @@ fn attempt_exists(
     .map_err(StoreError::from)
 }
 
+/// Opens the account's refresh attempt under the lineage and answers its id, or `None` where the gate met another
+/// attempt of the account in flight.
+fn open_attempt_in(
+    conn: &Connection,
+    account_id: &str,
+    incarnation: u64,
+    lifecycle_generation: u64,
+    credential_generation: u64,
+    now: i64,
+) -> Result<Option<u64>, StoreError> {
+    let pending: bool = conn.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM refresh_attempts WHERE account_id = ?1 AND ({IN_FLIGHT_WHERE}))"),
+        params![account_id],
+        |row| row.get(0),
+    )?;
+    if pending {
+        return Ok(None);
+    }
+    conn.execute(
+        "INSERT INTO refresh_attempts (account_id, incarnation, lifecycle_generation, credential_generation, started_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![account_id, incarnation as i64, lifecycle_generation as i64, credential_generation as i64, now],
+    )?;
+    Ok(Some(conn.last_insert_rowid() as u64))
+}
+
 /// Seals and stores an API-key secret under the caller's connection, so a creation or a verified edit can
 /// carry it inside the same transaction as the row it belongs to. Bumps the generation on every write,
 /// including the first, so a verdict formed against generation 1 is never confused with the row before it
@@ -485,48 +570,14 @@ impl Store {
             self.count_credential_read();
             self.park_on_credential_hold();
         }
-        let read = self.read_credentials(account_id);
+        let read = credentials_in(
+            &self.conn.lock().expect(LOCK_POISONED),
+            &self.key,
+            account_id,
+        );
         #[cfg(any(test, feature = "debug-hooks"))]
         self.park_after_credential_read();
         read
-    }
-
-    fn read_credentials(&self, account_id: &str) -> Result<Option<CredentialBundle>, StoreError> {
-        let conn = self.conn.lock().expect(LOCK_POISONED);
-        let row: Option<CredentialRow> = conn
-            .query_row(
-                "SELECT generation, sealed, nonce, issued_at, expires_at, refresh_expires_at, scopes, lifecycle_generation \
-                 FROM credentials WHERE account_id = ?1",
-                params![account_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
-            )
-            .optional()?;
-        let Some((
-            generation,
-            sealed,
-            nonce,
-            issued_at,
-            expires_at,
-            refresh_expires_at,
-            scopes,
-            lifecycle_generation,
-        )) = row
-        else {
-            return Ok(None);
-        };
-
-        let tokens = open_tokens(&self.key, account_id, generation, &nonce, &sealed)?;
-
-        Ok(Some(CredentialBundle {
-            access_token: Secret::new(&tokens.access_token),
-            refresh_token: tokens.refresh_token.as_deref().map(Secret::new),
-            issued_at,
-            expires_at,
-            refresh_expires_at,
-            scopes,
-            generation: generation as u64,
-            lifecycle_generation: lifecycle_generation as u64,
-        }))
     }
 
     /// The bookkeeping fields of an account's credential without opening its sealed blob, for a view that
@@ -1024,6 +1075,53 @@ impl Store {
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
+    /// Reads the account's row and its credential bundle and opens the refresh attempt under their lineage, in one
+    /// transaction. `reads_bundle` says whether the row lets the refresh go on to its bundle: where it declines, the
+    /// method answers the row with no bundle and `Declined` and reads no credential, so a bundle that cannot be read
+    /// hides no refusal that the row alone decides. `open` says whether the row and the bundle let the refresh go on.
+    /// Both run under the store's lock, so they read no store.
+    pub fn read_for_refresh(
+        &self,
+        account_id: &str,
+        reads_bundle: impl FnOnce(&AccountRow) -> bool,
+        open: impl FnOnce(&AccountRow, &CredentialBundle) -> bool,
+    ) -> Result<Option<RefreshRead>, StoreError> {
+        let mut conn = self.conn.lock().expect(LOCK_POISONED);
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let Some(account) = account_in(&tx, account_id)? else {
+            return Ok(None);
+        };
+        if !reads_bundle(&account) {
+            return Ok(Some(RefreshRead {
+                account,
+                attempt: RefreshAttempt::Declined,
+                bundle: None,
+            }));
+        }
+        let bundle = credentials_in(&tx, &self.key, account_id)?;
+        let attempt = match bundle.as_ref().filter(|&bundle| open(&account, bundle)) {
+            Some(bundle) => open_attempt_in(
+                &tx,
+                account_id,
+                account.incarnation,
+                account.lifecycle_generation,
+                bundle.generation,
+                self.now_ms(),
+            )?
+            .map_or(RefreshAttempt::Pending, RefreshAttempt::Opened),
+            None => RefreshAttempt::Declined,
+        };
+        tx.commit()?;
+        Ok(Some(RefreshRead {
+            account,
+            attempt,
+            bundle,
+        }))
+    }
+
+    /// Opens an attempt under a lineage of the caller's choice, for a test that stages one. The refresh job opens its
+    /// own through `read_for_refresh`, under the lineage of the row and the bundle it read.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn open_refresh_attempt(
         &self,
         account_id: &str,
@@ -1032,21 +1130,15 @@ impl Store {
         credential_generation: u64,
     ) -> Result<u64, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
-        let pending: bool = conn.query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM refresh_attempts WHERE account_id = ?1 AND ({IN_FLIGHT_WHERE}))"),
-            params![account_id],
-            |row| row.get(0),
-        )?;
-        if pending {
-            return Err(StoreError::AttemptPending);
-        }
-        let now = self.now_ms();
-        conn.execute(
-            "INSERT INTO refresh_attempts (account_id, incarnation, lifecycle_generation, credential_generation, started_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![account_id, incarnation as i64, lifecycle_generation as i64, credential_generation as i64, now],
-        )?;
-        Ok(conn.last_insert_rowid() as u64)
+        open_attempt_in(
+            &conn,
+            account_id,
+            incarnation,
+            lifecycle_generation,
+            credential_generation,
+            self.now_ms(),
+        )?
+        .ok_or(StoreError::AttemptPending)
     }
 
     /// Settles an attempt, but only one that is still open: unresolved, or resolved uncertain, as `PENDING_WHERE`

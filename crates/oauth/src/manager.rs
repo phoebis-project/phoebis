@@ -9,8 +9,8 @@ use std::time::Duration;
 use futures::stream::{FuturesUnordered, StreamExt};
 use phoebis_profile::Profile;
 use phoebis_store::{
-    AccountRow, AccountState, AttemptOutcome, CredentialBundle, Identity, Secret, StateCause,
-    Store, StoreError,
+    AccountRow, AccountState, AttemptOutcome, CredentialBundle, Identity, RefreshAttempt,
+    RefreshRead, Secret, StateCause, Store, StoreError,
 };
 use phoebis_transport::control::ControlClient;
 use phoebis_transport::response::ResponseHead;
@@ -909,77 +909,79 @@ impl Inner {
         // Read ahead of the store reads, so a pairing or a disconnect committed anywhere under this refresh shows as
         // a moved epoch when the result is published.
         let epoch = self.epoch(account_id);
+        // Read ahead of the store too, so the checks that run under the store's lock take no lock of the manager.
+        let backoff = self.holding_off(account_id);
+        // One state of the store, so the refresh token that goes out belongs to the row that was read.
+        let read = self.store.read_for_refresh(
+            account_id,
+            |account| row_refusal(account, held).is_none(),
+            |account, bundle| {
+                row_refusal(account, held).is_none()
+                    && bundle_stop(bundle, held, observed_generation, backoff.as_ref()).is_none()
+            },
+        );
         // A failure names the sign-in of the row that the job read, as its token does, so a joined caller of another
         // sign-in can tell that the refresh was not its own.
-        let account = self
-            .store
-            .account(account_id)
+        let read = read
             .map_err(store_failure)
-            .and_then(|account| account.ok_or(RefreshFailure::Unpaired))
+            .and_then(|read| read.ok_or(RefreshFailure::Unpaired))
             .map_err(|failure| Failed {
                 failure,
                 sign_in: held,
             })?;
-        let sign_in = Some(account.sign_in());
-        self.refresh_row(account_id, account, epoch, observed_generation, held)
+        let sign_in = Some(read.account.sign_in());
+        self.refresh_row(account_id, read, epoch, observed_generation, held, backoff)
             .await
             .map_err(|failure| Failed { failure, sign_in })
     }
 
-    /// The job behind its row read: the checks of the row and its bundle, the token request and its ending.
+    /// The job behind its store read: the walk of the checks of the row and its bundle, the token request and its
+    /// ending.
     async fn refresh_row(
         &self,
         account_id: &str,
-        account: AccountRow,
+        read: RefreshRead,
         epoch: u64,
         observed_generation: u64,
         held: Option<(u64, u64)>,
+        backoff: Option<RefreshFailure>,
     ) -> Result<AccessToken, RefreshFailure> {
-        // A sign-in that landed since the caller's read is not rotated on the word of the earlier one's 401.
-        if held.is_some_and(|held| account.sign_in() != held) {
-            return Err(RefreshFailure::Stale);
+        let RefreshRead {
+            account,
+            attempt,
+            bundle,
+        } = read;
+        if let Some(failure) = row_refusal(&account, held) {
+            return Err(failure);
         }
-        match account.state {
-            AccountState::Disconnected => return Err(RefreshFailure::Disconnected),
-            AccountState::ReauthRequired => return Err(RefreshFailure::ReauthRequired(None)),
-            _ => {}
-        }
-        let bundle = self
-            .store
-            .credentials(account_id)
-            .map_err(store_failure)?
-            .ok_or(RefreshFailure::Unpaired)?;
-        // A disconnect and a new pairing between the two reads put the next sign-in's bundle beside the held row. Its
-        // refresh token is not the call's to spend, and the commit's fence would refuse what the upstream rotated.
-        if held.is_some_and(|(_, lifecycle)| bundle.lifecycle_generation != lifecycle) {
-            return Err(RefreshFailure::Stale);
-        }
-
-        // Someone else finished a refresh between the caller's read and this job winning the slot, so the
-        // stored bundle is already the answer; rotating again would spend a refresh token that has just
-        // been replaced. It replaces the entry the caller read too, or every later call would come back here.
-        if bundle.generation != observed_generation {
-            return self.publish(&account, bundle, epoch);
+        let bundle = bundle.ok_or(RefreshFailure::Unpaired)?;
+        match bundle_stop(&bundle, held, observed_generation, backoff.as_ref()) {
+            Some(BundleStop::Stale) => return Err(RefreshFailure::Stale),
+            // Someone else finished a refresh between the caller's read and this job winning the slot, so the
+            // stored bundle is already the answer. Rotating again would spend a refresh token that has just been
+            // replaced. It replaces the entry the caller read too, or every later call would come back here.
+            Some(BundleStop::Moved) => return self.publish(&account, bundle, epoch),
+            Some(BundleStop::HoldingOff(failure)) => {
+                return self.stored_or(&account, &bundle, failure)
+            }
+            None => {}
         }
 
-        if let Some(failure) = self.holding_off(account_id) {
-            return self.stored_or(&account, &bundle, failure);
-        }
-
-        let attempt = match self.store.open_refresh_attempt(
-            account_id,
-            account.incarnation,
-            account.lifecycle_generation,
-            bundle.generation,
-        ) {
-            Ok(attempt) => attempt,
+        let attempt = match attempt {
+            RefreshAttempt::Opened(attempt) => attempt,
             // A refresh is still running elsewhere, so the upstream may already hold a rotated refresh token
             // and sending the stored one again would spend a credential that is possibly dead; one resolved
             // uncertain is retried after the manager's floor instead.
-            Err(StoreError::AttemptPending) => {
+            RefreshAttempt::Pending => {
                 return self.stored_or(&account, &bundle, RefreshFailure::Quarantined)
             }
-            Err(error) => return Err(store_failure(error)),
+            // A read whose checks let the refresh go on opens its attempt or meets one in flight, so this answers a
+            // store that broke that.
+            RefreshAttempt::Declined => {
+                return Err(RefreshFailure::Unavailable(
+                    "the store opened no refresh attempt".into(),
+                ))
+            }
         };
         tracing::debug!(attempt, "refresh attempt opened");
 
@@ -1299,6 +1301,50 @@ fn store_failure(error: StoreError) -> RefreshFailure {
         StoreError::Stale | StoreError::Disconnected => RefreshFailure::Disconnected,
         other => RefreshFailure::Unavailable(format!("store: {other}")),
     }
+}
+
+/// What a refresh's bundle decides where it does not let the refresh go on to its token request.
+enum BundleStop {
+    /// The backoff read ahead of the store holds, with the failure it answers.
+    HoldingOff(RefreshFailure),
+    /// Another refresh committed since the caller read the bundle's generation.
+    Moved,
+    /// The bundle is of another lifecycle than the held sign-in's.
+    Stale,
+}
+
+/// The refusal that the row alone decides for a refresh, or `None` where the row lets it go on to its bundle. It reads
+/// nothing but its arguments, since the store asks it under its lock and the job's walk asks it again behind the read.
+fn row_refusal(account: &AccountRow, held: Option<(u64, u64)>) -> Option<RefreshFailure> {
+    // A sign-in that landed since the caller's read is not rotated on the word of the earlier one's 401.
+    if held.is_some_and(|held| account.sign_in() != held) {
+        return Some(RefreshFailure::Stale);
+    }
+    match account.state {
+        AccountState::Disconnected => Some(RefreshFailure::Disconnected),
+        AccountState::ReauthRequired => Some(RefreshFailure::ReauthRequired(None)),
+        _ => None,
+    }
+}
+
+/// What the bundle decides for a refresh whose row lets it go on, in the job's order, or `None` where the refresh goes
+/// on to its token request. `backoff` is the answer of the backoff read ahead of the store. It reads nothing but its
+/// arguments, for the reason `row_refusal` gives.
+fn bundle_stop(
+    bundle: &CredentialBundle,
+    held: Option<(u64, u64)>,
+    observed_generation: u64,
+    backoff: Option<&RefreshFailure>,
+) -> Option<BundleStop> {
+    // A bundle of another lifecycle than the held pair's beside a row of that pair is a credential that outlived its
+    // row's sign-in, and its refresh token is not the call's to spend.
+    if held.is_some_and(|(_, lifecycle)| bundle.lifecycle_generation != lifecycle) {
+        return Some(BundleStop::Stale);
+    }
+    if bundle.generation != observed_generation {
+        return Some(BundleStop::Moved);
+    }
+    backoff.cloned().map(BundleStop::HoldingOff)
 }
 
 /// The states that hand out no credential, refused before any bundle is read. A refresh answers its own failure

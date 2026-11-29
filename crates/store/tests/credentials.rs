@@ -1,6 +1,6 @@
 use phoebis_store::{
     crypto, AccountKind, AccountRow, AccountState, AttemptOutcome, Identity, NewBundle,
-    OutcomeWord, Secret, StateCause, StorageKey, Store, StoreError,
+    OutcomeWord, RefreshAttempt, Secret, StateCause, StorageKey, Store, StoreError,
 };
 use serde_json::json;
 
@@ -547,6 +547,45 @@ fn only_one_refresh_attempt_can_be_pending() {
         store.pending_refresh_attempts().unwrap().len(),
         1,
         "uncertain attempts stay listed for recovery"
+    );
+}
+
+#[test]
+fn a_refresh_read_whose_row_declines_reads_no_credential() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = StorageKey::generate();
+    let path = dir.path().join("router.sqlite");
+    let store = Store::open(&path, &key, wall()).unwrap();
+    store.insert_account(&account("a")).unwrap();
+    store
+        .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
+        .unwrap();
+    drop(store);
+    // Bytes that the key does not open, so a read of the credential fails the whole read.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute(
+        "UPDATE credentials SET sealed = zeroblob(length(sealed)) WHERE account_id = 'a'",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let store = Store::open(&path, &key, wall()).unwrap();
+
+    let declined = store.read_for_refresh("a", |_| false, |_, _| true);
+    assert!(
+        matches!(
+            &declined,
+            Ok(Some(read))
+                if read.bundle.is_none() && matches!(read.attempt, RefreshAttempt::Declined)
+        ),
+        "a row that declines is answered with no bundle and no attempt"
+    );
+    assert!(
+        matches!(
+            store.read_for_refresh("a", |_| true, |_, _| true),
+            Err(StoreError::Crypto)
+        ),
+        "a row that lets the refresh go on reads the credential"
     );
 }
 

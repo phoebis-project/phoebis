@@ -10,8 +10,8 @@ use phoebis_profile::{
     fixtures::{control_head, control_response, ControlFixture},
 };
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, NewBundle, OutcomeWord, Secret, StateCause, StorageKey,
-    Store,
+    AccountKind, AccountRow, AccountState, NewBundle, OutcomeWord, RefreshAttempt, Secret,
+    StateCause, StorageKey, Store,
 };
 use phoebis_transport::{
     connector_builder,
@@ -2012,6 +2012,65 @@ async fn a_replay_refused_after_a_re_pairing_leaves_the_replacement_serving() {
         mgr.acquire_for(&row, None).await.unwrap().secret.expose(),
         "paired",
         "so does a leg still carrying the row it was admitted on"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_refresh_that_meets_an_attempt_in_flight_sends_nothing_and_answers_quarantined() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![], now).await;
+    store
+        .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
+        .unwrap();
+    // Another refresh of the account in flight, opened through the store's read as the job opens its own.
+    let staged = store.read_for_refresh("a", |_| true, |_, _| true).unwrap();
+    assert!(matches!(
+        staged.map(|read| read.attempt),
+        Some(RefreshAttempt::Opened(_))
+    ));
+
+    let answer = mgr.acquire("a").await;
+    assert!(
+        matches!(answer, Err(AcquireError::Quarantined)),
+        "{answer:?}"
+    );
+    assert_eq!(
+        token_posts(&up),
+        0,
+        "the refresh token of an attempt in flight is not sent again"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_refresh_of_a_row_marked_under_a_warm_cache_sends_nothing() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![], now.clone()).await;
+    // 200 s left of a 400 s lifetime, outside the 100 s margin, so the first acquisition warms the cache unrefreshed.
+    store
+        .commit_credentials("a", 1, 1, None, None, &old_bundle(1_200_000))
+        .unwrap();
+    let row = store.account("a").unwrap().unwrap();
+    assert_eq!(
+        mgr.acquire_for(&row, None).await.unwrap().secret.expose(),
+        "old"
+    );
+    store
+        .set_state("a", AccountState::ReauthRequired, StateCause::AuthFailed)
+        .unwrap();
+    // Inside the margin, so the warm row's acquisition starts the refresh, which reads the marked row.
+    now.store(1_150_000, Ordering::SeqCst);
+
+    let answer = mgr.acquire_for(&row, None).await;
+    assert!(
+        matches!(answer, Err(AcquireError::ReauthRequired(None))),
+        "{answer:?}"
+    );
+    assert_eq!(
+        token_posts(&up),
+        0,
+        "a marked account's refresh token is not sent"
     );
     up.shutdown().await;
 }
