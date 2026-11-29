@@ -3727,6 +3727,32 @@ async fn a_held_probes_write_off_reaches_the_ledger_behind_the_save() {
     waits_for_the_save_that_lands(&r, &conn, "horizon").await;
 }
 
+/// The registry refuses the shutdown's save, so main's row still holds the released probe and the next start settles
+/// it. A flush behind the close sends nothing to the ledger, so the probe counts once.
+#[tokio::test]
+async fn a_flush_behind_a_shutdown_whose_save_failed_sends_no_settlement() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    a_saved_probe_on_main(&mut r).await;
+    refuse_agent_rows(&r);
+    r.state("main", "released").await;
+    r.engine.shutdown().await;
+    let mut marks = 0;
+    settle_ledger(&r, &mut marks).await;
+    assert_eq!(
+        wasted_now(&r),
+        BTreeMap::new(),
+        "the shutdown's save failed and sent nothing to the ledger"
+    );
+    r.engine.flush_persisted().await;
+    settle_ledger(&r, &mut marks).await;
+    assert_eq!(
+        wasted_now(&r),
+        BTreeMap::new(),
+        "a flush behind the close sends nothing to the ledger"
+    );
+}
+
 /// A save that fails keeps the roll's cutoff, so the dropped day's counters stay in the registry until the save that
 /// lands carries the purge.
 #[tokio::test]

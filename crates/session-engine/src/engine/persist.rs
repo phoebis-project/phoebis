@@ -255,9 +255,9 @@ impl Inner {
     }
 
     /// The batch the dirty sets name, read as the map stands now, each row with the revision it was read at, and the
-    /// settlements held for a save. No dirty entry is cleared here: `acknowledge` does that once the save has landed. A
-    /// dirty row whose record left the map without a removal, which only `close` does, is carried by nothing and
-    /// retired with the rest. A filed set of reported facts goes as its report filed it, whatever the map holds.
+    /// settlements held for a save. No dirty entry is cleared here: `acknowledge` does that once the save has landed.
+    /// `close` takes the records out of the map and leaves their marks, and `flush_blocking` reads no snapshot behind
+    /// it. A filed set of reported facts goes as its report filed it, whatever the map holds.
     pub(crate) fn persist_snapshot(&mut self, now: i64) -> Snapshot {
         let mut snapshot = Snapshot {
             settled: self.warming.take_settlements_after_save(),
@@ -903,7 +903,16 @@ impl Engine {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let now = self.now();
-        let mut snapshot = self.lock().persist_snapshot(now);
+        let mut snapshot = {
+            let mut inner = self.lock();
+            // The maps are cleared, so a batch read here carries no agent's row, and neither an empty one nor a landed
+            // save says that the registry dropped a probe. Nothing is written, retired or released, and the next start
+            // settles each probe that the registry still holds.
+            if inner.cleared {
+                return;
+            }
+            inner.persist_snapshot(now)
+        };
         #[cfg(any(test, feature = "debug-hooks"))]
         self.hooks.raise(&self.hooks.persist_snapshots);
         let settled = std::mem::take(&mut snapshot.settled);

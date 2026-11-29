@@ -94,6 +94,8 @@ pub(crate) struct Inner {
     pub sessions: SessionsState,
     pub warming: WarmingState,
     pub closed: bool,
+    /// Set by `close` in the hold that clears the maps: a flush behind it would read the cleared maps as saved.
+    cleared: bool,
     /// The rows changed or removed since their last acknowledged save, each under the revision of its latest change.
     pub dirty: Dirty,
     /// Bumped by every touch, so a save that lands after a newer change still knows which change it carried.
@@ -311,6 +313,7 @@ impl Engine {
         }
         inner.sessions.clear();
         inner.warming.clear();
+        inner.cleared = true;
         self.cancel.cancel();
     }
 }
@@ -333,6 +336,7 @@ impl Inner {
             ),
             warming: WarmingState::new(timing, limits.max_retained_bytes),
             closed: false,
+            cleared: false,
             dirty: Dirty::default(),
             revision: 0,
             persist_failing: false,
