@@ -875,6 +875,7 @@ const OBSTACLE_HINT: Record<string, string> = {
   cooldown: 'in a cooldown',
   credits: 'its usage credits unavailable for fast mode',
   floor: 'at the Pace floor',
+  no_fit: 'behind an account that fits the request better',
   operator: 'held by an operator',
   overage: 'in overage',
   ranked: 'ranked behind the account chosen',
@@ -1670,10 +1671,10 @@ function projectionTitle(c: RecordCandidate, now: number): string | null {
 
 /**
  * The time a pin could stay before its window that binds reaches the ceiling, unbounded where nothing binds. A spent
- * member states no runway, so it reads null.
+ * member states no runway, and neither does a member inside its wind-down whose runway is null, so each reads null.
  */
-const runwayText = (fit: string, ms: number | null): string | null => (fit === 'spent' ? null : ms === null ? 'unbounded' : ms === 0 ? 'none' : span(ms));
-/** A candidate's runway cell, a dash for a candidate with no fit and for a spent one. */
+const runwayText = (fit: string, ms: number | null): string | null => (fit === 'spent' || (fit === 'ending' && ms === null) ? null : ms === null ? 'unbounded' : ms === 0 ? 'none' : span(ms));
+/** A candidate's runway cell, a dash for a candidate with no fit, a spent one or an ending one with no runway. */
 const runwayWord = (c: RecordCandidate) => (c.fit === null ? '-' : (runwayText(c.fit, c.runwayMs) ?? '-'));
 
 /** A spend window's lines: the share over the reset, and the estimate's word where no head has named the reset yet. */
@@ -2179,7 +2180,7 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
       }
       add('Moved by', plain(caused ? "the account's state" : RULE_MOVES.has(reason) ? `${words(reason)} rule` : FAILOVER_MOVES.has(reason) ? 'failover' : words(reason || 'move')));
       // A move the gate read carries its verdict, and the detail carries a null runway where no window bounds it. A
-      // landing on a spent member states no runway, so its null draws no line.
+      // landing on a spent member, or on one inside its wind-down, states no runway, so its null draws no line.
       const fit = str(d.fit);
       if (fit !== null) {
         const runway = runwayText(fit, num(d.runway_ms));

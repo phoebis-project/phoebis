@@ -2312,13 +2312,16 @@ function SpeedCard({ axis, points, error, loading, partial }: { axis: TimeAxis; 
 }
 
 /** The destination fits in the gate's order, so a reason's bar reads from its best landings to its worst. */
-const MOVE_FITS = ['fits', 'rewrite_only', 'least_bad', 'unknown'];
+const MOVE_FITS = ['fits', 'rewrite_only', 'least_bad', 'ending', 'spent', 'unknown'];
 const fitRank = (fit: string) => (MOVE_FITS.includes(fit) ? MOVE_FITS.indexOf(fit) : MOVE_FITS.length);
+/** The series slot of `ending`: the palette's violet, which no status ink and no series of the card takes. */
+const ENDING_SLOT = 6;
 /**
- * A fit's segment in a status ink apart from the card's Rewrite tokens series: `fits` good, `rewrite only` warning,
- * `least bad` critical, and `unknown` (a move whose record carries no fit) the muted series ink.
+ * A fit's segment: `fits` good, `rewrite only` warning, `least bad` critical, and `spent` serious as its chip in the
+ * routing log. `ending` faults no landing, so it takes a series ink and no status ink, and `unknown` (a move whose
+ * record carries no fit) takes the muted series ink.
  */
-const fitColor = (ink: ChartInk, fit: string): string => (fit === 'fits' ? ink.good : fit === 'rewrite_only' ? ink.warning : fit === 'least_bad' ? ink.critical : ink.muted);
+const fitColor = (ink: ChartInk, fit: string): string => (fit === 'fits' ? ink.good : fit === 'rewrite_only' ? ink.warning : fit === 'least_bad' ? ink.critical : fit === 'spent' ? ink.serious : fit === 'ending' ? ink.series[ENDING_SLOT] : ink.muted);
 
 function RewritesCard({ answer, axis, error, inForce, partial }: { answer: RewritesAnswer | null; axis: TimeAxis; error: string | null; inForce: ReadonlySet<AnalyticsControl>; partial: PartialEnds }) {
   const ink = useChartInk();

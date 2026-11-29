@@ -131,6 +131,8 @@ the first release, 0.1.0.
 - In a session view the Cache warming tab counts probe rows whatever the Include probes toggle says, and the partial
   note names its bound in rows of the request log.
 - The Peak 5-hour utilization card of the Analytics view lists in its tooltip the accounts that its legend lists.
+- The Analytics bars of moves by fit draw `ending` and `spent` at their place in the router's order, each in an ink of
+  its own, the Runway of a candidate inside its wind-down reads a dash, and the verdict `no fit` gains a hover.
 
 ## 0.1.0
 

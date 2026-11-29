@@ -785,11 +785,11 @@ test('the candidate cells word every verdict and its chip', () => {
   assert.deepEqual(verdict({ verdict: 'source', windows: { five_hour: window5h(1, ms(15, 42)), seven_day: window5h(0.5, null) } }), ['source', '5h spent', null]);
 });
 
-test("the candidate's Runway reads unbounded where the gate read a fit and no runway, none at 0 and a dash where it read no fit or the fit spent", () => {
-  // The record leaves the runway out where no burn bounds it, where it passes the binding window's reset and on a
-  // member that has no allowance left.
+test("the candidate's Runway reads unbounded where the gate read no runway, none at 0 and a dash where it read no fit, the fit spent or an ending member with no runway", () => {
+  // The record leaves the runway out where no burn bounds it, where it passes the binding window's reset, on a member
+  // that has no allowance left and on a member inside its wind-down.
   const runway = (o) => d.candidateCells(candidate(o), record(), NOW).runway;
-  assert.deepEqual([runway({ fit: 'fits', runwayMs: null }), runway({ fit: 'least_bad', runwayMs: 0 }), runway({ fit: null, runwayMs: null }), runway({ fit: 'spent', runwayMs: null })], ['unbounded', 'none', '-', '-']);
+  assert.deepEqual([runway({ fit: 'fits', runwayMs: null }), runway({ fit: 'least_bad', runwayMs: 0 }), runway({ fit: null, runwayMs: null }), runway({ fit: 'spent', runwayMs: null }), runway({ fit: 'ending', runwayMs: null })], ['unbounded', 'none', '-', '-', '-']);
 });
 
 test('the outcome rows read the cache tier off the deepest map entry and pending before it', () => {

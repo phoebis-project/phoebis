@@ -756,7 +756,7 @@ const MOVE_TURNS: PinMigrationReason[] = ['cooldown', 'shed', 'cooldown', 'spent
  * The destination fit each hour's moves are filed under, in turn beside the reason. A turn of another length than the
  * reasons' gives two reasons different fits over a day.
  */
-const FIT_TURNS = ['fits', 'fits', 'rewrite_only', 'fits', 'least_bad', 'fits', 'unknown'];
+const FIT_TURNS = ['fits', 'ending', 'rewrite_only', 'fits', 'least_bad', 'spent', 'unknown'];
 
 /**
  * The account rollups' moves into each account by reason and by the destination's fit, with the cache the first

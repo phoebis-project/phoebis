@@ -23550,7 +23550,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       segments: [...li.querySelectorAll('.hbars__seg')].map((seg) => seg.getAttribute('title') ?? ''),
       total: li.querySelector('.hbars__value')?.textContent?.trim() ?? '',
     }));
-    const ORDER = ['fits', 'rewrite_only', 'least_bad', 'unknown'];
+    const ORDER = ['fits', 'rewrite_only', 'least_bad', 'ending', 'spent', 'unknown'];
     const want = Object.keys(answer?.moves ?? {})
       .sort((a, b) => a.localeCompare(b))
       .map((reason) => ({
