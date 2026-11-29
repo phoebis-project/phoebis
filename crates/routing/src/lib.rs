@@ -64,8 +64,8 @@ pub use task::{
     AccountProjection, AccountSlowDown, BandWeight, BurnRates, LoadCounts, PinSlowDown,
     PinStanding, ProbeHolds, RegimeFit, RegimeRates, ReloadError, RenewalEnd, Report, RouterConfig,
     RouterEvent, RouterGone, RouterHandle, SelectAnswer, SlowDownSpan, WindowProjection,
-    WindowRestart, WriterStatus, COMMANDS, PIN_CREATED, PIN_EXPIRED, PIN_MIGRATED, RESET_SLACK_MS,
-    SPENT_MARGIN, UNATTRIBUTED_POOL, WINDOW_DROP_POINTS, WRITER_DEPTH,
+    WindowRestart, WriterStatus, COMMANDS, DROP_WAIT_MS, PIN_CREATED, PIN_EXPIRED, PIN_MIGRATED,
+    RESET_SLACK_MS, SPENT_MARGIN, UNATTRIBUTED_POOL, WINDOW_DROP_POINTS, WRITER_DEPTH,
 };
 #[cfg(any(test, feature = "debug-hooks"))]
 pub use task::{LoopPark, ReportHold};

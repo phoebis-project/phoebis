@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use phoebis_oauth::ClaimOutcome;
 use phoebis_routing::{
     account_window_id, is_weekly_window, same_reset, whole_points, UtilizationSample,
-    WindowReading, HOUR_MS, WINDOW_DROP_POINTS,
+    WindowReading, DROP_WAIT_MS, WINDOW_DROP_POINTS,
 };
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, Statement};
@@ -17,8 +17,10 @@ use crate::query::{in_list, LIMIT_RESET_CLAIMED, WINDOW_DROPPED, WINDOW_RESET};
 use crate::LedgerError;
 
 /// How long before a drop a used claim of its account still joins it. The drop is dated at the poll that writes its
-/// event, the first or the second poll after the use, so it stands up to two poll intervals behind the claim.
-const CLAIM_JOIN_MS: i64 = HOUR_MS;
+/// event, the poll behind the answer of the account's profile read and at the latest the first poll past
+/// `DROP_WAIT_MS` behind the fall. The join spans twice that wait, so a drop written at the wait's end still joins a
+/// claim used up to half an hour less one poll interval ahead of the fall.
+const CLAIM_JOIN_MS: i64 = 2 * DROP_WAIT_MS;
 
 /// One weekly reset an account met in range, a used limit reset or a plan change that cleared its window, or its term's
 /// end read as a reset: what the unused allowance route lists.

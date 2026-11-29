@@ -705,7 +705,9 @@ impl QuotaPoll {
     /// router's own use of the account's windows and the class places the account among the paid sources. A profile
     /// that reports no plan is stored and flags the account plan ended, and one that reports a plan clears a flag that
     /// stands. A stored Team or Enterprise document whose tier `tables` holds no capacity row for logs one warning per
-    /// account and tier.
+    /// account and tier. A read that answers, with a plan or with none, tells the router through
+    /// `RouterHandle::profile_answered` behind its store and its reload, so a weekly fall that waits on the read is
+    /// written at the next poll.
     pub async fn refresh_profile(&self, account: &AccountRow) {
         self.read_profile(account, PROFILE_SOURCE).await;
     }
@@ -727,18 +729,21 @@ impl QuotaPoll {
         // admin views show what it says.
         match answer {
             Ok(profile) if reports_no_plan(&profile.raw) => {
-                self.flag_plan_ended(account, &profile, source).await;
+                if self.flag_plan_ended(account, &profile, source).await {
+                    self.tell_profile_answered(account).await;
+                }
                 ProfileRead::NoPlan
             }
             Ok(profile) => {
                 let term = || Self::stored_term(&self.store, &account.id);
                 let before = term();
-                if let Err(error) = self.store.set_profile(
+                let landed = if let Err(error) = self.store.set_profile(
                     &account.id,
                     &profile.raw.to_string(),
                     &profile.subscription,
                 ) {
                     tracing::warn!(account = %account.id, %error, "the profile could not be stored");
+                    false
                 } else {
                     let after = term();
                     // The store's resolution decides the plan, so a usage-based Enterprise seat, which resolves
@@ -746,17 +751,28 @@ impl QuotaPoll {
                     if let Some((Some(tier), _, Some(plan))) = &after {
                         warn_unpriced_tier(&self.tables, self.usage.now(), &account.id, plan, tier);
                     }
-                    if before != after {
-                        if let Err(error) = self.router.reload().await {
-                            tracing::debug!(
-                                account = %account.id,
-                                %error,
-                                "the router did not reload for a new tier, class or plan"
-                            );
+                    if before == after {
+                        true
+                    } else {
+                        match self.router.reload().await {
+                            Ok(()) => true,
+                            Err(error) => {
+                                tracing::debug!(
+                                    account = %account.id,
+                                    %error,
+                                    "the router did not reload for a new tier, class or plan"
+                                );
+                                false
+                            }
                         }
                     }
-                }
+                };
                 self.restore_plan(account, &profile.raw).await;
+                // The router compares a waiting fall's pair with the one its snapshot holds, so a read whose store or
+                // reload failed tells it nothing, and the fall waits for the next read or for its bound.
+                if landed {
+                    self.tell_profile_answered(account).await;
+                }
                 ProfileRead::Plan
             }
             Err(UsageError::Fault(fault)) => {
@@ -773,24 +789,28 @@ impl QuotaPoll {
     /// Stores the document the read found and flags the account plan ended at the read's instant unless a flag stands,
     /// so the routing reads it as past its end. While the flag stands the account answers the found document's plan
     /// and tier, the readings taken before the end keeping the plan and the tier they were priced under, and the state
-    /// stays as it is, since a renewed plan lifts the flag without a re-pair.
+    /// stays as it is, since a renewed plan lifts the flag without a re-pair. Answers whether the document's store, the
+    /// flag's write and the reload it ran landed.
     async fn flag_plan_ended(
         &self,
         account: &AccountRow,
         profile: &ProfileResponse,
         source: &'static str,
-    ) {
+    ) -> bool {
         self.usage.plan_ended(&account.id);
         let before = Self::stored_term(&self.store, &account.id);
         // Stored before the flag, so the flag's reload brings the found plan and tier to the routing with it.
-        if let Err(error) =
+        let stored = if let Err(error) =
             self.store
                 .set_profile(&account.id, &profile.raw.to_string(), &profile.subscription)
         {
             tracing::warn!(account = %account.id, %error, "the profile could not be stored");
-        }
+            false
+        } else {
+            true
+        };
         let at = self.usage.now();
-        match self.store.set_plan_ended(&account.id, at) {
+        let flagged = match self.store.set_plan_ended(&account.id, at) {
             Ok(true) => {
                 let organization = &profile.raw["organization"];
                 let word = |key: &str| organization[key].as_str().unwrap_or("-").to_string();
@@ -803,26 +823,54 @@ impl QuotaPoll {
                 );
                 self.ledger
                     .record(plan_ended(&account.id, at, source, &profile.raw));
-                if let Err(error) = self.router.reload().await {
-                    tracing::debug!(account = %account.id, %error, "the router did not reload for an ended plan");
+                match self.router.reload().await {
+                    Ok(()) => true,
+                    Err(error) => {
+                        tracing::debug!(account = %account.id, %error, "the router did not reload for an ended plan");
+                        false
+                    }
                 }
             }
             // Neither a flag that stands nor the document's store bumps the revision, so a document that moved the
             // stored term reloads the router here, as a read that finds a plan does.
             Ok(false) => {
-                if before != Self::stored_term(&self.store, &account.id) {
-                    if let Err(error) = self.router.reload().await {
-                        tracing::debug!(
-                            account = %account.id,
-                            %error,
-                            "the router did not reload for a new tier, class or plan"
-                        );
+                if before == Self::stored_term(&self.store, &account.id) {
+                    true
+                } else {
+                    match self.router.reload().await {
+                        Ok(()) => true,
+                        Err(error) => {
+                            tracing::debug!(
+                                account = %account.id,
+                                %error,
+                                "the router did not reload for a new tier, class or plan"
+                            );
+                            false
+                        }
                     }
                 }
             }
             Err(error) => {
-                tracing::warn!(account = %account.id, %error, "the ended plan could not be stored")
+                tracing::warn!(account = %account.id, %error, "the ended plan could not be stored");
+                false
             }
+        };
+        stored && flagged
+    }
+
+    /// `RouterHandle::profile_answered` for the account's holder. Only a router that has stopped refuses the call, as at
+    /// a shutdown, so the line goes at `debug`, as a failed reload's does.
+    async fn tell_profile_answered(&self, account: &AccountRow) {
+        if let Err(error) = self
+            .router
+            .profile_answered(&account.id, account.incarnation)
+            .await
+        {
+            tracing::debug!(
+                account = %account.id,
+                %error,
+                "the router did not take the profile read's answer"
+            );
         }
     }
 

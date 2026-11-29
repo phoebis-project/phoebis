@@ -3,6 +3,7 @@
 //! polled account is read once an interval on its own phase and backs off alone on a 429.
 mod common;
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -12,13 +13,13 @@ use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_ledger::{
-    hourly_window_samples, latest_quota, lead_over_pace, HourlyWindowSample, LedgerConfig,
-    PlanTables, QuotaPoll, QuotaSampleRecord, SampleSource, Sampled, POLL_INTERVAL,
+    hourly_window_samples, latest_quota, lead_over_pace, unused_allowance, HourlyWindowSample,
+    LedgerConfig, PlanTables, QuotaPoll, QuotaSampleRecord, SampleSource, Sampled, POLL_INTERVAL,
 };
 use phoebis_oauth::{ClaimOutcome, PollOutcome};
 use phoebis_routing::{
-    EvidenceSource, Report, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
-    SEVEN_DAY_FABLE,
+    EvidenceSource, Report, RouterEvent, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR,
+    SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, Identity, NewBundle, Secret, StateCause, StorageKey,
@@ -2193,6 +2194,143 @@ async fn a_restart_read_s_hold_that_ends_past_the_next_slot_moves_the_slot_s_pol
         (usage_asked(&up, A), profile_asked(&up, A)),
         (2, 1),
         "the slot's poll at the hold's end"
+    );
+    up.shutdown().await;
+}
+
+/// `USAGE` with the week fallen to 2 percent under its unchanged reset, as a used limit reset or a plan change leaves
+/// it.
+const USAGE_AFTER_A_FALL: &[u8] = br#"{"five_hour":{"utilization":12.5,"resets_at":"2026-09-13T15:00:00+00:00"},"seven_day":{"utilization":2.0,"resets_at":"2026-09-18T00:00:00+00:00"},"cinder_cove":{"utilization":99.0,"resets_at":null},"limits":[{"kind":"weekly_scoped","group":"weekly","percent":42,"resets_at":"2026-09-18T00:00:00+00:00","scope":{"model":{"display_name":"Fable"}}}],"extra_usage":{"is_enabled":true,"monthly_limit":5000,"used_credits":1234,"utilization":0.2468,"currency":"USD"}}"#;
+
+fn usage_after_a_fall() -> Respond {
+    Respond::Json {
+        status: 200,
+        headers: vec![],
+        body: USAGE_AFTER_A_FALL.to_vec(),
+    }
+}
+
+/// Reads account `a`'s profile once under `profile_rule` and reloads, so the readings of the polls behind it name the
+/// pair it stored: a side that either reading of a fall does not name counts as unchanged.
+async fn store_first_pair(h: &Harness) {
+    let row = h.store.account("a").unwrap().unwrap();
+    QuotaPoll {
+        ledger: h.ledger.clone(),
+        router: h.router.clone(),
+        store: h.store.clone(),
+        tables: Arc::new(PlanTables::shipped()),
+        usage: h.usage.clone().unwrap(),
+    }
+    .refresh_profile(&row)
+    .await;
+    h.router.reload().await.unwrap();
+}
+
+/// The unused allowance route's rows of account `a` as `(window, source)`, once the ledger holds one, read with time
+/// moving since the ledger writes the router's events behind it.
+async fn allowance_rows(h: &Harness) -> Vec<(String, String)> {
+    resumed(wait_for(Duration::from_secs(5), || {
+        let rows = h
+            .db
+            .read_blocking(|c| unused_allowance(c, &["a".into()], 0, i64::MAX, &BTreeMap::new()))
+            .unwrap();
+        (!rows.is_empty()).then(|| {
+            rows.into_iter()
+                .map(|row| (row.window, row.source))
+                .collect()
+        })
+    }))
+    .await
+}
+
+#[tokio::test]
+async fn a_fall_whose_profile_read_answers_behind_the_next_poll_is_written_as_a_plan_change() {
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    let h = harness_with_poll(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    store_first_pair(&h).await;
+    // The restart read that the fall asks for fails, and the 900 s slot's own read finds a Team plan on another tier.
+    up.add_credential_rule(
+        A,
+        "/api/oauth/profile",
+        team_on_the_pro_tier_profile_rule().respond,
+    );
+    up.push_credential_rule(A, "/api/oauth/profile", answering(500));
+    let paused = start_polling(&h, &up).await;
+
+    step_to(&h, &up, &paused, secs(302)).await;
+    up.add_credential_rule(A, "/api/oauth/usage", usage_after_a_fall());
+    // The 600 s slot reads the fall, the 900 s slot reads it again ahead of the answer, and the 1,200 s slot writes it.
+    step_to(&h, &up, &paused, secs(1_202)).await;
+    assert_eq!(
+        allowance_rows(&h).await,
+        [(SEVEN_DAY.to_string(), "plan_changed".to_string())]
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_fall_whose_profile_read_answers_with_the_same_pair_is_written_at_the_next_poll() {
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    let h = harness_with_poll(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    store_first_pair(&h).await;
+    let paused = start_polling(&h, &up).await;
+
+    step_to(&h, &up, &paused, secs(302)).await;
+    up.add_credential_rule(A, "/api/oauth/usage", usage_after_a_fall());
+    // The 600 s slot reads the fall, and its restart read stores the pair that the account holds and reloads nothing.
+    step_to(&h, &up, &paused, secs(902)).await;
+    assert_eq!(
+        allowance_rows(&h).await,
+        [(SEVEN_DAY.to_string(), "claim".to_string())]
+    );
+    up.shutdown().await;
+}
+
+/// The weekly drops among the router's events since the last read, as `(window, before, after, pair_changed)`, read
+/// behind a round trip through the router, so a report sent ahead of it has had its turn.
+async fn drops_of(
+    h: &Harness,
+    events: &mut tokio::sync::broadcast::Receiver<RouterEvent>,
+) -> Vec<(String, f64, f64, bool)> {
+    resumed(h.router.samples()).await.unwrap();
+    std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|event| match event {
+            RouterEvent::WindowDropped {
+                window,
+                utilization_before,
+                utilization,
+                pair_changed,
+                ..
+            } => Some((window, utilization_before, utilization, pair_changed)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_fall_that_no_profile_read_answers_is_written_once_the_wait_has_passed() {
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    // A failure that arms no hold.
+    up.add_credential_rule(A, "/api/oauth/profile", answering(500));
+    let h = harness_with_poll(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    let mut events = h.router.subscribe_events();
+    let paused = start_polling(&h, &up).await;
+
+    step_to(&h, &up, &paused, secs(302)).await;
+    // The fall's first reading, at 302 s on the routing clock.
+    report_head(&h, "a", SEVEN_DAY, 0.10).await;
+    resumed(h.router.samples()).await.unwrap();
+    up.add_credential_rule(A, "/api/oauth/usage", usage_after_a_fall());
+    step_to(&h, &up, &paused, secs(2_102)).await;
+    let drops = drops_of(&h, &mut events).await;
+    assert!(
+        drops.is_empty(),
+        "the 2,100 s slot stands 2 seconds inside the wait: {drops:?}"
+    );
+    step_to(&h, &up, &paused, secs(2_402)).await;
+    assert_eq!(
+        drops_of(&h, &mut events).await,
+        [(SEVEN_DAY.to_string(), 0.40, 0.02, false)]
     );
     up.shutdown().await;
 }

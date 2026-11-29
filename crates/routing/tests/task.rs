@@ -12837,25 +12837,24 @@ async fn a_poll_more_than_five_points_under_the_stored_weekly_reading_under_one_
         .await;
     handle.samples().await.unwrap();
     // Six points under the stored figure on one window and five on the other two, under the reset each stored reading
-    // names. The two figures of 0.55 to 0.50, subtracted as floats, read more than 0.05. The poll behind it reads the
-    // same figures and writes the event.
-    for at in [2_000, 3_000] {
-        handle
-            .report(observed(
-                "a",
-                weekly_poll(
-                    at,
-                    reset,
-                    &[
-                        (SEVEN_DAY, 0.44),
-                        (SEVEN_DAY_FABLE, 0.45),
-                        ("seven_day_opus", 0.50),
-                    ],
-                ),
-            ))
-            .await;
-        handle.samples().await.unwrap();
-    }
+    // names. The two figures of 0.55 to 0.50, subtracted as floats, read more than 0.05. The poll behind the profile
+    // read's answer reads the same figures and writes the event.
+    let fallen = |at| {
+        weekly_poll(
+            at,
+            reset,
+            &[
+                (SEVEN_DAY, 0.44),
+                (SEVEN_DAY_FABLE, 0.45),
+                ("seven_day_opus", 0.50),
+            ],
+        )
+    };
+    handle.report(observed("a", fallen(2_000))).await;
+    handle.samples().await.unwrap();
+    handle.profile_answered("a", 1).await.unwrap();
+    handle.report(observed("a", fallen(3_000))).await;
+    handle.samples().await.unwrap();
     let event = next_event(&mut events).await;
     assert_eq!(
         dropped_of(&event),
@@ -13025,7 +13024,8 @@ async fn a_poll_that_names_no_five_hour_reset_once_the_stored_reset_is_reached_s
 }
 
 #[tokio::test]
-async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_reading_alone() {
+async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_reading_and_at_each_poll_until_a_profile_read_answers(
+) {
     let store = seeded_oauth(&["a", "b", "c"]);
     let now = Arc::new(AtomicI64::new(4_000));
     let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
@@ -13050,7 +13050,7 @@ async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_r
         "a first reading shows no fall"
     );
 
-    // The head that opens the pending drop shows the restart, and the later head and the poll read the same one.
+    // The head that opens the pending drop shows the restart, and the later head reads the same one.
     handle
         .report(observed("a", seven_day_head(2_000, reset, 0.10)))
         .await;
@@ -13069,6 +13069,20 @@ async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_r
         none(),
         "a later head under the pending drop"
     );
+    handle
+        .report(observed(
+            "a",
+            weekly_poll(2_800, reset, &[(SEVEN_DAY, 0.10)]),
+        ))
+        .await;
+    handle.samples().await.unwrap();
+    assert_eq!(
+        restarts_of(&mut restarts),
+        vec![("a".to_string(), 1)],
+        "a poll under a fall that no read answered asks again"
+    );
+    no_further_event(&mut events).await;
+    handle.profile_answered("a", 1).await.unwrap();
     handle
         .report(observed(
             "a",
@@ -13127,6 +13141,45 @@ async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_r
     );
 }
 
+#[tokio::test]
+async fn a_poll_of_a_holder_paired_again_writes_no_drop_of_the_holder_before_it() {
+    let store = seeded_oauth(&["a"]);
+    let now = Arc::new(AtomicI64::new(4_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let mut events = handle.subscribe_events();
+    let reset = 7 * 24 * HOUR;
+    for report in [
+        weekly_poll(1_000, reset, &[(SEVEN_DAY, 0.60)]),
+        weekly_poll(2_000, reset, &[(SEVEN_DAY, 0.10)]),
+    ] {
+        handle.report(observed("a", report)).await;
+        handle.samples().await.unwrap();
+    }
+    store.delete_account("a", "test").unwrap();
+    store
+        .insert_account(&AccountRow::for_tests("a", AccountKind::Oauth))
+        .unwrap();
+    handle.reload().await.unwrap();
+    // The new holder's profile read answers, and its first poll reads the same week at the old holder's fallen figure.
+    handle.profile_answered("a", 2).await.unwrap();
+    handle
+        .report(Report::Sample {
+            account_id: "a".into(),
+            sample: weekly_poll(3_000, reset, &[(SEVEN_DAY, 0.10)]),
+            incarnation: 2,
+            source_request_id: None,
+        })
+        .await;
+    handle.samples().await.unwrap();
+    let drops: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|event| dropped_of(event).is_some())
+        .collect();
+    assert!(
+        drops.is_empty(),
+        "the old holder's pending fall left with it: {drops:?}"
+    );
+}
+
 /// A head's sample of the 7-day window under `reset`.
 fn seven_day_head(at: i64, reset: i64, utilization: f64) -> UtilizationSample {
     sample(at).with(
@@ -13153,11 +13206,18 @@ async fn a_poll_after_a_head_s_fall_compares_the_figure_the_head_found_and_not_t
         weekly_poll(1_000, reset, &[(SEVEN_DAY, 0.61)]),
         // The fold stores the head's 0.40 as 0.41, the top of the head's percent.
         seven_day_head(2_000, reset, 0.40),
-        weekly_poll(3_000, reset, &[(SEVEN_DAY, 0.30)]),
     ] {
         handle.report(observed("a", report)).await;
         handle.samples().await.unwrap();
     }
+    handle.profile_answered("a", 1).await.unwrap();
+    handle
+        .report(observed(
+            "a",
+            weekly_poll(3_000, reset, &[(SEVEN_DAY, 0.30)]),
+        ))
+        .await;
+    handle.samples().await.unwrap();
     let event = next_event(&mut events).await;
     assert_eq!(
         dropped_of(&event),
@@ -13181,12 +13241,19 @@ async fn a_poll_that_writes_no_drop_clears_the_figure_a_head_found() {
         // Three points under the 0.61 the head found: no drop.
         weekly_poll(3_000, reset, &[(SEVEN_DAY, 0.58)]),
         weekly_poll(3_500, reset, &[(SEVEN_DAY, 0.40)]),
-        // The poll behind the first reading of the fall writes the event.
-        weekly_poll(4_000, reset, &[(SEVEN_DAY, 0.40)]),
     ] {
         handle.report(observed("a", report)).await;
         handle.samples().await.unwrap();
     }
+    // The poll behind the profile read that the poll at 3,500 asked for writes the event.
+    handle.profile_answered("a", 1).await.unwrap();
+    handle
+        .report(observed(
+            "a",
+            weekly_poll(4_000, reset, &[(SEVEN_DAY, 0.40)]),
+        ))
+        .await;
+    handle.samples().await.unwrap();
     let event = next_event(&mut events).await;
     assert_eq!(
         dropped_of(&event),
@@ -13235,6 +13302,7 @@ async fn a_fall_that_a_poll_reads_first_writes_its_event_at_the_next_poll_with_t
     // The profile read that the fall asked for found the account upgraded.
     upgraded(&store, "a");
     handle.reload().await.unwrap();
+    handle.profile_answered("a", 1).await.unwrap();
     handle
         .report(observed(
             "a",
@@ -13273,6 +13341,7 @@ async fn a_fall_under_a_reading_that_names_no_pair_writes_no_pair_change() {
     }
     upgraded(&store, "a");
     handle.reload().await.unwrap();
+    handle.profile_answered("a", 1).await.unwrap();
     handle
         .report(observed(
             "a",

@@ -3681,6 +3681,38 @@ fn a_drop_within_the_hour_after_a_used_claim_lists_a_row_where_the_claim_names_i
 }
 
 #[test]
+fn a_drop_written_at_the_waits_end_still_joins_the_claim_used_ahead_of_its_fall() {
+    let (db, _dir) = common::temp_ledger();
+    let now = 100 * DAY;
+    let reset = now + 2 * DAY;
+    let used = now - DAY;
+    // One poll interval to the fall's first reading, the wait of half an hour and one poll interval to the writing
+    // poll. Eleven points left: only the claim's list reads the window cleared.
+    for row in [
+        used_claim("a", &["seven_day_fable"], used),
+        window_dropped("a", "seven_day_fable", 0.70, 0.11, reset, used + 2_400_000),
+    ] {
+        db.insert_event(&row).unwrap();
+    }
+    let rows = db
+        .read_blocking(|c| {
+            unused_allowance(c, &["a".into()], now - 30 * DAY, now, &BTreeMap::new())
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![reset_row(
+            "a",
+            "seven_day_fable",
+            reset,
+            1.0 - 0.70,
+            used + 2_400_000,
+            "claim"
+        )]
+    );
+}
+
+#[test]
 fn a_drop_before_an_ended_account_s_term_end_lists_its_row_and_a_drop_at_the_end_none() {
     let (db, _dir) = common::temp_ledger();
     let now = 100 * DAY;

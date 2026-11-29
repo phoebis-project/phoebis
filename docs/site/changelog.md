@@ -75,6 +75,9 @@ the first release, 0.1.0.
 - A usage reading no longer lifts the cooldown of a usage-based seat.
 - A seat's cooldown keeps the spend share that its refusal named, so a credits reading taken between the refusal and its
   record no longer sets it.
+- A window's drop now waits for the account's profile read to answer, so a plan change reads as one on the unused
+  allowance: the drop is written at the first poll behind the read's answer, which is the same poll as before where the
+  read answers ahead of the next poll, and at the first poll half an hour behind the fall where no read answers.
 
 ## 0.1.0
 

@@ -40,7 +40,7 @@ use crate::state::{
     standing_mark, trace_stands, wait_until, AccountTicket, BurnUnit, CreditsState, DroppedBlocks,
     EvidenceSource, InFlight, MemberSpend, Observation, OverageEvidence, PinRef, PinUsage,
     RateTable, Recorded, RoutingState, SharePricer, SlowDownEdge, SpendWindow, StateWrite,
-    UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, HEAD_PERCENT, SEVEN_DAY,
+    UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY,
     SEVEN_DAY_FABLE,
 };
 use crate::windows::MODEL_WINDOWS;
@@ -204,6 +204,11 @@ pub const SPENT_MARGIN: f64 = 0.02;
 /// reads a drop's window cleared where the figure after stands under it.
 pub const WINDOW_DROP_POINTS: i64 = 5;
 
+/// How long a window's fall waits for the answer of its account's profile read before it is written with the pair
+/// as it stands. Half the span over which the ledger joins a drop to a claim, so a drop that is written at the
+/// wait's end still joins a claim used ahead of the fall.
+pub const DROP_WAIT_MS: i64 = HOUR_MS / 2;
+
 /// A utilization in whole points. Two figures rounded to the hundredth and then subtracted as floats can read 0.55 to
 /// 0.50 as more than 0.05.
 pub fn whole_points(utilization: f64) -> i64 {
@@ -217,6 +222,10 @@ struct PendingDrop {
     reset: i64,
     plan: Option<String>,
     tier: Option<String>,
+    /// The routing clock at the fall's first reading, from which `DROP_WAIT_MS` counts.
+    first_seen_at: i64,
+    /// Whether a read of the account's profile answered behind the fall's first reading.
+    answered: bool,
 }
 
 /// Whether one side of a pair, the plan or the tier, changed between two readings: both name it and the two differ. A
@@ -438,10 +447,10 @@ pub enum RouterEvent {
     },
     /// A weekly window fell by more than `WINDOW_DROP_POINTS` under the stored reading's reset, the trace a used limit
     /// reset or a plan change leaves: the stored figure before, the figure of the poll that writes the event, the
-    /// unchanged reset and the stored reading's plan and tier. The poll behind the reading that first showed the fall
-    /// writes and dates it, since a head after a use reads 0.00 before the upstream's own figure settles, and a poll
-    /// that reads the fall first asks for a read of the account's profile, whose pair the poll behind it compares
-    /// where that read ran.
+    /// unchanged reset and the stored reading's plan and tier. The fall's first reading asks for a read of the
+    /// account's profile, and the first poll behind that read's answer writes and dates the event, or, where no read
+    /// answers, the first poll `DROP_WAIT_MS` or more behind the first reading. A head after a use reads 0.00 before
+    /// the upstream's own figure settles, and the answer is what tells whether the pair changed.
     WindowDropped {
         account_id: String,
         window: String,
@@ -1295,6 +1304,11 @@ enum Command {
     ProbeHolds {
         reply: oneshot::Sender<ProbeHolds>,
     },
+    ProfileAnswered {
+        account_id: String,
+        incarnation: u64,
+        reply: oneshot::Sender<()>,
+    },
     Projections {
         pool_id: String,
         reply: oneshot::Sender<Vec<AccountProjection>>,
@@ -1625,7 +1639,8 @@ pub struct ProbeHolds {
 /// A plan window of the account started again out of turn: a later reset ahead of the stored one's turn with a fallen
 /// figure, a poll's reading of the 5-hour window that names no reset ahead of that turn with a fallen figure, or a
 /// weekly window's fall under its standing reset. The task sends it once per sample report that is the first to show a
-/// window's restart.
+/// window's restart, and once per poll report under a weekly window's fall that no profile read has answered inside
+/// `DROP_WAIT_MS`.
 #[derive(Clone, Debug)]
 pub struct WindowRestart {
     pub account_id: String,
@@ -1898,6 +1913,23 @@ impl RouterHandle {
         self.ask(|reply| Command::Reload { reply })
             .await?
             .map_err(ReloadError::Load)
+    }
+
+    /// Tells the routing task that a read of the account's profile answered and its pair is stored, with the router
+    /// reloaded where the pair changed. A pending fall of one of the account's windows is written at the next poll
+    /// behind it. An answer for a holder that the snapshot no longer names sets nothing.
+    pub async fn profile_answered(
+        &self,
+        account_id: &str,
+        incarnation: u64,
+    ) -> Result<(), RouterGone> {
+        let account_id = account_id.to_string();
+        self.ask(|reply| Command::ProfileAnswered {
+            account_id,
+            incarnation,
+            reply,
+        })
+        .await
     }
     /// The first call drains the queue and the writer, then answers `Ok(())`. A later one answers
     /// `Err(RouterGone)`, because the task it would ask has already stopped.
@@ -2207,9 +2239,10 @@ struct Task {
     #[cfg(any(test, feature = "debug-hooks"))]
     parked: Option<Vec<(Report, u64)>>,
     pending: Pending,
-    /// The weekly falls a head showed, per account and window, which the next poll under the same reset reads in place
-    /// of the stored reading. Kept in memory beside `spent_announced`, so a restart between the head and the poll loses
-    /// the drop.
+    /// The weekly falls a head or a poll showed, per account and window, each waiting for the answer of the account's
+    /// profile read or for `DROP_WAIT_MS`, which a later poll under the same reset reads in place of the stored
+    /// reading. Kept in memory beside `spent_announced`, so a restart before the writing poll loses the drop, and a
+    /// holder that `swap` forgets takes its own along.
     pending_drops: HashMap<(String, String), PendingDrop>,
     /// The reloads that arrived while a load ran, which one more load answers: the write each follows may postdate
     /// the running load's read.
@@ -4017,6 +4050,21 @@ impl Task {
                 holds.spent.sort();
                 let _ = reply.send(holds);
             }
+            Command::ProfileAnswered {
+                account_id,
+                incarnation,
+                reply,
+            } => {
+                // Answered once set, so a sample that the quota poll sends behind the call's return reads the flag.
+                if self.snapshot().holder(&account_id, incarnation).is_some() {
+                    for ((account, _), pending) in &mut self.pending_drops {
+                        if *account == account_id {
+                            pending.answered = true;
+                        }
+                    }
+                }
+                let _ = reply.send(());
+            }
             Command::Cooldowns { reply } => {
                 let _ = reply.send(self.state.cooldowns());
             }
@@ -5227,7 +5275,7 @@ impl Task {
         // A pause is not a reason to cancel: `enabled` governs routing and probes only, and an admitted request
         // finishes on its account. A disconnect or a deletion takes the credential away, so its streams end,
         // and so do those of a holder deleted and created again under its id since the previous snapshot.
-        // Samples and charges are keyed by id alone, so a moved holder's go here, before the purge.
+        // Samples, charges and pending drops are keyed by id alone, so a moved holder's go here, before the purge.
         for account in previous.accounts() {
             let held = next.holder(&account.id, account.incarnation);
             let moved = held.is_none();
@@ -5241,6 +5289,7 @@ impl Task {
             }
             if moved {
                 self.state.forget_sample(&account.id);
+                self.pending_drops.retain(|(id, _), _| *id != account.id);
             }
         }
         // The operator's Clear reaches the router as a store write and a reload, never as a report.
@@ -5644,13 +5693,13 @@ impl Task {
     /// The fall of a weekly window under one reset, read beside `window_edges`. The stored reading has to name a reset
     /// the new reading still stands under, since without one a fall under one reset reads like a new window. The first
     /// reading that shows a fall of more than `WINDOW_DROP_POINTS`, a head or a poll, emits nothing: it keeps the
-    /// stored figure, its reset and its pair as the window's pending drop, which a later head leaves as it is. A head
-    /// holds its fall since a head after a use reads 0.00 before the upstream's own figure settles, and a poll holds
-    /// its own so that the poll behind it compares the pair of the account's profile, which the first reading of a fall
-    /// asks to read again. The next poll under that reset reads the pending figure in place of the stored one and
-    /// clears it whether it emits or not, and a reading past the pending reset, or under another, clears it too.
-    /// Answers whether the reading is the first to show the fall, built from the stored reading with no pending drop
-    /// standing: the head that opens the pending drop, or a poll that finds none.
+    /// stored figure, its reset, its pair and its own instant as the window's pending drop, which a later head leaves
+    /// as it is. A head holds its fall since a head after a use reads 0.00 before the upstream's own figure settles,
+    /// and each reading holds it for the account's profile read, which the first reading asks for. A later poll under
+    /// that reset reads the pending figure in place of the stored one: one that shows no fall clears it, and one that
+    /// shows the fall writes the event once the read has answered or `DROP_WAIT_MS` has passed, and otherwise keeps it
+    /// and asks for the read again. A reading past the pending reset, or under another, clears it. Answers whether the
+    /// reading asks for the read: the first reading of a fall, and each poll that keeps one.
     fn window_drop(
         &mut self,
         account_id: &str,
@@ -5686,6 +5735,8 @@ impl Task {
                     reset,
                     plan: stored.plan.clone(),
                     tier: stored.tier.clone(),
+                    first_seen_at: now,
+                    answered: false,
                 };
                 (before, true)
             }
@@ -5695,7 +5746,11 @@ impl Task {
         {
             return false;
         }
-        if first {
+        // The event says whether the pair changed, so it waits for the one read that can know, and no longer than the
+        // span over which a drop still joins its claim.
+        let due =
+            !first && (before.answered || now.saturating_sub(before.first_seen_at) >= DROP_WAIT_MS);
+        if !due {
             self.pending_drops.insert(key, before);
             return true;
         }
