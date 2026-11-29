@@ -10197,13 +10197,19 @@ await forView(['/accounts', '/pools'], async () => {
   let page = await mount('/accounts/reserve');
   let dlg = await deletionDialog(page);
   const reserve = usesOf(dlg);
+  // The one confirm dialog that passes children, so the one place where body shows as the closing paragraph.
+  const last = dlg?.querySelector('.dialog__body')?.lastElementChild;
+  const closing = { tag: last?.tagName ?? null, text: last?.textContent ?? '' };
   buttonIn(dlg, 'Cancel')?.click();
   await page.settle(200);
   page.unmount();
   results.push({
-    name: "/accounts the deletion's dialog names each pool and key that selects the account (the mock's reserve under all, work and ci)",
-    ok: JSON.stringify(reserve) === JSON.stringify(['The pool all selects it for Connectors.', 'The pool work selects it for Connectors.', 'The key ci selects it for Artifacts.']),
-    missing: reserve,
+    name: "/accounts the deletion's dialog names each pool and key that selects the account and closes on what the delete removes (the mock's reserve under all, work and ci)",
+    ok:
+      JSON.stringify(reserve) === JSON.stringify(['The pool all selects it for Connectors.', 'The pool work selects it for Connectors.', 'The key ci selects it for Artifacts.']) &&
+      closing.tag === 'P' &&
+      closing.text.includes('reserve'),
+    missing: [...reserve, `${closing.tag} ${closing.text}`],
   });
   await api.createAccount({ id: 'departing', kind: 'oauth', label: 'Departing', secret: null });
   const story = (await api.listPools()).find((x) => x.id === 'work');
