@@ -80,6 +80,7 @@ the first release, 0.1.0.
   read answers ahead of the next poll, and at the first poll half an hour behind the fall where no read answers.
 - `recover-key` prints the counts that it announced, and a failed recovery names the schema version that the registry
   stands at. A script that matched a failure text by its words matches the new text.
+- The report at the end of an ordinary turn is no longer refused once and sent again.
 
 ## 0.1.0
 

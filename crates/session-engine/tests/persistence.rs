@@ -351,6 +351,15 @@ async fn the_generations_survive_so_the_next_state_report_is_not_a_409() {
     r.observe("main").await;
     r.observe("main").await;
     r.observe("sub").await;
+    // The release and the restart move each agent's counter of its reports, and the requests move its fence of a late
+    // result alone, so a save that wrote one counter in the other's place lists another value.
+    for agent in ["main", "sub"] {
+        r.state(agent, "released").await;
+        let released = r.request_generation(agent);
+        r.event(json!({"event": "agent_start", "agent_id": agent, "request_generation": released}))
+            .await
+            .unwrap();
+    }
     let listed = r
         .reregister()
         .await
@@ -393,6 +402,50 @@ async fn the_generations_survive_so_the_next_state_report_is_not_a_409() {
         .await
         .unwrap_or_else(|e| panic!("{agent} under its saved generation: {e:?}"));
     }
+}
+
+/// A row that 0.1.0 saved names the agent's generation and no counter of its reports, and the mod reports under the
+/// generation that the last answer named.
+#[tokio::test]
+async fn an_agents_row_saved_without_the_reports_counter_loads_and_takes_a_report_under_its_generation(
+) {
+    let mut r = rig(on_disk()).await;
+    r.engine.flush_persisted().await;
+    let (sessions, mut agents) = (
+        saved_sessions(&r),
+        r.h.store.load_engine_state().unwrap().agents,
+    );
+    for row in agents.iter_mut().filter(|row| row.agent_id == "main") {
+        let mut payload: Value = serde_json::from_str(&row.payload).unwrap();
+        let fields = payload.as_object_mut().expect("the payload is an object");
+        fields.remove("report_generation");
+        fields.insert("generation".into(), 4.into());
+        row.payload = payload.to_string();
+    }
+    r.h.store
+        .save_engine_state(&EngineBatch {
+            sessions,
+            agents,
+            ..EngineBatch::default()
+        })
+        .unwrap();
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.reregister().await;
+    // Through `event`, since `report` takes the generation that the registration listed.
+    let idle = r
+        .event(json!({
+            "event": "state",
+            "agent_id": "main",
+            "state": "idle",
+            "request_generation": 4
+        }))
+        .await;
+    assert_eq!(
+        idle.map(|ack| ack.request_generation)
+            .map_err(|refusal| refusal.code),
+        Ok(4)
+    );
 }
 
 #[tokio::test]

@@ -43,7 +43,8 @@ pub(crate) struct PersistedSession {
 }
 
 /// An agent's saved members of the session engine: its identity, its lifecycle with the held park in four members,
-/// and its request generation. The warming's members of the same agent ride the warming's row.
+/// and its two generations, the fence of a late result and the counter of its reports. The warming's members of the
+/// same agent ride the warming's row.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct PersistedAgent {
     pub id: String,
@@ -56,6 +57,10 @@ pub(crate) struct PersistedAgent {
     pub park_began: Option<i64>,
     pub park_ended_at: Option<i64>,
     pub generation: u64,
+    /// The generation of the agent's reports. `None` on a row saved before the member existed, which loads the counter
+    /// as the row's `generation`.
+    #[serde(default)]
+    pub report_generation: Option<u64>,
     /// When the released record leaves the engine, as `Agent.leaves_at` carries it, `None` on a record that is not
     /// released.
     pub leaves_at: Option<i64>,
@@ -118,6 +123,7 @@ impl PersistedAgent {
             park_began: agent.park.map(|held| held.began),
             park_ended_at: agent.park_ended_at,
             generation: agent.generation,
+            report_generation: Some(agent.report_generation),
             leaves_at: agent.leaves_at,
             last_activity: agent.last_activity,
             last_presence_at: agent.last_presence_at,
@@ -141,6 +147,7 @@ impl PersistedAgent {
                 }),
             park_ended_at: self.park_ended_at,
             generation: self.generation,
+            report_generation: self.report_generation.unwrap_or(self.generation),
             leaves_at: self.leaves_at,
             last_activity: self.last_activity,
             last_presence_at: self.last_presence_at,

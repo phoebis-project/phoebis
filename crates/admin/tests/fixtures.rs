@@ -2256,8 +2256,8 @@ async fn every_route_is_captured_and_holds_its_shape() {
     }
     // The mod releases `worker-2` and starts it again under the record's request generation before its next request,
     // so its recipe and its line read `registered` while its earlier request stays on record, and its pin reads ended
-    // until that request. The agent's generation moved with its request, so the release learns it from the refusal, as
-    // the mod does, and the start takes the one the release answered.
+    // until that request. The release names no generation, so it learns the current one from the refusal, as the mod
+    // does, and the start takes the one the release answered.
     let released = |request_generation: Option<u64>| {
         let mut body = j!({
             "protocol": 1,
@@ -2333,7 +2333,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
         }
         body
     };
-    // The agent's generation moved with its request, so the report learns it from the refusal, as the mod does.
+    // The report names no generation, so it learns the current one from the refusal, as the mod does.
     let (status, refused) =
         common::report_answer(&parts.keepalive, &key_secret, &agent_facts(None)).await;
     assert_ne!(status, 200, "a report under no generation is stale");
@@ -3642,8 +3642,8 @@ async fn every_route_is_captured_and_holds_its_shape() {
         json(response).await,
     );
     // Main goes idle and a tick opens its idle window, so the overview carries a pool's row with its ten buckets for
-    // the console to decode. It is read after the others, which show main busy. Main's generation moved with its
-    // request, so the report learns it from the refusal, as the mod does.
+    // the console to decode. It is read after the others, which show main busy. Main's report names no generation, so
+    // it learns the current one from the refusal, as the mod does.
     let idle = |request_generation: Option<u64>| {
         let mut body = j!({
             "protocol": 1,

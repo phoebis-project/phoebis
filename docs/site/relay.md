@@ -499,8 +499,9 @@ previous holder's sessions. Every body carries five fields, `protocol` (the inte
 ignored, so a report the mod got wrong never reads as one it got right. `sequence` rises with every report of a session:
 the mod sends the clock in epoch milliseconds, or one more than the previous report's when that is higher, so a session
 the mod registers again after a reload or a return to an earlier id never falls behind the sequence the router took
-last. An agent's reports carry `request_generation` once the router has named a generation for that agent. Main's agent
-id is `main`.
+last. An agent's reports carry `request_generation` once the router has named a generation for that agent. The
+generation of an agent's reports moves when the agent is released, when a released agent restarts, when a report sets
+the state `unknown` and when the session ends, and at no request. Main's agent id is `main`.
 
 | Event | Fields | What the router does |
 | --- | --- | --- |
@@ -581,7 +582,7 @@ without a registration. The eighteen codes, by status:
 | `agent_released` | 409 | An `activity`, an `agent_facts` or a `state` for an agent the router holds as released |
 | `instance_conflict` | 409 | A `session_start` for a session another instance holds, without the holder's id as `previous_instance_id` |
 | `instance_ended` | 409 | A report for a session that ended or whose lease lapsed, which only a `session_start` takes back |
-| `stale_request_generation` | 409 | An `activity`, an `agent_facts` or a `state` whose `request_generation` is not the agent's current one |
+| `stale_request_generation` | 409 | An `activity`, an `agent_facts` or a `state` whose `request_generation` is not the agent's current one, which moves at a release, at the restart of a released agent, at an `unknown` state and at the session's end |
 | `stale_sequence` | 409 | A `sequence` at or below the session's last |
 | `unknown_agent` | 409 | An `activity`, an `agent_facts` or a `state` for an agent the session does not hold |
 | `unknown_instance` | 409 | A report for a session the router does not hold under this key and its generation, or from an instance other than the holder |

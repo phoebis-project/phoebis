@@ -231,7 +231,13 @@ pub(crate) struct Agent {
     /// since the window starts at the later of it and `last_activity` and an older end never outranks a newer
     /// request.
     pub park_ended_at: Option<i64>,
+    /// The fence of a probe's result and of each late result of an ended observation. It moves at each end of an
+    /// observation and reaches no answer of the events route.
     pub generation: u64,
+    /// The generation of the agent's reports, which the events route compares with a report's `request_generation`. It
+    /// moves at a release, at the restart of a released agent, at a report of the state `unknown` and at the session's
+    /// end. No request and no probe moves it.
+    pub report_generation: u64,
     /// When a released record leaves the engine: the release plus the longest TTL of the pool's cache TTL policy,
     /// `None` on a record that is not released.
     pub leaves_at: Option<i64>,
@@ -250,6 +256,7 @@ impl Agent {
             park: None,
             park_ended_at: None,
             generation: 0,
+            report_generation: 0,
             leaves_at: None,
             last_activity: now,
             last_presence_at: None,
@@ -435,6 +442,11 @@ impl SessionsState {
         if was == AgentState::Parked && state == AgentState::Idle {
             agent.park_ended_at = Some(now);
         }
+        // A release and an `unknown` make each report written before them stale. The session's end releases each of
+        // its agents through here, so the end moves each agent's counter once.
+        if matches!(state, AgentState::Released | AgentState::Unknown) {
+            agent.report_generation += 1;
+        }
         agent.set_state(state);
     }
 
@@ -597,7 +609,7 @@ impl SessionsState {
         }
     }
 
-    /// Moves the agent's request generation for an observation that ended, so no late result about it lands.
+    /// Moves the agent's generation for an observation that ended, so no late result about it lands.
     pub(crate) fn end_observation(&mut self, key: &SessionKey, agent_id: &str) {
         if let Some(agent) = agent_mut(&mut self.entries, key, agent_id) {
             agent.generation += 1;

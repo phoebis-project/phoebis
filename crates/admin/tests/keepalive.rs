@@ -1384,7 +1384,7 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
         },
     ));
     // Main goes idle, and the next tick opens its idle window in the first bucket. The report goes out under the
-    // generation the registration answered, which main's request moved since.
+    // generation that the registration answered.
     common::report_as_the_mod(
         &parts.keepalive,
         &secret,

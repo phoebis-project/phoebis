@@ -416,6 +416,32 @@ async fn a_released_subagent_reaches_the_router_so_its_pin_leaves_the_next_round
     );
 }
 
+#[tokio::test]
+async fn a_state_report_behind_an_ordinary_turn_is_acknowledged_under_the_generation_the_prompt_was(
+) {
+    let mut r = rig(RigSpec::default()).await;
+    let prompted = r
+        .report(json!({"event": "activity", "agent_id": "main", "kind": "prompt"}))
+        .await
+        .unwrap();
+    r.observe("main").await;
+    // Through `event`, which sends the report once, since `report` would send it again under a refusal's generation.
+    let idle = r
+        .event(json!({
+            "event": "state",
+            "agent_id": "main",
+            "state": "idle",
+            "request_generation": prompted.request_generation
+        }))
+        .await;
+    assert_eq!(
+        idle.map(|ack| ack.request_generation)
+            .map_err(|refusal| refusal.code),
+        Ok(prompted.request_generation),
+        "the turn's own request moves no generation that a report meets"
+    );
+}
+
 /// The session's facts as a `session_facts` report through the events route leaves them on a rig of their own, read
 /// from the stored rows behind an awaited save, since the route's answer carries no fact. A set whose every member is
 /// absent leaves no stored row, so it reads as the default set.

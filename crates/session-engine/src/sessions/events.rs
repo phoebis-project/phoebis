@@ -525,7 +525,7 @@ fn agents_of(session: &Session) -> Vec<AckAgent> {
         .map(|a| AckAgent {
             agent_id: a.id.clone(),
             park: a.park.map(|held| held.park),
-            request_generation: a.generation,
+            request_generation: a.report_generation,
             state: a.state,
         })
         .collect()
@@ -600,14 +600,17 @@ impl SessionsState {
         let Some(agent) = agent_ref(&self.entries, key, agent_id) else {
             return Err(err("unknown_agent", 409));
         };
-        if request_generation != Some(agent.generation) {
+        if request_generation != Some(agent.report_generation) {
             return Err(err_for_generation(
                 "stale_request_generation",
-                agent.generation,
+                agent.report_generation,
             ));
         }
         if agent.state == AgentState::Released {
-            return Err(err_for_generation("agent_released", agent.generation));
+            return Err(err_for_generation(
+                "agent_released",
+                agent.report_generation,
+            ));
         }
         Ok(agent.state)
     }
@@ -694,7 +697,9 @@ impl SessionsState {
             // starts again as a registration starts it. The subagents stay released until the mod starts
             // them again, and every generation stays as the end left it.
             if has_main {
-                self.restart_agent(key, MAIN_AGENT, now);
+                agent_mut(&mut self.entries, key, MAIN_AGENT)
+                    .expect(AGENT_HELD)
+                    .resume(now);
                 main = MainStart::Revived;
             } else {
                 // Main's record left one cache TTL after the end, so a resume past it registers main anew as
@@ -752,7 +757,8 @@ impl SessionsState {
         agent_id: &str,
         request_generation: Option<u64>,
     ) -> Result<AgentStartKind, EventError> {
-        let existing = agent_ref(&self.entries, key, agent_id).map(|a| (a.state, a.generation));
+        let existing =
+            agent_ref(&self.entries, key, agent_id).map(|a| (a.state, a.report_generation));
         match existing {
             Some((state, generation)) => {
                 if state != AgentState::Released || request_generation != Some(generation) {
@@ -769,10 +775,11 @@ impl SessionsState {
         }
     }
 
+    /// The restart of a released agent by an `agent_start`, which makes each report written before it stale.
     pub(crate) fn restart_agent(&mut self, key: &SessionKey, agent_id: &str, now: i64) {
-        agent_mut(&mut self.entries, key, agent_id)
-            .expect(AGENT_HELD)
-            .resume(now);
+        let agent = agent_mut(&mut self.entries, key, agent_id).expect(AGENT_HELD);
+        agent.report_generation += 1;
+        agent.resume(now);
     }
 
     pub(crate) fn add_agent(&mut self, key: &SessionKey, agent_id: &str, now: i64) {
@@ -794,7 +801,7 @@ impl SessionsState {
             agents: None,
             instance_id: session.instance.clone(),
             lease_expires_ms: session.lease,
-            request_generation: agent.map(|a| a.generation).unwrap_or(0),
+            request_generation: agent.map(|a| a.report_generation).unwrap_or(0),
             sequence: session.sequence,
             session_id: key.1.clone(),
         }

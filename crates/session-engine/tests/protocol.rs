@@ -1341,6 +1341,28 @@ async fn a_start_before_a_released_agent_leaves_reuses_its_record_and_clears_the
     );
 }
 
+/// An `unknown` makes each report that the mod wrote before it stale, as a release does.
+#[tokio::test]
+async fn a_report_of_the_state_unknown_moves_the_generation_so_a_report_written_before_it_is_refused(
+) {
+    let mut r = rig(RigSpec::default()).await;
+    let unknown = r
+        .event(json!({
+            "event": "state",
+            "agent_id": "main",
+            "state": "unknown",
+            "request_generation": 0
+        }))
+        .await
+        .expect("a report under the generation that the registration answered");
+    assert_eq!(unknown.request_generation, 1);
+    assert_eq!(
+        idle_report(&mut r, "main", 0).await,
+        Some(("stale_request_generation".to_string(), Some(1)))
+    );
+    assert_eq!(idle_report(&mut r, "main", 1).await, None);
+}
+
 /// The leave is the longest TTL the pool's cache TTL policy names, read whatever its `enabled` says: a pool whose four
 /// TTLs are five minutes lets a released record go five minutes after the release.
 #[tokio::test]

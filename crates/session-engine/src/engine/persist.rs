@@ -432,7 +432,7 @@ impl Inner {
     }
 
     /// `discard` for a recipe the load does not keep. The generation stays: nothing from before the restart can
-    /// land, so no late result needs fencing off, and a kept generation keeps the mod's next report from a 409.
+    /// land, so no late result needs fencing off.
     fn discard_at_load(
         &mut self,
         key: &SessionKey,

@@ -770,10 +770,11 @@ pub async fn created_key_secret(app: &Router, cookie: &str, body: &str) -> Strin
 ///
 /// The report goes as the mod sends it: under the request generation the body carries, which the caller takes from
 /// the agent's last answer, and once more under the generation that a `stale_request_generation` refusal names, under
-/// the same sequence, which the refusal did not take. The engine moves an agent's generation at its real request with
-/// no answer in between. `body` is a JSON object, and `protocol` is filled with 1 where the body names none, and on a
-/// `session_start` `cache_warming` with `true` and `reported_facts` with the three kinds, each where the body names
-/// none.
+/// the same sequence, which the refusal did not take. The generation of an agent's reports moves at a release, at the
+/// restart of a released agent, at a report of the state `unknown` and at the session's end, so a report sent across
+/// such an event meets the refusal. `body` is a JSON object, and `protocol` is filled with 1 where the body names none,
+/// and on a `session_start` `cache_warming` with `true` and `reported_facts` with the three kinds, each where the body
+/// names none.
 pub async fn report_as_the_mod(
     engine: &Arc<Engine>,
     secret: &str,

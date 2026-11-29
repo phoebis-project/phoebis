@@ -567,12 +567,17 @@ async fn a_request_naming_another_instance_within_a_restored_sessions_window_cha
 }
 
 #[tokio::test]
-async fn a_stale_lifecycle_report_cannot_override_a_new_request() {
+async fn a_stale_lifecycle_report_cannot_override_a_restart() {
     let mut r = rig(RigSpec::default()).await;
     r.observe("main").await;
-    // A session-level answer carries main's generation as it stands before the new request.
+    // A session-level answer carries main's generation as it stands before the release and the restart.
     r.event(json!({"event": "heartbeat"})).await.unwrap();
     let old = r.request_generation("main");
+    r.state("main", "released").await;
+    let released = r.request_generation("main");
+    r.event(json!({"event": "agent_start", "agent_id": "main", "request_generation": released}))
+        .await
+        .unwrap();
     r.engine.observe(r.observed("new", "main", BODY));
     assert_eq!(
         r.post(
@@ -593,7 +598,7 @@ async fn a_stale_lifecycle_report_cannot_override_a_new_request() {
         "stale_request_generation"
     );
     assert_eq!(r.view("main").agent_state, Lifecycle::Busy);
-    // A late completion about the old request arms nothing: it is no longer pending.
+    // A late completion of `old` arms nothing, since no request of that id was observed.
     r.engine
         .observe(r.complete("old", Outcome::Succeeded, Some(usage(2_000, 0))));
     assert_eq!(r.view("main").next_probe_at, None);
@@ -1087,36 +1092,22 @@ async fn an_oversized_request_invalidates_only_its_own_agent() {
         .await
         .unwrap();
     r.observe("worker").await;
-    // A same-instance registration of the live session answers each agent's generation and touches no agent.
-    let before = r.reregister().await;
+    let main = r.view("main");
     let large = format!(
         r#"{{"model":"m","max_tokens":10,"messages":[{{"role":"user","content":"{}"}}]}}"#,
         "x".repeat(32 << 20)
     );
     r.engine.observe(r.observed("oversized", "worker", &large));
-    let after = r.reregister().await;
     let status = r.view("worker");
     assert!(
-        listed_generation(&after, "worker") > listed_generation(&before, "worker")
-            && status.next_probe_at.is_none()
-            && status.cause == Reason::RequestTooLarge,
+        status.next_probe_at.is_none() && status.cause == Reason::RequestTooLarge,
         "{status:?}"
     );
     assert_eq!(
-        listed_generation(&after, "main"),
-        listed_generation(&before, "main"),
+        r.view("main"),
+        main,
         "the child's request did not touch main"
     );
-}
-
-/// The generation a registration's answer lists for `agent`.
-fn listed_generation(ack: &Acked, agent: &str) -> u64 {
-    ack.agents
-        .iter()
-        .flatten()
-        .find(|a| a.agent_id == agent)
-        .map(|a| a.request_generation)
-        .unwrap_or_else(|| panic!("the registration lists {agent}"))
 }
 
 /// A billing line stamping a hash; its digits need not reproduce, since a stamp the replay cannot reach is
