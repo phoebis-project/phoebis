@@ -58,39 +58,39 @@ pub trait TlsPairs: Send + Sync {
     fn pairs(&self) -> Vec<PairFacts>;
 }
 
-/// What the keepalive engine stands at when a read runs: the gap counter and the last gap's instant, the three caps
-/// and the pools whose policy warms caches. Behind a trait, so this crate names no keepalive type, as `TlsPairs`
-/// keeps the listeners out of it.
+/// What the session engine stands at when a read runs: its two caps, and from its cache warming the gap counter, the
+/// last gap's instant, the byte cap and the pools whose policy warms caches. Behind a trait, so this crate names no
+/// type of the engine, as `TlsPairs` keeps the listeners out of it.
 #[derive(Debug)]
-pub struct KeepaliveStanding {
+pub struct EngineStanding {
     pub bus_gaps: u64,
     pub last_bus_gap_at: Option<i64>,
     /// The cache warming's cap, `retained`, its count against its max.
-    pub caps: Vec<KeepaliveCap>,
+    pub retained: EngineCap,
     /// The session engine's two caps, `sessions` then `agents`, each its count against its max.
-    pub session_caps: Vec<KeepaliveCap>,
+    pub session_caps: Vec<EngineCap>,
     /// The ids of the pools whose keepalive policy is on.
     pub warming: BTreeSet<String>,
 }
 
 #[derive(Debug)]
-pub struct KeepaliveCap {
+pub struct EngineCap {
     pub name: &'static str,
     pub count: usize,
     pub max: usize,
 }
 
-pub trait KeepaliveFacts: Send + Sync {
-    fn standing(&self) -> KeepaliveStanding;
+pub trait EngineFacts: Send + Sync {
+    fn standing(&self) -> EngineStanding;
 }
 
 pub struct AttentionParts {
     pub bus: Bus,
     pub clock: Clock,
+    pub engine: Arc<dyn EngineFacts>,
     /// The feature CA, read once at the start since nothing replaces it under a running router. `None` on a router
     /// without the feature listener, and `features.ca` then has no series.
     pub feature_ca: Option<FeatureCaFacts>,
-    pub keepalive: Arc<dyn KeepaliveFacts>,
     /// The ledger's degraded flag, its parked rows, the unpriced models its landing or a catalog listing saw, the
     /// routing conditions its fold wrote and the expiries between turns its rollups count. `None` where a harness
     /// builds no ledger, and then `writer_degraded` for the ledger reads 0 and none of `ledger_record_parked`,
@@ -128,7 +128,7 @@ pub enum AttentionError {
 pub struct Attention {
     clock: Clock,
     feature_ca: Option<FeatureCaFacts>,
-    keepalive: Arc<dyn KeepaliveFacts>,
+    keepalive: Arc<dyn EngineFacts>,
     ledger: Option<Ledger>,
     limit_reset_warning_days: u32,
     router: RouterHandle,
@@ -276,7 +276,7 @@ pub fn spawn(parts: AttentionParts) -> (Arc<Attention>, AttentionHandles) {
     let attention = Arc::new(Attention {
         clock: parts.clock,
         feature_ca: parts.feature_ca,
-        keepalive: parts.keepalive,
+        keepalive: parts.engine,
         ledger: parts.ledger,
         limit_reset_warning_days: parts.limit_reset_warning_days,
         router: parts.router,

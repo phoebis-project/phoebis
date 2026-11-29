@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use fake_upstream::FakeUpstream;
 use phoebis_attention::{
-    Attention, AttentionHandles, AttentionParts, KeepaliveCap, KeepaliveFacts, KeepaliveStanding,
-    PairFacts, TlsPairs,
+    Attention, AttentionHandles, AttentionParts, EngineCap, EngineFacts, EngineStanding, PairFacts,
+    TlsPairs,
 };
 use phoebis_bus::{
     Bus, Event, Kind as RequestKind, Origin, Outcome, RequestComplete, RequestObserved,
@@ -84,10 +84,10 @@ impl Rig {
         self.attention_over(usage, tls, None)
     }
 
-    /// The reader over a keepalive standing the case holds.
+    /// The reader over an engine standing the case holds.
     pub fn attention_with_keepalive(
         &self,
-        keepalive: Arc<dyn KeepaliveFacts>,
+        keepalive: Arc<dyn EngineFacts>,
     ) -> (Arc<Attention>, AttentionHandles) {
         self.attention_over(None, None, Some(keepalive))
     }
@@ -96,13 +96,13 @@ impl Rig {
         &self,
         usage: Option<Arc<UsageService>>,
         tls: Option<Arc<dyn TlsPairs>>,
-        keepalive: Option<Arc<dyn KeepaliveFacts>>,
+        keepalive: Option<Arc<dyn EngineFacts>>,
     ) -> (Arc<Attention>, AttentionHandles) {
         phoebis_attention::spawn(AttentionParts {
             bus: self.bus.clone(),
             clock: self.clock(),
+            engine: keepalive.unwrap_or_else(|| Arc::new(Standing::idle())),
             feature_ca: None,
-            keepalive: keepalive.unwrap_or_else(|| Arc::new(Standing::idle())),
             ledger: Some(self.ledger.clone()),
             limit_reset_warning_days: 5,
             router: self.router.clone(),
@@ -134,38 +134,39 @@ impl TlsPairs for Pairs {
 }
 
 /// The engine's standing as a case sets it, read whole on every call as the engine's would be.
-pub struct Standing(pub Mutex<KeepaliveStanding>);
+pub struct Standing(pub Mutex<EngineStanding>);
 
 impl Standing {
     pub fn idle() -> Standing {
-        Standing(Mutex::new(KeepaliveStanding {
+        Standing(Mutex::new(EngineStanding {
             bus_gaps: 0,
             last_bus_gap_at: None,
-            caps: Vec::new(),
+            // An idle engine still answers its byte cap, empty under its max.
+            retained: EngineCap {
+                name: "retained",
+                count: 0,
+                max: 100,
+            },
             session_caps: Vec::new(),
             warming: BTreeSet::new(),
         }))
     }
 }
 
-impl KeepaliveFacts for Standing {
+impl EngineFacts for Standing {
     // Field by field, as the engine builds a fresh standing on each read and the type derives no `Clone`.
-    fn standing(&self) -> KeepaliveStanding {
+    fn standing(&self) -> EngineStanding {
         let set = self.0.lock().unwrap();
-        let copied = |caps: &[KeepaliveCap]| -> Vec<KeepaliveCap> {
-            caps.iter()
-                .map(|cap| KeepaliveCap {
-                    name: cap.name,
-                    count: cap.count,
-                    max: cap.max,
-                })
-                .collect()
+        let copied = |cap: &EngineCap| EngineCap {
+            name: cap.name,
+            count: cap.count,
+            max: cap.max,
         };
-        KeepaliveStanding {
+        EngineStanding {
             bus_gaps: set.bus_gaps,
             last_bus_gap_at: set.last_bus_gap_at,
-            caps: copied(&set.caps),
-            session_caps: copied(&set.session_caps),
+            retained: copied(&set.retained),
+            session_caps: set.session_caps.iter().map(copied).collect(),
             warming: set.warming.clone(),
         }
     }

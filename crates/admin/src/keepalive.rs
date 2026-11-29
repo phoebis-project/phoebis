@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use phoebis_attention::{KeepaliveCap, KeepaliveFacts, KeepaliveStanding};
+use phoebis_attention::{EngineCap, EngineStanding};
 use phoebis_ledger::{read_overview_rollups, trailing_day_hours, UNATTRIBUTED};
 use phoebis_session_engine::{Engine, EngineStats, IdleReturns, Wasted, IDLE_AGE_BOUNDS_SECONDS};
 use utoipa::ToSchema;
@@ -99,14 +99,14 @@ pub struct EngineFacts {
     pub engine: Arc<Engine>,
 }
 
-impl KeepaliveFacts for EngineFacts {
-    fn standing(&self) -> KeepaliveStanding {
+impl phoebis_attention::EngineFacts for EngineFacts {
+    fn standing(&self) -> EngineStanding {
         let stats = self.engine.stats();
         let [sessions, agents, retained] = caps_of(&stats, &self.engine);
-        KeepaliveStanding {
+        EngineStanding {
             bus_gaps: stats.warming.bus_gaps,
             last_bus_gap_at: stats.warming.last_bus_gap_at,
-            caps: vec![retained],
+            retained,
             session_caps: vec![sessions, agents],
             warming: self.engine.warming(),
         }
@@ -115,19 +115,19 @@ impl KeepaliveFacts for EngineFacts {
 
 /// The two session caps, `sessions` and then `agents`, followed by the byte cap, `retained`. The overview's `limits`
 /// and the reader's standing both read them here, so the two never count a cap differently.
-fn caps_of(stats: &EngineStats, engine: &Engine) -> [KeepaliveCap; 3] {
+fn caps_of(stats: &EngineStats, engine: &Engine) -> [EngineCap; 3] {
     [
-        KeepaliveCap {
+        EngineCap {
             name: "sessions",
             count: stats.sessions.live,
             max: engine.session_caps().max_sessions,
         },
-        KeepaliveCap {
+        EngineCap {
             name: "agents",
             count: stats.sessions.agents,
             max: engine.session_caps().max_agents,
         },
-        KeepaliveCap {
+        EngineCap {
             name: "retained",
             count: stats.warming.retained_bytes,
             max: engine.limits().max_retained_bytes,

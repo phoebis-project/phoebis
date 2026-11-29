@@ -440,12 +440,12 @@ pub async fn run_until(
         phoebis_attention::spawn(phoebis_attention::AttentionParts {
             bus: bus.clone(),
             clock: clock.clone(),
+            engine: Arc::new(EngineFacts {
+                engine: keepalive.clone(),
+            }),
             feature_ca: feature_ca.as_ref().map(|(_, ca)| FeatureCaFacts {
                 cert_file: ca.facts().cert_file.clone(),
                 not_after_ms: ca.facts().leaf.not_after_ms,
-            }),
-            keepalive: Arc::new(EngineFacts {
-                engine: keepalive.clone(),
             }),
             ledger: Some(ledger.clone()),
             limit_reset_warning_days: config.usage.limit_reset_warning_days,

@@ -1633,10 +1633,10 @@ async fn build_app_bounded(
     let (attention, attention_handles) = phoebis_attention::spawn(AttentionParts {
         bus: bus.clone(),
         clock: clock.clone(),
-        feature_ca: None,
-        keepalive: Arc::new(EngineFacts {
+        engine: Arc::new(EngineFacts {
             engine: keepalive.clone(),
         }),
+        feature_ca: None,
         ledger: Some(ledger.clone()),
         limit_reset_warning_days: 5,
         router: router_handle.clone(),

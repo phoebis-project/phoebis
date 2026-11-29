@@ -23,9 +23,7 @@ use phoebis_store::{
 };
 use serde_json::json;
 
-use crate::{
-    AttentionError, FeatureCaFacts, KeepaliveCap, KeepaliveStanding, LedgerFacts, PairFacts,
-};
+use crate::{AttentionError, EngineCap, EngineStanding, FeatureCaFacts, LedgerFacts, PairFacts};
 
 /// How long after a run's first 429 the poll backoff condition holds, so a single 429 or a short run never reads 1.
 pub const BACKOFF_ATTENTION_AFTER_MS: i64 = 30 * 60 * 1_000;
@@ -488,7 +486,7 @@ fn cap_condition(
     seen: &mut HashSet<(Kind, String)>,
     kind: Kind,
     subject: Subject,
-    cap: &KeepaliveCap,
+    cap: &EngineCap,
     now: i64,
 ) -> Condition {
     let full = cap.max > 0 && cap.count * 100 >= cap.max * 90;
@@ -648,7 +646,7 @@ pub(crate) fn conditions(
     pairs: Option<&[PairFacts]>,
     feature_ca: Option<&FeatureCaFacts>,
     usage: Option<&UsageService>,
-    keepalive: &KeepaliveStanding,
+    keepalive: &EngineStanding,
     now: i64,
 ) -> Result<Vec<Condition>, AttentionError> {
     let snapshot = router.snapshot();
@@ -988,17 +986,15 @@ pub(crate) fn conditions(
             now,
         ));
     }
-    for cap in &keepalive.caps {
-        let subject = Subject::keepalive(&format!("{KEEPALIVE}.{}", cap.name));
-        out.push(cap_condition(
-            state,
-            &mut seen,
-            Kind::KeepaliveCap,
-            subject,
-            cap,
-            now,
-        ));
-    }
+    let retained = &keepalive.retained;
+    out.push(cap_condition(
+        state,
+        &mut seen,
+        Kind::KeepaliveCap,
+        Subject::keepalive(&format!("{KEEPALIVE}.{}", retained.name)),
+        retained,
+        now,
+    ));
     if let Some(expired) = ledger.map(|l| l.expired.as_slice()) {
         // An expiry counts where probing could have prevented it: on a pool that warms caches, under a key the
         // keepalive may probe for. The policy and the permission are read now, so an expiry from before a switch

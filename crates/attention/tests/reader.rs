@@ -14,8 +14,8 @@ use axum::http::Request;
 use common::*;
 use http_body_util::BodyExt;
 use phoebis_attention::{
-    Attention, AttentionError, Condition, KeepaliveCap, Kind, Link, PairFacts, Subject,
-    SubjectKind, BACKOFF_ATTENTION_AFTER_MS,
+    Attention, AttentionError, Condition, EngineCap, Kind, Link, PairFacts, Subject, SubjectKind,
+    BACKOFF_ATTENTION_AFTER_MS,
 };
 use phoebis_bus::{Kind as RequestKind, Origin, Outcome, QUEUE_DEPTH};
 use phoebis_ledger::{
@@ -66,6 +66,7 @@ async fn every_subject_a_kind_applies_to_has_a_series_at_zero_while_nothing_hold
             ("feature_account_unavailable", "business".to_string(), false),
             ("funding_required", "direct".to_string(), false),
             ("keepalive_bus_gaps", "keepalive".to_string(), false),
+            ("keepalive_cap", "keepalive.retained".to_string(), false),
             ("ledger_record_parked", "main".to_string(), false),
             ("limit_reset_ending", "business".to_string(), false),
             ("meter_drift", "business".to_string(), false),
@@ -85,7 +86,7 @@ async fn every_subject_a_kind_applies_to_has_a_series_at_zero_while_nothing_hold
          before any poll status exists, \
          its backoff and, as an account the poll asks, its limit resets about to end, \
          while every pool carries its parked records and its rounds without runway, each writer its state, \
-         and the keepalive engine its bus gaps and its expiries between turns"
+         and the keepalive engine its bus gaps, its byte cap and its expiries between turns"
     );
 }
 
@@ -110,6 +111,7 @@ async fn each_loaded_pair_has_a_series_of_both_certificate_kinds_at_zero_while_n
             ("feature_account_unavailable", "business".to_string(), false),
             ("funding_required", "direct".to_string(), false),
             ("keepalive_bus_gaps", "keepalive".to_string(), false),
+            ("keepalive_cap", "keepalive.retained".to_string(), false),
             ("ledger_record_parked", "main".to_string(), false),
             ("limit_reset_ending", "business".to_string(), false),
             ("meter_drift", "business".to_string(), false),
@@ -3224,7 +3226,7 @@ async fn a_session_cap_holds_its_item_from_ninety_percent_of_its_max() {
     let standing = Arc::new(Standing::idle());
     let (attention, _arm) = rig.attention_with_keepalive(standing.clone());
     let fill = |count| {
-        standing.0.lock().unwrap().session_caps = vec![KeepaliveCap {
+        standing.0.lock().unwrap().session_caps = vec![EngineCap {
             name: "sessions",
             count,
             max: 100,
@@ -3279,22 +3281,22 @@ async fn each_cap_reads_under_its_own_kind_with_the_subject_of_its_config_key() 
     {
         let mut set = standing.0.lock().unwrap();
         set.session_caps = vec![
-            KeepaliveCap {
+            EngineCap {
                 name: "sessions",
                 count: 4,
                 max: 4,
             },
-            KeepaliveCap {
+            EngineCap {
                 name: "agents",
                 count: 5,
                 max: 10,
             },
         ];
-        set.caps = vec![KeepaliveCap {
+        set.retained = EngineCap {
             name: "retained",
             count: 89,
             max: 100,
-        }];
+        };
     }
     let (attention, _arm) = rig.attention_with_keepalive(standing);
     let caps: Vec<_> = read(&attention, NOW)
