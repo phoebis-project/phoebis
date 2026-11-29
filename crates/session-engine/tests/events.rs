@@ -1,10 +1,13 @@
 //! The Go events and lifecycle suites over the reporting protocol: registration, sequences, generations and leases.
 mod common;
+use axum::http::{HeaderMap, Request, StatusCode};
 use common::*;
 use phoebis_session_engine::{
-    AgentState, CompanionState, Lifecycle, Reason, RecipeState, SessionCaps, SessionFacts,
+    events_router, AgentState, CompanionState, Lifecycle, Reason, RecipeState, SessionCaps,
+    SessionFacts, EVENTS_PATH,
 };
 use serde_json::json;
+use tokio::io::AsyncWriteExt;
 
 /// The secret of the second key `laptop`, which a case creates where it reports as that key's holder.
 const LAPTOP_SECRET: &str = "phoebis-laptop-key";
@@ -439,6 +442,107 @@ async fn a_state_report_behind_an_ordinary_turn_is_acknowledged_under_the_genera
             .map_err(|refusal| refusal.code),
         Ok(prompted.request_generation),
         "the turn's own request moves no generation that a report meets"
+    );
+}
+
+/// An answer of the events route as a case compares it: the status, the headers and the body less its `request_id`,
+/// since each answer carries the id of its own request.
+async fn without_request_id(
+    answer: axum::response::Response,
+) -> (StatusCode, HeaderMap, serde_json::Value) {
+    let (parts, body) = answer.into_parts();
+    let mut body: serde_json::Value =
+        serde_json::from_slice(&body.collect().await.unwrap().to_bytes()).unwrap();
+    body.as_object_mut().unwrap().remove("request_id");
+    (parts.status, parts.headers, body)
+}
+
+#[tokio::test]
+async fn a_session_start_under_an_earlier_generation_of_its_key_gets_the_relays_401_and_leaves_the_recipe(
+) {
+    let mut r = rig(RigSpec::default()).await;
+    let start = json!({
+        "protocol": 1,
+        "event": "session_start",
+        "session_id": "session",
+        "instance_id": "instance",
+        "sequence": 2,
+        "cache_warming": true,
+        "reported_facts": ["agents", "project", "title"]
+    });
+    let post = |secret: &str, body: axum::body::Body| {
+        Request::builder()
+            .method("POST")
+            .uri(EVENTS_PATH)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {secret}"))
+            .body(body)
+            .unwrap()
+    };
+    // The earlier holder's start is authenticated under the key's first generation and then waits at its body's read,
+    // so it reaches the engine's lock behind everything below, as a start that raced the key's second creation does.
+    let (body, mut writer, first_read) = held_body();
+    let held = tokio::spawn(events_router(r.engine.clone()).oneshot(post(KEY, body)));
+    first_read.await.unwrap();
+    // The operator deletes the key and creates it again, and the router reloads behind the creation, since the route
+    // reads the key off the router's snapshot.
+    const LATER_SECRET: &str = "phoebis-later-holder";
+    let mut key = r.h.store.api_key("desktop").unwrap().unwrap();
+    r.h.store.delete_api_key("desktop", "test").unwrap();
+    key.secret_digest = r.h.store.api_key_digest(LATER_SECRET).to_vec();
+    key.prefix = phoebis_store::key_prefix(LATER_SECRET);
+    r.h.store.insert_api_key(&key, "test").unwrap();
+    r.h.router.reload().await.unwrap();
+    r.event_as(
+        LATER_SECRET,
+        json!({
+            "event": "session_start",
+            "session_id": "session",
+            "instance_id": "later"
+        }),
+    )
+    .await
+    .unwrap();
+    // Under the later secret, since the relay refuses the earlier one by now and the engine arms nothing on a request
+    // of another generation than the session's.
+    let mut request = relay_common::request_from_fixture(
+        phoebis_profile::fixtures::inference_head(phoebis_profile::fixtures::FixtureKind::ApiKey),
+        BODY.as_bytes(),
+        LATER_SECRET,
+    );
+    relay_common::set_header(&mut request, "x-claude-code-session-id", "session");
+    relay_common::set_header(&mut request, "x-claude-code-agent-id", "main");
+    relay_common::set_header(&mut request, "anthropic-beta", "test-beta");
+    let answer = r.h.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(answer.status(), 200);
+    let id = relay_common::outcome(&answer).request_id;
+    let _ = answer.into_body().collect().await.unwrap();
+    r.pump(Some(&id)).await;
+
+    writer
+        .write_all(&serde_json::to_vec(&start).unwrap())
+        .await
+        .unwrap();
+    drop(writer);
+    let refused = held.await.unwrap().unwrap();
+    // The earlier secret is one the registry no longer holds, so the route's refusal of it at the key's check is the
+    // relay's answer for such a secret.
+    let unknown = events_router(r.engine.clone())
+        .oneshot(post(
+            KEY,
+            axum::body::Body::from(serde_json::to_vec(&start).unwrap()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        without_request_id(refused).await,
+        without_request_id(unknown).await,
+        "the start of the earlier generation gets the relay's 401 for a secret the registry does not hold"
+    );
+    assert_eq!(
+        view_of(&r.engine, "session", "main").map(|view| view.state),
+        Some(RecipeState::Retained),
+        "the refused start leaves the present holder's recipe"
     );
 }
 

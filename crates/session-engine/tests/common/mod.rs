@@ -398,6 +398,46 @@ pub fn session_start_as(
     body
 }
 
+/// A request body that the case writes after the route has read the key: its first read tells the case that the
+/// route waits at its body read, past the key's resolution.
+pub struct HeldBody {
+    reader: tokio::io::DuplexStream,
+    first_read: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl tokio::io::AsyncRead for HeldBody {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        if let Some(first_read) = self.first_read.take() {
+            let _ = first_read.send(());
+        }
+        tokio::io::AsyncRead::poll_read(std::pin::Pin::new(&mut self.reader), cx, buf)
+    }
+}
+
+/// A body for a request, the writer that feeds it and the receiver that its first read signals. The case ends the
+/// body by dropping the writer.
+pub fn held_body() -> (
+    Body,
+    tokio::io::DuplexStream,
+    tokio::sync::oneshot::Receiver<()>,
+) {
+    let (writer, reader) = tokio::io::duplex(16 << 10);
+    let (first_read, read) = tokio::sync::oneshot::channel();
+    let held = HeldBody {
+        reader,
+        first_read: Some(first_read),
+    };
+    (
+        Body::from_stream(tokio_util::io::ReaderStream::new(held)),
+        writer,
+        read,
+    )
+}
+
 impl Rig {
     /// A second engine over the same ledger, store and router: a real restart, whose fresh `Inner` starts
     /// empty and holds only what the persistence round trip brings back, the first engine's `flush_persisted`

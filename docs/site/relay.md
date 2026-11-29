@@ -565,11 +565,12 @@ starts it again with `agent_start`.
 A refusal takes one of two shapes. A missing, malformed, ambiguous or refused key is answered the relay's way, the same
 `401` in Anthropic's error shape that `/v1/messages` answers, with `x-phoebis-error-code` naming an `auth_*` code
 ([refusal codes](client.md#refusal-codes)), so a mod pointed at the wrong port sees the answer the client would, and
-never a `403`. Every other refusal is the route's own JSON, `{"code": "<code>"}`, without the `x-phoebis-error-code`
-header, under `Cache-Control: no-store`, which every answer of the route carries. An `instance_conflict` adds
-`instance_id` when the instance that holds the session has ended or gone silent, so the mod can take it over, and
-`stale_request_generation` and `agent_released` add the agent's current `request_generation`, so the mod adopts it
-without a registration. The eighteen codes, by status:
+never a `403`. A `session_start` under a key that was created again since the mod read its secret gets the same `401`,
+and the session of the key's present holder stays as it is. Every other refusal is the route's own JSON, `{"code":
+"<code>"}`, without the `x-phoebis-error-code` header, under `Cache-Control: no-store`, which every answer of the route
+carries. An `instance_conflict` adds `instance_id` when the instance that holds the session has ended or gone silent, so
+the mod can take it over, and `stale_request_generation` and `agent_released` add the agent's current
+`request_generation`, so the mod adopts it without a registration. The eighteen codes, by status:
 
 | Code | Status | When |
 | --- | --- | --- |

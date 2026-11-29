@@ -106,6 +106,10 @@ const INVALID_STATE: EventError = err("invalid_state", 400);
 const STALE_SEQUENCE: EventError = err("stale_sequence", 409);
 const UNKNOWN_INSTANCE: EventError = err("unknown_instance", 409);
 
+/// A `session_start` under a generation of its key that lies before the generation of the session's entry: the key
+/// was created again since the request was authenticated, so the route answers the relay's 401 and writes nothing.
+pub(crate) const REPLACED_KEY: EventError = err("replaced_key", 401);
+
 fn err_for_instance(code: &'static str, instance: &str) -> EventError {
     EventError {
         instance_id: Some(instance.to_string()),
@@ -624,6 +628,11 @@ impl SessionsState {
         previous_instance_id: Option<&str>,
     ) -> Result<StartKind, EventError> {
         let existing = self.entries.get(key);
+        // The generation is the key's creation instant, so an earlier one names a key that was created again since: its
+        // caller holds a secret that the registry no longer knows.
+        if existing.is_some_and(|s| s.key_generation > key_generation) {
+            return Err(REPLACED_KEY);
+        }
         // An ended session keeps its entry until the expiry and holds no slot, and a registered one holds none
         // until the first real request the caps admit, so a session that has sent nothing never fills the count. The
         // bound is met by every start that brings a session to life, an instance replacement included. A

@@ -31,7 +31,7 @@ mod serve;
 mod sse;
 mod stream;
 
-pub use auth::{authenticated_key, is_json};
+pub use auth::{authenticated_key, is_json, refused_key};
 pub use billing::is_entrypoint_token;
 pub use body::{
     schema_cache_controls, CACHE_DIAGNOSIS_BETA, CLASSIFIER_BETA, DANGEROUS_TOOL_USE_BETA,
