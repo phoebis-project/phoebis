@@ -716,17 +716,25 @@ Otherwise the reason is `none is priced.`, as where the members over the ceiling
 (%) field holds 0. With `Fable reservation shedding` on, under the Pace strategy and with load shedding on, the line
 adds, for the members no window fired on whose 7-day room is smaller than their Fable reservation and that hold a
 session of another model that a round can move, `1 member holds less 7-day room than its Fable reservation: {label}.` or
-`{n} members hold less 7-day room than their Fable reservation: {list}.`, followed by `A round there would mark {k}
-non-Fable sessions ({warm} warm), to move to a sibling with runway.` (`1 non-Fable session (1 warm)` for one) or by `A
-round there would mark no non-Fable session.` A member under its reservation with no such session runs no round, and the
-line reads `{label} is under its Fable reservation, and no session of another model is there to move.` Otherwise the
-line says nothing of the reservation. A member whose 5-hour window is under the hold is read on its next window in the
-order, and where its 5-hour projection reads over the ceiling, the line names the round the hold took away: `{label}'s
-5-hour window is {age} old, under the hold of {hold}, so its round reads the next window.` `{p}` is a whole percent with
-a space before the sign (`99 %`), `{horizon}` `at` a clock time on the 5-hour window and `in` a span on a weekly one
-(`in 5h`), `{window}` the window's label (`5h`, `7d` or `7-day Fable`), `{excess}` a percent an hour with one decimal
-(`9.5 %/h`), `{list}` the members in the Members group's order, and `{age}` and `{hold}` spans to the minute (`45 min`,
-`1 h`).
+`{n} members hold less 7-day room than their Fable reservation: {list}.`, followed by
+`A round there would mark {k} non-Fable sessions ({warm} warm), to move to a sibling with runway.`
+(`1 non-Fable session (1 warm)` for one), by `No sibling has runway for them, so nothing would be marked.` where a
+session the round's walk reached has no sibling with runway for it, or by
+`A round there would mark no non-Fable session: {reason}`, with the reason that the round's own word gives. A member
+under its reservation whose sessions are each a Fable session or one that a round leaves out runs no round, and the line
+reads `{label} is under its Fable reservation, and no session of another model is there to move.` A member under its
+reservation where each session that a round would walk holds no priced burn runs no round too, and the line reads
+`{label} is under its Fable reservation, and no session with a priced burn is there to move.` Otherwise the line says
+nothing of the reservation. A member whose 5-hour window is under the hold is read on its next window in the order, and
+where its 5-hour projection reads over the ceiling, the line names the round the hold took away:
+`{label}'s 5-hour window is {age} old, under the hold of {hold}, so its round reads the next window.` Where the Stretch
+(s) field holds a value above the stored one and a member's 5-hour window has that value or less left to its horizon,
+the member reads no 5-hour round. Under each other edited value the preview cannot replay a member's stretch round from
+the served figures: it lists the member with `{label}'s stretch round under the edited threshold cannot be read from the
+served figures, so the preview marks nothing for it.` and marks nothing there. `{p}` is a whole percent with a space
+before the sign (`99 %`), `{horizon}` `at` a clock time on the 5-hour window and `in` a span on a weekly one (`in 5h`),
+`{window}` the window's label (`5h`, `7d` or `7-day Fable`), `{excess}` a percent an hour with one decimal (`9.5 %/h`),
+`{list}` the members in the Members group's order, and `{age}` and `{hold}` spans to the minute (`45 min`, `1 h`).
 
 Slow-down, in the expert view, opens on "The slow-down holds each request of a session before it is forwarded, so an
 account whose sessions would pass the ceiling before the reset reaches it under the ceiling instead. A session waits its
@@ -1573,8 +1581,10 @@ kind on hover, then the speed chip on a slowed session with the Quota view's hov
 shedding round's mark stands on the session's pin, its hover naming the account the mark was made on and its window, and
 a "+N" for the agents pinned on another account. A session that a round's move or a failover's landing already took off
 an account reads no badge. A session whose requests name state that its account holds, such as a file, a container or a
-skill, carries the badge `account-bound` on its row and on each such line of its Agents table, and the hover says that
-the router keeps its pin on that account and that no rule or round moves it. While a Model or an Account filter stands,
+skill, carries the badge `bound` on its row and on each such line of its Agents table. Its hover opens with the full
+term, Account-bound, and says that a shedding round leaves the session's pin out and that the router keeps the pin on
+that account while that state binds it. The bind's rules are on [Selection](routing.md#selection). While a Model or an
+Account filter stands,
 that column's "+N" takes the accent tone where one of the agents it names matches every Agents filter. A row with no
 account reads a dash.
 
@@ -1910,15 +1920,18 @@ holds `realized`, in the order the engine applies them. Its Round group reads, b
 wall (`wall 5h`, `wall 7d`, `wall Fable`), the instant the burn the projection carries reaches the window's whole share,
 absent while the window burns nothing. On a member whose 7-day room stands under its Fable reservation the station also
 reads `Fable reservation`, the reserved share, and while the reservation's round still waits, `under since Fable
-reservation` and `wait Fable reservation`. A pin step's `credit issuer` chip names the account that issued the fallback
-credit token the body carries, on which the request is placed ahead of the pin's renewal and the moves, under the credit
-rule of [Routing](routing.md#selection). A classifier call's pin step draws no pin and names the turn the call judges,
-that turn's account and where the call went, under the classifier rule there. A keepalive probe's walk carries a Probe
-station. It reads the pinned member's `obstacle` where one stands, in the words `already tried`, `budget`, `budget
-unknown`, `credits unavailable`, `in cooldown`, `in overage`, `not available`, `spend cap reached` or `subscription
-ended`, or `no pin` where the probe found no live pin, and `tried yes` or `tried no` for whether the probe had tried
-that member. Where the probe is answered on that standing, the Outcome's Answer row reads `status 429` for an obstacle a
-wait clears, a budget, a cooldown, missing credits, overage or a spend cap, and `status 503` for any other.
+reservation` and `wait Fable reservation`. Where the reservation fires no round, the station says why:
+`no session of another model to move` where each session there is a Fable session or one that a round leaves out, and
+`no session with a priced burn to move` where each session that a round would walk holds no priced burn. A pin step's
+`credit issuer` chip names the account that issued the fallback credit token the body carries, on which the request is
+placed ahead of the pin's renewal and the moves, under the credit rule of [Routing](routing.md#selection). A classifier
+call's pin step draws no pin and names the turn the call judges, that turn's account and where the call went, under the
+classifier rule there. A keepalive probe's walk carries a Probe station. It reads the pinned member's `obstacle` where
+one stands, in the words `already tried`, `budget`, `budget unknown`, `credits unavailable`, `in cooldown`,
+`in overage`, `not available`, `spend cap reached` or `subscription ended`, or `no pin` where the probe found no live
+pin, and `tried yes` or `tried no` for whether the probe had tried that member. Where the probe is answered on that
+standing, the Outcome's Answer row reads `status 429` for an obstacle a wait clears, a budget, a cooldown, missing
+credits, overage or a spend cap, and `status 503` for any other.
 
 "Candidates, by rank" lists every pool member with the chosen or held-on member tinted: Account with its plan beneath
 (the plan the router resolved from the organization type and the tier, "Free" among its words, or the tier word of a
