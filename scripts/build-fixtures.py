@@ -383,8 +383,9 @@ def build(
     bodies' own.
 
     `check()` also builds with `strict` off, so a grade reaches the end of the capture: a missing hello probe or
-    inference ClientHello leaves its fixture unwritten. A write to the committed tree keeps `strict` on and stops
-    there instead.
+    inference ClientHello leaves its fixture unwritten, and two first-party bodies that are equal behind the
+    redaction are written and graded. A write to the committed tree keeps `strict` on and stops on each of these
+    instead.
 
     Returns a pair: the names of the fixture files written, the canned responses aside, then the required fixtures
     left unwritten, each with its reason. These are the probe and the inference ClientHello of a non-strict native
@@ -431,6 +432,19 @@ def build(
         if inf is None:
             raise SystemExit(f"{src}/connect.json holds no {INFERENCE_HELLO_LEN}-byte ClientHello")
     bodies = [redact_body(body) for body in captured]
+    # The fourth body is kept as a second hash vector. The redaction removes the ids that two runs differ in and the
+    # re-sign writes the stamp over what is left, so two bodies that are equal but for their stamps would be committed
+    # as one vector twice. Caught here, ahead of the first write.
+    if strict:
+        fp, fp_again = (
+            BILLING_STAMP.sub(b"cch=CCH-PLACEHOLDER;", bodies[INFERENCE_BODIES.index(name)])
+            for name in ("body_fp.json", "body_fp_again.json")
+        )
+        if fp == fp_again:
+            raise SystemExit(
+                f"{src}: the redacted bodies of body_fp.json and body_fp_again.json are equal, "
+                "so the second is no second hash vector"
+            )
     # resign_written finds cargo missing only after the first body is written, which would leave the committed tree
     # half rewritten, so it is looked for here. A body carrying the placeholder or no stamp needs no re-sign, so
     # cargo is asked for only when a body is stamped.
@@ -612,6 +626,7 @@ def _self_test() -> None:
     _self_test_main_needs_a_capture_dir()
     _self_test_build_count_redacts()
     _self_test_build_count_stops_on_differing_bodies()
+    _self_test_build_stops_on_equal_first_party_bodies()
 
 
 def _self_test_declared_length() -> None:
@@ -1860,6 +1875,30 @@ def _self_test_build_count_stops_on_differing_bodies() -> None:
             if f"Content-Length: {length}" not in (out / name).read_bytes().decode().split("\r\n"):
                 raise AssertionError(f"build_count wrote {name} without the one body's Content-Length {length}")
         print("self-test passed: build_count writes one count.json and three heads sized to it from identical bodies")
+
+
+def _self_test_build_stops_on_equal_first_party_bodies() -> None:
+    """A strict build whose two first-party sessions send one body, but for their session ids and their cch digits,
+    stops before it creates the output tree and names both fixtures."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        capture = _inference_capture(root / "capture")
+        # The fourth run sends the second run's body under its own session, and the stamp differs with it, as two
+        # runs of one request differ.
+        again = _identified_body(b"body_fp.json", _TEST_SESSION_IDS[3]).replace(b"cch=4f1c2;", b"cch=9d3e7;")
+        (capture / "clean_body_4.json").write_bytes(again)
+        out = root / "out"
+        try:
+            build(capture, out, resign=False)
+        except SystemExit as e:
+            if "body_fp.json" not in str(e) or "body_fp_again.json" not in str(e):
+                raise AssertionError(f"the build refused for the wrong reason: {e}") from e
+            if out.exists():
+                written = sorted(p.relative_to(out).as_posix() for p in out.rglob("*"))
+                raise AssertionError(f"the build left {written} in the output before it stopped on the equal bodies")
+            print("self-test passed: build stops on two equal first-party bodies before it creates the output")
+        else:
+            raise AssertionError(f"the build wrote one first-party body as both hash vectors: {_written_files(out)}")
 
 
 def _self_test_mask_hello() -> None:
