@@ -6693,10 +6693,12 @@ pub(crate) fn standing_eligible(
 }
 
 /// A standing pin's `move_read` at the destination a round's order reads for it now among `eligible`, the set
-/// `standing_eligible` answers for the pin's pool, model and lane speed, with no booking planned. `pool` is the pool
-/// of the pin's key, `None` where it left the registry. The read carries no cost where no destination stands for the
-/// pin, where its pool left the registry and where the pin holds account state, since no round plans such a move.
-/// `memo` holds the siblings' projections for every pin of one standings ask.
+/// `standing_eligible` answers for the pin's pool, model and lane speed, with no booking planned. A pin under a
+/// standing mark of a reservation's round reads among the siblings whose own 7-day room stands at or above their
+/// reservation, as its own move does. `pool` is the pool of the pin's key, `None` where it left the registry. The read
+/// carries no cost where no destination stands for the pin, where its pool left the registry, where the pin holds
+/// account state and where a reservation's round marked the pin while each sibling stands short of its reservation,
+/// since no round plans such a move. `memo` holds the siblings' projections for every pin of one standings ask.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn standing_move_read(
     state: &RoutingState,
@@ -6712,7 +6714,16 @@ pub(crate) fn standing_move_read(
     let request = standing_request(pin);
     let (destination, read) = match pool {
         Some(pool) => {
-            let eligible: Vec<&Candidate> = eligible.iter().collect();
+            let reserved_mark = standing_mark(pin)
+                .is_some_and(|mark| mark.source == Some(MarkSource::FableReservation));
+            // The pin's own move refuses a sibling short of its reservation, so the read names no destination there.
+            let eligible: Vec<&Candidate> = eligible
+                .iter()
+                .filter(|c| {
+                    !(reserved_mark
+                        && short_of_reservation(state, snapshot, pool, &c.account_id, now))
+                })
+                .collect();
             move_at(
                 state,
                 snapshot,

@@ -40,6 +40,8 @@ the first release, 0.1.0.
 - A move no longer lands on an account whose shared window is spent, so a session on an account that winds down toward
   its subscription end stays there while each other account is spent. A decision record no longer lists such an account
   among the siblings that a move's gate read.
+- A session marked by a reservation's round reads no move cost while each other account stands under its own
+  reservation.
 
 ## 0.1.0
 

@@ -7301,6 +7301,110 @@ async fn a_pin_whose_only_sibling_holds_no_allowance_reads_no_move_cost_beside_i
     );
 }
 
+#[tokio::test]
+async fn a_pin_marked_by_a_reservations_round_reads_no_move_cost_while_its_one_sibling_stands_under_its_own_reservation(
+) {
+    use common::{generation, get, json, login, post, NOW};
+    const HOUR: i64 = 3_600_000;
+    let tables = phoebis_ledger::PlanTables {
+        revisions: phoebis_ledger::CostRevisions::from_yaml(DROP_COSTS)
+            .expect("the cost model with an output weight parses"),
+        path: None,
+        source: "test".to_string(),
+    };
+    let seed = common::admin_parts_full().await;
+    // Two plan accounts and no paid member, since a paid source fits a move and holds no reservation.
+    for id in ["a", "b"] {
+        seed.store
+            .insert_account(&phoebis_store::AccountRow::for_tests(
+                id,
+                phoebis_store::AccountKind::Oauth,
+            ))
+            .unwrap();
+        name_the_tier(&seed.store, id, "default_claude_max_20x");
+    }
+    let seeding = login(&seed.app, "admin-secret").await;
+    post(&seed.app, "/admin/pools", r#"{"id":"main","label":"Main","strategy":"priority","members":[{"account_id":"a","priority":0},{"account_id":"b","priority":1}]}"#, Some(&seeding)).await;
+    post(
+        &seed.app,
+        "/admin/keys",
+        r#"{"id":"desktop","label":"Desktop","pool_id":"main"}"#,
+        Some(&seeding),
+    )
+    .await;
+    // A hundredth of the Fable week on b in the clock hour that ended before the rig's clock, which the router loads at
+    // its start.
+    seed.store
+        .write_routing(|tx| {
+            tx.upsert_model_week_hour(&phoebis_store::ModelWeekHourRow {
+                account_id: "b".into(),
+                incarnation: 1,
+                window: phoebis_routing::SEVEN_DAY_FABLE.into(),
+                hour: NOW / HOUR - 1,
+                share: 0.01,
+            })
+        })
+        .unwrap();
+    // Two warm Sonnet 5.5 pins on a, each with a last prompt of 1,000 tokens that a move rewrites as one 5-minute
+    // write: `s-reserved` under a standing mark of a reservation's round and `s-window` under one of a window's round.
+    let key_generation = generation(&seed.store, "desktop");
+    let marked = |session: &str, source: phoebis_store::MarkSource| phoebis_store::PinRow {
+        model: "claude-sonnet-5-5".into(),
+        lane: phoebis_routing::lane_key("claude-sonnet-5-5", "standard", "none", "-"),
+        mark: Some(phoebis_store::PinMark {
+            at: NOW - 60_000,
+            on: "a".into(),
+            window: phoebis_routing::SEVEN_DAY.into(),
+            source: Some(source),
+        }),
+        ..burning_opus_pin(session, "a", key_generation, NOW, 0.0, 0.0)
+    };
+    for pin in [
+        marked("s-reserved", phoebis_store::MarkSource::FableReservation),
+        marked("s-window", phoebis_store::MarkSource::Projection),
+    ] {
+        seed.store.upsert_pin(&pin).unwrap();
+    }
+    let parts = common::admin_parts_full_on_equivalent_with_week_factor(
+        seed.store.clone(),
+        seed.clock_cell.clone(),
+        tables,
+        0.5,
+    )
+    .await;
+    // Over the fifty hours to the reset the hour reads half the Fable week, past the room of 0.4 the reading leaves, so
+    // the factor of a half holds back 0.2 of b's 7-day window, over the room of 0.15 that its reading leaves.
+    read_windows(
+        &parts,
+        "b",
+        &[
+            (phoebis_routing::FIVE_HOUR, 0.1, Some(NOW + 50 * HOUR)),
+            (phoebis_routing::SEVEN_DAY, 0.85, Some(NOW + 50 * HOUR)),
+            (phoebis_routing::SEVEN_DAY_FABLE, 0.6, Some(NOW + 50 * HOUR)),
+        ],
+    )
+    .await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let pins = json(get(&parts.app, "/admin/pools/main/pins", Some(&cookie)).await).await;
+    let move_cost = |session: &str| {
+        pins["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|pin| pin["session_id"] == session)
+            .unwrap_or_else(|| panic!("no pin of {session}: {pins}"))["move_cost"]
+            .as_f64()
+    };
+    // At b the rewrite's 1,000 tokens at the 5-minute write's multiplier of 2 and Sonnet 5.5's weight of 1 are 2,000
+    // units, 0.0002 of the anchor's 10,000,000 on the week.
+    assert_eq!(
+        (move_cost("s-reserved"), close(move_cost("s-window"), 0.0002)),
+        (None, true),
+        "the reservation's mark keeps its pin off b, which stands under its own reservation, and the window's mark \
+         reads the move to b: {pins}"
+    );
+}
+
 /// A cost model that weighs Opus 5.5 at 2 units a token and Sonnet 5.5 at 1, and prices an output token at four times
 /// a five-minute cache write, so the thinking a move drops weighs four tokens of rewrite.
 const DROP_COSTS: &str = "\
