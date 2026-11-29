@@ -4,7 +4,9 @@
 mod common;
 
 use common::*;
-use phoebis_session_engine::{Lifecycle, ParkKind, Reason, RecipeState, RecipeView};
+use phoebis_session_engine::{
+    CompanionState, Lifecycle, ParkKind, Reason, RecipeState, RecipeView,
+};
 use serde_json::{json, Value};
 
 const DAY: i64 = 86_400_000;
@@ -384,6 +386,83 @@ async fn a_session_whose_main_holds_no_recipe_reads_the_newest_other_agents_reci
         json!("idle"),
         "{:?}",
         r.engine.sessions()
+    );
+}
+
+/// Main holds a recipe beside a worker whose real request is newer, so a pick that drops main's precedence reads the
+/// worker's. The worker reports `idle` while main stays `busy`, and both recipes stand under `scheduled`, so the agent
+/// and the state tell the two apart.
+#[tokio::test]
+async fn a_session_whose_main_holds_a_recipe_reads_mains_beside_a_newer_subagent() {
+    let mut r = rig(RigSpec::default()).await;
+    r.observe("main").await;
+    r.event(json!({"event": "agent_start", "agent_id": "worker"}))
+        .await
+        .unwrap();
+    r.advance_attended(1_000).await;
+    r.observe("worker").await;
+    r.state("worker", "idle").await;
+    let summary = r.engine.sessions().remove(0).keepalive;
+    assert_eq!(
+        (
+            summary.agent_id.as_deref(),
+            summary.cause,
+            serde_json::to_value(summary.state).unwrap()
+        ),
+        (Some("main"), Some(Reason::Scheduled), json!("busy")),
+        "{summary:?}"
+    );
+}
+
+/// The worker's probe falls a second ahead of main's, and main sorts first among the session's agents, so a summary
+/// that takes the later probe or the first agent's reads main's instant. The rig's clock starts at 1,000,000 and the
+/// rig probes a five-minute entry 270 s after its request.
+#[tokio::test]
+async fn the_summary_reads_the_earliest_next_probe_of_its_agents() {
+    let mut r = rig(RigSpec::default()).await;
+    r.event(json!({"event": "agent_start", "agent_id": "worker"}))
+        .await
+        .unwrap();
+    r.observe("worker").await;
+    r.advance_attended(1_000).await;
+    r.observe("main").await;
+    assert_eq!(
+        r.engine.sessions()[0].keepalive.next_probe_at,
+        Some(1_270_000),
+        "{:?}",
+        r.engine.sessions()
+    );
+}
+
+/// The rig registers the session at 1,000,000 and sends no report behind it, so the registration is the companion's
+/// last report. The case runs no tick and sends no report ahead of the read, since each of those sweeps.
+#[tokio::test]
+async fn a_session_read_past_its_lease_reads_silent_with_no_sweep_ahead_of_it() {
+    let r = rig(RigSpec::default()).await;
+    r.advance(r.lease_ms());
+    let view = &r.engine.sessions()[0];
+    assert_eq!(
+        (view.companion, view.companion_since),
+        (CompanionState::Silent, Some(1_000_000)),
+        "{view:?}"
+    );
+}
+
+/// The park keeps the worker's recipe, so both agents reach the gauge, each under its own state.
+#[tokio::test]
+async fn a_parked_agent_with_a_recipe_counts_as_parked() {
+    let mut r = rig(RigSpec::default()).await;
+    r.observe("main").await;
+    r.event(json!({"event": "agent_start", "agent_id": "worker"}))
+        .await
+        .unwrap();
+    r.observe("worker").await;
+    r.state("worker", "parked").await;
+    let counts = r.engine.agent_counts();
+    assert_eq!(
+        (counts.busy, counts.idle, counts.parked),
+        (1, 0, 1),
+        "{counts:?}"
     );
 }
 
