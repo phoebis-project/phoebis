@@ -496,6 +496,10 @@ pub(crate) struct MarkerTtls {
     pub tiers: (Option<i64>, Option<i64>),
     /// The TTL every marker carries, `None` for a body without a marker or with markers at both TTLs.
     pub uniform: Option<i64>,
+    /// The lifetime of the last marker inside `tools[]`, `None` for a tools array without one.
+    pub tools: Option<i64>,
+    /// The lifetime of each marker inside `system[]`, in the order of their offsets.
+    pub system: Vec<i64>,
 }
 
 /// Each marker's TTL is parsed once, and a body without a marker answers before the walk for its containers.
@@ -521,11 +525,15 @@ pub(crate) fn marker_ttls(body: &[u8]) -> MarkerTtls {
     // its prefix order. A marker inside no container is a top-level member and counts for both tiers.
     let mut static_marker: Option<((u8, usize), i64)> = None;
     let mut message_marker: Option<(usize, i64)> = None;
+    let mut tools_ttl = None;
+    let mut system_ttls = Vec::new();
     for (&(start, _), &ttl) in spans.iter().zip(&ttls) {
         let is_message = within(messages, start);
         let static_rank = if within(tools, start) {
+            tools_ttl = Some(ttl);
             Some(0)
         } else if within(system, start) {
+            system_ttls.push(ttl);
             Some(1)
         } else if is_message {
             None
@@ -548,6 +556,8 @@ pub(crate) fn marker_ttls(body: &[u8]) -> MarkerTtls {
             message_marker.map(|(_, ttl)| ttl),
         ),
         uniform,
+        tools: tools_ttl,
+        system: system_ttls,
     }
 }
 

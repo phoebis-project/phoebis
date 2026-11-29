@@ -30,6 +30,9 @@ the first release, 0.1.0.
 - Time in cooldown on the Accounts tab counts the account's own cooldown alone, and a cooldown of its fast lane or of
   one model on it no longer adds to it. Hours that an earlier build booked keep that time until the rollup purge drops
   them.
+- Each boundary of a static prefix that a destination holds takes the lifetime of the cache marker that covers it, so a
+  shorter marker on a system block no longer shortens the time that the tools stay held. A marker on a tool that is not
+  the last confirms no static boundary.
 
 ## 0.1.0
 

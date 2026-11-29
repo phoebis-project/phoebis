@@ -333,6 +333,8 @@ pub(crate) struct AffinityFacts {
     pub static_sizes: Vec<u64>,
     /// `Chains::static_marked` of the request's body.
     pub static_marked: Option<usize>,
+    /// `Chains::static_hold_ttls` of the request's chain over the `MarkerTtls` of the body as this pass sent it.
+    pub static_hold_ttls: Vec<(usize, i64)>,
     pub message_boundaries: Arc<[String]>,
     /// `MarkerTtls::tiers` of the body as this pass sent it upstream.
     pub static_ttl_ms: Option<i64>,
@@ -411,6 +413,7 @@ impl AffinityFacts {
             message_boundaries: self.message_boundaries,
             static_sizes: self.static_sizes,
             static_marked: self.static_marked,
+            static_hold_ttls: self.static_hold_ttls,
             static_ttl_ms: self.static_ttl_ms,
             message_ttl_ms: self.message_ttl_ms,
             cache_touched: prefix_tokens > 0,

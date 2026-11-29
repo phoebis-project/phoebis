@@ -3775,6 +3775,11 @@ impl Relay {
                 .map(|c| c.static_sizes.clone())
                 .unwrap_or_default(),
             static_marked: ctx.admitted.chains.and_then(|c| c.static_marked),
+            static_hold_ttls: ctx
+                .admitted
+                .chains
+                .map(|c| c.static_hold_ttls(&ttls))
+                .unwrap_or_default(),
             message_boundaries: ctx
                 .admitted
                 .chains

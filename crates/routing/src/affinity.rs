@@ -108,10 +108,17 @@ pub struct AffinityReport {
     /// relay computed it at chain time (canonical bytes over four), or 0 for the empty-tools boundary of a request
     /// without tools.
     pub static_sizes: Vec<u64>,
-    /// The index in `static_boundaries` of the deepest boundary that a cache marker on a tool or on a system block
-    /// covered, `None` where none did: the upstream writes a cache entry at a marker alone, so the boundaries past it
-    /// name a prefix that no cache holds.
+    /// The index in `static_boundaries` of the deepest boundary that a cache marker on the last tool or on a system
+    /// block covered, `None` where none did: the upstream writes a cache entry at a marker alone, so the boundaries
+    /// past it name a prefix that no cache holds, and a marker on another tool caches a part of the array that no
+    /// boundary names.
     pub static_marked: Option<usize>,
+    /// The marked static boundaries by their index in `static_boundaries`, ascending, each with the lifetime of its
+    /// marker as sent upstream after the rewrite, or the shortest lifetime of the static markers where the relay's two
+    /// reads of the body disagree. A hold takes the lifetime of the first of them at or past its own index, the marker
+    /// whose entry covers it, unless the write split proves another, and the static tier's lifetime where none stands
+    /// at or past it. Empty where `static_marked` is `None` or no static marker went upstream.
+    pub static_hold_ttls: Vec<(usize, i64)>,
     /// The lifetime of the marker on each tier as sent upstream after the rewrite: the deepest marker inside
     /// `tools[]` or `system[]` for the static tier, the deepest inside `messages[]` for the message tier, a
     /// top-level member for both, and `None` for a tier without a marker, which gets no warmth.
@@ -414,10 +421,10 @@ impl AffinityMap {
     pub fn record(&mut self, report: &AffinityReport) -> Vec<AffinityRow> {
         let canonical_model = self.canonical(&report.canonical_model).to_string();
         let lane = self.canonical_lane(&report.lane);
-        // The upstream's own TTL beats the marker's for the boundaries the response wrote, when every marker of the
-        // request carried one TTL and the split says the cache wrote at the other: the markers are what the request
-        // asked, the split is what the cache holds. A request with markers at both TTLs keeps each tier's marker,
-        // since the split names no tier.
+        // The upstream's own TTL beats the marker's for the boundaries and the static holds the response wrote, when
+        // every marker of the request carried one TTL and the split says the cache wrote at the other: the markers are
+        // what the request asked, the split is what the cache holds. A request with markers at both TTLs keeps each
+        // tier's marker, since the split names no tier.
         let (five, hour) = (report.cache_write_5m_tokens, report.cache_write_1h_tokens);
         let written = match (five, hour) {
             // The split object always carries the 1-hour member, so its absence is the older total-only shape,
@@ -502,6 +509,11 @@ impl AffinityMap {
                     .enumerate()
                     .take(deepest + 1)
                 {
+                    let ttl_ms = report
+                        .static_hold_ttls
+                        .iter()
+                        .find(|&&(at, _)| at >= index)
+                        .map_or(ttl_ms, |&(_, ttl)| static_written.unwrap_or(ttl));
                     let hold = StaticHold {
                         incarnation: report.incarnation,
                         written_at: report.now,
@@ -789,6 +801,7 @@ mod tests {
             message_boundaries: Arc::from(["b1".to_string(), "b2".to_string()]),
             static_sizes: Vec::new(),
             static_marked: None,
+            static_hold_ttls: Vec::new(),
             static_ttl_ms: None,
             message_ttl_ms: None,
             cache_touched: false,

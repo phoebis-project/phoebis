@@ -21200,6 +21200,12 @@ fn static_report(account: &str, boundaries: &[(&str, u64)], lane: &str, at: i64)
         message_boundaries: Arc::from([]),
         static_sizes: boundaries.iter().map(|(_, size)| *size).collect(),
         static_marked: boundaries.len().checked_sub(1),
+        static_hold_ttls: boundaries
+            .len()
+            .checked_sub(1)
+            .map(|last| (last, HOUR))
+            .into_iter()
+            .collect(),
         static_ttl_ms: Some(HOUR),
         message_ttl_ms: None,
         cache_touched: true,
@@ -21523,6 +21529,78 @@ fn a_failovers_landing_books_its_body_less_the_static_prefix_that_the_destinatio
     assert!(
         close(fresh[FIVE_HOUR], 0.01),
         "a fresh session's placement prices its whole body: {fresh:?}"
+    );
+}
+
+/// The rewrite per window that a failover's landing books on `b` at `T` for a body of 100,000 tokens whose static
+/// chain is `t` then `s`, behind `b`'s answer `report`.
+fn landing_rewrite_on_b(report: &AffinityReport) -> BTreeMap<String, f64> {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let landing = SelectRequest {
+        body_tokens: 100_000,
+        static_boundaries: Arc::from(["t".to_string(), "s".to_string()]),
+        ..failing_over(
+            &s,
+            "a",
+            "cooldown",
+            burning("s1", "a", 100.0, true, T),
+            None,
+            T,
+        )
+    };
+    let mut st = priced(Vec::new());
+    st.record_sample("b", refreshing(0.3, T + HOUR, T + 72 * HOUR, T - 500), 0);
+    st.affinity().write().unwrap().record(report);
+    let d = decide(&mut st, &s, &landing, &mut rng());
+    assert_eq!(landed(d.result.clone()).0, "b");
+    d.record
+        .outcome
+        .reservation
+        .expect("the selection books on b")
+        .rewrite
+}
+
+#[test]
+fn a_static_hold_outlives_a_shorter_marker_deeper_in_the_prefix() {
+    // b's answer, 301,000 ms ahead of the landing, marked its last tool for an hour and its system block for five
+    // minutes, the tier's lifetime.
+    let rewrite = landing_rewrite_on_b(&AffinityReport {
+        static_ttl_ms: Some(5 * MINUTE),
+        static_hold_ttls: vec![(0, HOUR), (1, 5 * MINUTE)],
+        ..static_report(
+            "b",
+            &[("t", 4_000), ("s", 6_000)],
+            &standard_lane(),
+            T - 301_000,
+        )
+    });
+    assert!(
+        close(rewrite[FIVE_HOUR], 0.0096),
+        "the body less the tools' 4,000: {rewrite:?}"
+    );
+}
+
+#[test]
+fn a_static_hold_follows_the_write_that_the_answer_proves() {
+    // Every marker of b's answer asked for an hour, and the answer read nothing and wrote at five minutes alone.
+    let rewrite = landing_rewrite_on_b(&AffinityReport {
+        static_hold_ttls: vec![(0, HOUR), (1, HOUR)],
+        uniform_ttl_ms: Some(HOUR),
+        cache_write_5m_tokens: Some(6_000),
+        cache_write_1h_tokens: Some(0),
+        ..static_report(
+            "b",
+            &[("t", 4_000), ("s", 6_000)],
+            &standard_lane(),
+            T - 301_000,
+        )
+    });
+    assert!(
+        close(rewrite[FIVE_HOUR], 0.01),
+        "the whole body: {rewrite:?}"
     );
 }
 
