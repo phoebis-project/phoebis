@@ -287,8 +287,8 @@ test("the breakdown prices each row's cache tokens under its own client's tables
   const d = await import('./dist/api.js');
   // Two plan rows of one hour, alike but for the client: the CLI's label, whose token a regime of the cost file names,
   // and the SDK's, which no regime names, so it prices under the base tables. Each holds 1,000,000 cache reads and
-  // 100,000 cache writes. The cost file is the shipped one, so the case reads that the two figures part and writes none.
-  // A row the story prices, so its model carries a weight and its hour a band reading.
+  // 100,000 cache writes. The cost file is the shipped one, so the case reads that the two figures part and writes
+  // none. A row the story prices, so its model carries a weight and its hour a band reading.
   const template = d.ALL_ROLLUPS.find((r) => r.kind === 'inference' && r.funding === 'plan' && r.client === 'claude-code/cli' && r.equivalent > 0);
   const tokens = { ...template.tokens, cacheRead: 1_000_000, cacheWrite1h: 0, cacheWrite5m: 100_000, output: 0, uncachedInput: 0 };
   const row = (client) => ({ ...template, client, tokens });
@@ -300,10 +300,10 @@ test("the breakdown prices each row's cache tokens under its own client's tables
 
 test('a window lands under its ceiling and stands on it', async () => {
   const d = await import('./dist/api.js');
-  // A reading at 0.5 with 0.25 reserved predicts 0.75, under a ceiling of 0.875 at a burn of 0.125 an hour. A rewrite of
-  // 0.0625 lands at 0.8125: (0.875 - 0.8125) / 0.125 is half an hour to the ceiling, 1,800,000 ms, and (1 - 0.8125) /
-  // 0.125 an hour and a half to 1.0, 5,400,000 ms. A rewrite of 0.125 reaches 0.875, the ceiling itself, so it does not
-  // land and has no runway to the ceiling, with (1 - 0.875) / 0.125, an hour or 3,600,000 ms, to 1.0.
+  // A reading at 0.5 with 0.25 reserved predicts 0.75, under a ceiling of 0.875 at a burn of 0.125 an hour. A rewrite
+  // of 0.0625 lands at 0.8125: (0.875 - 0.8125) / 0.125 is half an hour to the ceiling, 1,800,000 ms, and (1 - 0.8125)
+  // / 0.125 an hour and a half to 1.0, 5,400,000 ms. A rewrite of 0.125 reaches 0.875, the ceiling itself, so it does
+  // not land and has no runway to the ceiling, with (1 - 0.875) / 0.125, an hour or 3,600,000 ms, to 1.0.
   const reading = { reserved: 0.25, utilization: 0.5 };
   assert.deepEqual(d.windowFitOf(reading, 0.875, 0.0625, 0.125), { lands: true, runwayMs: 1_800_000, spent: false, wallRunwayMs: 5_400_000 });
   assert.deepEqual(d.windowFitOf(reading, 0.875, 0.125, 0.125), { lands: false, runwayMs: 0, spent: false, wallRunwayMs: 3_600_000 });
