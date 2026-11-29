@@ -12859,6 +12859,56 @@ async function dialogScrollLock(theme) {
 }
 
 /**
+ * The Dashboard's bottom row at 1510 by 800 under a drawn scrollbar. Without the scrollbar the recent requests table
+ * would fit beside the Sessions card, and with it the content falls short of that room, so the row stacks and the table
+ * stays inside its wrap. The read waits for the table's loaded request rows, since its placeholder rows fit any box,
+ * and fails on a scrollbar under 8 px, which leaves 1510 px outside the band of windows that the scrollbar moves. The
+ * scrollbar's width and the content's are recorded.
+ */
+async function recentTableUnderScrollbar(theme) {
+  const say = (what) => failures.push(`${theme} / recent table under a drawn scrollbar: ${what}`);
+  try {
+    await page.setViewportSize({ height: 800, width: 1510 });
+    await page.goto(`${base}/`);
+    await booted();
+    await advance(LOAD_MS);
+    try {
+      // A request row holds a cell per head, where a placeholder row spans the table with one.
+      await page.waitForFunction(
+        () => {
+          const table = document.querySelector('.dash-bottom .table-wrap')?.querySelector('table');
+          if (!table) return false;
+          const heads = table.querySelectorAll(':scope > thead > tr > th').length;
+          return [...table.querySelectorAll(':scope > tbody > tr')].some((tr) => tr.children.length === heads);
+        },
+        null,
+        { timeout: 15_000 },
+      );
+    } catch {
+      say('no loaded request row lands in the recent table');
+      return;
+    }
+    const read = await page.evaluate(() => {
+      const content = document.querySelector('.content');
+      const style = getComputedStyle(content);
+      const wrap = document.querySelector('.dash-bottom .table-wrap');
+      return {
+        client: wrap.clientWidth,
+        content: content.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        scroll: wrap.scrollWidth,
+        scrollbar: window.innerWidth - document.documentElement.clientWidth,
+      };
+    });
+    measurements.push(`${theme} / recent table under a drawn scrollbar at 1510px: scrollbar ${read.scrollbar}px, content ${read.content}px, table ${read.scroll} of ${read.client}px`);
+    if (read.scrollbar < 8) say(`the scrollbar reads ${read.scrollbar}px, under 8 px, so 1510 px stands outside the band it moves`);
+    if (read.scroll > read.client) say(`the table needs ${read.scroll}px of its wrap's ${read.client}px`);
+  } finally {
+    await page.setViewportSize({ height: 800, width: 1280 });
+    await settle();
+  }
+}
+
+/**
  * The cost reference from Sessions, walked tab by tab at 1280 by 800 and at 1440 by 900: no table runs past its wrap,
  * every second model sits on --stripe against --surface with its sub-rows on its shade, the older models' fold row sits
  * on --surface-3 with the stripes running on through it, the footer's Revision select draws on one line inside the
@@ -14871,6 +14921,11 @@ try {
           await page.waitForSelector('.pool .serving', { timeout: 15_000 });
           await dialogScrollLock(theme);
         }
+        // The layout reads no theme, so one run catches a breakpoint that the scrollbar moves.
+        at = 'light / recent table under a drawn scrollbar';
+        await page.evaluate(() => localStorage.setItem('phoebis.theme', 'light'));
+        await page.clock.setSystemTime(clockOrigin);
+        await recentTableUnderScrollbar('light');
       }
     } finally {
       await shown.close().catch((error) => failures.push(`closing the browser that shows scrollbars: ${error.message}`));

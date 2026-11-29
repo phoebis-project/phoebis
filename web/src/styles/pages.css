@@ -1369,15 +1369,15 @@
 }
 
 /* The day's five tiles take the columns that hold the cost tile's common figures on one line, where the auto-fit grid
-   would hold five at 1440 px and four at 1280 px. "12.5% of an Ultra week" runs to 185.3 px at 15 px: four tiles hold
-   it from a 1224 px viewport (the shell takes 288 px) and two from 493 px (the content's 16 px padding a side), both
-   under the breakpoints at 1260 px and 511 px, and under 511 px the tiles stack. A smaller share draws a wider form,
-   "0.00998% of an Ultra week" at 215.1 px, which breaks between its words where its tile is narrower. In four columns
-   and in two the fifth tile opens a row and spans it, since a tile alone at a quarter width reads as a gap. */
+   would hold five in a 1440 px window and four in a 1280 px one. "12.5% of an Ultra week" runs to 185.3 px at 15 px:
+   four tiles hold it from a content of 936 px and two from 461 px, both under the thresholds at 972 px and 479 px, and
+   under 479 px the tiles stack. A smaller share draws a wider form, "0.00998% of an Ultra week" at 215.1 px, which
+   breaks between its words where its tile is narrower. In four columns and in two the fifth tile opens a row and spans
+   it, since a tile alone at a quarter width reads as a gap. */
 .stat-grid--day {
   grid-template-columns: minmax(0, 1fr);
 }
-@media (min-width: 511px) and (max-width: 1259.98px) {
+@container content (min-width: 479px) and (max-width: 971.98px) {
   .stat-grid--day {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1385,7 +1385,7 @@
     grid-column: 1 / -1;
   }
 }
-@media (min-width: 1260px) {
+@container content (min-width: 972px) {
   .stat-grid--day {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -1994,8 +1994,9 @@
   width: 64px;
 }
 
-/* Model leaves first under 1420 px, its value moving beneath the account, and Account takes the width it gave up. */
-@media (max-width: 1419.98px) {
+/* Model leaves first under a content of 1132 px, its value moving beneath the account, and Account takes the width it
+   gave up. */
+@container content (max-width: 1131.98px) {
   .routing-log__table {
     min-width: 990px;
   }
@@ -2005,7 +2006,7 @@
   }
 }
 
-@media (min-width: 1420px) {
+@container content (min-width: 1132px) {
   .routing-log__table {
     min-width: 1150px;
   }
@@ -2460,9 +2461,9 @@
 }
 
 /* The recent requests table keeps its eight columns, so the two cards stack until the table fits beside the Sessions
-   card. The columns need 796 px at their floors, and the table's share of the row reaches that at a window width of
-   1503 px. */
-@media (max-width: 1502.98px) {
+   card. The columns need 796 px at their floors, and the table's share of the row reaches that at a content width of
+   1215 px. */
+@container content (max-width: 1214.98px) {
   .dash-bottom {
     grid-template-columns: 1fr;
   }
@@ -3207,15 +3208,15 @@
 }
 
 /* The Cache warming grid's five cards sit two to a row in `.grid-2`, which fits three 340 px columns and their two
-   18 px gaps, 1056 px, from a 1344 px viewport (the shell takes 288 px at 1280 and 1440). From there the grid fixes
-   three columns, where auto-fit would hold four at 1920 px, and below it auto-fit draws two at most. In either band
-   the last card spans the row where it would sit alone: an odd one in two columns, one past a full row in three. */
-@media (max-width: 1343.98px) {
+   18 px gaps from a content of 1056 px. From there the grid fixes three columns, where auto-fit would hold four in a
+   1920 px window, and below it auto-fit draws two at most. In either band the last card spans the row where it would
+   sit alone: an odd one in two columns, one past a full row in three. */
+@container content (max-width: 1055.98px) {
   .warming-grid > .card:last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
 }
-@media (min-width: 1344px) {
+@container content (min-width: 1056px) {
   .warming-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

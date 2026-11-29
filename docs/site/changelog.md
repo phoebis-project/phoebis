@@ -116,6 +116,8 @@ the first release, 0.1.0.
 - The pool dialog's shedding preview counts a slowed member's sessions at their unslowed burn, names the reason of a
   reservation round that would mark nothing, follows an edited stretch threshold, and reads a usage-based seat as a
   destination.
+- The Dashboard's bottom row, the day tiles, the routing log's Model column and the Cache warming grid keep their fit in
+  a browser that draws a classic scrollbar.
 
 ## 0.1.0
 

@@ -241,6 +241,9 @@
 }
 
 .content {
+  /* The views' measured layouts ask this box's width. A classic scrollbar narrows it, and the window's width does not
+     show that. */
+  container: content / inline-size;
   padding: 24px 28px 48px;
 }
 

@@ -198,7 +198,8 @@ const fillTitles = (name, table) => {
  * it, read in the order `main.tsx` loads the two sheets, so a later rule's value wins over an earlier one's. The smoke
  * bundle drops the CSS and jsdom lays nothing out, so a layout rule is read off the stylesheets' text. A rule under an
  * at-rule is left out, since it holds only where its condition does, unless `media` names that at-rule's head as
- * written (`@media (min-width: 1344px)`), when the rules directly under it are read in place of the top-level ones.
+ * written (`@container content (min-width: 1056px)`), when the rules directly under it are read in place of the
+ * top-level ones.
  */
 const declarationsOf = (selector, media = null) => {
   const css = ['components', 'pages']
@@ -21689,18 +21690,18 @@ expect('/analytics cache warming tab', m.text(), ['Cache warming', 'Probes by ou
 {
   // Five cards in two columns leave the last one alone on its row, and from the width that holds three columns the
   // grid fixes three, where the last card spans only past a full row of them. jsdom lays nothing out, so the spans and
-  // the columns are read off the stylesheet's rules under their width queries, and the browser pass measures the cards'
-  // widths at 1280 and 1440 px.
+  // the columns are read off the stylesheet's rules under their container queries, and the browser pass measures the
+  // cards' widths at 1280 and 1440 px.
   const grid = m.container.querySelector('#cache-warming > .grid-2');
   const cards = [...(grid?.children ?? [])].map((c) => (c.classList.contains('card') ? (c.querySelector('.card__title')?.textContent?.trim() ?? '') : `not a card: ${c.className}`));
   const rules = {
     bare: declarationsOf('.warming-grid > .card:last-child:nth-child(odd)')['grid-column'] ?? 'absent',
-    columns: declarationsOf('.warming-grid', '@media (min-width: 1344px)')['grid-template-columns'] ?? 'absent',
-    three: declarationsOf('.warming-grid > .card:last-child:nth-child(3n + 1)', '@media (min-width: 1344px)')['grid-column'] ?? 'absent',
-    two: declarationsOf('.warming-grid > .card:last-child:nth-child(odd)', '@media (max-width: 1343.98px)')['grid-column'] ?? 'absent',
+    columns: declarationsOf('.warming-grid', '@container content (min-width: 1056px)')['grid-template-columns'] ?? 'absent',
+    three: declarationsOf('.warming-grid > .card:last-child:nth-child(3n + 1)', '@container content (min-width: 1056px)')['grid-column'] ?? 'absent',
+    two: declarationsOf('.warming-grid > .card:last-child:nth-child(odd)', '@container content (max-width: 1055.98px)')['grid-column'] ?? 'absent',
   };
   results.push({
-    name: "/analytics cache warming's grid ends its five cards on Kept-warm tokens, its odd last card spans the row in two columns, and from 1344 px it holds three columns with a lone last card spanning",
+    name: "/analytics cache warming's grid ends its five cards on Kept-warm tokens, its odd last card spans the row in two columns, and from a content column of 1056 px it holds three columns with a lone last card spanning",
     ok:
       grid?.classList.contains('warming-grid') === true &&
       cards.length === 5 &&
