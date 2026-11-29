@@ -113,6 +113,9 @@ the first release, 0.1.0.
 - The key dialog's notice on a pool move draws the warning icon and is announced when a move is picked.
 - A failed read of the return rate, of the pool's pins or of a key's effective list offers Try again inside its dialog.
 - The Quota card's deadline and a window's lead read the plan-ended flag where it comes before the saved end.
+- The pool dialog's shedding preview counts a slowed member's sessions at their unslowed burn, names the reason of a
+  reservation round that would mark nothing, follows an edited stretch threshold, and reads a usage-based seat as a
+  destination.
 
 ## 0.1.0
 
