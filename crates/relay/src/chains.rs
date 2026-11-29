@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::billing::ATTRIBUTION_PREFIX;
 use crate::body::MarkerTtls;
+use crate::CacheTtl;
 
 /// Seeds the two chains so they never collide: an MCP server joining mid-session changes the tools array and
 /// every static boundary, and leaves every message boundary equal, which only holds when the two chains start
@@ -112,23 +113,16 @@ impl Chains {
 
     /// Each marked static boundary with the lifetime of its marker in `ttls`, the walk of the body as sent: the tools
     /// boundary takes `ttls.tools`, a marked system boundary the lifetime at its marker's place among `ttls.system`.
-    /// Where the two reads count the markers apart, each marked boundary takes the shortest lifetime among
-    /// `ttls.tools` and `ttls.system`, and a body as sent with no marker inside `tools` or `system` answers none.
+    /// Where the two reads count the markers apart, each marked boundary takes five minutes.
     pub(crate) fn static_hold_ttls(&self, ttls: &MarkerTtls) -> Vec<(usize, i64)> {
         // The chain parses the client's body, and the lifetimes come from a walk of the raw spans of the body as sent.
         // The rewrite between them sets lifetimes alone, yet the two reads count apart for a key spelled twice or with
-        // an escape. Where they disagree no marker can be matched to its boundary, so each marked boundary takes the
-        // shortest lifetime that the walk reads inside `tools` and `system`.
+        // an escape. Where they disagree no marker can be matched to its boundary and the walk can miss one, so each
+        // marked boundary takes five minutes, the shortest lifetime that the upstream gives an entry.
         let tools_disagree = self.static_marks.first() == Some(&0) && ttls.tools.is_none();
         if ttls.system.len() != self.system_markers || tools_disagree {
-            let shortest = ttls
-                .tools
-                .into_iter()
-                .chain(ttls.system.iter().copied())
-                .min();
-            return shortest.map_or_else(Vec::new, |ttl| {
-                self.static_marks.iter().map(|&at| (at, ttl)).collect()
-            });
+            let ttl = CacheTtl::FiveMinutes.ms();
+            return self.static_marks.iter().map(|&at| (at, ttl)).collect();
         }
         let mut places = self.system_marker_places.iter();
         self.static_marks
@@ -724,20 +718,19 @@ mod tests {
     }
 
     #[test]
-    fn a_marker_that_the_raw_walk_cannot_read_leaves_each_marked_boundary_on_a_static_markers_lifetime(
-    ) {
+    fn a_marker_that_the_raw_walk_cannot_read_leaves_each_marked_boundary_on_five_minutes() {
         // Side one: the system block's key is spelled with an escape, which the parse reads and the raw walk does not.
-        let system_escaped = br#"{"cache_control":{"type":"ephemeral"},"tools":[{"name":"t","cache_control":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"s","cache_contr\u006fl":{"type":"ephemeral","ttl":"1h"}}],"messages":[]}"#;
+        let system_escaped = br#"{"tools":[{"name":"t","cache_control":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"s","cache_contr\u006fl":{"type":"ephemeral","ttl":"1h"}}],"messages":[]}"#;
         // Side two: the last tool's key is spelled with the escape.
-        let tool_escaped = br#"{"cache_control":{"type":"ephemeral"},"tools":[{"name":"t","cache_contr\u006fl":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[]}"#;
+        let tool_escaped = br#"{"tools":[{"name":"t","cache_contr\u006fl":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[]}"#;
         assert_eq!(
             hold_ttls(system_escaped),
-            [(0, 3_600_000), (1, 3_600_000)],
+            [(0, 300_000), (1, 300_000)],
             "side one"
         );
         assert_eq!(
             hold_ttls(tool_escaped),
-            [(0, 3_600_000), (1, 3_600_000)],
+            [(0, 300_000), (1, 300_000)],
             "side two"
         );
     }

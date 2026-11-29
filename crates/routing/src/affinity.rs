@@ -114,10 +114,10 @@ pub struct AffinityReport {
     /// boundary names.
     pub static_marked: Option<usize>,
     /// The marked static boundaries by their index in `static_boundaries`, ascending, each with the lifetime of its
-    /// marker as sent upstream after the rewrite, or the shortest lifetime of the static markers where the relay's two
-    /// reads of the body disagree. A hold takes the lifetime of the first of them at or past its own index, the marker
-    /// whose entry covers it, unless the write split proves another, and the static tier's lifetime where none stands
-    /// at or past it. Empty where `static_marked` is `None` or no static marker went upstream.
+    /// marker as sent upstream after the rewrite, or five minutes where the relay's two reads of the body disagree. A
+    /// hold takes the lifetime of the first of them at or past its own index, the marker whose entry covers it, unless
+    /// the write split proves another, and the static tier's lifetime where none stands at or past it. Empty where
+    /// `static_marked` is `None`.
     pub static_hold_ttls: Vec<(usize, i64)>,
     /// The lifetime of the marker on each tier as sent upstream after the rewrite: the deepest marker inside
     /// `tools[]` or `system[]` for the static tier, the deepest inside `messages[]` for the message tier, a
