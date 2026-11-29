@@ -7011,6 +7011,67 @@ async fn a_seats_row_with_no_stored_share_lifts_under_one() {
 }
 
 #[tokio::test]
+async fn a_usage_sample_with_room_leaves_a_seats_rate_limit_rows_and_lifts_a_plan_accounts() {
+    let store = seeded_oauth(&["a", "b"]);
+    usage_based_seat(&store, "a");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    for account in ["a", "b"] {
+        for scope in ["account", "model:claude-fable-5-1"] {
+            handle
+                .report(cooled(
+                    account,
+                    scope,
+                    1_000 + 5 * HOUR,
+                    "rate_limit",
+                    "overage",
+                ))
+                .await;
+        }
+    }
+    let rows = || async {
+        handle
+            .cooldowns()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.account_id, row.scope.to_string()))
+            .collect::<Vec<_>>()
+    };
+    let row = |account: &str, scope: &str| (account.to_string(), scope.to_string());
+    // Read ahead of the samples, since a pending sample drains ahead of a queued refusal.
+    assert_eq!(
+        rows().await,
+        [
+            row("a", "account"),
+            row("a", "model:claude-fable-5-1"),
+            row("b", "account"),
+            row("b", "model:claude-fable-5-1"),
+        ]
+    );
+    now.store(2_000, Ordering::SeqCst);
+    let reading = WindowReading {
+        utilization: 0.4,
+        reset: None,
+        observed_at: 2_000,
+        source: WindowSource::Head,
+        plan: None,
+        tier: None,
+    };
+    let room = sample(2_000)
+        .with(FIVE_HOUR, reading.clone())
+        .with(SEVEN_DAY, reading.clone())
+        .with(SEVEN_DAY_FABLE, reading);
+    handle.report(observed("a", room.clone())).await;
+    handle.report(observed("b", room)).await;
+    assert_eq!(
+        rows().await,
+        [row("a", "account"), row("a", "model:claude-fable-5-1")],
+        "a reading of the plan windows says nothing about a seat's spend, and it lifts the plan account's rows"
+    );
+}
+
+#[tokio::test]
 async fn a_restart_judges_fast_eligibility_on_the_credits_state_the_last_poll_read() {
     let store = seeded_oauth(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));

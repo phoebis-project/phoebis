@@ -1137,7 +1137,9 @@ a reading of that week is under 1.0, and no reading lifts a row from a rejection
 the decision to these rows. A claim naming another family's week, or a week no row names (such as `seven_day_opus`),
 cools the whole account whatever the `7d_oi` status reads, and so does any of these rejections for a model without a
 week of its own: under the shared row when the top-level `status` reads rejected, and under the row for headers that
-reject nothing otherwise.
+reject nothing otherwise. A usage reading lifts no cooldown of a usage-based seat, neither the account-wide row nor a
+model's: the seat's cooldowns lift on the poll's credits reading ([Overage](#overage)), when an operator clears them or
+at their deadline.
 
 **API key**
 

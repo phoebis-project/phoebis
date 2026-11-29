@@ -72,6 +72,7 @@ the first release, 0.1.0.
   is refused `400` with the code `body_shape`.
 - A session keeps its burn figures and, for a request that holds account state, its account across a request that the
   upstream refused with a client error.
+- A usage reading no longer lifts the cooldown of a usage-based seat.
 
 ## 0.1.0
 

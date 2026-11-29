@@ -2205,13 +2205,19 @@ impl RoutingState {
     /// evidence, and neither is a row no usage window answers for. A claim on a shared window the account's set lacks
     /// recovers as an unnamed claim does, once every shared window the set still has reads under 1.0. A row already
     /// past its deadline is left to the purge tick, which says so. Only an OAuth account is ever sampled, which is what
-    /// keeps an api-key account's rows out of here without a registry lookup.
+    /// keeps an api-key account's rows out of here without a registry lookup. `usage_based` is the account's class. A
+    /// usage-based seat is held by its spend alone, which no plan window measures, so the function answers no row for a
+    /// seat: its rate-limit rows lift at the credits poll, on a clear or at their deadline.
     pub fn recovered_cooldowns(
         &self,
         account_id: &str,
+        usage_based: bool,
         sample: &UtilizationSample,
         now: i64,
     ) -> Vec<CooldownRow> {
+        if usage_based {
+            return Vec::new();
+        }
         let below = |window: &str| sample.reading(window).is_some_and(|r| r.utilization < 1.0);
         let recovered = |row: &CooldownRow| {
             // A deadline the upstream handed out names no window, whatever the row's scope, so a reading is a
@@ -6568,7 +6574,7 @@ mod tests {
         };
         let recovered = |state: &RoutingState, readings: &[(&str, f64)]| {
             state
-                .recovered_cooldowns("a", &sample(readings), 3_000)
+                .recovered_cooldowns("a", false, &sample(readings), 3_000)
                 .into_iter()
                 .map(|r| r.scope.to_string())
                 .collect::<Vec<_>>()
@@ -6619,7 +6625,7 @@ mod tests {
         state.record_sample("a", poll.clone(), 2_000);
         assert_eq!(
             state
-                .recovered_cooldowns("a", &poll, 3_000)
+                .recovered_cooldowns("a", false, &poll, 3_000)
                 .into_iter()
                 .map(|row| row.scope.to_string())
                 .collect::<Vec<_>>(),
@@ -6647,7 +6653,7 @@ mod tests {
         let recovered = |state: &mut RoutingState, poll: UtilizationSample| {
             state.record_sample("a", poll.clone(), poll.observed_at);
             state
-                .recovered_cooldowns("a", &poll, 3_000)
+                .recovered_cooldowns("a", false, &poll, 3_000)
                 .into_iter()
                 .map(|row| row.scope.to_string())
                 .collect::<Vec<_>>()

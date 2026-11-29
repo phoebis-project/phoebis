@@ -4757,7 +4757,12 @@ impl Task {
                     self.state.record_sample(&account_id, sample.clone(), now);
                 let mut writes = Vec::new();
                 if !moved.is_empty() {
-                    for row in self.state.recovered_cooldowns(&account_id, &sample, now) {
+                    for row in self.state.recovered_cooldowns(
+                        &account_id,
+                        snapshot.usage_based(&account_id),
+                        &sample,
+                        now,
+                    ) {
                         self.release_cooldown(row.account_id, row.scope, "recovered");
                     }
                     // An api_key bucket refills within a minute, so only the plan windows are worth a restart.
