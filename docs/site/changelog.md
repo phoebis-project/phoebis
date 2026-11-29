@@ -86,6 +86,7 @@ the first release, 0.1.0.
   landed after the last successful save also stays uncounted where the router stops uncleanly ahead of the next save, or
   stops while saves fail.
 - A mod that still holds a key's earlier secret no longer takes a session from the key's present holder.
+- A step of the host's clock no longer lengthens or shortens the pause between usage reads of an account.
 
 ## 0.1.0
 

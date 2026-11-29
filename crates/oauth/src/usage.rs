@@ -492,9 +492,10 @@ pub struct ParsedUsage {
 /// first-ever fetch, so the not-before that gates the next attempt is never lost for want of one to attach to.
 enum FetchFailure {
     Message(String),
-    /// The instant the 429 arrived, which the hold runs from, and the `Retry-After` it asked for.
+    /// The instant the 429 arrived on both clocks, which the hold runs from, and the `Retry-After` it asked for.
     RateLimited {
         received_at: i64,
+        received_monotonic: MonotonicInstant,
         retry_after: Option<i64>,
     },
     Issue(PollIssue),
@@ -555,12 +556,29 @@ fn empty_snapshot(
     }
 }
 
+/// An instant on the service's monotonic clock, in milliseconds from that clock's origin. A type of its own, so the
+/// compiler refuses a wall instant at each write and each compare of the hold.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct MonotonicInstant(i64);
+
+impl MonotonicInstant {
+    fn saturating_add(self, wait: i64) -> MonotonicInstant {
+        MonotonicInstant(self.0.saturating_add(wait))
+    }
+
+    /// This instant on the wall clock, from the readings `now` and `wall_now` of the two clocks taken together.
+    fn on_wall(self, now: MonotonicInstant, wall_now: i64) -> i64 {
+        wall_now.saturating_add(self.0.saturating_sub(now.0))
+    }
+}
+
 struct CachedEntry {
     fetched_at: i64,
     identity: Identity,
-    /// Set past `fetched_at` only by a 429, to the ladder's step or the capped `Retry-After`. Any other answer
-    /// leaves it equal to `fetched_at`, so the next read may go out at once.
-    not_before: i64,
+    /// On the monotonic clock, so a step of the host's clock neither lengthens nor shortens the hold. Set past the
+    /// monotonic reading taken beside `fetched_at` only by a 429, to the ladder's step or the capped `Retry-After`.
+    /// Any other answer leaves it at that reading, so the next read may go out at once.
+    not_before: MonotonicInstant,
     snapshot: UsageSnapshot,
     /// The endpoint whose 429 armed the hold, named in the held answer.
     held_by: &'static str,
@@ -575,12 +593,13 @@ struct CachedEntry {
 impl CachedEntry {
     /// Counts a 429 against the account: the ladder steps, a run starts unless one is under way, and the hold
     /// becomes the `Retry-After` asked for or else the ladder's step, never shorter than one already armed.
-    /// Answers the run's start when this 429 opened it.
+    /// Answers the run's start when this 429 opened it. `at` and `monotonic` are the 429's arrival on the two clocks.
     fn rate_limited(
         &mut self,
         account_id: &str,
         endpoint: &'static str,
         at: i64,
+        monotonic: MonotonicInstant,
         retry_after: Option<i64>,
     ) -> Option<BackoffEdge> {
         let opens_run = self.backoff_since.is_none();
@@ -589,11 +608,14 @@ impl CachedEntry {
         self.last_outcome = PollOutcome::RateLimited;
         self.held_by = endpoint;
         let wait = retry_after.unwrap_or_else(|| ladder_step(self.rate_limited_in_a_row));
-        self.not_before = self.not_before.max(at.saturating_add(wait));
+        self.not_before = self.not_before.max(monotonic.saturating_add(wait));
+        // No monotonic instant leaves the service, so the warning and the start event name the hold's end on the wall
+        // clock of the 429's arrival.
+        let next_attempt_at = self.not_before.on_wall(monotonic, at);
         self.last_error = Some(self.hold_message());
         tracing::warn!(
             account = %account_id,
-            next_attempt_at = %phoebis_store::utc_stamp(self.not_before),
+            next_attempt_at = %phoebis_store::utc_stamp(next_attempt_at),
             retry_after_ms = ?retry_after,
             "the {endpoint} endpoint rate-limited the account"
         );
@@ -604,7 +626,7 @@ impl CachedEntry {
             // A run opens on a 429 alone, so the status is its reason. The hold's sentence is the snapshot's.
             reason: "429".into(),
             attempts: self.rate_limited_in_a_row,
-            next_attempt_at: self.not_before,
+            next_attempt_at,
             last_clean_at: self.last_clean_at,
         })
     }
@@ -619,20 +641,22 @@ impl CachedEntry {
     }
 
     /// The one sentence the held answer and the poll's last error both read. It names the endpoint alone: the
-    /// deadline is `not_before`, which the status answers as `next_attempt_at` for the console to print in the
-    /// viewer's zone.
+    /// deadline is `not_before`, which the status converts to a wall instant and answers as `next_attempt_at` for the
+    /// console to print in the viewer's zone.
     fn hold_message(&self) -> String {
         format!("the {} endpoint rate-limited the account", self.held_by)
     }
 
-    fn status(&self, now: i64) -> PollStatus {
+    /// The standing at `now` on the wall clock and `monotonic` on the monotonic one, read together.
+    fn status(&self, now: i64, monotonic: MonotonicInstant) -> PollStatus {
         PollStatus {
             backoff_since: self.backoff_since,
             last_attempt_at: self.fetched_at,
             last_clean_at: self.last_clean_at,
             last_error: self.last_error.clone(),
             last_outcome: self.last_outcome,
-            next_attempt_at: (now < self.not_before).then_some(self.not_before),
+            next_attempt_at: (monotonic < self.not_before)
+                .then(|| self.not_before.on_wall(monotonic, now)),
             rate_limited_in_a_row: self.rate_limited_in_a_row,
         }
     }
@@ -757,6 +781,10 @@ impl<T: Default> HolderMap<T> {
     }
 }
 
+/// A monotonic clock in milliseconds from an origin of its own, which no step of the host's clock moves. The hold on
+/// an account's usage reads is measured on it.
+pub type MonotonicClock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
 struct Inner {
     cache: Mutex<HashMap<String, CachedEntry>>,
     inflight: Mutex<HashMap<String, SharedFetch>>,
@@ -777,6 +805,7 @@ struct Inner {
     profile: &'static Profile,
     store: Arc<Store>,
     clock: Clock,
+    monotonic: MonotonicClock,
 }
 
 /// The account's task already in `map`, joined, or else `task` spawned and recorded there, with whether this call
@@ -984,6 +1013,7 @@ impl UsageService {
         profile: &'static Profile,
         concurrency: usize,
         clock: Clock,
+        monotonic: MonotonicClock,
     ) -> Self {
         let store = manager.store().clone();
         UsageService {
@@ -1001,6 +1031,7 @@ impl UsageService {
                 profile,
                 store,
                 clock,
+                monotonic,
             }),
         }
     }
@@ -1021,7 +1052,7 @@ impl UsageService {
         &self,
         account_id: &str,
     ) -> Result<(UsageSnapshot, Option<PollIssue>), UsageError> {
-        let now = (self.inner.clock)();
+        let now = self.inner.monotonic_now();
         if let Some(held) = self.inner.held(account_id, now) {
             return Ok((held, None));
         }
@@ -1043,6 +1074,7 @@ impl UsageService {
     /// with it, its `Ended` edge handed to the hook as a clean answer's is.
     pub fn plan_ended(&self, account_id: &str) {
         let at = (self.inner.clock)();
+        let monotonic = self.inner.monotonic_now();
         let edge = {
             let mut cache = self.inner.cache.lock().expect(LOCK_POISONED);
             match cache.get_mut(account_id) {
@@ -1068,7 +1100,7 @@ impl UsageService {
                         CachedEntry {
                             fetched_at: at,
                             identity,
-                            not_before: at,
+                            not_before: monotonic,
                             snapshot: empty_snapshot(
                                 account_id,
                                 Some(identity.lifecycle_generation),
@@ -1103,11 +1135,12 @@ impl UsageService {
         }
     }
 
-    /// How much longer the account waits out its backoff at the service's clock; `None` when it may be asked now.
+    /// How much longer the account waits out its backoff, measured on the service's monotonic clock. `None` when it may
+    /// be asked now.
     pub fn held_for(&self, account_id: &str) -> Option<Duration> {
-        let now = (self.inner.clock)();
+        let now = self.inner.monotonic_now();
         let not_before = self.inner.next_attempt_at(account_id, now)?;
-        Some(Duration::from_millis((not_before - now) as u64))
+        Some(Duration::from_millis((not_before.0 - now.0) as u64))
     }
 
     /// The last snapshot held for the account's row, clean or carrying its last attempt's error, with no fetch.
@@ -1129,8 +1162,11 @@ impl UsageService {
     /// started or since `invalidate` cleared it.
     pub fn poll_status(&self, account_id: &str) -> Option<PollStatus> {
         let now = (self.inner.clock)();
+        let monotonic = self.inner.monotonic_now();
         let cache = self.inner.cache.lock().expect(LOCK_POISONED);
-        cache.get(account_id).map(|entry| entry.status(now))
+        cache
+            .get(account_id)
+            .map(|entry| entry.status(now, monotonic))
     }
 
     /// `poll_status` of the account's id and the standing's reads of the snapshot `latest_for` answers for its row,
@@ -1140,6 +1176,7 @@ impl UsageService {
         account: &AccountRow,
     ) -> (Option<PollStatus>, Option<LatestStanding>) {
         let now = (self.inner.clock)();
+        let monotonic = self.inner.monotonic_now();
         let identity = Identity::of(account);
         let cache = self.inner.cache.lock().expect(LOCK_POISONED);
         let Some(entry) = cache.get(&account.id) else {
@@ -1150,7 +1187,7 @@ impl UsageService {
             fetched_at: entry.snapshot.fetched_at,
             has_windows: entry.snapshot.has_windows(),
         });
-        (Some(entry.status(now)), latest)
+        (Some(entry.status(now, monotonic)), latest)
     }
 
     /// The Fable week's share in the snapshot `latest_for` answers for the row, with no copy of the snapshot.
@@ -1679,8 +1716,12 @@ impl Inner {
             .map(|account| Identity::of(&account))
     }
 
-    /// The held answer while the account waits out its hold at `now`.
-    fn held(&self, account_id: &str, now: i64) -> Option<UsageSnapshot> {
+    fn monotonic_now(&self) -> MonotonicInstant {
+        MonotonicInstant((self.monotonic)())
+    }
+
+    /// The held answer while the account waits out its hold at the monotonic instant `now`.
+    fn held(&self, account_id: &str, now: MonotonicInstant) -> Option<UsageSnapshot> {
         let cache = self.cache.lock().expect(LOCK_POISONED);
         let entry = cache.get(account_id)?;
         (now < entry.not_before).then(|| entry.held_answer())
@@ -1695,14 +1736,14 @@ impl Inner {
         }
     }
 
-    fn next_attempt_at(&self, account_id: &str, now: i64) -> Option<i64> {
+    fn next_attempt_at(&self, account_id: &str, now: MonotonicInstant) -> Option<MonotonicInstant> {
         let cache = self.cache.lock().expect(LOCK_POISONED);
         let entry = cache.get(account_id)?;
         (now < entry.not_before).then_some(entry.not_before)
     }
 
     fn refuse_while_held(&self, account_id: &str) -> Result<(), UsageError> {
-        match self.next_attempt_at(account_id, (self.clock)()) {
+        match self.next_attempt_at(account_id, self.monotonic_now()) {
             Some(_) => Err(UsageError::Unavailable(
                 "the account is waiting out a rate limit".into(),
             )),
@@ -1765,10 +1806,12 @@ impl Inner {
             // The hold runs from the answer's arrival, as a usage 429's does, so the credential and permit waits
             // never eat into it.
             let received_at = (self.clock)();
+            let received_monotonic = self.monotonic_now();
             self.rate_limited(
                 account_id,
                 hold,
                 received_at,
+                received_monotonic,
                 retry_after_ms(&head, received_at, BACKOFF_CAP_MS),
             );
             return Err(UsageError::Unavailable(format!(
@@ -1782,31 +1825,47 @@ impl Inner {
     }
 
     async fn fetch_and_cache(&self, account_id: &str) -> FetchOutcome {
-        let now = (self.clock)();
+        let now = self.monotonic_now();
         if let Some(held) = self.held(account_id, now) {
             return Ok((held, None));
         }
         let started = self.identity(account_id);
-        let (read_at, result) = self.fetch(account_id, started.unwrap_or_default()).await;
+        let (read_at, read_monotonic, result) =
+            self.fetch(account_id, started.unwrap_or_default()).await;
         let ended = self.identity(account_id);
-        self.commit(account_id, read_at, started != ended, ended, result)
+        self.commit(
+            account_id,
+            read_at,
+            read_monotonic,
+            started != ended,
+            ended,
+            result,
+        )
     }
 
-    /// The attempt's instant with its result: the send's, read once the credential and the concurrency permit
-    /// are held, since a request that completes during those waits is already in what the endpoint answers and
-    /// the router drops a charge only up to the reading's instant, and the failure's own when no request went out. A
-    /// 401 is fenced on `lineage`, the account's at the fetch's start, and the acquired token's generation.
+    /// The attempt's instant on both clocks with its result: the send's, read once the credential and the
+    /// concurrency permit are held, since a request that completes during those waits is already in what the endpoint
+    /// answers and the router drops a charge only up to the reading's instant, and the failure's own when no request
+    /// went out. A 401 is fenced on `lineage`, the account's at the fetch's start, and the acquired token's
+    /// generation.
     async fn fetch(
         &self,
         account_id: &str,
         lineage: Identity,
-    ) -> (i64, Result<ParsedUsage, FetchFailure>) {
+    ) -> (i64, MonotonicInstant, Result<ParsedUsage, FetchFailure>) {
         let token = match self.acquire_token(account_id).await {
             Ok(token) => token,
-            Err(message) => return ((self.clock)(), Err(FetchFailure::Message(message))),
+            Err(message) => {
+                return (
+                    (self.clock)(),
+                    self.monotonic_now(),
+                    Err(FetchFailure::Message(message)),
+                )
+            }
         };
         let permit = self.permit().await;
         let sent_at = (self.clock)();
+        let sent_monotonic = self.monotonic_now();
         let fence = lineage.at(token.generation);
         let result = self
             .request_usage(token.secret.expose(), fence, permit)
@@ -1825,7 +1884,7 @@ impl Inner {
                 "the usage body's two readings of the Fable week differ by more than {FABLE_WEEK_GAP_POINTS} points"
             );
         }
-        (sent_at, result)
+        (sent_at, sent_monotonic, result)
     }
 
     async fn request_usage(
@@ -1842,6 +1901,7 @@ impl Inner {
             let received_at = (self.clock)();
             return Err(FetchFailure::RateLimited {
                 received_at,
+                received_monotonic: self.monotonic_now(),
                 retry_after: retry_after_ms(&head, received_at, BACKOFF_CAP_MS),
             });
         }
@@ -1858,6 +1918,7 @@ impl Inner {
         &self,
         account_id: &str,
         fetched_at: i64,
+        monotonic: MonotonicInstant,
         identity_changed: bool,
         ended: Option<Identity>,
         result: Result<ParsedUsage, FetchFailure>,
@@ -1868,6 +1929,7 @@ impl Inner {
                 &mut cache,
                 account_id,
                 fetched_at,
+                monotonic,
                 identity_changed,
                 ended,
                 result,
@@ -1884,11 +1946,13 @@ impl Inner {
         Some((hook, edge))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn commit_in(
         &self,
         cache: &mut HashMap<String, CachedEntry>,
         account_id: &str,
         fetched_at: i64,
+        monotonic: MonotonicInstant,
         identity_changed: bool,
         ended: Option<Identity>,
         result: Result<ParsedUsage, FetchFailure>,
@@ -1896,7 +1960,7 @@ impl Inner {
         if identity_changed {
             // A hold armed while this fetch was out still marks the answer, as on every other path; an entry an
             // earlier holder of the id left behind is nobody's answer.
-            let now = (self.clock)();
+            let now = self.monotonic_now();
             let outcome = match cache.get(account_id) {
                 Some(entry) if Some(entry.identity) != ended => {
                     Err("account identity changed while fetching usage".to_string())
@@ -1913,7 +1977,7 @@ impl Inner {
         let (held, held_by) = cache
             .get(account_id)
             .map(|entry| (entry.not_before, entry.held_by))
-            .unwrap_or((i64::MIN, USAGE_ENDPOINT));
+            .unwrap_or((MonotonicInstant(i64::MIN), USAGE_ENDPOINT));
         match result {
             Ok(parsed) => {
                 let snapshot = UsageSnapshot {
@@ -1943,7 +2007,7 @@ impl Inner {
                     CachedEntry {
                         fetched_at,
                         identity: ended.unwrap_or_default(),
-                        not_before: fetched_at.max(held),
+                        not_before: monotonic.max(held),
                         snapshot: snapshot.clone(),
                         held_by,
                         backoff_since: None,
@@ -1972,10 +2036,11 @@ impl Inner {
                     FetchFailure::Message(message) => (message, None, None),
                     FetchFailure::RateLimited {
                         received_at,
+                        received_monotonic,
                         retry_after,
                     } => (
                         "usage request rate-limited".to_string(),
-                        Some((received_at, retry_after)),
+                        Some((received_at, received_monotonic, retry_after)),
                         None,
                     ),
                     FetchFailure::Issue(issue) => (issue.text(), None, Some(issue)),
@@ -2000,7 +2065,7 @@ impl Inner {
                 let mut entry = CachedEntry {
                     fetched_at,
                     identity,
-                    not_before: fetched_at.max(held),
+                    not_before: monotonic.max(held),
                     snapshot: snapshot.clone(),
                     held_by,
                     backoff_since,
@@ -2009,9 +2074,16 @@ impl Inner {
                     last_outcome: PollOutcome::Failed,
                     rate_limited_in_a_row,
                 };
-                let edge = rate_limited.and_then(|(received_at, retry_after)| {
-                    entry.rate_limited(account_id, USAGE_ENDPOINT, received_at, retry_after)
-                });
+                let edge =
+                    rate_limited.and_then(|(received_at, received_monotonic, retry_after)| {
+                        entry.rate_limited(
+                            account_id,
+                            USAGE_ENDPOINT,
+                            received_at,
+                            received_monotonic,
+                            retry_after,
+                        )
+                    });
                 cache.insert(account_id.to_string(), entry);
                 (Ok((snapshot, issue)), edge)
             }
@@ -2025,11 +2097,13 @@ impl Inner {
         account_id: &str,
         endpoint: &'static str,
         at: i64,
+        monotonic: MonotonicInstant,
         retry_after: Option<i64>,
     ) {
         let edge = {
             let mut cache = self.cache.lock().expect(LOCK_POISONED);
-            let edge = self.rate_limited_in(&mut cache, account_id, endpoint, at, retry_after);
+            let edge =
+                self.rate_limited_in(&mut cache, account_id, endpoint, at, monotonic, retry_after);
             self.backoff_hook(edge)
         };
         announce(edge);
@@ -2041,16 +2115,17 @@ impl Inner {
         account_id: &str,
         endpoint: &'static str,
         at: i64,
+        monotonic: MonotonicInstant,
         retry_after: Option<i64>,
     ) -> Option<BackoffEdge> {
         match cache.get_mut(account_id) {
-            Some(entry) => entry.rate_limited(account_id, endpoint, at, retry_after),
+            Some(entry) => entry.rate_limited(account_id, endpoint, at, monotonic, retry_after),
             None => {
                 let identity = self.identity(account_id).unwrap_or_default();
                 let mut entry = CachedEntry {
                     fetched_at: at,
                     identity,
-                    not_before: at,
+                    not_before: monotonic,
                     snapshot: empty_snapshot(
                         account_id,
                         Some(identity.lifecycle_generation),
@@ -2064,7 +2139,7 @@ impl Inner {
                     last_outcome: PollOutcome::RateLimited,
                     rate_limited_in_a_row: 0,
                 };
-                let edge = entry.rate_limited(account_id, endpoint, at, retry_after);
+                let edge = entry.rate_limited(account_id, endpoint, at, monotonic, retry_after);
                 cache.insert(account_id.to_string(), entry);
                 edge
             }

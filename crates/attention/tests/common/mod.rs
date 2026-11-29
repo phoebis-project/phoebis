@@ -345,7 +345,14 @@ pub fn usage_over(rig: &Rig, up: &FakeUpstream) -> Arc<UsageService> {
         profile,
         clock.clone(),
     ));
-    Arc::new(UsageService::new(manager, control, profile, 2, clock))
+    Arc::new(UsageService::new(
+        manager,
+        control,
+        profile,
+        2,
+        clock.clone(),
+        clock,
+    ))
 }
 
 /// A client inference's observation. `None` for a refusal published before the key was read.

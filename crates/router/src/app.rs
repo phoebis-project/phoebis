@@ -192,12 +192,14 @@ pub async fn run_until(
         POOL_MAX_IDLE,
         POOL_IDLE_TTL,
     ));
+    let monotonic_origin = std::time::Instant::now();
     let usage = Arc::new(UsageService::new(
         manager.clone(),
         control.clone(),
         profile,
         config.usage.refresh_concurrency,
         clock.clone(),
+        Arc::new(move || i64::try_from(monotonic_origin.elapsed().as_millis()).unwrap_or(i64::MAX)),
     ));
     // Loaded ahead of the routing task, which prices every burn through it from its first renewal on.
     let pricing = Arc::new(load_pricing(&config.stats)?);

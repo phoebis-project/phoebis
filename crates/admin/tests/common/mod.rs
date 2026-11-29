@@ -1514,6 +1514,7 @@ async fn build_app_bounded(
         p,
         4,
         clock.clone(),
+        clock.clone(),
     ));
     let mut inference_builder = connector_builder(p, Plane::Inference).unwrap();
     trust_extra_ca(&mut inference_builder, up.ca_pem()).unwrap();

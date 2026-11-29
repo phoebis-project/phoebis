@@ -504,6 +504,7 @@ pub async fn harness_on_tables(
             p,
             4,
             clock.clone(),
+            clock.clone(),
         ))
     });
     let pool = Arc::new(phoebis_transport::pool::Pool::new(

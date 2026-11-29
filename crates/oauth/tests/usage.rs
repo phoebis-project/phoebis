@@ -243,8 +243,8 @@ mod service {
     use fake_upstream::{wait_for, FakeUpstream, RecordedRequest, Respond, Rule};
     use phoebis_oauth::{
         grant_states, parse_limit_resets, BackoffEdge, BackoffEndCause, ClaimOutcome, ClaimRefusal,
-        Clock, CredentialManager, GrantStatus, LimitResets, PollFault, PollIssue, PollOutcome,
-        Refused, UsageError, UsageService,
+        Clock, CredentialManager, GrantStatus, LimitResets, MonotonicClock, PollFault, PollIssue,
+        PollOutcome, Refused, UsageError, UsageService,
     };
     use phoebis_profile::{
         claude_code_2_1_310_linux_x64,
@@ -308,7 +308,27 @@ mod service {
         store
     }
 
+    /// A service whose monotonic clock reads the wall cell less 999,000 ms, so a case that starts the cell at 1,000,000
+    /// starts the monotonic clock at 1,000. On those unlike origins a wall instant read or written where the hold takes
+    /// a monotonic one fails the case.
     fn service_for(up: &FakeUpstream, store: Arc<Store>, now: &Arc<AtomicI64>) -> UsageService {
+        let n = now.clone();
+        service_on(
+            up,
+            store,
+            now,
+            Arc::new(move || n.load(Ordering::SeqCst) - 999_000),
+        )
+    }
+
+    /// A service on the wall cell `now` and the monotonic clock `monotonic`, for a case that steps one without the
+    /// other.
+    fn service_on(
+        up: &FakeUpstream,
+        store: Arc<Store>,
+        now: &Arc<AtomicI64>,
+        monotonic: MonotonicClock,
+    ) -> UsageService {
         let p = claude_code_2_1_310_linux_x64();
         let mut b = connector_builder(p, Plane::Control).unwrap();
         phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
@@ -324,7 +344,7 @@ mod service {
             p,
             clock.clone(),
         ));
-        UsageService::new(manager, control, p, 4, clock)
+        UsageService::new(manager, control, p, 4, clock, monotonic)
     }
 
     /// A service over a fake control plane that answers both `/api/oauth/profile` and `/api/oauth/usage` with
@@ -569,6 +589,98 @@ mod service {
             (status.backoff_since, status.next_attempt_at),
             (Some(1_004_000), Some(1_124_000)),
             "the backoff and its two minutes start at the 429's arrival"
+        );
+        up.shutdown().await;
+    }
+
+    /// The hold runs on the monotonic clock, so a step of the wall clock in either direction leaves its 10 minutes,
+    /// and the status names its end on the wall clock of the read.
+    #[tokio::test]
+    async fn a_step_of_the_wall_clock_moves_no_hold_on_an_accounts_usage_reads() {
+        let wall = Arc::new(AtomicI64::new(1_790_000_000_000));
+        let monotonic = Arc::new(AtomicI64::new(1_000));
+        let monotonic_clock: MonotonicClock = {
+            let m = monotonic.clone();
+            Arc::new(move || m.load(Ordering::SeqCst))
+        };
+        let up = FakeUpstream::start(vec![rate_limited("600")]).await;
+        up.set_rule_after(
+            1,
+            "/api/oauth/usage",
+            Respond::Json {
+                status: 200,
+                headers: vec![],
+                body: control_response(ControlFixture::Usage).to_vec(),
+            },
+        );
+        let service = service_on(
+            &up,
+            store_with_bundle_until(1_790_086_400_000),
+            &wall,
+            monotonic_clock,
+        );
+        let next_attempt_at =
+            |service: &UsageService| service.poll_status("a").unwrap().next_attempt_at;
+
+        service.poll("a").await.unwrap();
+        assert_eq!(usage_requests(&up), 1);
+
+        wall.store(1_789_996_400_000, Ordering::SeqCst);
+        assert_eq!(
+            (service.held_for("a"), next_attempt_at(&service)),
+            (Some(Duration::from_secs(600)), Some(1_789_997_000_000)),
+            "a step back leaves the 10 minutes, which end on the stepped wall clock"
+        );
+
+        wall.store(1_790_003_600_000, Ordering::SeqCst);
+        assert!(service.poll("a").await.unwrap().error.is_some());
+        assert_eq!(
+            (usage_requests(&up), next_attempt_at(&service)),
+            (1, Some(1_790_004_200_000)),
+            "a step forward frees no read, and the hold still ends on the stepped wall clock"
+        );
+
+        monotonic.store(601_000, Ordering::SeqCst);
+        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert_eq!(
+            (
+                usage_requests(&up),
+                service.held_for("a"),
+                next_attempt_at(&service)
+            ),
+            (2, None, None),
+            "10 minutes on the monotonic clock free the read, and its clean answer holds nothing"
+        );
+        up.shutdown().await;
+    }
+
+    /// The start event names the hold's end as a wall instant, which the ledger stores for the console.
+    #[tokio::test]
+    async fn a_backoffs_start_names_its_next_attempt_on_the_wall_clock() {
+        let wall = Arc::new(AtomicI64::new(1_790_000_000_000));
+        let up = FakeUpstream::start(vec![rate_limited("600")]).await;
+        let service = service_on(
+            &up,
+            store_with_bundle_until(1_790_086_400_000),
+            &wall,
+            Arc::new(|| 1_000_i64),
+        );
+        let edges = Arc::new(Mutex::new(Vec::new()));
+        service.set_on_backoff(Arc::new({
+            let edges = edges.clone();
+            move |edge: BackoffEdge| edges.lock().unwrap().push(edge)
+        }));
+
+        service.poll("a").await.unwrap();
+        let next_attempt_at = match edges.lock().unwrap().as_slice() {
+            [BackoffEdge::Started {
+                next_attempt_at, ..
+            }] => *next_attempt_at,
+            other => panic!("one start edge, got {other:?}"),
+        };
+        assert_eq!(
+            next_attempt_at, 1_790_000_600_000,
+            "the 429's wall instant plus its 10 minutes"
         );
         up.shutdown().await;
     }

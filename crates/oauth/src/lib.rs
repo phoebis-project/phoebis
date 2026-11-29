@@ -32,9 +32,9 @@ pub use session::{
 };
 pub use usage::{
     BackoffEdge, BackoffEndCause, BackoffHook, Claim, ClaimOutcome, ClaimRefusal, ClaimReply,
-    ExtraUsage, LatestStanding, LimitResetsMemory, PollFault, PollIssue, PollOutcome, PollStatus,
-    Refused, SpendReading, UsageError, UsageService, UsageSnapshot, UsageWindow, BACKOFF_CAP_MS,
-    FABLE_WINDOW_KEY,
+    ExtraUsage, LatestStanding, LimitResetsMemory, MonotonicClock, PollFault, PollIssue,
+    PollOutcome, PollStatus, Refused, SpendReading, UsageError, UsageService, UsageSnapshot,
+    UsageWindow, BACKOFF_CAP_MS, FABLE_WINDOW_KEY,
 };
 // The poll is the usage parse's one production caller, and it reaches it inside the crate. A suite reads the parse
 // for its own cases, and a rig builds a snapshot from a body with it.
