@@ -23320,6 +23320,29 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       }
     }
     {
+      // Under the Include probes toggle off a session view's fold drops a pool whose rows are probes a plan paid for,
+      // as the route does, while the Cache warming tab counts probe rows whatever the toggle says. So a session of two
+      // such probes lists their pool in the by-pool table, and the tab's fold of request rows reads the Kept warm tile
+      // as not in the request log, where the page's empty fold would sum to zero.
+      const planRow = requests.find((r) => r.sessionId !== null && r.kind !== 'probe' && r.status === 200 && costUnitOf(r, 'native', null).kind === 'equivalent');
+      const probeOf = (n) => ({ ...planRow, id: `${planRow?.id}-probe-${n}`, kind: 'probe', poolId: 'warmer' });
+      const listRequests = api.listRequests;
+      api.listRequests = async () => ({ nextCursor: null, requests: planRow === undefined ? [] : [probeOf(1), probeOf(2)] });
+      localStorage.removeItem('phoebis.unit');
+      const page = await mount(`/analytics?session=${encodeURIComponent(planRow?.sessionId ?? '')}#cache-warming`, { now: CLOCK_ORIGIN });
+      await page.settle(900);
+      const table = [...page.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cache warming by pool');
+      const pools = [...(table?.querySelectorAll('tbody tr') ?? [])].map((tr) => tr.children[0]?.textContent?.trim() ?? '');
+      const keptWarm = [...page.container.querySelectorAll('#cache-warming > .tiles-row > .stat')].find((x) => x.querySelector('.stat__label')?.textContent?.trim() === 'Kept warm')?.querySelector('.stat__value')?.textContent?.trim() ?? null;
+      page.unmount();
+      api.listRequests = listRequests;
+      results.push({
+        name: "/analytics a session view's Cache warming tab lists a pool whose rows are plan-funded probes with the Include probes toggle off",
+        ok: planRow !== undefined && JSON.stringify(pools) === JSON.stringify(['warmer']) && keptWarm === '-',
+        missing: [`plan row ${planRow?.id}`, `pools ${JSON.stringify(pools)}`, `kept warm ${keptWarm}`],
+      });
+    }
+    {
       // One account whose real requests the plan paid for and whose probes ran in overage, a second whose rows in the
       // range are probes in overage alone and a third whose rows are probes the plan paid for alone, answered as the
       // route answers them: a dollar side keeps that side's rows alone, and a breakdown that does not count probes
@@ -25568,7 +25591,7 @@ await forView('/analytics', async () => {
     const bar = page.container.querySelector('.filter-bar');
     const note = noteOf();
     const read = { inBar: note !== undefined && bar?.contains(note) === true, muted: note?.classList.contains('muted') ?? null, next: note !== undefined && bar?.nextElementSibling === note, tag: note?.tagName.toLowerCase() ?? null, text: note?.textContent?.trim() ?? null };
-    results.push({ name, ok: seed !== undefined && JSON.stringify(read) === JSON.stringify({ inBar: false, muted: true, next: true, tag: 'p', text: 'Partial: the first 10,000 requests of the range' }), missing: [seed?.sessionId ?? 'no session in the default range', JSON.stringify(read)] });
+    results.push({ name, ok: seed !== undefined && JSON.stringify(read) === JSON.stringify({ inBar: false, muted: true, next: true, tag: 'p', text: 'Partial: the first 10,000 rows of the request log in the range' }), missing: [seed?.sessionId ?? 'no session in the default range', JSON.stringify(read)] });
     page.unmount();
   }
 });

@@ -72,6 +72,7 @@ const SESSION_PAGE_SIZE = 500;
 const SESSION_PAGE_LIMIT = 20;
 const SESSION_SOURCE = 'From the request log, since rollups carry no session';
 const SESSION_SOURCE_NOTE = `${SESSION_SOURCE}. Cache warming figures are unavailable per session`;
+const PROBES_COUNTED = 'Probe rows are always counted here, whatever the toggle above says';
 const HOLD_LEFT_OUT = "The slow-down's hold is left out";
 const SESSION_COST_NOTE = 'Cost split is not available for a session view.';
 const AGENT_NEEDS_SESSION = "An agent narrows one session's view, so pick a session first.";
@@ -347,6 +348,8 @@ export function AnalyticsPage() {
   // where the route matches the raw header.
   const patternOptions = useMemo(() => ({ agentPatterns: a.userAgents, clientPatterns: a.clients }), [a.clients, a.userAgents]);
   const foldOptions = useMemo<FoldOptions>(() => ({ agentGroups, includeProbes }), [agentGroups, includeProbes]);
+  // The Cache warming tab counts probe rows whatever the toggle says, in a session view as without one.
+  const warmingFoldOptions = useMemo<FoldOptions>(() => ({ agentGroups, includeProbes: true }), [agentGroups]);
   // A custom span holds its end, so no dependency moves at the interval: its window's reads poll at it instead, and the
   // figures stay drawn until the new answer lands, where a request that finished late shows, in the session log when it
   // falls on the first page. A preset's end moves to now at a boundary, and that change reads again.
@@ -589,7 +592,7 @@ export function AnalyticsPage() {
   // Every group table but Traffic leaves out a group of refused requests alone.
   const requestGroups = useMemo(() => groups.filter(countsRequest), [groups]);
   const byPoolAnswer = byPool.current;
-  const poolGroups = useMemo(() => (sessionId === null ? (byPoolAnswer ?? []) : tab === 'cache-warming' ? foldGroups(kept, 'pool', foldOptions, latest) : []), [sessionId, byPoolAnswer, tab, kept, foldOptions, latest]);
+  const poolGroups = useMemo(() => (sessionId === null ? (byPoolAnswer ?? []) : tab === 'cache-warming' ? foldGroups(kept, 'pool', warmingFoldOptions, latest) : []), [sessionId, byPoolAnswer, tab, kept, warmingFoldOptions, latest]);
   const bySpeedAnswer = bySpeed.current?.answer;
   const speedPoints = useMemo(
     () => (sessionId === null ? (bySpeedAnswer ?? []) : tab === 'traffic' || tab === 'cost' ? foldRequests(kept, rangeBucketMs, fromIso, toIso, 'speed', foldOptions, latest) : []),
@@ -598,9 +601,11 @@ export function AnalyticsPage() {
   const byEffortAnswer = byEffort.current;
   const effortGroups = useMemo(() => (sessionId === null ? (byEffortAnswer ?? []) : tab === 'traffic' ? foldGroups(kept, 'effort', foldOptions, latest) : []), [sessionId, byEffortAnswer, tab, kept, foldOptions, latest]);
   const totals = useMemo(() => totalsOf(groups), [groups]);
+  // A session view's Cache warming totals are its pools' sum, so they keep the probe rows that the toggle leaves out.
+  const warmingTotals = useMemo(() => (sessionId === null ? totals : totalsOf(poolGroups)), [sessionId, totals, poolGroups]);
   // A session fold has no warming facts, so those figures read unavailable rather than zero.
-  const { keptWarm } = totals;
-  const probesUnmeasured = totals.fromRequests === true;
+  const { keptWarm } = warmingTotals;
+  const probesUnmeasured = warmingTotals.fromRequests === true;
   // The cost-bearing sections' rows under the position: the funded query's under a dollar side, the page's own under
   // the whole, and in a session view the rows folded by who paid for them.
   const costSeriesAnswer = costSeries.current?.answer;
@@ -698,8 +703,8 @@ export function AnalyticsPage() {
     // The counters are whole numbers, so the buckets sum to the answer's whole.
     const summed = emptyProbes();
     if (funded) for (const b of raw) for (const k of PROBE_COUNTERS) summed[k] += b.probes[k];
-    return { probeBuckets: raw, probeTotals: sessionId !== null ? totals.probes : funded ? summed : costTotals.probes };
-  }, [sessionId, funded, probeAnswer, warmingBuckets, buckets, totals.probes, costTotals.probes]);
+    return { probeBuckets: raw, probeTotals: sessionId !== null ? warmingTotals.probes : funded ? summed : costTotals.probes };
+  }, [sessionId, funded, probeAnswer, warmingBuckets, buckets, warmingTotals.probes, costTotals.probes]);
   const probeLoading = sessionId === null ? probeAnswer === null || (!funded && costBreakdown.current === null) : loading;
   const probeFailure = sessionId === null ? failed(funded ? fundedProbes.error : (warmingSeries.error ?? costBreakdown.error)) : null;
   const byModelFundedAnswer = byModelFunded.current;
@@ -763,7 +768,7 @@ export function AnalyticsPage() {
         </FilterBar>
         {log.current?.partial && (
           <p className="muted" role="status">
-            Partial: the first {fmtInt(SESSION_PAGE_LIMIT * SESSION_PAGE_SIZE)} requests of the range
+            Partial: the first {fmtInt(SESSION_PAGE_LIMIT * SESSION_PAGE_SIZE)} rows of the request log in the range
           </p>
         )}
 
@@ -1118,7 +1123,7 @@ export function AnalyticsPage() {
         )}
 
         {tab === 'cache-warming' && (
-          <Section id="cache-warming" shown={shown} title="Cache warming" meta={sessionId === null ? 'Probe rows are always counted here, whatever the toggle above says' : SESSION_SOURCE_NOTE}>
+          <Section id="cache-warming" shown={shown} title="Cache warming" meta={sessionId === null ? PROBES_COUNTED : sentences([SESSION_SOURCE_NOTE, PROBES_COUNTED])}>
             <div className="tiles-row">
               <Tile label="Probe cost" value={probeTile.value} note={probeTile.note} failure={figureFailure} />
               <Tile label="Saved by probes" value={savingTile.value} note={savingTile.note} failure={figureFailure} />

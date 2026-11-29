@@ -128,6 +128,8 @@ the first release, 0.1.0.
   lands, and by its id alone when the list fails to load.
 - The request drawer's Usage table keeps Server tool calls and Estimated cost, and the token bar's Thinking and Output
   legend rows and segments name the whole output count on hover.
+- In a session view the Cache warming tab counts probe rows whatever the Include probes toggle says, and the partial
+  note names its bound in rows of the request log.
 
 ## 0.1.0
 
