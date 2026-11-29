@@ -240,7 +240,8 @@ impl RefreshCause {
     }
 }
 
-/// Where an acquisition takes the store reads a cache miss costs.
+/// Where the store reads of a credential run: an acquisition's read of a cache miss, and a forced refresh's reads of
+/// the row and the bundle.
 #[derive(Clone, Copy)]
 enum Read {
     /// On a blocking thread: a leg's worker serves other requests rather than wait on the store's connection.
@@ -438,7 +439,7 @@ impl CredentialManager {
     /// `acquire_for` over the row read from the store, for a caller that holds an id alone (the usage service).
     /// Its reads run inline on the caller's task, for the reason `Read::Inline` gives.
     pub async fn acquire(&self, account_id: &str) -> Result<AccessToken, AcquireError> {
-        let account = self.inner.stored_account(account_id)?;
+        let account = stored_account(&self.inner.store, account_id)?;
         self.acquire_with(&account, None, Read::Inline).await
     }
 
@@ -502,7 +503,13 @@ impl CredentialManager {
         // call of an earlier sign-in, and a call of the current one joins or starts anew, since the finished refresh
         // has left the in-flight map by then.
         let token = loop {
-            let (stored, bundle) = self.inner.ready_account(&account.id, held)?;
+            let id = account.id.clone();
+            // On a blocking thread, as the acquisition's read: a leg's worker serves other requests rather than wait
+            // on the store's connection.
+            let (stored, bundle) = forced_refresh_read(&self.inner.store, move |store| {
+                ready_account(store, &id, held)
+            })
+            .await?;
             if bundle.generation > rejected_generation {
                 break access_token(&stored, &bundle);
             }
@@ -515,7 +522,11 @@ impl CredentialManager {
                 Err(error) => return Err(error),
             }
         };
-        self.inner.still_signed_in(&account.id, held)?;
+        let id = account.id.clone();
+        forced_refresh_read(&self.inner.store, move |store| {
+            still_signed_in(store, &id, held)
+        })
+        .await?;
         if token.generation <= rejected_generation {
             return Err(AcquireError::NotRefreshed);
         }
@@ -838,45 +849,6 @@ impl Inner {
             return self.stored_now(account);
         }
         Ok(token)
-    }
-
-    fn stored_account(&self, account_id: &str) -> Result<AccountRow, AcquireError> {
-        self.store
-            .account(account_id)?
-            .ok_or_else(|| AcquireError::Store(StoreError::AccountNotFound(account_id.to_string())))
-    }
-
-    /// Answers `Stale` where the account's row is no longer of the sign-in `held` names. A forced refresh reads it
-    /// ahead of each token it answers, since the row and the bundle behind that token were two reads, and a sign-in
-    /// between them puts its bundle beside the earlier row. Under one id a row never returns to a pair it has left, so
-    /// a row of the held pair now was of it at both reads.
-    fn still_signed_in(
-        &self,
-        account_id: &str,
-        held: (u64, u64),
-    ) -> Result<AccountRow, AcquireError> {
-        let account = self.stored_account(account_id)?;
-        if account.sign_in() != held {
-            return Err(AcquireError::Stale);
-        }
-        Ok(account)
-    }
-
-    /// Loads an account that is allowed to hand out a credential, with its current bundle. A stored row of another
-    /// sign-in than `held` answers `Stale` ahead of its state, so a call of an earlier sign-in reads nothing of the
-    /// current one.
-    fn ready_account(
-        &self,
-        account_id: &str,
-        held: (u64, u64),
-    ) -> Result<(AccountRow, CredentialBundle), AcquireError> {
-        let account = self.still_signed_in(account_id, held)?;
-        refuse_unusable(&account)?;
-        let bundle = self
-            .store
-            .credentials(account_id)?
-            .ok_or(AcquireError::Unpaired)?;
-        Ok((account, bundle))
     }
 
     /// Traced under one span per call, so an operator reading logs for a failing account can follow one
@@ -1333,6 +1305,65 @@ fn transport_before_write(error: &TransportError) -> bool {
         error,
         TransportError::Boring(_) | TransportError::Handshake(_) | TransportError::Unreachable(_)
     )
+}
+
+/// Runs a store read of a forced refresh on a blocking thread. A panic of the read resumes on the caller, which it
+/// unwinds as a read on the caller's own task would. A hop that the runtime cannot run, as at its shutdown, answers
+/// `Unavailable`.
+async fn forced_refresh_read<T, F>(store: &Arc<Store>, op: F) -> Result<T, AcquireError>
+where
+    T: Send + 'static,
+    F: FnOnce(&Store) -> Result<T, AcquireError> + Send + 'static,
+{
+    match Read::Blocking.run(store, op).await {
+        Ok(read) => read,
+        Err(error) => {
+            if error.is_panic() {
+                std::panic::resume_unwind(error.into_panic());
+            }
+            Err(AcquireError::Unavailable(format!(
+                "the account read failed: {error}"
+            )))
+        }
+    }
+}
+
+fn stored_account(store: &Store, account_id: &str) -> Result<AccountRow, AcquireError> {
+    store
+        .account(account_id)?
+        .ok_or_else(|| AcquireError::Store(StoreError::AccountNotFound(account_id.to_string())))
+}
+
+/// Answers `Stale` where the account's row is no longer of the sign-in `held` names. A forced refresh reads it
+/// ahead of each token it answers, since the row and the bundle behind that token were two reads, and a sign-in
+/// between them puts its bundle beside the earlier row. Under one id a row never returns to a pair it has left, so
+/// a row of the held pair now was of it at both reads.
+fn still_signed_in(
+    store: &Store,
+    account_id: &str,
+    held: (u64, u64),
+) -> Result<AccountRow, AcquireError> {
+    let account = stored_account(store, account_id)?;
+    if account.sign_in() != held {
+        return Err(AcquireError::Stale);
+    }
+    Ok(account)
+}
+
+/// Loads an account that is allowed to hand out a credential, with its current bundle. A stored row of another
+/// sign-in than `held` answers `Stale` ahead of its state, so a call of an earlier sign-in reads nothing of the
+/// current one.
+fn ready_account(
+    store: &Store,
+    account_id: &str,
+    held: (u64, u64),
+) -> Result<(AccountRow, CredentialBundle), AcquireError> {
+    let account = still_signed_in(store, account_id, held)?;
+    refuse_unusable(&account)?;
+    let bundle = store
+        .credentials(account_id)?
+        .ok_or(AcquireError::Unpaired)?;
+    Ok((account, bundle))
 }
 
 /// Lands `message` as the credential's last error. An account stuck on the same failure for hours must not cost a store
