@@ -342,8 +342,9 @@ pub(crate) struct RecipeViewSchema {
     #[schema(example = "retained")]
     pub state: String,
     /// The cache TTL that the engine measured for the agent, in seconds. 0 while it holds none: from the agent's first
-    /// request until an answer with cache evidence arms its recipe, and again from a selection on another account until
-    /// the next such answer. A line whose recipe never armed, as one refused at its arrival, keeps 0.
+    /// request until an answer with cache evidence arms its recipe, and again from a selection on another account, or
+    /// on the same account created again under its id, until the next such answer. A line whose recipe never armed, as
+    /// one refused at its arrival, keeps 0.
     pub ttl_seconds: i64,
     pub wake_at: Option<i64>,
 }

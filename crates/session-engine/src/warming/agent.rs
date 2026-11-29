@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use phoebis_routing::Holder;
+
 use crate::sessions::state::{agent_ref, Agent, SessionKey, SessionsState, AGENT_HELD};
 use crate::warming::causes::{Reason, Wasted};
 use crate::warming::config::KeepaliveTiming;
@@ -58,10 +60,10 @@ pub(crate) struct AgentWarming {
     pub ttl_ms: i64,
     pub cold: u32,
     pub failures: u32,
-    pub account: Option<String>,
-    /// The incarnation of `account` when the armed recipe was last answered on it. `None` on a record saved before
-    /// agents carried one, which holds under `pin_moved` until the agent's next request arms the recipe.
-    pub account_incarnation: Option<u64>,
+    /// The account the armed recipe was last answered on, under the incarnation it held then. `None` on a record saved
+    /// before agents carried an incarnation, which holds under `pin_moved` until the agent's next request arms the
+    /// recipe.
+    pub holder: Option<Holder>,
     pub pool_id: String,
     /// The canonical model of the request the recipe came from, as the relay resolved it: the price lookups,
     /// the rollup keys, the cooldown scope, and the views read this, never the caller's spelling in the recipe.
@@ -129,8 +131,7 @@ impl AgentWarming {
             ttl_ms: 0,
             cold: 0,
             failures: 0,
-            account: None,
-            account_incarnation: None,
+            holder: None,
             pool_id: String::new(),
             canonical_model: String::new(),
             entrypoint: None,
@@ -216,6 +217,13 @@ impl AgentWarming {
     /// Whether the current recipe runs in fast mode, false while the agent holds none.
     pub(crate) fn fast(&self) -> bool {
         self.current.as_ref().is_some_and(|o| o.recipe.fast)
+    }
+
+    /// The id of the holder's account, `None` while the agent holds no holder.
+    pub(crate) fn account_id(&self) -> Option<&str> {
+        self.holder
+            .as_ref()
+            .map(|holder| holder.account_id.as_str())
     }
 
     /// Counts the open observation's turn as the last one that answered, so the next kept-warm gap runs from its start.

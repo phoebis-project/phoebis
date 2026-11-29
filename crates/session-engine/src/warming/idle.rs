@@ -116,7 +116,7 @@ fn idle_returns_key(
         .key_pool(&agent.key_id)
         .map(|pool| pool.id.clone())
         .or_else(|| (!warming.pool_id.is_empty()).then(|| warming.pool_id.clone()))
-        .or_else(|| warming.account.clone())
+        .or_else(|| warming.account_id().map(str::to_owned))
 }
 
 /// Whether main's state holds an idle window: the opener and the tick's counter read the same states.

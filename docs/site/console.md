@@ -1695,7 +1695,8 @@ hover. A pin no recipe stands on reads its TTL as the time left on its cache, co
 last use as Last request, dashes in the probe cells and a State of `warm` or `cold` by its cache TTL from that refresh,
 the word carrying its own sentence on hover. A recipe's line reads a dash in TTL while the engine holds no measured TTL
 for its agent: from the agent's first request until an answer with cache evidence arms the recipe, and again from a
-request's selection on another account until the next such answer. A line whose recipe never armed keeps the dash.
+request's selection on another account, or on the same account created again under its id, until the next such answer.
+A line whose recipe never armed keeps the dash.
 On a recipe's line State reads the recipe's state word (`ended`, `held`,
 `not retained`, `paused` or `retained`) with the cause beside it, the state word and the cause each carrying the cause's
 sentence on hover, and the line under them reads the mod's lifecycle word for the agent with a parked agent's park kind

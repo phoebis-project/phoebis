@@ -2218,6 +2218,38 @@ async fn a_running_total_without_the_split_keeps_the_hour() {
     );
 }
 
+/// An account deleted and created again under its id holds none of the deleted account's cache, so the next request's
+/// selection on it clears the cache lifetime the agent learned there, as a selection on another account does, until an
+/// answer with cache evidence arms the recipe again.
+#[tokio::test]
+async fn an_account_that_returns_under_its_id_starts_the_agents_learned_cache_lifetime_anew() {
+    let mut r = rig(RigSpec::default()).await;
+    r.observe("main").await;
+    assert_eq!(
+        r.view("main").ttl_seconds,
+        300,
+        "the first answer's read under the five-minute marker arms the recipe"
+    );
+    r.h.store.delete_account("a", "test").unwrap();
+    r.h.store
+        .create_account(
+            &relay_common::test_account_row(&api_key("a", A, 0)),
+            None,
+            r.now(),
+            "test",
+        )
+        .unwrap();
+    r.h.router.reload().await.unwrap();
+    r.advance(10_000);
+    r.engine.observe(r.observed("returned", "main", BODY));
+    r.engine.observe(r.selected("returned", "a"));
+    assert_eq!(
+        r.view("main").ttl_seconds,
+        0,
+        "the selection on the account created again holds no learned lifetime ahead of its answer"
+    );
+}
+
 const OAUTH_SECRET: &str = "sk-ant-oat01-OOOO";
 /// A model whose price row carries fast cells.
 const FAST_PRICED: &str = "claude-opus-5";

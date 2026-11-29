@@ -113,8 +113,7 @@ pub(crate) fn ceilings_for(
 ) -> Ceilings {
     let fast = warming.fast();
     let funding = warming
-        .account
-        .as_deref()
+        .account_id()
         .and_then(|id| view.snapshot.account(id))
         .map_or(Funding::ApiKey, |account| {
             funding_of(
@@ -173,9 +172,9 @@ pub(crate) fn gate(
     if !policy.enabled {
         return Err(Reason::KeepaliveOff);
     }
-    // A recipe that names no incarnation of its holder cannot tell a re-paired account from the one that answered it,
-    // so it waits for the agent's next request, which arms it.
-    let Some(incarnation) = warming.account_incarnation else {
+    // A recipe with no holder names no incarnation to tell a re-paired account from the one that answered it, so it
+    // waits for the agent's next request, which arms it.
+    let Some(holder) = warming.holder.as_ref() else {
         return Err(Reason::PinMoved);
     };
     // The probe replays the prompt on the holder that last answered the recipe. A pin that names another holder has
@@ -189,19 +188,13 @@ pub(crate) fn gate(
             agent.id.clone(),
             warming.canonical_model.clone(),
         ))
-        .is_some_and(|pinned| {
-            warming.account.as_deref() != Some(pinned.account_id.as_str())
-                || pinned.incarnation != incarnation
-        })
+        .is_some_and(|pinned| pinned != holder)
     {
         return Err(Reason::PinMoved);
     }
-    let Some(account_id) = warming.account.as_deref() else {
-        return Err(Reason::Paused);
-    };
     let Some(account) = view
         .snapshot
-        .account(account_id)
+        .account(&holder.account_id)
         .filter(|account| account.enabled)
     else {
         return Err(Reason::Paused);
@@ -253,10 +246,7 @@ pub(crate) fn gate(
     if fast && view.credits.contains(&account.id) {
         return Err(Reason::Credits);
     }
-    Ok(Holder {
-        account_id: account_id.to_owned(),
-        incarnation,
-    })
+    Ok(holder.clone())
 }
 
 #[cfg(test)]
@@ -380,8 +370,7 @@ mod tests {
     fn gated_at(view: &RouterView, account: &str, fast: bool) -> Option<Gate> {
         let agent = Agent::new("main", "k", 1, 0);
         let mut warming = AgentWarming::new(0, KeepaliveTiming::default());
-        warming.account = Some(account.into());
-        warming.account_incarnation = Some(1);
+        warming.holder = Some(holder(account, 1));
         warming.canonical_model = "claude-opus-5-5".into();
         warming.current = Some(observation(fast));
         refresh_policy(view, &agent, &mut warming)
@@ -414,7 +403,7 @@ revisions:
         let rows = FactorRows::of(pricing.latest(), &PlanTables::shipped(), 0);
         let timing = KeepaliveTiming::default();
         let mut warming = AgentWarming::new(0, timing);
-        warming.account = Some("a".into());
+        warming.holder = Some(holder("a", 1));
         warming.canonical_model = "claude-opus-5-5".into();
         warming.current = Some(observation(false));
         let policy = KeepalivePolicy::default();
@@ -503,11 +492,10 @@ revisions:
         }
     }
 
-    /// `main` of session `s` holding a standard recipe last answered on `account` under `incarnation`.
-    fn holding(account: &str, incarnation: Option<u64>) -> AgentWarming {
+    /// `main` of session `s` holding a standard recipe last answered on `holder`.
+    fn holding(holder: Option<Holder>) -> AgentWarming {
         let mut warming = AgentWarming::new(0, KeepaliveTiming::default());
-        warming.account = Some(account.into());
-        warming.account_incarnation = incarnation;
+        warming.holder = holder;
         warming.canonical_model = "claude-opus-5-5".into();
         warming.current = Some(observation(false));
         warming
@@ -547,26 +535,26 @@ revisions:
     #[test]
     fn a_due_probe_holds_while_its_pin_stands_on_another_holder() {
         assert_eq!(
-            gate_of(&pinned_on("o", 1), &mut holding("a", Some(1))),
+            gate_of(&pinned_on("o", 1), &mut holding(Some(holder("a", 1)))),
             Err(Gate::Hold(Reason::PinMoved)),
             "a pin on another account holds the recipe rather than writing its prompt cold there"
         );
         assert_eq!(
-            gate_of(&pinned_on("a", 1), &mut holding("a", Some(1))),
+            gate_of(&pinned_on("a", 1), &mut holding(Some(holder("a", 1)))),
             Ok(holder("a", 1)),
             "a pin on the recipe's own holder lets the probe run there"
         );
         assert_eq!(
-            gate_of(&pinned_on("a", 2), &mut holding("a", Some(1))),
+            gate_of(&pinned_on("a", 2), &mut holding(Some(holder("a", 1)))),
             Err(Gate::Hold(Reason::PinMoved)),
             "a pin on the same id paired again is another holder"
         );
     }
 
     #[test]
-    fn a_recipe_with_no_holder_incarnation_holds_with_no_pin_in_the_view() {
+    fn a_recipe_with_no_holder_holds_with_no_pin_in_the_view() {
         assert_eq!(
-            gate_of(&pool_view(false), &mut holding("a", None)),
+            gate_of(&pool_view(false), &mut holding(None)),
             Err(Gate::Hold(Reason::PinMoved))
         );
     }
@@ -580,7 +568,7 @@ revisions:
             SessionCaps::default(),
             0,
         );
-        let mut armed = holding("a", Some(1));
+        let mut armed = holding(Some(holder("a", 1)));
         armed.expires = Some(300_000);
         inner.sessions.entries.insert(
             key.clone(),
@@ -608,8 +596,7 @@ revisions:
         inner.apply_changes(changes);
         // The arrival's selection moved the agent onto the holder of the request that then failed.
         let warming = warming_mut(&mut inner.warming.agents, &key, "main").expect(AGENT_HELD);
-        warming.account = Some("o".into());
-        warming.account_incarnation = Some(3);
+        warming.holder = Some(holder("o", 3));
         let aside = inner
             .warming
             .take_aside(&inner.sessions, &key, "main")

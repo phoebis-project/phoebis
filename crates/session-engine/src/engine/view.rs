@@ -67,8 +67,9 @@ pub struct RecipeView {
     pub session_id: String,
     pub state: RecipeState,
     /// The cache TTL that the engine measured for the agent, in seconds. 0 while it holds none: from the agent's first
-    /// request until an answer with cache evidence arms its recipe, and again from a selection on another account until
-    /// the next such answer. A line whose recipe never armed, as one refused at its arrival, keeps 0.
+    /// request until an answer with cache evidence arms its recipe, and again from a selection on another account, or
+    /// on the same account created again under its id, until the next such answer. A line whose recipe never armed, as
+    /// one refused at its arrival, keeps 0.
     pub ttl_seconds: i64,
     pub wake_at: Option<i64>,
 }
@@ -98,7 +99,7 @@ fn recipe_of(
     let (probes_today, credited_today) = warming.counts_today(now);
     let (deadline, park_kind, wake_at) = Park::parts(agent.park.map(|held| held.park));
     RecipeView {
-        account_id: warming.account.clone(),
+        account_id: warming.account_id().map(str::to_owned),
         agent_id: agent.id.clone(),
         agent_state: Lifecycle::of(agent, warming),
         cause: warming.reason,

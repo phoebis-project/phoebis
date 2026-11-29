@@ -426,8 +426,8 @@ impl PersistedWarming {
             ttl_ms: warming.ttl_ms,
             cold: warming.cold,
             failures: warming.failures,
-            account: warming.account.clone(),
-            account_incarnation: warming.account_incarnation,
+            account: warming.account_id().map(str::to_owned),
+            account_incarnation: warming.holder.as_ref().map(|holder| holder.incarnation),
             pool_id: warming.pool_id.clone(),
             canonical_model: warming.canonical_model.clone(),
             entrypoint: warming.entrypoint.clone(),
@@ -509,8 +509,15 @@ impl PersistedWarming {
         warming.ttl_ms = self.ttl_ms;
         warming.cold = self.cold;
         warming.failures = self.failures;
-        warming.account = self.account;
-        warming.account_incarnation = self.account_incarnation;
+        // A record with an account and no incarnation reads as no holder, so the agent holds under `pin_moved` until
+        // its next request arms the recipe.
+        warming.holder =
+            self.account
+                .zip(self.account_incarnation)
+                .map(|(account_id, incarnation)| phoebis_routing::Holder {
+                    account_id,
+                    incarnation,
+                });
         warming.pool_id = self.pool_id;
         warming.canonical_model = self.canonical_model;
         warming.reason = self.reason;

@@ -99,6 +99,7 @@ the first release, 0.1.0.
 - The Cache warming overview's answer counts the requests that came from another instance than the session's registered
   one.
 - A Sessions row's cache warming summary names the agent that it reads.
+- An account that is deleted and created again under its id starts each agent's learned cache lifetime anew.
 
 ## 0.1.0
 

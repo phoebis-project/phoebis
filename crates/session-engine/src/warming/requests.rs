@@ -8,7 +8,7 @@ use phoebis_bus::{
     ResponseHead,
 };
 use phoebis_ledger::Speed;
-use phoebis_routing::{PinUsage, RegistrySnapshot};
+use phoebis_routing::{Holder, PinUsage, RegistrySnapshot};
 
 use crate::sessions::state::{SessionKey, SessionsState, AGENT_HELD, MAIN_AGENT};
 use crate::warming::agent::{
@@ -458,14 +458,17 @@ impl WarmingState {
         }
         let pool_id = snapshot.key(&key.0).map(|row| row.pool_id.clone());
         let warming = warming_mut(&mut self.agents, key, agent_id).expect(AGENT_HELD);
-        if warming.account.as_deref() != Some(selected.account_id.as_str()) {
+        // The event's own incarnation, never the snapshot's above: an id paired again between the selection and this
+        // delivery would label the recipe with the replacement.
+        let holder = Holder {
+            account_id: selected.account_id,
+            incarnation: selected.incarnation,
+        };
+        if warming.holder.as_ref() != Some(&holder) {
             warming.cold = 0;
             warming.ttl_ms = 0;
         }
-        warming.account = Some(selected.account_id);
-        // The event's own incarnation, never the snapshot's above: an id paired again between the selection and this
-        // delivery would label the recipe with the replacement.
-        warming.account_incarnation = Some(selected.incarnation);
+        warming.holder = Some(holder);
         // A key deleted since the arrival leaves the agent's pool as it stood, and the next tick's
         // `drop_sessions_of_dead_keys` ends the whole session under `session_ended`.
         if let Some(pool_id) = pool_id {
@@ -731,7 +734,7 @@ impl WarmingState {
                         warming.last_real_at.unwrap_or(now),
                         &warming.canonical_model,
                         fast,
-                        warming.account.as_deref(),
+                        warming.account_id(),
                         read,
                     )
                     .then(|| Credit {
@@ -741,7 +744,7 @@ impl WarmingState {
                         key: key.clone(),
                         key_generation: warming.key_generation,
                         pool_id: warming.pool_id.clone(),
-                        account: warming.account.clone(),
+                        account: warming.account_id().map(str::to_owned),
                         model: warming.canonical_model.clone(),
                         read,
                         // Set below, once this request's own evidence has settled the TTL.

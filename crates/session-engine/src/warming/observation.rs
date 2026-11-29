@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use phoebis_bus::user_agent_of;
 use phoebis_ledger::Band;
+use phoebis_routing::Holder;
 
 use crate::sessions::state::{AgentState, SessionKey, SessionsState, AGENT_HELD};
 use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref, AgentWarming};
@@ -270,9 +271,9 @@ pub(crate) struct AsideRecipe {
     pub failures: u32,
     pub canonical_model: String,
     pub entrypoint: Option<String>,
-    pub account: Option<String>,
-    /// The holder's incarnation beside `account`, so a recipe put back stands on the holder it was armed on.
-    pub account_incarnation: Option<u64>,
+    /// The account the recipe was armed on with its incarnation, so a recipe put back stands on the holder it was armed
+    /// on.
+    pub holder: Option<Holder>,
     pub pool_id: String,
     pub key_generation: i64,
 }
@@ -334,7 +335,7 @@ impl Skipped {
             key: key.clone(),
             key_generation: warming.key_generation,
             pool_id: warming.pool_id.clone(),
-            account: warming.account.clone(),
+            account: warming.account_id().map(str::to_owned),
             canonical_model: warming.canonical_model.clone(),
             fast: observation.is_some_and(|o| o.recipe.fast),
             state,
@@ -614,8 +615,7 @@ impl WarmingState {
                     failures: warming.failures,
                     canonical_model: warming.canonical_model.clone(),
                     entrypoint: warming.entrypoint.clone(),
-                    account: warming.account.clone(),
-                    account_incarnation: warming.account_incarnation,
+                    holder: warming.holder.clone(),
                     pool_id: warming.pool_id.clone(),
                     key_generation: warming.key_generation,
                 })
@@ -672,8 +672,7 @@ impl WarmingState {
         warming.failures = aside.failures;
         warming.canonical_model = aside.canonical_model;
         warming.entrypoint = aside.entrypoint;
-        warming.account = aside.account;
-        warming.account_incarnation = aside.account_incarnation;
+        warming.holder = aside.holder;
         warming.pool_id = aside.pool_id;
         warming.key_generation = aside.key_generation;
         // The next save seals the restored body in place of the failed request's.
@@ -748,7 +747,7 @@ impl WarmingState {
         let answer = Answer {
             // The read happened when the request reached the cache, so a stream that outlives the entry still read it.
             started: warming.current.as_ref().map(|o| o.started),
-            account: warming.account.clone(),
+            account: warming.account_id().map(str::to_owned),
             model: warming.canonical_model.clone(),
             fast: warming.fast(),
             read,
