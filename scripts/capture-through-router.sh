@@ -18,9 +18,10 @@
 #   the same host and the same day) to grade the router's capture against; --check without --baseline grades
 #   against the committed fixtures, which carry a different date in the client's own system reminder.
 # - The router's own service must be stopped before this runs: the capture instance opens the same store
-#   (storage.path in <config.yaml>) and would otherwise race the running service's refresh attempts and
-#   keepalive leases on the same accounts, since both would believe themselves the only writer. Run this as the
-#   store's owner:
+#   (storage.path in <config.yaml>), and the store's lock file refuses a second process with `the data directory
+#   is locked by another process`. The lock keeps a second router off the work that the service does on that
+#   store: the cache warming's probes for the restored recipes, the refresh attempts on the accounts and the
+#   writes of the session engine's saved state, among other work. Run this as the store's owner:
 #     sudo -u phoebis env PHOEBIS_CAPTURE_OAUTH_KEY=... PHOEBIS_CAPTURE_API_KEY=... PHOEBIS_ADMIN_SECRET=... \
 #       scripts/capture-through-router.sh <binary> <output-dir> <config.yaml>
 # - This script and scripts/capture-baseline.sh share the same client state root (/tmp/cc-capture), the pinning
