@@ -399,6 +399,9 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
                 BodyMember::CacheControl => {
                     "the request body carries a cache_control marker the relay cannot place, so the pool's cache TTL policy cannot be applied to it".into()
                 }
+                BodyMember::CreditToken => {
+                    "the request body carries a fallback_credit_token member the relay cannot cut for an account not known to belong to the issuer's organization".into()
+                }
                 BodyMember::MetadataUserId => {
                     "the request body has no metadata.user_id the account can be bound to".into()
                 }

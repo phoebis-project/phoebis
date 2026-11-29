@@ -64,6 +64,12 @@ the first release, 0.1.0.
   0.1.0 does not open it afterwards, and the backup taken ahead of the upgrade is the way back.
 - For Fable 5.2, Haiku 5.5, Mythos 5.2 and Sonnet 5.5 the router prices the thinking that a move between accounts of two
   organizations drops from the first such move on, with no move that showed the drop first.
+- For four kinds of request (a keepalive probe, a non-portable request, a request that follows a session's account state
+  and a token count) the router no longer forwards a fallback credit token to an account of another organization than
+  the one that issued it. The router also cuts the token where it knows the organization of neither account or of one
+  alone, as for an API-key account, so such a request goes without a credit that the upstream would have applied inside
+  one organization. A body of those four kinds that spells the token twice or with an escaped key toward such an account
+  is refused `400` with the code `body_shape`.
 
 ## 0.1.0
 

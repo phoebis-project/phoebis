@@ -659,6 +659,10 @@ pub struct Selection {
     /// Whether that row carried `ended` when the routing task took the request, which `SelectRequest::pin_ended` tells.
     /// `None` wherever `previous_input_tokens` is `None`.
     pub agent_released: Option<bool>,
+    /// Whether the request read no fallback credit by its kind: a keepalive probe, a non-portable request, a request
+    /// that follows the pin of a session with account state or a token count. The relay then sends a credit token only
+    /// to an account that the router knows to belong to the organization that issued it.
+    pub credit_unread: bool,
 }
 
 /// A classifier call's standing against the turn it judges: the upstream keeps the call free on the account and
@@ -2387,6 +2391,9 @@ fn run(
         .filter(|_| request.portability == Portability::Hold)
         .map(|holder| holder.account_id.as_str());
     let bound_to = bound.and_then(|account_id| candidate_in(&eligible, account_id));
+    // Read once, so the credit's placement and the relay's cut of the token read the same kinds of request.
+    let credit_unread =
+        request.count || request.probe || follows_bound || !request.portability.is_portable();
     // A fallback credit token is good on the organization that issued it alone, so the body carrying one goes to that
     // account ahead of the moves and the strategy, which would place it where the upstream refuses the token. The
     // client's classifier call goes ahead of the strategy the same way, to the account its judged turn ended on, where
@@ -2394,7 +2401,7 @@ fn run(
     // no credit and a classifier call holds no session, so neither meets the bind above.
     let credit = credit_candidate(
         request,
-        follows_bound,
+        credit_unread,
         &eligible,
         pin.as_ref().map(|(current, _)| current.account_id.as_str()),
         state,
@@ -2545,6 +2552,7 @@ fn run(
                     request,
                     warmth,
                     previous_account.as_deref(),
+                    credit_unread,
                     &mut writes,
                     rec,
                 )),
@@ -2782,6 +2790,7 @@ fn run(
                     request,
                     warmth,
                     previous_account.as_deref(),
+                    credit_unread,
                     &mut writes,
                     rec,
                 )),
@@ -3357,6 +3366,7 @@ fn run(
             previous_input_tokens: row_handed.map(|(size, _)| size),
             entry_expired: row_handed.map(|(_, expired)| expired),
             agent_released: row_handed.map(|_| request.pin_ended),
+            credit_unread,
         }),
         writes,
     )
@@ -7808,6 +7818,7 @@ fn fast_credits_row<'a>(
 /// account state, and a count, a probe and an auxiliary call leave the flag. `previous_landing` is the account step 1
 /// read the session's previous request landed on, which the selection names as `left` where it is another account
 /// than the pin's: a return to the pin after a turn elsewhere refers to a message the pin's account cannot find.
+/// `credit_unread` is the selection's own reading, since `follows_bound` is not in reach here.
 #[allow(clippy::too_many_arguments)]
 fn renew(
     state: &mut RoutingState,
@@ -7819,6 +7830,7 @@ fn renew(
     request: &SelectRequest,
     (verdict, cause): (Warmth, WarmthCause),
     previous_landing: Option<&str>,
+    credit_unread: bool,
     writes: &mut Vec<StateWrite>,
     rec: &mut Recorder,
 ) -> Selection {
@@ -7920,6 +7932,7 @@ fn renew(
         previous_input_tokens: row_handed.map(|(size, _)| size),
         entry_expired: row_handed.map(|(_, expired)| expired),
         agent_released: row_handed.map(|_| request.pin_ended),
+        credit_unread,
     }
 }
 
@@ -8101,17 +8114,17 @@ fn subscription_ended(snapshot: &RegistrySnapshot, account_id: &str, now: i64) -
 /// for, a request that `follows_bound` follows the pin of a session that holds account state as a count does, and the
 /// binding of a non-portable request is decided at the bind past the pin's idle expiry ahead of this read or at step 3
 /// behind it, whether it holds or a request bound by web search results alone leaves it, so none of them reads a
-/// credit.
+/// credit. `credit_unread` is that reading, which the selection hands the relay as `Selection::credit_unread`.
 fn credit_candidate<'a>(
     request: &SelectRequest,
-    follows_bound: bool,
+    credit_unread: bool,
     eligible: &[&'a Candidate],
     pinned: Option<&str>,
     state: &RoutingState,
     pool: &PoolRow,
 ) -> Option<&'a Candidate> {
     let credit = request.credit_account.as_ref()?;
-    if request.count || request.probe || follows_bound || !request.portability.is_portable() {
+    if credit_unread {
         return None;
     }
     let candidate = candidate_in(eligible, &credit.account_id)

@@ -30,10 +30,10 @@ use phoebis_guardrails::{evaluate_all, Evaluation, HeaderLookup, Lookup, Request
 use phoebis_oauth::{AccessToken, AcquireError, Clock, CredentialManager};
 use phoebis_routing::{
     cohort_hold, latest_full_reset, resolve, AccountTicket, ChainFacts, ClientClass, CohortHold,
-    ConversationLookup, EvidenceSource, Exhaustion, HoldFacts, HoldReason, Holder, JudgedCharge,
-    KeyPermit, LaneFacts, OverageEvidence, PinRef, PinnedObstacle, Portability, PredecessorQuery,
-    Presented, Refusal, RefusalFacts, RefusedRequest, Report, RequestFlags, ResolveError,
-    RouterHandle, SelectRequest, SelectResult, Selection, BUDGET_WINDOW, MAIN_AGENT,
+    ConversationLookup, CreditAccount, EvidenceSource, Exhaustion, HoldFacts, HoldReason, Holder,
+    JudgedCharge, KeyPermit, LaneFacts, OverageEvidence, PinRef, PinnedObstacle, Portability,
+    PredecessorQuery, Presented, Refusal, RefusalFacts, RefusedRequest, Report, RequestFlags,
+    ResolveError, RouterHandle, SelectRequest, SelectResult, Selection, BUDGET_WINDOW, MAIN_AGENT,
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, CooldownRow, CooldownScope, MemoryStore,
@@ -2189,6 +2189,10 @@ impl Relay {
                     .await;
             }
             selections += 1;
+            // Read once per selection, so the leg cuts the token against the issuer that the selection read.
+            let credit = facts
+                .credit_digest
+                .and_then(|digest| self.credits.issuer(&digest, now));
             let answer = match self
                 .router
                 .select(SelectRequest {
@@ -2208,9 +2212,7 @@ impl Relay {
                     folded_model: identity.folded_model.clone(),
                     candidates: candidates.clone(),
                     portability,
-                    credit_account: facts
-                        .credit_digest
-                        .and_then(|digest| self.credits.issuer(&digest, now)),
+                    credit_account: credit.clone(),
                     attempted: attempted.clone(),
                     now,
                     received_at: trace.received_at,
@@ -2426,6 +2428,7 @@ impl Relay {
                 .dispatch_to(
                     &admitted,
                     &selection,
+                    credit.as_ref(),
                     selections,
                     &answer.cancel,
                     answer.ticket,
@@ -2519,7 +2522,9 @@ impl Relay {
     /// `key_permit` is the request's own, which a committed stream takes into its body, and so is `end_guard`, the
     /// request's end report, which every pass of the leg re-arms with its attempt. `selected` is the ticket the
     /// selection charged for the leg's first pass. `usage_based` is the account's class, read once by the selection
-    /// loop, so a reload during the leg never files its selection and its outcome under two classes.
+    /// loop, so a reload during the leg never files its selection and its outcome under two classes. `credit` is the
+    /// issuer of the body's fallback credit token that the selection read, `None` for a body without a token or a
+    /// token the relay does not remember.
     ///
     /// An OAuth 401 runs the refresh ladder on this account: a refresh, and after one that failed without a
     /// conclusive answer a second once the account's backoff clears, the key's permit and the ticket held through
@@ -2531,6 +2536,7 @@ impl Relay {
         &self,
         admitted: &Admitted<'_>,
         selection: &Selection,
+        credit: Option<&CreditAccount>,
         seq: u32,
         cancel: &CancellationToken,
         mut selected: Option<AccountTicket>,
@@ -2604,6 +2610,23 @@ impl Relay {
         if let Some(key) = memory_key {
             self.memory.restore(key, (self.clock)()).await;
         }
+        // A credit token is good on the organization that issued it alone. A request that read no credit goes to its
+        // own account, so the token leaves the body unless both organizations are known and equal. An issuer that was
+        // replaced under its id has no known organization: the id names another account now. Both reads take one
+        // snapshot, so a reload between them cannot pair two registries.
+        let cut_credit_token = selection.credit_unread && {
+            let snapshot = self.router.snapshot();
+            let same_organization = credit
+                .filter(|issuer| {
+                    snapshot
+                        .holder(&issuer.account_id, issuer.incarnation)
+                        .is_some()
+                })
+                .and_then(|issuer| snapshot.organization(&issuer.account_id))
+                .zip(snapshot.organization(&account.id))
+                .is_some_and(|(issuer, served)| issuer == served);
+            !same_organization
+        };
         // The body for this leg and what the editor added to it; the head is built per pass and reports its own.
         let build = |skip: &BTreeSet<Injected>| -> Built {
             let mut edited = admitted.raw.to_vec();
@@ -2716,6 +2739,7 @@ impl Relay {
                     } else {
                         SafeguardsEdit::Drop
                     },
+                    cut_credit_token,
                     client_hash: admitted.client_hash,
                     sign_placeholder: self.sign_cch_placeholder,
                     detach_diagnostics: detach,

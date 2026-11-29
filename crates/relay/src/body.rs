@@ -43,6 +43,10 @@ pub struct NativeEdit<'a> {
     /// What the TTL rewrite does to a body carrying no marker at all.
     pub markerless: Markerless,
     pub safeguards: SafeguardsEdit,
+    /// Cuts a top-level `fallback_credit_token` with one comma, for a request that reads no credit toward an account
+    /// that the router does not know to belong to the organization that issued the token. A member spelled twice or
+    /// with an escaped key refuses the request rather than travel.
+    pub cut_credit_token: bool,
     /// Admission's read of the client's stamp: a hash it checked, which the edit re-signs over the bytes it moves.
     /// The client's own placeholder (its unpatched paths send `00000`, which the server accepts) is none. Read once
     /// on the body as sent, so no offset into bytes an edit moves reaches a leg.
@@ -109,6 +113,9 @@ pub enum BodyMember {
     /// A `cache_control` marker the decoder reads and the raw walk cannot reach, or one it reaches and cannot
     /// read.
     CacheControl,
+    /// A `fallback_credit_token` member the decoded top-level key count finds and the raw walk cannot reach, where the
+    /// edit cuts the token.
+    CreditToken,
     MetadataUserId,
     Model,
     /// A member the caller's body carries more than once, raw or escaped: one of the top-level members admission
@@ -123,6 +130,7 @@ pub enum BodyMember {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepeatedMember {
     BillingLine,
+    CreditToken,
     Metadata,
     MetadataUserId,
     Model,
@@ -135,6 +143,7 @@ impl RepeatedMember {
     pub fn path(self) -> &'static str {
         match self {
             RepeatedMember::BillingLine => BILLING_LINE_PATH,
+            RepeatedMember::CreditToken => "fallback_credit_token",
             RepeatedMember::Metadata => "metadata",
             RepeatedMember::MetadataUserId => "metadata.user_id",
             RepeatedMember::Model => "model",
@@ -171,6 +180,7 @@ impl BodyMember {
         match self {
             BodyMember::BillingLine | BodyMember::BillingStamp => BILLING_LINE_PATH,
             BodyMember::CacheControl => "cache_control",
+            BodyMember::CreditToken => "fallback_credit_token",
             BodyMember::MetadataUserId => "metadata.user_id",
             BodyMember::Model => "model",
             BodyMember::Repeated(member) => member.path(),
@@ -179,9 +189,9 @@ impl BodyMember {
     }
 
     /// `RelayError::BodyShape`'s `Display` text: a billing line the restoration cannot decode, a billing stamp the
-    /// restamp cannot reach, a `cache_control` marker the rewrite cannot place, a repeated member, or a `safeguards`
-    /// member the cut cannot place, was found rather than absent, so none reads like the other two variants' "has no
-    /// ... member to edit".
+    /// restamp cannot reach, a `cache_control` marker the rewrite cannot place, a repeated member, a `safeguards`
+    /// member the cut cannot place, or a `fallback_credit_token` member the cut cannot take out, was found rather than
+    /// absent, so none reads like the other two variants' "has no ... member to edit".
     pub(crate) fn shape_message(self) -> String {
         match self {
             BodyMember::BillingLine => {
@@ -192,6 +202,9 @@ impl BodyMember {
             }
             BodyMember::CacheControl => {
                 "request body carries a cache_control marker the router cannot place".into()
+            }
+            BodyMember::CreditToken => {
+                "request body carries a fallback_credit_token member the router cannot cut".into()
             }
             BodyMember::Repeated(member) => format!("request body {}", member.carried_twice()),
             BodyMember::Safeguards => {
@@ -243,6 +256,19 @@ pub fn edit_body(body: &mut Vec<u8>, edit: &NativeEdit<'_>) -> Result<BodyEdits,
                 )));
             }
             Cut::Unreachable => return Err(RelayError::BodyShape(BodyMember::Safeguards)),
+        }
+    }
+    if edit.cut_credit_token {
+        // A second spelling would reach the other organization behind the cut, and an escaped one is out of the raw
+        // walk's reach. Both refuse rather than send a token that the rule takes out.
+        match phoebis_cch::cut_sole_top_level_member(body, "fallback_credit_token")? {
+            Cut::Absent | Cut::Removed => {}
+            Cut::Repeated => {
+                return Err(RelayError::BodyShape(BodyMember::Repeated(
+                    RepeatedMember::CreditToken,
+                )));
+            }
+            Cut::Unreachable => return Err(RelayError::BodyShape(BodyMember::CreditToken)),
         }
     }
     match edit.account_uuid {
@@ -1239,6 +1265,7 @@ mod tests {
             cache_ttl: None,
             markerless: Markerless::TakesTheMember,
             safeguards,
+            cut_credit_token: false,
             client_hash: false,
             sign_placeholder: false,
             detach_diagnostics: false,

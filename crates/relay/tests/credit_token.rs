@@ -506,6 +506,268 @@ async fn the_credit_digest_rides_the_refusal_and_the_next_body_and_the_token_rid
     up.shutdown().await;
 }
 
+/// The token as a top-level member with the comma behind it, as a body that carries it ahead of `model` spells it.
+fn credit_member() -> String {
+    format!(r#""fallback_credit_token":"{TOKEN}","#)
+}
+
+/// The OAuth fixture's body as raw text: a top-level `container`, which binds the request to its account, with
+/// `members` behind it, and the JSON escape of an e with an acute accent at the start of the first user message's
+/// text, which a parse and a write would spell as the letter itself.
+fn bound_body(members: &str) -> String {
+    let escaped_e = format!("{}u00e9", '\\');
+    String::from_utf8(body(BodyFixture::Oauth).to_vec())
+        .expect("the fixture body is UTF-8")
+        .replacen(
+            r#"{"model""#,
+            &format!(r#"{{"container":"cont_1",{members}"model""#),
+            1,
+        )
+        .replacen(r#""text":""#, &format!(r#""text":"{escaped_e}"#), 1)
+}
+
+/// A request under a fresh session carrying `text` as its body.
+fn bound_turn(text: &str) -> Request<Body> {
+    let mut req = request_from_fixture(
+        inference_head(FixtureKind::OauthNonFirstParty),
+        text.as_bytes(),
+        KEY,
+    );
+    set_header(&mut req, "x-claude-code-session-id", &fresh_session());
+    req
+}
+
+/// Whether the body `sent` carried holds `text` anywhere in its bytes.
+fn holds(sent: &RecordedRequest, text: &str) -> bool {
+    sent.body.windows(text.len()).any(|w| w == text.as_bytes())
+}
+
+/// How many message requests reached the upstream.
+fn messages_sent(up: &FakeUpstream) -> usize {
+    up.requests()
+        .iter()
+        .filter(|r| r.line.starts_with("POST /v1/messages"))
+        .count()
+}
+
+/// The status and the error code the relay answers `req` with, its body read to the end.
+async fn answer_of(h: &Harness, req: Request<Body>) -> (u16, String) {
+    let resp = h.app.clone().oneshot(req).await.unwrap();
+    let status = resp.status().as_u16();
+    let code = resp
+        .headers()
+        .get("x-phoebis-error-code")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    tokio::time::timeout(Duration::from_secs(5), resp.into_body().collect())
+        .await
+        .expect("the body ends")
+        .unwrap();
+    (status, code)
+}
+
+/// The first turn, which `a`'s rate limit fails over to `b`, whose refusal issues the token, and a step past `a`'s
+/// cooldown, so the strategy places the next request on `a` again.
+async fn b_issues_the_token(h: &Harness) {
+    assert_eq!(
+        served(h, turn(&fresh_session(), None)).await.0,
+        "b",
+        "the rate limit failed the turn over to b"
+    );
+    step_past_the_cooldown(h);
+}
+
+/// Names `organization` in the stored identity of `account`, which keeps its uuid and its email, and reloads the
+/// router.
+async fn set_organization(h: &Harness, account: &str, organization: &str) {
+    let mut identity = h
+        .store
+        .account(account)
+        .unwrap()
+        .expect("the account is paired")
+        .identity
+        .expect("an OAuth account holds an identity");
+    identity.organization_uuid = Some(organization.into());
+    h.store.set_identity(account, &identity).unwrap();
+    h.router.reload().await.unwrap();
+}
+
+/// Removes `b` and pairs it again under its id, so the id names another account than the one that issued the token.
+async fn pair_b_again(h: &Harness) {
+    h.store.delete_account("b", "test").unwrap();
+    h.store
+        .create_account(&test_account_row(&oauth("b", B, 1)), None, NOW, "test")
+        .unwrap();
+    let row = h.store.account("b").unwrap().expect("b is there again");
+    h.store
+        .commit_credentials(
+            "b",
+            row.incarnation,
+            row.lifecycle_generation,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new(B),
+                refresh_token: Some(Secret::new(&format!("{B}-refresh"))),
+                issued_at: NOW,
+                expires_at: i64::MAX / 2,
+                refresh_expires_at: None,
+                scopes: "user:inference".into(),
+            },
+        )
+        .unwrap();
+    // The delete took the membership with it.
+    h.store
+        .set_pool_members("main", &[member("a", 0), member("b", 1)], "test")
+        .unwrap();
+    h.router.reload().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_non_portable_request_reaches_a_foreign_organizations_account_without_the_credit_token() {
+    let up = upstream(refusal_stream(TOKEN)).await;
+    let h = harness(&up, &accounts(), pool()).await;
+    b_issues_the_token(&h).await;
+    set_organization(&h, "a", "org-one").await;
+    set_organization(&h, "b", "org-two").await;
+
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    let cut = last_message(&up);
+    assert!(
+        !holds(&cut, TOKEN),
+        "the token stays off an account of another organization"
+    );
+    assert_eq!(served(&h, bound_turn(&bound_body(""))).await.0, "a");
+    assert!(
+        cut.body == last_message(&up).body,
+        "the cut took the member and its comma, and each other byte is the one the body without a token carries"
+    );
+
+    set_organization(&h, "a", "org-two").await;
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    assert!(
+        holds(&last_message(&up), TOKEN),
+        "the token goes on to an account of the organization that issued it"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_request_toward_an_account_with_no_stored_organization_loses_the_credit_token() {
+    let up = upstream(refusal_stream(TOKEN)).await;
+    let h = harness(&up, &accounts(), pool()).await;
+    b_issues_the_token(&h).await;
+    let snapshot = h.router.snapshot();
+    assert_eq!(
+        (snapshot.organization("a"), snapshot.organization("b")),
+        (None, None),
+        "the harness pairs both accounts with no organization"
+    );
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    assert!(
+        !holds(&last_message(&up), TOKEN),
+        "two accounts of no known organization are not one organization"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_token_that_no_refusal_issued_is_cut_toward_an_account_of_a_known_organization() {
+    let up = FakeUpstream::start(Vec::new()).await;
+    up.add_credential_rule(A, MESSAGES, json_200());
+    let h = harness(&up, &accounts(), pool()).await;
+    set_organization(&h, "a", "org-one").await;
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    assert!(
+        !holds(&last_message(&up), TOKEN),
+        "a token the relay holds no issuer for names no organization"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_credit_member_that_the_cut_cannot_take_out_refuses_the_request() {
+    let up = upstream(refusal_stream(TOKEN)).await;
+    let h = harness(&up, &accounts(), pool()).await;
+    b_issues_the_token(&h).await;
+    set_organization(&h, "a", "org-one").await;
+    set_organization(&h, "b", "org-two").await;
+    let twice = credit_member().repeat(2);
+    let escaped_key = format!(r#""fallback_credit_t{}u006fken":"{TOKEN}","#, '\\');
+
+    let sent = messages_sent(&up);
+    assert_eq!(
+        answer_of(&h, bound_turn(&bound_body(&twice))).await,
+        (400, "body_shape".to_string()),
+        "a member spelled twice"
+    );
+    assert_eq!(
+        answer_of(&h, bound_turn(&bound_body(&escaped_key))).await,
+        (400, "body_shape".to_string()),
+        "a member under an escaped key"
+    );
+    assert_eq!(
+        messages_sent(&up),
+        sent,
+        "neither body reached the upstream"
+    );
+
+    set_organization(&h, "a", "org-two").await;
+    assert_eq!(served(&h, bound_turn(&bound_body(&twice))).await.0, "a");
+    assert!(
+        holds(&last_message(&up), &twice),
+        "inside the issuer's organization the body goes on with both spellings"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_token_whose_issuer_was_replaced_under_its_id_is_cut() {
+    let up = upstream(refusal_stream(TOKEN)).await;
+    let h = harness(&up, &accounts(), pool()).await;
+    b_issues_the_token(&h).await;
+    pair_b_again(&h).await;
+    set_organization(&h, "a", "org-one").await;
+    set_organization(&h, "b", "org-one").await;
+    assert_eq!(
+        h.router.snapshot().account("b").map(|b| b.incarnation),
+        Some(2),
+        "the id names another account than the issuer"
+    );
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    assert!(
+        !holds(&last_message(&up), TOKEN),
+        "the account now under the issuer's id names nothing of the issuer's organization"
+    );
+    up.shutdown().await;
+}
+
 /// The rate-limit tier the round case puts its account on, which its pricer keys on.
 const ROUND_TIER: &str = "default_claude_max_20x";
 

@@ -77,9 +77,10 @@ A refusal's answer can carry a fallback credit token in its `stop_details`, whic
 next body. The router keeps the issuing account for that token in memory for an hour, as a digest and nothing of the
 token itself, and places the next body carrying it on that account where the account is eligible and under its cap, or
 already holds the session's live pin, ahead of a live pin's renewal, the moves and the pool's strategy. The router
-assumes the credit applies on the issuing account, which is what the upstream's `400` on another organization says.
-Nothing of the token reaches a log line, a decision record or a request row, a body capture keeping it as it keeps every
-other byte of the body, and the body goes upstream as the client sent it.
+assumes the credit applies on the issuing account, which is what the upstream's `400` on another organization says. A
+request that reads no credit keeps its own account, and the relay sends the token on only where the router knows that
+account to belong to the organization that issued it. Nothing of the token reaches a log line, a decision record or a
+request row, a body capture keeping it as it keeps every other byte of the body.
 
 ## The body edits
 
@@ -89,6 +90,7 @@ find or walk is refused rather than sent on under the account's credential ([ref
 | Edit | Purpose | Request kinds | Account kinds | Switch and its home |
 | --- | --- | --- | --- | --- |
 | Cut the top-level `safeguards` member | Keep the upstream's per-tool review off when the operator turned auto mode off | All three | Both | `auto_mode_server`, the key's field, else the pool's, on when the key has no pool |
+| Cut the top-level `fallback_credit_token` member, refusing a body that spells it twice or with an escaped key | Send no credit token to an account that the router does not know to belong to the organization that issued it | The requests that read no credit ([Admission](#admission)) | Both | None |
 | Splice the account's uuid into `metadata.user_id` on an OAuth leg, or blank it on an API-key leg (the empty uuid the client itself writes on an API key) | Bill the request to the selected account, and send an API-key leg the shape the native client sends | Inference and probe (the `count_tokens` schema has no `metadata`) | Both | None |
 | Replace `model` with the folded spelling: the `[1m]` suffix removed, ASCII lowercased | The long-context marker is a client-side routing hint | All three | Both | None |
 | Restore the absent fields of the billing line at `system[0].text`: `cch=00000` on every line, `cc_prev_req={id}` on a conversation class and on a conversation-shaped fork, and `cc_prompt_id={id}` from the client's `x-claude-code-prompt-id` header, each at its place in the client's own field order | Give a reduced-shape request the first-party fields, never rewriting a present one | Inference from a `claude-cli/` agent whose version the client itself would spell, when the line is there and `system` is an array | Both | None, but a field an account refused once is latched off for that account |
