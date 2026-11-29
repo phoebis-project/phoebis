@@ -718,6 +718,12 @@ mod tests {
     }
 
     #[test]
+    fn the_tools_boundary_takes_the_lifetime_of_the_last_tools_marker() {
+        let body = br#"{"tools":[{"name":"a","cache_control":{"type":"ephemeral","ttl":"1h"}},{"name":"b","cache_control":{"type":"ephemeral"}}],"messages":[]}"#;
+        assert_eq!(hold_ttls(body), [(0, 300_000)]);
+    }
+
+    #[test]
     fn a_marker_that_the_raw_walk_cannot_read_leaves_each_marked_boundary_on_a_static_markers_lifetime(
     ) {
         // Side one: the system block's key is spelled with an escape, which the parse reads and the raw walk does not.
