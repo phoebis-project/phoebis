@@ -168,7 +168,8 @@ function Card({ now, onWiden, record, row }: { now: number; onWiden: (link: LogL
                         <Badge tone={cells.verdict.badgeTone}>{cells.verdict.badge}</Badge>
                         {cells.verdict.chip && (
                           <span className="decision-card__why">
-                            {/* A destination's fit carries the verdict's tone, which a badge draws and a chip has no member for. */}
+                            {/* A destination's fit carries the verdict's tone, which a badge draws and a chip has no
+                                member for. */}
                             {cells.verdict.tone === null ? (
                               <ChipView chip={cells.verdict.chip} />
                             ) : (
