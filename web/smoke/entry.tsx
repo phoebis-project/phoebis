@@ -24,6 +24,9 @@ export { call };
 // The fold the Cost section sums its groups by, so a check reads the totals the page draws from one derivation.
 export { sumGroups } from '@/api/fold';
 export { AttentionRows } from '@/components/AttentionRows';
+// The Sessions view's codec, so a check reads a session link's query as the view reads it, whatever order the keys
+// stand in.
+export { SESSIONS_CODEC } from '@/lib/address';
 export { MAX_BURN_LINES, NATIVE_SUBSET, shareHint } from '@/lib/analytics';
 // The model item's sentence, so the attention line's check reads its title against the story's own detail.
 export { ATTENTION_REFRESH_MS, attentionDetail } from '@/lib/attention';

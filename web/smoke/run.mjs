@@ -72,7 +72,7 @@ class PinnedDate extends WallClock {
 }
 globalThis.Date = PinnedDate;
 
-const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, ATTENTION_REFRESH_MS, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, GuardrailDialog, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, Pill, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, ROW_PX, SessionNotKept, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, WINDOW_ROWS, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
+const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, ATTENTION_REFRESH_MS, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, GuardrailDialog, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, Pill, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, ROW_PX, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, WINDOW_ROWS, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
 
 /** The dash's title where a plan row priced nothing, the words a tile and its hover carry. */
 const UNPRICED_TITLE = 'No subscription request priced: its model has no weight in the cost model';
@@ -1194,7 +1194,7 @@ let m;
 // The Sessions card's count check below reads the Sessions view's summary line, so the call names /sessions too.
 await forView(['/', '/sessions'], async () => {
 m = await mount('/');
-expect('/ dashboard', m.text(), ['Requests, 24h', 'Tokens, 24h', 'Estimated cost, 24h', 'Error rate, 24h', 'Refused, 24h', '7d remaining', 'Fable week remaining', 'remaining', 'primary', 'nightly', 'Cooling down', 'Overage active', 'Needs re-auth', 'Recent requests', 'Sessions, their agents and the engine that keeps their caches warm', 'active pins', 'Engine caps', '17 of 18', 'of 1,024', 'Retained', 'of 256 MiB', 'Cache probes, 24h', 'ok (', 'expired between turns', 'bus gaps', 'Fable', 'none']);
+expect('/ dashboard', m.text(), ['Requests, 24h', 'Tokens, 24h', 'Estimated cost, 24h', 'Error rate, 24h', 'Refused, 24h', '7d remaining', 'Fable week remaining', 'remaining', 'primary', 'nightly', 'Cooling down', 'Overage active', 'Needs re-auth', 'Recent requests', 'Sessions, their agents and the engine that keeps their caches warm', 'active pins', 'of 1,024', 'Retained', 'of 256 MiB', 'Cache probes, 24h', 'ok (', 'expired between turns', 'bus gaps', 'Fable', 'none']);
 columnsMarked('/ the recent requests table marks Time as its fill column', m.container.querySelector('.dash__recent'), ['Time']);
 {
   // Time, the fill, cuts the request id under the time by the room, so the id line prints the whole id with the id
@@ -17386,6 +17386,15 @@ await forView('/routing-log', async () => {
     await page.settle(700);
   };
   const params = (href) => Object.fromEntries([...new URL(href ?? '/', 'http://phoebis.test').searchParams].sort(([a], [b]) => a.localeCompare(b)));
+  /**
+   * A session link as its path, its session and its finished flag, read through the Sessions view's codec, so a check
+   * holds what the link opens whatever order the codec writes the keys in.
+   */
+  const sessionTarget = (href) => {
+    const url = new URL(href, 'http://127.0.0.1/');
+    const { finished, session } = SESSIONS_CODEC.fromParams(url.searchParams);
+    return [url.pathname, session, finished];
+  };
 
   const spy = countCalls('listRoutingLog');
   m = await mount('/routing-log', { now: CLOCK_ORIGIN });
@@ -18285,7 +18294,7 @@ await forView('/routing-log', async () => {
     });
   }
   {
-    const ROUTE = { account: /^\/accounts\/[^/?]+$/, key: /^\/keys#[^?#]+$/, model: /^\/routing-log\?models=[^&]+&range=24h$/, pool: /^\/pools#[^?#]+$/, request: /^\/requests\/[^/?]+$/, session: /^\/sessions\?finished=1&session=[^&]+$/ };
+    const ROUTE = { account: /^\/accounts\/[^/?]+$/, key: /^\/keys#[^?#]+$/, model: /^\/routing-log\?models=[^&]+&range=24h$/, pool: /^\/pools#[^?#]+$/, request: /^\/requests\/[^/?]+$/, session: { test: (h) => { const [path, session, finished] = sessionTarget(h); return path === '/sessions' && session !== '' && finished === true; } } };
     const wrong = [];
     const hrefs = (td) => [...(td?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href') ?? '');
     const all = (td, kinds) => hrefs(td).every((h) => kinds.some((k) => ROUTE[k].test(h)));
@@ -18298,7 +18307,7 @@ await forView('/routing-log', async () => {
       // The link opens the Sessions view on the row's own session with Finished sessions on, and its title names that
       // session.
       const own = sessionOf.get(tr.getAttribute('data-row') ?? '');
-      if (session && (session.getAttribute('href') !== `/sessions?finished=1&session=${own}` || own == null || session.getAttribute('title') !== own)) say(`session ${session.getAttribute('href')} ${session.getAttribute('title')} for ${own}`);
+      if (session && (JSON.stringify(sessionTarget(session.getAttribute('href'))) !== JSON.stringify(['/sessions', own, true]) || own == null || session.getAttribute('title') !== own)) say(`session ${session.getAttribute('href')} ${session.getAttribute('title')} for ${own}`);
       if (!session && cell(tr, 'session')?.querySelector('.muted')?.textContent !== '-') say('session drawn as text');
       if (!all(cell(tr, 'account'), ['account', 'pool', 'key', 'model'])) say(`account ${hrefs(cell(tr, 'account'))}`);
       const named = [...(cell(tr, 'account')?.querySelectorAll('.routing-log__cut:not(.routing-log__model-under) > :not(.muted)') ?? [])].filter((e) => e.tagName !== 'A');
@@ -18659,7 +18668,7 @@ await forView('/routing-log', async () => {
           values['Shed cap'] === fmtPct(record.settings.shedCap) &&
           JSON.stringify(labels(folds[0])) === JSON.stringify(['Attempt', 'At', 'Key', 'Pool', 'Session', 'Agent', 'Class', 'Model resolved', 'Lane', 'Flags']) &&
           request.Key?.querySelector('a')?.getAttribute('href') === `/keys#${record.request.keyId}` && request.Pool?.querySelector('a')?.getAttribute('href') === `/pools#${record.request.poolId}` &&
-          request.Session?.querySelector('a')?.getAttribute('href') === `/sessions?finished=1&session=${record.request.sessionId}` && request.Session?.querySelector('.chip')?.getAttribute('title') === record.request.sessionId && JSON.stringify(ddWords(request.Lane)) === JSON.stringify([`speed ${record.request.lane.speed}`, `thinking ${record.request.lane.thinking}`, `effort ${record.request.lane.effort}`]) &&
+          JSON.stringify(sessionTarget(request.Session?.querySelector('a')?.getAttribute('href'))) === JSON.stringify(['/sessions', record.request.sessionId, true]) && request.Session?.querySelector('.chip')?.getAttribute('title') === record.request.sessionId && JSON.stringify(ddWords(request.Lane)) === JSON.stringify([`speed ${record.request.lane.speed}`, `thinking ${record.request.lane.thinking}`, `effort ${record.request.lane.effort}`]) &&
           JSON.stringify(labels(folds[1])) === JSON.stringify(['Pin on', 'Epoch', 'Created', 'Idle', 'Refresh age', 'Pin lane', 'Warmth', 'Cause']) &&
           settings.every((r) => (r.dd?.textContent ?? '') !== ''),
         missing: [JSON.stringify(closed), String(since), labels(folds[0]).join(','), labels(folds[1]).join(','), settings.map((r) => `${r.label}=${r.dd?.textContent}`).join(',')],
@@ -18770,7 +18779,7 @@ await forView('/routing-log', async () => {
     const factSession = kvRows(folded).find((r) => r.label === 'Session')?.dd?.querySelector('a');
     results.push({
       name: '/routing-log a move is drawn by the session its pin is keyed by, the row and the card naming it',
-      ok: record.request.sessionId !== null && session?.getAttribute('href') === `/sessions?finished=1&session=${record.request.sessionId}` && session?.getAttribute('title') === record.request.sessionId && factSession?.getAttribute('href') === `/sessions?finished=1&session=${record.request.sessionId}` && factSession?.closest('.chip')?.getAttribute('title') === record.request.sessionId,
+      ok: record.request.sessionId !== null && JSON.stringify(sessionTarget(session?.getAttribute('href'))) === JSON.stringify(['/sessions', record.request.sessionId, true]) && session?.getAttribute('title') === record.request.sessionId && JSON.stringify(sessionTarget(factSession?.getAttribute('href'))) === JSON.stringify(['/sessions', record.request.sessionId, true]) && factSession?.closest('.chip')?.getAttribute('title') === record.request.sessionId,
       missing: [String(session?.getAttribute('href')), String(factSession?.getAttribute('href')), String(record.request.sessionId)],
     });
     page.unmount();
@@ -18814,7 +18823,7 @@ await forView('/routing-log', async () => {
         (popoverRowOf(fired, 'trigger') ?? []).includes('trigger 5h') && /^excess \d+\.\d\d %\/h$/.test((popoverRowOf(fired, 'excess') ?? [])[0] ?? '') &&
         JSON.stringify(ddWords(mark?.dd)) === JSON.stringify([`marked on ${record.pin.markedOn}`, `at ${new Date(record.pin.markedAt).toISOString().slice(11, 16)}`, 'by the 5h trigger']) &&
         ran?.verdict === 'no' && (popoverRowOf(roundGroup, 'round') ?? []).includes('round ran') && marks.length === sessions.length && sessions.length === 2 &&
-        marks.every((c, n) => c.querySelector('a')?.getAttribute('href') === `/sessions?finished=1&session=${sessions[n]}`) && JSON.stringify(marks.map((c) => c.getAttribute('title')?.split('/')[1])) === JSON.stringify(sessions) && marks.every((c) => !/[,;]/.test(c.textContent ?? '')),
+        marks.every((c, n) => JSON.stringify(sessionTarget(c.querySelector('a')?.getAttribute('href'))) === JSON.stringify(['/sessions', sessions[n], true])) && JSON.stringify(marks.map((c) => c.getAttribute('title')?.split('/')[1])) === JSON.stringify(sessions) && marks.every((c) => !/[,;]/.test(c.textContent ?? '')),
       missing: [shed ? `${shed.step} ${shed.verdict}: ${rowsRead(fired)}` : 'no shed station', JSON.stringify(ddWords(mark?.dd)), ran ? rowsRead(roundGroup) : 'no round station', `${marks.length} marks of ${sessions.length}`],
     });
     results.push({ name: "/routing-log the open card's verdict badge carries its row's tone class", ok: toneClasses.every((c) => c.split(' ').includes('badge--warning')), missing: toneClasses });

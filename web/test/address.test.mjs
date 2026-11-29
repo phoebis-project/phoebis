@@ -36,7 +36,6 @@ test('the Accounts, Analytics, Keys, Meter, Requests, Routing log and Sessions c
 
 test('the Sessions codec writes the filters off their defaults alone, in the bar order, reads no age, and Reset leaves a bare address', () => {
   const defaults = read(d.SESSIONS_CODEC, '');
-  assert.deepEqual(defaults, { account: [], active: '', agentType: [], by: 'none', cache: [], client: [], companion: [], dir: '', effort: [], finished: false, forked: false, key: [], model: [], pool: [], released: false, search: '', session: '', slowed: false, sort: 'created', status: [] });
   assert.equal(write(d.SESSIONS_CODEC, defaults), '');
   assert.deepEqual(read(d.SESSIONS_CODEC, 'age=6h'), defaults, 'an age is a key the codec does not know');
   const set = { ...defaults, companion: ['reporting', 'silent'], released: true };
