@@ -42,6 +42,8 @@ the first release, 0.1.0.
   among the siblings that a move's gate read.
 - A session marked by a reservation's round reads no move cost while each other account stands under its own
   reservation.
+- A reservation's round no longer runs, and holds back no other round, on an account whose sessions of another model
+  have no priced burn.
 
 ## 0.1.0
 

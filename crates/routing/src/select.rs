@@ -5331,21 +5331,35 @@ fn move_of<'a>(
             now,
         ),
     };
-    // A reservation's round walks the account's pins of another model alone. Where it would walk none it marks
-    // nothing, and its dwell would hold back the round a window fires right after, so its test fires nothing. The
-    // wait above runs first, so its stamp and its wait still name a short room on an account of Fable pins alone. The
-    // drop holds back the round alone, so a mark already standing on the request's pin still moves below.
-    let no_other_model = trigger.as_ref().is_some_and(|trigger| {
-        matches!(trigger.source, TriggerSource::FableReservation { .. }) && {
+    // A reservation's round walks the account's pins of another model alone, and it marks a pin for its priced
+    // burn alone. Where it would walk none, or each pin it would walk holds no priced burn, it marks nothing, and
+    // its dwell would hold back the round a window fires right after, so its test fires nothing. The wait above
+    // runs first, so its stamp and its wait still name a short room on such an account. The drop holds back the
+    // round alone, so a mark already standing on the request's pin still moves below.
+    let idle = trigger
+        .as_ref()
+        .filter(|trigger| matches!(trigger.source, TriggerSource::FableReservation { .. }))
+        .and_then(|trigger| {
             let unit = burn_unit(state, snapshot, source, now, fallback_ms);
             let current_key = current.key();
-            state
+            let average_ms = burn_average_ms(pool);
+            let walked: Vec<&PinRow> = state
                 .pins_on(source, &in_pool(snapshot, pool))
                 .into_iter()
-                .all(|p| left_out_as(p, trigger, unit, &current_key, fast).is_some())
-        }
-    });
-    let trigger = trigger.filter(|_| !no_other_model);
+                .filter(|p| left_out_as(p, trigger, unit, &current_key, fast).is_none())
+                .collect();
+            if walked.is_empty() {
+                Some("no_other_model")
+            } else if walked.iter().all(|p| {
+                round_share(state, tier, trigger, average_ms, now, p)
+                    .is_none_or(|share| share == 0.0)
+            }) {
+                Some("no_priced_burn")
+            } else {
+                None
+            }
+        });
+    let trigger = trigger.filter(|_| idle.is_none());
     let mut facts = Vec::new();
     for window in &windows {
         let (Some(projection), Some(at), Some(until)) = (
@@ -5376,8 +5390,8 @@ fn move_of<'a>(
     if let Some(read) = reservation.as_ref().filter(|read| read.over()) {
         facts.push(Fact::number("fable_reservation", read.reservation).unit("percent"));
     }
-    if no_other_model {
-        facts.push(Fact::text("fable_reservation", "no_other_model"));
+    if let Some(word) = idle {
+        facts.push(Fact::text("fable_reservation", word));
     }
     if let Some(waits) = &reservation_waits {
         facts.push(Fact::int("over_since_fable_reservation", waits.over_since).unit("time"));
@@ -5443,7 +5457,7 @@ fn move_of<'a>(
         && stretch_waits.is_none()
         && young.is_none()
         && reservation_waits.is_none()
-        && !no_other_model
+        && idle.is_none()
     {
         rule_line(rec, MigrateReason::Shed, "no", facts, &slow_down_facts);
         return MoveVerdict::Stay;
@@ -6808,6 +6822,50 @@ fn left_out_as(
     (!is_current && pin.account_bound).then_some("account_bound")
 }
 
+/// `pin`'s burn on the trigger's window in share per second, as a round's walk prices it: `None` for a pin whose
+/// burn the pricer cannot price, and 0.0 for one that burns nothing there, never renewed with usage or idle past the
+/// decay's cutoff. The excess a round removes is an average rate over `[now, horizon)` as the band weighs it, so the
+/// figure is the pin's own average over that span, at least one second, since a rate at `now` would over-read or
+/// under-read its relief by the band's factor on a span the band crosses. Under the stretch the excess is the
+/// demand's, so the figure reads over the speed that demand was read at. The reservation's test reads it ahead of the
+/// round, so the test and the round read one figure and cannot part.
+fn round_share(
+    state: &RoutingState,
+    tier: &str,
+    trigger: &Trigger,
+    average_ms: i64,
+    now: i64,
+    pin: &PinRow,
+) -> Option<f64> {
+    let speed = trigger
+        .speed
+        .filter(|speed| matches!(trigger.source, TriggerSource::SlowDown { .. }) && *speed > 0.0)
+        .unwrap_or(1.0);
+    let horizon = trigger.horizon.max(now.saturating_add(1_000));
+    state
+        .share()
+        .rate(
+            trigger.window,
+            pin.entrypoint.as_deref(),
+            tier,
+            &pin.model,
+            &pin.burn,
+            now,
+        )
+        .map(|rate| {
+            let segments = state.share().band_segments(
+                trigger.window,
+                pin.entrypoint.as_deref(),
+                now,
+                horizon,
+            );
+            Banded::of(burn_decayed(rate, pin.burn_at, now, average_ms), &segments)
+                .divided(speed)
+                .increase()
+                / seconds(horizon - now)
+        })
+}
+
 /// A shedding round over the pool's pins on the account `current` sits on: every pin of it under one of the pool's
 /// keys, ordered in a window-share round by the span's average share of the trigger's window the walk prices them by,
 /// and in a `usd` round by the dollar burn at `now` (cold first, those whose move drops no thinking by burn and then
@@ -6894,45 +6952,11 @@ fn shed_round(
     // A stable sort, so each cause keeps the pins' own order inside it.
     left_out.sort_by_key(|(_, word)| LEFT_OUT.iter().position(|w| w == word));
 
-    // The walk's figures: each pin's burn on the trigger's window in share per second, `None` for a pin the pricer
-    // does not weight, the one case left once the partition above took the pins whose model does not draw the window,
-    // and the record's figures per hour. The excess is the average rate to remove over `[now, horizon)` as the band
-    // weighs it, so each pin's rate is its own average over that span under its regime's band: a rate at `now` would
-    // over-read or under-read the pin's relief by the band's factor on a span the band crosses. The span is at least
-    // the one second the excess divides by. Under the stretch the excess is the demand's, so each pin's rate reads over
-    // the speed that demand was read at and the round removes what the slow-down cannot cover in the excess's own
-    // units. Each pin's figure is computed once before the order, which reads it in a window-share round, and the
-    // pick's loop reads every covering candidate at every position.
+    // The walk's figures: each pin's burn on the trigger's window in share per second through `round_share`, `None`
+    // for a pin the pricer does not weight, the one case left once the partition above took the pins whose model does
+    // not draw the window, and the record's figures per hour. Each pin's figure is computed once before the order,
+    // which reads it in a window-share round, and the pick's loop reads every covering candidate at every position.
     let tier = snapshot.priced_tier(account_id).unwrap_or_default();
-    let speed = trigger
-        .speed
-        .filter(|speed| matches!(trigger.source, TriggerSource::SlowDown { .. }) && *speed > 0.0)
-        .unwrap_or(1.0);
-    let horizon = trigger.horizon.max(now.saturating_add(1_000));
-    let share_of = |p: &PinRow| {
-        state
-            .share()
-            .rate(
-                trigger.window,
-                p.entrypoint.as_deref(),
-                tier,
-                &p.model,
-                &p.burn,
-                now,
-            )
-            .map(|rate| {
-                let segments = state.share().band_segments(
-                    trigger.window,
-                    p.entrypoint.as_deref(),
-                    now,
-                    horizon,
-                );
-                Banded::of(burn_decayed(rate, p.burn_at, now, average_ms), &segments)
-                    .divided(speed)
-                    .increase()
-                    / seconds(horizon - now)
-            })
-    };
     // A walked pin beside its figures: `burn` the order sorts by, `share` the walk's figure, `read` its move at the
     // destination its own next request would take, and `destination` that account with its fit's runway.
     struct RoundPin {
@@ -6945,7 +6969,7 @@ fn shed_round(
     let pins: Vec<(PinRow, Option<f64>, Option<f64>)> = pins
         .into_iter()
         .map(|(p, burn)| {
-            let share = share_of(&p);
+            let share = round_share(state, tier, trigger, average_ms, now, &p);
             // A window-share round orders its pins by the figure the walk prices, so on a span the band crosses the
             // record lists the rows in the order of the figures it shows. A `usd` round keeps the dollar burn at
             // `now`, which counts the fast and classifier usage the account pays for beside the row's copy.
@@ -7073,7 +7097,7 @@ fn shed_round(
     let fable_stays: Vec<Option<f64>> = left_out
         .iter()
         .filter(|(p, word)| *word == "fable_model" && !p.ended)
-        .map(|(p, _)| share_of(p))
+        .map(|(p, _)| round_share(state, tier, trigger, average_ms, now, p))
         .collect();
     let unpriced_stays = ordered
         .iter()

@@ -1763,6 +1763,117 @@ fn a_reservation_test_that_fires_nothing_over_fable_pins_alone_still_moves_a_sta
     );
 }
 
+/// `reserving_pricer` with no rate for `claude-sonnet-4-5` on any window, so a pin of that model walks a round with no
+/// price.
+fn unpriced_sonnet_pricer() -> SharePricer {
+    hourly_pricer()
+        .with_rate(|window, _, tier, model, burn, _| {
+            (tier == TIER
+                && model != "claude-sonnet-4-5"
+                && [FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_FABLE].contains(&window))
+            .then(|| burn.input / 1_048_576.0)
+        })
+        .with_week_factor(|window, _| (window == SEVEN_DAY_FABLE).then_some(0.5))
+}
+
+#[test]
+fn a_reservation_fires_no_round_over_pins_with_no_priced_burn_and_holds_back_no_window_round() {
+    let s = reserving_pool(Strategy::Pace, true);
+    // s1 has carried no usage, so the round would leave it out as `no_burn`, and s2's model has no price, so the round
+    // would walk it unpriced. Neither can take a mark.
+    let mut st = loaded_with_hours(
+        vec![fable_hour("a", 99, 0.05)],
+        vec![
+            seeded_pin("s1", "a", RESERVATION_WAITED),
+            PinRow {
+                model: "claude-sonnet-4-5".into(),
+                lane: lane_key("claude-sonnet-4-5", "standard", "none", "-"),
+                ..burning("s2", "a", 2.0, false, RESERVATION_WAITED)
+            },
+        ],
+        unpriced_sonnet_pricer(),
+        vec![
+            ("a", reserved_read(0.76, RESERVED_AT)),
+            (
+                "b",
+                refreshing(
+                    0.1,
+                    RESERVED_AT + HOUR,
+                    RESERVED_AT + 24 * HOUR,
+                    RESERVED_AT,
+                ),
+            ),
+        ],
+    );
+    decide(&mut st, &s, &auxiliary(&s, "s1", RESERVED_AT), &mut rng());
+    // A minute on a's 5-hour window reads 0.96 with no reset, over the ceiling of 0.95 at the five-hour bound, and with
+    // no priced burn its wait is twice the burn average, which ends a minute past the reservation's.
+    let five_hour_over = RESERVED_AT + MINUTE;
+    st.record_sample(
+        "a",
+        reserved_read(0.76, five_hour_over).with(
+            FIVE_HOUR,
+            WindowReading {
+                utilization: 0.96,
+                reset: None,
+                observed_at: five_hour_over,
+                source: WindowSource::Poll,
+                plan: None,
+                tier: None,
+            },
+        ),
+        0,
+    );
+    decide(
+        &mut st,
+        &s,
+        &auxiliary(&s, "s1", five_hour_over),
+        &mut rng(),
+    );
+    let d = decide(
+        &mut st,
+        &s,
+        &auxiliary(&s, "s1", RESERVATION_WAITED),
+        &mut rng(),
+    );
+    let shed = line(&d.record, "move:shed");
+    let reservation: Vec<&FactValue> = shed
+        .facts
+        .iter()
+        .filter(|f| f.key == "fable_reservation")
+        .map(|f| &f.value)
+        .collect();
+    assert_eq!(
+        reservation,
+        [
+            &FactValue::Number(0.25),
+            &FactValue::Text("no_priced_burn".into())
+        ],
+        "the round would mark no pin, so the test fires nothing: {:?}",
+        shed.facts
+    );
+    assert!(
+        no_fact(shed, "round") && d.shed_round.is_none(),
+        "{:?}",
+        shed.facts
+    );
+    let d = decide(
+        &mut st,
+        &s,
+        &auxiliary(&s, "s1", RESERVATION_WAITED + MINUTE),
+        &mut rng(),
+    );
+    let shed = line(&d.record, "move:shed");
+    assert_eq!(
+        (fact(shed, "trigger"), fact(shed, "round")),
+        (
+            &FactValue::Text("five_hour".into()),
+            &FactValue::Text("ran".into())
+        ),
+        "no dwell holds back the 5-hour round"
+    );
+}
+
 #[test]
 fn a_reservation_round_marks_the_one_other_pin_beside_fable_pins_that_keep_burning() {
     let s = reserving_pool(Strategy::Pace, true);
