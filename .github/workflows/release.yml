@@ -424,6 +424,19 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/assets
           pattern: asset-*
+      # An artifact lasts one day, so a later attempt of this job can find the digests and a part of the archives.
+      # The check stands ahead of the tags, where a stop leaves nothing of the attempt public.
+      - env:
+          MATRIX: ${{ needs.guard.outputs.matrix }}
+        run: |
+          targets=$(jq -r '.[].target' <<< "$MATRIX")
+          [ -n "$targets" ] || { echo "the guard's matrix names no target"; exit 1; }
+          missing=0
+          for target in $targets; do
+            archive="phoebis-$VERSION-$target.tar.gz"
+            [ -f "$RUNNER_TEMP/assets/$archive" ] || { echo "the archive $archive is missing"; missing=1; }
+          done
+          [ "$missing" = 0 ]
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:

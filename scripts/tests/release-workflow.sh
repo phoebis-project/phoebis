@@ -3,9 +3,10 @@
 # against a throwaway tree, with the event's values in its environment and a GITHUB_OUTPUT file of its own. The cases
 # pin the refusals of the release arm of the guard's step, which no run short of a release reaches, and the changelog
 # section check of its other arm, which no run over the real tree can fail, since the real changelog holds the
-# version's section. A step is selected by its id or by a text of its block, so no step needs an id for a case. The
-# yaml module of python3 reads the workflow where it loads, and yq otherwise, since a host or a runner image can hold
-# one of the two alone.
+# version's section. The cases of the job publish pin the checks ahead of its tags, which no run short of a release
+# reaches either. A step is selected by its id or by a text of its block, so no step needs an id for a case. The yaml
+# module of python3 reads the workflow where it loads, and yq otherwise, since a host or a runner image can hold one of
+# the two alone.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -157,3 +158,19 @@ expect_status "a dispatch of 0.1.0-rc-1" 0
 tree=$(new_tree 0.1.0-1-rc 0.1.0-1-rc)
 run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
 expect_status "a dispatch of 0.1.0-1-rc" 0
+
+# The job publish requires the archive of each target of the guard's matrix ahead of the tags. The block runs in an
+# empty directory beside assets/, since its step takes no working-directory: a block that read the archives by a path
+# relative to the directory that holds assets/ would pass there and stop each release.
+block publish '~is missing' > "$tmp/archives.sh"
+matrix='[{"target":"x86_64-unknown-linux-musl"},{"target":"aarch64-unknown-linux-musl"}]'
+archives=$(mktemp -d "$tmp/archives.XXXXXX")
+mkdir "$archives/assets" "$archives/workspace"
+touch "$archives/assets/phoebis-0.1.0-x86_64-unknown-linux-musl.tar.gz"
+run_block "$tmp/archives.sh" "$archives/workspace" RUNNER_TEMP="$archives" VERSION=0.1.0 MATRIX="$matrix"
+expect_status "a publish that finds the archive of one target of two" 1
+touch "$archives/assets/phoebis-0.1.0-aarch64-unknown-linux-musl.tar.gz"
+run_block "$tmp/archives.sh" "$archives/workspace" RUNNER_TEMP="$archives" VERSION=0.1.0 MATRIX="$matrix"
+expect_status "a publish that finds the archives of both targets" 0
+run_block "$tmp/archives.sh" "$archives/workspace" RUNNER_TEMP="$archives" VERSION=0.1.0 MATRIX=
+expect_status "a publish whose step reads no matrix" 1
