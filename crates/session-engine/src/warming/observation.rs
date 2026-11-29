@@ -604,20 +604,61 @@ impl WarmingState {
                 !warming.paused && warming.expires.is_some_and(|expires| expires > now)
             })
             .and_then(|warming| {
-                let observation = warming.current.take()?;
+                // Each member is named, so one that joins the record is mirrored or left out here by name.
+                let AgentWarming {
+                    key_generation,
+                    idle_episode: _,
+                    idle_window_floor: _,
+                    last_prefix: _,
+                    last_prompt_tokens: _,
+                    current,
+                    aside: _,
+                    compaction: _,
+                    body_dirty: _,
+                    body_saved: _,
+                    expires,
+                    jitter_frac,
+                    retry_at,
+                    timing: _,
+                    cache_started,
+                    ttl_ms,
+                    cold: _,
+                    failures,
+                    holder,
+                    pool_id,
+                    canonical_model,
+                    entrypoint,
+                    reason: _,
+                    last_guard: _,
+                    hold_counted: _,
+                    paused: _,
+                    in_flight: _,
+                    probes: _,
+                    usage: _,
+                    unanswered: _,
+                    kept: _,
+                    last_real_at: _,
+                    last_answered_at: _,
+                    last_stop: _,
+                    last_probe_at: _,
+                    probes_today: _,
+                    credited_today: _,
+                    counters_day: _,
+                } = warming;
+                let observation = current.take()?;
                 Some(AsideRecipe {
                     observation,
-                    expires: warming.expires,
-                    retry_at: warming.retry_at,
-                    jitter_frac: warming.jitter_frac,
-                    ttl_ms: warming.ttl_ms,
-                    cache_started: warming.cache_started,
-                    failures: warming.failures,
-                    canonical_model: warming.canonical_model.clone(),
-                    entrypoint: warming.entrypoint.clone(),
-                    holder: warming.holder.clone(),
-                    pool_id: warming.pool_id.clone(),
-                    key_generation: warming.key_generation,
+                    expires: *expires,
+                    retry_at: *retry_at,
+                    jitter_frac: *jitter_frac,
+                    ttl_ms: *ttl_ms,
+                    cache_started: *cache_started,
+                    failures: *failures,
+                    canonical_model: canonical_model.clone(),
+                    entrypoint: entrypoint.clone(),
+                    holder: holder.clone(),
+                    pool_id: pool_id.clone(),
+                    key_generation: *key_generation,
                 })
             });
         if let Some(aside) = &aside {
@@ -663,18 +704,33 @@ impl WarmingState {
             self.retained -= aside.observation.recipe.size;
             return changes;
         };
-        warming.current = Some(aside.observation);
-        warming.expires = aside.expires;
-        warming.retry_at = aside.retry_at;
-        warming.jitter_frac = aside.jitter_frac;
-        warming.ttl_ms = aside.ttl_ms;
-        warming.cache_started = aside.cache_started;
-        warming.failures = aside.failures;
-        warming.canonical_model = aside.canonical_model;
-        warming.entrypoint = aside.entrypoint;
-        warming.holder = aside.holder;
-        warming.pool_id = aside.pool_id;
-        warming.key_generation = aside.key_generation;
+        // Each member is named, so one that joins the record is mirrored or left out here by name.
+        let AsideRecipe {
+            observation,
+            expires,
+            retry_at,
+            jitter_frac,
+            ttl_ms,
+            cache_started,
+            failures,
+            canonical_model,
+            entrypoint,
+            holder,
+            pool_id,
+            key_generation,
+        } = aside;
+        warming.current = Some(observation);
+        warming.expires = expires;
+        warming.retry_at = retry_at;
+        warming.jitter_frac = jitter_frac;
+        warming.ttl_ms = ttl_ms;
+        warming.cache_started = cache_started;
+        warming.failures = failures;
+        warming.canonical_model = canonical_model;
+        warming.entrypoint = entrypoint;
+        warming.holder = holder;
+        warming.pool_id = pool_id;
+        warming.key_generation = key_generation;
         // The next save seals the restored body in place of the failed request's.
         warming.body_dirty = true;
         changes.agent_row(key, agent_id);
