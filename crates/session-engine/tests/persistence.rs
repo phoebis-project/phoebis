@@ -283,6 +283,22 @@ async fn a_heartbeat_after_the_restart_answers_instance_ended_and_the_same_insta
         "instance_ended",
         "a silent session answers the mod's heartbeat as an ended instance"
     );
+    let replayed = r
+        .post(
+            KEY,
+            json!({
+                "event": "session_start",
+                "session_id": "session",
+                "instance_id": "instance",
+                "sequence": sequence
+            }),
+        )
+        .await;
+    assert_eq!(
+        replayed.map(|ack| ack.sequence).map_err(|refusal| refusal.code),
+        Err("stale_sequence".to_string()),
+        "the restored session holds the saved sequence, so the same instance's start at it is stale"
+    );
     let ack = r.reregister().await;
     assert_eq!(ack.sequence, sequence + 2, "the same instance re-adopts it");
     assert_eq!(r.engine.sessions()[0].companion, CompanionState::Reporting);
@@ -2695,6 +2711,42 @@ async fn a_restored_recipes_settlement_and_skip_key_the_client_and_the_user_agen
     );
 }
 
+/// One hold withholds one probe however many ticks it spans. The save keeps the mark that the hold already counted its
+/// probe, so the ticks of a restarted router under the same hold file no second skip.
+#[tokio::test]
+async fn a_hold_that_spans_a_restart_files_one_skip_for_its_one_withheld_probe() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.advance_attended(270_000).await;
+    let mut pool = r.h.store.pool("main").unwrap().unwrap();
+    pool.enabled = false;
+    r.h.store
+        .update_pool(&pool, pool.updated_at, "test")
+        .unwrap();
+    r.h.router.reload().await.unwrap();
+    r.step().await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.advance(10_000);
+    r.step().await;
+    settle_ledger(&r, &mut 0).await;
+    let rows =
+        r.db.read_blocking(|c| {
+            read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
+        })
+        .unwrap();
+    let skipped: u64 = rows
+        .iter()
+        .filter(|row| row.kind == "probe")
+        .map(|row| row.probes_skipped)
+        .sum();
+    assert_eq!(
+        skipped, 1,
+        "the probe due at 270 s is the one the disabled pool withheld: {rows:?}"
+    );
+}
+
 /// A saved session of record version 2 carries a probe's dollars in place of its usage, its account tier, its
 /// instant and its band, so nothing would settle its waste under the cells and the revision the probe ran at: the
 /// load drops it whole.
@@ -2801,6 +2853,125 @@ async fn a_loaded_recipe_probes_warm_when_due() {
         (main.probes_today, saved["cold"].clone(), main.cause),
         (1, serde_json::json!(0), Reason::Scheduled),
         "and read the whole prefix back: {main:?}"
+    );
+}
+
+/// A rig of one account whose probe at 180 s answers 503 and fails, saved and restarted. The lead of 120 s puts that
+/// probe 120 s ahead of the entry's end at 300 s, so the ladder's first rungs land inside the entry. The rig's engine
+/// is the restarted one.
+async fn a_restart_behind_a_failed_probe() -> Rig {
+    let mut r = rig(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        timing: KeepaliveTiming {
+            lead_5m_ms: 120_000,
+            ..RigSpec::default().timing
+        },
+        ..on_disk()
+    })
+    .await;
+    r.observe("main").await;
+    r.up.push_credential_rule(A, "/v1/messages", server_error());
+    r.advance_attended(180_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r
+}
+
+fn server_error() -> Respond {
+    Respond::Json {
+        status: 503,
+        headers: vec![],
+        body: br#"{"type":"error","error":{"type":"api_error","message":"x"}}"#.to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn the_next_probe_after_a_restart_waits_out_the_saved_backoff() {
+    let r = a_restart_behind_a_failed_probe().await;
+    assert_eq!(
+        r.view("main").next_probe_at,
+        Some(NOW + 210_000),
+        "the probe at 180 s failed, so the next one waits the first rung of 30 s"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_probe_after_a_restart_doubles_the_saved_backoff() {
+    let mut r = a_restart_behind_a_failed_probe().await;
+    r.up.push_credential_rule(A, "/v1/messages", server_error());
+    r.advance(30_000);
+    r.step().await;
+    assert_eq!(
+        r.view("main").next_probe_at,
+        Some(NOW + 270_000),
+        "the probe at 210 s is the second failure in a row, so its rung doubles to 60 s"
+    );
+}
+
+/// The share of the jitter is drawn once per entry, at the answer that arms it, so a restart keeps the due time the
+/// save planned.
+#[tokio::test]
+async fn the_next_probe_after_a_restart_keeps_the_saved_share_of_the_jitter() {
+    let mut r = rig(RigSpec {
+        timing: KeepaliveTiming {
+            jitter_5m_ms: 60_000,
+            ..RigSpec::default().timing
+        },
+        ..on_disk()
+    })
+    .await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    let due = r.view("main").next_probe_at.expect("an armed recipe");
+    assert!(
+        (NOW + 210_000..NOW + 270_000).contains(&due),
+        "the entry ends at 300 s, so the probe is due 30 s ahead of it less a drawn share of 60 s: {due}"
+    );
+}
+
+/// Two rebuilt entries in a row end the recipe, and a restart between the two keeps the first.
+#[tokio::test]
+async fn a_cold_probe_after_a_restart_continues_the_saved_cold_streak() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.up.push_credential_rule(A, "/v1/messages", probe_answer(0, 2_000));
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.up.push_credential_rule(A, "/v1/messages", probe_answer(0, 2_000));
+    r.advance(270_000);
+    r.step().await;
+    assert_eq!(
+        r.view("main").cause,
+        Reason::RepeatedColdProbe,
+        "the probes at 270 s and 540 s each wrote the whole prefix"
+    );
+}
+
+/// A pause withholds every probe until the next real request, and a restart is no request.
+#[tokio::test]
+async fn a_recipe_saved_paused_sends_no_probe_after_a_restart() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.up.push_credential_rule(A, "/v1/messages", probe_answer(1_000, 0));
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    let sent = r.up.requests().len();
+    r.advance(10_000);
+    r.step().await;
+    assert_eq!(
+        (r.up.requests().len(), r.view("main").next_probe_at),
+        (sent, None),
+        "the probe at 270 s read 1,000 of the 2,000 prompt tokens, which paused the recipe ahead of its entry's end at 300 s"
     );
 }
 
@@ -3464,6 +3635,66 @@ async fn a_restored_park_drops_a_saved_part_its_kind_does_not_take() {
             ),
         ],
         "each restored park keeps the parts its kind takes"
+    );
+}
+
+/// A park that ended without a request restarts main's idle window, and the ticks inside the restored lease read the
+/// window from that end where it is later than main's last request.
+#[tokio::test]
+async fn the_idle_window_after_a_restart_runs_from_the_saved_end_of_mains_park() {
+    let mut r = rig(RigSpec {
+        policy: KeepalivePolicy {
+            enabled: true,
+            max_idle_seconds: 600,
+            ..KeepalivePolicy::default()
+        },
+        ..on_disk()
+    })
+    .await;
+    r.observe("main").await;
+    r.report(parked_until(NOW + 500_000)).await.unwrap();
+    r.advance_attended(270_000).await;
+    r.step().await;
+    // The deadline passes at 500 s, so this tick ends the park.
+    r.advance_attended(240_000).await;
+    r.step().await;
+    r.advance_attended(30_000).await;
+    r.step().await;
+    r.advance_attended(80_000).await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.step().await;
+    assert_eq!(
+        r.view("main").cause,
+        Reason::Scheduled,
+        "620 s after the request and 110 s after the park's end at 510 s, inside the window of 600 s from the end alone"
+    );
+}
+
+/// The ticks inside the restored lease read main's idle window as an attended session's, from main's own last
+/// activity. The window of 600 s is shorter than the 1,000 s by which the rig's clock starts past the epoch, so a
+/// window read from an instant of 0 has ended.
+#[tokio::test]
+async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
+    let mut r = rig(RigSpec {
+        policy: KeepalivePolicy {
+            enabled: true,
+            max_idle_seconds: 600,
+            ..KeepalivePolicy::default()
+        },
+        ..on_disk()
+    })
+    .await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.step().await;
+    assert_eq!(
+        r.view("main").cause,
+        Reason::Scheduled,
+        "the request came at the restart's instant, inside the window of 600 s"
     );
 }
 
