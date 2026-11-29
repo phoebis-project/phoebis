@@ -2383,6 +2383,30 @@ fn every_stored_word_of_the_text_enums_reads_as_its_variant() {
 }
 
 #[test]
+fn an_account_kind_or_state_in_json_reads_its_word_and_refuses_a_one_key_map() {
+    assert_eq!(
+        serde_json::from_str::<AccountKind>(r#""oauth""#).unwrap(),
+        AccountKind::Oauth
+    );
+    assert_eq!(
+        serde_json::from_str::<AccountKind>(r#"{"oauth": null}"#)
+            .unwrap_err()
+            .classify(),
+        serde_json::error::Category::Data
+    );
+    assert_eq!(
+        serde_json::from_str::<AccountState>(r#""ready""#).unwrap(),
+        AccountState::Ready
+    );
+    assert_eq!(
+        serde_json::from_str::<AccountState>(r#"{"ready": null}"#)
+            .unwrap_err()
+            .classify(),
+        serde_json::error::Category::Data
+    );
+}
+
+#[test]
 fn two_pool_edits_from_one_read_answer_stale_on_the_second() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store

@@ -12,7 +12,8 @@ use crate::registry::{
 use crate::{AttemptOutcome, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
 
 text_enum! {
-    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    deserialize
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
     #[serde(rename_all = "snake_case")]
     pub enum AccountKind {
         #[default]
@@ -22,7 +23,8 @@ text_enum! {
 }
 
 text_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    deserialize
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
     #[serde(rename_all = "snake_case")]
     pub enum AccountState {
         Unpaired => "unpaired",

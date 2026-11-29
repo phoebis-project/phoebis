@@ -7,10 +7,33 @@
 /// expansion names no `rusqlite` path and serves a crate without that dependency, such as `phoebis-attention`. A
 /// leading `plain deserialize` adds to that expansion a `Deserialize` through `parse` for a query's word parameter, so
 /// a refusal of the query extractor names the words, with its `serde` paths resolved against the calling crate's own
-/// dependency.
+/// dependency. A leading `deserialize` gives the column conversions beside that `Deserialize` through `parse`, so a
+/// JSON member admits the word alone.
 #[macro_export]
 #[doc(hidden)]
 macro_rules! text_enum {
+    (
+        deserialize
+        $(#[$meta:meta])*
+        pub enum $name:ident {
+            $($(#[$variant_meta:meta])* $variant:ident => $word:literal),* $(,)?
+        }
+    ) => {
+        $crate::text_enum! {
+            $(#[$meta])*
+            pub enum $name {
+                $($(#[$variant_meta])* $variant => $word),*
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let word = <String as serde::Deserialize>::deserialize(deserializer)?;
+                $name::parse(&word)
+                    .ok_or_else(|| serde::de::Error::unknown_variant(&word, $name::WORDS))
+            }
+        }
+    };
     (
         plain deserialize
         $(#[$meta:meta])*
