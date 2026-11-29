@@ -134,11 +134,12 @@ pub(crate) struct Session {
     pub account_bound: Option<bool>,
     /// The figure a shedding round's pick compares for the display pin: the Pro share its rewrite spends on the week
     /// its model draws, the Fable week for a model that draws it and the 7-day window otherwise, plus the share of the
-    /// thinking its move would drop, `move_drop_cost`. Null where neither is priced above zero, as where the cost model
-    /// weighs no rewrite of the model on that week or the pin holds no prompt size, and on a row with no pin. Null too
-    /// for a pin that no round can move: one with no destination, one whose pool left the registry, one that holds
-    /// account state and one that a reservation's round marked, while each other account stands under its own
-    /// reservation. A reader takes a null as 0, as the pick does. The figure stands whatever the pin's warmth, where
+    /// thinking its move would drop, `move_drop_cost`. A move that the cost model prices at nothing reads 0, as where
+    /// the destination holds the whole rewrite and the move drops no priced thinking. Null where nothing prices the
+    /// move, as where the cost model holds no weight for the model on that week or the pin holds no prompt size, and on
+    /// a row with no pin. Null too for a pin that no round can move: one with no destination, one whose pool left the
+    /// registry, one that holds account state and one that a reservation's round marked, while each other account
+    /// stands under its own reservation. The pick reads a null as 0. The figure stands whatever the pin's warmth, where
     /// the pick reads a cold pin's move at `move_drop_cost` alone unless the pool's `warm_sessions` is `always`.
     pub move_cost: Option<f64>,
     /// The size a shedding round's order divides the pin's burn by while the pin is warm, in tokens: the prompt its
@@ -280,9 +281,11 @@ pub(crate) struct AgentContext {
     /// This pin's session holds account state, as the row's `account_bound` reads it for the display pin.
     pub account_bound: bool,
     /// The figure a shedding round's pick compares for this pin, as the row's `move_cost`, the dropped thinking's share
-    /// included. Null where neither the rewrite nor the dropped thinking is priced above zero. Null too for a pin that
-    /// no round can move: one with no destination, one whose pool left the registry, one that holds account state and
-    /// one that a reservation's round marked, while each other account stands under its own reservation.
+    /// included. A move that the cost model prices at nothing reads 0, as where the destination holds the whole
+    /// rewrite. Null where nothing prices the move, as where the cost model holds no weight for the model or the pin
+    /// holds no prompt size. Null too for a pin that no round can move: one with no destination, one whose pool left
+    /// the registry, one that holds account state and one that a reservation's round marked, while each other account
+    /// stands under its own reservation.
     pub move_cost: Option<f64>,
     /// The size a shedding round's order divides this pin's burn by while the pin is warm, as the row's `move_size`.
     /// Null where the pin holds no prompt size.

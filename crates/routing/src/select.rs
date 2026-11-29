@@ -6498,8 +6498,10 @@ fn standing_request(pin: &PinRow) -> SelectRequest {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MoveRead {
     /// The cost the pick compares for a warm pin: the Pro share the rewrite spends on the week the pin's model
-    /// draws, plus `drop_cost`. None where neither is priced above zero, as for a pin with no prompt size, and on a
-    /// standing read of a pin that no round can move.
+    /// draws, plus `drop_cost`. A move that the cost model prices at nothing reads 0, as where the destination holds
+    /// the whole rewrite and the move drops no priced thinking. None where nothing prices the move, as for a model
+    /// with no weight and for a pin with no prompt size whose move drops no priced thinking, and on a standing read of
+    /// a pin that no round can move.
     pub cost: Option<f64>,
     /// The size the order divides a warm pin's burn by, in tokens: the rewrite at the destination plus `drop_size`,
     /// never under one token. None where the pin holds no prompt size.
@@ -6565,7 +6567,9 @@ pub(crate) fn move_read(
     let sized = prompt_size(state, snapshot, affinity, pin, req, destination, now);
     let size = (prompt_size(state, snapshot, affinity, pin, req, None, now) > 0)
         .then(|| (sized as f64 + drop_size.unwrap_or(0.0)).max(1.0));
-    let write = share(cache_write(sized, pin.cache_ttl_ms)).filter(|share| *share > 0.0);
+    // A priced zero stays, since a move whose destination holds the whole rewrite costs nothing. A model with no weight
+    // reads none from the pricer, and a pin with no prompt size holds no rewrite to price.
+    let write = size.and_then(|_| share(cache_write(sized, pin.cache_ttl_ms)));
     let cost = match (write, drop_cost) {
         (None, None) => None,
         (write, drop) => Some(write.unwrap_or(0.0) + drop.unwrap_or(0.0)),

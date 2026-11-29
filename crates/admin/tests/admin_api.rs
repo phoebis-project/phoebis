@@ -7426,6 +7426,106 @@ async fn a_pin_marked_by_a_reservations_round_reads_no_move_cost_while_its_one_s
     );
 }
 
+#[tokio::test]
+async fn a_free_move_answers_a_cost_of_zero_and_an_unpriced_move_answers_null() {
+    use common::{generation, get, json, login, NOW};
+    let tables = phoebis_ledger::PlanTables {
+        revisions: phoebis_ledger::CostRevisions::from_yaml(DROP_COSTS)
+            .expect("the cost model with an output weight parses"),
+        path: None,
+        source: "test".to_string(),
+    };
+    // Three warm pins on business, whose one sibling is direct, none with thinking: `s-free` of Sonnet 5.5 with a last
+    // prompt of 1,000 tokens that ends at the static boundary `y`, `s-unweighted` of Opus 5, which the cost model holds
+    // no weight for, with a last prompt of 1,000 tokens, and `s-unsized` of Sonnet 5.5 with no prompt size.
+    let pin =
+        |session: &str, model: &str, prompt: u64, key_generation: i64| phoebis_store::PinRow {
+            model: model.into(),
+            lane: phoebis_routing::lane_key(model, "standard", "none", "-"),
+            last_input_tokens: prompt,
+            ..burning_opus_pin(session, "business", key_generation, NOW, 100.0, 145.0)
+        };
+    let seed = sessions_seed(|key_generation| {
+        vec![
+            phoebis_store::PinRow {
+                static_hash: Some("y".into()),
+                ..pin("s-free", "claude-sonnet-5-5", 1_000, key_generation)
+            },
+            pin("s-unweighted", "claude-opus-5", 1_000, key_generation),
+            pin("s-unsized", "claude-sonnet-5-5", 0, key_generation),
+        ]
+    })
+    .await;
+    let parts = common::admin_parts_full_on_equivalent(
+        seed.store.clone(),
+        seed.clock_cell.clone(),
+        tables,
+        phoebis_ledger::LedgerConfig::default(),
+    )
+    .await;
+    // direct's answer to another session read the 1,000 tokens of the static prefix that ends at `y` a minute before
+    // the rig's clock, under a lifetime of an hour, so direct holds the whole of s-free's last prompt live.
+    parts
+        .router
+        .report(phoebis_routing::Report::Affinity(
+            phoebis_routing::AffinityReport {
+                account_id: "direct".into(),
+                incarnation: parts
+                    .router
+                    .snapshot()
+                    .account("direct")
+                    .expect("the direct account is in the snapshot")
+                    .incarnation,
+                key_id: "desktop".into(),
+                key_generation: generation(&seed.store, "desktop"),
+                canonical_model: "claude-sonnet-5-5".into(),
+                lane: phoebis_routing::lane_key("claude-sonnet-5-5", "standard", "none", "-"),
+                root: "s-other".into(),
+                static_boundaries: std::sync::Arc::from(["y".to_string()]),
+                message_boundaries: std::sync::Arc::from([]),
+                static_sizes: vec![1_000],
+                static_marked: Some(0),
+                static_hold_ttls: vec![(0, 3_600_000)],
+                static_ttl_ms: Some(3_600_000),
+                message_ttl_ms: None,
+                cache_touched: true,
+                prefix_tokens: 1_000,
+                now: NOW - 60_000,
+                cache_write_5m_tokens: None,
+                cache_write_1h_tokens: None,
+                uniform_ttl_ms: None,
+                request_id: "r-other".into(),
+                seq: 1,
+                attempt: 1,
+                message_id: None,
+            },
+        ))
+        .await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let pins = json(get(&parts.app, "/admin/pools/main/pins", Some(&cookie)).await).await;
+    let move_cost = |session: &str| {
+        pins["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|pin| pin["session_id"] == session)
+            .unwrap_or_else(|| panic!("no pin of {session}: {pins}"))["move_cost"]
+            .as_f64()
+    };
+    // s-free's move to direct rewrites its 1,000 tokens less the 1,000 that direct holds, and 0 tokens at the 5-minute
+    // write's multiplier of 2 and Sonnet 5.5's weight of 1 are 0 units, a share of 0 of the week.
+    assert_eq!(
+        (
+            move_cost("s-free"),
+            move_cost("s-unweighted"),
+            move_cost("s-unsized")
+        ),
+        (Some(0.0), None, None),
+        "a move that rewrites nothing costs 0, while nothing prices a move on a model with no weight or one of a pin \
+         with no prompt size: {pins}"
+    );
+}
+
 /// A cost model that weighs Opus 5.5 at 2 units a token and Sonnet 5.5 at 1, and prices an output token at four times
 /// a five-minute cache write, so the thinking a move drops weighs four tokens of rewrite.
 const DROP_COSTS: &str = "\

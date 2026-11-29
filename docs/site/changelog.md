@@ -51,6 +51,8 @@ the first release, 0.1.0.
 - A session with a 5-hour mark on a pool that slows its sessions keeps its account once the window's reset, or the
   account's end where it comes first, is nearer than the stretch threshold, and pays no rewrite.
 - The attention item on an unavailable feature account leaves out the selection of a revoked key.
+- `move_cost` on the Sessions route and among a pool's pins answers 0 for a move that costs nothing, where it answered
+  null, and null where no price or no destination stands. A script that took a null as 0 reads the same figure.
 
 ## 0.1.0
 
