@@ -758,11 +758,12 @@ moves. The order and the pick are the round's own. Its last-pin guard counts the
 leaves out as burn that stays on the account, so one pin of another model beside them can take a mark, and with no live
 Fable pin such a pin reads `last_pin` as in any round. Its destination gate leaves out a sibling whose own 7-day room
 reads under its reservation, where the round plans a mark and where the marked pin moves at its next request, so a pin
-with no other destination stays on its account with its cache and reads `no_runway`. Each mark carries the window
-`seven_day` and the test that fired its round. While the room reads short, the shed rule's line in the routing log's
-record of the selection names the reservation (`fable_reservation`), inside the wait the stamp and the wait
-(`over_since_fable_reservation`, `wait_fable_reservation`), and once the test fires `trigger` `seven_day` and `fired_by`
-`fable_reservation`, with no `excess`, which a window's trigger alone names.
+with no other destination stays on its account with its cache and reads `no_runway`. The round counts the rewrites of
+its earlier marks against a sibling's room, so it marks no pin onto a sibling whose room those rewrites took under its
+reservation. Each mark carries the window `seven_day` and the test that fired its round. While the room reads short, the
+shed rule's line in the routing log's record of the selection names the reservation (`fable_reservation`), inside the
+wait the stamp and the wait (`over_since_fable_reservation`, `wait_fable_reservation`), and once the test fires
+`trigger` `seven_day` and `fired_by` `fable_reservation`, with no `excess`, which a window's trigger alone names.
 
 The round orders the pool's pins on the account, cold ones first, those whose move drops no thinking by burn and then
 the others by burn over the thinking they drop at the weight of output, then warm ones by burn over their move's size. A

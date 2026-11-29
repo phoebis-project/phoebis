@@ -5515,7 +5515,7 @@ fn move_of<'a>(
         &|c| {
             !(keeps_off(current, &c.account_id, pool, now)
                 || (reserved_mark
-                    && short_of_reservation(state, snapshot, pool, &c.account_id, now)))
+                    && short_of_reservation(state, snapshot, pool, &c.account_id, &[], now)))
         },
         true,
         rec,
@@ -6255,16 +6255,29 @@ fn reservation_read(
     })
 }
 
-/// Whether `account_id`'s own 7-day room reads under its Fable reservation, the sibling that a reservation's round
-/// plans no move onto and that a pin it marked never moves onto.
+/// Whether `account_id`'s own 7-day room, less the rewrites that `planned` books on it, reads under its Fable
+/// reservation: the sibling that a reservation's round plans no move onto and that a pin it marked never moves onto.
+/// Only the round's plan hands bookings.
 fn short_of_reservation(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     pool: &PoolRow,
     account_id: &str,
+    planned: &[Reservation],
     now: i64,
 ) -> bool {
-    reservation_read(state, snapshot, pool, account_id, now).is_some_and(|read| read.over())
+    let booked: f64 = planned
+        .iter()
+        .filter(|r| r.account_id == account_id)
+        .filter_map(|r| r.rewrite.get(SEVEN_DAY))
+        .sum();
+    reservation_read(state, snapshot, pool, account_id, now).is_some_and(|read| {
+        ReservationRead {
+            room: read.room - booked,
+            ..read
+        }
+        .over()
+    })
 }
 
 /// What the Fable reservation's test fires once every window's test fired nothing: a round on `seven_day` once the
@@ -6358,7 +6371,7 @@ fn healed(
         && !(window == SEVEN_DAY
             && model_week(&pin.model).is_none()
             && reservation_shedding(pool)
-            && short_of_reservation(state, snapshot, pool, &pin.account_id, now));
+            && short_of_reservation(state, snapshot, pool, &pin.account_id, &[], now));
     heals.then_some(Healed::Projection {
         projection: projection.at_horizon,
         limit: projection.limit,
@@ -6796,7 +6809,7 @@ pub(crate) fn standing_move_read(
                 .iter()
                 .filter(|c| {
                     !(reserved_mark
-                        && short_of_reservation(state, snapshot, pool, &c.account_id, now))
+                        && short_of_reservation(state, snapshot, pool, &c.account_id, &[], now))
                 })
                 .collect();
             move_at(
@@ -6949,9 +6962,10 @@ fn round_share(
 /// whose mark would leave the account's other unmarked priced pins, with the live Fable pins of a reservation's round,
 /// under `SHED_MARK_SHARE` of the burn sum is never marked, `last_pin` before its gate is read, while no unpriced pin
 /// stands unmarked. An unpriced pin is never marked, and a pin with no fitting destination counts nothing. A
-/// reservation's round plans no move onto a sibling whose own room reads short of its reservation. Each mark plans a
-/// reservation on its destination, which the next pin's fit counts, so a sibling's headroom is taken once. The current
-/// pin's warmth, lane and `account_bound` are this request's, every other pin's the stored ones.
+/// reservation's round plans no move onto a sibling whose own room, less the rewrites that its earlier marks booked
+/// there, reads short of its reservation. Each mark plans a reservation on its destination, which the next pin's fit
+/// counts, so a sibling's headroom is taken once. The current pin's warmth, lane and `account_bound` are this
+/// request's, every other pin's the stored ones.
 #[allow(clippy::too_many_arguments)]
 fn shed_round(
     state: &RoutingState,
@@ -7051,13 +7065,15 @@ fn shed_round(
     left_out.extend(burnless.into_iter().map(|(p, _, _)| (p, "no_burn")));
     // A reservation's round sheds the room the account's Fable use is expected to need, so a sibling whose own room
     // reads short of its reservation is no destination, since the move would spend that room in turn. The filter runs
-    // once, so the order and the plan read one list and each sibling's reservation once.
+    // once, ahead of the order, and the plan reads each later mark's sibling again with the rewrites that the earlier
+    // marks booked there.
+    let reserving = matches!(trigger.source, TriggerSource::FableReservation { .. });
     let unreserved: Vec<&Candidate>;
-    let eligible = if matches!(trigger.source, TriggerSource::FableReservation { .. }) {
+    let eligible = if reserving {
         unreserved = eligible
             .iter()
             .copied()
-            .filter(|c| !short_of_reservation(state, snapshot, pool, &c.account_id, now))
+            .filter(|c| !short_of_reservation(state, snapshot, pool, &c.account_id, &[], now))
             .collect();
         unreserved.as_slice()
     } else {
@@ -7208,6 +7224,19 @@ fn shed_round(
         let (found, moved) = if planned.is_empty() {
             (walked.destination.clone(), walked.read)
         } else {
+            let unreserved: Vec<&Candidate>;
+            let eligible = if reserving {
+                unreserved = eligible
+                    .iter()
+                    .copied()
+                    .filter(|c| {
+                        !short_of_reservation(state, snapshot, pool, &c.account_id, planned, now)
+                    })
+                    .collect();
+                unreserved.as_slice()
+            } else {
+                eligible
+            };
             let (found, moved) = move_at(
                 state,
                 snapshot,

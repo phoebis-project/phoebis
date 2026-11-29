@@ -2144,6 +2144,59 @@ fn a_reservation_round_marks_the_one_other_pin_beside_a_live_fable_pin_whose_bur
 }
 
 #[test]
+fn a_reservations_round_counts_its_planned_rewrite_against_the_siblings_room() {
+    let s = reserving_pool(Strategy::Pace, true);
+    // b's week at 0.75 leaves a room of 0.25, at its reservation of 0.25, so the round's filter keeps b. Each pin's
+    // rewrite of its 1,000-token prompt books 1,000 / 60,000,000 of b's week, which takes that room under the
+    // reservation. The three pins' 6 tokens a second set a target of 3 that no pin covers alone, so the first pin of the
+    // order takes its mark at b, and the plan of each later pin reads b short.
+    let five_hour = WindowReading {
+        utilization: 0.1,
+        reset: Some(RESERVED_AT + HOUR),
+        observed_at: RESERVED_AT,
+        source: WindowSource::Poll,
+        plan: None,
+        tier: None,
+    };
+    let mut st = loaded_with_hours(
+        vec![fable_hour("a", 99, 0.05), fable_hour("b", 99, 0.05)],
+        vec![
+            burning("s1", "a", 2.0, false, RESERVATION_WAITED),
+            burning("s2", "a", 2.0, false, RESERVATION_WAITED),
+            burning("s3", "a", 2.0, false, RESERVATION_WAITED),
+        ],
+        reserving_pricer(),
+        vec![
+            ("a", reserved_read(0.76, RESERVED_AT)),
+            (
+                "b",
+                reserved_read(0.75, RESERVED_AT).with(FIVE_HOUR, five_hour),
+            ),
+        ],
+    );
+    let round = reserved_round(&mut st, &s, "s3")
+        .shed_round
+        .expect("the reservation fires")
+        .facts;
+    // The three pins burn alike, so the rows are read in no order.
+    let mut rows: Vec<(bool, Option<&str>, Option<&str>)> = round
+        .pins
+        .iter()
+        .map(|p| (p.marked, p.planned.as_deref(), p.skip))
+        .collect();
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            (false, None, Some("no_runway")),
+            (false, None, Some("no_runway")),
+            (true, Some("b"), None)
+        ],
+        "{round:?}"
+    );
+}
+
+#[test]
 fn a_fable_request_skips_a_spent_fable_window_under_every_strategy_and_orders_by_its_reset() {
     let mut st = RoutingState::from_load(RoutingLoad::default());
     // `a` would win under all three rules on the shared windows alone: the lowest 5h and the earliest 7d.

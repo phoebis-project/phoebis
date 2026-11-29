@@ -46,6 +46,8 @@ the first release, 0.1.0.
   have no priced burn.
 - A shedding round plans each session at the account its own move would take, so the round prices the move with the
   cache that this account holds, and the move cost of the Sessions view and of a pool's pins reads that account too.
+- A reservation's round stops marking sessions onto an account once the rewrites that it planned there take that
+  account's room under its reservation.
 
 ## 0.1.0
 
