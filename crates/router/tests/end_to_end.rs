@@ -4492,16 +4492,26 @@ async fn the_binary_retains_a_session_probes_it_and_serves_the_keepalive_views()
     up.shutdown().await;
 }
 
-/// Polls an admin route until `ready` accepts its JSON, within the settle budget: the deadline for a route that
-/// answers but has not converged, the timeout for a poll in flight or the pause between polls when the budget ends.
-/// The two share one instant, so the timeout names the last answer read as the deadline does, and says the route
-/// gave no answer only where no poll returned.
+/// `wait_json_within` under the settle budget.
 async fn wait_json(
     client: &reqwest::Client,
     url: &str,
     ready: impl Fn(&serde_json::Value) -> bool,
 ) -> serde_json::Value {
-    let give_up = std::time::Instant::now() + SETTLE;
+    wait_json_within(client, url, SETTLE, ready).await
+}
+
+/// Polls an admin route until `ready` accepts its JSON, within `budget`: the deadline for a route that answers but
+/// has not converged, the timeout for a poll in flight or the pause between polls when the budget ends. The two share
+/// one instant, so the timeout names the last answer read as the deadline does, and says the route gave no answer
+/// only where no poll returned.
+async fn wait_json_within(
+    client: &reqwest::Client,
+    url: &str,
+    budget: std::time::Duration,
+    ready: impl Fn(&serde_json::Value) -> bool,
+) -> serde_json::Value {
+    let give_up = std::time::Instant::now() + budget;
     let last = Mutex::new(None);
     let polls = async {
         loop {
@@ -4518,11 +4528,11 @@ async fn wait_json(
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     };
-    match tokio::time::timeout(SETTLE, polls).await {
+    match tokio::time::timeout(budget, polls).await {
         Ok(value) => value,
         Err(_) => match last.lock().unwrap().take() {
-            Some(value) => panic!("{url} never settled within {SETTLE:?}: {value}"),
-            None => panic!("{url} gave no answer within {SETTLE:?}"),
+            Some(value) => panic!("{url} never settled within {budget:?}: {value}"),
+            None => panic!("{url} gave no answer within {budget:?}"),
         },
     }
 }
@@ -4772,9 +4782,12 @@ async fn the_ui_passes_the_browser_pass_over_every_view_in_both_themes() {
             .status(),
         200
     );
-    let _ = wait_json(
+    // The settlement reaches the ledger behind the next save of the engine's state, and no report asks for one behind
+    // the session's end, so the read waits out one periodic save beside the settle budget for the ledger's write.
+    let _ = wait_json_within(
         &client,
         &admin("/analytics/breakdown?range=24h&group_by=all"),
+        phoebis_session_engine::PERSIST_INTERVAL + SETTLE,
         |v| {
             v["rows"]
                 .as_array()

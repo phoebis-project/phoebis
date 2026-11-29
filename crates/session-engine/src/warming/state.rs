@@ -37,9 +37,8 @@ pub(crate) struct WarmingState {
     pub retained: usize,
     pub running: usize,
     pub settlements: Vec<Settlement>,
-    /// The settlements the load and the lapse sweep queued, held until a save has dropped their probes from the
-    /// agents: a failed save then sends nothing to the ledger, and a restart before a landed save settles each probe
-    /// once rather than twice.
+    /// A settlement of a saved probe waits here for the save that drops the probe from its agent's row, so a stop
+    /// between the two never counts the probe twice.
     pub(in crate::warming) settlements_after_save: Vec<Settlement>,
     /// The probes a gate withheld this locked section, with the keys their skip rows file under, read while the
     /// recipe still held its speed.

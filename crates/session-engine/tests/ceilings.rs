@@ -479,6 +479,7 @@ async fn a_scheduled_park_is_probed_to_a_wake_within_the_horizon_and_held_with_h
         (Reason::Horizon, Lifecycle::Parked, true, None),
         "{held:?}"
     );
+    r.engine.flush_persisted().await;
     assert_eq!(
         wasted(&r, held.probes_today).await,
         BTreeMap::from([("horizon".to_string(), held.probes_today)])
@@ -496,6 +497,7 @@ async fn a_scheduled_park_is_probed_to_a_wake_within_the_horizon_and_held_with_h
         Some(1),
         "three held ticks are one hold"
     );
+    r.engine.flush_persisted().await;
     assert_eq!(
         wasted(&r, held.probes_today).await,
         BTreeMap::from([("horizon".to_string(), held.probes_today)]),
@@ -553,6 +555,7 @@ async fn a_horizon_hold_ends_expired_once_its_entry_lapses_and_shows_no_probe_du
         (Reason::Expired, false, 0),
         "the cold body is freed at its expiry"
     );
+    r.engine.flush_persisted().await;
     assert_eq!(
         wasted(&r, held.probes_today).await,
         BTreeMap::from([("horizon".to_string(), held.probes_today)]),
@@ -768,6 +771,7 @@ async fn a_raised_horizon_releases_a_held_recipe_and_a_key_opt_out_discards_it()
         (Reason::KeyOptedOut, false, 0),
         "the opt-out discards the held prompt"
     );
+    r.engine.flush_persisted().await;
     assert_eq!(
         wasted(&r, held).await,
         BTreeMap::from([("horizon".to_string(), held)]),

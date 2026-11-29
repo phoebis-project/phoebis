@@ -690,7 +690,7 @@ impl WarmingState {
         rows
     }
 
-    /// The settlements the load held for a save, which a snapshot takes under the lock it is read under.
+    /// The settlements held for a save, which a snapshot takes under the lock it is read under.
     pub(crate) fn take_settlements_after_save(&mut self) -> Vec<Settlement> {
         std::mem::take(&mut self.settlements_after_save)
     }

@@ -81,6 +81,8 @@ the first release, 0.1.0.
 - `recover-key` prints the counts that it announced, and a failed recovery names the schema version that the registry
   stands at. A script that matched a failure text by its words matches the new text.
 - The report at the end of an ordinary turn is no longer refused once and sent again.
+- A wasted probe is no longer counted twice where the router stops uncleanly. It reaches the figures with the next save
+  of the engine's state, and a stop between that save and the ledger's write leaves it uncounted.
 
 ## 0.1.0
 

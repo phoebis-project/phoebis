@@ -124,6 +124,7 @@ async fn a_recipe_whose_entry_lapsed_is_held_under_expired_and_sends_no_probe() 
         "{status:?}"
     );
     assert_eq!(r.up.requests().len(), sent, "no request after the lapse");
+    r.engine.flush_persisted().await;
     let wasted = wait_for(std::time::Duration::from_secs(5), || {
         let rows =
             r.db.read_blocking(|c| {
@@ -1195,6 +1196,7 @@ async fn opting_the_key_out_discards_an_armed_recipe_without_another_request() {
         "the recipe is gone"
     );
     assert!(r.engine.recipes_for("desktop", "session").is_empty());
+    r.engine.flush_persisted().await;
     let rows = wait_for(std::time::Duration::from_secs(5), || {
         let rows =
             r.db.read_blocking(|c| {

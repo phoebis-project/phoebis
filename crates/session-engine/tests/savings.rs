@@ -258,6 +258,7 @@ async fn a_model_resolved_between_a_probe_and_the_next_request_keeps_the_warm_cr
     // Past the first request's five-minute TTL and inside the probe's entry, which runs to 570 s.
     r.advance(60_000);
     let second = r.observe("main").await;
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -472,6 +473,7 @@ async fn unanswered_probes_are_settled_as_wasted_when_the_recipe_stops() {
     r.advance_attended(270_000).await;
     r.step().await;
     r.state("main", "released").await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     assert_eq!(
         probe_rows(&rows).wasted_probe_reasons,
@@ -483,6 +485,7 @@ async fn unanswered_probes_are_settled_as_wasted_when_the_recipe_stops() {
     r.advance_attended(270_000).await;
     r.step().await;
     r.event(json!({"event": "session_end"})).await.unwrap();
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     assert_eq!(
         probe_rows(&rows)
@@ -519,6 +522,7 @@ async fn a_request_that_reads_no_cache_after_a_covering_probe_settles_the_probe_
     r.up.push_credential_rule(A, "/v1/messages", cold_answer());
     let returned = r.observe_with("main", &body).await;
     assert!(!row(&r, &returned).await.kept_warm);
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -613,6 +617,7 @@ async fn a_probe_sent_while_a_request_is_open_waits_for_the_request_after_it() {
         // a cold return at the completion fails the read of its label.
         r.engine.observe(completed(&r, "second", read));
         r.event(json!({"event": "session_end"})).await.unwrap();
+        r.engine.flush_persisted().await;
         let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes > 0).await;
         assert_eq!(
             probe_rows(&rows).wasted_probe_reasons,
@@ -665,6 +670,7 @@ async fn a_failed_request_decides_none_of_the_probes_it_kept_and_leaves_them_to_
                 r.advance_attended(50_000).await;
                 open_request_as(&r, "third", OTHER_CLIENT, 2_000, 0).await;
                 r.engine.observe(completed(&r, "third", 2_000));
+                r.engine.flush_persisted().await;
                 (1, BTreeMap::new())
             } else {
                 r.advance_attended(290_000).await;
@@ -730,6 +736,7 @@ async fn a_canceled_request_between_two_probes_leaves_the_first_to_the_chain_the
     r.advance_attended(30_000).await;
     open_request_as(&r, "warm", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "warm", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -808,6 +815,7 @@ async fn a_failed_request_between_two_probes_then_the_restored_recipes_lapse(cat
     r.advance_attended(30_000).await;
     open_request_as(&r, "warm", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "warm", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -1213,6 +1221,7 @@ async fn a_probe_sent_while_a_request_is_open_outlives_that_request_failing_past
     // dropped it or settled it fails the read of its label.
     r.engine.observe(failed(&r, "second", Some(40)));
     r.event(json!({"event": "session_end"})).await.unwrap();
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes > 0).await;
     assert_eq!(
         probe_rows(&rows).wasted_probe_reasons,
@@ -1371,6 +1380,7 @@ async fn the_probes_a_bus_gap_leaves_keep_their_recipes_speed() {
     open_request_with(&r, "third", &fast, 2_000, 0).await;
     r.engine.observe(completed(&r, "third", 2_000));
     r.event(json!({"event": "session_end"})).await.unwrap();
+    r.engine.flush_persisted().await;
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
         r.db.read_blocking(|c| {
@@ -1406,6 +1416,7 @@ async fn a_request_open_past_its_entry_keeps_its_credit_and_the_recipe_lapses_af
     r.engine.observe(completed(&r, "second", 2_000));
     r.step().await;
     assert_eq!(r.view("main").cause, Reason::Expired);
+    r.engine.flush_persisted().await;
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
         r.db.read_blocking(|c| {
@@ -1442,6 +1453,7 @@ async fn a_warm_return_without_the_credit_answers_the_probes_it_kept() {
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
     r.event(json!({"event": "session_end"})).await.unwrap();
+    r.engine.flush_persisted().await;
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
         r.db.read_blocking(|c| {
@@ -1488,6 +1500,7 @@ async fn a_cache_read_on_another_model_settles_the_probes_kept_on_the_first_as_a
     r.advance_attended(10_000).await;
     open_request_with(&r, "third", &other, 2_000, 0).await;
     r.engine.observe(completed(&r, "third", 2_000));
+    r.engine.flush_persisted().await;
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
         r.db.read_blocking(|c| {
@@ -1724,6 +1737,7 @@ async fn a_fast_probe_inside_its_entry_earns_no_credit_on_the_standard_lane() {
     r.advance_attended(400_000).await;
     open_request_with(&r, "second", &standard, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
         r.db.read_blocking(|c| {
@@ -2076,6 +2090,7 @@ async fn a_plan_probe_and_an_overage_probe_both_wasted_file_one_row_per_funding_
     // The session's end settles both: the rows below read one wasted probe per funding.
     assert_eq!(r.view("main").probes_today, 2, "two probes nobody answered");
     r.event(json!({"event": "session_end"})).await.unwrap();
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let mut by_funding: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
     for row in rows.iter().filter(|row| row.kind == "probe") {
@@ -2121,6 +2136,7 @@ async fn a_settlement_after_its_account_is_deleted_files_under_the_kind_the_prob
     r.h.store.delete_account("a", "test").unwrap();
     r.h.router.reload().await.unwrap();
     r.event(json!({"event": "session_end"})).await.unwrap();
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let settled: Vec<(&str, &str, u64)> = rows
         .iter()
@@ -2167,6 +2183,7 @@ async fn a_credit_binds_to_the_account_the_probe_warmed() {
         complete.account_id = Some("b".into());
     }
     r.engine.observe(served);
+    r.engine.flush_persisted().await;
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
         r.db.read_blocking(|c| {
@@ -2207,6 +2224,7 @@ async fn a_read_arriving_as_the_kept_entry_expires_settles_its_probes_as_expired
     r.advance_attended(290_000).await;
     open_request_as(&r, "third", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "third", 2_000));
+    r.engine.flush_persisted().await;
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
         r.db.read_blocking(|c| {
@@ -2269,6 +2287,7 @@ async fn a_probe_past_the_idle_limit_is_credited_inside_its_entry_and_settles_at
     r.advance(20_000);
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2306,6 +2325,7 @@ async fn a_probe_past_the_idle_limit_is_credited_inside_its_entry_and_settles_at
     r.advance(60_000);
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2337,6 +2357,7 @@ async fn a_turn_streaming_across_a_pending_probes_entry_end_keeps_it_off_the_lap
         "the probe waits for the turn's completion"
     );
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2445,6 +2466,7 @@ async fn a_probe_pending_past_its_recipes_end_follows_a_resolution_to_the_next_r
     );
     let second = r.observe("main").await;
     assert_eq!(r.view("main").model, dated);
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2480,6 +2502,7 @@ async fn a_probe_under_a_twin_spelling_of_the_dated_id_a_request_names_is_dated_
         .observe_with("main", &BODY.replace("claude-sonnet-4-5", dated))
         .await;
     assert_eq!(r.view("main").model, dated);
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2555,6 +2578,7 @@ async fn a_compaction_past_its_recipes_end_follows_its_own_resolution_to_the_pen
     r.engine.observe(compaction_named(&r, "compaction", dated));
     r.engine.observe(r.selected("compaction", "a"));
     a_warm_answer(&r, "compaction");
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2603,6 +2627,7 @@ async fn a_model_resolved_while_a_compaction_is_open_moves_its_credit_and_its_an
         "the tick followed the resolution while the compaction was open"
     );
     a_warm_answer(&r, "compaction");
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2685,6 +2710,7 @@ async fn a_tick_follows_a_resolution_for_a_compaction_open_on_an_ended_recipe() 
         "the tick followed the resolution of the compaction's spelling"
     );
     a_warm_answer(&r, "compaction");
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2850,6 +2876,7 @@ async fn a_retry_after_a_failed_turn_earns_the_credit_inside_the_probes_entry_an
         r.advance_attended(retry_after).await;
         open_request_as(&r, "retry", OTHER_CLIENT, 2_000, 0).await;
         r.engine.observe(completed(&r, "retry", 2_000));
+        r.engine.flush_persisted().await;
         let rows = final_rollups(&r).await;
         assert_eq!(
             (
@@ -2872,6 +2899,7 @@ async fn a_retry_after_a_failed_turn_reads_the_probe_the_idle_limit_left_pending
     r.advance(10_000);
     open_request_as(&r, "retry", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "retry", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -2999,6 +3027,7 @@ async fn a_turn_whose_completion_the_engine_missed_starts_the_next_kept_warm_gap
             "{ending}: the turn the third request's gap runs from"
         );
         r.engine.observe(completed(&r, "third", 2_000));
+        r.engine.flush_persisted().await;
         let rows = final_rollups(&r).await;
         assert_eq!(
             (
@@ -3043,6 +3072,7 @@ async fn a_compaction_over_an_open_turn_moves_no_answered_instant_and_that_turns
     r.advance_attended(10_000).await;
     open_request_as(&r, "third", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "third", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -3107,6 +3137,7 @@ async fn a_covering_probe_whose_entry_lapsed_settles_expired_while_the_rewrite_a
     r.advance_attended(60_000).await;
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let (credit, probe) = (inference_rows(&rows), probe_rows(&rows));
     assert_eq!(
@@ -3139,6 +3170,7 @@ async fn a_request_past_both_entries_settles_both_probes_expired_and_earns_no_cr
     r.advance_attended(360_000).await;
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -3166,6 +3198,7 @@ async fn a_request_inside_both_entries_that_reads_nothing_settles_both_as_cold_r
     r.advance_attended(20_000).await;
     open_request_as(&r, "second", OTHER_CLIENT, 0, 2_000).await;
     r.engine.observe(completed(&r, "second", 0));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -3193,6 +3226,7 @@ async fn a_request_past_the_first_entry_and_inside_the_second_that_reads_nothing
     r.advance_attended(60_000).await;
     open_request_as(&r, "second", OTHER_CLIENT, 0, 2_000).await;
     r.engine.observe(completed(&r, "second", 0));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -3277,6 +3311,7 @@ async fn a_chain_whose_last_entry_lapsed_before_the_request_settles_all_three_pr
     r.advance_attended(310_000).await;
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -3320,6 +3355,7 @@ async fn a_compaction_request_inside_the_chains_last_entry_answers_every_probe_o
         },
     ));
     r.engine.observe(completed(&r, "compaction", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -3499,6 +3535,7 @@ async fn a_probe_of_a_recipe_a_failed_turn_rearmed_keys_the_client_of_the_turn_t
         "the re-armed recipe's probe went out"
     );
     r.event(json!({"event": "session_end"})).await.unwrap();
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         rows.iter()
@@ -3554,6 +3591,7 @@ async fn a_chain_the_idle_limit_wrote_off_waits_for_its_last_entry_and_a_turn_in
     r.advance(10_000);
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -3595,6 +3633,7 @@ async fn a_later_probe_that_did_not_cover_the_entry_leaves_the_credit_to_the_old
     r.advance_attended(10_000).await;
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     assert_eq!(
         (
@@ -3640,6 +3679,7 @@ async fn a_later_probe_that_read_part_of_the_prefix_starts_a_chain_of_its_own_so
     r.advance_attended(60_000).await;
     open_request_as(&r, "second", OTHER_CLIENT, 2_000, 0).await;
     r.engine.observe(completed(&r, "second", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -3657,11 +3697,10 @@ async fn a_later_probe_that_read_part_of_the_prefix_starts_a_chain_of_its_own_so
     );
 }
 
-/// A session that lapses is swept by the expiry the next observation runs, and nothing after it on that path
-/// reports: no selection, no completion, no tick. The settlement the sweep leaves has to reach the ledger from
-/// the observation itself, stamped when the sweep happened rather than whenever the next caller drains.
+/// A session that lapses is swept by the expiry the next observation runs, and nothing after it on that path reports:
+/// no selection, no completion, no tick. The settlement the sweep leaves reaches the ledger with the save after it.
 #[tokio::test]
-async fn an_expiry_swept_by_an_observation_settles_from_that_observation() {
+async fn an_expiry_swept_by_an_observation_settles_its_probe_with_the_next_save() {
     let mut r = rig(RigSpec {
         session_expiry: Duration::from_secs(600),
         ..RigSpec::default()
@@ -3680,6 +3719,7 @@ async fn an_expiry_swept_by_an_observation_settles_from_that_observation() {
     // A bare observation: the engine sees the request and nothing else about it, so only the sweep this call
     // runs can settle the recipe it drops.
     r.engine.observe(r.observed("later", "main", &body));
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -3693,10 +3733,10 @@ async fn an_expiry_swept_by_an_observation_settles_from_that_observation() {
 }
 
 /// A sweep run outside a tick settles from that call: `expire`, which every reader runs first, and a report, which
-/// sweeps before it applies, reach `Inner::sweep` without a tick behind them, and what they queue has to land while
-/// the ledger is still up rather than wait for a `step` that a shutdown may never run.
+/// sweeps before it applies, reach `Inner::sweep` without a tick behind them, and what they settle reaches the ledger
+/// with the save after them.
 #[tokio::test]
-async fn an_expiry_swept_by_a_reader_settles_from_that_call() {
+async fn an_expiry_swept_by_a_reader_settles_its_probe_with_the_next_save() {
     for sweep in ["expire", "report"] {
         let mut r = rig(RigSpec {
             session_expiry: Duration::from_secs(600),
@@ -3717,6 +3757,7 @@ async fn an_expiry_swept_by_a_reader_settles_from_that_call() {
                 assert!(refused.is_err(), "{refused:?}");
             }
         }
+        r.engine.flush_persisted().await;
         let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
         let probe = probe_rows(&rows);
         assert_eq!(
@@ -4088,6 +4129,7 @@ async fn a_probe_answered_with_output_is_settled_as_wasted() {
     let rows = rollups(&r, |rows| tokens(probe_rows(rows).usage()) > 0).await;
     let cost = probe_rows(&rows).usage();
     r.state("main", "released").await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -4340,6 +4382,7 @@ async fn probe_on_the_pro_tier_of(organization_type: &str) -> (String, Option<f6
     r.step().await;
     assert_eq!(r.view("main").probes_today, 1, "{organization_type}");
     r.state("main", "released").await;
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let settled = rows
         .iter()
@@ -4641,6 +4684,7 @@ async fn a_plan_funded_probe_on_a_model_without_a_weight_prices_no_figure() {
     r.step().await;
     assert_eq!(r.view("main").probes_today, 1);
     r.state("main", "released").await;
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let settled = rows
         .iter()
@@ -4699,6 +4743,7 @@ async fn a_long_context_probe_settled_wasted_the_next_day_files_under_its_own_ho
     r.advance_attended(600_000).await;
     assert!(r.now() >= february, "the settlement runs on February 1");
     r.state("main", "released").await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     let settled: Vec<&RollupRow> = rows.iter().filter(|row| row.wasted_probes > 0).collect();
     assert_eq!(
@@ -4776,6 +4821,7 @@ async fn a_probe_answered_across_a_revision_boundary_files_its_cost_and_its_wast
     r.pump(None).await;
     // The probe landed after midnight and stands unanswered: the release below settles it as the one wasted row.
     r.state("main", "released").await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     let mut keyed: Vec<(i64, &str, u64, u64)> = rows
         .iter()

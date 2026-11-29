@@ -522,6 +522,7 @@ impl WarmingState {
                     return changes;
                 }
             }
+            // A probe in flight is on no saved row, so its landing settles at once.
             self.settlements.push(Settlement {
                 key: key.clone(),
                 key_generation: job.key_generation,

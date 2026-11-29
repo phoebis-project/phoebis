@@ -72,8 +72,8 @@ pub(crate) struct Dirty {
 #[derive(Default)]
 pub(crate) struct Snapshot {
     pub batch: EngineBatch,
-    /// The settlements the load held for a save, taken under the lock this snapshot was read under: a save that lands
-    /// releases them, and one that fails puts them back in front of whatever the load queued since.
+    /// The settlements held for a save, taken under the lock this snapshot was read under: a save that lands releases
+    /// them, and one that fails puts them back in front of the ones held since.
     pub settled: Vec<Settlement>,
     sessions: Vec<(PersistKey, u64)>,
     agents: Vec<((PersistKey, String), u64)>,
@@ -255,9 +255,9 @@ impl Inner {
     }
 
     /// The batch the dirty sets name, read as the map stands now, each row with the revision it was read at, and the
-    /// settlements the load held for a save. No dirty entry is cleared here: `acknowledge` does that once the save has
-    /// landed. A dirty row whose record left the map without a removal, which only `close` does, is carried by nothing
-    /// and retired with the rest. A filed set of reported facts goes as its report filed it, whatever the map holds.
+    /// settlements held for a save. No dirty entry is cleared here: `acknowledge` does that once the save has landed. A
+    /// dirty row whose record left the map without a removal, which only `close` does, is carried by nothing and
+    /// retired with the rest. A filed set of reported facts goes as its report filed it, whatever the map holds.
     pub(crate) fn persist_snapshot(&mut self, now: i64) -> Snapshot {
         let mut snapshot = Snapshot {
             settled: self.warming.take_settlements_after_save(),

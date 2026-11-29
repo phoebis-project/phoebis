@@ -2592,6 +2592,7 @@ async fn a_restored_recipes_settlement_and_skip_key_the_client_and_the_user_agen
         .unwrap();
     r.h.router.reload().await.unwrap();
     r.state("main", "released").await;
+    r.engine.flush_persisted().await;
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
         r.db.read_blocking(|c| {
@@ -3574,6 +3575,119 @@ async fn a_lapsed_pending_probe_reaches_the_ledger_once_across_a_failed_save_and
         BTreeMap::from([("idle_limit".to_string(), 1)]),
         "one settlement, with the save that dropped the probe"
     );
+}
+
+/// Main's probe, due 270 s after its request, lands and a save carries it on main's row, so a settlement of it has a
+/// saved probe to wait for. Its entry ends 570 s after the request.
+async fn a_saved_probe_on_main(r: &mut Rig) {
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    assert_eq!(saved_unanswered(r, "session", "main"), 1);
+}
+
+/// The registry refuses every agent row until `waits_for_the_save_that_lands` drops the triggers, so no save drops the
+/// probe before then.
+fn refuse_agent_rows(r: &Rig) -> rusqlite::Connection {
+    let conn = registry(r);
+    conn.execute_batch(
+        "CREATE TRIGGER refuse_insert BEFORE INSERT ON keepalive_agents BEGIN SELECT RAISE(ABORT, 'refused'); END; \
+         CREATE TRIGGER refuse_update BEFORE UPDATE ON keepalive_agents BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .unwrap();
+    conn
+}
+
+/// The settlement of main's saved probe under `label` stays off the ledger while the registry refuses the save, and
+/// goes out once with the save that lands.
+async fn waits_for_the_save_that_lands(r: &Rig, conn: &rusqlite::Connection, label: &str) {
+    r.engine.flush_persisted().await;
+    let mut marks = 0;
+    settle_ledger(r, &mut marks).await;
+    assert_eq!(
+        wasted_now(r),
+        BTreeMap::new(),
+        "a save that failed sends nothing to the ledger"
+    );
+    conn.execute_batch("DROP TRIGGER refuse_insert; DROP TRIGGER refuse_update;")
+        .unwrap();
+    r.engine.flush_persisted().await;
+    assert_eq!(
+        wasted(r, 1).await,
+        BTreeMap::from([(label.to_string(), 1)]),
+        "the settlement goes out with the save that lands"
+    );
+}
+
+/// A release settles the saved probe of the recipe it discards, and the settlement waits for the save that drops the
+/// probe from main's row, so a stop between the two loads the probe back and settles it once.
+#[tokio::test]
+async fn a_discarded_recipes_probe_reaches_the_ledger_behind_the_save_that_drops_it() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    a_saved_probe_on_main(&mut r).await;
+    let conn = refuse_agent_rows(&r);
+    r.state("main", "released").await;
+    waits_for_the_save_that_lands(&r, &conn, "released").await;
+}
+
+/// A request that arrives past the probe's entry decides the saved probe as expired at its completion, and the
+/// settlement waits for the save that drops the probe from main's row.
+#[tokio::test]
+async fn a_probe_that_a_completed_request_decides_reaches_the_ledger_behind_the_save() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    a_saved_probe_on_main(&mut r).await;
+    let conn = refuse_agent_rows(&r);
+    // No tick runs ahead of the request, so no lapse settles the probe before the completion decides it.
+    r.advance_attended(400_000).await;
+    r.observe("main").await;
+    waits_for_the_save_that_lands(&r, &conn, "expired").await;
+}
+
+/// The tick past the probe's entry lapses the recipe and writes its saved probe off as expired, and the settlement
+/// waits for the save that drops the probe from main's row.
+#[tokio::test]
+async fn a_lapsed_recipes_probe_reaches_the_ledger_behind_the_save() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    a_saved_probe_on_main(&mut r).await;
+    let conn = refuse_agent_rows(&r);
+    r.advance_attended(400_000).await;
+    r.step().await;
+    waits_for_the_save_that_lands(&r, &conn, "expired").await;
+}
+
+/// The tick that begins a hold under the horizon writes the saved probe off, and the settlement waits for the save that
+/// drops the probe from main's row. The idle window closes 300 s after the request and the wake lies past the horizon
+/// of one hour, while the probe's entry still lives, so the tick 330 s in holds the recipe rather than lapsing it.
+#[tokio::test]
+async fn a_held_probes_write_off_reaches_the_ledger_behind_the_save() {
+    let mut r = rig(RigSpec {
+        policy: KeepalivePolicy {
+            max_idle_seconds: 300,
+            scheduled_horizon_seconds: Some(3_600),
+            ..RigSpec::default().policy
+        },
+        ..on_disk()
+    })
+    .await;
+    r.observe("main").await;
+    let wake = r.now() + 72 * 60 * MINUTE;
+    r.report(json!({
+        "event": "state",
+        "agent_id": "main",
+        "state": "parked",
+        "park_kind": "scheduled",
+        "wake_at": wake
+    }))
+    .await
+    .unwrap();
+    a_saved_probe_on_main(&mut r).await;
+    let conn = refuse_agent_rows(&r);
+    r.advance_attended(60_000).await;
+    r.step().await;
+    waits_for_the_save_that_lands(&r, &conn, "horizon").await;
 }
 
 /// A save that fails keeps the roll's cutoff, so the dropped day's counters stay in the registry until the save that

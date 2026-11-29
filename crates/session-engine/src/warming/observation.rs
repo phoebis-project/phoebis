@@ -794,7 +794,7 @@ impl WarmingState {
                 _ => Some(Wasted::ColdReturn),
             };
             if let Some(label) = label {
-                self.settlements.push(kept.settle(key, label));
+                self.settlements_after_save.push(kept.settle(key, label));
             }
         }
         changes
@@ -843,7 +843,8 @@ impl WarmingState {
                 }));
             }
             (Unanswered::Settle, Some(label)) => {
-                self.settlements.extend(warming.settle_all(key, label));
+                self.settlements_after_save
+                    .extend(warming.settle_all(key, label));
             }
             (Unanswered::Settle, None) => warming.unanswered.clear(),
         }
@@ -978,7 +979,7 @@ impl WarmingState {
         if probes.is_empty() {
             return changes;
         }
-        self.settlements
+        self.settlements_after_save
             .extend(probes.into_iter().map(|kept| kept.settle(key, label)));
         changes.agent_row(key, agent_id);
         changes
@@ -1097,7 +1098,8 @@ impl WarmingState {
         let chain_ends = Self::chain_ends(&probes);
         for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
             if chain_end <= now {
-                self.settlements.push(kept.settle(key, Wasted::Expired));
+                self.settlements_after_save
+                    .push(kept.settle(key, Wasted::Expired));
             } else {
                 warming.kept.push(Kept {
                     pending: Some(Wasted::Expired),

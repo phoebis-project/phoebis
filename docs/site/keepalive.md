@@ -259,7 +259,7 @@ foreground tool call on a five-minute entry stays covered, and the lease and the
 At a ceiling the recipe ends with the reason `idle_limit` or `parked_limit`, or is held with `horizon`. At the idle
 limit its unanswered probes stay pending until a real request reads them, which credits them inside their entry, or
 until their entry lapses, which counts them as wasted under `idle_limit`. Under `parked_limit` and `horizon` they count
-as wasted under that reason at once. The next real request re-arms the recipe.
+as wasted under that reason with the next save of the engine's state. The next real request re-arms the recipe.
 
 ### The return rate by idle age
 
@@ -412,10 +412,10 @@ real request starts a new one. A recipe held under `horizon` or on a disabled po
 or enabled again while its entry is warm probes on. While the request a recipe follows is still open, the lapse waits
 for its completion. At the retained-bytes cap the engine evicts before it refuses: unattended sessions' agents first,
 oldest activity first, then attended sessions' idle agents, never one with a probe or a request in flight. A lapsed or
-evicted recipe reads `ended`, as one stopped under `idle_limit` does. An evicted one shows on the wasted counter at
-once, while the probes of a lapsed one reach it at once where their chains have ended and otherwise as their chains'
-last entries lapse with no real request, as the probes of one stopped under `idle_limit` do. A lapse also shows in that
-log line.
+evicted recipe reads `ended`, as one stopped under `idle_limit` does. An evicted one shows on the wasted counter with
+the next save of the engine's state, and so do the probes of a lapsed one where their chains have ended. Otherwise they
+reach it with the next save after their chains' last entries lapse with no real request, as the probes of one stopped
+under `idle_limit` do. A lapse also shows in that log line.
 
 A quota `429`'s `Retry-After` counts only where it is longer than the ladder's step. A probe answered
 `503 accounts_unavailable` because its key moved to another pool while it was in flight is held under

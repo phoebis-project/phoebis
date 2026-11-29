@@ -238,6 +238,7 @@ async fn a_registration_that_turns_the_warming_off_drops_the_held_prompt_and_set
         ),
         (0, Reason::SessionOptedOut, None)
     );
+    r.engine.flush_persisted().await;
     assert_eq!(
         probes_and_credits(&final_rollups(&r).await),
         (1, BTreeMap::from([("released".to_string(), 1)]), 0),
@@ -796,6 +797,7 @@ async fn storage_bounds_hold_and_the_status_carries_no_prompt() {
     let mut kept = r3.engine.recipes_for("desktop", "session");
     kept.sort();
     assert_eq!(kept, ["active", "newest"]);
+    r3.engine.flush_persisted().await;
     let evicted = fake_upstream::wait_for(Duration::from_secs(5), || {
         let rows = r3
             .db
@@ -1668,6 +1670,7 @@ async fn a_completed_compaction_answers_the_chain_earns_its_credit_and_stops_the
         "the next main turn re-armed: {rearmed:?}"
     );
     assert!(rearmed.next_probe_at.is_some(), "{rearmed:?}");
+    r.engine.flush_persisted().await;
     assert_eq!(
         probes_and_credits(&final_rollups(&r).await),
         (2, BTreeMap::new(), 1),
@@ -1885,6 +1888,7 @@ async fn a_subagent_registered_again_after_its_release_holds_no_open_compaction(
         (Reason::AwaitingRequest, 0),
         "{status:?}"
     );
+    r.engine.flush_persisted().await;
     assert_eq!(
         probes_and_credits(&final_rollups(&r).await),
         (1, BTreeMap::from([("released".to_string(), 1)]), 0),

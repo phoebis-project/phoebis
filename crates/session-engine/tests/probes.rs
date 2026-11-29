@@ -2327,6 +2327,7 @@ async fn a_fast_recipe_served_standard_prices_at_the_standard_cells() {
 /// `fast_probe_served`'s probe settled wasted by a release, and every rollup row once its settlement has landed.
 async fn released_and_settled(r: &mut Rig) -> Vec<phoebis_ledger::RollupRow> {
     r.state("main", "released").await;
+    r.engine.flush_persisted().await;
     wait_for(std::time::Duration::from_secs(5), || {
         let rows = rollups(r);
         rows.iter().any(|row| row.wasted_probes > 0).then_some(rows)
