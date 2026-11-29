@@ -121,11 +121,26 @@ async fn the_held_conditions_come_worst_first_then_oldest_first_in_their_shape()
         Some(&cookie),
     )
     .await;
+    parts
+        .store
+        .commit_credentials(
+            "business",
+            1,
+            1,
+            None,
+            None,
+            &phoebis_store::NewBundle {
+                access_token: phoebis_store::Secret::new("sk-ant-oat01-PLACEHOLDER"),
+                refresh_token: Some(phoebis_store::Secret::new("sk-ant-ort01-PLACEHOLDER")),
+                issued_at: common::NOW,
+                expires_at: common::NOW + 3_600_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
     for detail in ["first", "invalid_grant"] {
-        let attempt = parts
-            .store
-            .open_refresh_attempt("business", 1, 1, 1)
-            .unwrap();
+        let attempt = common::open_attempt(&parts.store, "business");
         parts
             .store
             .resolve_refresh_attempt(

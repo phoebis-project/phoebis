@@ -21,8 +21,8 @@ use phoebis_relay::{router, Accounting, CatalogService, Limits, Relay, UpstreamG
 use phoebis_routing::{spawn as spawn_router, RouterConfig, RouterHandle};
 use phoebis_store::{
     AccountKind, AccountRow, AccountUpdate, ApiKeyRow, CompanionPermissions, Identity,
-    KeyFeatureAccounts, MemberWrite, NewBundle, PoolFeatureAccounts, PoolRow, RulesMode, Secret,
-    StorageKey, Store, StoreError, Strategy,
+    KeyFeatureAccounts, MemberWrite, NewBundle, PoolFeatureAccounts, PoolRow, RefreshAttempt,
+    RulesMode, Secret, StorageKey, Store, StoreError, Strategy,
 };
 use phoebis_transport::request::parse_head;
 // The polls live with the fake so every integration suite has them; only some of them are used here.
@@ -604,6 +604,18 @@ pub async fn harness_on_tables(
 pub fn clock_of(h: &Harness) -> Clock {
     let c = h.clock.clone();
     Arc::new(move || c.load(Ordering::SeqCst))
+}
+
+/// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
+pub fn open_attempt(store: &Store, account_id: &str) -> u64 {
+    let read = store.read_for_refresh(account_id, |_| true, |_, _| true);
+    match read
+        .expect("the store reads the account")
+        .map(|read| read.attempt)
+    {
+        Some(RefreshAttempt::Opened(id)) => id,
+        _ => panic!("no refresh attempt opened for {account_id}"),
+    }
 }
 
 /// A label edit through the one account write, fenced on the revision the caller read. The incarnation and the

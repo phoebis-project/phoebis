@@ -13,8 +13,8 @@ use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, AttemptOutcome, CanaryRead,
     CompanionPermissions, CompanionSessionRow, EngineBatch, FactsKey, FactsKind, FactsRow,
-    KeepaliveAgentRow, KeyFeatureAccounts, NewBundle, OutcomeWord, PoolRow, RulesMode, Secret,
-    StateCause, StorageKey, Store, StoreError,
+    KeepaliveAgentRow, KeyFeatureAccounts, NewBundle, OutcomeWord, PoolRow, RefreshAttempt,
+    RulesMode, Secret, StateCause, StorageKey, Store, StoreError,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -181,11 +181,10 @@ fn seed(registry: &Path, key: &StorageKey) -> Vec<AccountRow> {
         store.insert_account(&account(id, kind)).unwrap();
     }
     for id in ["claude-a", "claude-b"] {
-        let generation = store
+        store
             .commit_credentials(id, 1, 1, None, None, &bundle())
-            .unwrap()
-            .generation;
-        let attempt = store.open_refresh_attempt(id, 1, 1, generation).unwrap();
+            .unwrap();
+        let attempt = open_attempt(&store, id);
         if id == "claude-b" {
             assert!(store
                 .resolve_refresh_attempt(
@@ -220,6 +219,18 @@ fn seed(registry: &Path, key: &StorageKey) -> Vec<AccountRow> {
         })
         .unwrap();
     store.accounts().unwrap()
+}
+
+/// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
+fn open_attempt(store: &Store, account_id: &str) -> u64 {
+    let read = store.read_for_refresh(account_id, |_| true, |_, _| true);
+    match read
+        .expect("the store reads the account")
+        .map(|read| read.attempt)
+    {
+        Some(RefreshAttempt::Opened(id)) => id,
+        _ => panic!("no refresh attempt opened for {account_id}"),
+    }
 }
 
 /// What `seed` sealed still opens under `key`, the canary among it.

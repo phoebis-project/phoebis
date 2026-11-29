@@ -845,7 +845,7 @@ async fn a_revoked_keys_selection_raises_no_item_and_a_disabled_keys_does() {
 }
 
 fn resolve(rig: &Rig, outcome: AttemptOutcome) -> u64 {
-    let id = rig.store.open_refresh_attempt("business", 1, 1, 1).unwrap();
+    let id = open_attempt(&rig.store, "business");
     rig.store.resolve_refresh_attempt(id, 1, outcome).unwrap();
     id
 }
@@ -854,6 +854,23 @@ fn resolve(rig: &Rig, outcome: AttemptOutcome) -> u64 {
 async fn two_failed_refreshes_in_a_row_hold_until_one_commits_and_date_from_the_first() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
+    rig.store
+        .commit_credentials(
+            "business",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new("sk-ant-oat01-PLACEHOLDER"),
+                refresh_token: Some(Secret::new("sk-ant-ort01-PLACEHOLDER")),
+                issued_at: NOW,
+                expires_at: i64::MAX / 2,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
     resolve(
         &rig,
         AttemptOutcome::Failed {
@@ -870,7 +887,7 @@ async fn two_failed_refreshes_in_a_row_hold_until_one_commits_and_date_from_the_
     );
     // A millisecond apart on the store's clock, so the run's start can only be read off the older attempt.
     rig.at(NOW + 1);
-    let lost = rig.store.open_refresh_attempt("business", 1, 1, 1).unwrap();
+    let lost = open_attempt(&rig.store, "business");
     rig.store
         .resolve_refresh_attempt(
             lost,
@@ -914,6 +931,23 @@ async fn two_failed_refreshes_in_a_row_hold_until_one_commits_and_date_from_the_
 async fn a_lost_refresh_a_committed_retry_supersedes_counts_no_second_failure() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
+    rig.store
+        .commit_credentials(
+            "business",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new("sk-ant-oat01-PLACEHOLDER"),
+                refresh_token: Some(Secret::new("sk-ant-ort01-PLACEHOLDER")),
+                issued_at: NOW,
+                expires_at: i64::MAX / 2,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
     let lost = resolve(
         &rig,
         AttemptOutcome::Uncertain {
@@ -923,13 +957,13 @@ async fn a_lost_refresh_a_committed_retry_supersedes_counts_no_second_failure() 
     );
     // A millisecond on the store's clock, so the commit settles the lost row again under a later time than its own.
     rig.at(NOW + 1);
-    let retry = rig.store.open_refresh_attempt("business", 1, 1, 1).unwrap();
+    let retry = open_attempt(&rig.store, "business");
     rig.store
         .commit_credentials(
             "business",
             1,
             1,
-            None,
+            Some(1),
             Some(retry),
             &NewBundle {
                 access_token: Secret::new("sk-ant-oat01-PLACEHOLDER"),
@@ -1000,6 +1034,23 @@ async fn a_pairing_that_supersedes_a_pending_retry_leaves_no_refresh_run() {
     let store =
         Arc::new(Store::open_in_memory(&StorageKey::generate(), clock_of(&clock_cell)).unwrap());
     let rig = rig_with_store(store.clone(), clock_cell).await;
+    rig.store
+        .commit_credentials(
+            "business",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new("sk-ant-oat01-PLACEHOLDER"),
+                refresh_token: Some(Secret::new("sk-ant-ort01-PLACEHOLDER")),
+                issued_at: NOW,
+                expires_at: i64::MAX / 2,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
     let failed = resolve(
         &rig,
         AttemptOutcome::Failed {
@@ -1008,14 +1059,14 @@ async fn a_pairing_that_supersedes_a_pending_retry_leaves_no_refresh_run() {
         },
     );
     rig.at(NOW + 1);
-    let pending = rig.store.open_refresh_attempt("business", 1, 1, 1).unwrap();
+    let pending = open_attempt(&rig.store, "business");
     rig.at(NOW + 2);
     rig.store
         .commit_credentials(
             "business",
             1,
             1,
-            None,
+            Some(1),
             None,
             &NewBundle {
                 access_token: Secret::new("sk-ant-oat01-PLACEHOLDER"),
@@ -1070,6 +1121,23 @@ async fn a_pairing_that_supersedes_a_pending_retry_leaves_no_refresh_run() {
 async fn a_refresh_run_is_read_back_by_a_second_reader_over_the_same_store() {
     let rig = rig().await;
     let (first, mut arm) = rig.attention(None);
+    rig.store
+        .commit_credentials(
+            "business",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new("sk-ant-oat01-PLACEHOLDER"),
+                refresh_token: Some(Secret::new("sk-ant-ort01-PLACEHOLDER")),
+                issued_at: NOW,
+                expires_at: i64::MAX / 2,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
     for detail in ["one", "two"] {
         resolve(
             &rig,

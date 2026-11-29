@@ -27,6 +27,18 @@ fn bundle(token: &str) -> NewBundle {
     }
 }
 
+/// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
+fn open_attempt(store: &Store, account_id: &str) -> u64 {
+    let read = store.read_for_refresh(account_id, |_| true, |_, _| true);
+    match read
+        .expect("the store reads the account")
+        .map(|read| read.attempt)
+    {
+        Some(RefreshAttempt::Opened(id)) => id,
+        _ => panic!("no refresh attempt opened for {account_id}"),
+    }
+}
+
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
@@ -92,14 +104,13 @@ fn sealed_blobs_open_only_with_their_key_row_and_generation() {
 fn disconnect_revokes_both_credential_kinds() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
-    let g = store
+    store
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
-        .unwrap()
-        .generation;
+        .unwrap();
     store
         .set_api_key_secret("a", &Secret::new("sk-ant-api03-x"))
         .unwrap();
-    store.open_refresh_attempt("a", 1, 1, g).unwrap();
+    open_attempt(&store, "a");
     let bumped = store.bump_lifecycle("a", StateCause::Operator).unwrap();
     assert!(store.credentials("a").unwrap().is_none());
     assert!(
@@ -110,8 +121,17 @@ fn disconnect_revokes_both_credential_kinds() {
         store.pending_refresh_attempts().unwrap().is_empty(),
         "disconnect resolves the attempt left open from before it"
     );
+    store
+        .commit_credentials("a", 1, bumped, None, None, &bundle("at-2"))
+        .unwrap();
     assert!(
-        store.open_refresh_attempt("a", 1, bumped, 0).is_ok(),
+        matches!(
+            store
+                .read_for_refresh("a", |_| true, |_, _| true)
+                .unwrap()
+                .map(|read| read.attempt),
+            Some(RefreshAttempt::Opened(_))
+        ),
         "the refresh gate is clear again on the new lifecycle generation"
     );
 }
@@ -246,23 +266,27 @@ fn a_deleted_accounts_block_write_and_fold_land_nothing_on_the_slot_that_took_it
 fn deleting_an_account_ends_its_pending_refresh_attempt() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
-    let g = store
+    store
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
-        .unwrap()
-        .generation;
-    store.open_refresh_attempt("a", 1, 1, g).unwrap();
+        .unwrap();
+    open_attempt(&store, "a");
     store.delete_account("a", "test").unwrap();
     assert!(
         store.pending_refresh_attempts().unwrap().is_empty(),
         "the attempt was the deleted holder's"
     );
     store.insert_account(&account("a")).unwrap();
-    let g = store
+    store
         .commit_credentials("a", 2, 1, None, None, &bundle("at-2"))
-        .unwrap()
-        .generation;
+        .unwrap();
     assert!(
-        store.open_refresh_attempt("a", 2, 1, g).is_ok(),
+        matches!(
+            store
+                .read_for_refresh("a", |_| true, |_, _| true)
+                .unwrap()
+                .map(|read| read.attempt),
+            Some(RefreshAttempt::Opened(_))
+        ),
         "so the next holder's first refresh is not blocked by it"
     );
 }
@@ -271,11 +295,10 @@ fn deleting_an_account_ends_its_pending_refresh_attempt() {
 fn an_attempt_carries_the_incarnation_it_began_under() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
-    let g = store
+    store
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
-        .unwrap()
-        .generation;
-    let id = store.open_refresh_attempt("a", 1, 1, g).unwrap();
+        .unwrap();
+    let id = open_attempt(&store, "a");
     store
         .resolve_refresh_attempt(
             id,
@@ -302,11 +325,10 @@ fn an_attempt_carries_the_incarnation_it_began_under() {
         Some("rejected"),
         "and it stays under the incarnation it began under"
     );
-    let g = store
+    store
         .commit_credentials("a", 2, 1, None, None, &bundle("at-2"))
-        .unwrap()
-        .generation;
-    store.open_refresh_attempt("a", 2, 1, g).unwrap();
+        .unwrap();
+    open_attempt(&store, "a");
     assert_eq!(
         store
             .pending_refresh_attempts()
@@ -322,11 +344,10 @@ fn an_attempt_carries_the_incarnation_it_began_under() {
 fn an_in_flight_attempt_blocks_a_new_one_and_an_uncertain_one_does_not() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
-    let g = store
+    store
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
-        .unwrap()
-        .generation;
-    let id = store.open_refresh_attempt("a", 1, 1, g).unwrap();
+        .unwrap();
+    let id = open_attempt(&store, "a");
     store
         .resolve_refresh_attempt(
             id,
@@ -338,13 +359,22 @@ fn an_in_flight_attempt_blocks_a_new_one_and_an_uncertain_one_does_not() {
         )
         .unwrap();
     assert!(
-        store.open_refresh_attempt("a", 1, 1, g).is_ok(),
+        matches!(
+            store
+                .read_for_refresh("a", |_| true, |_, _| true)
+                .unwrap()
+                .map(|read| read.attempt),
+            Some(RefreshAttempt::Opened(_))
+        ),
         "the manager's floor spaces the retry, not the store"
     );
     assert!(
         matches!(
-            store.open_refresh_attempt("a", 1, 1, g),
-            Err(StoreError::AttemptPending)
+            store
+                .read_for_refresh("a", |_| true, |_, _| true)
+                .unwrap()
+                .map(|read| read.attempt),
+            Some(RefreshAttempt::Pending)
         ),
         "the retry still in flight blocks a third"
     );
@@ -358,7 +388,7 @@ fn a_commit_resolves_its_attempt_in_the_same_transaction() {
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
         .unwrap()
         .generation;
-    let id = store.open_refresh_attempt("a", 1, 1, g).unwrap();
+    let id = open_attempt(&store, "a");
     store
         .commit_credentials("a", 1, 1, Some(g), Some(id), &bundle("at-2"))
         .unwrap();
@@ -381,7 +411,7 @@ fn a_commit_supersedes_an_attempt_left_open_by_the_bundle_it_replaces() {
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
         .unwrap()
         .generation;
-    let id = store.open_refresh_attempt("a", 1, 1, g).unwrap();
+    let id = open_attempt(&store, "a");
     store
         .resolve_refresh_attempt(
             id,
@@ -404,7 +434,13 @@ fn a_commit_supersedes_an_attempt_left_open_by_the_bundle_it_replaces() {
         "the committed bundle answers what the attempt was waiting on"
     );
     assert!(
-        store.open_refresh_attempt("a", 1, 1, g + 1).is_ok(),
+        matches!(
+            store
+                .read_for_refresh("a", |_| true, |_, _| true)
+                .unwrap()
+                .map(|read| read.attempt),
+            Some(RefreshAttempt::Opened(_))
+        ),
         "the new bundle can be refreshed"
     );
 }
@@ -524,14 +560,16 @@ fn a_refresh_keeps_the_stored_refresh_end_it_leaves_out_and_a_pairing_stores_its
 fn only_one_refresh_attempt_can_be_pending() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
-    let g = store
+    store
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
-        .unwrap()
-        .generation;
-    let id = store.open_refresh_attempt("a", 1, 1, g).unwrap();
+        .unwrap();
+    let id = open_attempt(&store, "a");
     assert!(matches!(
-        store.open_refresh_attempt("a", 1, 1, g),
-        Err(StoreError::AttemptPending)
+        store
+            .read_for_refresh("a", |_| true, |_, _| true)
+            .unwrap()
+            .map(|read| read.attempt),
+        Some(RefreshAttempt::Pending)
     ));
     store
         .resolve_refresh_attempt(
@@ -738,7 +776,7 @@ fn an_attempt_of_a_deleted_incarnation_settles_nothing_on_the_slot_that_took_its
     store
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
         .unwrap();
-    let stranded = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let stranded = open_attempt(&store, "a");
     store.delete_account("a", "test").unwrap();
     store.insert_account(&account("a")).unwrap();
     assert!(
@@ -767,7 +805,10 @@ fn resolved_refresh_attempts_are_listed_after_a_watermark() {
     store
         .insert_account(&AccountRow::for_tests("a", AccountKind::Oauth))
         .unwrap();
-    let first = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    store
+        .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
+        .unwrap();
+    let first = open_attempt(&store, "a");
     store
         .resolve_refresh_attempt(
             first,
@@ -778,7 +819,7 @@ fn resolved_refresh_attempts_are_listed_after_a_watermark() {
             },
         )
         .unwrap();
-    let second = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let second = open_attempt(&store, "a");
     assert!(
         store
             .refresh_attempts_resolved_after(0, 0, 10)
@@ -811,7 +852,7 @@ fn resolved_refresh_attempts_are_listed_after_a_watermark() {
     let stamp = rows[1].resolved_at;
     let conn_rows: Vec<u64> = (0..5)
         .map(|i| {
-            let id = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+            let id = open_attempt(&store, "a");
             store
                 .resolve_refresh_attempt(
                     id,
@@ -847,8 +888,11 @@ fn resolved_refresh_attempts_are_listed_after_a_watermark() {
 fn the_newest_settled_attempt_is_the_mirrors_starting_watermark() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
+    store
+        .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
+        .unwrap();
     assert_eq!(store.newest_resolved_refresh_attempt().unwrap(), None);
-    let first = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let first = open_attempt(&store, "a");
     store
         .resolve_refresh_attempt(
             first,
@@ -859,7 +903,7 @@ fn the_newest_settled_attempt_is_the_mirrors_starting_watermark() {
             },
         )
         .unwrap();
-    let open = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let open = open_attempt(&store, "a");
     assert_eq!(
         store
             .newest_resolved_refresh_attempt()
@@ -891,6 +935,9 @@ fn the_newest_settled_attempt_is_the_mirrors_starting_watermark() {
 fn a_holders_newest_settled_attempts_read_newest_first_within_the_bound_and_its_incarnation() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
+    store
+        .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
+        .unwrap();
     let mut settled = Vec::new();
     for outcome in [
         AttemptOutcome::Failed {
@@ -903,11 +950,11 @@ fn a_holders_newest_settled_attempts_read_newest_first_within_the_bound_and_its_
             detail: "third".into(),
         },
     ] {
-        let id = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+        let id = open_attempt(&store, "a");
         store.resolve_refresh_attempt(id, 1, outcome).unwrap();
         settled.push(id);
     }
-    let open = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let open = open_attempt(&store, "a");
     let read = |incarnation: u64, limit: usize| {
         store
             .refresh_histories(&[("a", incarnation)], limit)
@@ -952,7 +999,10 @@ fn a_holders_newest_settled_attempts_read_newest_first_within_the_bound_and_its_
         read(2, 16).is_empty(),
         "the holder that took the id has no history of its own yet"
     );
-    let fresh = store.open_refresh_attempt("a", 2, 1, 1).unwrap();
+    store
+        .commit_credentials("a", 2, 1, None, None, &bundle("at-2"))
+        .unwrap();
+    let fresh = open_attempt(&store, "a");
     store
         .resolve_refresh_attempt(
             fresh,
@@ -994,7 +1044,7 @@ fn one_refresh_history_read_answers_each_holders_own_attempts_and_end_under_its_
         )
         .unwrap();
     let settle = |holder: &str, outcome: AttemptOutcome| {
-        let id = store.open_refresh_attempt(holder, 1, 1, 1).unwrap();
+        let id = open_attempt(&store, holder);
         store.resolve_refresh_attempt(id, 1, outcome).unwrap();
         id
     };
@@ -1012,7 +1062,12 @@ fn one_refresh_history_read_answers_each_holders_own_attempts_and_end_under_its_
             detail: "second".into(),
         },
     );
+    // The read opens an attempt only over a stored credential, and the disconnect takes `b`'s out again.
+    store
+        .commit_credentials("b", 1, 1, None, None, &bundle("at-b"))
+        .unwrap();
     let committed = settle("b", AttemptOutcome::Committed);
+    store.bump_lifecycle("b", StateCause::Operator).unwrap();
     let mut histories = store.refresh_histories(&[("a", 1), ("b", 1)], 16).unwrap();
     let mut entry = |id: &str| {
         let history = histories.remove(id).unwrap();

@@ -3063,6 +3063,18 @@ fn seed_oauth_account(db_path: &std::path::Path, key_path: &std::path::Path) {
     }
 }
 
+/// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
+fn open_attempt(store: &phoebis_store::Store, account_id: &str) -> u64 {
+    let read = store.read_for_refresh(account_id, |_| true, |_, _| true);
+    match read
+        .expect("the store reads the account")
+        .map(|read| read.attempt)
+    {
+        Some(phoebis_store::RefreshAttempt::Opened(id)) => id,
+        _ => panic!("no refresh attempt opened for {account_id}"),
+    }
+}
+
 /// The fixture head with an Opus 5 body in place of the captured fixture's own model. A test that needs another model
 /// names it through `request_on`.
 fn opus_request(
@@ -3345,14 +3357,15 @@ async fn a_refresh_left_in_flight_is_quarantined_at_the_start_and_the_routing_lo
     seed_oauth_account(&db_path, &key_path);
     // On the seeded account's incarnation and generations, so the start quarantines it rather than closing the
     // attempt as superseded.
-    phoebis_store::Store::open(
+    let store = phoebis_store::Store::open(
         &db_path,
         &phoebis_store::StorageKey::from_file(&key_path).unwrap(),
         wall(),
     )
-    .unwrap()
-    .open_refresh_attempt("a", 1, 1, 1)
     .unwrap();
+    open_attempt(&store, "a");
+    // An open store holds the registry's lock, which the start takes.
+    drop(store);
     let (proxy_port, admin_port, metrics_port) = (free_port(), free_port(), free_port());
     let yaml = format!(
         "admin:\n  listen: 127.0.0.1:{admin_port}\n  secret_env: TEST_QUARANTINE_ADMIN_SECRET\nproxy:\n  listen: 127.0.0.1:{proxy_port}\nstats:\n  ledger_path: {ledger}\n  metrics_listen: 127.0.0.1:{metrics_port}\nstorage:\n  encryption_key_file: {key}\n  path: {db}\nupstream:\n  resolve_override: {addr}\n  extra_ca_pem: {ca}\n",

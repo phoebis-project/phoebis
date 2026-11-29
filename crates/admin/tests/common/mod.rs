@@ -28,8 +28,8 @@ use phoebis_relay::{AccountingSource, CatalogService, Limits, Relay, UpstreamGzi
 use phoebis_routing::{spawn, RouterConfig, RouterHandle, SharePricer};
 use phoebis_session_engine::{Engine, EngineParts, KeepaliveLimits, KeepaliveTiming, SessionCaps};
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, AttemptOutcome, Identity, NewBundle, PinBurn, Secret,
-    StorageKey, Store,
+    AccountKind, AccountRow, AccountState, AttemptOutcome, Identity, NewBundle, PinBurn,
+    RefreshAttempt, Secret, StorageKey, Store,
 };
 use phoebis_transport::{
     connector_builder,
@@ -979,10 +979,7 @@ pub async fn quarantined_parts(
     detail: &str,
 ) -> (Router, FakeUpstream, Arc<Store>, Arc<CredentialManager>) {
     let parts = app_with(Some(fixture_identity()), ACCOUNT_UUID, false, None).await;
-    let attempt = parts
-        .store
-        .open_refresh_attempt("business", 1, 1, 1)
-        .unwrap();
+    let attempt = open_attempt(&parts.store, "business");
     parts
         .store
         .resolve_refresh_attempt(
@@ -995,6 +992,18 @@ pub async fn quarantined_parts(
         )
         .unwrap();
     (parts.app, parts.up, parts.store, parts.manager)
+}
+
+/// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
+pub fn open_attempt(store: &Store, account_id: &str) -> u64 {
+    let read = store.read_for_refresh(account_id, |_| true, |_, _| true);
+    match read
+        .expect("the store reads the account")
+        .map(|read| read.attempt)
+    {
+        Some(RefreshAttempt::Opened(id)) => id,
+        _ => panic!("no refresh attempt opened for {account_id}"),
+    }
 }
 
 /// A paired slot with an already-expired token, backing off after the token endpoint rejected the last

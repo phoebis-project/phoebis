@@ -227,7 +227,7 @@ const LOCK_POISONED: &str = "store connection mutex poisoned by a prior panic";
 // refresh token. Shared by every reader that lists or settles open attempts, so they cannot drift apart: a
 // commit's supersede and its own resolution, the disconnect and delete sweeps, the listing and the startup
 // quarantine that reads it, and `resolve_refresh_attempt`. An `uncertain` row does not block a new refresh:
-// `open_refresh_attempt`'s gate reads an attempt in flight alone, and the refresh manager's floor spaces the retry.
+// `read_for_refresh`'s gate reads an attempt in flight alone, and the refresh manager's floor spaces the retry.
 const PENDING_WHERE: &str = "resolved_at IS NULL OR outcome = 'uncertain'";
 
 // One transaction of the history purge, so a writer of the registry waits behind a slice rather than the pass.
@@ -284,8 +284,6 @@ pub enum StoreError {
     AccountNotFound(String),
     #[error("refresh attempt {0} not found")]
     AttemptNotFound(u64),
-    #[error("a refresh attempt is already pending for this account")]
-    AttemptPending,
     #[error("sealed credential could not be decrypted")]
     Crypto,
     #[error("the slot was disconnected or replaced while the pairing ran")]

@@ -423,7 +423,7 @@ async fn five_settled_refresh_attempts(up: &FakeUpstream, retention_days: u32) -
     };
     let h = harness(up, &[oauth("a", A, 0)], (0, None), config).await;
     for _ in 0..5 {
-        let id = h.store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+        let id = open_attempt(&h.store, "a");
         h.store
             .resolve_refresh_attempt(
                 id,

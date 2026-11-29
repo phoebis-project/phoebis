@@ -7,9 +7,9 @@ use phoebis_store::{
     FeatureOverride, GuardrailAttachment, GuardrailRow, Identity, KeepaliveAgentRow,
     KeyFeatureAccounts, MarkSource, MemberWrite, MemoryKey, MemoryRecord, MemoryStore, ModelRule,
     NewBundle, OveragePolicy, PinBurn, PinMark, PinRow, PoolFeatureAccounts, PoolRow, PresetStamp,
-    ReturnToPlan, RulesMode, Secret, SessionPlacement, ShedStamp, SlowDown, StateCause, StorageKey,
-    Store, StoreError, Strategy, SubagentPlacement, SubscriptionRow, ThinkingBindingRow,
-    WarmSessions, WindowRow,
+    RefreshAttempt, ReturnToPlan, RulesMode, Secret, SessionPlacement, ShedStamp, SlowDown,
+    StateCause, StorageKey, Store, StoreError, Strategy, SubagentPlacement, SubscriptionRow,
+    ThinkingBindingRow, WarmSessions, WindowRow,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -19,6 +19,18 @@ fn wall() -> phoebis_store::Clock {
 
 fn account(id: &str, kind: AccountKind) -> AccountRow {
     AccountRow::for_tests(id, kind)
+}
+
+/// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
+fn open_attempt(store: &Store, account_id: &str) -> u64 {
+    let read = store.read_for_refresh(account_id, |_| true, |_, _| true);
+    match read
+        .expect("the store reads the account")
+        .map(|read| read.attempt)
+    {
+        Some(RefreshAttempt::Opened(id)) => id,
+        _ => panic!("no refresh attempt opened for {account_id}"),
+    }
 }
 
 fn pool(id: &str) -> PoolRow {
@@ -3953,6 +3965,23 @@ fn the_history_purge_cuts_old_resolved_attempts_and_changes_and_keeps_what_their
     store
         .insert_account(&account("a", AccountKind::Oauth))
         .unwrap();
+    store
+        .commit_credentials(
+            "a",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new("at-test-not-a-token"),
+                refresh_token: Some(Secret::new("rt-test-not-a-token")),
+                issued_at: 1_799_996_400_000,
+                expires_at: 1_800_000_000_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
     let cutoff = 1_000_000;
     {
         let mut raw = rusqlite::Connection::open(&path).unwrap();
@@ -4000,7 +4029,7 @@ fn the_history_purge_cuts_old_resolved_attempts_and_changes_and_keeps_what_their
         tx.commit().unwrap();
     }
     for _ in 0..2 {
-        let id = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+        let id = open_attempt(&store, "a");
         store
             .resolve_refresh_attempt(
                 id,
@@ -4534,7 +4563,7 @@ fn the_key_loss_recovery_opens_the_registry_under_a_new_key_with_its_accounts_an
             },
         )
         .unwrap();
-    store.open_refresh_attempt("claude", 1, 1, 1).unwrap();
+    open_attempt(&store, "claude");
     store
         .create_account(
             &account("vendor", AccountKind::ApiKey),

@@ -147,6 +147,52 @@ async fn manager_with_store_clock(
     )
 }
 
+/// `manager_with` over a store on the file at `path`, for a case that writes a row through a raw connection.
+async fn manager_on_file(
+    rules: Vec<Rule>,
+    now: Arc<AtomicI64>,
+    path: &std::path::Path,
+) -> (CredentialManager, Arc<Store>, FakeUpstream) {
+    let up = FakeUpstream::start(rules).await;
+    let p = claude_code_2_1_310_linux_x64();
+    let mut b = connector_builder(p, Plane::Control).unwrap();
+    phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
+    let addr = up.addr();
+    let resolver: Resolver =
+        Arc::new(move |_| Box::pin(async move { Some(addr) }) as ResolveFuture);
+    let control = Arc::new(ControlClient::new(p, b.build(), resolver));
+    let store = Arc::new(Store::open(path, &StorageKey::generate(), common::wall()).unwrap());
+    store
+        .insert_account(&AccountRow {
+            identity: Some(phoebis_store::Identity {
+                account_uuid: "00000000-0000-4000-8000-000000000001".into(),
+                email: "test@example.invalid".into(),
+                organization_uuid: None,
+            }),
+            ..AccountRow::for_tests("a", AccountKind::Oauth)
+        })
+        .unwrap();
+    let n = now.clone();
+    let clock: phoebis_oauth::Clock = Arc::new(move || n.load(Ordering::SeqCst));
+    (
+        CredentialManager::new(store.clone(), control, p, clock),
+        store,
+        up,
+    )
+}
+
+/// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
+fn open_attempt(store: &Store, account_id: &str) -> u64 {
+    let read = store.read_for_refresh(account_id, |_| true, |_, _| true);
+    match read
+        .expect("the store reads the account")
+        .map(|read| read.attempt)
+    {
+        Some(RefreshAttempt::Opened(id)) => id,
+        _ => panic!("no refresh attempt opened for {account_id}"),
+    }
+}
+
 #[tokio::test]
 async fn concurrent_acquires_coalesce_into_one_refresh() {
     let now = Arc::new(AtomicI64::new(1_000_000));
@@ -429,7 +475,7 @@ async fn a_definitive_refresh_failure_and_the_quarantine_store_refresh_failed() 
     store
         .commit_credentials("a", 1, 1, None, None, &old_bundle(2_000_000))
         .unwrap();
-    store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    open_attempt(&store, "a");
     assert_eq!(mgr.recover_on_start().unwrap(), vec!["a".to_string()]);
     let row = store.account("a").unwrap().unwrap();
     assert_eq!(
@@ -1673,7 +1719,9 @@ async fn a_late_invalid_grant_leaves_a_re_paired_bundle_alone() {
 #[tokio::test]
 async fn an_attempt_another_holder_of_the_id_left_is_closed_at_start_rather_than_quarantining() {
     let now = Arc::new(AtomicI64::new(1_000_000));
-    let (mgr, store, up) = manager_with(vec![], now).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let (mgr, store, up) = manager_on_file(vec![], now, &path).await;
     let generation = store
         .commit_credentials(
             "a",
@@ -1693,7 +1741,16 @@ async fn an_attempt_another_holder_of_the_id_left_is_closed_at_start_rather_than
         .unwrap()
         .generation;
     // The generations match the stored bundle; only the incarnation says the attempt is not this holder's.
-    store.open_refresh_attempt("a", 2, 1, generation).unwrap();
+    // No entry of the store opens an attempt under an incarnation the row does not hold, but a registry that an
+    // earlier build wrote can hold one, so the case writes the row through a raw connection.
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute(
+        "INSERT INTO refresh_attempts (account_id, incarnation, lifecycle_generation, \
+         credential_generation, started_at) VALUES ('a', 2, 1, ?1, 1000000)",
+        rusqlite::params![generation as i64],
+    )
+    .unwrap();
+    drop(raw);
     assert!(mgr.recover_on_start().unwrap().is_empty());
     assert_eq!(
         store.account("a").unwrap().unwrap().state,
@@ -1731,11 +1788,10 @@ async fn an_attempt_another_holder_of_the_id_left_is_closed_at_start_rather_than
 async fn an_attempt_row_without_its_commit_quarantines_the_account_at_start() {
     let now = Arc::new(AtomicI64::new(1_000_000));
     let (mgr, store, up) = manager_with(vec![], now).await;
-    let generation = store
+    store
         .commit_credentials("a", 1, 1, None, None, &old_bundle(1_200_000))
-        .unwrap()
-        .generation;
-    store.open_refresh_attempt("a", 1, 1, generation).unwrap();
+        .unwrap();
+    open_attempt(&store, "a");
 
     assert_eq!(mgr.recover_on_start().unwrap(), vec!["a".to_string()]);
     assert_eq!(
@@ -1765,16 +1821,14 @@ async fn an_unreadable_credential_row_quarantines_its_account_instead_of_failing
         refresh_expires_at: None,
         scopes: "user:profile user:inference".into(),
     };
-    let unreadable = store
+    store
         .commit_credentials("a", 1, 1, None, None, &bundle())
-        .unwrap()
-        .generation;
-    let readable = store
+        .unwrap();
+    store
         .commit_credentials("b", 1, 1, None, None, &bundle())
-        .unwrap()
-        .generation;
-    store.open_refresh_attempt("a", 1, 1, unreadable).unwrap();
-    store.open_refresh_attempt("b", 1, 1, readable).unwrap();
+        .unwrap();
+    open_attempt(&store, "a");
+    open_attempt(&store, "b");
     // What a damaged row, a truncated write, or a storage key that no longer opens this row looks like from
     // here: the bundle cannot be compared against the attempt at all.
     store.debug_corrupt_credentials("a").unwrap();

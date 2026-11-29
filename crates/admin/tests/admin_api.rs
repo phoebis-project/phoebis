@@ -922,8 +922,25 @@ async fn routed_sample(
 
 /// Two settled failures, the run `refresh_failed` holds on, with nothing left open for a commit to supersede.
 fn seed_failed_refreshes(store: &phoebis_store::Store) {
+    store
+        .commit_credentials(
+            "business",
+            1,
+            1,
+            None,
+            None,
+            &phoebis_store::NewBundle {
+                access_token: phoebis_store::Secret::new("sk-ant-oat01-PLACEHOLDER"),
+                refresh_token: Some(phoebis_store::Secret::new("sk-ant-ort01-PLACEHOLDER")),
+                issued_at: common::NOW,
+                expires_at: common::NOW + 3_600_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
     for detail in ["first", "second"] {
-        let attempt = store.open_refresh_attempt("business", 1, 1, 1).unwrap();
+        let attempt = common::open_attempt(store, "business");
         store
             .resolve_refresh_attempt(
                 attempt,
@@ -951,7 +968,24 @@ async fn a_pairing_over_an_uncertain_refresh_row_leaves_the_commit_as_the_newest
 {
     let (app, _up, store, _router) = common::admin_parts().await;
     let cookie = common::login(&app, "admin-secret").await;
-    let attempt = store.open_refresh_attempt("business", 1, 1, 1).unwrap();
+    store
+        .commit_credentials(
+            "business",
+            1,
+            1,
+            None,
+            None,
+            &phoebis_store::NewBundle {
+                access_token: phoebis_store::Secret::new("sk-ant-oat01-PLACEHOLDER"),
+                refresh_token: Some(phoebis_store::Secret::new("sk-ant-ort01-PLACEHOLDER")),
+                issued_at: common::NOW,
+                expires_at: common::NOW + 3_600_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
+    let attempt = common::open_attempt(&store, "business");
     store
         .resolve_refresh_attempt(
             attempt,
@@ -6067,7 +6101,7 @@ async fn a_failed_retry_beside_an_uncertain_refresh_still_shows_as_quarantined()
         common::quarantined_parts("refresh response lost: connection closed").await;
     // Past the manager's floor one retry opens beside the uncertain attempt, and a retry that fails settles
     // nothing: the uncertain attempt is still the one a restart quarantines the account for.
-    let retry = store.open_refresh_attempt("business", 1, 1, 1).unwrap();
+    let retry = common::open_attempt(&store, "business");
     store
         .resolve_refresh_attempt(
             retry,

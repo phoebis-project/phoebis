@@ -10,7 +10,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use crate::accounts::account_in;
 use crate::{crypto, AccountRow, StorageKey, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
 
-// The gate of `open_refresh_attempt` reads an attempt still in flight alone. An attempt resolved `uncertain` does
+// The gate of `read_for_refresh` reads an attempt still in flight alone. An attempt resolved `uncertain` does
 // not block here: the refresh manager spaces the retry by its floor, and the startup quarantine still reads the
 // attempt through `PENDING_WHERE`.
 const IN_FLIGHT_WHERE: &str = "resolved_at IS NULL";
@@ -1117,28 +1117,6 @@ impl Store {
             attempt,
             bundle,
         }))
-    }
-
-    /// Opens an attempt under a lineage of the caller's choice, for a test that stages one. The refresh job opens its
-    /// own through `read_for_refresh`, under the lineage of the row and the bundle it read.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn open_refresh_attempt(
-        &self,
-        account_id: &str,
-        incarnation: u64,
-        lifecycle_generation: u64,
-        credential_generation: u64,
-    ) -> Result<u64, StoreError> {
-        let conn = self.conn.lock().expect(LOCK_POISONED);
-        open_attempt_in(
-            &conn,
-            account_id,
-            incarnation,
-            lifecycle_generation,
-            credential_generation,
-            self.now_ms(),
-        )?
-        .ok_or(StoreError::AttemptPending)
     }
 
     /// Settles an attempt, but only one that is still open: unresolved, or resolved uncertain, as `PENDING_WHERE`

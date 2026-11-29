@@ -217,7 +217,7 @@ async fn registry_changes_and_resolved_refreshes_are_mirrored_and_a_reauth_mark_
         (detail["kind"].as_str(), detail["target"].as_str()),
         (Some("account_updated"), Some("a"))
     );
-    let attempt = h.store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let attempt = open_attempt(&h.store, "a");
     h.store
         .resolve_refresh_attempt(
             attempt,
@@ -262,7 +262,7 @@ async fn registry_changes_and_resolved_refreshes_are_mirrored_and_a_reauth_mark_
 async fn a_committed_refresh_row_names_the_committed_token_s_expiry() {
     let up = FakeUpstream::start(vec![]).await;
     let h = harness(&up, &[oauth("a", A, 0)], (0, None), polled_every_50_ms()).await;
-    let committed = h.store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let committed = open_attempt(&h.store, "a");
     h.store
         .commit_credentials(
             "a",
@@ -334,7 +334,7 @@ async fn a_refresh_row_names_the_class_its_settlement_recorded_rather_than_one_r
         polled_every_50_ms(),
     )
     .await;
-    h.store.open_refresh_attempt("b", 1, 1, 1).unwrap();
+    open_attempt(&h.store, "b");
     h.store
         .commit_credentials(
             "b",
@@ -352,7 +352,7 @@ async fn a_refresh_row_names_the_class_its_settlement_recorded_rather_than_one_r
             },
         )
         .unwrap();
-    let failed = h.store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let failed = open_attempt(&h.store, "a");
     h.store
         .resolve_refresh_attempt(
             failed,
@@ -363,7 +363,7 @@ async fn a_refresh_row_names_the_class_its_settlement_recorded_rather_than_one_r
             },
         )
         .unwrap();
-    let uncertain = h.store.open_refresh_attempt("b", 1, 1, 1).unwrap();
+    let uncertain = open_attempt(&h.store, "b");
     h.store
         .resolve_refresh_attempt(
             uncertain,
@@ -374,7 +374,7 @@ async fn a_refresh_row_names_the_class_its_settlement_recorded_rather_than_one_r
             },
         )
         .unwrap();
-    h.store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    open_attempt(&h.store, "a");
     h.store.bump_lifecycle("a", StateCause::Operator).unwrap();
     let rows = wait_for_async(Duration::from_secs(5), || async {
         let mut rows: Vec<(String, Option<String>, Option<String>)> =
@@ -434,11 +434,11 @@ async fn a_refresh_row_names_the_expiry_of_the_bundle_its_own_commit_wrote() {
         scopes: "user:inference".into(),
     };
     // Two commits before the mirror's next tick: the first one's bundle is gone by the time the tick reads it.
-    let first = h.store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let first = open_attempt(&h.store, "a");
     h.store
         .commit_credentials("a", 1, 1, Some(1), Some(first), &bundle(NOW + 3_600_000))
         .unwrap();
-    let second = h.store.open_refresh_attempt("a", 1, 1, 2).unwrap();
+    let second = open_attempt(&h.store, "a");
     h.store
         .commit_credentials("a", 1, 1, Some(2), Some(second), &bundle(NOW + 7_200_000))
         .unwrap();
@@ -4185,6 +4185,23 @@ async fn the_start_row_dates_the_gap_from_the_previous_run_whatever_the_mirror_f
             phoebis_store::AccountKind::Oauth,
         ))
         .unwrap();
+    store
+        .commit_credentials(
+            "a",
+            1,
+            1,
+            None,
+            None,
+            &phoebis_store::NewBundle {
+                access_token: phoebis_store::Secret::new("at-a"),
+                refresh_token: Some(phoebis_store::Secret::new("rt-a")),
+                issued_at: NOW,
+                expires_at: i64::MAX / 2,
+                refresh_expires_at: None,
+                scopes: "user:inference".into(),
+            },
+        )
+        .unwrap();
     let down_since = NOW - 60_000;
     let (db, _dir) = common::temp_ledger();
     let db = Arc::new(db);
@@ -4214,7 +4231,7 @@ async fn the_start_row_dates_the_gap_from_the_previous_run_whatever_the_mirror_f
         },
     );
     // A refresh this run settled past the mirror's watermark, which its first tick lands.
-    let attempt = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    let attempt = open_attempt(&store, "a");
     store
         .resolve_refresh_attempt(
             attempt,
@@ -4449,7 +4466,24 @@ async fn a_quarantine_the_start_lands_after_the_mirrors_baseline_is_mirrored() {
     store
         .insert_account(&account("a", StateCause::Operator))
         .unwrap();
-    let attempt = store.open_refresh_attempt("a", 1, 1, 1).unwrap();
+    store
+        .commit_credentials(
+            "a",
+            1,
+            1,
+            None,
+            None,
+            &phoebis_store::NewBundle {
+                access_token: phoebis_store::Secret::new("at-a"),
+                refresh_token: Some(phoebis_store::Secret::new("rt-a")),
+                issued_at: NOW,
+                expires_at: i64::MAX / 2,
+                refresh_expires_at: None,
+                scopes: "user:inference".into(),
+            },
+        )
+        .unwrap();
+    let attempt = open_attempt(&store, "a");
     let baseline = phoebis_ledger::MirrorBaseline::read(&store);
     // The recovery's own writes on a refresh the previous run left in flight.
     store
