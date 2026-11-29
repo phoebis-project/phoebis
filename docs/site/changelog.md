@@ -140,6 +140,8 @@ the first release, 0.1.0.
 - The "+N" hover of a Sessions row names each agent with its id behind its label.
 - An open Sessions row names a session that has sent no request and a session that no companion mod registered, each
   in a sentence of its own.
+- The Accounts view's four weeks' total, where it reads a dash, names in its hover the plan of the first row of its
+  column that prices nothing.
 
 ## 0.1.0
 

@@ -142,11 +142,13 @@ function summedFigure(resets: readonly AllowanceReset[], window: string, account
  * A window's four weeks' figure: each reset's figure at its own pair added, so a week before a tier change weighs at
  * the tier it ran under. A reset that prices nothing leaves the total unpriced, since a sum without that week would
  * count fewer weeks than its label names.
+ * The rows are read in the order their column draws them (`drawnRows`), so a total that prices nothing explains its
+ * dash by the first dash that the reader sees.
  */
 export function weeksFigure(window: AllowanceWindow, account: Pick<AllowanceAccount, 'plan' | 'tier'>, costs: SubscriptionCosts | null, week: WeekPosition): AllowanceFigure {
   const { rows, total } = newestResets(window);
   if (rows.length === 0) return allowanceFigure(total, window.window, account, costs, week);
-  return summedFigure(rows, window.window, account, costs, week);
+  return summedFigure(drawnRows(rows), window.window, account, costs, week);
 }
 
 /** The block's subtitle, which the week control's position leaves alike. */

@@ -437,6 +437,16 @@ test("the four weeks' figure, the rows and the fleet total add each week's figur
   }
 });
 
+test("the four weeks' total explains its dash by the first unpriced row of the column", () => {
+  // A reset two days back under Free and a use a day back under Team, neither of which the cost model prices, while it
+  // sizes the Ultra week and the Ultra account's own pair is neither row's. The column draws the use first, by its
+  // drop, so the total's dash names Team, the plan of the first dash a reader sees.
+  const reset = { observedAt: iso(NOW - 2 * DAY), ...FREE, resetAt: iso(NOW - 2 * DAY), shareLeft: 0.5, source: 'sample' };
+  const claim = { observedAt: iso(NOW - DAY), plan: 'team', resetAt: iso(NOW + 5 * DAY), shareLeft: 0.25, source: 'claim', tier: 'default_claude_team' };
+  const weeks = d.weeksFigure({ claims: [claim], resets: [reset], totalShareLeft: 0.75, window: 'seven_day' }, MAX_20X, COSTS, 'ultra');
+  assert.deepEqual(weeks, { kind: 'unpriced', text: '-', title: 'Unpriced: the cost model holds no capacity for the Team plan' });
+});
+
 test("a cost model without the chosen week's tier titles every dash with that week, and the fleet note says so in place of a count", () => {
   // No Ultra row, so no figure reads in the Ultra week, whatever the account's own plan prices at.
   const ultraless = { ...COSTS, capacity: { default_claude_ai: COSTS.capacity.default_claude_ai, default_claude_max_5x: COSTS.capacity.default_claude_max_5x } };
