@@ -1,10 +1,10 @@
 use phoebis_routing::lane_key;
 use phoebis_store::{
-    AccountKind, AccountRow, AffinityChain, AffinityRow, ApiKeyRow, CompanionPermissions,
-    CooldownRow, CooldownScope, CreditsRow, EvidenceSource, KeyFeatureAccounts, LapsedAgentRow,
-    OverageRow, PinBurn, PinKey, PinMark, PinRow, PoolRow, RekeyWrite, ResolutionRow, RulesMode,
-    ShedRoundRow, ShedStamp, StorageKey, Store, ThinkingBindingRow, ThinkingSum, WindowRow,
-    WindowSetRow,
+    AccountKind, AccountRow, AffinityChain, AffinityRow, ApiKeyRow, BindingReason,
+    CompanionPermissions, CooldownRow, CooldownScope, CreditsRow, EvidenceSource,
+    KeyFeatureAccounts, LapsedAgentRow, OverageRow, PinBurn, PinKey, PinMark, PinRow, PoolRow,
+    RekeyWrite, ResolutionRow, RulesMode, ShedRoundRow, ShedStamp, StorageKey, Store, StoreError,
+    ThinkingBindingRow, ThinkingSum, WindowRow, WindowSetRow,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -1277,6 +1277,7 @@ fn a_rekeys_facts_and_lapsed_record_read_back_under_the_dated_id_alone() {
         incarnation_b: 1,
         bound: true,
         observed_at: 1_000,
+        reason: Some(BindingReason::EndUser),
     };
     let record = |model: &str| LapsedAgentRow {
         key_id: "k".into(),
@@ -1674,6 +1675,7 @@ fn bound_pair(incarnation_a: u64, incarnation_b: u64) -> ThinkingBindingRow {
         incarnation_b,
         bound: true,
         observed_at: 1_000,
+        reason: None,
     }
 }
 
@@ -1711,6 +1713,34 @@ fn a_pairs_fact_lands_under_the_holders_it_names_and_nowhere_once_an_id_moved_pa
         store.load_routing().unwrap().thinking_bindings,
         [bound_pair(2, 2)],
         "a fact of both second holders lands and loads with their incarnations"
+    );
+}
+
+#[test]
+fn a_stored_reason_outside_the_two_words_fails_the_routing_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = StorageKey::generate();
+    let path = dir.path().join("router.sqlite");
+    let store = Store::open(&path, &key, wall()).unwrap();
+    seed_accounts(&store, &["a", "b"]);
+    store
+        .write_routing(|tx| tx.replace_thinking_binding(&bound_pair(1, 1)))
+        .unwrap();
+    drop(store);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute("UPDATE thinking_bindings SET reason = 'nonsense'", [])
+        .unwrap();
+    drop(conn);
+    let error = Store::open(&path, &key, wall())
+        .unwrap()
+        .load_routing()
+        .unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            StoreError::Sqlite(rusqlite::Error::FromSqlConversionFailure(..))
+        ),
+        "{error:?}"
     );
 }
 

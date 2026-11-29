@@ -8,7 +8,8 @@ use phoebis_store::{
     KeyFeatureAccounts, MarkSource, MemberWrite, MemoryKey, MemoryRecord, MemoryStore, ModelRule,
     NewBundle, OveragePolicy, PinBurn, PinMark, PinRow, PoolFeatureAccounts, PoolRow, PresetStamp,
     ReturnToPlan, RulesMode, Secret, SessionPlacement, ShedStamp, SlowDown, StateCause, StorageKey,
-    Store, StoreError, Strategy, SubagentPlacement, SubscriptionRow, WarmSessions, WindowRow,
+    Store, StoreError, Strategy, SubagentPlacement, SubscriptionRow, ThinkingBindingRow,
+    WarmSessions, WindowRow,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -91,6 +92,14 @@ fn rename(
         enabled: None,
         cancellation: None,
     })
+}
+
+/// The twelfth step taken back on a file this build wrote, which a case that takes a file back past version 12 and keeps
+/// `thinking_bindings` runs first, since the step refuses its column as a duplicate on reopen. A case that takes the
+/// eighth step back drops the table with its column.
+fn twelfth_step_taken_back(conn: &rusqlite::Connection) {
+    conn.execute_batch("ALTER TABLE thinking_bindings DROP COLUMN reason;")
+        .unwrap();
 }
 
 /// The eleventh step taken back on a file this build wrote, which every case that takes a file back past version 11
@@ -219,6 +228,7 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_at_version_
     drop(Store::open(&path, &key, wall()).unwrap());
     // The file as a version-10 build left it, holding a session and its main agent as that build saved them.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    twelfth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
     conn.execute_batch(
         "INSERT INTO keepalive_sessions (key_id, key_generation, session_id, record_version, payload, updated_at)
@@ -231,7 +241,7 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_at_version_
     .unwrap();
     drop(conn);
     let store = Store::open(&path, &key, wall()).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 11);
+    assert_eq!(store.schema_version().unwrap(), 12);
     let state = store.load_engine_state().unwrap();
     assert_eq!(
         (
@@ -254,6 +264,45 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_at_version_
         objects,
         Vec::<String>::new(),
         "the earlier build's session rows leave the disk with their table"
+    );
+}
+
+#[test]
+fn a_registry_stored_before_the_reason_loads_its_bound_facts_with_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = StorageKey::generate();
+    let path = dir.path().join("router.sqlite");
+    let store = Store::open(&path, &key, wall()).unwrap();
+    for id in ["a", "b"] {
+        store
+            .insert_account(&account(id, AccountKind::Oauth))
+            .unwrap();
+    }
+    drop(store);
+    // The file as a version-11 build left it, holding one bound fact as that build stored it.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    twelfth_step_taken_back(&conn);
+    conn.execute_batch(
+        "INSERT INTO thinking_bindings (model, account_a, account_b, bound, observed_at)
+           VALUES ('claude-sonnet-5', 'a', 'b', 1, 1000);
+         UPDATE meta SET value = '11' WHERE key = 'schema_version';",
+    )
+    .unwrap();
+    drop(conn);
+    let store = Store::open(&path, &key, wall()).unwrap();
+    assert_eq!(
+        store.load_routing().unwrap().thinking_bindings,
+        [ThinkingBindingRow {
+            model: "claude-sonnet-5".into(),
+            account_a: "a".into(),
+            incarnation_a: 1,
+            account_b: "b".into(),
+            incarnation_b: 1,
+            bound: true,
+            observed_at: 1_000,
+            reason: None,
+        }],
+        "the step keeps the stored fact, which names no reason"
     );
 }
 

@@ -1075,7 +1075,7 @@ fn prompt_size(
     } else {
         pin.last_input_tokens
     };
-    let size = match bound_destination(state, pin, destination) {
+    let size = match bound_destination(state, snapshot, pin, destination) {
         Some(destination) => {
             let sum = |account: &str| pin.thinking_sums.get(account).map_or(0, |sum| sum.tokens);
             size.saturating_add(sum(destination))
@@ -1115,12 +1115,13 @@ fn held_prefix(
 /// the pin's reads bound for the pin's model.
 fn bound_destination<'a>(
     state: &RoutingState,
+    snapshot: &RegistrySnapshot,
     pin: &PinRow,
     destination: Option<&'a str>,
 ) -> Option<&'a str> {
     destination
         .filter(|destination| *destination != pin.account_id)
-        .filter(|destination| state.bound(&pin.model, &pin.account_id, destination))
+        .filter(|destination| state.bound(snapshot, &pin.model, &pin.account_id, destination))
 }
 
 /// Whether `request` can read a compaction mark: a request of the class `main` or `subagent` that is no probe and no
@@ -6596,7 +6597,7 @@ pub struct MoveRead {
     /// cold pin. None where `drop_size` is.
     pub drop_cost: Option<f64>,
     /// The thinking the move drops, in tokens: the pin's sum for its own account where its pair with the destination
-    /// reads bound. None where the pair reads kept, where the model has no observation and with no destination.
+    /// reads bound. None where the pair reads kept or unobserved, and with no destination.
     pub dropped_thinking_tokens: Option<u64>,
 }
 
@@ -6626,7 +6627,7 @@ pub(crate) fn move_read(
             now,
         )
     };
-    let dropped_thinking_tokens = bound_destination(state, pin, destination).map(|_| {
+    let dropped_thinking_tokens = bound_destination(state, snapshot, pin, destination).map(|_| {
         pin.thinking_sums
             .get(&pin.account_id)
             .map_or(0, |sum| sum.tokens)

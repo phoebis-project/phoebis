@@ -7600,6 +7600,7 @@ async fn a_session_row_and_its_line_answer_the_size_and_the_drop_a_round_reads_a
                 incarnation_b: 1,
                 bound: true,
                 observed_at: now - 3_600_000,
+                reason: None,
             })
         })
         .unwrap();

@@ -576,6 +576,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
                 incarnation_b: 1,
                 bound: true,
                 observed_at: common::NOW - 20 * 3_600_000,
+                reason: None,
             })
         })
         .unwrap();

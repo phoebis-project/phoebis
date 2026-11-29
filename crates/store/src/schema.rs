@@ -8,7 +8,7 @@
 //! `pools.thinking_diagnostics`, `pools.weekly_ceiling` and `thinking_bindings`, renames `pools.window_ceiling` to
 //! `five_hour_ceiling` and drops `session_first_seen`. Version 10 adds `lapsed_agents`. Version 11 adds
 //! `companion_agents`, `companion_facts` and `companion_sessions`, drops `keepalive_sessions` and empties
-//! `keepalive_agents`.
+//! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -434,6 +434,10 @@ DROP TABLE IF EXISTS keepalive_sessions;
 DELETE FROM keepalive_agents;
 "#;
 
+/// Step 12 keeps the account reason that a learned fact's answer named. Null on each row stored before the step and
+/// on a fact whose answer named none.
+const V12: &str = "ALTER TABLE thinking_bindings ADD COLUMN reason TEXT;";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or
 /// rebuild a table, so an older build refuses a newer registry rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -447,6 +451,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (9, V9),
     (10, V10),
     (11, V11),
+    (12, V12),
 ];
 
 /// The newest schema version this build knows how to read. `prepare` refuses a registry stamped past it

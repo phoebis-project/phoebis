@@ -10,10 +10,10 @@ pub use phoebis_oauth::SEVEN_DAY_FABLE;
 pub use phoebis_store::EvidenceSource;
 
 use phoebis_store::{
-    AccountKind, AccountState, AffinityRow, BudgetPeriod, CooldownRow, CooldownScope, CreditsRow,
-    LapsedAgentRow, MarkSource, ModelWeekHourRow, OverageRow, PinBurn, PinKey, PinMark, PinRow,
-    PoolMember, PoolRow, RekeyWrite, ResolutionRow, RoutingLoad, StateCause, Strategy,
-    ThinkingBindingRow, WindowRow, WindowSetRow,
+    AccountKind, AccountState, AffinityRow, BindingReason, BudgetPeriod, CooldownRow,
+    CooldownScope, CreditsRow, LapsedAgentRow, MarkSource, ModelWeekHourRow, OverageRow, PinBurn,
+    PinKey, PinMark, PinRow, PoolMember, PoolRow, RekeyWrite, ResolutionRow, RoutingLoad,
+    StateCause, Strategy, ThinkingBindingRow, WindowRow, WindowSetRow,
 };
 use tokio::sync::Notify;
 use tokio::time::Instant;
@@ -1725,6 +1725,9 @@ struct PairFact {
     incarnation_b: u64,
     /// When the answer that taught the fact came, which a resolution's merge of two facts for one pair compares.
     observed_at: i64,
+    /// The account reason that the answer named, which tells a pair inside one organization whether the drop happened
+    /// below the organization.
+    reason: Option<BindingReason>,
 }
 
 /// Two accounts as the facts key their unordered pair: the smaller id first.
@@ -1747,18 +1750,29 @@ pub(crate) struct Observation {
 }
 
 impl Observation {
-    /// What the answer shows of the pair, `None` where it shows nothing: its member where it carries one, bound where
-    /// the member lists a block dropped for an account reason and kept where it lists none, and without one a `prompt`
-    /// smaller than the last one before the move reads bound. The client's standing prefix entry is no drop the move
-    /// caused.
+    /// What the answer shows of the pair, `None` where it shows nothing: its member where it carries one, bound with
+    /// the reason where the member lists a block dropped for an account reason and kept where it lists none, and
+    /// without one a `prompt` smaller than the last one before the move reads bound with no reason. The client's
+    /// standing prefix entry is no drop the move caused.
     pub(crate) fn binding(
         &self,
         prompt: u64,
         dropped: Option<&BTreeMap<String, DroppedBlocks>>,
-    ) -> Option<bool> {
+    ) -> Option<(bool, Option<BindingReason>)> {
         match dropped {
-            Some(dropped) => Some(dropped.keys().any(|key| under_account_reason(key))),
-            None => (prompt < self.last_prompt).then_some(true),
+            Some(dropped) => {
+                // A block dropped for the end user shows a drop below the organization, so it names the fact's reason
+                // whatever else the member lists.
+                let reason = [BindingReason::EndUser, BindingReason::Organization]
+                    .into_iter()
+                    .find(|reason| {
+                        dropped
+                            .keys()
+                            .any(|key| under_account_reason(key) && key.ends_with(reason.as_str()))
+                    });
+                Some((reason.is_some(), reason))
+            }
+            None => (prompt < self.last_prompt).then_some((true, None)),
         }
     }
 }
@@ -1822,6 +1836,7 @@ impl RoutingState {
                     incarnation_a: row.incarnation_a,
                     incarnation_b: row.incarnation_b,
                     observed_at: row.observed_at,
+                    reason: row.reason,
                 },
             );
         }
@@ -2491,29 +2506,52 @@ impl RoutingState {
         }
     }
 
-    /// Whether the engine learned that a move of `model`'s session between two accounts drops the blocks the other
-    /// account produced: the pair's own row, else whether the model holds a bound row for another pair, `false` for a
-    /// model with no rows.
-    pub fn bound(&self, model: &str, account: &str, other: &str) -> bool {
-        let Some(pairs) = self.thinking_bindings.get(model) else {
-            return false;
-        };
-        match pairs.get(&pair(account, other)) {
-            Some(fact) => fact.bound,
-            // One drop says the upstream binds the model's blocks to the account that produced them, which reaches
-            // every pair until the pair's own move shows otherwise.
-            None => pairs.values().any(|fact| fact.bound),
+    /// Whether a move of `model`'s session between the two accounts drops the blocks that the other account produced.
+    /// The pair's own fact stands above each other reading. With none, the two accounts' organization ids in `snapshot`
+    /// decide: two accounts of two organizations read bound where the model holds a bound fact for any pair, two
+    /// accounts of one organization where the model holds a bound fact with the end user's reason, and a pair with an
+    /// account that holds no stored id where the model holds a bound fact for any pair. `false` for a model with no
+    /// facts.
+    pub fn bound(
+        &self,
+        snapshot: &RegistrySnapshot,
+        model: &str,
+        account: &str,
+        other: &str,
+    ) -> bool {
+        let pairs = self.thinking_bindings.get(model);
+        if let Some(fact) = pairs.and_then(|pairs| pairs.get(&pair(account, other))) {
+            return fact.bound;
+        }
+        let facts = || pairs.into_iter().flat_map(|pairs| pairs.values());
+        match (snapshot.organization(account), snapshot.organization(other)) {
+            // The upstream keeps the blocks inside the organization that produced them, so one drop between two
+            // organizations reaches every such pair until the pair's own move shows otherwise.
+            (Some(organization), Some(other_organization))
+                if organization != other_organization =>
+            {
+                facts().any(|fact| fact.bound)
+            }
+            // Only a drop below the organization reaches a pair inside one.
+            (Some(_), Some(_)) => {
+                facts().any(|fact| fact.bound && fact.reason == Some(BindingReason::EndUser))
+            }
+            // An unknown organization can be either, so the pair keeps the reading that spreads one drop to every
+            // pair.
+            _ => facts().any(|fact| fact.bound),
         }
     }
 
-    /// Records what a move of `model`'s session from `left` to `served` showed, in place of the pair's fact, and
-    /// answers the row the store writes. Each side is an account id with the incarnation the move ran on.
+    /// Records what a move of `model`'s session from `left` to `served` showed, with the account reason that its answer
+    /// named, in place of the pair's fact, and answers the row the store writes. Each side is an account id with the
+    /// incarnation the move ran on.
     pub(crate) fn learn_binding(
         &mut self,
         model: &str,
         left: (&str, u64),
         served: (&str, u64),
         bound: bool,
+        reason: Option<BindingReason>,
         at: i64,
     ) -> ThinkingBindingRow {
         let ((account_a, incarnation_a), (account_b, incarnation_b)) = if left.0 <= served.0 {
@@ -2532,6 +2570,7 @@ impl RoutingState {
                     incarnation_a,
                     incarnation_b,
                     observed_at: at,
+                    reason,
                 },
             );
         ThinkingBindingRow {
@@ -2542,6 +2581,7 @@ impl RoutingState {
             incarnation_b,
             bound,
             observed_at: at,
+            reason,
         }
     }
 
@@ -4262,6 +4302,7 @@ impl RoutingState {
                         (&pair.0, fact.incarnation_a),
                         (&pair.1, fact.incarnation_b),
                         fact.bound,
+                        fact.reason,
                         fact.observed_at,
                     ));
                 }
@@ -5284,10 +5325,17 @@ mod tests {
     #[test]
     fn a_fact_learned_under_the_spelling_reads_bound_under_the_dated_id_after_the_resolution() {
         let mut state = RoutingState::from_load(RoutingLoad::default());
-        state.learn_binding("m", ("a", 1), ("b", 2), true, 10);
+        state.learn_binding(
+            "m",
+            ("a", 1),
+            ("b", 2),
+            true,
+            Some(BindingReason::EndUser),
+            10,
+        );
         let (write, _) = state.rekey("m", "m-20260101", 20);
         assert!(
-            state.bound("m-20260101", "a", "b"),
+            state.bound(&no_pools(), "m-20260101", "a", "b"),
             "the pair reads bound under the dated id"
         );
         assert_eq!(
@@ -5302,6 +5350,7 @@ mod tests {
                     incarnation_b: 2,
                     bound: true,
                     observed_at: 10,
+                    reason: Some(BindingReason::EndUser),
                 }]
             ),
             "the write deletes the spelling's row and writes the fact under the dated id as it was observed"
@@ -5321,12 +5370,16 @@ mod tests {
                 incarnation_b: 1,
                 bound: false,
                 observed_at: dated_at,
+                reason: None,
             }],
             ..RoutingLoad::default()
         });
-        state.learn_binding("m", ("a", 1), ("b", 1), true, spelled_at);
+        state.learn_binding("m", ("a", 1), ("b", 1), true, None, spelled_at);
         let (write, _) = state.rekey("m", "m-20260101", 30);
-        (state.bound("m-20260101", "a", "b"), write.upsert_bindings)
+        (
+            state.bound(&no_pools(), "m-20260101", "a", "b"),
+            write.upsert_bindings,
+        )
     }
 
     #[test]
@@ -5348,6 +5401,7 @@ mod tests {
                     incarnation_b: 1,
                     bound: true,
                     observed_at: 20,
+                    reason: None,
                 }]
             ),
             "the spelling's newer bound fact stands and is written under the dated id"
@@ -5362,13 +5416,13 @@ mod tests {
     #[test]
     fn a_second_resolution_leaves_the_first_dated_ids_facts_and_writes_none() {
         let mut state = RoutingState::from_load(RoutingLoad::default());
-        state.learn_binding("m", ("a", 1), ("b", 1), true, 10);
+        state.learn_binding("m", ("a", 1), ("b", 1), true, None, 10);
         state.rekey("m", "m-20260101", 20);
         let (second, _) = state.rekey("m", "m-20260201", 30);
         assert_eq!(
             (
-                state.bound("m-20260101", "a", "b"),
-                state.bound("m-20260201", "a", "b")
+                state.bound(&no_pools(), "m-20260101", "a", "b"),
+                state.bound(&no_pools(), "m-20260201", "a", "b")
             ),
             (true, false),
             "the fact stays under the first dated id, and the second holds none"

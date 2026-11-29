@@ -4649,12 +4649,13 @@ impl Task {
                         let learned = usage.filter(|_| !keepalive).and_then(|usage| {
                             let prompt = usage.prompt_tokens();
                             let observation = self.state.take_observation(&key)?;
-                            let bound =
+                            let (bound, reason) =
                                 observation.binding(prompt, input_transformations.as_ref())?;
                             Some((
                                 (observation.left, observation.left_incarnation),
                                 (row.account_id.clone(), row.incarnation),
                                 bound,
+                                reason,
                             ))
                         });
                         self.state.mark_renewed(&key);
@@ -4667,6 +4668,7 @@ impl Task {
                             (left, left_incarnation),
                             (served, served_incarnation),
                             bound,
+                            reason,
                         )) = learned
                         {
                             let fact = self.state.learn_binding(
@@ -4674,6 +4676,7 @@ impl Task {
                                 (&left, left_incarnation),
                                 (&served, served_incarnation),
                                 bound,
+                                reason,
                                 now,
                             );
                             self.write(vec![StateWrite::ReplaceThinkingBinding(fact)]);

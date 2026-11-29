@@ -755,8 +755,8 @@ pub struct ShedPinFacts {
     pub cold: bool,
     pub burn: Option<f64>,
     pub last_input_tokens: u64,
-    /// The thinking the round read as dropped by the pin's move, in tokens. Null where the pin's destination keeps
-    /// its blocks, where its model has no observation and where the round found no destination.
+    /// The thinking the round read as dropped by the pin's move, in tokens. Null where the pair of the pin's account
+    /// and its destination reads kept or unobserved, and where the round found no destination.
     pub dropped_thinking_tokens: Option<u64>,
     pub per_rewrite: Option<f64>,
     /// The pin's burn over the thinking its move would drop at the weight of output, the key a round orders a cold pin

@@ -17,12 +17,12 @@ use phoebis_routing::{
     SEVEN_DAY_FABLE, SLOW_DOWN_MIN_HOLD_MS, SLOW_DOWN_WAIT_MS, WEEK_MS,
 };
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, Affinity, AffinityMode, ApiKeyRow, BudgetPeriod,
-    Cancellation, CompanionPermissions, CooldownRow, CooldownScope, Failover, KeyFeatureAccounts,
-    MarkSource, ModelWeekHourRow, OveragePolicy, PinBurn, PinKey, PinMark, PinRow, PoolMember,
-    PoolRow, RegistryLoad, ReturnToPlan, RoutingLoad, RulesMode, SessionPlacement, ShedRoundRow,
-    Shedding, SlowDown, Strategy, SubagentPlacement, SubscriptionTerm, ThinkingBindingRow,
-    ThinkingSum, WarmSessions,
+    AccountKind, AccountRow, AccountState, Affinity, AffinityMode, ApiKeyRow, BindingReason,
+    BudgetPeriod, Cancellation, CompanionPermissions, CooldownRow, CooldownScope, Failover,
+    Identity, KeyFeatureAccounts, MarkSource, ModelWeekHourRow, OveragePolicy, PinBurn, PinKey,
+    PinMark, PinRow, PoolMember, PoolRow, RegistryLoad, ReturnToPlan, RoutingLoad, RulesMode,
+    SessionPlacement, ShedRoundRow, Shedding, SlowDown, Strategy, SubagentPlacement,
+    SubscriptionTerm, ThinkingBindingRow, ThinkingSum, WarmSessions,
 };
 use rand::rngs::StdRng;
 use rand::SeedableRng;
@@ -30835,10 +30835,10 @@ fn thinking_state(
     ratio: u64,
     five_hour: f64,
 ) -> (RegistrySnapshot, RoutingState) {
-    let s = projection_pool(vec![("a", 0), ("b", 1)]);
-    let mut st = RoutingState::from_load(RoutingLoad {
+    state_over(
+        projection_pool(vec![("a", 0), ("b", 1)]),
         pins,
-        thinking_bindings: facts
+        facts
             .iter()
             .map(|(model, bound)| ThinkingBindingRow {
                 model: model.to_string(),
@@ -30848,8 +30848,25 @@ fn thinking_state(
                 incarnation_b: 1,
                 bound: *bound,
                 observed_at: T - HOUR,
+                reason: None,
             })
             .collect(),
+        ratio,
+        five_hour,
+    )
+}
+
+/// `thinking_state` over the registry `s`, with the rows of `facts` stored as a router loads them at its start.
+fn state_over(
+    s: RegistrySnapshot,
+    pins: Vec<PinRow>,
+    facts: Vec<ThinkingBindingRow>,
+    ratio: u64,
+    five_hour: f64,
+) -> (RegistrySnapshot, RoutingState) {
+    let mut st = RoutingState::from_load(RoutingLoad {
+        pins,
+        thinking_bindings: facts,
         ..RoutingLoad::default()
     });
     st.set_share(output_pricer(ratio));
@@ -31118,6 +31135,7 @@ fn learned_pair(model: &str, account_a: &str, account_b: &str, bound: bool) -> T
         incarnation_b: 1,
         bound,
         observed_at: T - HOUR,
+        reason: None,
     }
 }
 
@@ -31132,12 +31150,12 @@ fn a_purge_under_a_registry_that_no_longer_holds_an_account_drops_its_learned_pa
         ..RoutingLoad::default()
     });
     assert!(
-        st.bound("claude-sonnet-5", "a", "c"),
+        st.bound(&s, "claude-sonnet-5", "a", "c"),
         "the bound pair of b and c reaches the pair of a and c"
     );
     st.purge(&without_account(&s, "b"), T);
     assert!(
-        !st.bound("claude-sonnet-5", "a", "c"),
+        !st.bound(&s, "claude-sonnet-5", "a", "c"),
         "the pair of b and c left with b"
     );
 }
@@ -31163,17 +31181,219 @@ fn a_purge_drops_the_learned_pair_of_an_id_a_new_holder_took_and_keeps_the_pairs
         ..RoutingLoad::default()
     });
     assert!(
-        st.bound("claude-sonnet-5", "a", "b"),
+        st.bound(&replaced, "claude-sonnet-5", "a", "b"),
         "the bound pair of a and c reaches the pair of a and b"
     );
     st.purge(&replaced, T);
     assert_eq!(
         (
-            st.bound("claude-sonnet-5", "a", "b"),
-            st.bound("claude-opus-5", "a", "b")
+            st.bound(&replaced, "claude-sonnet-5", "a", "b"),
+            st.bound(&replaced, "claude-opus-5", "a", "b")
         ),
         (false, true),
         "the pair of c's first holder left, and the pair of a and b stands"
+    );
+}
+
+/// `learned_pair` with the account reason that the fact's answer named.
+fn learned_for(
+    model: &str,
+    account_a: &str,
+    account_b: &str,
+    reason: Option<BindingReason>,
+) -> ThinkingBindingRow {
+    ThinkingBindingRow {
+        reason,
+        ..learned_pair(model, account_a, account_b, true)
+    }
+}
+
+/// `projection_pool` with each account of `organizations` paired under the organization beside it, and each other
+/// account holding no stored identity, as an API-key account holds none.
+fn organized_pool(organizations: &[(&str, &str)]) -> RegistrySnapshot {
+    let s = projection_pool(vec![("a", 0), ("b", 1)]);
+    let identity = |id: &str| {
+        organizations
+            .iter()
+            .find(|(account, _)| *account == id)
+            .map(|(account, organization)| Identity {
+                account_uuid: format!("user-{account}"),
+                email: format!("{account}@example.invalid"),
+                organization_uuid: Some(organization.to_string()),
+            })
+    };
+    RegistrySnapshot::from_load(
+        RegistryLoad {
+            accounts: s
+                .accounts()
+                .map(|account| AccountRow {
+                    identity: identity(&account.id),
+                    ..account.clone()
+                })
+                .collect(),
+            keys: s.keys().cloned().collect(),
+            members: s.members("p").to_vec(),
+            pools: s.pools().cloned().collect(),
+            terms: ["a", "b"]
+                .into_iter()
+                .filter_map(|id| s.term(id).cloned())
+                .collect(),
+            ..RegistryLoad::default()
+        },
+        [0; 32],
+        0,
+        1,
+    )
+}
+
+/// The round that a request of `small` fires on `a` over `moved`, a warm pin of `model` burning 0.03 of the 5-hour
+/// window an hour over a last prompt of 100,000 tokens that holds 40,000 of a's thinking, on `organized_pool` under
+/// `organizations` with the rows of `facts` and an output weight of 4. a at 0.99 projects 1.021 at its reset, and b is
+/// the move's destination.
+fn organized_round(
+    organizations: &[(&str, &str)],
+    model: &str,
+    facts: Vec<ThinkingBindingRow>,
+) -> phoebis_routing::ShedRoundFacts {
+    let moved = PinRow {
+        model: model.into(),
+        lane: lane_key(model, "standard", "none", "-"),
+        ..thinking_pin("moved", 3.0, true, 100_000, 40_000)
+    };
+    let small = PinRow {
+        last_input_tokens: 10_000,
+        ..burning("small", "a", 0.1, true, T)
+    };
+    let (s, mut st) = state_over(
+        organized_pool(organizations),
+        vec![moved, small],
+        facts,
+        4,
+        0.99,
+    );
+    decide(&mut st, &s, &auxiliary(&s, "small", T), &mut rng())
+        .shed_round
+        .expect("the round ran")
+        .facts
+}
+
+/// Whether the round priced `moved`'s move with the thinking it drops: a's 40,000 tokens, and the burn over the 60,000
+/// it rewrites plus the 160,000 that the drop weighs. A move priced with no drop states no count and divides the burn by
+/// the whole prompt of 100,000.
+fn priced_with_the_drop(round: &phoebis_routing::ShedRoundFacts) -> bool {
+    let moved = round_pin(round, "moved");
+    match moved.dropped_thinking_tokens {
+        Some(40_000) if near(moved.per_rewrite, 0.03 / 220_000.0) => true,
+        None if near(moved.per_rewrite, 0.03 / 100_000.0) => false,
+        _ => panic!("the move's count and size disagree: {moved:?}"),
+    }
+}
+
+#[test]
+fn a_pair_of_two_organizations_is_priced_with_the_drop_once_the_model_holds_a_bound_fact() {
+    // a and b hold two organizations and no fact of their own. Sonnet's one fact is the pair of a and c: kept on the
+    // first side, and bound under the organization's reason on the second.
+    let organizations = [("a", "org-1"), ("b", "org-2")];
+    let kept = learned_pair("claude-sonnet-5", "a", "c", false);
+    assert!(
+        !priced_with_the_drop(&organized_round(
+            &organizations,
+            "claude-sonnet-5",
+            vec![kept]
+        )),
+        "a kept fact of another pair leaves the pair unobserved"
+    );
+    let bound = learned_for(
+        "claude-sonnet-5",
+        "a",
+        "c",
+        Some(BindingReason::Organization),
+    );
+    assert!(
+        priced_with_the_drop(&organized_round(
+            &organizations,
+            "claude-sonnet-5",
+            vec![bound]
+        )),
+        "a bound fact of another pair reaches a pair of two organizations"
+    );
+}
+
+#[test]
+fn a_pair_inside_one_organization_follows_the_end_users_reason_and_not_the_organizations() {
+    // a and b hold one organization and no fact of their own. Sonnet holds the pair of a and c bound under the
+    // organization's reason, and the pair of b and c bound with no reason, as each fact stored before the registry kept
+    // a reason loads. On the second side the pair of b and c names the end user's reason.
+    let organizations = [("a", "org-1"), ("b", "org-1")];
+    let organization = learned_for(
+        "claude-sonnet-5",
+        "a",
+        "c",
+        Some(BindingReason::Organization),
+    );
+    assert!(
+        !priced_with_the_drop(&organized_round(
+            &organizations,
+            "claude-sonnet-5",
+            vec![
+                organization.clone(),
+                learned_for("claude-sonnet-5", "b", "c", None)
+            ]
+        )),
+        "a drop under the organization's reason or with no reason leaves a pair inside one organization kept"
+    );
+    assert!(
+        priced_with_the_drop(&organized_round(
+            &organizations,
+            "claude-sonnet-5",
+            vec![
+                organization,
+                learned_for("claude-sonnet-5", "b", "c", Some(BindingReason::EndUser))
+            ]
+        )),
+        "a drop under the end user's reason reaches a pair inside one organization"
+    );
+}
+
+#[test]
+fn a_pairs_own_fact_stands_above_its_organization_ids() {
+    // a and b hold one organization, and their own move showed a drop under the organization's reason.
+    let own = learned_for(
+        "claude-sonnet-5",
+        "a",
+        "b",
+        Some(BindingReason::Organization),
+    );
+    assert!(priced_with_the_drop(&organized_round(
+        &[("a", "org-1"), ("b", "org-1")],
+        "claude-sonnet-5",
+        vec![own]
+    )));
+}
+
+#[test]
+fn a_pair_with_an_unknown_organization_reads_the_models_facts_as_built() {
+    // Sonnet's one fact is the pair of b and c, bound under the organization's reason. On the first side a holds an
+    // organization and b none, and on the second side neither holds one.
+    let fact = || {
+        vec![learned_for(
+            "claude-sonnet-5",
+            "b",
+            "c",
+            Some(BindingReason::Organization),
+        )]
+    };
+    assert!(
+        priced_with_the_drop(&organized_round(
+            &[("a", "org-1")],
+            "claude-sonnet-5",
+            fact()
+        )),
+        "an account with no stored organization reads the model's bound fact as built"
+    );
+    assert!(
+        priced_with_the_drop(&organized_round(&[], "claude-sonnet-5", fact())),
+        "two accounts with no stored organization read the model's bound fact as built"
     );
 }
 

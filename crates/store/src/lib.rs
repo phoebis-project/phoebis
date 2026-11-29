@@ -178,10 +178,10 @@ pub use registry::{
     ROTATION_GRACE_MS,
 };
 pub use routing::{
-    AffinityChain, AffinityRow, CooldownRow, CooldownScope, CreditsRow, EvidenceSource,
-    LapsedAgentRow, MarkSource, ModelWeekHourRow, OverageRow, PinBurn, PinKey, PinMark, PinRow,
-    RekeyWrite, ResolutionRow, RoutingLoad, RoutingTx, ShedRoundRow, ShedStamp, ThinkingBindingRow,
-    ThinkingSum, WindowRow, WindowSetRow,
+    AffinityChain, AffinityRow, BindingReason, CooldownRow, CooldownScope, CreditsRow,
+    EvidenceSource, LapsedAgentRow, MarkSource, ModelWeekHourRow, OverageRow, PinBurn, PinKey,
+    PinMark, PinRow, RekeyWrite, ResolutionRow, RoutingLoad, RoutingTx, ShedRoundRow, ShedStamp,
+    ThinkingBindingRow, ThinkingSum, WindowRow, WindowSetRow,
 };
 pub use schema::SCHEMA_VERSION;
 

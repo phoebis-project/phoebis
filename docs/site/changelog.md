@@ -59,6 +59,9 @@ the first release, 0.1.0.
   for that model is spent, in the model's week or in a shared window: with `429` `accounts_exhausted` and the window's
   reset, or with `503` `accounts_unavailable` where the window names no reset. 0.1.0 sent such a request upstream. An
   operator who wants such requests served sets the pool's overage to `allow`.
+- The router prices the thinking that a move drops from the accounts' organizations, so a move inside one organization
+  is priced with no drop until one is seen there. The registry moves to schema 12 at the first start of this build:
+  0.1.0 does not open it afterwards, and the backup taken ahead of the upgrade is the way back.
 
 ## 0.1.0
 

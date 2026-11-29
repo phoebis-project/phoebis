@@ -18,7 +18,7 @@ use phoebis_routing::{
     WRITER_DEPTH,
 };
 use phoebis_store::{
-    key_prefix, AccountKind, AccountRow, AccountState, ApiKeyRow, Cancellation,
+    key_prefix, AccountKind, AccountRow, AccountState, ApiKeyRow, BindingReason, Cancellation,
     CompanionPermissions, CooldownRow, CooldownScope, KeyFeatureAccounts, LapsedAgentRow,
     MemberWrite, ModelRule, OveragePolicy, OverageRow, PinBurn, PinKey, PinMark, PinRow, PoolRow,
     RoutingLoad, RulesMode, Shedding, StateCause, StorageKey, Store, Strategy, SubscriptionRow,
@@ -18834,6 +18834,9 @@ const DROPPED_FOR_ACCOUNT: &str = "thinking_dropped.end_user_binding_mismatch";
 /// The member key of the client's standing prefix entry, which drops nothing the session's move caused.
 const DROPPED_PREFIX: &str = "thinking_dropped.prefix_binding_mismatch";
 
+/// The member key of a block dropped for the organization the session left.
+const DROPPED_FOR_ORGANIZATION: &str = "thinking_dropped.organization_binding_mismatch";
+
 /// The pool `p` over `accounts` in that priority order, each on `TIER`, with the facts an earlier task stored for
 /// `claude-sonnet-5`, each as `(account_a, account_b, bound)` with the smaller id first.
 fn thinking_store(accounts: &[&str], facts: &[(&str, &str, bool)]) -> Arc<Store> {
@@ -18852,6 +18855,7 @@ fn thinking_store(accounts: &[&str], facts: &[(&str, &str, bool)]) -> Arc<Store>
                     incarnation_b: 1,
                     bound: *bound,
                     observed_at: AT - HOUR,
+                    reason: None,
                 })
             })
             .unwrap();
@@ -19523,6 +19527,97 @@ async fn the_first_answer_after_a_move_teaches_its_pair_bound_by_an_account_reas
     assert!(close(taught, 0.006), "100,000 less a's 40,000: {taught:?}");
     let kept = second_move_after(70_000, Some(DROPPED_PREFIX)).await;
     assert!(close(kept, 0.01), "the whole 100,000: {kept:?}");
+}
+
+/// A client turn's renewal of `pin` at `now` whose answer read a prompt of 100,000 input tokens, with each of `keys` on
+/// its `input_transformations` member.
+fn answered_listing(pin: PinRef, now: i64, keys: &[&str]) -> Report {
+    Report::PinRenewed {
+        pin,
+        now,
+        usage: Some(PinUsage {
+            input: 100_000,
+            ..PinUsage::default()
+        }),
+        keepalive: false,
+        cache_ttl_ms: 300_000,
+        fast: false,
+        turn_end: RenewalEnd::Turn,
+        thinking_tokens: None,
+        input_transformations: Some(
+            keys.iter()
+                .map(|key| {
+                    (
+                        key.to_string(),
+                        phoebis_routing::DroppedBlocks {
+                            blocks: 1,
+                            first_message: 1,
+                        },
+                    )
+                })
+                .collect(),
+        ),
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_names_both_account_reasons_learns_the_end_users() {
+    // s1's move from a to b is answered at AT with a block dropped under the organization's reason, and s2's move over
+    // the same pair at AT + 1 with one block under each reason. Each answer replaces the pair's stored fact.
+    let store = thinking_store(&["a", "b"], &[]);
+    let now = Arc::new(AtomicI64::new(AT));
+    let pins = [
+        stored_pin(&store, "s1", "a", 1, 10.0),
+        stored_pin(&store, "s2", "a", 2, 10.0),
+    ];
+    let handle = thinking_router(&store, &pins, &now).await;
+    a_spent(&handle, &["a", "b"], AT).await;
+    let stored = |at: i64| {
+        store
+            .load_routing()
+            .unwrap()
+            .thinking_bindings
+            .into_iter()
+            .find(|fact| fact.observed_at == at)
+    };
+    assert_eq!(
+        spent_move(&handle, turn_of(&handle, "s1", "main", SONNET, AT))
+            .await
+            .0,
+        "b"
+    );
+    handle
+        .report(answered_listing(
+            session_pin(&handle, "s1").await,
+            AT,
+            &[DROPPED_FOR_ORGANIZATION],
+        ))
+        .await;
+    let first = wait_for(WRITTEN, || stored(AT)).await;
+    assert_eq!(
+        (first.bound, first.reason),
+        (true, Some(BindingReason::Organization)),
+        "the fact keeps the reason that its answer named"
+    );
+    assert_eq!(
+        spent_move(&handle, turn_of(&handle, "s2", "main", SONNET, AT))
+            .await
+            .0,
+        "b"
+    );
+    handle
+        .report(answered_listing(
+            session_pin(&handle, "s2").await,
+            AT + 1,
+            &[DROPPED_FOR_ORGANIZATION, DROPPED_FOR_ACCOUNT],
+        ))
+        .await;
+    let second = wait_for(WRITTEN, || stored(AT + 1)).await;
+    assert_eq!(
+        (second.bound, second.reason),
+        (true, Some(BindingReason::EndUser)),
+        "a drop under each reason shows a drop below the organization"
+    );
 }
 
 #[tokio::test]

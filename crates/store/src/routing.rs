@@ -497,6 +497,18 @@ pub struct ThinkingBindingRow {
     pub incarnation_b: u64,
     pub bound: bool,
     pub observed_at: i64,
+    /// The account reason that the fact's answer named. `None` on a fact whose answer named none, as an answer without
+    /// the member names none, and on each row stored before the registry kept it.
+    pub reason: Option<BindingReason>,
+}
+
+text_enum! {
+    /// The account reason that the answer of a learned fact named.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum BindingReason {
+        EndUser => "end_user_binding_mismatch",
+        Organization => "organization_binding_mismatch",
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -590,13 +602,13 @@ impl Store {
                     round_at: r.get(3)?,
                 }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,
-            thinking_bindings: tx.prepare("SELECT t.model, t.account_a, a.incarnation, t.account_b, b.incarnation, t.bound, t.observed_at \
+            thinking_bindings: tx.prepare("SELECT t.model, t.account_a, a.incarnation, t.account_b, b.incarnation, t.bound, t.observed_at, t.reason \
                  FROM thinking_bindings t JOIN accounts a ON a.id = t.account_a JOIN accounts b ON b.id = t.account_b \
                  ORDER BY t.model, t.account_a, t.account_b")?
                 .query_map([], |r| Ok(ThinkingBindingRow {
                     model: r.get(0)?, account_a: r.get(1)?, incarnation_a: r.get::<_, i64>(2)? as u64,
                     account_b: r.get(3)?, incarnation_b: r.get::<_, i64>(4)? as u64, bound: r.get(5)?,
-                    observed_at: r.get(6)?,
+                    observed_at: r.get(6)?, reason: r.get(7)?,
                 }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             // As with the windows, a previous holder's set is never loaded.
@@ -1242,8 +1254,8 @@ fn replace_thinking_binding_on(
     // batch on the reference the cascade would have cleared, and so does one whose id a new holder took: the
     // table names no incarnation, so a row that landed would read as the new holder's.
     conn.prepare_cached(
-        "INSERT OR REPLACE INTO thinking_bindings (model, account_a, account_b, bound, observed_at) \
-         SELECT ?1, ?2, ?3, ?4, ?5 \
+        "INSERT OR REPLACE INTO thinking_bindings (model, account_a, account_b, bound, observed_at, reason) \
+         SELECT ?1, ?2, ?3, ?4, ?5, ?8 \
          WHERE EXISTS (SELECT 1 FROM accounts WHERE id = ?2 AND incarnation = ?6) \
          AND EXISTS (SELECT 1 FROM accounts WHERE id = ?3 AND incarnation = ?7)",
     )?
@@ -1254,7 +1266,8 @@ fn replace_thinking_binding_on(
         row.bound,
         row.observed_at,
         row.incarnation_a as i64,
-        row.incarnation_b as i64
+        row.incarnation_b as i64,
+        row.reason
     ])?;
     Ok(())
 }
