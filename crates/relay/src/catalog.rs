@@ -12,7 +12,6 @@ pub use phoebis_routing::listing::CatalogRow;
 use phoebis_routing::listing::{snapshot_date, undated, undated_id};
 use phoebis_routing::RouterHandle;
 use phoebis_store::{AccountKind, AccountRow, AccountState, Secret, Store};
-use phoebis_transport::control::Resolver;
 use phoebis_transport::decode::{decoder, encoding};
 use phoebis_transport::pool::{Pool, PoolKey};
 use phoebis_transport::request::{write_request, RawRequest};
@@ -146,7 +145,6 @@ pub struct CatalogService {
     clock: Clock,
     manager: Arc<CredentialManager>,
     pool: Arc<Pool>,
-    resolver: Resolver,
     router: RouterHandle,
     slots: Mutex<HashMap<SlotKey, Catalog>>,
     /// Bumped per account id by `evict`, independently of whether a slot yet exists to clear: a fill that
@@ -194,14 +192,12 @@ impl Drop for InFlightGuard<'_> {
 }
 
 impl CatalogService {
-    /// `pool` and `resolver` are the catalog's own transport; `router` takes each landed resolution to the
-    /// routing state, and `store.resolutions()` seeds `published` so a restart answers before any fetch lands.
-    #[allow(clippy::too_many_arguments)]
+    /// `pool` is the catalog's own transport. `router` takes each landed resolution to the routing state, and
+    /// `store.resolutions()` seeds `published` so a restart answers before any fetch lands.
     pub fn new(
         store: Arc<Store>,
         manager: Arc<CredentialManager>,
         pool: Arc<Pool>,
-        resolver: Resolver,
         router: RouterHandle,
         clock: Clock,
         timeout: Duration,
@@ -223,7 +219,6 @@ impl CatalogService {
             clock,
             manager,
             pool,
-            resolver,
             router,
             slots: Mutex::new(HashMap::new()),
             generations: Mutex::new(HashMap::new()),
@@ -807,7 +802,7 @@ impl CatalogService {
         ])
     }
 
-    /// The GET round trip over the catalog's own pool and resolver, the list fetch's only use of either.
+    /// The GET round trip over the catalog's own pool, the list fetch's only use of it.
     async fn send(
         &self,
         account: &AccountRow,
@@ -825,7 +820,7 @@ impl CatalogService {
         };
         let (mut conn, _) = self
             .pool
-            .checkout(&key, &self.resolver)
+            .checkout(&key)
             .await
             .map_err(|e| DiscoveryError::Unreachable(e.to_string()))?;
         let (status, body, reusable) = exchange(&mut conn, &request).await?;

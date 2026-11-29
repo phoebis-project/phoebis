@@ -1529,6 +1529,7 @@ async fn build_app_bounded(
     trust_extra_ca(&mut inference_builder, up.ca_pem()).unwrap();
     let pool = Arc::new(Pool::new(
         inference_builder.build(),
+        resolver.clone(),
         4,
         Duration::from_secs(60),
     ));
@@ -1537,7 +1538,6 @@ async fn build_app_bounded(
         store.clone(),
         manager.clone(),
         pool.clone(),
-        resolver.clone(),
         router_handle.clone(),
         clock.clone(),
         DISCOVERY_TIMEOUT,
@@ -1600,7 +1600,6 @@ async fn build_app_bounded(
         manager.clone(),
         pool,
         router_handle.clone(),
-        resolver.clone(),
         clock.clone(),
         limits,
         catalog.clone(),

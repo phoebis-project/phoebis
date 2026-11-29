@@ -22,15 +22,22 @@ pub struct Pool {
     connector: SslConnector,
     idle: Mutex<HashMap<PoolKey, Vec<(Conn, Instant)>>>,
     max_idle: usize,
+    resolver: Resolver,
     ttl: Duration,
 }
 
 impl Pool {
-    pub fn new(connector: SslConnector, max_idle_per_key: usize, idle_ttl: Duration) -> Self {
+    pub fn new(
+        connector: SslConnector,
+        resolver: Resolver,
+        max_idle_per_key: usize,
+        idle_ttl: Duration,
+    ) -> Self {
         Self {
             connector,
             idle: Mutex::new(HashMap::new()),
             max_idle: max_idle_per_key,
+            resolver,
             ttl: idle_ttl,
         }
     }
@@ -40,11 +47,7 @@ impl Pool {
     /// written into a connection the upstream closed while it sat idle looks exactly like a lost response and
     /// so has to be failed rather than sent again. The lookup runs on a miss alone, with the key's host as the
     /// resolver's input.
-    pub async fn checkout(
-        &self,
-        key: &PoolKey,
-        resolver: &Resolver,
-    ) -> Result<(Conn, bool), TransportError> {
+    pub async fn checkout(&self, key: &PoolKey) -> Result<(Conn, bool), TransportError> {
         let reused = {
             let mut idle = self.idle.lock().unwrap();
             idle.get_mut(key).and_then(|v| {
@@ -59,7 +62,7 @@ impl Pool {
         if let Some(c) = reused {
             return Ok((c, true));
         }
-        let addr = address(resolver, &key.host).await?;
+        let addr = address(&self.resolver, &key.host).await?;
         connect_tls(&self.connector, &key.host, addr)
             .await
             .map(|c| (c, false))
@@ -76,7 +79,6 @@ impl Pool {
     /// `send_upgrade` over the pool's connector. The connection enters no idle list.
     pub async fn send_upgrade(
         &self,
-        resolver: &Resolver,
         req: RawRequest,
         host: &str,
         connect_timeout: Duration,
@@ -84,7 +86,7 @@ impl Pool {
     ) -> Result<UpgradeAnswer, StreamFailure> {
         send_upgrade(
             &self.connector,
-            resolver,
+            &self.resolver,
             req,
             host,
             connect_timeout,

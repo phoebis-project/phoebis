@@ -235,7 +235,7 @@ pub(crate) async fn open(
         Plane::Inference => {
             relay
                 .pool
-                .send_upgrade(&relay.resolver, request, row.host, connect, head)
+                .send_upgrade(request, row.host, connect, head)
                 .await
         }
         Plane::Control => control.send_upgrade(request, row.host, connect, head).await,

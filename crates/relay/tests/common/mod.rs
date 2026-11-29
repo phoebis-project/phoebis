@@ -1069,6 +1069,7 @@ async fn build(
     ));
     let pool = Arc::new(phoebis_transport::pool::Pool::new(
         b.build(),
+        resolver,
         4,
         Duration::from_secs(60),
     ));
@@ -1089,6 +1090,7 @@ async fn build(
     });
     let catalog_pool = Arc::new(phoebis_transport::pool::Pool::new(
         catalog_cb.build(),
+        catalog_resolver,
         4,
         Duration::from_secs(60),
     ));
@@ -1096,7 +1098,6 @@ async fn build(
         store.clone(),
         manager.clone(),
         catalog_pool,
-        catalog_resolver,
         router_handle.clone(),
         clock.clone(),
         limits.head_timeout,
@@ -1107,7 +1108,6 @@ async fn build(
         manager.clone(),
         pool,
         router_handle.clone(),
-        resolver,
         clock,
         limits,
         catalog.clone(),

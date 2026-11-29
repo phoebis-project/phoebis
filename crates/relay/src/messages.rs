@@ -39,7 +39,6 @@ use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, CooldownRow, CooldownScope, MemoryStore,
     Secret, StateCause, Store,
 };
-use phoebis_transport::control::Resolver;
 use phoebis_transport::decode::{decoder, encoding, request_encoding, Decoder, Encoding};
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
 use phoebis_transport::request::RawRequest;
@@ -348,7 +347,6 @@ pub struct Relay {
     /// The pinned profile's name, for the drift warn the operator reads; empty where nothing names one.
     profile_name: String,
     readiness: Option<ReadinessSource>,
-    pub(crate) resolver: Resolver,
     router: RouterHandle,
     /// The API keys legs dispatch with, by account id, so a leg reads no registry while its row's lineage
     /// and the snapshot's generation hold.
@@ -403,13 +401,11 @@ pub(crate) fn cut_code(mark: Option<&ShutdownMark>) -> &'static str {
 }
 
 impl Relay {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         store: Arc<Store>,
         manager: Arc<CredentialManager>,
         pool: Arc<Pool>,
         router: RouterHandle,
-        resolver: Resolver,
         clock: Clock,
         limits: Limits,
         catalog: Arc<CatalogService>,
@@ -436,7 +432,6 @@ impl Relay {
             pool,
             profile_name: String::new(),
             readiness: None,
-            resolver,
             router,
             secrets: Mutex::new(HashMap::new()),
             shutdown_mark: None,

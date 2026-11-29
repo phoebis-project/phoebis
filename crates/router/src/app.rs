@@ -189,6 +189,7 @@ pub async fn run_until(
     }
     let pool = Arc::new(Pool::new(
         inference_builder.build(),
+        resolver,
         POOL_MAX_IDLE,
         POOL_IDLE_TTL,
     ));
@@ -335,7 +336,6 @@ pub async fn run_until(
         store.clone(),
         manager.clone(),
         pool.clone(),
-        resolver.clone(),
         router_task.clone(),
         clock.clone(),
         DISCOVERY_TIMEOUT,
@@ -351,7 +351,6 @@ pub async fn run_until(
         manager.clone(),
         pool.clone(),
         router_task.clone(),
-        resolver.clone(),
         clock.clone(),
         Limits {
             body_budget_bytes: config.proxy.body_budget_bytes,

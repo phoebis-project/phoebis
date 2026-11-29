@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use phoebis_oauth::Clock;
-use phoebis_transport::control::Resolver;
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
 use phoebis_transport::request::{write_request, RawRequest, WriteProgress};
 use phoebis_transport::response::{read_head, ResponseHead};
@@ -81,16 +80,9 @@ pub(crate) async fn attempt(
     let once = async {
         let checkout = async {
             let (conn, reused) = if fresh {
-                (
-                    checkout_fresh(&relay.pool, key, &relay.resolver).await?,
-                    false,
-                )
+                (checkout_fresh(&relay.pool, key).await?, false)
             } else {
-                relay
-                    .pool
-                    .checkout(key, &relay.resolver)
-                    .await
-                    .map_err(not_checked_out)?
+                relay.pool.checkout(key).await.map_err(not_checked_out)?
             };
             if !reused {
                 relay.note_opened();
@@ -159,16 +151,9 @@ async fn send_and_read<C: AsyncRead + AsyncWrite + Unpin>(
 
 /// Drains the idle connections for this key until the pool opens a new one. The retry that calls this has
 /// just been failed by a connection that was already idle, so handing it another one would repeat the failure.
-async fn checkout_fresh(
-    pool: &Pool,
-    key: &PoolKey,
-    resolver: &Resolver,
-) -> Result<Conn, AttemptFailure> {
+async fn checkout_fresh(pool: &Pool, key: &PoolKey) -> Result<Conn, AttemptFailure> {
     loop {
-        let (conn, reused) = pool
-            .checkout(key, resolver)
-            .await
-            .map_err(not_checked_out)?;
+        let (conn, reused) = pool.checkout(key).await.map_err(not_checked_out)?;
         if !reused {
             return Ok(conn);
         }

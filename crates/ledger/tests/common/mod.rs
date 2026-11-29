@@ -509,6 +509,7 @@ pub async fn harness_on_tables(
     });
     let pool = Arc::new(phoebis_transport::pool::Pool::new(
         b.build(),
+        resolver,
         4,
         Duration::from_secs(60),
     ));
@@ -518,7 +519,6 @@ pub async fn harness_on_tables(
         store.clone(),
         manager.clone(),
         pool.clone(),
-        resolver.clone(),
         router_handle.clone(),
         clock.clone(),
         Duration::from_secs(10),
@@ -565,7 +565,6 @@ pub async fn harness_on_tables(
             manager,
             pool,
             router_handle.clone(),
-            resolver,
             clock,
             limits,
             catalog,
