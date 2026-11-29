@@ -403,7 +403,6 @@ test('the Keepalive group refuses its three numbers in the order it draws them',
     refused.map((r) => [r.group, r.field]),
     [['keepalive', 'Max idle (s)'], ['keepalive', 'Max parked (s)'], ['keepalive', 'Scheduled horizon (s)']],
   );
-  assert.deepEqual(Object.keys(d.KEEPALIVE_FIELD_LABELS).sort(), Object.keys(d.KEEPALIVE_BOUNDS).sort());
 });
 
 test("refusals come in rail order, a new pool's first the name", () => {

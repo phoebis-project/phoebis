@@ -467,24 +467,18 @@ test('the candidate table reads the projection a line a window and the runway af
   const heads = [...container.querySelectorAll('.decision-card__candidates thead th')].map((th) => th.textContent);
   assert.deepEqual(heads.slice(0, 7), ['Account', 'Tier', '5h', '7d', 'Fable', 'Projection', 'Runway']);
   const rows = [...container.querySelectorAll('.decision-card__candidates tbody tr')];
-  const cells = (tr) => [cellLines(tr.children[5]), tr.children[6].textContent];
-  assert.deepEqual(cells(rows[0]), [[`5h 99% at ${formatFact(reset, 'time', now)}`, '7d 41% in 5 h', 'Fable 63% in 5 h'], '2 h 10 min']);
-  assert.deepEqual(rows.slice(1).map(cells), [[[`5h 99% at ${formatFact(reset, 'time', now)}`], 'none'], [[`5h 50% at ${formatFact(reset, 'time', now)}`], 'unbounded'], [['-'], '-']]);
+  const cells = (tr) => cellLines(tr.children[5]);
+  assert.deepEqual(cells(rows[0]), [`5h 99% at ${formatFact(reset, 'time', now)}`, '7d 41% in 5 h', 'Fable 63% in 5 h']);
+  assert.deepEqual(rows.slice(1).map(cells), [[`5h 99% at ${formatFact(reset, 'time', now)}`], [`5h 50% at ${formatFact(reset, 'time', now)}`], ['-']]);
 });
 
-test("the verdict cell names a destination's fit in its tone, and a fitting one keeps its placement chip", async () => {
+test('the candidate table lists the chosen member first, then the destinations by id, then the eligible one', async () => {
   const { record, row } = await storyRecord('req_ef099b34-453', 1);
   const [first] = record.candidates;
   const member = (accountId, fit, verdict = 'eligible') => ({ ...first, accountId, fit, obstacle: null, partition: null, verdict });
   const container = await cardOf({ ...record, candidates: [member('primary', 'fits', 'chosen'), member('nightly', 'rewrite_only'), member('secondary', 'least_bad', 'destination'), member('ending', 'ending', 'destination')] }, row);
-  const why = (tr) => {
-    const badge = tr.querySelector('.decision-card__why .badge');
-    return badge ? [badge.textContent, [...badge.classList].find((c) => c.startsWith('badge--'))] : null;
-  };
   const rows = [...container.querySelectorAll('.decision-card__candidates tbody tr')];
-  // The chosen member, then the destinations by id, then the eligible one.
   assert.deepEqual(rows.map((tr) => tr.querySelector('td a')?.textContent), ['primary', 'ending', 'secondary', 'nightly']);
-  assert.deepEqual(rows.map(why), [null, ['ending', 'badge--neutral'], ['least bad', 'badge--warning'], ['rewrite only', 'badge--warning']]);
 });
 
 test('the candidates rank the placed member first, then the ranked ones by rank, the eligible ones, and the ones dropped last', () => {

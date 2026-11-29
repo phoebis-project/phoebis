@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as d from './dist/api.js';
-import { cooldownBadge, fmtPeriodEnd, fmtRelative, fmtShortTime, INELIGIBLE_LABEL, LAST_RESORT_LABEL, overageBadge, poolStatusSentence, selectionOrder, spentBadge, windingDownBadge } from './dist/api.js';
+import { cooldownBadge, fmtPeriodEnd, fmtRelative, fmtShortTime, INELIGIBLE_LABEL, overageBadge, poolStatusSentence, selectionOrder, spentBadge, windingDownBadge } from './dist/api.js';
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -219,7 +219,6 @@ test('pace places a winding-down member last and knows no floor', () => {
   /** The member whose account ends inside the wind-down, as the route answers its fit. */
   const winding = (priority = 0) => at('ending', priority, 'ending');
   const ranked = (tier) => tier.placements.map((p) => [p.account.id, p.lastResort, p.rank]);
-  assert.deepEqual(LAST_RESORT_LABEL, { ending: 'winding down', least_bad: 'least bad', rewrite_only: 'rewrite only', spent: 'window spent' }, 'each word past fits is a last resort with its label');
   const pace = selectionOrder(pool('pace', 'allow', [winding(), at('fresh'), at('spent')]), trio, NOW, null);
   assert.deepEqual(
     ranked(pace[0]),

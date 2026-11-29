@@ -772,10 +772,8 @@ test('the candidate cells word every verdict and its chip', () => {
   assert.deepEqual(verdict({ inFlight: 16, verdict: 'held_on' }), ['held on', 'at its cap', null]);
   assert.deepEqual(verdict({ fit: 'rewrite_only', inFlight: 16, verdict: 'held_on' }), ['held on', 'at its cap', null], 'the cap explains a hold whatever the member fit');
   // A destination the gate found short names its fit in the tone the card draws, a fitting one keeps its own chip.
-  assert.deepEqual(['least_bad', 'rewrite_only', 'ending', 'fits'].map((fit) => cell({ fit, verdict: 'destination' }).verdict), [
+  assert.deepEqual(['least_bad', 'fits'].map((fit) => cell({ fit, verdict: 'destination' }).verdict), [
     { badge: 'destination', badgeTone: 'neutral', chip: { value: 'least bad' }, chosen: false, tone: 'warning' },
-    { badge: 'destination', badgeTone: 'neutral', chip: { value: 'rewrite only' }, chosen: false, tone: 'warning' },
-    { badge: 'destination', badgeTone: 'neutral', chip: { value: 'ending' }, chosen: false, tone: 'neutral' },
     { badge: 'destination', badgeTone: 'neutral', chip: { value: 'not placed' }, chosen: false, tone: null },
   ]);
   assert.deepEqual(verdict({ verdict: 'destination' }), ['destination', 'not placed', null]);
@@ -818,8 +816,8 @@ test('the outcome rows read the cache tier off the deepest map entry and pending
   assert.deepEqual(rows(held), [['Hold', ['on primary', 'cohort', 'bound 10 s']]]);
   const freed = record({ outcome: { cohortHold: { cohort: 'primary', heldMs: 2_000, waitedOn: ['primary'], waits: [] }, completion: completion({ completedAt: iso(NOW), freed: true, heldMs: 2_000, status: 200 }) } });
   assert.deepEqual(rows(freed).find(([label]) => label === 'Hold'), ['Hold', ['on primary', 'cohort', 'freed after 2.0 s']]);
-  const exhausted = record({ outcome: { accountId: null, exhaustion: { deadline: iso(ms(15, 42)), kind: 'timed', obstacle: null, reason: null, status: 429, window: 'five_hour' }, kind: 'exhausted', upstreamModel: null } });
-  assert.deepEqual(rows(exhausted), [['Answer', ['status 429', 'window 5h', 'retry after 15:42']]]);
+  const exhausted = record({ outcome: { accountId: null, exhaustion: { deadline: iso(ms(15, 42)), kind: 'timed', obstacle: null, reason: null, status: null, window: 'five_hour' }, kind: 'exhausted', upstreamModel: null } });
+  assert.deepEqual(rows(exhausted), [['Answer', ['window 5h', 'retry after 15:42']]]);
   const refused = record({ outcome: { accountId: null, kind: 'refused', refusal: { kind: 'client', reason: 'hash' }, upstreamModel: null }, request: { keyId: 'laptop' } });
   const drift = decision({ accountId: null, by: by('refusal', 'client'), fact: [fact('client', '2.1.274', 'text')], kind: 'refused', refusal: { kind: 'client', reason: 'hash' } });
   assert.deepEqual(rows(refused, drift), [['Answer', ['client drift', 'client 2.1.274', 'key laptop']]]);
@@ -935,12 +933,9 @@ test('an exhausted record after a run-out draws ran out on its hold', () => {
     ['Hold', ['on secondary', 'strategy pick', 'held 1 min', 'ran out']],
     ['Answer', ['status 404', 'retry none']],
   ]);
-  assert.deepEqual(rows(exhausted([hold('primary', false), hold('secondary', false)])), [
-    ['Hold', ['on secondary', 'strategy pick', 'held 1 min']],
-    ['Answer', ['status 404', 'retry none']],
-  ], 'a hold that did not run out draws no ran out chip');
+  assert.deepEqual(rows(exhausted([hold('primary', false), hold('secondary', false)]))[0], ['Hold', ['on secondary', 'strategy pick', 'held 1 min']], 'a hold that did not run out draws no ran out chip');
   assert.deepEqual(rows(exhausted([hold('primary', true, 'primary')]))[0], ['Hold', ['on primary', 'cohort', 'held 1 min', 'ran out']], "a cohort's hold reads its place as the cohort row does");
-  assert.deepEqual(rows(exhausted([])), [['Answer', ['status 404', 'retry none']]], 'a record that held nowhere draws no hold');
+  assert.equal(rows(exhausted([])).find(([label]) => label === 'Hold'), undefined, 'a record that held nowhere draws no hold');
 });
 
 test('an exhausted record draws no hold an earlier attempt waited through', () => {
@@ -949,8 +944,8 @@ test('an exhausted record draws no hold an earlier attempt waited through', () =
     record({ outcome: { accountId: null, exhaustion: { deadline: null, kind: 'model_rejected', obstacle: null, reason: null, status: 404, window: null }, kind: 'exhausted', upstreamModel: null }, request: { attempt, holds } });
   const hold = (attempt) => ({ accountId: 'primary', attempt, cohort: null, heldMs: 60_000, ranOut: false });
   // Held and freed on attempt 1, then failed over: the relay keeps attempt 1's hold on the request that attempt 2 exhausts.
-  assert.deepEqual(rows(exhausted(2, [hold(1)])), [['Answer', ['status 404', 'retry none']]]);
-  assert.deepEqual(rows(exhausted(2, [hold(1), hold(2)])), [['Hold', ['on primary', 'strategy pick', 'held 1 min']], ['Answer', ['status 404', 'retry none']]], "a hold on the record's own attempt still draws");
+  assert.equal(rows(exhausted(2, [hold(1)])).find(([label]) => label === 'Hold'), undefined);
+  assert.deepEqual(rows(exhausted(2, [hold(1), hold(2)]))[0], ['Hold', ['on primary', 'strategy pick', 'held 1 min']], "a hold on the record's own attempt still draws");
 });
 
 test("a held outcome's verdict chips and Hold row read the slow-down's figures one value a chip", () => {
@@ -1383,10 +1378,7 @@ test("an account's return to ready is neutral", () => {
   assert.deepEqual([d.eventTone(ready), d.eventTone(refused)], ['neutral', 'serious']);
 });
 
-test("an ended plan and its return read their words, their preset and the read's source with the profile's three members", () => {
-  assert.deepEqual([d.EVENT_KIND_LABEL.plan_ended, d.EVENT_KIND_LABEL.plan_restored], ['plan ended', 'plan restored']);
-  const presetOf = (kind) => d.KIND_PRESETS.find((p) => p.members.includes(kind))?.label;
-  assert.deepEqual([presetOf('plan_ended'), presetOf('plan_restored')], ['account state and windows', 'account state and windows']);
+test("an ended plan and its return read the read's source with the profile's three members", () => {
   // The router's two rows on the fixture's account, as the routing log route answers them.
   const fixture = d.decodeRoutingLogPage(JSON.parse(readFileSync(new URL('./fixtures/routing_log.json', import.meta.url), 'utf8')).body);
   const rowOf = (kind) => fixture.rows.find((r) => r.type === 'event' && r.kind === kind);

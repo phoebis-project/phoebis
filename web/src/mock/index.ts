@@ -23,7 +23,7 @@ import { MODEL_SCOPE_PREFIX, accountStatusOf, flagOf, readWindows, withholdsWind
 import { compareOrderKeys, compareRequests, orderKeyOf, requestOrder, type OrderKey } from '@/lib/requests';
 import { movedFrom } from '@/lib/routingLog';
 import { WINDOW_HOURS, WINDOW_KEY } from '@/lib/windows';
-import { ACCOUNTS, NO_CREDENTIAL, QUOTA_HISTORY, accountById, blankAccountRow, cleanPollAt, featureGrantsOf, lastReadingOf, usageOf } from './accounts';
+import { ACCOUNTS, NO_CREDENTIAL, QUOTA_HISTORY, USAGE_HOLD_SENTENCE, USAGE_RATE_LIMITED_IDS, accountById, blankAccountRow, cleanPollAt, featureGrantsOf, lastReadingOf, usageOf } from './accounts';
 import { RECONCILIATIONS, breakdownOf, burnOf, placementsOf, reconciliationsOf, refusalCategoriesOf, rewritesOf, selectsKey, seriesOf, unusedAllowanceOf, wholeHoursOf } from './analytics';
 import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpiringOf } from './attention';
 import { CATALOG } from './catalog';
@@ -75,6 +75,8 @@ export const inFlight = (): number => pending;
 
 /** How long a confirm's first usage poll takes to land, on the mock's clock: the few seconds its answer names. */
 const FIRST_POLL_MS = 2_000;
+/** The usage service's hold after the first 429 in a row with no `Retry-After`, the first step of its backoff ladder. */
+const FIRST_BACKOFF_MS = 120_000;
 /**
  * The windows a paired account's first poll reads: the shape the story gives primary's plan windows, each stamped at
  * the read that lands it, as the router stamps a reading when it reads it, so none predates the confirm.
@@ -842,7 +844,9 @@ export class MockApi implements Api {
    * and else the row's windows read at the landing, as the router records a clean answer's reading at its instant.
    * Keyed on the clock rather than a count of reads, since the confirm's reload and the refresh the closing dialog
    * resumes read the list at once on a live clock. A row that lost its credential since the confirm takes none, since
-   * the router's poll and its token manager read no such account.
+   * the router's poll and its token manager read no such account. An account whose usage endpoint rate-limits it takes
+   * the standing a first 429 leaves where the confirm dropped the usage service's entry: a run of one 429 from the
+   * attempt, no clean read and the hold to the ladder's first step, while its row keeps the reading the router holds.
    */
   private landFirstPolls() {
     const at = mockClock.now();
@@ -852,6 +856,12 @@ export class MockApi implements Api {
       const a = this.accounts.find((x) => x.id === id);
       if (a === undefined || withholdsWindows(a)) continue;
       const read = iso(at);
+      if (USAGE_RATE_LIMITED_IDS.has(id)) {
+        const hold = iso(at + FIRST_BACKOFF_MS);
+        const poll = { backoffSince: read, lastAttemptAt: read, lastCleanAt: null, lastError: USAGE_HOLD_SENTENCE, lastOutcome: 'rate_limited' as const, nextAttemptAt: hold, rateLimitedInARow: 1 };
+        this.putAccount({ ...a, usage: a.usage && { ...a.usage, heldUntil: hold, poll } });
+        continue;
+      }
       const usage = a.usage && { ...a.usage, error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) };
       const windows = (readWindows(a).length === 0 ? FIRST_READING : a.windows).map((w) => ({ ...w, observedAt: read }));
       this.putAccount({ ...a, fableWindow: a.fableWindow && { ...a.fableWindow, observedAt: read }, usage, windows });

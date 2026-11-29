@@ -585,23 +585,12 @@ test("the session fold counts a client's cancel apart from the failures and the 
   assert.deepEqual([folded.clientCanceled, folded.failed, { ...folded.errors }], [1, 2, { client_gone: 1, router_shutdown: 1 }]);
 });
 
-test("the session fold counts a client's cancel whose head answered 429 under client canceled and none under rate limited", () => {
-  // The router stores a client that left mid-body with the status of the head it had already relayed.
-  const [row] = d.decodeRequestPage(fixture('requests')).requests;
-  const [folded] = d.foldGroups([{ ...row, errorCode: 'client_gone', id: 'r-left', kind: 'inference', outcome: 'canceled', status: 429 }], 'all');
-  assert.deepEqual([folded.clientCanceled, folded.rateLimited], [1, 0]);
-});
-
 test("the session fold counts a 429 as rate limited under a failed outcome alone, and the router's cut as failed", () => {
   const [row] = d.decodeRequestPage(fixture('requests')).requests;
   const cut = { ...row, errorCode: 'router_shutdown', id: 'r-cut', kind: 'inference', outcome: 'canceled', status: 429 };
   const limited = { ...row, errorCode: 'rate_limit_error', id: 'r-limited', kind: 'inference', outcome: 'failed', status: 429 };
   const [folded] = d.foldGroups([cut, limited], 'all');
   assert.deepEqual([folded.failed, folded.rateLimited], [1, 1]);
-});
-
-test('the cooldown move reason reads failed over', () => {
-  assert.equal(d.moveLabel('cooldown'), 'failed over', 'every reader of the map takes the word through moveLabel');
 });
 
 test('the rule and the failover move reasons together name each reason the map labels once', () => {

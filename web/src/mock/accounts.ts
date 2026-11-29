@@ -85,6 +85,9 @@ export const SUNSET_FLAGGED_AGO = 4 * HOUR;
  *  started three days before the end. */
 export const SUNSET_WEEK_RESETS_IN = 4 * DAY - SUNSET_END_AGO;
 
+/** The router's hold sentence for a 429 of the usage endpoint, which names the endpoint alone. */
+export const USAGE_HOLD_SENTENCE = 'the usage endpoint rate-limited the account';
+
 /**
  * The poll snapshots the story writes by hand for its paired rows, by account id, each a function of the row. Above the
  * account list, which reads them while the module loads.
@@ -99,10 +102,9 @@ const SNAPSHOT_OF: Readonly<Record<string, (a: Pick<Account, 'id'>) => QuotaSnap
   reserve: (a) => failedSinceClean(a.id, RESERVE_CLEAN_AGO, ago(RESERVE_POLLED_AGO), 'usage request rejected with status 503'),
   // Past thirty minutes of 429s, so the poll_backoff condition holds for this one.
   secondary: (a) => {
+    // The deadline rides the snapshot as the poll's next attempt.
     const nextAttemptAt = ahead(4 * MINUTE);
-    // The router's hold sentence names the endpoint alone, and the deadline rides the snapshot as the poll's next
-    // attempt.
-    const lastError = 'the usage endpoint rate-limited the account';
+    const lastError = USAGE_HOLD_SENTENCE;
     return {
       ...QUOTA_SNAPSHOT_SAMPLE,
       accountId: a.id,
@@ -125,10 +127,11 @@ const SNAPSHOT_OF: Readonly<Record<string, (a: Pick<Account, 'id'>) => QuotaSnap
 const SPEND_RESET_ESTIMATE = endOfMonth(NOW);
 
 /**
- * A story account as written: the account view's shape, its subscription's plan word left to the final map, and the
- * scopes of its stored sign-in where they are not the login's, which no route answers and the grants read.
+ * A story account as written: the account view's shape, its subscription's plan word left to the final map, the scopes
+ * of its stored sign-in where they are not the login's, which no route answers and the grants read, and whether its
+ * usage endpoint rate-limits it, which no route answers either and the first poll behind a confirm reads.
  */
-type Seed = Omit<Account, 'subscription'> & { scopes?: readonly string[]; subscription: Omit<Subscription, 'plan'> | null };
+type Seed = Omit<Account, 'subscription'> & { scopes?: readonly string[]; subscription: Omit<Subscription, 'plan'> | null; usageRateLimited?: true };
 
 /** The credential of a row that holds no token. */
 export const NO_CREDENTIAL: Account['credential'] = { accessTokenExpiresAt: null, lastError: null, lastRefreshAt: null, quarantined: false, refreshTokenExpiresAt: null };
@@ -248,6 +251,8 @@ const SEEDS = [
       refreshTokenExpiresAt: ahead(31 * DAY),
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_pro', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: ago(30 * DAY), trialEndsAt: ahead(8 * DAY), endsAt: ahead(5 * DAY) },
+    // The 429s of its poll's snapshot go on past a confirm, so the first poll behind one meets a 429 too.
+    usageRateLimited: true,
     requests: { last24h: 0, last7d: 0, lifetime: 1_140 },
     cooldowns: [
       {
@@ -690,7 +695,7 @@ function resolvedPlan(a: Pick<Seed, 'subscription' | 'usageBased'>): PlanWord | 
 /** Each row's last reading as the final map builds it, ahead of the state's withholding. */
 const READINGS = new Map<string, Pick<Account, 'fableWindow' | 'windows'>>();
 
-export const ACCOUNTS: Account[] = SEEDS.map(({ scopes, ...a }: Seed) => {
+export const ACCOUNTS: Account[] = SEEDS.map(({ scopes, usageRateLimited, ...a }: Seed) => {
   const subscription: Subscription | null = a.subscription && { ...a.subscription, plan: resolvedPlan(a) };
   // Standing in for the router, which answers each window's lead toward the earlier of its reset and the account's end,
   // and none for a window with no share.
@@ -719,6 +724,8 @@ export const lastReadingOf = (a: Account): Pick<Account, 'fableWindow' | 'window
 export const SAMPLED_WINDOWS: ReadonlyMap<string, RateLimitWindow[]> = new Map(SEEDS.map((s) => [s.id, readWindows(s)]));
 
 export const accountById = new Map(ACCOUNTS.map((a) => [a.id, a]));
+/** The ids of the story's accounts whose usage endpoint rate-limits them. */
+export const USAGE_RATE_LIMITED_IDS: ReadonlySet<string> = new Set(SEEDS.filter((s: Seed) => s.usageRateLimited === true).map((s) => s.id));
 /**
  * The unit a pin's burn reads on the account it sits on: dollars on an API key or a usage-based seat, which has no plan
  * window, else a share of the account's own window, and none on an account the registry lacks.

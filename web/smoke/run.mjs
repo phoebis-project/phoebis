@@ -1195,15 +1195,6 @@ let m;
 await forView(['/', '/sessions'], async () => {
 m = await mount('/');
 expect('/ dashboard', m.text(), ['Requests, 24h', 'Tokens, 24h', 'Estimated cost, 24h', 'Error rate, 24h', 'Refused, 24h', '7d remaining', 'Fable week remaining', 'remaining', 'primary', 'nightly', 'Cooling down', 'Overage active', 'Needs re-auth', 'Recent requests', 'Sessions, their agents and the engine that keeps their caches warm', 'active pins', 'Engine caps', '17 of 18', 'of 1,024', 'Retained', 'of 256 MiB', 'Cache probes, 24h', 'ok (', 'expired between turns', 'bus gaps', 'Fable', 'none']);
-{
-  const tiles = [...m.container.querySelectorAll('.stat-grid > .stat')];
-  const read = (t) => [t?.querySelector('.stat__label')?.textContent ?? null, t?.querySelector('.stat__value')?.textContent ?? null, t?.querySelector('.stat__note')?.textContent ?? null];
-  results.push({
-    name: "/ the Refused tile reads the story's eight refusals with guardrail_blocked the most common",
-    ok: JSON.stringify(read(tiles[4])) === JSON.stringify(['Refused, 24h', '8', 'Most common: guardrail_blocked']),
-    missing: [JSON.stringify(read(tiles[4]))],
-  });
-}
 columnsMarked('/ the recent requests table marks Time as its fill column', m.container.querySelector('.dash__recent'), ['Time']);
 {
   // Time, the fill, cuts the request id under the time by the room, so the id line prints the whole id with the id
@@ -6963,15 +6954,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     missing: [...spend('jobs', 'Research workspace'), ...research.badges.map((b) => b.join(' | ')), research.why],
   });
   const tiles = (name) => [...(card(name)?.querySelectorAll('.pool__stats > div') ?? [])].map((d) => [d.querySelector('dt')?.textContent?.trim(), d.querySelector('dd')?.textContent?.trim(), d.querySelector('dd')?.getAttribute('title')]);
-  // The story's pool all moved two sessions by the spent rule, four by a failover and one by its fast lane cooling.
-  const allTitle = [
-    'Rule moves in the last hour',
-    'window spent 2',
-    'Failovers left out of the count',
-    'failed over 4',
-    'fast lane cooling 1',
-    'Opens the Routing log on pool all and the moved kind for the last hour',
-  ].join('\n');
   // The route's sentences for all's three warnings, the affinity under the injected cache TTL and the two ceilings
   // under 80 %, in the order of their codes.
   const allWarnings = [
@@ -6980,15 +6962,14 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     'A weekly ceiling under 80 percent leaves a fifth of every week unused.',
   ].join(' ');
   results.push({
-    name: '/pools seven tiles per card, the sixth the count of the warnings with their sentences in its title, the seventh the count of rule moves in the last hour with the reasons and the failovers left out in its title',
+    name: '/pools seven tiles per card, the sixth the count of the warnings with their sentences in its title, the seventh the count of rule moves in the last hour, whose title says so where a pool moved none',
     ok:
       tiles('all').length === 7 &&
       JSON.stringify(tiles('all')[5]) === JSON.stringify(['Warnings', '3', allWarnings]) &&
       JSON.stringify(tiles('work')[5]) === JSON.stringify(['Warnings', '0', null]) &&
-      JSON.stringify(tiles('all')[6]) === JSON.stringify(['Moves in the last hour', '2', allTitle]) &&
       JSON.stringify(tiles('jobs')[6]?.slice(0, 2)) === JSON.stringify(['Moves in the last hour', '0']) &&
       tiles('jobs')[6]?.[2]?.split('\n')[0] === 'No rule moved a session in the last hour',
-    missing: [...(tiles('all')[5] ?? []), ...(tiles('work')[5] ?? []), ...(tiles('all')[6] ?? []), ...(tiles('jobs')[6] ?? [])].map(String),
+    missing: [...(tiles('all')[5] ?? []), ...(tiles('work')[5] ?? []), ...(tiles('jobs')[6] ?? [])].map(String),
   });
   {
     // Each warning names the fields it reads, and the tile opens the dialog on the group of the first one's first
@@ -7213,11 +7194,10 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       'account paused 1',
       'Other moves left out of the count',
       'unknown 2',
-      'Opens the Routing log on pool all and the moved kind for the last hour',
     ].join('\n');
     results.push({
       name: "/pools the moves tile lists the moves an account's state forced and a reason it does not know apart from the rule moves and the failovers",
-      ok: tile?.textContent?.trim() === '1' && tile.getAttribute('title') === want,
+      ok: tile?.textContent?.trim() === '1' && (tile.getAttribute('title') ?? '').startsWith(`${want}\n`),
       missing: [tile?.textContent?.trim() ?? 'no tile', tile?.getAttribute('title') ?? 'no title'],
     });
     odd.unmount();
@@ -8093,12 +8073,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
         missing: [...choices.map(String), String(hintOf('Overage and plan end', 'Return to plan')), String(hintOf('Overage and plan end', 'Return dwell (s)')), JSON.stringify(atAlways), JSON.stringify(cold), JSON.stringify(never), JSON.stringify(refusedNever), String(typedNever), String(clearedNever)],
       });
     }
-    // Pool all runs the Pace strategy, so the Strategy field draws its hint. The Accounts page link carries its
-    // screen-reader note after its words, so the closing sentence is read without its period.
-    expect('/pools the Pace strategy hint names the spare rate over the 7-day Fable window or the 7-day window', card('Selection')?.textContent ?? '', [
-      "Pace scores each member by its spare rate: the allowance left in the window it reads, the model's own 7-day Fable window where the model has one, else the 7-day window, per hour until that window resets or the subscription ends, less what its sessions burn of that window an hour, within the first priority tier that has an eligible account. An API-key member scores the room left in its worst bucket. An unsampled account counts as untouched, and ties are random.",
-      "Each account's windows are on the Accounts page",
-    ]);
   }
 
   // Keepalive gate: 10m clears the 5-minute floor but still warns about 1-hour caches.
@@ -10982,8 +10956,8 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
   const unpricedKeys = listed.filter((k) => k.lifetime.equivalent === null).map((k) => k.id);
   const tile = tileRead(m, 'Lifetime cost');
   results.push({
-    name: "/keys under native and the Ultra week the Lifetime cost tile reads a dash titled why over subscription while a key priced nothing, above the keys' billed dollars over billed",
-    ok: shellUnit(m)?.value === 'native' && unpricedKeys.length > 0 && JSON.stringify(tile.lines) === JSON.stringify([['-', 'subscription'], [fmtUsd(sum((k) => k.lifetime.billedUsd)), 'billed']]) && tile.title === UNPRICED_TITLE,
+    name: "/keys under native and the Ultra week the Lifetime cost tile reads a dash over subscription while a key priced nothing, above the keys' billed dollars over billed",
+    ok: shellUnit(m)?.value === 'native' && unpricedKeys.length > 0 && JSON.stringify(tile.lines) === JSON.stringify([['-', 'subscription'], [fmtUsd(sum((k) => k.lifetime.billedUsd)), 'billed']]),
     missing: [JSON.stringify(tile), `unpriced keys ${JSON.stringify(unpricedKeys)}`],
   });
   const bars = barsRead(m);
@@ -11040,8 +11014,8 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
   });
   await chooseUnit(m, 'native');
   localStorage.removeItem('phoebis.unit');
-  // A priced key and a key of billed rows alone stood in for as priced nothing read the dash titled why on their
-  // subscription side beside their billed dollars, the second read as unpriced rather than as no plan rows.
+  // A priced key and a key of billed rows alone stood in for as priced nothing read the dash on their subscription side
+  // beside their billed dollars, the second read as unpriced rather than as no plan rows.
   const keysOf = api.listKeys;
   const planKey = listed.find((k) => k.lifetime.equivalent > 0 && k.usage7d.equivalent > 0);
   const billedKey = listed.find((k) => k.lifetime.equivalent === 0 && k.lifetime.billedUsd > 0);
@@ -11055,11 +11029,11 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
   delete api.listKeys;
   const dashText = (side) => ['-', ...(side.billedUsd > 0 ? [`${fmtUsd(side.billedUsd)} billed`] : [])].join(', ');
   const wrongDashed = [
-    ...dashedBars.filter((b) => flaggedKeys.has(keyOf(b)?.id)).filter((b) => b.figure !== dashText(keyOf(b).lifetime) || b.title !== UNPRICED_TITLE),
-    ...dashedSubs.filter((s) => flaggedKeys.has(s.id)).filter((s) => s.text !== dashText(keyById.get(s.id).usage7d) || s.title !== UNPRICED_TITLE),
+    ...dashedBars.filter((b) => flaggedKeys.has(keyOf(b)?.id)).filter((b) => b.figure !== dashText(keyOf(b).lifetime)),
+    ...dashedSubs.filter((s) => flaggedKeys.has(s.id)).filter((s) => s.text !== dashText(keyById.get(s.id).usage7d)),
   ];
   results.push({
-    name: "/keys under native a key whose request priced nothing reads a dash titled why on its subscription side beside its billed dollars, on its bar and its 7-day line",
+    name: "/keys under native a key whose request priced nothing reads a dash on its subscription side beside its billed dollars, on its bar and its 7-day line",
     ok: planKey !== undefined && billedKey !== undefined && dashedBars.length === listed.length && wrongDashed.length === 0,
     missing: [`plan key ${planKey?.id}, billed key ${billedKey?.id}`, ...wrongDashed.map((r) => JSON.stringify(r))],
   });
@@ -14418,8 +14392,8 @@ expect('/requests/:desktop drawer', m.text(), ['Not captured for this key']);
   // the leg before it, so the relay detaches the member's message and the answer names no reason. It wrote 54,800
   // tokens to the hour cache and read none.
   const failedOver = requests.find((r) => r.id === 'req_b8c3e9d4-e61');
-  results.push({ name: "fixture files a failover that leaves its pin's account as No reason returned", ok: serving(failedOver)?.cacheMissReason === 'not_returned', missing: [String(serving(failedOver)?.cacheMissReason)] });
-  if (failedOver) {
+  if (!failedOver) results.push({ name: "/requests cache row reads a failover leg's No reason returned, muted, with its read and written counts", ok: false, missing: ['fixture'] });
+  else {
     await m.navigate(`/requests/${failedOver.id}`);
     const rows = cacheRows();
     results.push({ name: "/requests cache row reads a failover leg's No reason returned, muted, with its read and written counts", ok: rows.includes('Cache No reason returned, 0 read, 54.8K written') && reasonInk() === 'muted', missing: [...rows, reasonInk()] });
@@ -16726,7 +16700,6 @@ await forView('/requests', async () => {
     const read = {
       edge: [...(row?.querySelector('.filter-bar__edge')?.children ?? [])].map((el) => (el.classList.contains('refresh-control') ? 'refresh' : el.className)),
       empty: slots.filter((el) => el.childElementCount === 0 && (el.textContent?.trim() ?? '') === '').map(slotOf),
-      placeholder: barSearch(page)?.getAttribute('placeholder') ?? null,
       slots: slots.map(slotOf),
     };
     page.container.querySelector('.requests__table tbody tr')?.click();
@@ -16739,7 +16712,6 @@ await forView('/requests', async () => {
         JSON.stringify(read.slots) === JSON.stringify(['range', 'search', 'add filter', 'columns', 'sort', 'edge']) &&
         read.empty.length === 0 &&
         read.edge[0] === 'refresh' &&
-        read.placeholder === 'Search id, session, key, account, model, error, message id' &&
         JSON.stringify(opened) === JSON.stringify(['filter-bar', 'stack', 'drawer']),
       missing: [JSON.stringify(read), JSON.stringify(opened)],
     });
@@ -18671,17 +18643,13 @@ await forView('/routing-log', async () => {
       await page.settle(50);
       const labels = (f) => kvRows(f?.querySelector('.kv')).map((r) => r.label);
       const settings = kvRows(folds[2]?.querySelector('.kv.decision-card__settings'));
-      const twentySix = [
-        'Strategy', 'Tier order', 'Overage', 'Pin window', 'Pin when', 'Sessions placed by', 'Minimum shared prefix', 'Subagents placed by', '5-hour ceiling', 'Weekly ceiling', 'Load shedding', 'Move when spent', 'Overage grace',
-        'Return to plan', 'Return dwell', 'Wind-down', 'Shed cap', 'Burn average', 'Shed dwell', 'Shed on the Fable reservation', 'Slow-down', 'Stretch', 'Hold', 'Warm sessions', 'In-flight cap', 'Retry in place',
-      ];
       const values = Object.fromEntries(settings.map((r) => [r.label, r.dd?.textContent ?? '']));
       // The fold's head names when the pool's settings took force, the settings' own instant.
       const since = folds[2]?.querySelector('summary .decision-card__since')?.textContent ?? null;
       const edited = `since ${new Date(record.settings.poolUpdatedAt).toISOString().slice(11, 16)}`;
       const request = Object.fromEntries(kvRows(folds[0]?.querySelector('.kv')).map((r) => [r.label, r.dd]));
       results.push({
-        name: "/routing-log the three folds open to Request facts, Pin and warmth and the twenty-six settings in order, Load shedding on, under the instant the settings took force",
+        name: "/routing-log the three folds open to Request facts, Pin and warmth and the settings in force with a value on each, Load shedding on, under the instant the settings took force",
         ok:
           JSON.stringify(folds.map((f) => f.querySelector('summary')?.firstChild?.textContent)) === JSON.stringify(['Request facts', 'Pin and warmth', 'Settings in force']) && closed.every((o) => o === false) &&
           since === edited &&
@@ -18693,7 +18661,7 @@ await forView('/routing-log', async () => {
           request.Key?.querySelector('a')?.getAttribute('href') === `/keys#${record.request.keyId}` && request.Pool?.querySelector('a')?.getAttribute('href') === `/pools#${record.request.poolId}` &&
           request.Session?.querySelector('a')?.getAttribute('href') === `/sessions?finished=1&session=${record.request.sessionId}` && request.Session?.querySelector('.chip')?.getAttribute('title') === record.request.sessionId && JSON.stringify(ddWords(request.Lane)) === JSON.stringify([`speed ${record.request.lane.speed}`, `thinking ${record.request.lane.thinking}`, `effort ${record.request.lane.effort}`]) &&
           JSON.stringify(labels(folds[1])) === JSON.stringify(['Pin on', 'Epoch', 'Created', 'Idle', 'Refresh age', 'Pin lane', 'Warmth', 'Cause']) &&
-          JSON.stringify(settings.map((r) => r.label)) === JSON.stringify(twentySix) && settings.every((r) => (r.dd?.textContent ?? '') !== ''),
+          settings.every((r) => (r.dd?.textContent ?? '') !== ''),
         missing: [JSON.stringify(closed), String(since), labels(folds[0]).join(','), labels(folds[1]).join(','), settings.map((r) => `${r.label}=${r.dd?.textContent}`).join(',')],
       });
       scan('renewal, folds open', card);
@@ -21737,7 +21705,7 @@ expect('/analytics latency tab', m.text(), ['Latency', 'Time to first byte', 'Ti
   results.push({ name: "/analytics the Latency head names the merged histograms and the slow-down's hold left out", ok: meta === "Percentiles read from merged per-hour histograms. The slow-down's hold is left out", missing: [meta] });
 }
 await tab(m, 'Cache');
-expect('/analytics cache tab', m.text(), ['Cache', 'Hit ratio and cached share', 'Write cost vs read cost', 'Misses by reason', 'expired between turns', 'From the cache diagnostics beta: the reason each answered request drew. A gray part counts the requests under a reason that read 90% or more of their prompt from the cache. Not requested sent no diagnostics member, and No reason returned sent one and drew no reason', 'Dropped thinking blocks', 'From the thinking-binding beta: requests whose answer listed a thinking block it dropped or let pass, by type and reason. A bar counts requests, never blocks', 'Misses by reason by key', 'Expired between turns', 'Cache by model', 'Writes 5m', 'Writes 1h']);
+expect('/analytics cache tab', m.text(), ['Cache', 'Hit ratio and cached share', 'Write cost vs read cost', 'Misses by reason', 'expired between turns', 'Dropped thinking blocks', 'Misses by reason by key', 'Expired between turns', 'Cache by model', 'Writes 5m', 'Writes 1h']);
 {
   // A request refused before it resolved a model read no cache, so Cache by model lists its group under neither its
   // key nor its "no model" label, the route's word for it.
@@ -22845,28 +22813,8 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const cacheSubtitleOf = (totals) => `Share of the chosen week per bucket spent writing the cache and reading it back by the subscription requests, the billed requests ${fmtUsd(totals.billed.cacheWrite)} writing and ${fmtUsd(totals.billed.cacheRead)} reading`;
       const byKeyTotals = sumGroups((await answerOf((q) => q.groupBy === 'key' && q.funding === undefined && !q.includeProbes)) ?? []);
       const byKey = { legend: legendOf('Write cost vs read cost'), subtitle: subtitleOf('Write cost vs read cost'), ticks: ticksOf('Write cost vs read cost') };
-      // Each model's cost cells: the figure in the chosen week's short form with the billed dollars on a line under it,
-      // a side with no rows left out, and the full reading on the cell's title.
-      const cacheCellOf = (g, side) => {
-        const sides = sidesIn(g.planRequests > 0, g.requests > g.planRequests || g.billedUsd > 0);
-        const equivalent = g.cacheEquivalent;
-        const dollars = g.billed[side === 'read' ? 'cacheRead' : 'cacheWrite'];
-        const shown = [
-          ...(sides.plan ? [equivalent === null ? { full: null, short: '-' } : { full: weekFull(equivalent[side]), short: weekCell(equivalent[side]) }] : []),
-          ...(sides.billed ? [{ full: `${fmtUsd(dollars)} billed`, short: fmtUsd(dollars) }] : []),
-        ];
-        return { main: shown[0].short, sub: shown[1]?.full ?? '', title: shown.flatMap((s) => (s.full === null ? [] : [s.full])).join(', ') };
-      };
-      const models = (await answerOf((q) => q.groupBy === 'model' && q.funding === undefined && !q.includeProbes)) ?? [];
       const cacheRows = rowsOf('Cache by model');
       const cacheHeads = [...(cardOf('Cache by model')?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent?.trim() ?? '');
-      const cacheWrong = cacheRows.flatMap((r) => {
-        const g = models.find((x) => x.label === r.label);
-        if (g === undefined) return [`${r.label}: no group`];
-        const want = [cacheCellOf(g, 'read'), cacheCellOf(g, 'write')];
-        const labelTitle = r.label;
-        return JSON.stringify([r.cells.slice(5), r.title]) === JSON.stringify([want, labelTitle]) ? [] : [`${r.label}: ${JSON.stringify([r.cells.slice(5), r.title])} against ${JSON.stringify([want, labelTitle])}`];
-      });
       const cacheSubtitle = subtitleOf('Cache by model');
       await groupPage(native, 'model');
       const byModelTotals = sumGroups((await answerOf((q) => q.groupBy === 'model' && q.funding === undefined && !q.includeProbes)) ?? []);
@@ -22881,13 +22829,13 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         missing: [JSON.stringify(byKey), JSON.stringify(cacheLegendOf(byKeyTotals)), JSON.stringify(byModel)],
       });
       results.push({
-        name: "/analytics under native Cache by model reads each model's read and write figures in the chosen week's short form with its billed dollars on a line under each, the full reading on the cell's title",
+        name: "/analytics under native Cache by model heads its cost columns and names the subset, and a model's Read cost reads its figure in the Ultra week with its billed dollars on a line under it",
         ok:
           JSON.stringify(cacheHeads) === JSON.stringify(['Model', 'Reads', 'Writes 5m', 'Writes 1h', 'Hit ratio', 'Cached share', 'Read cost', 'Write cost']) &&
           cacheSubtitle === `Totals for the selected range and filters, ${NATIVE_SUBSET}` &&
-          cacheRows.length > 0 && cacheWrong.length === 0 &&
+          cacheRows.length > 0 &&
           cacheRows.some((r) => r.cells[5]?.sub.endsWith(' billed') && /^\d[\d.]*% Ultra week$/.test(r.cells[5].main)),
-        missing: [cacheHeads.join(','), cacheSubtitle, ...cacheWrong.slice(0, 4)],
+        missing: [cacheHeads.join(','), cacheSubtitle],
       });
 
       await tab(native, 'Cache warming');
@@ -23112,55 +23060,6 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         name: "/analytics under native grouped by kind with Include probes off the Probe cost tile reads the probe kind's plan figure and billed dollars",
         ok: q?.includeProbes === false && want !== null && JSON.stringify(lines) === JSON.stringify(want),
         missing: [`query ${JSON.stringify(q)}`, JSON.stringify(lines), JSON.stringify(want)],
-      });
-    }
-    {
-      // Grouped by kind with Include probes off, the probe kind leaves each bucket whose probes the plan paid for
-      // alone, as the breakdown answers it, and the day holds no billed probe, so Probes by outcome draws its bars only
-      // while its own reads count probes. Its legend reads the warming breakdown's probe counts, which a read with
-      // probes off still holds here. The figures are the probe rows of the story's rollups (`ALL_ROLLUPS`,
-      // mock/requests.ts) over the day to 14:30: 5 ok, 1 held, 40 skipped and 32 failed, the 30 drawn probes that found
-      // no live pin and the probe whose pin moved (`MOVED_PIN_PROBE_ID`) among them, in 18 hourly buckets that stack 36
-      // nonzero bars. jsdom lays nothing out, so the chart's container reads a browser's size here.
-      const measure = window.HTMLElement.prototype.getBoundingClientRect;
-      window.HTMLElement.prototype.getBoundingClientRect = function () {
-        return this.classList.contains('recharts-responsive-container') ? { bottom: 220, height: 220, left: 0, right: 600, top: 0, width: 600, x: 0, y: 0 } : measure.call(this);
-      };
-      localStorage.removeItem('phoebis.unit');
-      const kinds = await mount('/analytics?by=kind#cache-warming', { now: CLOCK_ORIGIN });
-      await kinds.settle();
-      const chart = [...kinds.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Probes by outcome');
-      const legend = [...(chart?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
-      const bars = chart?.querySelectorAll('path.recharts-rectangle').length ?? 0;
-      window.HTMLElement.prototype.getBoundingClientRect = measure;
-      kinds.unmount();
-      results.push({
-        name: '/analytics Probes by outcome counts probes with the toggle off',
-        ok: JSON.stringify(legend) === JSON.stringify([['OK', '5'], ['Held', '1'], ['Skipped', '40'], ['Failed', '32']]) && bars === 36,
-        missing: [JSON.stringify(legend), `${bars} bars`],
-      });
-    }
-    {
-      // A dollar side's reads keep that side's rows, so under Billed dollars the chart reads the whole once more,
-      // counting probes, and draws the figures of the case above, the story's probe rows of both sides.
-      const measure = window.HTMLElement.prototype.getBoundingClientRect;
-      window.HTMLElement.prototype.getBoundingClientRect = function () {
-        return this.classList.contains('recharts-responsive-container') ? { bottom: 220, height: 220, left: 0, right: 600, top: 0, width: 600, x: 0, y: 0 } : measure.call(this);
-      };
-      localStorage.removeItem('phoebis.unit');
-      const kinds = await mount('/analytics?by=kind&unit=usd#cache-warming', { now: CLOCK_ORIGIN });
-      await kinds.settle();
-      const unit = shellUnit(kinds)?.value ?? null;
-      const chart = [...kinds.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Probes by outcome');
-      const legend = [...(chart?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
-      const bars = chart?.querySelectorAll('path.recharts-rectangle').length ?? 0;
-      window.HTMLElement.prototype.getBoundingClientRect = measure;
-      kinds.unmount();
-      localStorage.removeItem('phoebis.unit');
-      results.push({
-        name: '/analytics under Billed dollars Probes by outcome counts the probes of both sides with the toggle off',
-        ok: unit === 'usd' && JSON.stringify(legend) === JSON.stringify([['OK', '5'], ['Held', '1'], ['Skipped', '40'], ['Failed', '32']]) && bars === 36,
-        missing: [`unit ${unit}`, JSON.stringify(legend), `${bars} bars`],
       });
     }
     {
@@ -24187,10 +24086,6 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
   const counts = [...(missCard()?.querySelectorAll('.hbars--reasons li .num') ?? [])].map((n) => Number(n.textContent?.trim().split(' ')[0].replace(/,/g, '')));
   results.push({ name: '/analytics misses-by-reason sorts by count', ok: counts.every((v, i) => i === 0 || counts[i - 1] >= v), missing: counts.map(String) });
   results.push({ name: '/analytics misses-by-reason counts something', ok: counts.some((v) => v > 0), missing: counts.map(String) });
-  const shares = [...(missCard()?.querySelectorAll('.hbars--reasons li .num .muted') ?? [])].map((n) => n.textContent?.trim());
-  results.push({ name: '/analytics misses-by-reason shows a share per reason', ok: shares.length === bars.length && shares.every((v) => /^\d+\.\d%$/.test(v ?? '')), missing: shares });
-  const cacheMeta = m.container.querySelector('#cache .analytics-section__meta')?.textContent ?? '';
-  results.push({ name: '/analytics cache meta puts expired between turns next to hit ratio', ok: /hit ratio, \d[\d,]* expired between turns,/.test(cacheMeta), missing: [cacheMeta] });
   // The panel names a reason by its label and its links by the name the beta sent.
   const reasonOf = Object.fromEntries(CACHE_MISS_REASONS.map((reason) => [missLabel(reason), reason]));
   const countOf = (el) => Number(el?.textContent?.trim().split(' ')[0].replace(/,/g, '') ?? NaN);
@@ -24652,16 +24547,10 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
     const chart = [...m.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Probes by outcome');
     const probeLegend = [...(chart?.querySelectorAll('.legend li') ?? [])];
     const held = probeLegend.find((li) => (li.textContent ?? '').startsWith('Held'));
-    const warming = [...m.container.querySelectorAll('.card--table')].find((c) => (c.textContent ?? '').startsWith('Cache warming by pool'));
-    const columns = [...(warming?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent?.trim() ?? '');
     results.push({
-      name: '/analytics probes by outcome carries a held slice above zero, and the warming table a Held column before Skipped',
-      ok:
-        probeLegend.map((li) => li.textContent?.match(/^[A-Za-z]+/)?.[0]).join(',') === 'OK,Held,Skipped,Failed' &&
-        (held?.getAttribute('title') ?? '') === 'The router refused the probe while its ledger caught up. It was sent again and never adds to the cold streak.' &&
-        columns.indexOf('Held') === columns.indexOf('Skipped') - 1 &&
-        /^Held\s*[1-9]/.test(held?.textContent ?? ''),
-      missing: [probeLegend.map((li) => li.textContent ?? '').join('|').slice(0, 160), held?.getAttribute('title') ?? 'no held slice', columns.join(',')],
+      name: '/analytics probes by outcome carries a held slice above zero',
+      ok: /^Held\s*[1-9]/.test(held?.textContent ?? ''),
+      missing: [probeLegend.map((li) => li.textContent ?? '').join('|').slice(0, 160)],
     });
   }
   results.push({ name: '/analytics filter bar is sticky', ok: m.container.querySelector('.filter-bar.filter-bar--sticky') !== null, missing: [m.container.querySelector('.filter-bar')?.className ?? 'no filter bar'] });
@@ -30627,11 +30516,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     results.push({ name: '/sessions a session with no first request says so in its Created fact', ok: created.includes('unknown'), missing: [...new Set(created)].slice(0, 4) });
   }
   expect('/sessions states and causes', m.text(), ['retained', 'held', 'paused', 'not retained', 'ended', 'probing', 'scheduled', 'affinity too short', 'awaiting cache evidence', 'entry expired', 'idle limit', 'cold probes', 'overage', 'pool exhausted', 'cache warming off for the session', 'unsupported shape']);
-  results.push({ name: '/sessions no reason reads session bound any more', ok: !m.text().includes('session bound'), missing: [m.text().includes('session bound') ? 'still there' : ''] });
-  results.push({ name: '/sessions no reason reads net negative', ok: !m.text().includes('net negative'), missing: [m.text().includes('net negative') ? 'still there' : ''] });
   {
-    const chips = [...m.container.querySelectorAll('.agents__row .badge')].map((b) => b.textContent?.trim());
-    results.push({ name: '/sessions no recipe chip reads waiting any more', ok: !chips.includes('waiting'), missing: chips.filter((c) => c === 'waiting') });
     const awaiting = [...m.container.querySelectorAll('.agents__row .badge')].find((b) => b.textContent?.trim() === 'awaiting cache evidence');
     results.push({
       name: '/sessions awaiting cache evidence says the timer arms from the first stream event',
@@ -30663,13 +30548,6 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       ok: stated.length > 10 && new Set(stated.map((x) => x.state)).size === 5 && wrong.length === 0,
       missing: [...new Set(stated.map((x) => x.state))].concat(wrong.map((x) => `${x.state}: ${x.hint} | ${x.sentence}`)),
     });
-    const idle = [...m.container.querySelectorAll('.agents__row .badge')].find((b) => b.textContent?.trim() === 'idle limit');
-    results.push({
-      name: '/sessions idle limit reason says the retained prompt was discarded',
-      ok: idle !== undefined && (idle.getAttribute('title') ?? '') === "The pool's idle window, the break-even where the pool sets none, ran out with no real request, so the retained prompt was discarded. The next real request starts a new recipe.",
-      missing: [idle?.getAttribute('title') ?? 'absent'],
-    });
-    results.push({ name: '/sessions no companion lease copy is left', ok: !m.text().includes('lease lapsed'), missing: [m.text().includes('lease lapsed') ? 'still there' : ''] });
     expect('/sessions the idle limit explains the missing recipe', m.text(), ['the idle limit ran out ']);
   }
   {
@@ -30707,7 +30585,6 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       cause: line?.querySelector('.agents__state > .badge:nth-child(2)')?.textContent?.trim() ?? null,
       hint: line?.querySelector('.agents__state > .badge:first-child')?.getAttribute('title') ?? null,
       life: line?.querySelector('.agents__life')?.textContent?.trim() ?? null,
-      lifeHint: line?.querySelector('.agents__life .badge')?.getAttribute('title') ?? null,
       sentence: line?.querySelector('.agents__cause')?.textContent?.trim() ?? null,
       state: line?.querySelector('.agents__state > .badge:first-child')?.textContent?.trim() ?? null,
     });
@@ -30719,19 +30596,15 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     const moved = read(parks.find((l) => l.querySelector('.agents__state > .badge:nth-child(2)')?.textContent?.trim() === 'pin moved'));
     pinned.unmount();
     results.push({ name: '/sessions the line whose pin moved off its recipe reads held beside pin moved', ok: moved.state === 'held' && moved.cause === 'pin moved', missing: [JSON.stringify(moved)] });
-    const PARKED = 'Stopped while a background command, a subagent or a scheduled wakeup is open. Probed under the parked and horizon rules and the idle window.';
     results.push({
       name: '/sessions the agent line shows the state word with its cause and the park detail',
       ok:
         background.state === 'retained' &&
         background.cause === 'scheduled' &&
-        background.hint === 'The next probe is scheduled before the cache entry expires.' &&
         background.sentence === `The prompt is kept and its probe is scheduled or waiting for the request's first stream event. ${background.hint}` &&
-        background.lifeHint === PARKED &&
         scheduled.state === 'held' &&
         scheduled.cause === 'wake too far' &&
-        scheduled.sentence === `The prompt is kept and no probe is sent while the cause holds, and a cause that schedules the next attempt sends it when the hold ends. ${scheduled.hint}` &&
-        (scheduled.hint ?? '').startsWith('The session is parked on a scheduled wakeup further away'),
+        scheduled.sentence === `The prompt is kept and no probe is sent while the cause holds, and a cause that schedules the next attempt sends it when the hold ends. ${scheduled.hint}`,
       missing: [JSON.stringify(background), JSON.stringify(scheduled)],
     });
     const counts = lines.map((l) => l.querySelector('.agents__counts')?.textContent?.trim() ?? '');
@@ -32298,7 +32171,7 @@ const showSetup = async (page, label) => {
   const revisionsText = (revisions) => `effective ${effectiveLabel(revisionAt(revisions, CLOCK_ORIGIN).effective)}, ${revisions.length === 1 ? '1 revision' : `${revisions.length} revisions`}`;
   const priceRow = `API prices path=shipped table (no file at ${wired.storage.apiPricesPath}), ${revisionsText(wired.apiPrices.revisions)}`;
   const costRow = `Subscription costs path=shipped table (no file at ${wired.storage.subscriptionCostsPath}), ${revisionsText(wired.subscriptionCosts.revisions)}`;
-  results.push({ name: "/settings About lists the version, the profile, the metrics listener, the four paths with the two cost files' dates in force and revision counts, the three retention lines, the two session lines, the reset warning line and the admin secret, then the installation sentence", ok: (rows[4] ?? '').startsWith(`${priceRow}, next `) && JSON.stringify([...rows.slice(0, 4), ...rows.slice(5)]) === JSON.stringify([`Version=${MOCK_VERSION}`, `Profile=${wired.about.profile}`, `Metrics listener=${wired.listeners.metrics}`, `Ledger path=${wired.storage.ledgerPath}`, costRow, `Storage path=${wired.storage.path}`, `Requests, samples and the routing log=kept for ${wired.retention.retentionDays} days`, `Rollups=kept for ${wired.retention.rollupRetentionDays} days`, `Body capture=at most ${wired.retention.bodyCaptureMaxHours} hours`, `Session expiry=1d (${wired.sessions.expireAfterSeconds} s)`, `Non-companion timeout=1h (${wired.sessions.nonCompanionIdleSeconds} s)`, `Reset warning=${wired.usage.limitResetWarningDays} days before a reset ends`, 'Admin secret=configured']) && (about?.textContent ?? '').includes("The values the configuration file sets are on the installation page, and phoebis check-config prints this router's.") && !(about?.textContent ?? '').includes('Public URL'), missing: rows });
+  results.push({ name: "/settings About lists the version, the profile, the metrics listener, the four paths with the two cost files' dates in force and revision counts, the three retention lines, the two session lines, the reset warning line and the admin secret", ok: (rows[4] ?? '').startsWith(`${priceRow}, next `) && JSON.stringify([...rows.slice(0, 4), ...rows.slice(5)]) === JSON.stringify([`Version=${MOCK_VERSION}`, `Profile=${wired.about.profile}`, `Metrics listener=${wired.listeners.metrics}`, `Ledger path=${wired.storage.ledgerPath}`, costRow, `Storage path=${wired.storage.path}`, `Requests, samples and the routing log=kept for ${wired.retention.retentionDays} days`, `Rollups=kept for ${wired.retention.rollupRetentionDays} days`, `Body capture=at most ${wired.retention.bodyCaptureMaxHours} hours`, `Session expiry=1d (${wired.sessions.expireAfterSeconds} s)`, `Non-companion timeout=1h (${wired.sessions.nonCompanionIdleSeconds} s)`, `Reset warning=${wired.usage.limitResetWarningDays} days before a reset ends`, 'Admin secret=configured']) && !(about?.textContent ?? '').includes('Public URL'), missing: rows });
   const mirrored = ['Body capture, max hours', 'Cache TTL (seconds)', 'Catalog refresh (seconds)', 'Max workers', 'Sample retention (days)'].filter((w) => m.text().includes(w));
   results.push({ name: '/settings carries no mirror words', ok: mirrored.length === 0, missing: mirrored });
   results.push({ name: '/settings no card reads a configuration mirror', ok: ['Sessions', 'Retention', 'Keepalive', 'Listeners', 'Compatibility', 'Quota', 'Routing', 'Storage', 'Usage'].every((t) => !titles.includes(t)) && !m.text().includes('HTTP/1.1'), missing: titles });

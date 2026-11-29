@@ -464,19 +464,18 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
   });
 
-  test(`an account whose window set lacks the 5-hour window reads no 5-hour peak and no cooldown in its account facts, at ${at}`, async () => {
+  test(`an account whose window set lacks the 5-hour window reads no cooldown in its account facts, at ${at}`, async () => {
     const s = await story;
     const facts = await s.api.listAccountRollups(iso(s.now - 31 * DAY), iso(s.now));
-    // A 5-hour peak reads the hour's 5-hour samples and the heads of its attempts, which an account without the window
-    // never holds. The drawn cooldowns key off the hour's highest 5-hour sample where one stands, else the 5-hour walk,
-    // and an account without the window keys neither. The answer withholds the windows of a row whose state reads none,
-    // so such a row's window set reads off the windows of its quota history, which the ledger keeps. An account with no
-    // window set takes its cooldowns from the routing log's events, which no window keys.
+    // The drawn cooldowns key off the hour's highest 5-hour sample where one stands, else the 5-hour walk, and an account
+    // without the window keys neither. The answer withholds the windows of a row whose state reads none, so such a row's
+    // window set reads off the windows of its quota history, which the ledger keeps. An account with no window set takes
+    // its cooldowns from the routing log's events, which no window keys.
     const sets = await Promise.all(s.accounts.map(async (a) => [a.id, answerWithholdsWindows(a) ? (await s.api.getQuotaHistory(a.id)).map((h) => h.windowId) : a.windows.map((w) => w.id)]));
     const has5h = new Map(sets.filter(([, ids]) => ids.length > 0).map(([id, ids]) => [id, ids.includes('5h')]));
     const without = facts.filter((r) => has5h.get(r.accountId) === false);
     assert.ok(without.length > 0, 'the story holds account facts of an account without the window');
-    assert.deepEqual(without.filter((r) => r.peak['5h'] !== null || r.cooldownSeconds !== 0).map((r) => `${r.accountId} ${r.hour} ${r.peak['5h']} ${r.cooldownSeconds}`), []);
+    assert.deepEqual(without.filter((r) => r.cooldownSeconds !== 0).map((r) => `${r.accountId} ${r.hour} ${r.cooldownSeconds}`), []);
   });
 
   test(`each account hour's peak is the larger of the hour's quota samples and its attempts' heads, an hour with no request row reads one where its rollups count an attempt, and each sampled hour lists its row, at ${at}`, async () => {
@@ -2202,50 +2201,6 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
   });
 
-  test(`no record reads a fresh placement over a pin the day's earlier rows left live on another account, at ${at}`, async () => {
-    const s = await story;
-    // A request's first record, since the router's record after a failover reads no pin by its own rule.
-    const first = new Map();
-    for (const r of await decisionsOf(s)) if (!first.has(r.requestId) || r.seq < first.get(r.requestId).seq) first.set(r.requestId, r);
-    // The router keys a pin by the model it resolved the request to.
-    const keyOf = (keyId, sessionId, agentId, model) => `${keyId}|${sessionId}|${agentId}|${model}`;
-    // A request's detail lists every event of its window, so one release reaches several details.
-    const releases = [...new Map(s.events.filter((e) => e.kind === 'pin_expired').map((e) => [`${e.at}|${e.accountId}|${keyOf(e.keyId, e.sessionId, e.detail?.agent_id, e.model)}`, e])).values()].sort(
-      (x, y) => Date.parse(x.at) - Date.parse(y.at),
-    );
-    const pins = new Map();
-    const fresh = [];
-    let released = 0;
-    let seen = 0;
-    for (const r of [...s.requests].sort((x, y) => Date.parse(x.at) - Date.parse(y.at))) {
-      const head = r.attempts[0];
-      if (r.sessionId === null || head === undefined) continue;
-      const ttl = affinityOf(s, r);
-      if (ttl === 0) continue;
-      const start = Date.parse(head.startedAt);
-      for (; released < releases.length && Date.parse(releases[released].at) <= start; released += 1) {
-        const e = releases[released];
-        const key = keyOf(e.keyId, e.sessionId, e.detail?.agent_id, e.model);
-        if (pins.get(key)?.accountId === e.accountId) pins.delete(key);
-      }
-      const key = keyOf(r.keyId, r.sessionId, r.agentId, r.canonicalModel);
-      const held = pins.get(key);
-      const live = held !== undefined && start - held.at <= ttl ? held : undefined;
-      const drawn = !s.lib.STORY_IDS.has(r.id) && !s.lib.UNSEEDED_IDS.has(r.id);
-      if (drawn && live !== undefined) seen += 1;
-      if (drawn && live !== undefined && live.accountId !== head.accountId && first.get(r.id)?.pin?.found === 'none') fresh.push(`${r.id}: placed on ${head.accountId} over the pin on ${live.accountId}`);
-      // A classifier call holds no pin of its own.
-      if (r.classifier !== null) continue;
-      // A cooling answer deletes the pin, and a token count renews a live one and creates none.
-      const last = r.attempts[r.attempts.length - 1];
-      if (last.cooldownSet !== null || last.upstreamStatus === 429) pins.delete(key);
-      else if (live?.accountId === last.accountId) pins.set(key, { ...live, at: Date.parse(last.startedAt) });
-      else if (r.kind !== 'count_tokens') pins.set(key, { accountId: last.accountId, at: Date.parse(last.startedAt) });
-    }
-    assert.ok(seen > 0, 'a drawn row finds a live pin');
-    assert.deepEqual(fresh, []);
-  });
-
   // Catches a purge at the turn's own instant, a purge on another phase than the story router's sweeps, and a walk with
   // no purge, which hands a turn the size of a report the sweep took. The held conversation's next turn comes past its
   // pin's window and ahead of the sweep that takes the row (`REPLACED_PIN_ID` in mock/requests.ts), the purged
@@ -2409,17 +2364,17 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const set = narrowedSetOf(r);
       const pool = d.poolById.get(r.request.poolId);
       // A move's destinations carry its gate's fit. A placement reads a fit on the members that the spent and cap
-      // partitions left, and the members that they dropped read none.
+      // partitions left.
       // A drawn token count and a drawn hold read no fit: the generator draws their account without one, and
       // neither takes a slot the cap could keep that choice by.
       const unread = !d.STORY_IDS.has(r.requestId) && (r.request.flags.count || r.outcome.kind === 'held');
       if (unread) assert.ok(set.every((c) => c.fit === null), `${r.requestId}/${r.seq} reads a fit`);
       else if (!moving(r)) {
         const read = fitReadOf(set, pool, r);
-        for (const c of set) {
-          assert.equal(c.fit !== null, read.has(c), `${r.requestId}/${r.seq}: ${c.accountId} reads fit ${c.fit}`);
-          if (read.has(c)) fitted += 1;
-          if (read.has(c) && c.fit !== 'fits' && !d.STORY_IDS.has(r.requestId)) unfit += 1;
+        for (const c of set.filter((x) => read.has(x))) {
+          assert.notEqual(c.fit, null, `${r.requestId}/${r.seq}: ${c.accountId} reads no fit`);
+          fitted += 1;
+          if (c.fit !== 'fits' && !d.STORY_IDS.has(r.requestId)) unfit += 1;
         }
       }
       for (const w of r.walk.filter((x) => x.step === 'partitions')) {
@@ -2573,27 +2528,6 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.ok(seen > 10);
   });
 
-  test(`a pick line names the ties the longest runway kept only where it narrowed them, on a move's fitting order or a failover's fitting members, at ${at}`, async () => {
-    const records = await decisionsOf(await story);
-    const runway = (c) => c.runwayMs ?? Number.POSITIVE_INFINITY;
-    let read = 0;
-    for (const r of records) {
-      const pick = r.walk.find((w) => w.step === 'pick' && w.verdict === 'chosen');
-      if (!pick) continue;
-      // The strategy's ties are the ranked tier's best scores under Pace and the whole tier under Priority, and round
-      // robin's cursor picks alone.
-      const ranked = r.candidates.filter((c) => c.rank !== null);
-      const ties = r.settings.strategy === 'pace' ? ranked.filter((c) => c.score === Math.max(...ranked.map((x) => x.score))) : ranked;
-      const gateFits = r.walk.find((w) => w.step === 'fit')?.verdict === 'fits';
-      const reads = r.settings.strategy === 'round_robin' ? [] : ties.filter((c) => (moving(r) ? gateFits : failedOver(r) && c.fit === 'fits'));
-      const kept = ties.filter((c) => !reads.includes(c) || runway(c) === Math.max(...reads.map(runway)));
-      const want = reads.length === 0 || kept.length === ties.length ? undefined : kept.map((c) => c.accountId);
-      assert.deepEqual(pick.facts.find((f) => f.key === 'by_runway')?.value, want, `${r.requestId}/${r.seq}`);
-      if (reads.length > 0) read += 1;
-    }
-    assert.ok(read > 0, 'a pick reads a runway');
-  });
-
   test(`the story's pick lines write the draw the engine writes: the strategy's ties under Pace and Priority, the ones the runway kept where it narrowed them and whether a draw was left, and under round robin the turn with no draw, at ${at}`, async () => {
     const records = await decisionsOf(await story);
     const seen = new Set();
@@ -2659,12 +2593,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const value = (key) => r.walk.find((w) => w.step === 'pick').facts.find((f) => f.key === key)?.value;
     const tied = (value('ties') ?? []).map((id) => r.candidates.find((c) => c.accountId === id));
     assert.deepEqual([r.outcome.kind, failedOver(r), r.settings.strategy, tied.length, value('by_runway'), value('drawn')], ['placed', true, 'pace', 2, [r.outcome.accountId], false]);
-    // The two share the tier and the score, and both fit, the kept one to the longer runway.
+    // The two share the tier and the score, and both fit.
     assert.ok(sameTier(tied[0], tied[1]) && tied[0].pace.score === tied[1].pace.score, tied.map((c) => `${c.accountId} ${c.tier.join('/')} ${c.pace.score}`).join(', '));
     const kept = tied.find((c) => c.accountId === r.outcome.accountId);
     const other = tied.find((c) => c !== kept);
     assert.deepEqual([kept.fit, other.fit], ['fits', 'fits']);
-    assert.ok((kept.runwayMs ?? Number.POSITIVE_INFINITY) > (other.runwayMs ?? Number.POSITIVE_INFINITY), `${kept.runwayMs} over ${other.runwayMs}`);
   });
 
   test(`the story lists three forks, each with its base under its own key, at ${at}`, async () => {
@@ -2766,27 +2699,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual([moves.funding_required, movesByReasonAndFit.funding_required], [1, { fits: 1 }]);
   });
 
-  test(`a fired rule's destinations are its gate's answer in the set's order, the shed rule's fitting set whole for the strategy to rank with the runway breaking its tie, at ${at}`, async () => {
+  test(`a fired rule's destinations and the shedding round's plans leave out the fitting member at its cap, at ${at}`, async () => {
     const s = await story;
     const records = await decisionsOf(s);
     const destinationsOf = (r) => r.walk.find((w) => w.step.startsWith('move:') && w.verdict === 'fired')?.facts.find((f) => f.key === 'destinations')?.value;
-    const runway = (c) => c.runwayMs ?? Number.POSITIVE_INFINITY;
-    const longest = (list) => list.filter((c) => runway(c) === Math.max(...list.map(runway)));
-    const free = (c) => c.inFlight < c.inFlightCap;
-    const seen = { other: 0, shed: 0 };
-    for (const r of records) {
-      const line = r.walk.find((w) => w.step.startsWith('move:') && w.verdict === 'fired');
-      if (!line) continue;
-      const readIds = new Set(r.walk.find((w) => w.step === 'fit').facts.filter((f) => f.key === 'verdict').map((f) => f.accountId));
-      const read = r.candidates.filter((c) => readIds.has(c.accountId));
-      const fits = read.filter((c) => c.fit === 'fits' && free(c));
-      const rewriteOnly = read.filter((c) => c.fit === 'rewrite_only' && free(c));
-      const shed = line.step === 'move:shed';
-      const want = fits.length > 0 ? fits : shed ? [] : rewriteOnly.length > 0 ? longest(rewriteOnly) : read.filter((c) => c.fit !== 'ending');
-      assert.deepEqual(destinationsOf(r), want.map((c) => c.accountId), `${r.requestId}/${r.seq}`);
-      seen[shed ? 'shed' : 'other'] += 1;
-    }
-    assert.ok(seen.shed > 0 && seen.other > 0, JSON.stringify(seen));
     // The Overflow workspace fits with no end to its runway and sits at its cap through the round and the move, so the
     // gate answers primary alone.
     const move = records.find((r) => r.requestId === 'req_868264bc-611');

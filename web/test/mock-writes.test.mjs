@@ -717,20 +717,18 @@ test("a re-pair of a held account clears the row's limit resets and moves the re
   await assert.rejects(() => api.useLimitReset('nightly', 'rg-nightly-1'), (e) => e instanceof d.ApiError && e.status === 409 && e.code === 'limit_reset_not_usable', 'a use before the next read finds no stored block');
   const after = (await api.readLimitResets('nightly')).limitResets.revision;
   assert.notEqual(after, before, 'the next read answers a revision no token from before the pairing matches');
-  // The confirm ends the backoff secondary's poll waits out, as the router's usage service drops the account's entry
-  // with its hold. So the case seats the backoff that a 429 answering the first poll behind the confirm leaves, ending
-  // where the old one ended, and inside it the route answers the stored block, which the pairing cleared. The case
-  // holds the clock the mock reads a minute inside that backoff, so a slow run cannot carry the read past its end, and
-  // the mock's own first poll lands at no read of the case.
-  const next = Date.parse((await storyAccount(api, 'secondary')).usage.poll.nextAttemptAt);
+  // Secondary's usage endpoint rate-limits it, so the first poll behind its confirm meets a 429, and the usage service,
+  // whose entry the confirm dropped, holds the account two minutes from that attempt. Inside the hold the route answers
+  // the stored block, which the pairing cleared. The case holds the clock the mock reads, steps it past the first
+  // poll's few seconds, lands the poll with a list read and reads the resets a minute into the hold.
   const wall = Date.now;
-  Date.now = () => next - 60_000;
+  let now = wall();
+  Date.now = () => now;
   try {
     await repair('secondary');
-    const confirmed = api.accounts.find((a) => a.id === 'secondary');
-    const hold = new Date(next).toISOString();
-    const polled = new Date(next - 60_000).toISOString();
-    api.putAccount({ ...confirmed, usage: { ...confirmed.usage, heldUntil: hold, poll: { backoffSince: polled, lastAttemptAt: polled, lastCleanAt: null, lastError: 'the usage endpoint rate-limited the account', lastOutcome: 'rate_limited', nextAttemptAt: hold, rateLimitedInARow: 1 } } });
+    now += 2_200;
+    await storyAccount(api, 'secondary');
+    now += 60_000;
     const held = await api.readLimitResets('secondary');
     assert.deepEqual([held.error, held.limitResets, (await storyAccount(api, 'secondary')).limitResets], ['the account is waiting out a rate limit', null, null], "a read inside the backoff answers the backoff's error and no member, and stores none");
   } finally {
