@@ -342,19 +342,22 @@ accounts. The identity a pin is held under is the session header [Clients](#clie
 One read comes ahead of a live pin's renewal, the moves and the strategy: a body carrying a fallback credit token the
 relay remembers is placed on the account that issued it, where that account is eligible and under its cap, or already
 holds the session's live pin, and the record's `pin` step reads `match` with the fact `credit` naming it ([The
-relay](relay.md#admission)). A Claude Code client's marked classifier call is the second such read: it goes to the
-account its judged turn's stream ended on, else to the account that turn's pin stands on now, where that account is
-eligible and holds allowance, the cap not read since the call belongs to a session already there, and the rungs and
-the pick name the reason `classifier` ([Clients](#clients)). The call holds no pin, so its `pin` step reads `none` with
-the reason `classifier` and the facts `judged_agent` and `judged_model` (the turn it judges), `judged` (the account that
-turn's stream ended on, or the one its pin stands on where no end is recorded, `none` with no turn to judge) and
-`direction` (`turn_account`, `pin_account` or `strategy`, where the call went). A call a fallback credit directs keeps
-`none`, reads the fact `credit` and no `direction`. The third such read binds a non-portable request that holds another
-reference than a web search result, once its session's pin expired for idleness or a client error released it: for 7
-days after the pin's last use the request goes to the account that the pin stood on, where that account is eligible, the
-cap not read since no other account holds what the request references, and the rungs and the pick name the reason
-`account_bound`. The paragraph on a non-portable request, below, says what the request gets while that account cannot
-serve.
+relay](relay.md#admission)). A keepalive probe, a non-portable request, a request that follows a session's account state
+and a token count read no credit and keep their account, and unless the router knows that account to belong to the
+organization that issued the token, the relay cuts the token from such a request's body and answers `400 body_shape` on
+the leg that cannot cut it from a body that spells it twice or with an escaped key ([The relay](relay.md#admission)). A
+Claude Code client's marked classifier call is the second such read: it goes to the account its judged turn's stream
+ended on, else to the account that turn's pin stands on now, where that account is eligible and holds allowance, the cap
+not read since the call belongs to a session already there, and the rungs and the pick name the reason `classifier`
+([Clients](#clients)). The call holds no pin, so its `pin` step reads `none` with the reason `classifier` and the facts
+`judged_agent` and `judged_model` (the turn it judges), `judged` (the account that turn's stream ended on, or the one
+its pin stands on where no end is recorded, `none` with no turn to judge) and `direction` (`turn_account`, `pin_account`
+or `strategy`, where the call went). A call a fallback credit directs keeps `none`, reads the fact `credit` and no
+`direction`. The third such read binds a non-portable request that holds another reference than a web search result,
+once its session's pin expired for idleness or a client error released it: for 7 days after the pin's last use the
+request goes to the account that the pin stood on, where that account is eligible, the cap not read since no other
+account holds what the request references, and the rungs and the pick name the reason `account_bound`. The paragraph on
+a non-portable request, below, says what the request gets while that account cannot serve.
 
 A fresh request with no live pin lands where its prefix is already warm. The deepest message boundary any account still
 holds wins first, for a main conversation and a subagent alike. Both rungs read entries of the request's own cache lane
