@@ -17,9 +17,9 @@ use crate::openapi::{ErrorBody, LedgerFailure};
 use crate::routes::{failure, AdminQuery};
 use crate::AdminState;
 
-/// The overview tiles the sessions page shows: the agents, the engine's limits, one row per pool with keepalive
-/// rows in the last 24 hours or idle-age counters (an account outside every pool lists under its own id), and the
-/// probes of the last 24 hours.
+/// The overview tiles the sessions page shows: the agents, the engine's limits, one row per pool with keepalive rows in
+/// the 24 whole hours before the current hour and the current hour so far, or with idle-age counters (an account
+/// outside every pool lists under its own id), and the probes of those hours.
 #[derive(serde::Serialize, ToSchema)]
 pub(crate) struct KeepaliveOverview {
     /// The agents holding a recipe, by the mod's lifecycle word `busy`, `idle` or `parked`.

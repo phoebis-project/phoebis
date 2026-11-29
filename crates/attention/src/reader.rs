@@ -624,15 +624,15 @@ pub(crate) struct ResetFacts {
 /// account with those extras, whose stored limit resets `limit_reset_ending` and the wall's `reset` read and whose
 /// state instants date the two account states and the `feature_account_unavailable` of an account that is not ready,
 /// and `resets` carries the warning's days.
-/// `ledger` carries the parked rows, the fold's routing conditions and the expiries between turns of the last 24 hours
-/// by pool and key. It is `None` where no ledger is built, and none of `ledger_record_parked`, `meter_drift`, the four
-/// routing conditions (`wall_reached`, `destination_spent`, `shed_no_runway` and `slowed_long`) and
-/// `expired_between_turns` then has a series. Where one is built, `destination_spent` stops holding once a
-/// `window_cleared` followed its spent window. `pairs` is `None` where no listener is built, and neither certificate
-/// kind then has a series. `feature_ca` is `None` on a router without the feature listener, and `features.ca` then
-/// has no series. `pairing_expiring` has a series for an OAuth account whose credential holds a refresh token end and
-/// for no other account. `feature_account_unavailable` has a series for each OAuth account, since a selection names no
-/// other. `unpriced` is the ledger's map, empty where no ledger is built.
+/// `ledger` carries the parked rows, the fold's routing conditions and, by pool and key, the expiries between turns of
+/// the 24 whole hours before the current hour and the current hour so far. It is `None` where no ledger is built, and
+/// none of `ledger_record_parked`, `meter_drift`, the four routing conditions (`wall_reached`, `destination_spent`,
+/// `shed_no_runway` and `slowed_long`) and `expired_between_turns` then has a series. Where one is built,
+/// `destination_spent` stops holding once a `window_cleared` followed its spent window. `pairs` is `None` where no
+/// listener is built, and neither certificate kind then has a series. `feature_ca` is `None` on a router without the
+/// feature listener, and `features.ca` then has no series. `pairing_expiring` has a series for an OAuth account whose
+/// credential holds a refresh token end and for no other account. `feature_account_unavailable` has a series for each
+/// OAuth account, since a selection names no other. `unpriced` is the ledger's map, empty where no ledger is built.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn conditions(
     state: &mut ReaderState,
@@ -998,7 +998,7 @@ pub(crate) fn conditions(
     if let Some(expired) = ledger.map(|l| l.expired.as_slice()) {
         // An expiry counts where probing could have prevented it: on a pool that warms caches, under a key the
         // keepalive may probe for. The policy and the permission are read now, so an expiry from before a switch
-        // counts for up to a day.
+        // counts for up to 25 hours.
         let expired: u64 = expired
             .iter()
             .filter(|row| keepalive.warming.contains(&row.pool_id))
