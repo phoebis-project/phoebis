@@ -9799,7 +9799,15 @@ async fn a_reports_affinity_rows_reach_the_store_and_a_restart_reloads_them() {
 async fn a_shutdown_persists_a_refreshed_entrys_time() {
     let store = seeded(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));
-    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let handle = spawn(
+        store.clone(),
+        clock(&now),
+        RouterConfig {
+            hold_first_purge: true,
+            ..RouterConfig::default()
+        },
+    )
+    .unwrap();
     handle
         .report(Report::Affinity(affinity_report(&handle, "a", 1_000)))
         .await;
@@ -9811,7 +9819,8 @@ async fn a_shutdown_persists_a_refreshed_entrys_time() {
         .report(Report::Affinity(affinity_report(&handle, "a", 2_000)))
         .await;
     // The refresh is marked dirty, not written through: the store's row keeps the first report's time until a
-    // drain, and the default purge tick is a minute out, so here the shutdown is the one that drains it.
+    // drain. The purge tick is held, since the interval's first tick completes at once and could drain the refresh
+    // ahead of the shutdown, so here the shutdown is the one that drains it.
     stays_for(NOT_WRITTEN, || {
         store
             .load_routing()
