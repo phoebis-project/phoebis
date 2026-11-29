@@ -11309,7 +11309,7 @@ fn a_fable_spent_candidate_is_skipped_as_spent_whether_or_not_it_names_a_reset()
     }
 }
 
-/// A clock well past the cache TTL, so a refresh zeroed by a cold verdict reads cold.
+/// A clock well past the cache TTL, so a pin whose refresh stamp reads 0 reads cold.
 const T: i64 = 10 * HOUR;
 
 /// `req` carrying the hint headers and the two chains the relay reads off the client's bytes.
@@ -11352,6 +11352,16 @@ fn pinned_agent(st: &RoutingState, session: &str, agent_id: &str) -> PinRow {
     })
     .cloned()
     .expect("the session holds a pin under this agent")
+}
+
+/// The verdict and its cause that the decision names for the live pin step 1 read. A cold verdict and a refreshing
+/// one both stamp the pin's refresh, so the verdict is what tells them apart.
+fn verdict(d: &Decided) -> (&'static str, &'static str) {
+    let pin = d.record.pin.as_ref().expect("the decision's pin block");
+    (
+        pin.warmth.expect("a live pin's verdict"),
+        pin.warmth_cause.expect("a live pin's verdict"),
+    )
 }
 
 #[test]
@@ -11431,14 +11441,21 @@ fn without_the_class_a_continuation_refreshes_a_restart_is_cold_and_a_foreign_re
         (T + 2_000, Some("m4")),
         "the boundaries contain the pin's tail, so the request continues it"
     );
-    select(&mut st, &s, &at(T + 3_000, "s0", &["x1"]), &mut rng());
+    let d = decide(&mut st, &s, &at(T + 3_000, "s0", &["x1"]), &mut rng());
     let pin = pinned(&st, "s1");
     assert_eq!(
-        (pin.last_refresh_at, pin.tail_hash.as_deref()),
-        (0, Some("x1")),
-        "the same static prefix without the tail restarted the conversation, which is cold"
+        (verdict(&d), pin.last_refresh_at, pin.tail_hash.as_deref()),
+        (
+            (Warmth::Cold.as_str(), WarmthCause::StaticRestart.as_str()),
+            T + 3_000,
+            Some("x1")
+        ),
+        "the same static prefix without the tail restarted the conversation, which is cold and rewrites the prefix"
     );
-    assert!(!warm(&pin, T + 3_000));
+    assert!(
+        warm(&pin, T + 3_000),
+        "the restart wrote the prefix it read cold, so the pin reads warm from it on"
+    );
     select(&mut st, &s, &at(T + 4_000, "other", &["y1"]), &mut rng());
     let foreign = pinned(&st, "s1");
     assert_eq!(
@@ -11448,18 +11465,19 @@ fn without_the_class_a_continuation_refreshes_a_restart_is_cold_and_a_foreign_re
             foreign.tail_hash.as_deref(),
             foreign.last_used_at
         ),
-        (0, Some("s0"), Some("x1"), T + 4_000),
+        (T + 3_000, Some("s0"), Some("x1"), T + 4_000),
         "a request matching neither hash changes nothing but the pin's use"
     );
     select(&mut st, &s, &at(T + 5_000, "s0", &["x1", "x2"]), &mut rng());
+    let pin = pinned(&st, "s1");
     assert!(
-        warm(&pinned(&st, "s1"), T + 5_000),
-        "the restarted conversation's continuation warms the pin again"
+        pin.last_refresh_at == T + 5_000 && warm(&pin, T + 5_000),
+        "the restarted conversation's continuation refreshes the pin"
     );
 }
 
 #[test]
-fn a_compacted_request_is_cold_and_the_next_continuation_re_warms_the_pin() {
+fn a_compacted_request_reads_cold_and_its_pin_reads_warm_from_that_turn_on() {
     let s = snapshot(Pool {
         members: vec![("a", 0)],
         ..Pool::default()
@@ -11472,30 +11490,48 @@ fn a_compacted_request_is_cold_and_the_next_continuation_re_warms_the_pin() {
         &with_facts(req(T + 1_000), Some("main"), false, Some("s0"), &["m1"]),
         &mut rng(),
     );
-    select(
+    let d = decide(
         &mut st,
         &s,
         &with_facts(req(T + 2_000), Some("main"), true, Some("s0"), &["c1"]),
         &mut rng(),
     );
+    assert_eq!(
+        summary_facts(&d),
+        vec![(
+            "cause",
+            FactValue::Text(WarmthCause::Compacted.as_str().into()),
+            Some("text")
+        )],
+        "the compacted request's own record reads the pin as the selection found it, cold"
+    );
     let pin = pinned(&st, "s1");
     assert_eq!(
         (pin.last_refresh_at, pin.tail_hash.as_deref()),
-        (0, Some("c1")),
-        "the compacted flag is cold whatever the class says, and the pin keeps the compacted chain's tail"
+        (T + 2_000, Some("c1")),
+        "the compacted flag is cold whatever the class says, and the pin takes the request's refresh and its chain's tail"
     );
-    assert!(!warm(&pin, T + 2_000));
-    select(
+    assert!(
+        warm(&pin, T + 3_000),
+        "a second behind the compacted turn, which rewrote the prefix, the pin reads warm"
+    );
+    let d = decide(
         &mut st,
         &s,
         &with_facts(req(T + 3_000), None, false, Some("s0"), &["c1", "c2"]),
         &mut rng(),
     );
     let pin = pinned(&st, "s1");
-    assert_eq!(pin.last_refresh_at, T + 3_000);
+    assert_eq!(
+        (verdict(&d), pin.last_refresh_at),
+        (
+            (Warmth::Refresh.as_str(), WarmthCause::ContinuesPin.as_str()),
+            T + 3_000
+        )
+    );
     assert!(
         warm(&pin, T + 3_000),
-        "the continuation of the compacted conversation re-warms the pin"
+        "the continuation of the compacted conversation refreshes the pin"
     );
 }
 
@@ -11628,7 +11664,7 @@ fn a_request_on_another_lane_is_cold_whatever_its_boundaries_and_its_continuatio
         standard,
         "a fresh pin takes the request's lane"
     );
-    select(
+    let d = decide(
         &mut st,
         &s,
         &at(T + 2_000, &fast, None, &["m1", "m2", "m3"]),
@@ -11637,14 +11673,20 @@ fn a_request_on_another_lane_is_cold_whatever_its_boundaries_and_its_continuatio
     let pin = pinned(&st, "s1");
     assert_eq!(
         (
+            verdict(&d),
             pin.last_refresh_at,
             pin.lane.as_str(),
             pin.tail_hash.as_deref()
         ),
-        (0, fast.as_str(), Some("m3")),
+        (
+            (Warmth::Cold.as_str(), WarmthCause::LaneChanged.as_str()),
+            T + 2_000,
+            fast.as_str(),
+            Some("m3")
+        ),
         "the boundaries continue the pin's tail, but another lane is another cache"
     );
-    select(
+    let d = decide(
         &mut st,
         &s,
         &at(T + 3_000, &fast, None, &["m1", "m2", "m3", "m4"]),
@@ -11652,8 +11694,12 @@ fn a_request_on_another_lane_is_cold_whatever_its_boundaries_and_its_continuatio
     );
     let pin = pinned(&st, "s1");
     assert_eq!(
-        (pin.last_refresh_at, pin.tail_hash.as_deref()),
-        (T + 3_000, Some("m4")),
+        (verdict(&d), pin.last_refresh_at, pin.tail_hash.as_deref()),
+        (
+            (Warmth::Refresh.as_str(), WarmthCause::ContinuesPin.as_str()),
+            T + 3_000,
+            Some("m4")
+        ),
         "the continuation on the new lane refreshes"
     );
     let five = ["m1", "m2", "m3", "m4", "m5"];
@@ -11673,7 +11719,7 @@ fn a_request_on_another_lane_is_cold_whatever_its_boundaries_and_its_continuatio
         (T + 3_000, fast.as_str(), Some("m4")),
         "an auxiliary class on another lane leaves the pin as it was"
     );
-    select(
+    let d = decide(
         &mut st,
         &s,
         &at(T + 5_000, &standard, Some("main"), &five),
@@ -11682,11 +11728,17 @@ fn a_request_on_another_lane_is_cold_whatever_its_boundaries_and_its_continuatio
     let pin = pinned(&st, "s1");
     assert_eq!(
         (
+            verdict(&d),
             pin.last_refresh_at,
             pin.lane.as_str(),
             pin.tail_hash.as_deref()
         ),
-        (0, standard.as_str(), Some("m5")),
+        (
+            (Warmth::Cold.as_str(), WarmthCause::LaneChanged.as_str()),
+            T + 5_000,
+            standard.as_str(),
+            Some("m5")
+        ),
         "a main turn on another lane reads cold too"
     );
 }
@@ -11955,7 +12007,8 @@ fn a_fresh_placement_under_main_or_with_no_class_leaves_the_new_pins_flag_clear(
 }
 
 #[test]
-fn a_main_turn_on_another_lane_keeps_the_flag_of_a_pin_only_auxiliary_requests_used() {
+fn a_cold_main_turn_clears_the_flag_of_a_pin_only_auxiliary_requests_used_and_a_cold_auxiliary_request_keeps_it(
+) {
     let s = snapshot(Pool {
         members: vec![("a", 0)],
         ..Pool::default()
@@ -11963,28 +12016,46 @@ fn a_main_turn_on_another_lane_keeps_the_flag_of_a_pin_only_auxiliary_requests_u
     let mut st = RoutingState::from_load(RoutingLoad::default());
     let fast = lane_key("claude-sonnet-5", "fast", "none", "-");
     select(&mut st, &s, &classed(&s, "quota", T), &mut rng());
+    // An auxiliary class reads cold under the compacted header alone.
+    let compacted_quota = SelectRequest {
+        context_compacted: true,
+        ..classed(&s, "quota", T + 50_000)
+    };
+    let d = decide(&mut st, &s, &compacted_quota, &mut rng());
+    assert_eq!(
+        (verdict(&d), pinned(&st, "s1").auxiliary_only),
+        (
+            (Warmth::Cold.as_str(), WarmthCause::Compacted.as_str()),
+            true
+        ),
+        "a cold auxiliary request carries no conversation, so the flag stays"
+    );
     let switched = SelectRequest {
         lane: fast.clone(),
         ..classed(&s, "main", T + 100_000)
     };
-    select(&mut st, &s, &switched, &mut rng());
+    let d = decide(&mut st, &s, &switched, &mut rng());
     let pin = pinned(&st, "s1");
     assert_eq!(
-        (pin.last_refresh_at, pin.lane.as_str()),
-        (0, fast.as_str()),
-        "a main turn on another lane reads cold"
+        (verdict(&d), pin.last_refresh_at, pin.lane.as_str()),
+        (
+            (Warmth::Cold.as_str(), WarmthCause::LaneChanged.as_str()),
+            T + 100_000,
+            fast.as_str()
+        ),
+        "a main turn on another lane reads cold and rewrites the prefix"
     );
     assert!(
-        st.pin(&pin_key("s1")).is_some_and(|p| p.auxiliary_only),
-        "a lane change keeps the flag"
+        !st.pin(&pin_key("s1")).is_some_and(|p| p.auxiliary_only),
+        "the cold main turn carries the conversation, so it clears the flag"
     );
     assert!(
         warm(&pin, T + 399_999),
-        "a millisecond short of one TTL after the last use, the pin is warm"
+        "a millisecond short of one TTL after the main turn, the pin is warm"
     );
     assert!(
         !warm(&pin, T + 400_000),
-        "one TTL after the last use, the pin is cold"
+        "one TTL after the main turn, the pin is cold"
     );
 }
 
@@ -12442,33 +12513,39 @@ fn a_pin_and_an_entry_written_before_the_lane_existed_adopt_the_requests_lane_an
         lane: String::new(),
         ..seeded_pin("s1", "b", T)
     }]);
-    assert_eq!(
-        landed(
-            select(
-                &mut st,
-                &s,
-                &turn("s1", T, &standard, &["m1", "m2"]),
-                &mut rng()
-            )
-            .0
-        ),
-        ("b".into(), None)
+    let d = decide(
+        &mut st,
+        &s,
+        &turn("s1", T, &standard, &["m1", "m2"]),
+        &mut rng(),
     );
+    let first = verdict(&d);
+    assert_eq!(landed(d.result), ("b".into(), None));
     let pin = pinned(&st, "s1");
     assert_eq!(
-        (pin.last_refresh_at, pin.lane.as_str()),
-        (T, standard.as_str()),
+        (first, pin.last_refresh_at, pin.lane.as_str()),
+        (
+            (
+                Warmth::Refresh.as_str(),
+                WarmthCause::ClassRefreshes.as_str()
+            ),
+            T,
+            standard.as_str()
+        ),
         "its first request after the upgrade refreshes it and stamps the request's lane"
     );
-    select(
+    let d = decide(
         &mut st,
         &s,
         &turn("s1", T + 1_000, &fast, &["m1", "m2", "m3"]),
         &mut rng(),
     );
     assert_eq!(
-        pinned(&st, "s1").last_refresh_at,
-        0,
+        (verdict(&d), pinned(&st, "s1").last_refresh_at),
+        (
+            (Warmth::Cold.as_str(), WarmthCause::LaneChanged.as_str()),
+            T + 1_000
+        ),
         "from then on it holds that lane, so another one reads cold"
     );
 
@@ -12642,16 +12719,21 @@ fn a_map_entry_on_another_account_key_or_incarnation_does_not_refresh_the_pin() 
     });
     // A static-only match reads cold once the map's entry is ruled out, so a refresh here would show the map
     // wrongly counted.
-    let followup = |st: &mut RoutingState| -> i64 {
+    let followup = |st: &mut RoutingState| {
         let req = placement_req(
             request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
             &["m1"],
             &["s0"],
             false,
         );
-        select(st, &s, &req, &mut rng());
-        pinned(st, "s1").last_refresh_at
+        let d = decide(st, &s, &req, &mut rng());
+        (verdict(&d), pinned(st, "s1").last_refresh_at)
     };
+    // The restart rewrites the prefix it read cold, so it stamps the refresh a continuation would stamp.
+    let restart = (
+        (Warmth::Cold.as_str(), WarmthCause::StaticRestart.as_str()),
+        2_000,
+    );
 
     let mut under_sibling = pinned_state(&s, 1_000);
     seed_affinity(
@@ -12669,7 +12751,7 @@ fn a_map_entry_on_another_account_key_or_incarnation_does_not_refresh_the_pin() 
         )],
     );
     assert_eq!(
-        followup(&mut under_sibling), 0,
+        followup(&mut under_sibling), restart,
         "the sibling's entry does not refresh the pin, so the static-only match reads cold under a session identity"
     );
 
@@ -12689,7 +12771,7 @@ fn a_map_entry_on_another_account_key_or_incarnation_does_not_refresh_the_pin() 
     seed_affinity(&under_other_key, vec![row]);
     assert_eq!(
         followup(&mut under_other_key),
-        0,
+        restart,
         "an entry another key wrote does not refresh the pin either"
     );
 
@@ -12709,7 +12791,7 @@ fn a_map_entry_on_another_account_key_or_incarnation_does_not_refresh_the_pin() 
     seed_affinity(&under_old_incarnation, vec![row]);
     assert_eq!(
         followup(&mut under_old_incarnation),
-        0,
+        restart,
         "an entry under an older incarnation does not refresh the pin either"
     );
 }
@@ -12931,11 +13013,14 @@ fn the_same_static_prefix_with_fresh_messages_is_cold_on_its_pin_and_places_by_s
         &["s1", "s2"],
         true,
     );
-    select(&mut st, &by_strategy, &restarted, &mut rng());
+    let d = decide(&mut st, &by_strategy, &restarted, &mut rng());
     assert_eq!(
-        pinned(&st, "s1").last_refresh_at,
-        0,
-        "the same static prefix with fresh messages is cold on its pin"
+        (verdict(&d), pinned(&st, "s1").last_refresh_at),
+        (
+            (Warmth::Cold.as_str(), WarmthCause::StaticRestart.as_str()),
+            2_000
+        ),
+        "the same static prefix with fresh messages is cold on its pin, and the restart stamps the refresh"
     );
 
     let fresh = placement_req(
@@ -13484,6 +13569,43 @@ fn a_compacted_turn_hands_on_no_size_on_a_live_pin_or_after_an_idle_expiry() {
     assert_eq!(
         (compacted("s-live"), compacted("s-back")),
         (("a".to_string(), None), ("a".to_string(), None))
+    );
+}
+
+#[test]
+fn the_turn_that_confirms_a_compaction_hands_on_no_size() {
+    let s = snapshot(Pool {
+        members: vec![("a", 0)],
+        ..Pool::default()
+    });
+    // A row a compaction call marked, its last prompt 1,000 tokens, its entry half an hour past its refresh and so
+    // past its five-minute lifetime. Each turn renews it in place, on a state of its own.
+    let handed_facts = |body: u64| {
+        let mut st = loaded(vec![PinRow {
+            compacted: true,
+            last_refresh_at: T - HOUR / 2,
+            ..seeded_pin("s1", "a", T)
+        }]);
+        let SelectResult::Selected(sel) =
+            select(&mut st, &s, &turn_of_body(&s, body, T), &mut rng()).0
+        else {
+            panic!("the turn renews the pin")
+        };
+        (
+            sel.previous_input_tokens,
+            sel.entry_expired,
+            sel.agent_released,
+        )
+    };
+    assert_eq!(
+        handed_facts(499),
+        (None, None, None),
+        "a body under half of the marked row's last prompt confirms the compaction, whose prompt the size says nothing about"
+    );
+    assert_eq!(
+        handed_facts(500),
+        (Some(1_000), Some(true), Some(false)),
+        "a body at half of it continues the conversation and hands on the size of its expired entry"
     );
 }
 
@@ -16278,6 +16400,7 @@ fn a_pin_that_fails_over_off_its_account_leaves_its_mark_with_the_row() {
                     lane: current.lane,
                     entrypoint: None,
                     effort: None,
+                    stamped_at: Some(current.last_refresh_at),
                 },
                 account,
             )
@@ -24836,6 +24959,7 @@ fn the_cedar_window_of_2026_10_12_replays_with_one_rewrite() {
                 lane: current.lane.clone(),
                 entrypoint: None,
                 effort: None,
+                stamped_at: Some(current.last_refresh_at),
             },
             "cedar",
         )
@@ -25855,6 +25979,7 @@ fn a_shed_move_and_a_failover_landing_keep_the_pins_cycle_under_its_key() {
                 lane: current.lane.clone(),
                 entrypoint: None,
                 effort: None,
+                stamped_at: Some(current.last_refresh_at),
             },
             "a",
         )
@@ -27526,6 +27651,7 @@ fn a_failover_landing_on_another_account_leaves_the_sources_deadline_and_keeps_t
                 lane: current.lane.clone(),
                 entrypoint: None,
                 effort: None,
+                stamped_at: Some(current.last_refresh_at),
             },
             "a",
         )
@@ -30390,6 +30516,7 @@ fn the_cedar_window_replay_ends_at_a_zero_factor_with_the_subagent_held_and_no_r
                 lane: current.lane.clone(),
                 entrypoint: None,
                 effort: None,
+                stamped_at: Some(current.last_refresh_at),
             },
             "cedar",
         )

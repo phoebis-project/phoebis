@@ -869,6 +869,7 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
         lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
         entrypoint: None,
         effort: None,
+        stamped_at: None,
     };
     let reports = [
         Report::AccountState {
@@ -1523,10 +1524,14 @@ async fn a_resolution_between_two_turns_keeps_the_pin_warm_on_the_dated_id() {
         "the moved pin's lane names the model the next request composes it from"
     );
     now.store(AT + 1_000, Ordering::SeqCst);
+    let mut events = handle.subscribe_events();
     handle
         .select(turn(DATED, AT + 1_000, &["m1", "m2"]))
         .await
         .unwrap();
+    // A cold turn stamps the refresh as well, so the verdict is what tells a pin the resolution kept warm.
+    let (_, decided) = next_decision(&mut events).await;
+    let read = decided.pin.expect("the continuation's pin block");
     let pin = handle
         .pins()
         .await
@@ -1535,9 +1540,9 @@ async fn a_resolution_between_two_turns_keeps_the_pin_warm_on_the_dated_id() {
         .find(|p| p.session_id == "s1" && p.model == DATED)
         .expect("the pin moved to the dated id");
     assert_eq!(
-        pin.last_refresh_at,
-        AT + 1_000,
-        "the continuation after the resolution refreshes its pin"
+        (read.warmth, pin.last_refresh_at),
+        (Some(phoebis_routing::Warmth::Refresh.as_str()), AT + 1_000),
+        "the continuation after the resolution reads its pin warm and refreshes it"
     );
 }
 
@@ -2390,6 +2395,7 @@ async fn pin_of(handle: &phoebis_routing::RouterHandle) -> phoebis_routing::PinR
         lane: row.lane,
         entrypoint: None,
         effort: None,
+        stamped_at: Some(row.last_refresh_at),
     }
 }
 
@@ -7143,8 +7149,16 @@ async fn a_resolution_between_admission_and_selection_keeps_the_pin_warm_on_its_
         .resolve("claude-sonnet-4-5", DATED, 1_500)
         .await
         .unwrap();
+    let mut events = handle.subscribe_events();
     let answer = handle.select(admitted).await.unwrap();
     assert!(matches!(answer.result, SelectResult::Selected(_)));
+    // A cold turn stamps the refresh as well, so the verdict is what tells a pin the resolution kept warm.
+    let (_, decided) = next_decision(&mut events).await;
+    assert_eq!(
+        decided.pin.and_then(|pin| pin.warmth),
+        Some(phoebis_routing::Warmth::Refresh.as_str()),
+        "the turn reads its relaned pin warm"
+    );
     let dated_lane = lane_key(DATED, "standard", "none", "-");
     assert_eq!(
         handle
@@ -8188,8 +8202,8 @@ async fn a_probe_after_a_compacted_request_refreshes_warmth() {
     handle.select(compacted(2_000, false)).await.unwrap();
     let pin = handle.pins().await.unwrap().remove(0);
     assert_eq!(
-        pin.last_refresh_at, 0,
-        "the client's compacted request colds the pin"
+        pin.last_refresh_at, 2_000,
+        "the client's compacted request reads the pin cold and rewrites its prefix, which stamps the refresh"
     );
     let answer = handle.select(compacted(3_000, true)).await.unwrap();
     let SelectResult::Selected(selection) = answer.result else {
@@ -8197,7 +8211,7 @@ async fn a_probe_after_a_compacted_request_refreshes_warmth() {
     };
     assert_eq!(
         handle.pins().await.unwrap()[0].last_refresh_at,
-        0,
+        2_000,
         "the probe replays the compacted headers and chain, and selection judges none of it"
     );
     handle
@@ -8293,7 +8307,8 @@ async fn a_probe_renewal_from_the_lane_the_session_left_leaves_the_switched_pins
             .await
             .unwrap(),
     );
-    // The session switches to fast mode while the probe is in flight: the pin reads cold on its new lane.
+    // The session switches to fast mode while the probe is in flight: the turn on the new lane reads the pin cold and
+    // stamps the refresh of the cache it writes there.
     selected_pin(handle.select(turn(&handle, true, 3_000)).await.unwrap());
     handle
         .report(renewal(probe, 4_000, PinUsage::default(), true, 300_000))
@@ -8303,8 +8318,128 @@ async fn a_probe_renewal_from_the_lane_the_session_left_leaves_the_switched_pins
         pins.iter()
             .map(|p| (p.lane.as_str(), p.last_refresh_at))
             .collect::<Vec<_>>(),
-        [(lane_key("claude-sonnet-5", "fast", "none", "-").as_str(), 0)],
+        [(
+            lane_key("claude-sonnet-5", "fast", "none", "-").as_str(),
+            3_000
+        )],
         "the probe refreshed the standard lane's cache, which is not the one the pin now holds"
+    );
+}
+
+/// Session "s1"'s request of `class` at `now`, under the compacted header where `compacted` says so.
+fn classed_turn(handle: &RouterHandle, class: &str, compacted: bool, now: i64) -> SelectRequest {
+    SelectRequest {
+        request_class: Some(class.into()),
+        context_compacted: compacted,
+        ..request(handle, Some("s1"), now)
+    }
+}
+
+/// A client request's renewal of `pin` at `now` under the cache lifetime `cache_ttl_ms`.
+fn renewed_under(pin: PinRef, now: i64, cache_ttl_ms: i64) -> Report {
+    renewal(pin, now, PinUsage::default(), false, cache_ttl_ms)
+}
+
+/// The lifetime session "s1"'s row stores, and the instant its cache reads cold.
+async fn stored_lifetime(handle: &RouterHandle) -> (i64, i64) {
+    let row = handle.pins().await.unwrap().remove(0);
+    (row.cache_ttl_ms, phoebis_routing::warm_until(&row))
+}
+
+#[tokio::test]
+async fn a_helper_call_behind_a_refreshing_turn_leaves_the_pins_lifetime() {
+    let now = Arc::new(AtomicI64::new(AT - 1_000));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    let main_at = |at: i64| classed_turn(&handle, "main", false, at);
+    selected_pin(handle.select(main_at(AT - 1_000)).await.unwrap());
+    let refreshing = selected_pin(handle.select(main_at(AT)).await.unwrap());
+    handle
+        .report(renewed_under(refreshing, AT, 3_600_000))
+        .await;
+    let helper = selected_pin(
+        handle
+            .select(classed_turn(&handle, "quota", false, AT + 60_000))
+            .await
+            .unwrap(),
+    );
+    handle
+        .report(renewed_under(helper, AT + 60_000, 300_000))
+        .await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_600_000),
+        "the helper call wrote no refresh, so the row keeps the lifetime of the turn that did"
+    );
+}
+
+#[tokio::test]
+async fn a_pin_that_helper_calls_alone_used_takes_its_newest_requests_lifetime() {
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    selected_pin(
+        handle
+            .select(classed_turn(&handle, "quota", false, AT))
+            .await
+            .unwrap(),
+    );
+    let helper = selected_pin(
+        handle
+            .select(classed_turn(&handle, "title", false, AT + 60_000))
+            .await
+            .unwrap(),
+    );
+    handle
+        .report(renewed_under(helper, AT + 60_000, 3_600_000))
+        .await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_660_000),
+        "a pin only helper calls used reads warm by its last use, so it takes the lifetime of its newest request"
+    );
+}
+
+#[tokio::test]
+async fn a_cold_turn_stores_its_own_lifetime() {
+    let now = Arc::new(AtomicI64::new(AT - 1_000));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    selected_pin(
+        handle
+            .select(classed_turn(&handle, "main", false, AT - 1_000))
+            .await
+            .unwrap(),
+    );
+    let compacted = selected_pin(
+        handle
+            .select(classed_turn(&handle, "main", true, AT))
+            .await
+            .unwrap(),
+    );
+    handle.report(renewed_under(compacted, AT, 3_600_000)).await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_600_000),
+        "the compacted turn stamped the refresh, so the row takes the lifetime of its request"
+    );
+}
+
+#[tokio::test]
+async fn a_turn_that_finishes_late_leaves_the_lifetime_of_the_turn_that_stamped_last() {
+    let now = Arc::new(AtomicI64::new(AT - 1_000));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    let main_at = |at: i64| classed_turn(&handle, "main", false, at);
+    selected_pin(handle.select(main_at(AT - 1_000)).await.unwrap());
+    let first = selected_pin(handle.select(main_at(AT)).await.unwrap());
+    let second = selected_pin(handle.select(main_at(AT + 1_000)).await.unwrap());
+    handle
+        .report(renewed_under(second, AT + 2_000, 3_600_000))
+        .await;
+    handle
+        .report(renewed_under(first, AT + 3_000, 300_000))
+        .await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_601_000),
+        "the row holds the second turn's stamp, so the first turn's late report leaves the lifetime"
     );
 }
 
@@ -11098,6 +11233,7 @@ async fn a_released_and_recreated_pin_s_mark_does_not_survive_a_restart() {
                 lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
                 entrypoint: None,
                 effort: None,
+                stamped_at: Some(AT - HOUR / 2),
             },
             incarnation: 1,
             lifecycle_generation: 1,
@@ -11362,6 +11498,7 @@ async fn a_cooldown_report_naming_a_marked_pin_clears_its_mark_as_released() {
                 lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
                 entrypoint: None,
                 effort: None,
+                stamped_at: Some(AT - HOUR / 2),
             }),
             incarnation: 1,
             lifecycle_generation: 1,
@@ -16460,6 +16597,7 @@ async fn a_quiet_accounts_slow_down_entry_and_a_gone_pins_pace_leave_at_the_purg
                     lane: pin.lane.clone(),
                     entrypoint: None,
                     effort: None,
+                    stamped_at: Some(pin.last_refresh_at),
                 },
                 "a",
             )
@@ -18009,6 +18147,7 @@ async fn a_classifier_call_goes_to_the_account_its_judged_turn_ended_on_past_a_m
         lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
         entrypoint: None,
         effort: None,
+        stamped_at: Some(AT - HOUR / 2),
     };
     let usage = PinUsage {
         input: 10,
@@ -18326,6 +18465,7 @@ async fn session_pin(handle: &RouterHandle, session: &str) -> PinRef {
         lane: row.lane,
         entrypoint: None,
         effort: None,
+        stamped_at: Some(row.last_refresh_at),
     }
 }
 

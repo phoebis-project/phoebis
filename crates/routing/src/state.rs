@@ -55,6 +55,10 @@ pub struct PinRef {
     /// The pin's effort as the selection that handed this out left it on the row, `None` for none: a client renewal
     /// writes it back to the row beside `entrypoint`.
     pub effort: Option<String>,
+    /// The instant that the selection which handed this out wrote as the pin's refresh stamp: a placement, a refreshing
+    /// turn and a cold turn write one, and a request that leaves the pin alone writes none. The renewal stores the
+    /// request's cache lifetime only while the row still holds that stamp.
+    pub stamped_at: Option<i64>,
 }
 
 impl PinRef {

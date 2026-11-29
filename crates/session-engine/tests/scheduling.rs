@@ -1353,6 +1353,7 @@ async fn a_pin_the_router_moved_on_the_agents_own_request_holds_the_next_probe_u
                 lane: pin.lane.clone(),
                 entrypoint: None,
                 effort: None,
+                stamped_at: Some(pin.last_refresh_at),
             }),
             lifecycle_generation: 1,
             credential_generation: 1,

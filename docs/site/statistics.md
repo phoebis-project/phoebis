@@ -82,9 +82,10 @@ unified rate-limit window readings, overage, and the serving account's rate-limi
 no miss reason reads `not_requested` where the attempt's body carried no diagnostics member and `not_returned` where it
 carried one. The attempt also carries the prompt size of the session's previous request, the size the expiry count
 halves, where the selection landed on that request's account in a turn the router read as none of `compacted`,
-`lane_changed` and `static_restart`. No dollar is stored: every price is computed when it is read, from these counts, at
-the price revision in force when the request arrived, in the hourly sums too while the request's row is kept. An hour
-whose request rows the purge took prices whole at the revision in force at the end of the hour.
+`lane_changed` and `static_restart`, other than the turn that confirms a compaction. No dollar is stored: every price is
+computed when it is read, from these counts, at the price revision in force when the request arrived, in the hourly sums
+too while the request's row is kept. An hour whose request rows the purge took prices whole at the revision in force at
+the end of the hour.
 
 The hourly rollup counts a request once under each kind its serving attempt lists, with three counts of their own: the
 moved requests whose answer listed a block under an account reason (`end_user_binding_mismatch` or
@@ -1014,16 +1015,19 @@ The lifetime is the TTL that the pool's policy sets, else the longest TTL among 
 request, where a marker that names no TTL counts as five minutes and so does a request with no marker, so where a body
 carries markers at two TTLs the count leaves out an expiry of the shorter entry inside the longer lifetime. A probe, a
 token count, a turn the router reads as `compacted`, `lane_changed` or `static_restart`, a landing on another account
-and a reason that names a divergence never count. The item also leaves out the expiry of an agent that had ended or that
-the companion had released, since the keepalive no longer held its entry. On any other pool or key such an expiry is the
-expected course, since the keepalive probes nothing there. The reader takes the policy and the permission as they stand
-at each read, so an expiry stops counting at the next read once its pool's policy is switched off or its key's
-permission withdrawn, and an expiry from before a policy was switched on counts for up to a day. The count is the
-ledger's, from its hourly rollups, over those requests alone, while `GET /admin/keepalive/overview` answers every pool's
-count as `expired_between_turns_24h`, so the two figures can differ, and both leave out a released agent's expiry, which
-the Cache tab's count of expiries between turns keeps. The subject is the engine, `keepalive`, and the item dates from
-the first read of this process that saw it. The detail gives the count, which the dashboard's line reads as
-`Expired between turns: {n} in 24h` in the warning tone, and the item opens the [Sessions](console.md#sessions) view.
+and a reason that names a divergence never count. The turn that confirms a compaction without the header, a `main` or
+`subagent` turn whose body reads under half of the last prompt of a pin that a compaction call marked, hands on no
+previous size. Its attempt stores no previous size, no expired entry and no released agent, and it counts no expiry. The
+item also leaves out the expiry of an agent that had ended or that the companion had released, since the keepalive no
+longer held its entry. On any other pool or key such an expiry is the expected course, since the keepalive probes
+nothing there. The reader takes the policy and the permission as they stand at each read, so an expiry stops counting at
+the next read once its pool's policy is switched off or its key's permission withdrawn, and an expiry from before a
+policy was switched on counts for up to a day. The count is the ledger's, from its hourly rollups, over those requests
+alone, while `GET /admin/keepalive/overview` answers every pool's count as `expired_between_turns_24h`, so the two
+figures can differ, and both leave out a released agent's expiry, which the Cache tab's count of expiries between turns
+keeps. The subject is the engine, `keepalive`, and the item dates from the first read of this process that saw it. The
+detail gives the count, which the dashboard's line reads as `Expired between turns: {n} in 24h` in the warning tone, and
+the item opens the [Sessions](console.md#sessions) view.
 
 A threshold is a Prometheus rule over the gauge:
 

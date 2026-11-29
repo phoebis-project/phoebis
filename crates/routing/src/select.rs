@@ -650,7 +650,8 @@ pub struct Selection {
     pub judged: Option<Judged>,
     /// The `last_input_tokens` of the pin row step 1 read, where the selection lands on that row's account and the
     /// turn is none of `compacted`, `lane_changed` and `static_restart`. `None` in every other case: no pin row at
-    /// step 1, a row that has seen no usage report, a landing on another account and the three turns.
+    /// step 1, a row that has seen no usage report, a landing on another account, the three turns and the turn whose
+    /// body confirms the row's compaction.
     pub previous_input_tokens: Option<u64>,
     /// Whether the cache entry of the pin row step 1 read was past its lifetime at the request, before the request's
     /// own refresh. `None` wherever `previous_input_tokens` is `None`.
@@ -1715,7 +1716,7 @@ pub fn decide(
             .map(|end| (end.account_id.clone(), end.incarnation)),
         pin: state
             .latest_turn_pin(&request.key_id, &request.session_id)
-            .map(|pin| (pin_ref(pin), pin.account_id.clone(), pin.incarnation)),
+            .map(|pin| (pin_ref(pin, None), pin.account_id.clone(), pin.incarnation)),
     });
     let (mut result, writes) = run(
         state,
@@ -2104,7 +2105,7 @@ fn run(
             // idled out or left its pool never gets one.
             let judged = warmth_of(&current, request, &affinity);
             row_warmth = Some(judged);
-            row_size = handed_row(&current, judged.1, request.now)
+            row_size = handed_row(&current, request, judged.1, request.now)
                 .map(|handed| (current.account_id.clone(), handed));
             // The row's own key, never `key`: the pace and the head mark read a key as the row spells it.
             let current_key = current.key();
@@ -3164,7 +3165,7 @@ fn run(
                 request.now,
             );
         }
-        let handed = pin_ref(&row);
+        let handed = pin_ref(&row, Some(request.now));
         // The record leaves with the pin it fed, a failover's landing among them, so no record outlives a pin under its
         // key and generation.
         let taken = lapsed
@@ -3236,8 +3237,17 @@ fn handed_size(last_input_tokens: u64, cause: WarmthCause) -> Option<u64> {
 }
 
 /// What a selection that lands on the account of the pin row step 1 read hands on to the expiry count: the size as
-/// `handed_size` answers it and whether the row's entry was past its lifetime at `now`. `None` wherever the size is.
-fn handed_row(row: &PinRow, cause: WarmthCause, now: i64) -> Option<(u64, bool)> {
+/// `handed_size` answers it and whether the row's entry was past its lifetime at `now`. `None` wherever the size is,
+/// and for the turn whose body confirms the row's compaction, whose prompt the size says nothing about.
+fn handed_row(
+    row: &PinRow,
+    request: &SelectRequest,
+    cause: WarmthCause,
+    now: i64,
+) -> Option<(u64, bool)> {
+    if zeroes_sums(Some(row), request) {
+        return None;
+    }
     handed_size(row.last_input_tokens, cause).map(|size| (size, !warm(row, now)))
 }
 
@@ -7520,8 +7530,10 @@ fn fast_credits_row<'a>(
 }
 
 /// Renews the pin and persists the request's verdict on it: a refreshing request stamps its refresh and its
-/// hashes, a cold one zeroes the refresh and stamps its hashes so the next continuation re-warms the pin, and
-/// a foreign one leaves both alone. A request that carries no chain has no hashes to stamp, so the pin keeps
+/// hashes, a cold one stamps both as well, since it rewrites the prefix it read cold, so the pin reads warm from that
+/// turn on while the request's own record reads the row as step 1 found it, and a foreign one leaves both alone.
+/// Either verdict ends the pin's auxiliary-only state for a request that carries the conversation, and a cold helper
+/// call leaves it. A request that carries no chain has no hashes to stamp, so the pin keeps
 /// the last conversation it was judged against; its lane is stamped all the same, or a chainless body on a new
 /// lane would leave the pin cold for good. A request that carries the conversation stamps whether its body holds
 /// account state, and a count, a probe and an auxiliary call leave the flag. `previous_landing` is the account step 1
@@ -7557,7 +7569,15 @@ fn renew(
             renewed.last_refresh_at = now;
             renewed.auxiliary_only = false;
         }
-        Warmth::Cold => renewed.last_refresh_at = 0,
+        Warmth::Cold => {
+            // The cold turn rewrites the prefix, so the entry is alive from it on. The request's own record reads the
+            // row as step 1 found it.
+            renewed.last_refresh_at = now;
+            // A helper call that reads cold still leaves the conversation to the pin's first turn.
+            if carries_conversation(request) {
+                renewed.auxiliary_only = false;
+            }
+        }
         Warmth::Untouched => {}
     }
     if verdict != Warmth::Untouched {
@@ -7577,11 +7597,9 @@ fn renew(
         renewed.compacted = false;
     }
     let renewed = renewed.clone();
-    let handed = pin_ref(&renewed);
-    let (refresh_stamped, hashes_stamped) = (
-        verdict == Warmth::Refresh,
-        verdict != Warmth::Untouched && chained,
-    );
+    let refresh_stamped = verdict != Warmth::Untouched;
+    let hashes_stamped = refresh_stamped && chained;
+    let handed = pin_ref(&renewed, refresh_stamped.then_some(now));
     rec.renewal = Some(Renewal {
         cold: !warm_on(current, verdict, now),
         cause: cause.as_str(),
@@ -7611,7 +7629,7 @@ fn renew(
     if rec.trigger_windows.is_empty() {
         rec.trigger_windows = trigger_windows(state, snapshot, pool, &current.account_id);
     }
-    let row_handed = handed_row(current, cause, now);
+    let row_handed = handed_row(current, request, cause, now);
     Selection {
         account: selected_row(snapshot, &current.account_id),
         upstream_model: candidate.upstream_model.clone(),
@@ -7636,8 +7654,8 @@ fn renew(
     }
 }
 
-/// The pin a selection hands out as the row it placed or renewed holds it.
-fn pin_ref(row: &PinRow) -> PinRef {
+/// The pin a selection hands out as the row it placed or renewed holds it, with the refresh stamp the selection wrote.
+fn pin_ref(row: &PinRow, stamped_at: Option<i64>) -> PinRef {
     PinRef {
         key_id: row.key_id.clone(),
         session_id: row.session_id.clone(),
@@ -7647,6 +7665,7 @@ fn pin_ref(row: &PinRow) -> PinRef {
         lane: row.lane.clone(),
         entrypoint: row.entrypoint.clone(),
         effort: row.effort.clone(),
+        stamped_at,
     }
 }
 

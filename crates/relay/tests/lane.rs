@@ -11,7 +11,7 @@ use axum::http::Request;
 use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
-use phoebis_routing::lane_key;
+use phoebis_routing::{lane_key, RouterEvent, Warmth, WarmthCause};
 use phoebis_store::{PinRow, StorageKey, Store};
 use tower::ServiceExt;
 
@@ -58,6 +58,26 @@ async fn pin_at(h: &Harness, now: i64) -> PinRow {
             .find(|p| p.session_id == "s1" && p.last_used_at == now)
     })
     .await
+}
+
+/// The verdict and its cause that the decision of `request_id` names for the session's live pin. A cold verdict
+/// stamps the refresh as a refreshing one does, so the verdict is what tells the two apart.
+async fn verdict_of(
+    events: &mut tokio::sync::broadcast::Receiver<RouterEvent>,
+    request_id: &str,
+) -> (&'static str, &'static str) {
+    let seen = router_events_until(events, |event| {
+        matches!(event, RouterEvent::Decision { record, .. } if record.request.request_id == request_id)
+    })
+    .await;
+    let (_, record) = decisions_of(&seen, request_id)
+        .pop()
+        .expect("the request's decision");
+    let pin = record.pin.expect("the decision's pin block");
+    (
+        pin.warmth.expect("a live pin's verdict"),
+        pin.warmth_cause.expect("a live pin's verdict"),
+    )
 }
 
 /// Every boundary of `body`'s two chains, the hashes the router keys an answer's affinity entries on.
@@ -121,13 +141,22 @@ async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_th
         .push(serde_json::json!({"role": "user", "content": "again"}));
     let next = serde_json::to_vec(&next).unwrap();
     let second_at = h.clock.fetch_add(1_000, Ordering::SeqCst) + 1_000;
+    let mut events = h.router.subscribe_events();
     let resp = h.app.clone().oneshot(turn(&next)).await.unwrap();
     assert_eq!(resp.status(), 200);
     let pin = pin_at(&h, second_at).await;
     assert_eq!(
-        (pin.lane.as_str(), pin.last_refresh_at),
-        (fast.as_str(), 0),
-        "the same conversation on another speed is another cache"
+        (
+            verdict_of(&mut events, &outcome(&resp).request_id).await,
+            pin.lane.as_str(),
+            pin.last_refresh_at
+        ),
+        (
+            (Warmth::Cold.as_str(), WarmthCause::LaneChanged.as_str()),
+            fast.as_str(),
+            second_at
+        ),
+        "the same conversation on another speed is another cache, which the turn writes"
     );
     let second_rows = wait_for(Duration::from_secs(2), || {
         let map = h.router.affinity();
@@ -177,11 +206,15 @@ async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_th
     messages.push(serde_json::json!({"role": "user", "content": "and now"}));
     let fourth = with_control_entry(&serde_json::to_vec(&fourth).unwrap(), "high");
     let fourth_at = h.clock.fetch_add(1_000, Ordering::SeqCst) + 1_000;
+    let mut events = h.router.subscribe_events();
     let resp = h.app.clone().oneshot(per_turn(&fourth)).await.unwrap();
     assert_eq!(resp.status(), 200);
     assert_eq!(
-        pin_at(&h, fourth_at).await.last_refresh_at,
-        fourth_at,
+        (
+            verdict_of(&mut events, &outcome(&resp).request_id).await.0,
+            pin_at(&h, fourth_at).await.last_refresh_at
+        ),
+        (Warmth::Refresh.as_str(), fourth_at),
         "another per-turn level under the beta keeps the session warm"
     );
 }

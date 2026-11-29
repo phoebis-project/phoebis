@@ -15,6 +15,7 @@ use phoebis_bus::{
 };
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_relay::{Limits, MemoryKey, ProbeObstacle};
+use phoebis_routing::{RouterEvent, Warmth, WarmthCause};
 use tower::ServiceExt;
 
 const A: &str = "sk-ant-oat01-AAAA";
@@ -1688,10 +1689,9 @@ async fn the_observation_carries_the_class_and_the_chains_and_a_refusal_carries_
 
     // The compacted flag reaches the router: a request naming it is cold and restamps the pin to its own
     // hashes, whatever the static hash says. This body continues the pin's own tail (it is the auxiliary
-    // request's body, unchanged), so the hash-restamp alone does not tell `Cold` from the continuation
-    // fallback's own `Refresh`, which stamps identical hashes; `last_refresh_at` is the one field `renew` sets
-    // differently between the two verdicts (0 for `Cold`, the clock for `Refresh`), so it is what actually
-    // proves the flag was read.
+    // request's body, unchanged), and a cold verdict stamps the refresh and the hashes that the continuation
+    // fallback's own `Refresh` stamps, so the verdict the decision names is what proves the flag was read.
+    let mut decisions = h.router.subscribe_events();
     let compacted_root = auxiliary_body;
     let compacted_chains =
         phoebis_relay::Chains::read(&compacted_root).expect("the body is a JSON object");
@@ -1707,7 +1707,8 @@ async fn the_observation_carries_the_class_and_the_chains_and_a_refusal_carries_
         "x-claude-code-context-compacted",
         "manual",
     );
-    h.app.clone().oneshot(compacted_req).await.unwrap();
+    let compacted_resp = h.app.clone().oneshot(compacted_req).await.unwrap();
+    let compacted_id = outcome(&compacted_resp).request_id;
     let _ = drain_until_complete(&mut sub).await;
     let pins = h.router.pins().await.unwrap();
     assert_eq!(
@@ -1715,9 +1716,24 @@ async fn the_observation_carries_the_class_and_the_chains_and_a_refusal_carries_
         (compacted_chains.static_hash(), compacted_chains.tail_hash()),
         "a compacted request restamps the pin to its own hashes"
     );
+    let seen = router_events_until(&mut decisions, |event| {
+        matches!(event, RouterEvent::Decision { record, .. } if record.request.request_id == compacted_id)
+    })
+    .await;
     assert_eq!(
-        pins[0].last_refresh_at, 0,
-        "cold zeroes the refresh; the continuation fallback's own Refresh would leave it at the clock instead"
+        decisions_of(&seen, &compacted_id)
+            .iter()
+            .map(|(_, record)| record.pin.as_ref().map(|pin| (pin.warmth, pin.warmth_cause)))
+            .collect::<Vec<_>>(),
+        vec![Some((
+            Some(Warmth::Cold.as_str()),
+            Some(WarmthCause::Compacted.as_str())
+        ))],
+        "the decision reads the pin cold on the compacted flag, where the continuation fallback reads it refreshed"
+    );
+    assert_eq!(
+        pins[0].last_refresh_at, NOW,
+        "the cold request rewrites the prefix, so it stamps the refresh at the clock"
     );
 
     // Without the compacted header: the request carries the class the client always sends and no compacted fact.

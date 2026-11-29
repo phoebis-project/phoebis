@@ -850,7 +850,11 @@ one that repeats the session's static prefix (tools and system prompt) without e
 conversation and reads cold, and one that matches neither changes nothing. Where one session holds several
 conversations, a request that extends any conversation the pin has served refreshes it. A request that carries
 `x-claude-code-context-compacted` reads cold whatever else it says, so a compacted session goes first in the round's
-order on the request that carries the fact. A body the router cannot read refreshes the pin on every request on the
+order on the request that carries the fact. A request that reads the pin cold refreshes it as a refreshing request does,
+so the pin reads warm from that turn on, and a cold `main`, `subagent` or `compaction` request, or a cold one without
+the class header, ends the auxiliary-only state as a refreshing one does. The pin keeps the cache TTL of the request
+that last refreshed it: a helper call behind a refreshing turn leaves the TTL, and a pin only auxiliary requests have
+used takes the TTL of its newest request. A body the router cannot read refreshes the pin on every request on the
 pin's lane, and the first one after a request on another lane reads it cold, as any lane change does. A keepalive probe
 replays another request's headers and body, so the router judges none of them: a probe never colds a session, and its
 renewal counts as a refresh while the pin still holds the lane the probe was sent on. A renewal that lands after the

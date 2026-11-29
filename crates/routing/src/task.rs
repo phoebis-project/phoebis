@@ -4554,7 +4554,16 @@ impl Task {
                         .flatten();
                     if let Some(renewed) = renewed {
                         renewed.last_used_at = now;
-                        renewed.cache_ttl_ms = cache_ttl_ms;
+                        // The lifetime belongs to the stamp that `warm_until` reads, so the row takes it from the
+                        // request that set that stamp: a turn that refreshed the pin, a probe, and each request of a
+                        // pin that only auxiliary requests have used. Two requests can stamp one pin under one epoch
+                        // and finish in the other order, so the arm compares the stamp itself.
+                        if keepalive
+                            || pin.stamped_at == Some(renewed.last_refresh_at)
+                            || renewed.auxiliary_only
+                        {
+                            renewed.cache_ttl_ms = cache_ttl_ms;
+                        }
                         // A turn's stream end with its usage is the turn's end a classifier call that follows judges:
                         // `latest_turn_pin` reads it ahead of the pins' stamps. An auxiliary call on the agent's turn
                         // pin (the subagent summary fork among them), a compaction and an answer without usage end no
