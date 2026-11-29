@@ -209,6 +209,18 @@ function idleLimitRanOutAt(session: Session, pool: Pool | null): string | null {
 }
 
 /**
+ * Why a session holds no recipe line where neither its pool, its key nor its own option says so. The engine holds
+ * no record of a session that no mod registered, and it lists a line only for an agent that has sent a request.
+ * A row with a spend or an agent's requests has sent one, whatever its last-request instant reads.
+ */
+function noLineReason(session: Pick<Session, 'agentRequests' | 'companion' | 'lastRequestAt' | 'spend'>, warmed: boolean): string {
+  if (session.companion === 'none' && warmed) return 'no companion mod registered the session';
+  const sentNone = session.lastRequestAt === null && session.spend === null && session.agentRequests.length === 0;
+  if (session.companion !== 'none' && sentNone) return 'the session has sent no request yet';
+  return 'the last request left no cacheable prefix to replay';
+}
+
+/**
  * `poolsFailed`: the pool list did not load, so a session whose pool is not found has no cause the rows can name but
  * that, or its own option where the row's cause names it. `sort` and `dir`: the sort control's key and direction, which
  * order the rows and each row's lines.
@@ -239,7 +251,8 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
       if (key && !key.companionPermissions.includes('keepalive')) causes.push(`key ${key.name} permits no cache warming`);
       if (optedOut) causes.push(OPTED_OUT_CAUSE);
       if (idleLimitOnly) idleLimit = { ranOutAt: idleLimitRanOutAt(session, pool) };
-      else if (causes.length === 0) causes.push('the last request left no cacheable prefix to replay');
+      // With no reason of the pool or the key standing, a found pool warms caches and a found key permits the warming.
+      else if (causes.length === 0) causes.push(noLineReason(session, key !== null && pool !== null));
     }
     // The full list stays beside the lines: the causes of a session without a line read every record, and a session
     // whose lines the mod all released still holds records, so it is no session without a recipe.

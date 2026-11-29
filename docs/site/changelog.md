@@ -138,6 +138,8 @@ the first release, 0.1.0.
 - The Sessions view's badge for a pin that holds state on its account reads `bound`, and its hover no longer says that
   no rule moves such a pin.
 - The "+N" hover of a Sessions row names each agent with its id behind its label.
+- An open Sessions row names a session that has sent no request and a session that no companion mod registered, each
+  in a sentence of its own.
 
 ## 0.1.0
 

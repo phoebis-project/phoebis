@@ -1705,7 +1705,8 @@ and its deadline or wake time (`parked · background · deadline in 1h 12m`), th
 A finished session, listed under Finished sessions, keeps its lines in their ended state with the TTL, Last request,
 Last probe, Next probe and Probes / credited the engine last read, and its Status reads `finished`. A session without a
 recipe reads "no recipe" and `Nothing is scheduled because {reason}.` inside the details, and so does a session whose
-companion mod holds cache warming off, whatever its lines read.
+companion mod holds cache warming off, whatever its lines read. The reason names a registered session that has sent no
+request yet, and a session that no companion mod registered while its pool warms caches and its key permits the warming.
 
 At a phone's width, under 600 px, the session table scrolls sideways inside its card. An open row's detail stays as wide
 as the card's visible part, its content 12 px in from each side, and keeps to the card's left edge while the table

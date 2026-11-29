@@ -26244,6 +26244,67 @@ await forView('/sessions', async () => {
   });
 });
 await forView('/sessions', async () => {
+  // The story's registered session (the row that `web/src/mock/operations.ts` pushes behind `sessionSpec`) holds no
+  // line, and no request of the seed carries its id, so its row reads no last request, no spend and no agent's requests.
+  const REGISTERED_ID = '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43';
+  const registered = (await api.listSessions()).find((s) => !s.historical && s.sessionId === REGISTERED_ID);
+  const page = await mount('/sessions');
+  const tr = registered === undefined ? null : page.container.querySelector(`[id="${sessionRowId(registered)}"]`);
+  tr?.click();
+  await page.settle(150);
+  const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+  const none = detail?.querySelector('.agents__none > span:not(.badge)')?.textContent?.trim() ?? null;
+  page.unmount();
+  results.push({
+    name: '/sessions the open row of a registered session that has sent no request says so',
+    ok: none === 'Nothing is scheduled because the session has sent no request yet.',
+    missing: [none ?? 'no missing recipe sentence on the registered row'],
+  });
+});
+await forView('/sessions', async () => {
+  // The laptop session that the ledger never saw (`sessionSpec[14]` in `web/src/mock/operations.ts`): no mod registered
+  // it, its pool all warms caches and its key laptop permits the warming. It holds no line and no ledger fact of a
+  // request either, so a reason for a session with no request that answered ahead of the registration's would name it.
+  const listed = await api.listSessions();
+  const unledgered = listed.find((s) => s.companion === 'none' && s.lastRequestAt === null && s.lastUsedAt === null);
+  const page = await mount('/sessions');
+  const tr = unledgered === undefined ? null : page.container.querySelector(`[id="${sessionRowId(unledgered)}"]`);
+  tr?.click();
+  await page.settle(150);
+  const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+  const none = detail?.querySelector('.agents__none > span:not(.badge)')?.textContent?.trim() ?? null;
+  page.unmount();
+  results.push({
+    name: '/sessions the open row of a session that no companion mod registered says so',
+    ok: none === 'Nothing is scheduled because no companion mod registered the session.',
+    missing: [unledgered?.sessionId ?? 'no row that the ledger never saw', none ?? 'no missing recipe sentence on that row'],
+  });
+});
+await forView('/sessions', async () => {
+  // The router answers no last-request instant for a session whose newest request the purge took while its totals
+  // keep the spend. The story's registered row stands in for such a session, staged with a spend of three requests and
+  // still no agent's requests, so only its spend says that it has sent one.
+  const REGISTERED_ID = '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43';
+  const part = { billedUsd: {}, billedUsdByAccount: {}, equivalent: 0, requests: 0, shares: {}, usd: 0 };
+  const spend = { ...part, requests: 3, probes: part };
+  const { listSessions } = api;
+  api.listSessions = async (...args) => (await listSessions.apply(api, args)).map((s) => (s.sessionId === REGISTERED_ID ? { ...s, agentRequests: [], lastRequestAt: null, spend } : s));
+  const registered = (await api.listSessions()).find((s) => !s.historical && s.sessionId === REGISTERED_ID);
+  const page = await mount('/sessions');
+  const tr = registered === undefined ? null : page.container.querySelector(`[id="${sessionRowId(registered)}"]`);
+  tr?.click();
+  await page.settle(150);
+  const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+  const none = detail?.querySelector('.agents__none > span:not(.badge)')?.textContent?.trim() ?? null;
+  page.unmount();
+  api.listSessions = listSessions;
+  results.push({
+    name: '/sessions the open row of a registered session with a spend and no last-request instant keeps the last phrase',
+    ok: none === 'Nothing is scheduled because the last request left no cacheable prefix to replay.',
+    missing: [none ?? 'no missing recipe sentence on the registered row'],
+  });
+});
+await forView('/sessions', async () => {
   // A failed accounts read leaves every account cell bare, so one line under the bar says why.
   failNextCall('listAccounts', '/admin/accounts', 'registry locked');
   const page = await mount('/sessions');
