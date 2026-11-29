@@ -271,7 +271,7 @@ fn wrote_line(key: &Path) -> String {
     format!("wrote a new storage key to {} (mode 0600)", key.display())
 }
 
-/// Writes the registry's schema marker past the store, as a bad edit or a newer build would leave it.
+/// Writes the registry's schema marker past the store, as a bad edit, a newer build or an older build would leave it.
 fn set_schema_marker(registry: &Path, version: u32) {
     rusqlite::Connection::open(registry)
         .unwrap()
@@ -540,8 +540,7 @@ fn a_missing_key_file_is_generated_at_0600_and_the_recovery_discards_every_seale
 }
 
 #[test]
-fn a_preparation_that_fails_says_nothing_was_discarded_and_leaves_the_sealed_rows_and_the_key_file()
-{
+fn a_preparation_that_fails_names_the_stored_version_and_leaves_the_sealed_rows_and_the_key_file() {
     let dir = tempfile::tempdir().unwrap();
     let config = config_file(dir.path());
     let old = key(OLD_KEY);
@@ -561,9 +560,12 @@ fn a_preparation_that_fails_says_nothing_was_discarded_and_leaves_the_sealed_row
     assert_eq!(lines.len(), summary.len() + 1, "{}", printed(&out));
     assert_eq!(lines[..summary.len()], summary[..], "{}", printed(&out));
     assert!(
-        lines[summary.len()].starts_with(
-            "the registry's schema could not be prepared for the recovery, so nothing was discarded: "
-        ),
+        lines[summary.len()].starts_with(&format!(
+            "the registry's schema could not be prepared for the recovery, and the registry at {} stands at schema \
+             version {}: ",
+            registry(dir.path()).display(),
+            phoebis_store::SCHEMA_VERSION
+        )),
         "{}",
         printed(&out)
     );
@@ -812,8 +814,10 @@ fn a_discard_that_does_not_land_removes_the_key_file_and_its_directory_and_keeps
     assert_eq!(lines[..expected.len()], expected[..], "{}", printed(&out));
     assert!(
         lines[expected.len()].starts_with(&format!(
-            "the recovery did not land, so the registry at {} is unchanged: ",
-            registry(dir.path()).display()
+            "the recovery did not land: the discard was rolled back, and the registry at {} stands at schema version \
+             {} as the preparation left it: ",
+            registry(dir.path()).display(),
+            phoebis_store::SCHEMA_VERSION
         )),
         "{}",
         printed(&out)
@@ -1162,5 +1166,80 @@ fn a_recovery_counts_a_stored_fact_set_and_leaves_no_row_of_it() {
     assert!(
         store.load_companion_facts(&[session]).unwrap().is_empty(),
         "no row that the new key cannot open stays"
+    );
+}
+
+/// Takes the three tables that step 11 creates with no `IF NOT EXISTS` out of a registry that `seed` left, and marks
+/// it at version 10, through connections of the case's own, so the recovery's preparation runs step 11 and the steps
+/// above it. The seed's sealed recipe body stays.
+fn mark_below_step_11(registry: &Path) {
+    rusqlite::Connection::open(registry)
+        .unwrap()
+        .execute_batch(
+            "DROP TABLE companion_facts; DROP TABLE companion_sessions; DROP TABLE companion_agents;",
+        )
+        .unwrap();
+    set_schema_marker(registry, 10);
+}
+
+#[test]
+fn the_receipt_of_a_registry_below_version_11_names_its_recipe_bodies() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_file(dir.path());
+    seed(&registry(dir.path()), &key(OLD_KEY));
+    std::fs::write(key_file(dir.path()), NEW_KEY).unwrap();
+    // Step 12 adds the column, so a registry that version 10 wrote holds none.
+    rusqlite::Connection::open(registry(dir.path()))
+        .unwrap()
+        .execute_batch("ALTER TABLE thinking_bindings DROP COLUMN reason;")
+        .unwrap();
+    mark_below_step_11(&registry(dir.path()));
+    let out = recover_key(&config, &["--yes"], b"");
+    assert_eq!(out.status.code(), Some(0), "{}", printed(&out));
+    let lines = stdout_lines(&out);
+    let receipt = summary_after();
+    let heading = lines
+        .iter()
+        .position(|line| *line == receipt[0])
+        .unwrap_or_else(|| panic!("no receipt: {}", printed(&out)));
+    assert_eq!(
+        lines[heading..heading + receipt.len()],
+        receipt[..],
+        "the receipt names the recipe body that the summary counted ahead of step 11's delete: {}",
+        printed(&out)
+    );
+}
+
+#[test]
+fn a_preparation_that_fails_behind_a_landed_step_names_the_version_that_the_step_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_file(dir.path());
+    seed(&registry(dir.path()), &key(OLD_KEY));
+    std::fs::write(key_file(dir.path()), NEW_KEY).unwrap();
+    // `reason` stays, so the preparation lands step 11 and fails at step 12 on a column already there.
+    mark_below_step_11(&registry(dir.path()));
+    let out = recover_key(&config, &["--yes"], b"");
+    assert_eq!(out.status.code(), Some(1), "{}", printed(&out));
+    assert!(
+        stdout_lines(&out)
+            .last()
+            .is_some_and(|line| line.contains("schema version 11")),
+        "{}",
+        printed(&out)
+    );
+    // Read beside the store, since its open would run the preparation again.
+    let bodies: i64 = rusqlite::Connection::open(registry(dir.path()))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM keepalive_agents WHERE body_sealed IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        bodies,
+        0,
+        "step 11's delete landed ahead of the failure: {}",
+        printed(&out)
     );
 }

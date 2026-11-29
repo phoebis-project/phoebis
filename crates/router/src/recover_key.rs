@@ -252,16 +252,29 @@ fn discard(
             ),
         )?;
     }
-    store.prepare_recovery().map_err(|error| {
-        format!(
-            "the registry's schema could not be prepared for the recovery, so nothing was discarded: {error}"
-        )
-    })?;
-    let landed = store
+    if let Err(error) = store.prepare_recovery() {
+        // Read behind the failure: each migration step commits alone, so the steps that landed ahead of it stay.
+        return Err(match store.schema_version() {
+            Ok(version) => format!(
+                "the registry's schema could not be prepared for the recovery, and the registry at {} stands at \
+                 schema version {version}: {error}",
+                registry.display()
+            ),
+            Err(version_error) => format!(
+                "the registry's schema could not be prepared for the recovery ({error}), and the schema version of \
+                 the registry at {} could not be read: {version_error}",
+                registry.display()
+            ),
+        });
+    }
+    // The discard rolls back whole, so its failure leaves the version that the preparation reached.
+    let version = store.schema_version().map_err(registry_error)?;
+    store
         .discard_sealed(key, StateCause::Operator)
         .map_err(|error| {
             format!(
-                "the recovery did not land, so the registry at {} is unchanged: {error}",
+                "the recovery did not land: the discard was rolled back, and the registry at {} stands at schema \
+                 version {version} as the preparation left it: {error}",
                 registry.display()
             )
         })?;
@@ -271,7 +284,9 @@ fn discard(
         &summary(
             "discarded what the old key sealed:",
             "and marked the accounts:",
-            &landed,
+            // The counts the summary named: the preparation of a registry below version 11 deletes the recipe bodies
+            // ahead of the discard, which then counts none.
+            &counts,
         ),
     );
     let _ = say(

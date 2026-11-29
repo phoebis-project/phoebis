@@ -186,19 +186,22 @@ Before it discards anything it tries every sealed row, never a sample. Each refu
 sealed rows of a registry without a canary is no refusal: the run seals the canary under its key in one transaction,
 prints `the storage key opens {readable_rows} sealed {rows} and the registry has no canary, so a canary was sealed under
 it and nothing was discarded` and exits 0, without the summary, the prompt or the discard. Otherwise it prepares the
-registry's schema, running every migration above the stored version, and a preparation that fails prints `the registry's
-schema could not be prepared for the recovery, so nothing was discarded: {error}` and exits 1. A run that stops before
-the preparation leaves the registry at the schema version it found, and one whose preparation fails leaves it at the
-step it reached, since each migration step commits alone. A run that exits 1 or 2 removes the key file it wrote, with
-any directory it created for it, and names it in the line `removed the key file {path} this run created`, with a line
-after it for each it could not remove. Every run keeps the registry's lock file, a refused open included, since a start
-that opened the file while the run held it goes on to lock that same file, and a file created again in its place would
-let a later start lock a second one beside it. Then it runs the sequence under [What it runs](#what-it-runs) as one
-transaction, seals a new canary under the new key in that same transaction, prints the counts again under `discarded
-what the old key sealed:` and `and marked the accounts:`, then `sealed a new canary under the key at {path}`, then
-`start the service, then:` over the three steps that remain, and exits 0 once the accounts are marked, keeping the key
-file and the lock file for the service's next start. It prints counts and paths, never a key. Then start the service,
-and:
+registry's schema, running every migration above the stored version. A preparation that fails exits 1 with `the
+registry's schema could not be prepared for the recovery, and the registry at {path} stands at schema version {version}:
+{error}`, and a discard that fails behind it exits 1 with `the recovery did not land: the discard was rolled back, and
+the registry at {path} stands at schema version {version} as the preparation left it: {error}`. Each migration step of
+the preparation commits alone, so a registry that stood below that version keeps the steps that landed, and what a step
+removed stays removed: the step to version 11 empties the saved recipe bodies. The discard itself rolls back whole. A
+run that stops before the preparation leaves the registry at the schema version it found. A run that exits 1 or 2
+removes the key file it wrote, with any directory it created for it, and names it in the line `removed the key file
+{path} this run created`, with a line after it for each it could not remove. Every run keeps the registry's lock file, a
+refused open included, since a start that opened the file while the run held it goes on to lock that same file, and a
+file created again in its place would let a later start lock a second one beside it. Then it runs the sequence under
+[What it runs](#what-it-runs) as one transaction, seals a new canary under the new key in that same transaction, prints
+the counts of the summary again under `discarded what the old key sealed:` and `and marked the accounts:`, then `sealed
+a new canary under the key at {path}`, then `start the service, then:` over the three steps that remain, and exits 0
+once the accounts are marked, keeping the key file and the lock file for the service's next start. It prints counts and
+paths, never a key. Then start the service, and:
 
 - Re-enter every API-key secret in the console.
 - Pair every OAuth account again in the console.

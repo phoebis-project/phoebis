@@ -78,6 +78,8 @@ the first release, 0.1.0.
 - A window's drop now waits for the account's profile read to answer, so a plan change reads as one on the unused
   allowance: the drop is written at the first poll behind the read's answer, which is the same poll as before where the
   read answers ahead of the next poll, and at the first poll half an hour behind the fall where no read answers.
+- `recover-key` prints the counts that it announced, and a failed recovery names the schema version that the registry
+  stands at. A script that matched a failure text by its words matches the new text.
 
 ## 0.1.0
 

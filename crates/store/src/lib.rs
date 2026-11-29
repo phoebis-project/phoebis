@@ -1083,9 +1083,14 @@ impl RecoveryStore {
         sealed_counts_on(&self.conn)
     }
 
+    /// The stored schema version, which moves with each migration step that `prepare_recovery` lands.
+    pub fn schema_version(&self) -> Result<u32, StoreError> {
+        read_version(&self.conn)
+    }
+
     /// Runs the schema and every migration above the stored version, the step `discard_sealed` needs before its
-    /// statements meet the columns they name. A failure here moved nothing the discard would, so the caller says
-    /// nothing was discarded.
+    /// statements meet the columns they name. Each migration step commits alone, so a failure keeps the steps that
+    /// landed ahead of it.
     pub fn prepare_recovery(&mut self) -> Result<(), StoreError> {
         prepare(&mut self.conn, schema::MIGRATIONS)
     }
