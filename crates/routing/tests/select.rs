@@ -31421,6 +31421,28 @@ fn a_listed_models_pair_with_an_unknown_organization_is_priced_with_no_drop_unti
 }
 
 #[test]
+fn a_listed_models_pair_whose_own_move_kept_its_blocks_is_priced_with_no_drop() {
+    // a and b hold two organizations, and their own move of the listed Sonnet 5.5 kept its blocks, as a move between
+    // linked accounts may.
+    let own = learned_pair("claude-sonnet-5-5-20261001", "a", "b", false);
+    assert!(!priced_with_the_drop(&organized_round(
+        &[("a", "org-1"), ("b", "org-2")],
+        "claude-sonnet-5-5-20261001",
+        vec![own]
+    )));
+}
+
+#[test]
+fn a_listed_model_inside_one_organization_is_priced_with_no_drop() {
+    // a and b hold one organization, and no pair of the listed Sonnet 5.5 holds a fact.
+    assert!(!priced_with_the_drop(&organized_round(
+        &[("a", "org-1"), ("b", "org-1")],
+        "claude-sonnet-5-5-20261001",
+        Vec::new()
+    )));
+}
+
+#[test]
 fn the_cedar_window_replay_ends_at_a_zero_factor_with_the_subagent_held_and_no_round() {
     const FABLE: &str = "claude-fable-5-1";
     const OPUS: &str = "claude-opus-5";
