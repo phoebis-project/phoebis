@@ -55,8 +55,10 @@ the first release, 0.1.0.
   null, and null where no price or no destination stands. A script that took a null as 0 reads the same figure.
 - A session that returns after its pool's affinity TTL and more than 7 days after its last request is placed as a new
   session.
-- The router answers `spent` to a request that holds account state on an account whose model week is spent, where
-  `0.1.0` sent it upstream. An operator who wants such requests served sets the pool's overage to `allow`.
+- The router refuses a request that holds account state for a model with a week of its own where its account's allowance
+  for that model is spent, in the model's week or in a shared window: with `429` `accounts_exhausted` and the window's
+  reset, or with `503` `accounts_unavailable` where the window names no reset. 0.1.0 sent such a request upstream. An
+  operator who wants such requests served sets the pool's overage to `allow`.
 
 ## 0.1.0
 

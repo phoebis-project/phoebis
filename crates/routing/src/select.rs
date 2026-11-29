@@ -2506,7 +2506,8 @@ fn run(
         (request.portability.is_portable(), pin.as_ref().zip(warmth))
     {
         if let Some(candidate) = candidate_in(&eligible, &current.account_id) {
-            // Ahead of the read below, which writes the account's entry, so a refused turn writes nothing.
+            // Ahead of the read below, which writes the account's entry, so a refused turn writes no entry of the
+            // account.
             if let Some(exhaustion) = spent_fence(
                 state,
                 snapshot,

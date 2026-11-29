@@ -33891,6 +33891,15 @@ fn a_bound_request_on_an_account_whose_model_week_is_spent_is_answered_spent_und
         }),
         "under never the bound request gets the week's reset"
     );
+    let mut st = bound_on_b(
+        fable_row.clone(),
+        with_fable(sample(0.2, 0.1, T - 500), 0.5, Some(reset)),
+    );
+    assert_eq!(
+        picked(&select(&mut st, &never, &fable(&never), &mut rng()).0),
+        "b",
+        "under never a week with allowance left keeps the bound request on its account"
+    );
     let allow = bind_pool_under(OveragePolicy::Allow);
     let mut st = bound_on_b(
         fable_row.clone(),
@@ -33901,6 +33910,22 @@ fn a_bound_request_on_an_account_whose_model_week_is_spent_is_answered_spent_und
         picked(&select(&mut st, &allow, &fable(&allow), &mut rng()).0),
         "b",
         "under allow the open extra usage takes the bound request"
+    );
+    let mut st = bound_on_b(
+        fable_row.clone(),
+        with_fable(
+            refreshing(1.0, T + HOUR, T + 2 * HOUR, T - 500),
+            0.5,
+            Some(reset),
+        ),
+    );
+    assert_eq!(
+        select(&mut st, &never, &fable(&never), &mut rng()).0,
+        SelectResult::Exhausted(Exhaustion::Timed {
+            deadline: T + HOUR,
+            window: "five_hour".into()
+        }),
+        "a spent 5-hour window refuses the bound request with that window's reset"
     );
     let mut st = bound_on_b(fable_row, with_fable(sample(0.2, 0.1, T - 500), 1.0, None));
     assert_eq!(

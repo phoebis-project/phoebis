@@ -477,15 +477,16 @@ pin by then, so the router places that request afresh, with the pool's median bu
 request of the second class waits for its account whatever the obstacle, and it stays bound past the pin's idle expiry:
 for 7 days after the pin's last use it goes to that account alone, and while the account cannot serve, it is answered
 with that account's own exhaustion. A request of the second class for a model with a week of its own, on an account
-whose allowance for that model is spent in its week or in a shared window, is answered `spent` under the overage
-policies `never` and `prefer_plan`, with the reset of the spent window where it names one, and goes to the account under
-`allow` unless its extra usage reads as blocked. A token count and a probe of such a session keep their pin's account.
-The router refuses on its own reading of the windows, so a window that was reset early stays refused until the next
-reading. A side request of the session that holds no reference is placed for itself meanwhile and leaves that binding. A
-non-portable request that nothing binds runs the normal selection instead, and the account-scoped reference it carries
-may then not resolve: with affinity off, for the first class with no live pin, and for the second class behind those 7
-days, once its account has left the registry, or once the request that returned to the account ended in a client error
-that released the pin it wrote (the reason `client_error`).
+whose allowance for that model is spent in its week or in a shared window, is refused under the overage policies `never`
+and `prefer_plan`: with `429` `accounts_exhausted` and the reset of the spent window where that window names one, and
+with `503` `accounts_unavailable` where it names none. Under `allow` it goes to the account unless its extra usage reads
+as blocked. A token count and a probe of such a session keep their pin's account. The router refuses on its own reading
+of the windows, so a window that was reset early stays refused until the next reading. A side request of the session
+that holds no reference is placed for itself meanwhile and leaves that binding. A non-portable request that nothing
+binds runs the normal selection instead, and the account-scoped reference it carries may then not resolve: with affinity
+off, for the first class with no live pin, and for the second class behind those 7 days, once its account has left the
+registry, or once the request that returned to the account ended in a client error that released the pin it wrote (the
+reason `client_error`).
 
 Every decision is recorded in full, with what the engine read in the order it read it, and read in the console's
 [routing log](console.md#routing-log). The log's words for the rules, the rungs, the partitions and the strategies are
