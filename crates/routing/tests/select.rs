@@ -14839,6 +14839,54 @@ fn a_drain_move_prefers_a_fitting_sibling() {
 }
 
 #[test]
+fn a_cold_pin_on_an_ending_account_stays_while_its_one_sibling_is_spent_and_moves_once_it_is_not() {
+    // a ends ten minutes out, inside the pool's thirty minutes of wind-down, and b is its one sibling.
+    let s = snapshot_with_terms(
+        Pool {
+            members: vec![("a", 0), ("b", 1)],
+            ..Pool::default()
+        },
+        vec![SubscriptionTerm {
+            account_id: "a".into(),
+            since: Some(0),
+            trial_ends_at: None,
+            cancellation: Cancellation::On {
+                ends_at: Some(T + 10 * MINUTE),
+            },
+            tier: None,
+            usage_based: false,
+            plan: None,
+            plan_ended_at: None,
+        }],
+    );
+    let drained = |seven_day: f64| {
+        let mut st = loaded(vec![burning("cold", "a", 0.0, false, T)]);
+        st.record_sample("b", sample(0.1, seven_day, T - 500), 0);
+        decide(&mut st, &s, &auxiliary(&s, "cold", T), &mut rng())
+    };
+    let spent = drained(1.0);
+    assert_eq!(
+        landed(spent.result.clone()),
+        ("a".into(), None),
+        "the pin renews on its ending account while b's week is spent"
+    );
+    let drain = line(&spent.record, "move:drain");
+    assert_eq!(
+        (
+            drain.verdict,
+            fact(drain, "no_destination"),
+            spent.record.outcome.rule
+        ),
+        ("no", &FactValue::Bool(true), None)
+    );
+    assert_eq!(
+        landed(drained(0.99).result),
+        ("b".into(), Some(MigrateReason::Drain)),
+        "b holds allowance at 0.99, so the drain moves the cold pin there"
+    );
+}
+
+#[test]
 fn a_spent_move_lands_on_an_untiered_sibling_that_reads_least_bad() {
     let s = snapshot(Pool {
         members: vec![("a", 0), ("b", 1)],

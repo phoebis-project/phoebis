@@ -4834,11 +4834,9 @@ fn gate<'a>(
         .iter()
         .copied()
         .filter(|c| c.account_id != current.account_id && keep(c))
-        // An account with no allowance left in the model's own window is no destination: step 6 drops it, so
-        // releasing the pin for a set of them would strand the request on nothing.
-        .filter(|c| {
-            window == SEVEN_DAY || holds_allowance(state, snapshot, &c.account_id, window, now)
-        })
+        // An account that holds no allowance in a window the request draws is no destination: a move pays a cold
+        // rewrite there for a session that the account's plan cannot serve.
+        .filter(|c| holds_allowance(state, snapshot, &c.account_id, window, now))
         .collect();
     let reads: Vec<(String, FitRead)> = set
         .iter()
@@ -6577,9 +6575,7 @@ fn destination_of(
         .copied()
         .filter(|c| c.account_id != pin.account_id)
         .filter(|c| !keeps_off(pin, &c.account_id, pool, now))
-        .filter(|c| {
-            window == SEVEN_DAY || holds_allowance(state, snapshot, &c.account_id, window, now)
-        })
+        .filter(|c| holds_allowance(state, snapshot, &c.account_id, window, now))
         .filter(|c| under_cap(state, pool, &c.account_id))
         .collect();
     let reads: Vec<(String, FitRead)> = set

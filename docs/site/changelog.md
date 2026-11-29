@@ -37,6 +37,9 @@ the first release, 0.1.0.
   cache write on its destination less the static prefix that the destination already holds, as it does for a rule's move
   and a failover's landing, and the placement reads that smaller write when it picks the account. A move that a helper
   call fires reads that prefix by the static boundary and the cache lane of the session's pin.
+- A move no longer lands on an account whose shared window is spent, so a session on an account that winds down toward
+  its subscription end stays there while each other account is spent. A decision record no longer lists such an account
+  among the siblings that a move's gate read.
 
 ## 0.1.0
 
