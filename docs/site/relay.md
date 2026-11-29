@@ -86,13 +86,12 @@ nothing binds runs the normal selection. A request that follows a session's acco
 session that holds account state, follows that session's pin and is placed for itself where the pin's account cannot
 serve it. A token count creates no pin and follows its session's pin, or lands by the strategy where the session holds
 none. For each of them the relay cuts the token from the body that it sends where the request's account belongs to
-another organization than the issuer's, or where the router knows the organization of neither or of one alone, and
-leaves the token in the body where both are known and equal. The router knows no organization for an account whose
-stored identity names none, each API-key account among them, nor for an issuer that the registry created again under its
-id, and a token that it no longer remembers names no issuer. Where the cut would run, a body that spells the token twice
-or with an escaped key is answered `400 body_shape` by the relay on the leg that cannot cut it ([The body
-edits](#the-body-edits)). Nothing of the token reaches a log line, a decision record or a request row, a body capture
-keeping it as it keeps every other byte of the body.
+another organization than the issuer's, or where the router knows the organization of neither or of one alone. The
+router knows no organization for an account whose stored identity names none, each API-key account among them, nor for
+an issuer that the registry removed or created again under its id, and a token that it no longer remembers names no
+issuer. Where the cut would run, a body that spells the token twice or with an escaped key is answered `400 body_shape`
+by the relay on the leg that cannot cut it ([The body edits](#the-body-edits)). Nothing of the token reaches a log line,
+a decision record or a request row, a body capture keeping it as it keeps every other byte of the body.
 
 ## The body edits
 
