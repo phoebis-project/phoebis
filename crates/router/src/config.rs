@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
-use phoebis_session_engine::{KeepaliveLimits, LimitsError, SessionCaps};
+use phoebis_session_engine::{KeepaliveLimits, SessionCaps};
 use phoebis_store::Secret;
 use serde::Deserialize;
 
@@ -320,8 +320,6 @@ pub enum ConfigError {
         "proxy.body_budget_bytes must be at least proxy.max_request_bytes ({minimum}), not {value}"
     )]
     BodyBudgetTooSmall { minimum: usize, value: u64 },
-    #[error("{0}")]
-    Keepalive(#[from] LimitsError),
     #[error("stats.ledger_path {path} must name a database file inside a directory")]
     LedgerPath { path: PathBuf },
     #[error("environment variable {name} is unset or empty")]
@@ -499,7 +497,13 @@ fn check_shape(config: &Config) -> Result<(), ConfigError> {
         1,
         3600,
     )?;
-    config.keepalive.validate(proxy.max_request_bytes)?;
+    // A retained budget below the relay's per-body bound could not hold one recipe the relay accepted.
+    within(
+        "keepalive.max_retained_bytes",
+        config.keepalive.max_retained_bytes as u64,
+        proxy.max_request_bytes as u64,
+        512 << 20,
+    )?;
     within(
         "routing.startup_fetch_seconds",
         config.routing.startup_fetch_seconds,
@@ -1195,6 +1199,39 @@ mod tests {
             let error = load_unresolved(&file(dir.path(), name, body)).unwrap_err();
             assert_eq!(error.to_string(), expected, "{name}");
         }
+    }
+
+    #[test]
+    fn the_retained_budget_is_refused_below_the_configured_body_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let bound = "  max_request_bytes: 1048576\n";
+        let error = load_unresolved(&written(
+            dir.path(),
+            "under",
+            "TEST_CFG_ADMIN",
+            bound,
+            "keepalive:\n  max_retained_bytes: 1048575\n",
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                ConfigError::OutOfRange {
+                    key: "keepalive.max_retained_bytes",
+                    min: 1_048_576,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        let at = load_unresolved(&written(
+            dir.path(),
+            "at",
+            "TEST_CFG_ADMIN",
+            bound,
+            "keepalive:\n  max_retained_bytes: 1048576\n",
+        ));
+        assert!(at.is_ok(), "{at:?}");
     }
 
     #[test]

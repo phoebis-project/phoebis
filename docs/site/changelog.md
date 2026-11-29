@@ -93,6 +93,8 @@ the first release, 0.1.0.
   raises the level for the relay's feature target (`RUST_LOG=info,phoebis_relay::features=debug`).
 - The router refuses a `POST` under `/api/frame/` whose path holds a byte outside ASCII.
 - A failed token refresh of an earlier sign-in no longer marks the account's current sign-in as needing a new pairing.
+- The start, `check-config` and `health` print a refused `keepalive.max_retained_bytes` once, where they repeated the
+  line under `Caused by:`.
 
 ## 0.1.0
 

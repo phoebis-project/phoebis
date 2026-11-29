@@ -45,37 +45,6 @@ impl Default for KeepaliveLimits {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum LimitsError {
-    #[error("keepalive.{field} must be between {min} and {max}, not {value}")]
-    OutOfRange {
-        field: &'static str,
-        min: u64,
-        max: u64,
-        value: u64,
-    },
-}
-
-impl KeepaliveLimits {
-    /// `max_request_bytes` is the relay's per-body bound, which is also the largest recipe the engine retains. A
-    /// retained budget below it could not hold one recipe the relay accepted.
-    pub fn validate(&self, max_request_bytes: usize) -> Result<(), LimitsError> {
-        let range = |field, min, max, value| LimitsError::OutOfRange {
-            field,
-            min,
-            max,
-            value,
-        };
-        bound(
-            "max_retained_bytes",
-            self.max_retained_bytes as u64,
-            max_request_bytes as u64,
-            512 << 20,
-            range,
-        )
-    }
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields, default)]
 pub struct KeepalivePolicy {

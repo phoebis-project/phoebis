@@ -1,7 +1,7 @@
-//! The limits the bootstrap file carries and the policy a pool row carries, with the bounds of each.
+//! The limits the bootstrap file carries with their defaults, and the policy a pool row carries with its bounds.
 use phoebis_session_engine::{
-    KeepaliveLimits, KeepalivePolicy, KeepaliveTiming, LimitsError, PolicyError, SessionCaps,
-    FIVE_MINUTES_MS, LEASE_MS, LEASE_SECONDS, MAX_WORKERS, ONE_HOUR_MS,
+    KeepaliveLimits, KeepalivePolicy, KeepaliveTiming, PolicyError, SessionCaps, FIVE_MINUTES_MS,
+    LEASE_MS, LEASE_SECONDS, MAX_WORKERS, ONE_HOUR_MS,
 };
 use serde_json::json;
 
@@ -51,7 +51,6 @@ fn the_default_limits_are_the_specs() {
         ),
         (1_024, 256 << 20, 128)
     );
-    assert!(matches!(limits.validate(RELAY_BOUND), Ok(())));
     assert_eq!(
         (LEASE_SECONDS, LEASE_MS, MAX_WORKERS),
         (90, 90_000, 4),
@@ -107,42 +106,6 @@ fn the_default_limits_are_the_specs() {
         r#"{"enabled":true,"max_idle_seconds":3600,"max_parked_seconds":null,"scheduled_horizon_seconds":null}"#,
         "a null ceiling is written as null"
     );
-}
-
-/// The relay's per-body bound, which `validate` takes as the retained budget's floor.
-const RELAY_BOUND: usize = 32 << 20;
-
-#[test]
-fn the_retained_budget_accepts_the_relays_body_bound_to_512_mib() {
-    let with = |retained: usize| {
-        KeepaliveLimits {
-            max_retained_bytes: retained,
-        }
-        .validate(RELAY_BOUND)
-    };
-    assert!(matches!(with(RELAY_BOUND), Ok(())));
-    assert!(matches!(with(512 << 20), Ok(())));
-    for value in [RELAY_BOUND - 1, (512 << 20) + 1] {
-        let refused = with(value).unwrap_err();
-        assert!(
-            matches!(
-                refused,
-                LimitsError::OutOfRange {
-                    field: "max_retained_bytes",
-                    min: 33_554_432,
-                    max: 536_870_912,
-                    value: refused_value
-                } if refused_value == value as u64
-            ),
-            "{refused:?}"
-        );
-        assert_eq!(
-            refused.to_string(),
-            format!(
-                "keepalive.max_retained_bytes must be between 33554432 and 536870912, not {value}"
-            )
-        );
-    }
 }
 
 #[test]

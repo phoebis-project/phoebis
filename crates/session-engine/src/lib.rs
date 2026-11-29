@@ -24,8 +24,8 @@ pub use warming::breakeven::{
 };
 pub use warming::causes::{Reason, Wasted};
 pub use warming::config::{
-    KeepaliveLimits, KeepalivePolicy, KeepaliveTiming, LimitsError, PolicyError, FIVE_MINUTES_MS,
-    MAX_WORKERS, ONE_HOUR_MS,
+    KeepaliveLimits, KeepalivePolicy, KeepaliveTiming, PolicyError, FIVE_MINUTES_MS, MAX_WORKERS,
+    ONE_HOUR_MS,
 };
 pub use warming::guard::{guard, Guard};
 pub use warming::idle::{
