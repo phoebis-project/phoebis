@@ -2911,7 +2911,8 @@ async fn a_failed_probe_after_a_restart_doubles_the_saved_backoff() {
 }
 
 /// The share of the jitter is drawn once per entry, at the answer that arms it, so a restart keeps the due time the
-/// save planned.
+/// save planned. The draw is random, so the case reads that due time ahead of the save: a share that rounds to no
+/// jitter at all puts it on the end of its range, where a restart that loses the share would plan it too.
 #[tokio::test]
 async fn the_next_probe_after_a_restart_keeps_the_saved_share_of_the_jitter() {
     let mut r = rig(RigSpec {
@@ -2923,13 +2924,18 @@ async fn the_next_probe_after_a_restart_keeps_the_saved_share_of_the_jitter() {
     })
     .await;
     r.observe("main").await;
+    let planned = r.view("main").next_probe_at.expect("an armed recipe");
+    assert!(
+        (NOW + 210_000..=NOW + 270_000).contains(&planned),
+        "the entry ends at 300 s, so the probe is due 30 s ahead of it less a drawn share of 60 s: {planned}"
+    );
     r.engine.flush_persisted().await;
     r.engine = r.restart().await;
     r.engine.load_persisted().await;
-    let due = r.view("main").next_probe_at.expect("an armed recipe");
-    assert!(
-        (NOW + 210_000..NOW + 270_000).contains(&due),
-        "the entry ends at 300 s, so the probe is due 30 s ahead of it less a drawn share of 60 s: {due}"
+    assert_eq!(
+        r.view("main").next_probe_at,
+        Some(planned),
+        "the restarted engine plans the probe at the due time the save planned"
     );
 }
 
