@@ -13630,6 +13630,36 @@ fn the_turn_that_confirms_a_compaction_hands_on_no_size() {
     );
 }
 
+#[test]
+fn a_token_count_under_the_compacted_header_hands_on_the_rows_size_and_its_entrys_state() {
+    let s = snapshot(Pool {
+        members: vec![("a", 0)],
+        ..Pool::default()
+    });
+    // The row's last usage report read 1,000 tokens of prompt, and its entry is half an hour past its refresh and so
+    // past its five-minute lifetime.
+    let mut st = loaded(vec![PinRow {
+        last_refresh_at: T - HOUR / 2,
+        ..seeded_pin("s1", "a", T)
+    }]);
+    let count = SelectRequest {
+        context_compacted: true,
+        ..count_of(&s, true, T)
+    };
+    let SelectResult::Selected(sel) = select(&mut st, &s, &count, &mut rng()).0 else {
+        panic!("the count renews the pin")
+    };
+    assert_eq!(
+        (
+            sel.account.id.as_str(),
+            sel.previous_input_tokens,
+            sel.entry_expired,
+            sel.agent_released,
+        ),
+        ("a", Some(1_000), Some(true), Some(false)),
+        "the selection reads a token count ahead of the header, so the header leaves what the count hands on"
+    );
+}
 
 /// `s1`'s pin on `a` as `seeded_pin` holds it, marked by a compaction call whose prompt read 100,000 tokens, with a sum
 /// of 4,000 thinking tokens for `a`.

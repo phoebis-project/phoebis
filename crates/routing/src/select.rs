@@ -3245,7 +3245,9 @@ fn handed_row(
     cause: WarmthCause,
     now: i64,
 ) -> Option<(u64, bool)> {
-    if zeroes_sums(Some(row), request) {
+    // `warmth_of` reads a token count ahead of the header, so a count under the header confirms no compaction and
+    // hands on the row's size.
+    if !request.count && zeroes_sums(Some(row), request) {
         return None;
     }
     handed_size(row.last_input_tokens, cause).map(|size| (size, !warm(row, now)))
