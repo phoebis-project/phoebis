@@ -13738,7 +13738,9 @@ fn marked(st: &RoutingState, session: &str) -> bool {
 /// The account a selection landed on and the previous size it handed on.
 fn handed(result: SelectResult) -> (String, Option<u64>) {
     match result {
-        SelectResult::Selected(sel) => (sel.account.id, sel.previous_input_tokens),
+        SelectResult::Selected(sel) => {
+            (sel.account.id, sel.previous_row.map(|row| row.input_tokens))
+        }
         other => panic!("expected a selection, got {other:?}"),
     }
 }
@@ -13820,9 +13822,9 @@ fn the_turn_that_confirms_a_compaction_hands_on_no_size() {
             panic!("the turn renews the pin")
         };
         (
-            sel.previous_input_tokens,
-            sel.entry_expired,
-            sel.agent_released,
+            sel.previous_row.map(|row| row.input_tokens),
+            sel.previous_row.map(|row| row.entry_expired),
+            sel.previous_row.map(|row| row.agent_released),
         )
     };
     assert_eq!(
@@ -13859,9 +13861,9 @@ fn a_token_count_under_the_compacted_header_hands_on_the_rows_size_and_its_entry
     assert_eq!(
         (
             sel.account.id.as_str(),
-            sel.previous_input_tokens,
-            sel.entry_expired,
-            sel.agent_released,
+            sel.previous_row.map(|row| row.input_tokens),
+            sel.previous_row.map(|row| row.entry_expired),
+            sel.previous_row.map(|row| row.agent_released),
         ),
         ("a", Some(1_000), Some(true), Some(false)),
         "the selection reads a token count ahead of the header, so the header leaves what the count hands on"
@@ -14124,7 +14126,10 @@ fn a_pin_hands_on_its_entrys_expiry_by_its_last_refresh() {
     ]);
     let mut expired =
         |session: &str| match select(&mut st, &s, &main_turn(&s, session, T), &mut rng()).0 {
-            SelectResult::Selected(sel) => (sel.account.id, sel.entry_expired),
+            SelectResult::Selected(sel) => (
+                sel.account.id,
+                sel.previous_row.map(|row| row.entry_expired),
+            ),
             other => panic!("expected a selection, got {other:?}"),
         };
     assert_eq!(
@@ -14154,8 +14159,8 @@ fn a_placement_back_on_an_idle_rows_account_hands_on_its_expired_entry_and_no_re
             (
                 sel.account.id.as_str(),
                 sel.trace.renewed,
-                sel.entry_expired,
-                sel.agent_released
+                sel.previous_row.map(|row| row.entry_expired),
+                sel.previous_row.map(|row| row.agent_released)
             ),
             ("a", false, Some(true), Some(false))
         ),

@@ -648,21 +648,28 @@ pub struct Selection {
     pub left: Option<String>,
     /// `Some` for the client's classifier call alone: its charge and the pin of the turn it judges.
     pub judged: Option<Judged>,
-    /// The `last_input_tokens` of the pin row step 1 read, where the selection lands on that row's account and the
-    /// turn is none of `compacted`, `lane_changed` and `static_restart`. `None` in every other case: no pin row at
-    /// step 1, a row that has seen no usage report, a landing on another account, the three turns and the turn whose
-    /// body confirms the row's compaction.
-    pub previous_input_tokens: Option<u64>,
-    /// Whether the cache entry of the pin row step 1 read was past its lifetime at the request, before the request's
-    /// own refresh. `None` wherever `previous_input_tokens` is `None`.
-    pub entry_expired: Option<bool>,
-    /// Whether that row carried `ended` when the routing task took the request, which `SelectRequest::pin_ended` tells.
-    /// `None` wherever `previous_input_tokens` is `None`.
-    pub agent_released: Option<bool>,
+    /// What the pin row step 1 read hands on, where the selection lands on that row's account and the turn is none of
+    /// `compacted`, `lane_changed` and `static_restart`. `None` in every other case: no pin row at step 1, a row that
+    /// has seen no usage report, a landing on another account, the three turns and the turn whose body confirms the
+    /// row's compaction.
+    pub previous_row: Option<PreviousRow>,
     /// Whether the request read no fallback credit by its kind: a keepalive probe, a non-portable request, a request
     /// that follows the pin of a session with account state or a token count. The relay then sends a credit token only
     /// to an account that the router knows to belong to the organization that issued it.
     pub credit_unread: bool,
+}
+
+/// What a selection hands on from the pin row that stood ahead of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviousRow {
+    /// Whether that row carried `ended` when the routing task took the request, which `SelectRequest::pin_ended` tells.
+    pub agent_released: bool,
+    /// Whether the cache entry of the pin row step 1 read was past its lifetime at the request, before the request's
+    /// own refresh.
+    pub entry_expired: bool,
+    /// The `last_input_tokens` of the pin row step 1 read, where the selection lands on that row's account and the
+    /// turn is none of `compacted`, `lane_changed` and `static_restart`.
+    pub input_tokens: u64,
 }
 
 /// A classifier call's standing against the turn it judges: the upstream keeps the call free on the account and
@@ -2107,7 +2114,7 @@ fn run(
     let mut own_key: Option<PinKey> = None;
     // The account of the row step 1 read, with what it hands on, whatever its `found`: a turn after an idle expiry that
     // lands back on the account reads its cache against that size.
-    let mut row_size: Option<(String, (u64, bool))> = None;
+    let mut row_size: Option<(String, PreviousRow)> = None;
     let mut row_warmth: Option<(Warmth, WarmthCause)> = None;
     // The session of the row, or of the lapsed agent's record where no row stands, holds account state and this request
     // carries no conversation, so the request follows the pin as a token count does: it reads no credit, no move rule
@@ -3368,9 +3375,7 @@ fn run(
             pool_id: pool.id.clone(),
             left,
             judged: None,
-            previous_input_tokens: row_handed.map(|(size, _)| size),
-            entry_expired: row_handed.map(|(_, expired)| expired),
-            agent_released: row_handed.map(|_| request.pin_ended),
+            previous_row: row_handed,
             credit_unread,
         }),
         writes,
@@ -3388,20 +3393,25 @@ fn handed_size(last_input_tokens: u64, cause: WarmthCause) -> Option<u64> {
 }
 
 /// What a selection that lands on the account of the pin row step 1 read hands on to the expiry count: the size as
-/// `handed_size` answers it and whether the row's entry was past its lifetime at `now`. `None` wherever the size is,
-/// and for the turn whose body confirms the row's compaction, whose prompt the size says nothing about.
+/// `handed_size` answers it, whether the row's entry was past its lifetime at `now`, and whether the row carried
+/// `ended`, which the request's `pin_ended` tells. `None` wherever the size is, and for the turn whose body confirms
+/// the row's compaction, whose prompt the size says nothing about.
 fn handed_row(
     row: &PinRow,
     request: &SelectRequest,
     cause: WarmthCause,
     now: i64,
-) -> Option<(u64, bool)> {
+) -> Option<PreviousRow> {
     // `warmth_of` reads a token count ahead of the header, so a count under the header confirms no compaction and
     // hands on the row's size.
     if !request.count && zeroes_sums(Some(row), request) {
         return None;
     }
-    handed_size(row.last_input_tokens, cause).map(|size| (size, !warm(row, now)))
+    handed_size(row.last_input_tokens, cause).map(|input_tokens| PreviousRow {
+        agent_released: request.pin_ended,
+        entry_expired: !warm(row, now),
+        input_tokens,
+    })
 }
 
 /// Takes the row step 1 found idle past the TTL or left behind by its pool off the state, ahead of the pin that
@@ -7934,9 +7944,7 @@ fn renew(
             .filter(|account| *account != current.account_id)
             .map(String::from),
         judged: None,
-        previous_input_tokens: row_handed.map(|(size, _)| size),
-        entry_expired: row_handed.map(|(_, expired)| expired),
-        agent_released: row_handed.map(|_| request.pin_ended),
+        previous_row: row_handed,
         credit_unread,
     }
 }

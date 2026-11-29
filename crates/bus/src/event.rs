@@ -442,11 +442,11 @@ pub struct AccountSelected {
     pub cache_ttl_ms: Option<i64>,
     /// The selection trace as JSON, `None` for a probe's own placement.
     pub selection: Option<String>,
-    /// The size of the session's previous request as the selection handed it on (`Selection::previous_input_tokens`).
+    /// The size of the session's previous request as the selection handed it on (`PreviousRow::input_tokens`).
     pub previous_input_tokens: Option<u64>,
-    /// Whether the pin's cache entry was past its lifetime at the selection (`Selection::entry_expired`).
+    /// Whether the pin's cache entry was past its lifetime at the selection (`PreviousRow::entry_expired`).
     pub entry_expired: Option<bool>,
-    /// Whether the pin carried `ended` when the routing task took the request (`Selection::agent_released`).
+    /// Whether the pin carried `ended` when the routing task took the request (`PreviousRow::agent_released`).
     pub agent_released: Option<bool>,
 }
 

@@ -17649,7 +17649,10 @@ async fn a_row_that_carries_ended_hands_on_the_release() {
             .unwrap()
             .result
         {
-            SelectResult::Selected(sel) => released.push((sel.account.id, sel.agent_released)),
+            SelectResult::Selected(sel) => released.push((
+                sel.account.id,
+                sel.previous_row.map(|row| row.agent_released),
+            )),
             other => panic!("the pin renews: {other:?}"),
         }
     }
@@ -17710,7 +17713,10 @@ async fn a_release_rides_a_hold_to_the_landing_behind_it() {
     };
     match handle.select(carried).await.unwrap().result {
         SelectResult::Selected(sel) => assert_eq!(
-            (sel.account.id.as_str(), sel.agent_released),
+            (
+                sel.account.id.as_str(),
+                sel.previous_row.map(|row| row.agent_released)
+            ),
             ("a", Some(true))
         ),
         other => panic!("the request that waited renews: {other:?}"),

@@ -832,9 +832,9 @@ impl Trace {
             selection: (self.kind != Kind::Probe)
                 .then(|| serde_json::to_string(&selection.trace).ok())
                 .flatten(),
-            previous_input_tokens: selection.previous_input_tokens,
-            entry_expired: selection.entry_expired,
-            agent_released: selection.agent_released,
+            previous_input_tokens: selection.previous_row.map(|row| row.input_tokens),
+            entry_expired: selection.previous_row.map(|row| row.entry_expired),
+            agent_released: selection.previous_row.map(|row| row.agent_released),
         }))
         .await;
     }
