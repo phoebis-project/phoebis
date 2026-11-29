@@ -1675,7 +1675,7 @@ mod tests {
                     record_version: 1,
                     payload: "{}".into(),
                     body: None,
-                    body_write: engine_state::BodyWrite::Seal(b"{\"messages\":[]}".to_vec()),
+                    body_write: engine_state::BodyWrite::Seal(b"{\"messages\":[]}".to_vec().into()),
                     headers: "[]".into(),
                     body_size: 15,
                     dispatched_ms: None,

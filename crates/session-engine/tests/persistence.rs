@@ -3106,7 +3106,7 @@ async fn an_agent_beside_main_with_its_warming_row_alone_leaves_the_registry_and
         .save_engine_state(&EngineBatch {
             warming_agents: vec![KeepaliveAgentRow {
                 agent_id: "worker".into(),
-                body_write: BodyWrite::Seal(b"{\"messages\":[]}".to_vec()),
+                body_write: BodyWrite::Seal(b"{\"messages\":[]}".to_vec().into()),
                 body_size: 15,
                 ..main
             }],

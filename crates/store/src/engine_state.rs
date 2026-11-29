@@ -77,7 +77,7 @@ pub struct CompanionAgentRow {
 pub enum BodyWrite {
     Keep,
     Clear,
-    Seal(Vec<u8>),
+    Seal(bytes::Bytes),
 }
 
 /// One agent row of the cache warming: its identity, the warming's versioned payload of its record of the agent, and

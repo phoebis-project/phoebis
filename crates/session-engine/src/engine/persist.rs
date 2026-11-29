@@ -13,7 +13,6 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use bytes::Bytes;
 use phoebis_routing::RegistrySnapshot;
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
@@ -79,9 +78,6 @@ pub(crate) struct Snapshot {
     agents: Vec<((PersistKey, String), u64)>,
     /// The agent rows whose body this save seals (true) or clears (false), at the revision each was read at.
     bodies: Vec<((PersistKey, String), u64, bool)>,
-    /// The body each sealing row of `batch.warming_agents` carries, by the row's index, copied into its placeholder
-    /// once the engine's lock is released.
-    seals: Vec<(usize, Bytes)>,
     removed_sessions: Vec<(PersistKey, u64)>,
     removed_agents: Vec<((PersistKey, String), u64)>,
     pools: Vec<(String, u64)>,
@@ -291,7 +287,7 @@ impl Inner {
                     crate::sessions::persist::agent_row(row, agent, now),
                     crate::warming::persist::agent_row(row, agent, warming, now),
                 ) {
-                    (Ok(agent_row), Ok((warming_row, body))) => {
+                    (Ok(agent_row), Ok(warming_row)) => {
                         let sealed = match warming_row.body_write {
                             BodyWrite::Keep => None,
                             BodyWrite::Clear => Some(false),
@@ -303,11 +299,6 @@ impl Inner {
                                 *revision,
                                 sealed,
                             ));
-                        }
-                        if let Some(body) = body {
-                            snapshot
-                                .seals
-                                .push((snapshot.batch.warming_agents.len(), body));
                         }
                         snapshot.batch.agents.push(agent_row);
                         snapshot.batch.warming_agents.push(warming_row);
@@ -922,9 +913,6 @@ impl Engine {
             inner.acknowledge(&snapshot);
             inner.release_settled(settled);
             return;
-        }
-        for (index, body) in snapshot.seals.drain(..) {
-            snapshot.batch.warming_agents[index].body_write = BodyWrite::Seal(body.to_vec());
         }
         match self.parts.store.save_engine_state(&snapshot.batch) {
             Ok(()) => {

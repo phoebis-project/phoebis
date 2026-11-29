@@ -627,23 +627,20 @@ impl PersistedObservation {
 }
 
 /// One agent row of the warming as the store keeps it: the payload, the recipe's columns when one is retained, and its
-/// prompt only when the recipe changed since the last landed save that carried it. That prompt comes back as a handle
-/// beside the row, whose `Seal` holds an empty placeholder, so the copy of the body runs after the engine's lock is
-/// released.
+/// prompt as a clone of the retained handle, only when the recipe changed since the last landed save that carried it.
 pub(crate) fn agent_row(
     key: &PersistKey,
     agent: &Agent,
     warming: &AgentWarming,
     now: i64,
-) -> Result<(KeepaliveAgentRow, Option<Bytes>), serde_json::Error> {
+) -> Result<KeepaliveAgentRow, serde_json::Error> {
     let recipe = warming.current.as_ref().map(|o| &o.recipe);
     let no_headers: &[(String, String)] = &[];
-    let (body_write, sealed_body) = match recipe {
-        Some(recipe) if warming.body_dirty => {
-            (BodyWrite::Seal(Vec::new()), Some(recipe.body.clone()))
-        }
-        None if warming.body_saved => (BodyWrite::Clear, None),
-        _ => (BodyWrite::Keep, None),
+    let body_write = match recipe {
+        // A clone of the handle, so the save seals the retained bytes themselves.
+        Some(recipe) if warming.body_dirty => BodyWrite::Seal(recipe.body.clone()),
+        None if warming.body_saved => BodyWrite::Clear,
+        _ => BodyWrite::Keep,
     };
     let row = KeepaliveAgentRow {
         key_id: key.0.clone(),
@@ -660,7 +657,7 @@ pub(crate) fn agent_row(
         fast: recipe.is_some_and(|r| r.fast),
         updated_at: now,
     };
-    Ok((row, sealed_body))
+    Ok(row)
 }
 
 /// The warming's record a row describes, `None` when its version or a word in its payload is one this build does not

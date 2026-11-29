@@ -157,7 +157,9 @@ fn agent(agent_id: &str, body: Option<&[u8]>) -> KeepaliveAgentRow {
         record_version: 1,
         payload: "{}".into(),
         body: body.map(<[u8]>::to_vec),
-        body_write: body.map_or(BodyWrite::Keep, |body| BodyWrite::Seal(body.to_vec())),
+        body_write: body.map_or(BodyWrite::Keep, |body| {
+            BodyWrite::Seal(body.to_vec().into())
+        }),
         headers: "[]".into(),
         body_size: body.map_or(0, <[u8]>::len),
         dispatched_ms: None,

@@ -41,7 +41,9 @@ fn agent(
         record_version: 1,
         payload: format!(r#"{{"id":"{agent_id}"}}"#),
         body: body.map(<[u8]>::to_vec),
-        body_write: body.map_or(BodyWrite::Keep, |body| BodyWrite::Seal(body.to_vec())),
+        body_write: body.map_or(BodyWrite::Keep, |body| {
+            BodyWrite::Seal(body.to_vec().into())
+        }),
         headers: r#"[["anthropic-beta","test-beta"]]"#.into(),
         body_size: body.map_or(0, <[u8]>::len),
         dispatched_ms: body.map(|_| 300_000),
