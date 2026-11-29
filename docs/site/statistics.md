@@ -113,12 +113,13 @@ answer's usage credits, as the response reported it, or a usage-based seat's dol
 five words, `plan`, `overage`, `fast`, an API-key account's `billed` and a usage-based seat's `usage_based`, the last
 priced in dollars with no window share and kept by the analytics `billed` funding filter. They also count, per account
 and pool, the time the slow-down held the hour's requests before their heads and how many requests it held, which the
-Analytics view's held chart reads ([Slow-down](routing.md#slow-down)). An account's rollups also book a cooldown's time
-when its announcement lands, each part to the hour it falls in, up to seven days past the announcement, a later
-announcement booking on from the end already booked. A cooldown cleared early gives back the time after the clear and
-leaves no time behind: an hour that held nothing but the returned time leaves the account's rollups. An open cooldown
-counts up to the moment of the read: the Analytics view reads the account rollups up to the current hour and leaves out
-the part of that hour the cooldown booked past the read.
+Analytics view's held chart reads ([Slow-down](routing.md#slow-down)). An account's rollups also book the time of the
+account's own cooldown when its announcement lands, each part to the hour it falls in, up to seven days past the
+announcement, a later announcement booking on from the end already booked. A cooldown of the account's fast lane or of
+one model on it books no time. A cooldown cleared early gives back the time after the clear and leaves no time behind:
+an hour that held nothing but the returned time leaves the account's rollups. An open cooldown counts up to the moment
+of the read: the Analytics view reads the account rollups up to the current hour and leaves out the part of that hour
+the cooldown booked past the read.
 
 A model an upstream rejected leaves two events in the log: `model_rejected` names the refusing account and the
 spelling the request carried, `model_permitted` the account that served the same request afterwards. The

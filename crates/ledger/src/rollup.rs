@@ -1099,9 +1099,10 @@ pub struct AccountRollupRow {
     /// Seconds of overage that ended in this hour: the whole span lands where it ended, so a range total is
     /// right and one hour's value can exceed 3,600.
     pub overage_seconds: u64,
-    /// Seconds the account stood under at least one cooldown, booked to the hour each part elapses in, so two
-    /// scopes open over the same minutes count them once. An hour that was stored while each scope booked its own
-    /// time keeps its sum, which can pass 3,600.
+    /// Seconds the account stood under its own cooldown, booked to the hour each part elapses in. A cooldown of another
+    /// scope, the fast lane's or a model's, books none, and an hour that an earlier build booked under one keeps that
+    /// time up to the scope's clear. An hour that was stored while each scope booked its own time keeps its sum, which
+    /// can pass 3,600.
     pub cooldown_seconds: u64,
     pub pins_created: u64,
     pub pins_migrated_in: u64,
@@ -1520,17 +1521,22 @@ pub fn fold_event(tx: &Transaction<'_>, event: &EventRecord) -> Result<(), Ledge
         (COOLDOWN_SET, Some(account)) => {
             let detail = detail();
             let scope = detail["scope"].as_str().unwrap_or("account");
+            // Time in cooldown warns of an account that serves no request, which is its own cooldown alone: under a
+            // cooldown of its fast lane or of one model it still serves each other request.
+            if scope != "account" {
+                return Ok(());
+            }
             let own = read_span(tx, account, scope)?;
             let latest = latest_span(tx, account)?.map(|(_, until)| until);
             let Some(until) = detail["until"].as_i64() else {
                 return Ok(());
             };
-            // An hour's seconds are the time the account stood under at least one cooldown, so only what this
-            // announcement adds past the latest end that any of the account's scopes is accounted to, and past now,
-            // is new time. It is booked hour by hour, so a clear can take back exactly the part each hour never saw.
-            // The span keeps the scope's own booked end rather than the deadline or another scope's end, so the
-            // scope's next announcement books on from there and a clear measures what stays against the time each
-            // scope holds.
+            // An hour's seconds are the time the account stood under its own cooldown, so only what this announcement
+            // adds past the latest end that any stored span of the account is accounted to, an earlier build's span of
+            // another scope among them, and past now, is new time. It is booked hour by hour, so a clear can take back
+            // exactly the part each hour never saw. The span keeps the scope's own booked end rather than the deadline
+            // or another scope's end, so the scope's next announcement books on from there and a clear measures what
+            // stays against the time each scope holds.
             let booked = until.min(event.at.saturating_add(COOLDOWN_BOOKING_HORIZON_MS));
             let from = latest.unwrap_or(event.at).max(event.at);
             let mut cursor = from;
@@ -1561,7 +1567,8 @@ pub fn fold_event(tx: &Transaction<'_>, event: &EventRecord) -> Result<(), Ledge
             };
             // Read behind the take of the cleared scope's span, so the cleared scope is never its own heir.
             let stays = latest_span(tx, account)?;
-            // The account stays under cooldown up to the latest end of its other scopes, so only the part of each
+            // The hours keep their seconds up to the latest end that another stored span of the account is accounted
+            // to, the account's own or one that an earlier build stored for another scope, so only the part of each
             // hour's segment past both the clear and that end never elapsed.
             let from = stays
                 .as_ref()
@@ -3819,6 +3826,34 @@ mod tests {
         folded_by_hour(events).values().sum()
     }
 
+    /// `folded` with `stored` written between `before` and `after`: the rows that an earlier build stored for a model's
+    /// announcement, which this build's fold no longer writes.
+    fn folded_over(
+        before: &[EventRecord],
+        stored: impl Fn(&Transaction<'_>) -> Result<(), LedgerError>,
+        after: &[EventRecord],
+    ) -> u64 {
+        let (db, _dir) = crate::db::open_temp();
+        db.write(|c| {
+            let tx = c.transaction()?;
+            for event in before {
+                fold_event(&tx, event)?;
+            }
+            stored(&tx)?;
+            for event in after {
+                fold_event(&tx, event)?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap();
+        db.read_blocking(|c| read_account_rollups(c, 0, i64::MAX))
+            .unwrap()
+            .iter()
+            .map(|r| r.cooldown_seconds)
+            .sum()
+    }
+
     #[test]
     fn an_extended_cooldown_folds_as_one_interval_rather_than_two_announcements() {
         assert_eq!(
@@ -3860,22 +3895,29 @@ mod tests {
 
     #[test]
     fn a_clear_takes_back_only_the_time_that_no_other_scope_covers() {
+        // An earlier build accounted the model's span to the end that the account's announcement had booked, and booked
+        // no second for it.
+        fn model_span(tx: &Transaction<'_>) -> Result<(), LedgerError> {
+            write_span(tx, "a", "model:m", 1_800_000)
+        }
         assert_eq!(
-            folded(&[
-                scoped_cooldown_set_event("account", 0, 1_800_000),
-                scoped_cooldown_set_event("model:m", 0, 1_800_000),
-                scoped_cooldown_cleared_event("account", 600_000),
-            ]),
+            folded_over(
+                &[scoped_cooldown_set_event("account", 0, 1_800_000)],
+                model_span,
+                &[scoped_cooldown_cleared_event("account", 600_000)],
+            ),
             1_800,
             "the model scope still covers the time past the account scope's clear"
         );
         assert_eq!(
-            folded(&[
-                scoped_cooldown_set_event("account", 0, 1_800_000),
-                scoped_cooldown_set_event("model:m", 0, 1_800_000),
-                scoped_cooldown_cleared_event("account", 600_000),
-                scoped_cooldown_cleared_event("model:m", 900_000),
-            ]),
+            folded_over(
+                &[scoped_cooldown_set_event("account", 0, 1_800_000)],
+                model_span,
+                &[
+                    scoped_cooldown_cleared_event("account", 600_000),
+                    scoped_cooldown_cleared_event("model:m", 900_000),
+                ],
+            ),
             900,
             "the model scope's own clear takes back the seconds that the first clear left booked"
         );
@@ -3884,16 +3926,26 @@ mod tests {
     #[test]
     fn the_reads_cut_takes_the_accounts_latest_end() {
         let (db, _dir) = crate::db::open_temp();
-        let events = [
-            scoped_cooldown_set_event("account", 0, 600_000),
-            scoped_cooldown_set_event("model:m", 300_000, 3_000_000),
-            scoped_cooldown_set_event("account", 1_200_000, 1_800_000),
-        ];
         db.write(|c| {
             let tx = c.transaction()?;
-            for event in &events {
-                fold_event(&tx, event)?;
-            }
+            fold_event(&tx, &scoped_cooldown_set_event("account", 0, 600_000))?;
+            // What an earlier build stored for the model's announcement from 300,000 to 3,000,000: its span, and the
+            // 2,400 seconds past the account's end in the hour 0 with their segment.
+            write_span(&tx, "a", "model:m", 3_000_000)?;
+            add_segment(&tx, "a", "model:m", 0, 2_400)?;
+            fold_account(
+                &tx,
+                &AccountRollupRow {
+                    hour: 0,
+                    account_id: "a".into(),
+                    cooldown_seconds: 2_400,
+                    ..Default::default()
+                },
+            )?;
+            fold_event(
+                &tx,
+                &scoped_cooldown_set_event("account", 1_200_000, 1_800_000),
+            )?;
             tx.commit()?;
             Ok(())
         })
@@ -3913,13 +3965,57 @@ mod tests {
     #[test]
     fn a_scope_announced_inside_anothers_span_keeps_its_own_end() {
         assert_eq!(
+            folded_over(
+                &[],
+                |tx| {
+                    // What an earlier build stored for the model's announcement from 0 to 3,000,000.
+                    write_span(tx, "a", "model:m", 3_000_000)?;
+                    add_segment(tx, "a", "model:m", 0, 3_000)?;
+                    fold_account(
+                        tx,
+                        &AccountRollupRow {
+                            hour: 0,
+                            account_id: "a".into(),
+                            cooldown_seconds: 3_000,
+                            ..Default::default()
+                        },
+                    )
+                },
+                &[
+                    scoped_cooldown_set_event("account", 0, 1_200_000),
+                    scoped_cooldown_cleared_event("model:m", 2_000_000),
+                ],
+            ),
+            2_000,
+            "the account scope stands only to its own end, so the model scope's clear takes back the time past it"
+        );
+    }
+
+    #[test]
+    fn an_hour_under_a_models_cooldown_books_no_second_and_the_accounts_own_books_the_hour() {
+        assert_eq!(
+            folded(&[scoped_cooldown_set_event("model:m", 0, 3_600_000)]),
+            0,
+            "a model's cooldown leaves the account serving each other model"
+        );
+        assert_eq!(
+            folded(&[scoped_cooldown_set_event("fast", 0, 3_600_000)]),
+            0,
+            "the fast lane's cooldown leaves the account serving each other request"
+        );
+        assert_eq!(
+            folded(&[scoped_cooldown_set_event("account", 0, 3_600_000)]),
+            3_600,
+            "the account's own cooldown books the whole hour"
+        );
+        assert_eq!(
             folded(&[
                 scoped_cooldown_set_event("model:m", 0, 3_000_000),
                 scoped_cooldown_set_event("account", 0, 1_200_000),
                 scoped_cooldown_cleared_event("model:m", 2_000_000),
             ]),
-            2_000,
-            "the account scope stands only to its own end, so the model scope's clear takes back the time past it"
+            1_200,
+            "a model's announcement stores no span, so the account books its own time and the model's clear takes none"
         );
     }
 

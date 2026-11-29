@@ -27,6 +27,9 @@ the first release, 0.1.0.
   change, so a turn whose answer reads `previous_message_not_found` or `unavailable` counts. The first start of this
   build folds the retained requests again under the rule, and an hour whose requests the request retention already
   dropped keeps its count.
+- Time in cooldown on the Accounts tab counts the account's own cooldown alone, and a cooldown of its fast lane or of
+  one model on it no longer adds to it. Hours that an earlier build booked keep that time until the rollup purge drops
+  them.
 
 ## 0.1.0
 

@@ -1454,26 +1454,28 @@ windows the router reads, 5-hour, 7-day and 7-day Fable. Pace reads "The lead ov
 below behind, from the quota samples, before the router's burn projection", each account's hover adding its Pace score,
 the remaining share over the hours from the sample's instant to the earlier of the window's reset and the account's end.
 The table Accounts in range lists Peak 5h, Peak 7d, Peak Fable, Time in overage, Time in cooldown, Pins created,
-Migrated in and Migrated out. Time in cooldown counts the time an account stood under at least one cooldown, a minute
-once however many of its scopes were open, and a cleared cooldown up to its clear, and the clear leaves no time
-behind. It counts an open cooldown up to the moment of the read. The section reads the account rollups, which carry the
-account alone: it follows the range and the Account filter, and its cards name the Key, Pool, Model, Client, User agent,
-Agent and Session filters and Include probes as ignored while one of them is set. The card "Unused allowance by account"
-follows Accounts in range, one row per subscription account with a weekly reset in the range under the Accounts filter,
-with Resets, the count of the range's resets, which reads the used limit resets apart ("4, 1 used") with a hover that
-names each use (`{window} cleared by a used reset, seen {instant}, {share} left`), and each weekly window's last figure
-and its sum over the range in the chosen week, "last" being the newest reset at or before the range's end (each week
-priced at the tier the account ran under at that reset, as the Accounts detail's "Allowance left at reset" prices it), a
-used reset that cleared its window counting among the resets as its `claim` row, sorted most left first on the range's
-7-day figure, an unpriced account last, a row whose latest reset is a term's end reading "term ended {date}" under its
-account, and two fleet figures over the rows, "7-day, fleet total" and "Fable, fleet total", the priced accounts'
-figures added with the unpriced accounts named. A plan change that cleared a window counts among that window's resets in
-the range that holds its drop, and never as a use. The card reads the resets from a week before the range's start, 400
-days before the range's end at the most, so a range shorter than a week still shows an account's newest reset, with a
-note that the range holds none, and the Accounts detail's "Allowance left at reset" keeps its four weeks. The range's
-hover on this tab says so: "Reads whole hours: {from} to {to}. Unused allowance by account reads its resets from a week
-before the range's start." The card waits on the cost model, so a failed settings read draws its error state in place of
-the rows and the figures.
+Migrated in and Migrated out. Time in cooldown counts the time an account stood under its own cooldown, the Scope "Whole
+account", and a cleared cooldown up to its clear, and the clear leaves no time behind. A cooldown of another Scope,
+"Fast mode", "Fast mode credits" or a model, adds nothing, since the account still serves each other request, and an
+hour that an earlier build booked under such a cooldown keeps that time, up to the cooldown's clear, until the rollup
+purge drops the hour. It counts an open cooldown up to the moment of the read. The section reads the account rollups,
+which carry the account alone: it follows the range and the Account filter, and its cards name the Key, Pool, Model,
+Client, User agent, Agent and Session filters and Include probes as ignored while one of them is set. The card "Unused
+allowance by account" follows Accounts in range, one row per subscription account with a weekly reset in the range under
+the Accounts filter, with Resets, the count of the range's resets, which reads the used limit resets apart ("4, 1 used")
+with a hover that names each use (`{window} cleared by a used reset, seen {instant}, {share} left`), and each weekly
+window's last figure and its sum over the range in the chosen week, "last" being the newest reset at or before the
+range's end (each week priced at the tier the account ran under at that reset, as the Accounts detail's "Allowance left
+at reset" prices it), a used reset that cleared its window counting among the resets as its `claim` row, sorted most
+left first on the range's 7-day figure, an unpriced account last, a row whose latest reset is a term's end reading "term
+ended {date}" under its account, and two fleet figures over the rows, "7-day, fleet total" and "Fable, fleet total", the
+priced accounts' figures added with the unpriced accounts named. A plan change that cleared a window counts among that
+window's resets in the range that holds its drop, and never as a use. The card reads the resets from a week before the
+range's start, 400 days before the range's end at the most, so a range shorter than a week still shows an account's
+newest reset, with a note that the range holds none, and the Accounts detail's "Allowance left at reset" keeps its four
+weeks. The range's hover on this tab says so: "Reads whole hours: {from} to {to}. Unused allowance by account reads its
+resets from a week before the range's start." The card waits on the cost model, so a failed settings read draws its
+error state in place of the rows and the figures.
 
 ## Sessions
 
