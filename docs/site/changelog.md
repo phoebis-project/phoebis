@@ -23,6 +23,10 @@ the first release, 0.1.0.
 - The series route answers `input_transformations_reported_from`, the instant from which its reported count of dropped
   thinking blocks is whole. The ledger moves to schema 8 at the first start of this build: 0.1.0 does not open it
   afterwards, and the backup taken ahead of the upgrade is the way back.
+- The count of expiries between turns takes a short read past the entry's lifetime unless its miss reason names a
+  change, so a turn whose answer reads `previous_message_not_found` or `unavailable` counts. The first start of this
+  build folds the retained requests again under the rule, and an hour whose requests the request retention already
+  dropped keeps its count.
 
 ## 0.1.0
 

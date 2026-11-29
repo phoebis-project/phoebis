@@ -483,7 +483,7 @@ counters](#the-return-rate-by-idle-age). It also answers the engine's session co
 each beside its cap, and `expired_between_turns_24h`, the requests of the last 24 hours that missed the cache because
 their entry expired between two turns, the misses probing exists to prevent: each carried a cache marker, arrived after
 its entry's lifetime and read back under half the prompt of the session's previous request on the same account, under no
-miss reason or one of the router's own words, and the count leaves out the agents that had ended or been released
+miss reason or one that names no change, and the count leaves out the agents that had ended or been released
 ([`expired_between_turns`](statistics.md#conditions-and-gauges) names the turns left out). Its `bus_gaps` counts the
 times the engine found it had missed bus events. Each gap discarded every observation still open, so those agents wait
 for their next request while an armed recipe keeps its schedule.

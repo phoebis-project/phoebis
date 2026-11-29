@@ -42,7 +42,8 @@ pub const NO_CLASS: &str = "-";
 
 /// The reserved key of `cache_miss_reasons` that counts a request whose body carried a cache marker and whose serving
 /// attempt found its entry past its lifetime and read back under half the size the selection handed on, under no
-/// reason or one of the relay's own words: its cache expired between turns. A group row reads it as a count of its own.
+/// reason or one that does not end in `_changed`: its cache expired between turns. A group row reads it as a count of
+/// its own.
 pub const EXPIRED_BETWEEN_TURNS: &str = "expired_between_turns";
 
 /// The reserved key of `cache_miss_reasons` that counts the requests of `EXPIRED_BETWEEN_TURNS` whose agent the
@@ -655,6 +656,9 @@ pub const THROUGHPUT_FLOOR_MS: u64 = 500;
 /// A fold rule, named by `as_str` in its `meta` row's key and in a rules cursor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FoldRule {
+    /// A short read past its entry's lifetime counts as an expiry between turns under each miss reason that does
+    /// not end in `_changed`. A fold without the rule counts it under no reason and the relay's own words alone.
+    ExpiryReason,
     /// An expiry between turns needs a cache marker on the body and an entry past its lifetime, and the expiries of the
     /// agents that were not released count under `EXPIRED_BETWEEN_TURNS_UNRELEASED` too.
     ExpiryRelease,
@@ -675,7 +679,8 @@ pub(crate) enum FoldRule {
 }
 
 impl FoldRule {
-    pub(crate) const EVERY: [FoldRule; 7] = [
+    pub(crate) const EVERY: [FoldRule; 8] = [
+        FoldRule::ExpiryReason,
         FoldRule::ExpiryRelease,
         FoldRule::HitSplit,
         FoldRule::SlowDownHold,
@@ -687,6 +692,7 @@ impl FoldRule {
 
     pub(crate) fn as_str(self) -> &'static str {
         match self {
+            FoldRule::ExpiryReason => "expiry_reason",
             FoldRule::ExpiryRelease => "expiry_release",
             FoldRule::HitSplit => "hit_split",
             FoldRule::SlowDownHold => "slow_down_hold",
@@ -962,17 +968,17 @@ fn read_most_of_its_prompt(a: &AttemptRecord) -> bool {
     prompt.cache_read > 0 && 100 * prompt.cache_read >= HIT_SHARE_PERCENT * prompt.prompt_tokens()
 }
 
-/// The miss reasons that leave a short read to the cache's expiry: none, and the relay's own words. A reason the
-/// upstream names says why its comparison missed.
+/// The miss reasons under which a fold without `expiry_reason` counts a short read: the relay's own words.
 const EXPIRY_REASONS: [&str; 4] = phoebis_relay::RELAY_MISS_REASONS;
 
 /// Whether the cache of `request`'s session expired between its previous request and this one: a request that is
 /// neither a probe nor a token count, whose serving attempt carries a usage report and the size the selection handed
-/// on, read back under half that size, and named no reason or one of `EXPIRY_REASONS`. Under `expiry_release` the body
-/// also carried a cache marker and the attempt found its entry past its lifetime, so a short read inside a long entry
-/// and an unmarked helper call never count, and neither does an attempt stored before the selection handed the
-/// lifetime on. The selection hands on no size for a landing on another account and for a compacted, lane-changed or
-/// restarted turn, so none of them counts.
+/// on, read back under half that size, and named no reason or one that does not end in `_changed`. A fold without
+/// `expiry_reason` takes a named reason only where `EXPIRY_REASONS` holds it. Under `expiry_release` the body also
+/// carried a cache marker and the attempt found its entry past its lifetime, so a short read inside a long entry and an
+/// unmarked helper call never count, and neither does an attempt stored before the selection handed the lifetime on.
+/// The selection hands on no size for a landing on another account and for a compacted, lane-changed or restarted turn,
+/// so none of them counts.
 fn expired_between_turns(
     request: &RequestRecord,
     serving: &AttemptRecord,
@@ -985,10 +991,12 @@ fn expired_between_turns(
         && request.kind != Kind::CountTokens.as_str()
         && serving.has_usage()
         && 2 * serving.cache_read_tokens.unwrap_or(0) < previous
-        && serving
-            .cache_miss_reason
-            .as_deref()
-            .is_none_or(|reason| EXPIRY_REASONS.contains(&reason))
+        && match serving.cache_miss_reason.as_deref() {
+            None => true,
+            // The suffix and no list, so a reason that the upstream adds later is read by its own name.
+            Some(reason) if rules.has(FoldRule::ExpiryReason) => !reason.ends_with("_changed"),
+            Some(reason) => EXPIRY_REASONS.contains(&reason),
+        }
         && (!rules.has(FoldRule::ExpiryRelease)
             || (request.cache_marker == Some(true) && serving.entry_expired == Some(true)))
 }
@@ -3579,10 +3587,18 @@ mod tests {
     }
 
     #[test]
-    fn a_reason_that_names_a_divergence_leaves_a_turn_under_half_out_of_the_expired_count() {
+    fn a_short_read_counts_an_expiry_unless_its_reason_names_a_change() {
         assert_eq!(
-            expired_after("inference", Some("messages_changed"), 100, COUNTED),
-            None
+            (
+                expired_after(
+                    "inference",
+                    Some("previous_message_not_found"),
+                    100,
+                    COUNTED
+                ),
+                expired_after("inference", Some("messages_changed"), 100, COUNTED)
+            ),
+            (Some(1), None)
         );
     }
 

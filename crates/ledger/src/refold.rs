@@ -16,14 +16,15 @@
 //! keep the band they settled or were recorded in, which leaves the waste of a probe whose prompt falls between the old
 //! and the new threshold, inside the retained window, priced at the band it settled in.
 //!
-//! A fold rule (the expiry between turns read against the body's cache marker, the entry's lifetime and the agent's
-//! release, the hits split off under each miss reason, the slow-down's hold left out of the millisecond samples, the
-//! tokens-per-second floor, the output above zero that a tokens-per-second sample needs, the count of the requests
-//! whose answer reported its dropped blocks, the wide edge set) changes what a request adds to its hour, so the first
-//! start of a build that holds a rule folds again each retained request that landed before the rule's mark: its deltas
-//! under the rules it was folded under come out and its deltas under every rule go in, at the thresholds its rows stand
-//! under. That pass runs before the band re-fold and resumes from a cursor of its own, and behind it the start derives
-//! the instant from which the reported count is whole where none stands, as ledger step 8 does.
+//! A fold rule (the expiry between turns counted under each miss reason that names no change, the expiry between turns
+//! read against the body's cache marker, the entry's lifetime and the agent's release, the hits split off under each
+//! miss reason, the slow-down's hold left out of the millisecond samples, the tokens-per-second floor, the output above
+//! zero that a tokens-per-second sample needs, the count of the requests whose answer reported its dropped blocks, the
+//! wide edge set) changes what a request adds to its hour, so the first start of a build that holds a rule folds again
+//! each retained request that landed before the rule's mark: its deltas under the rules it was folded under come out
+//! and its deltas under every rule go in, at the thresholds its rows stand under. That pass runs before the band
+//! re-fold and resumes from a cursor of its own, and behind it the start derives the instant from which the reported
+//! count is whole where none stands, as ledger step 8 does.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -1655,6 +1656,71 @@ mod tests {
         mark_fold_rules(&db).unwrap();
         refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
         assert_eq!(expired(&db), None);
+    }
+
+    /// A marked request past its entry's lifetime whose attempt read nothing back of the previous request's 1,000
+    /// tokens, under `previous_message_not_found`, a reason that names no change.
+    #[test]
+    fn the_rules_pass_counts_a_retained_expiry_whose_reason_names_no_change_once() {
+        let (db, _dir) = crate::db::open_temp();
+        let at = NEW_YEAR + DAY;
+        let without_reason = FoldRules::ALL.without(FoldRule::ExpiryReason);
+        // A second request that no rule moves stands in the same row. A pass that ran twice shows only there, since
+        // the fold writes a request's new deltas over a row that its old ones emptied.
+        store(
+            &db,
+            &haiku("other", at + 1, 100),
+            &list(Some(1_000)),
+            without_reason,
+            0,
+        );
+        let (mut request, mut attempts) = haiku("r", at, 100);
+        request.cache_marker = Some(true);
+        attempts[0].cache_read_tokens = Some(0);
+        attempts[0].previous_input_tokens = Some(1_000);
+        attempts[0].entry_expired = Some(true);
+        attempts[0].cache_miss_reason = Some("previous_message_not_found".into());
+        store(
+            &db,
+            &(request, attempts),
+            &list(Some(1_000)),
+            without_reason,
+            0,
+        );
+        let expired = |db: &LedgerDb| {
+            row(db, at, STANDARD_BAND)
+                .cache_miss_reasons
+                .get(EXPIRED_BETWEEN_TURNS)
+                .copied()
+        };
+        assert_eq!(expired(&db), None, "a fold without the rule leaves it out");
+        // A ledger that a build without the rule filed holds the other rules' marks done, so the pass folds the old
+        // deltas under each rule but this one, as the first start of an upgrade does.
+        db.write(|c| {
+            let tx = begin_write(c)?;
+            for rule in FoldRule::EVERY
+                .into_iter()
+                .filter(|rule| *rule != FoldRule::ExpiryReason)
+            {
+                write_meta(
+                    &tx,
+                    &rule_key(rule.as_str()),
+                    &RuleMark {
+                        mark: 1,
+                        done: true,
+                    },
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap();
+        mark_fold_rules(&db).unwrap();
+        refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
+        assert_eq!(expired(&db), Some(1), "the first start");
+        mark_fold_rules(&db).unwrap();
+        refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
+        assert_eq!(expired(&db), Some(1), "a second start");
     }
 
     /// One start with a moved threshold and an open rule: the held request's 1,500 prompt tokens fell in the long
