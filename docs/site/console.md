@@ -828,10 +828,12 @@ serve a feature call is listed disabled with its reason as well, as
 `{label} ({pool}), is not paired. Feature calls are refused until it is paired.` or
 `{label} ({pool}), is past its plan's end. Feature calls are refused.` The scope's reason wins where both hold. A
 stored choice of a disabled account keeps its option, which the select draws as its value. The selects wait for the
-account list, a failed read of it draws "The account list did not load" with "Try again", and a stored choice the list
-does not hold reads `{id} (not listed)`. A change in Members leaves both choices as they are, so an account taken out of
-the pool stays selected and reads `(no pool)` at once. Under a choice whose account cannot serve, a line says why in the
-Accounts view's words for its state: `{label} needs re-auth. Feature calls are refused until it is paired again.`,
+account list, a failed read of it draws "The account list did not load" with "Try again", and a stored choice reads
+`{id} (waiting for the account list)` until the list lands. Once it has landed, a stored choice that it does not hold
+reads `{id} (not listed)`, and under a failed read the choice reads its id alone. A change in Members leaves both
+choices as they are, so an account taken out of the pool stays selected and reads `(no pool)` at once. Under a choice
+whose account cannot serve, a line says why in the Accounts view's words for its state:
+`{label} needs re-auth. Feature calls are refused until it is paired again.`,
 `{label} is not paired. Feature calls are refused until it is paired.`,
 `{label}'s organization needs funding. Feature calls are refused until then.` or
 `{label} is past its plan's end. Feature calls are refused.` Under a paused account the line reads
@@ -909,10 +911,12 @@ selects none, then "None (refused)", which refuses the feature's calls for this 
 group lists, in its order and with its disabled options. The first option follows the pool the dialog shows, so a change
 of Pool changes that text and no choice, and a key moved to another pool keeps an account it names and a "None
 (refused)". The selects wait for the account list and for the key's pool, a failed read of the account list draws "The
-account list did not load" with "Try again", a named account the list does not hold reads `{id} (not listed)`, and a
-pool's account the list does not hold reads `Inherit ({id}, not listed)`, neither with a line under it. Under a named
-account, and under Inherit for the pool's account, the line of the pool dialog's group names the account's state: why it
-cannot serve, or that its features keep working while it is paused. Each save sends both choices.
+account list did not load" with "Try again", and a named account reads `{id} (waiting for the account list)` and a
+pool's account `Inherit ({id}, waiting for the account list)` until the list lands. Once it has landed, an account that
+it does not hold reads `{id} (not listed)` or `Inherit ({id}, not listed)`, and under a failed read a named account
+reads `{id}` and a pool's account `Inherit ({id})`. None of these draws a line under it. Under a named account, and
+under Inherit for the pool's account, the line of the pool dialog's group names the account's state: why it cannot
+serve, or that its features keep working while it is paused. Each save sends both choices.
 
 A saved key's dialog shows its Effective list under the Models group: the list the key is judged by, top to bottom, with
 the level each entry comes from and, where accounts cool for a model the entry names, a cooling count whose hover names
