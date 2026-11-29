@@ -627,6 +627,7 @@ def _self_test() -> None:
     _self_test_build_count_redacts()
     _self_test_build_count_stops_on_differing_bodies()
     _self_test_build_stops_on_equal_first_party_bodies()
+    _self_test_check_grades_a_capture_with_equal_first_party_bodies()
 
 
 def _self_test_declared_length() -> None:
@@ -1899,6 +1900,28 @@ def _self_test_build_stops_on_equal_first_party_bodies() -> None:
             print("self-test passed: build stops on two equal first-party bodies before it creates the output")
         else:
             raise AssertionError(f"the build wrote one first-party body as both hash vectors: {_written_files(out)}")
+
+
+def _self_test_check_grades_a_capture_with_equal_first_party_bodies() -> None:
+    """check builds with `strict` off, so a capture whose two first-party sessions send one body grades to its end:
+    against a baseline whose pair differs, it lists body_fp_again.json as differing and nothing else, with status 1."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        baseline = _inference_capture(root / "baseline")
+        capture = _inference_capture(root / "capture")
+        again = _identified_body(b"body_fp.json", _TEST_SESSION_IDS[3]).replace(b"cch=4f1c2;", b"cch=9d3e7;")
+        (capture / "clean_body_4.json").write_bytes(again)
+        report = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(report):
+                status = check(capture, baseline=baseline, skip_hashes=True)
+        except SystemExit as e:
+            raise AssertionError(f"check stopped on the equal bodies before its grade: {e}") from e
+        # The indented lines are the bounded body diff, whose layout is body_diff's.
+        listed = [line for line in report.getvalue().splitlines() if not line.startswith("    ")]
+        if (status, listed) != (1, ["fixtures differ:", "  body_fp_again.json"]):
+            raise AssertionError(f"check graded the equal bodies with status {status}: {report.getvalue()!r}")
+        print("self-test passed: check grades a capture with two equal first-party bodies to its end")
 
 
 def _self_test_mask_hello() -> None:
