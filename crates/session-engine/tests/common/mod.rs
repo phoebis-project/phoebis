@@ -300,7 +300,6 @@ pub async fn rig(spec: RigSpec) -> Rig {
     let engine = Engine::new(EngineParts {
         bus: bus.clone(),
         clock,
-        cooldown_fallback: Duration::from_secs(60),
         ledger: ledger.clone(),
         limits: spec.limits.clone(),
         max_request_bytes: 32 << 20,
@@ -460,7 +459,6 @@ impl Rig {
         Engine::new(EngineParts {
             bus: Bus::new(),
             clock,
-            cooldown_fallback: Duration::from_secs(60),
             ledger: self.ledger.clone(),
             limits,
             max_request_bytes: 32 << 20,

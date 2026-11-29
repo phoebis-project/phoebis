@@ -19,9 +19,7 @@ use phoebis_bus::{
 use phoebis_ledger::{Ledger, Metrics, PlanTables, Pricing};
 use phoebis_oauth::Clock;
 use phoebis_relay::Relay;
-use phoebis_routing::{
-    budget_deadline, listing, saturating_ms, Holder, MemberSpend, RegistrySnapshot, RouterHandle,
-};
+use phoebis_routing::{listing, saturating_ms, Holder, RegistrySnapshot, RouterHandle};
 use phoebis_store::{AccountKind, Store};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -57,9 +55,6 @@ const LOCK_POISONED: &str = "keepalive engine poisoned by a prior panic";
 pub struct EngineParts {
     pub bus: Bus,
     pub clock: Clock,
-    /// The overage predicate's fallback: how long evidence naming no reset stands past its observation, the
-    /// same value the relay's `Limits` gets, so the probe gate and the selector read one account the same way.
-    pub cooldown_fallback: Duration,
     pub ledger: Ledger,
     pub limits: KeepaliveLimits,
     /// The relay's per-body bound: the largest body a recipe may retain, so every request the relay accepts is
@@ -860,9 +855,9 @@ impl Engine {
     /// the tests directly.
     pub async fn step(self: &Arc<Self>) {
         let now = self.now();
-        // The six asks behind `router_view` (canonicals, pins, cooldowns, overages, member spends, probe holds) are a
-        // round trip apiece, and a tick with no retained recipe pays none of them. `drop_sessions_of_dead_keys` reads
-        // the snapshot alone, which `RouterHandle::snapshot` answers without a command.
+        // The four asks behind `router_view` (canonicals, pins, cooldowns, probe holds) are a round trip apiece, and a
+        // tick with no retained recipe pays none of them. `drop_sessions_of_dead_keys` reads the snapshot alone, which
+        // `RouterHandle::snapshot` answers without a command.
         let snapshot = self.parts.router.snapshot();
         let retained_models = {
             let mut inner = self.lock();
@@ -1139,7 +1134,7 @@ impl Engine {
 }
 
 impl Engine {
-    /// Six asks of the router task per tick, whatever the number of recipes: the scheduler must not queue one
+    /// Four asks of the router task per tick, whatever the number of recipes: the scheduler must not queue one
     /// command per agent in front of selection.
     pub(crate) async fn router_view(&self, now: i64, retained_models: Vec<String>) -> RouterView {
         #[cfg(any(test, feature = "debug-hooks"))]
@@ -1175,43 +1170,13 @@ impl Engine {
             .filter(|c| c.until > now)
             .map(|c| ((c.account_id, c.scope), c.window))
             .collect();
-        let fallback_ms = self.parts.cooldown_fallback.as_millis() as i64;
-        let overage = self
-            .parts
-            .router
-            .overages()
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(_, e)| e.stands(now, fallback_ms))
-            .map(|(id, _)| id)
-            .collect();
-        let mut spends: BTreeMap<(String, String), Vec<MemberSpend>> = BTreeMap::new();
-        for row in self.parts.router.member_spends().await.unwrap_or_default() {
-            spends
-                .entry((row.pool_id.clone(), row.account_id.clone()))
-                .or_default()
-                .push(row);
-        }
-        let budgets = spends
-            .into_iter()
-            .filter(|((pool_id, account_id), rows)| {
-                let rows = rows.iter().collect::<Vec<_>>();
-                snapshot
-                    .members(pool_id)
-                    .iter()
-                    .find(|m| &m.account_id == account_id)
-                    .is_some_and(|member| budget_deadline(member, &rows, now).is_some())
-            })
-            .map(|(member, _)| member)
-            .collect();
         let holds = self.parts.router.probe_holds().await.unwrap_or_default();
         RouterView {
-            budgets,
+            budgets: holds.budgets.into_iter().collect(),
             canonical,
             cooled,
             credits: holds.credits.into_iter().collect(),
-            overage,
+            overage: holds.overage.into_iter().collect(),
             pins,
             policies: pool_policies(&snapshot),
             snapshot,

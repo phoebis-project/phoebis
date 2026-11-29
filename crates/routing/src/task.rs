@@ -34,14 +34,14 @@ use crate::select::{
     RETRY_AFTER_WINDOW,
 };
 use crate::state::{
-    all_plan_windows, burn_average_ms, burn_decayed, ceiling, default_burn_average_ms, fold_usage,
-    is_plan_window, is_weekly_window, lapsed_of, latest_full_reset, mark_holds, oldest_kept_hour,
-    plan_windows, round_in_dwell, shed_dwell_ms, slow_down_hold_ms, spend_reset_estimate,
-    standing_mark, trace_stands, wait_until, AccountTicket, BurnUnit, CreditsState, DroppedBlocks,
-    EvidenceSource, InFlight, MemberSpend, Observation, OverageEvidence, PinRef, PinUsage,
-    RateTable, Recorded, RoutingState, SharePricer, SlowDownEdge, SpendWindow, StateWrite,
-    UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY,
-    SEVEN_DAY_FABLE,
+    all_plan_windows, budget_deadline, burn_average_ms, burn_decayed, ceiling,
+    default_burn_average_ms, fold_usage, is_plan_window, is_weekly_window, lapsed_of,
+    latest_full_reset, mark_holds, oldest_kept_hour, plan_windows, round_in_dwell, shed_dwell_ms,
+    slow_down_hold_ms, spend_reset_estimate, standing_mark, trace_stands, wait_until,
+    AccountTicket, BurnUnit, CreditsState, DroppedBlocks, EvidenceSource, InFlight, MemberSpend,
+    Observation, OverageEvidence, PinRef, PinUsage, RateTable, Recorded, RoutingState, SharePricer,
+    SlowDownEdge, SpendWindow, StateWrite, UtilizationSample, WindowReading, WindowSource,
+    FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use crate::windows::MODEL_WINDOWS;
 use crate::{model_week, resolve, term, window_length_ms, Candidate, Presented, RegistrySnapshot};
@@ -631,8 +631,8 @@ pub struct RouterConfig {
     /// The meter's peak band at a renewal's instant: a pin's banded copy folds its tokens times it, the plain
     /// copy does not.
     pub band: BandWeight,
-    /// Dates an overage whose evidence names no reset in a projections answer and in the pins' standing, as a
-    /// selection's request carries its own copy: the configuration's `routing.cooldown_fallback_seconds`.
+    /// Dates an overage whose evidence names no reset in a projections answer, in the pins' standing and in the probe
+    /// holds, as a selection's request carries its own copy: the configuration's `routing.cooldown_fallback_seconds`.
     pub cooldown_fallback: Duration,
     /// The wait before a `funding_required` account is tried again: the shorter of five minutes and the model
     /// rejection interval, which the router computes from its configuration.
@@ -1627,11 +1627,15 @@ pub struct PinSlowDown {
     pub slowed: bool,
 }
 
-/// The accounts that `RouterHandle::probe_holds` names, each list sorted by id.
+/// What `RouterHandle::probe_holds` names at the task's clock, each list sorted.
 #[derive(Clone, Debug, Default)]
 pub struct ProbeHolds {
+    /// `(pool, account)` of each member whose spend rows refuse it at the task's clock.
+    pub budgets: Vec<(String, String)>,
     /// The accounts whose usage credits block the fast lane.
     pub credits: Vec<String>,
+    /// The accounts whose overage hold stands at the task's clock.
+    pub overage: Vec<String>,
     /// The usage-based seats at their spend cap.
     pub spent: Vec<String>,
 }
@@ -2006,9 +2010,10 @@ impl RouterHandle {
     pub async fn pins_by_pool(&self) -> Result<Vec<(String, u64)>, RouterGone> {
         self.ask(|reply| Command::PinsByPool { reply }).await
     }
-    /// The accounts that the selector holds two states against at the task's clock, by its own tests: the usage-based
-    /// seats at their spend cap and the accounts whose usage credits block the fast lane, each sorted by id. One ask
-    /// for both, so a keepalive tick queues no command per recipe.
+    /// What the selector holds against a probe at the task's clock, by its own tests: the pool members whose spend rows
+    /// refuse them, the accounts whose usage credits block the fast lane, the accounts whose overage hold stands and
+    /// the usage-based seats at their spend cap, each list sorted. One ask for the four, so a keepalive tick queues no
+    /// command per recipe.
     pub async fn probe_holds(&self) -> Result<ProbeHolds, RouterGone> {
         self.ask(|reply| Command::ProbeHolds { reply }).await
     }
@@ -4033,7 +4038,27 @@ impl Task {
             Command::ProbeHolds { reply } => {
                 let now = (self.clock)();
                 let snapshot = self.snapshot();
+                let fallback_ms = saturating_ms(self.config.cooldown_fallback);
                 let mut holds = ProbeHolds::default();
+                for member in snapshot.budgeted_members() {
+                    let spends = self.state.member_spends_live(
+                        &snapshot,
+                        &member.pool_id,
+                        &member.account_id,
+                    );
+                    if budget_deadline(member, &spends, now).is_some() {
+                        holds
+                            .budgets
+                            .push((member.pool_id.clone(), member.account_id.clone()));
+                    }
+                }
+                holds.overage = self
+                    .state
+                    .overages()
+                    .into_iter()
+                    .filter(|(_, evidence)| evidence.stands(now, fallback_ms))
+                    .map(|(account_id, _)| account_id)
+                    .collect();
                 for account in snapshot.accounts() {
                     if self
                         .state
@@ -4046,7 +4071,9 @@ impl Task {
                         holds.spent.push(account.id.clone());
                     }
                 }
+                holds.budgets.sort();
                 holds.credits.sort();
+                holds.overage.sort();
                 holds.spent.sort();
                 let _ = reply.send(holds);
             }

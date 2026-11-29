@@ -415,7 +415,6 @@ pub async fn run_until(
     let keepalive = Engine::new(EngineParts {
         bus: bus.clone(),
         clock: clock.clone(),
-        cooldown_fallback: Duration::from_secs(config.routing.cooldown_fallback_seconds),
         ledger: ledger.clone(),
         limits: config.keepalive.clone(),
         max_request_bytes: config.proxy.max_request_bytes,

@@ -7657,6 +7657,48 @@ async fn probe_holds_names_a_seat_at_its_spend_cap_under_both_holds_and_a_blocke
     assert_eq!(holds.spent, ["a"]);
 }
 
+/// Overage evidence that names no reset stands for the router's own cooldown fallback past its observation, so the
+/// probe holds name the account through the fallback's last millisecond and no longer at its end.
+#[tokio::test]
+async fn probe_holds_names_an_overage_with_no_reset_until_the_cooldown_fallback_ends() {
+    let store = seeded_oauth(&["a"]);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(
+        store,
+        clock(&now),
+        RouterConfig {
+            cooldown_fallback: Duration::from_secs(90),
+            ..RouterConfig::default()
+        },
+    )
+    .unwrap();
+    handle
+        .report(Report::Overage {
+            account_id: "a".into(),
+            evidence: phoebis_routing::OverageEvidence {
+                in_use: true,
+                since: Some(1_000),
+                reset: None,
+                observed_at: 1_000,
+                source: phoebis_routing::EvidenceSource::Head,
+                incarnation: 1,
+            },
+            incarnation: 1,
+        })
+        .await;
+    now.store(90_999, Ordering::SeqCst);
+    assert_eq!(
+        handle.probe_holds().await.unwrap().overage,
+        ["a"],
+        "89,999 ms past the observation, inside the fallback of 90 s"
+    );
+    now.store(91_000, Ordering::SeqCst);
+    assert!(
+        handle.probe_holds().await.unwrap().overage.is_empty(),
+        "90,000 ms past the observation, at the fallback's end"
+    );
+}
+
 #[tokio::test]
 async fn two_pending_spend_heads_of_one_account_fold_to_the_newer() {
     let store = seeded_oauth(&["a"]);

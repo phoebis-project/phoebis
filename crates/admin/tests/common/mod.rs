@@ -1604,7 +1604,6 @@ async fn build_app_bounded(
     let keepalive = Engine::new(EngineParts {
         bus: bus.clone(),
         clock: clock.clone(),
-        cooldown_fallback: Duration::from_secs(60),
         ledger: ledger.clone(),
         limits: KeepaliveLimits::default(),
         max_request_bytes: 32 << 20,
