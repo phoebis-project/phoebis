@@ -16,7 +16,6 @@ import { matchesPattern } from '@/lib/pattern';
 import { endOf } from '@/lib/quota';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
-import { earliest } from './lead';
 import { keyById } from './pools';
 import { ZERO_OUTCOMES, bandAt, freedPart, requestsIn, sumEach, sumOf, sumSplit, tokensIn } from './requests';
 import { createRng } from './rng';
@@ -1025,15 +1024,6 @@ export function reconciliationsOf(rows: Reconciliation[], filters: Pick<Analytic
   return { reconciliations: rows.filter((r) => accounts.length === 0 || accounts.includes(r.accountId)).map((r) => ({ ...r })), requestRetentionDays: REQUEST_RETENTION_DAYS };
 }
 
-/**
- * The term's end the route reads at `at`: the saved end while canceled, else a trial end still ahead, and the
- * plan-ended flag where it comes first, so a trial end that passed while the plan carried on ends no week.
- */
-export function termEndOf(a: Account, at: number): number | null {
-  const flagged = a.planEndedAt === null ? null : Date.parse(a.planEndedAt);
-  return earliest(endOf(a, at), flagged);
-}
-
 /** How long before a drop a used claim of its account still joins it: the ledger dates the drop at the poll that
  *  writes its event, the first or the second behind the use. */
 const CLAIM_JOIN_MS = HOUR;
@@ -1084,7 +1074,7 @@ export function unusedAllowanceOf(events: EventSeed[], accounts: Account[], hist
     .filter((a) => a.kind === 'oauth' && (listed.length === 0 || listed.includes(a.id)))
     .sort((a, b) => byteOrder(a.id, b.id))
     .flatMap((a) => {
-      const end = termEndOf(a, readAt);
+      const end = endOf(a, readAt);
       const elapsed = end !== null && end <= readAt ? end : null;
       const ended = elapsed !== null && fromMs <= elapsed ? elapsed : null;
       const byWindow = new Map<string, AllowanceReset[]>();

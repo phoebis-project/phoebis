@@ -73,7 +73,7 @@ const win = (id, projection, horizonIn = 2 * HOUR, burn = 0.01) => ({
   utilization: projection === null ? 0.5 : Math.max(0, projection - 0.1),
 });
 /** A subscription account with its 5-hour and 7-day projections, and its 7-day Fable window's where one is named. */
-const oauth = (id, five, seven, fable = null) => ({ fableWindow: fable === null ? null : win('7d_fable', fable, 5 * HOUR), id, kind: 'oauth', label: id, windows: [win('5h', five), win('7d', seven, 5 * HOUR)] });
+const oauth = (id, five, seven, fable = null) => ({ fableWindow: fable === null ? null : win('7d_fable', fable, 5 * HOUR), id, kind: 'oauth', label: id, planEndedAt: null, windows: [win('5h', five), win('7d', seven, 5 * HOUR)] });
 /**
  * `oauth` with its 5-hour window resetting `resetIn` from now, its horizon there. The window starts five hours before
  * the reset, or at the reset once it has passed. A reset ahead sets the round's line at the wall.
@@ -227,15 +227,15 @@ test('the preview names the member closest to the ceiling when none projects ove
   const fable = oauth('fable', 0.4, 0.5, 0.87);
   assert.equal(line([fable], [pin('fable', 'f', 0.01, false, { model: 'claude-fable-5-1' })]), 'No member projects over the ceiling on any window: the closest is fable, 7-day Fable 87 % in 5h.', "the 7-day Fable window reads where a pin's model draws it");
   assert.equal(line([fable], [pin('fable', 's', 0.01, false)]), 'No member projects over the ceiling on any window: the closest is fable, 7d 50 % in 5h.', 'and only there');
-  assert.equal(line([{ id: 'key', kind: 'api_key', label: 'key', windows: [], fableWindow: null }], []), 'No member projects over the ceiling on any window.', 'a pool of API-key members alone has no window to read');
+  assert.equal(line([{ id: 'key', kind: 'api_key', label: 'key', planEndedAt: null, windows: [], fableWindow: null }], []), 'No member projects over the ceiling on any window.', 'a pool of API-key members alone has no window to read');
 });
 
 test('the preview reads each window against its own ceiling', () => {
   // weekly's 7-day window projects 93 % at the five-hour bound, three points past the weekly ceiling of 90: an excess
   // of 0.6 points an hour over the five hours. five's 5-hour window projects 93 % with no reset ahead, under the 5-hour
   // ceiling of 95.
-  const weekly = { fableWindow: null, id: 'weekly', kind: 'oauth', label: 'weekly', windows: [{ ...win('5h', 0.3), resetsAt: null }, { ...win('7d', 0.93, 5 * HOUR), resetsAt: WEEKS_RESET }] };
-  const five = { fableWindow: null, id: 'five', kind: 'oauth', label: 'five', windows: [{ ...win('5h', 0.93), resetsAt: null }, { ...win('7d', 0.2, 5 * HOUR), resetsAt: WEEKS_RESET }] };
+  const weekly = { fableWindow: null, id: 'weekly', kind: 'oauth', label: 'weekly', planEndedAt: null, windows: [{ ...win('5h', 0.3), resetsAt: null }, { ...win('7d', 0.93, 5 * HOUR), resetsAt: WEEKS_RESET }] };
+  const five = { fableWindow: null, id: 'five', kind: 'oauth', label: 'five', planEndedAt: null, windows: [{ ...win('5h', 0.93), resetsAt: null }, { ...win('7d', 0.2, 5 * HOUR), resetsAt: WEEKS_RESET }] };
   const preview = d.shedPreview(pool([weekly, five], { fiveHourCeiling: 0.95, weeklyCeiling: 0.9 }), [weekly, five], [], NOW);
   assert.deepEqual(preview.hot.map((h) => [h.label, h.window, h.excess.toFixed(4)]), [['weekly', '7d', '0.0060']]);
 });
@@ -244,7 +244,7 @@ test("a sibling's runway reads the weekly ceiling on its 7-day window", () => {
   // hot projects 102 % at its 5-hour reset two hours out, past the wall: an excess of one point an hour, which cold-a's
   // cold move covers. Its one sibling's 7-day window reads 97 %, under the weekly ceiling of 100.
   const over = fresh('hot', 1.02, 0.4, 2 * HOUR);
-  const sibling = { fableWindow: null, id: 'sibling', kind: 'oauth', label: 'sibling', windows: [{ ...win('5h', 0.3), resetsAt: null }, { ...win('7d', 0.97, 5 * HOUR), resetsAt: WEEKS_RESET }] };
+  const sibling = { fableWindow: null, id: 'sibling', kind: 'oauth', label: 'sibling', planEndedAt: null, windows: [{ ...win('5h', 0.3), resetsAt: null }, { ...win('7d', 0.97, 5 * HOUR), resetsAt: WEEKS_RESET }] };
   const preview = d.shedPreview(pool([over, sibling], { fiveHourCeiling: 0.95, weeklyCeiling: 1 }), [over, sibling], three, NOW);
   assert.deepEqual([preview.sessions, preview.quiet], [1, null]);
 });
@@ -252,8 +252,8 @@ test("a sibling's runway reads the weekly ceiling on its 7-day window", () => {
 test("closest ranks by the room to a window's own ceiling", () => {
   // near's 5-hour window projects 90 %, five points under the 5-hour ceiling of 95. high's 7-day window projects 94 %,
   // higher, but six points under the weekly ceiling of 100.
-  const near = { fableWindow: null, id: 'near', kind: 'oauth', label: 'near', windows: [{ ...win('5h', 0.9), resetsAt: null }, { ...win('7d', 0.2, 5 * HOUR), resetsAt: WEEKS_RESET }] };
-  const high = { fableWindow: null, id: 'high', kind: 'oauth', label: 'high', windows: [{ ...win('5h', 0.3), resetsAt: null }, { ...win('7d', 0.94, 5 * HOUR), resetsAt: WEEKS_RESET }] };
+  const near = { fableWindow: null, id: 'near', kind: 'oauth', label: 'near', planEndedAt: null, windows: [{ ...win('5h', 0.9), resetsAt: null }, { ...win('7d', 0.2, 5 * HOUR), resetsAt: WEEKS_RESET }] };
+  const high = { fableWindow: null, id: 'high', kind: 'oauth', label: 'high', planEndedAt: null, windows: [{ ...win('5h', 0.3), resetsAt: null }, { ...win('7d', 0.94, 5 * HOUR), resetsAt: WEEKS_RESET }] };
   const preview = d.shedPreview(pool([near, high], { fiveHourCeiling: 0.95, weeklyCeiling: 1 }), [near, high], [], NOW);
   assert.deepEqual(preview.closest, { horizon: NOW + 2 * HOUR, label: 'near', projection: 0.9, window: '5h' });
 });
@@ -267,10 +267,10 @@ test("the round's line is the wall at a reset and at the account's end", () => {
   const twoHours = at(NOW + 2 * HOUR);
   const quiet7d = { ...win('7d', 0.2, 5 * HOUR), resetsAt: WEEKS_RESET };
   const quiet5h = { ...win('5h', 0.3), resetsAt: null };
-  const fiveAtWall = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', windows: [{ ...win('5h', 0.97), resetsAt: twoHours }, quiet7d] };
-  const fiveOverWall = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', windows: [{ ...win('5h', 1.03), resetsAt: twoHours }, quiet7d] };
-  const fiveWithoutReset = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', windows: [{ ...win('5h', 0.97), resetsAt: null }, quiet7d] };
-  const weekAtReset = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', windows: [quiet5h, { ...win('7d', 0.93, 2 * HOUR), resetsAt: twoHours }] };
+  const fiveAtWall = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', planEndedAt: null, windows: [{ ...win('5h', 0.97), resetsAt: twoHours }, quiet7d] };
+  const fiveOverWall = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', planEndedAt: null, windows: [{ ...win('5h', 1.03), resetsAt: twoHours }, quiet7d] };
+  const fiveWithoutReset = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', planEndedAt: null, windows: [{ ...win('5h', 0.97), resetsAt: null }, quiet7d] };
+  const weekAtReset = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', planEndedAt: null, windows: [quiet5h, { ...win('7d', 0.93, 2 * HOUR), resetsAt: twoHours }] };
   const weekAtEnd = { ...weekAtReset, canceled: true, subscription: { endsAt: twoHours, trialEndsAt: null }, windows: [quiet5h, { ...win('7d', 0.93, 2 * HOUR), resetsAt: WEEKS_RESET }] };
   assert.deepEqual(
     {
@@ -294,9 +294,9 @@ test('the preview names every member over the ceiling, and says no sibling has r
   assert.equal(d.shedPreviewLine(d.shedPreview(cooled, [hot, cool], three, NOW), NOW), '1 member projects over the ceiling: hot. No sibling has runway for them, so nothing would be marked.', 'a member the router skips is no destination');
   const unread = oauth('unread', null, 0.2);
   assert.equal(line([hot, unread], three), '1 member projects over the ceiling: hot. No sibling has runway for them, so nothing would be marked.', 'a sibling with no reading on a window the pin draws has no runway');
-  const weekOnly = { fableWindow: null, id: 'week-only', kind: 'oauth', label: 'week-only', windows: [win('7d', 0.2, 5 * HOUR)] };
+  const weekOnly = { fableWindow: null, id: 'week-only', kind: 'oauth', label: 'week-only', planEndedAt: null, windows: [win('7d', 0.2, 5 * HOUR)] };
   assert.equal(line([hot, weekOnly], three), '1 member projects over the ceiling: hot. A round there would mark 2 sessions (1 warm), 4.5 %/h of the excess, to move to a sibling with runway.', 'a sibling whose window set lacks the 5-hour window has runway on its 7-day window');
-  const room = { fableWindow: null, id: 'key', kind: 'api_key', label: 'key', windows: [{ id: 'itpm:claude-sonnet-5', label: 'itpm', observedAt: at(NOW), periodHours: 1 / 60, resetsAt: at(NOW + MINUTE), utilization: 0.4 }] };
+  const room = { fableWindow: null, id: 'key', kind: 'api_key', label: 'key', planEndedAt: null, windows: [{ id: 'itpm:claude-sonnet-5', label: 'itpm', observedAt: at(NOW), periodHours: 1 / 60, resetsAt: at(NOW + MINUTE), utilization: 0.4 }] };
   assert.equal(line([hot, room], three), '1 member projects over the ceiling: hot. A round there would mark 2 sessions (1 warm), 4.5 %/h of the excess, to move to a sibling with runway.', 'an API-key sibling with room in its bucket takes them');
   const ordered = d.shedPreview({ ...pool([second, hot, cool]), members: [member('second', 'eligible', 1), member('hot'), member('cool', 'eligible', 1)] }, [second, hot, cool], pins, NOW);
   assert.deepEqual(ordered.hot.map((h) => h.label), ['hot', 'second'], 'the members in the order the Members group lists them, priority first');
@@ -513,13 +513,13 @@ test('a held 5-hour window is not the closest reading, however near the ceiling 
 test('a pin on an account without a 5-hour window scales its 7-day burn by 1 on a 7-day round and by the Fable burn over the 7-day burn on a Fable round', () => {
   // approved has no 5-hour window, so its pins' burn is a share of the 7-day window. On the 7-day round, 97 % at a
   // horizon five hours out under a ceiling of 95 asks 0.4 points an hour, which a's 5 points cover.
-  const approved = { fableWindow: null, id: 'approved', kind: 'oauth', label: 'approved', windows: [win('7d', 0.97, 5 * HOUR, 0.02)] };
+  const approved = { fableWindow: null, id: 'approved', kind: 'oauth', label: 'approved', planEndedAt: null, windows: [win('7d', 0.97, 5 * HOUR, 0.02)] };
   const weekly = [pin('approved', 'a', 0.05, false, { burnWindow: 'seven_day' }), pin('approved', 'b', 0.03, false, { burnWindow: 'seven_day' })];
   assert.equal(line([approved, cool], weekly, { fiveHourCeiling: 0.95, weeklyCeiling: 0.95 }), '1 member projects over the ceiling: approved. A round there would mark 1 session (0 warm), 0.4 %/h of the excess, to move to a sibling with runway.');
   // On the Fable round the account burns its Fable week half as fast as its 7-day window, so the pins' 3 and 2 points
   // read 1.5 and 1 there. 99 % two hours out asks 2 points an hour, the cap's half of their 2.5 bounds it at 1.25, and
   // a's 1.5 covers that alone.
-  const fable = { fableWindow: win('7d_fable', 0.99, 2 * HOUR, 0.01), id: 'fable', kind: 'oauth', label: 'fable', windows: [win('7d', 0.5, 5 * HOUR, 0.02)] };
+  const fable = { fableWindow: win('7d_fable', 0.99, 2 * HOUR, 0.01), id: 'fable', kind: 'oauth', label: 'fable', planEndedAt: null, windows: [win('7d', 0.5, 5 * HOUR, 0.02)] };
   const sibling = oauth('sibling', 0.3, 0.2, 0.2);
   const pins = [pin('fable', 'a', 0.03, false, { burnWindow: 'seven_day', model: 'claude-fable-5' }), pin('fable', 'b', 0.02, false, { burnWindow: 'seven_day', model: 'claude-fable-5' })];
   const preview = d.shedPreview(pool([fable, sibling], { fiveHourCeiling: 0.95, weeklyCeiling: 0.95 }), [fable, sibling], pins, NOW);

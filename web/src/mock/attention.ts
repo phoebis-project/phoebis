@@ -5,10 +5,10 @@ import { MIN_RISE, ratioOff } from '@/lib/analytics';
 import { lookup } from '@/lib/counts';
 import { byteOrder, tokensTotal, undatedModel } from '@/lib/format';
 import { featureObstacleOf } from '@/lib/forms';
-import { readWindows } from '@/lib/quota';
+import { endOf, readWindows } from '@/lib/quota';
 import { WINDOW_KEY, hoursOfKey, windowEntry } from '@/lib/windows';
 import { ACCOUNTS, accountById } from './accounts';
-import { RECONCILIATIONS, termEndOf } from './analytics';
+import { RECONCILIATIONS } from './analytics';
 import { ceilingSettingOf } from './fit';
 import { EXPIRED_BETWEEN_TURNS, KEEPALIVE_OVERVIEW, SETTINGS_WIRE } from './operations';
 import { KEYS, POOLS, keyById, poolById } from './pools';
@@ -110,7 +110,7 @@ export const featureAccountUnavailableOf = (
           detail: { account: a.id, label: a.label, obstacle, selections: named },
           kind: 'feature_account_unavailable' as const,
           pools: [...new Set(named.map((s) => s.pool))],
-          since: obstacle === 'ended' ? iso(termEndOf(a, at) ?? at) : (ATTENTION.find((i) => i.kind === 'reauth_required' && i.subject.id === a.id)?.since ?? iso(at)),
+          since: obstacle === 'ended' ? iso(endOf(a, at) ?? at) : (ATTENTION.find((i) => i.kind === 'reauth_required' && i.subject.id === a.id)?.since ?? iso(at)),
         },
       ];
     })

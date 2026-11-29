@@ -152,18 +152,30 @@ test("the pace words run to the account's end when it comes before the window's 
   assert.equal(d.remainingTimeShare(week), null, 'a window the answer carries no lead for draws no mark');
 });
 
-test('the end a pace reads is the saved end while canceled, else a trial end still ahead, as the router reads it', () => {
+test('the end a pace reads for an account with no plan-ended flag is the saved end while canceled, else a trial end still ahead, as the router reads it', () => {
   const now = Date.UTC(2026, 8, 16, 14, 30);
   const iso = (ms) => new Date(ms).toISOString();
   const saved = now + 5 * 86_400_000;
   const trial = now + 8 * 86_400_000;
   const term = (over) => ({ endsAt: null, trialEndsAt: null, ...over });
-  assert.equal(d.endOf({ canceled: true, subscription: term({ endsAt: iso(saved), trialEndsAt: iso(trial) }) }, now), saved, 'the saved end while canceled');
-  assert.equal(d.endOf({ canceled: true, subscription: term({ trialEndsAt: iso(trial) }) }, now), null, 'a canceled account with no saved end has none, its trial aside');
-  assert.equal(d.endOf({ canceled: false, subscription: term({ endsAt: iso(saved), trialEndsAt: iso(trial) }) }, now), trial, 'a trial still ahead, the saved end standing only while canceled');
-  assert.equal(d.endOf({ canceled: false, subscription: term({ trialEndsAt: iso(now - 1) }) }, now), null, 'a trial that has passed');
-  assert.equal(d.endOf({ canceled: false, subscription: term({}) }, now), null, 'an account neither canceled nor on a trial has no end');
-  assert.equal(d.endOf({ canceled: false, subscription: null }, now), null, 'an API-key account');
+  assert.equal(d.endOf({ canceled: true, planEndedAt: null, subscription: term({ endsAt: iso(saved), trialEndsAt: iso(trial) }) }, now), saved, 'the saved end while canceled');
+  assert.equal(d.endOf({ canceled: true, planEndedAt: null, subscription: term({ trialEndsAt: iso(trial) }) }, now), null, 'a canceled account with no saved end has none, its trial aside');
+  assert.equal(d.endOf({ canceled: false, planEndedAt: null, subscription: term({ endsAt: iso(saved), trialEndsAt: iso(trial) }) }, now), trial, 'a trial still ahead, the saved end standing only while canceled');
+  assert.equal(d.endOf({ canceled: false, planEndedAt: null, subscription: term({ trialEndsAt: iso(now - 1) }) }, now), null, 'a trial that has passed');
+  assert.equal(d.endOf({ canceled: false, planEndedAt: null, subscription: term({}) }, now), null, 'an account neither canceled nor on a trial has no end');
+  assert.equal(d.endOf({ canceled: false, planEndedAt: null, subscription: null }, now), null, 'an API-key account');
+});
+
+test('the end a pace reads is the plan-ended flag where it stands ahead of the saved end, the saved end where that comes first, and the flag alone where the term has no end', () => {
+  const now = Date.UTC(2026, 8, 16, 14, 30);
+  const iso = (ms) => new Date(ms).toISOString();
+  const term = (over) => ({ endsAt: null, trialEndsAt: null, ...over });
+  const [near, far] = [now + 2 * 86_400_000, now + 5 * 86_400_000];
+  assert.equal(d.endOf({ canceled: true, planEndedAt: iso(near), subscription: term({ endsAt: iso(far) }) }, now), near, 'the flag ahead of the saved end');
+  assert.equal(d.endOf({ canceled: true, planEndedAt: iso(far), subscription: term({ endsAt: iso(near) }) }, now), near, 'the saved end ahead of the flag');
+  const flagged = { canceled: false, planEndedAt: iso(near), subscription: term({ endsAt: iso(far) }) };
+  assert.equal(d.endOf(flagged, now), near, 'the flag alone where the term has no end');
+  assert.equal(d.endOf({ canceled: false, planEndedAt: iso(near), subscription: null }, now), near, 'the flag alone where the account holds no subscription');
 });
 
 const MINUTE = 60_000;

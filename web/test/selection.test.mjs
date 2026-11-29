@@ -19,6 +19,7 @@ const account = (id, over = {}) => ({
   kind: 'oauth',
   label: id,
   plan: null,
+  planEndedAt: null,
   pools: [],
   requests: { last24h: 0, last7d: 0, lifetime: 0 },
   routingEnabled: true,

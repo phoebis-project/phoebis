@@ -158,16 +158,23 @@ export function slowedOf(account: Account, now: number): SlowedDown | null {
   return slowDown !== null && slowDown.since !== null && slowDown.speed < 1 && w5 !== null && !isExpired(w5, now) && windowStateOf(w5) !== 'not_open' ? { ...slowDown, since: slowDown.since } : null;
 }
 
-/**
- * The end the router's pace reads (`term::end_of`): the saved end while the account is canceled, else a trial end
- * still ahead.
- */
-export function endOf(account: Pick<Account, 'canceled' | 'subscription'>, now: number): number | null {
+function termEnd(account: Pick<Account, 'canceled' | 'subscription'>, now: number): number | null {
   const term = account.subscription;
   if (!term) return null;
   if (account.canceled) return term.endsAt === null ? null : Date.parse(term.endsAt);
   const trial = term.trialEndsAt === null ? Number.NaN : Date.parse(term.trialEndsAt);
   return trial > now ? trial : null;
+}
+
+/**
+ * The end the router's pace reads (`term::end_of`): the earlier of the term's end and the plan-ended flag, and the
+ * flag alone where the term has no end. The term's end is the saved end while the account is canceled, else a trial
+ * end still ahead.
+ */
+export function endOf(account: Pick<Account, 'canceled' | 'planEndedAt' | 'subscription'>, now: number): number | null {
+  const end = termEnd(account, now);
+  const flagged = account.planEndedAt === null ? null : Date.parse(account.planEndedAt);
+  return end === null ? flagged : flagged === null ? end : Math.min(end, flagged);
 }
 
 /** The operator's saved end as stored, standing only while the account is canceled, with no trial end in its place. */
