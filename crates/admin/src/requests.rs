@@ -524,8 +524,9 @@ pub(crate) struct Event {
     ///   (`account_canceled`, `stream_cut`, `stream_stalled` or `stream_undecodable`), the error's own words as
     ///   `text`, `bytes_relayed`, the bytes the client received before the end, the head's `upstream_request_id`, null
     ///   where the head carried none, and the `attempt`.
-    /// - `warm_prefix_expired`: the cache-map entries the purge removed for one conversation root on one account,
-    ///   with the largest of them and the cause, `ttl` or `incarnation`.
+    /// - `warm_prefix_expired`: the cache-map entries whose cache lifetime ended, or that the purge removed while
+    ///   still warm, at the pool's affinity TTL or with their account, for one conversation root on one account, with
+    ///   the largest of them and the cause, `ttl` or `incarnation`.
     /// - `wind_down_started`: a pool member entered its wind-down before its subscription ends, `canceled` or
     ///   `trial`.
     /// - `window_cleared`: a plan window read under 1.0 after a reading at 1.0 or a predicted spent edge under the

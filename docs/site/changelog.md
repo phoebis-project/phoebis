@@ -14,6 +14,8 @@ the first release, 0.1.0.
 - A cold main turn ends the auxiliary-only state of a pin that only helper calls had used, so the Sessions view lists
   the pin from that turn.
 - The turn that confirms a compaction carries no previous size and counts no expiry between turns.
+- The routing log's event for an expired warm prefix is written when the entry's cache lifetime ends, where it waited
+  for the pool's affinity TTL before. An entry that the cache never confirmed writes no such event.
 
 ## 0.1.0
 

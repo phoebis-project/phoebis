@@ -13947,6 +13947,7 @@ async fn the_purge_groups_expired_entries_per_root() {
     )
     .unwrap();
     let mut events = handle.subscribe_events();
+    // Warm for five minutes, so the purge at the one-second TTL removes each entry while still warm.
     for (root, chain) in [("s1", &["x1", "x2", "x3"][..]), ("s2", &["y1"][..])] {
         handle
             .report(Report::Affinity(AffinityReport {
@@ -13954,6 +13955,8 @@ async fn the_purge_groups_expired_entries_per_root() {
                 message_boundaries: Arc::from(
                     chain.iter().map(|h| h.to_string()).collect::<Vec<_>>(),
                 ),
+                cache_touched: true,
+                message_ttl_ms: Some(300_000),
                 ..affinity_report(&handle, "a", 1_000)
             }))
             .await;
@@ -14020,6 +14023,8 @@ async fn an_expiry_reports_the_depth_the_entry_was_written_at_when_its_chain_is_
         .report(Report::Affinity(AffinityReport {
             root: "b1".into(),
             message_boundaries: chain(&["b1", "b2", "b3"]),
+            cache_touched: true,
+            message_ttl_ms: Some(300_000),
             ..affinity_report(&handle, "a", 1_000)
         }))
         .await;
@@ -14033,6 +14038,8 @@ async fn an_expiry_reports_the_depth_the_entry_was_written_at_when_its_chain_is_
         .report(Report::Affinity(AffinityReport {
             root: "b1".into(),
             message_boundaries: chain(&["b2"]),
+            cache_touched: true,
+            message_ttl_ms: Some(300_000),
             ..affinity_report(&handle, "a", 1_600)
         }))
         .await;
@@ -14054,6 +14061,270 @@ async fn an_expiry_reports_the_depth_the_entry_was_written_at_when_its_chain_is_
         ),
         other => panic!("the root's expiry, not {other:?}"),
     }
+    no_further_event(&mut events).await;
+}
+
+/// The pool `p` over `ids` with a thirty-minute affinity TTL, six times the five-minute lifetime of a warm entry.
+fn half_hour_affinity(ids: &[&str]) -> Arc<Store> {
+    let store = seeded(ids);
+    let mut pool = store.pool("p").unwrap().unwrap();
+    pool.affinity_ttl_seconds = 1_800;
+    store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    store
+}
+
+/// A purge tick every 50 ms, so a step of the clock meets a tick at once.
+fn ticking() -> RouterConfig {
+    RouterConfig {
+        purge_interval: Duration::from_millis(50),
+        ..RouterConfig::default()
+    }
+}
+
+/// `affinity_report` with cache evidence under a five-minute lifetime, so its entry is warm from `now` on.
+fn warm_report(handle: &RouterHandle, account_id: &str, now: i64) -> AffinityReport {
+    AffinityReport {
+        cache_touched: true,
+        message_ttl_ms: Some(300_000),
+        ..affinity_report(handle, account_id, now)
+    }
+}
+
+/// The next event, which has to be a warm prefix expiry: its account, its root, its count of entries and its cause.
+async fn next_warm_prefix_expiry(
+    events: &mut tokio::sync::broadcast::Receiver<phoebis_routing::RouterEvent>,
+) -> (String, String, u32, &'static str) {
+    match next_event(events).await {
+        phoebis_routing::RouterEvent::WarmPrefixExpired {
+            account_id,
+            root,
+            entries,
+            cause,
+            ..
+        } => (account_id, root, entries, cause),
+        other => panic!("a warm prefix expiry, not {other:?}"),
+    }
+}
+
+/// The next event, which has to be the cache map write of an affinity report.
+async fn next_cache_map_write(
+    events: &mut tokio::sync::broadcast::Receiver<phoebis_routing::RouterEvent>,
+) {
+    let event = next_event(events).await;
+    assert!(
+        matches!(event, phoebis_routing::RouterEvent::CacheMapWritten { .. }),
+        "the report's cache map write, not {event:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_warm_entrys_event_is_written_at_its_own_lapse_and_the_purge_writes_no_second_one() {
+    let now = Arc::new(AtomicI64::new(0));
+    let handle = spawn(half_hour_affinity(&["a"]), clock(&now), ticking()).unwrap();
+    let mut events = handle.subscribe_events();
+    handle
+        .report(Report::Affinity(warm_report(&handle, "a", 0)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    // One millisecond past the entry's own lifetime, far inside the pool's TTL.
+    now.store(300_001, Ordering::SeqCst);
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("a".to_string(), "s".to_string(), 1, "ttl")
+    );
+    now.store(600_000, Ordering::SeqCst);
+    handle
+        .select(SelectRequest {
+            boundaries: Arc::from(["b1".to_string()]),
+            ..request(&handle, Some("s"), 600_000)
+        })
+        .await
+        .unwrap();
+    let (_, record) = next_decision(&mut events).await;
+    assert_eq!(
+        record.candidates[0]
+            .prefix
+            .content
+            .as_ref()
+            .map(|entry| (entry.hash.as_str(), entry.refused_by)),
+        Some(("b1", Some("expired"))),
+        "the map still holds the entry past its lifetime"
+    );
+    assert!(matches!(
+        next_event(&mut events).await,
+        phoebis_routing::RouterEvent::PinCreated { .. }
+    ));
+    // One millisecond past the pool's TTL for the entry, while the selection's pin stays within it.
+    now.store(1_800_001, Ordering::SeqCst);
+    wait_for(WRITTEN, || {
+        handle
+            .affinity()
+            .read()
+            .unwrap()
+            .entry("claude-sonnet-5", "b1")
+            .is_none()
+            .then_some(())
+    })
+    .await;
+    no_further_event(&mut events).await;
+}
+
+#[tokio::test]
+async fn an_entry_that_only_recorded_links_writes_no_event_at_its_purge() {
+    let now = Arc::new(AtomicI64::new(0));
+    let handle = spawn(half_hour_affinity(&["a"]), clock(&now), ticking()).unwrap();
+    let mut events = handle.subscribe_events();
+    handle
+        .report(Report::Affinity(affinity_report(&handle, "a", 0)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    now.store(1_800_001, Ordering::SeqCst);
+    wait_for(WRITTEN, || {
+        handle
+            .affinity()
+            .read()
+            .unwrap()
+            .entry("claude-sonnet-5", "b1")
+            .is_none()
+            .then_some(())
+    })
+    .await;
+    no_further_event(&mut events).await;
+}
+
+#[tokio::test]
+async fn an_account_that_leaves_ahead_of_the_lapse_writes_the_event_once_and_one_that_leaves_behind_it_writes_none(
+) {
+    let store = half_hour_affinity(&["a", "b"]);
+    let now = Arc::new(AtomicI64::new(0));
+    let handle = spawn(store.clone(), clock(&now), ticking()).unwrap();
+    let mut events = handle.subscribe_events();
+    for (account_id, root, boundary) in [("a", "sa", "x1"), ("b", "sb", "y1")] {
+        handle
+            .report(Report::Affinity(AffinityReport {
+                root: root.into(),
+                message_boundaries: Arc::from([boundary.to_string()]),
+                ..warm_report(&handle, account_id, 0)
+            }))
+            .await;
+        next_cache_map_write(&mut events).await;
+    }
+    // Two minutes in, inside the entry's own lifetime.
+    now.store(120_000, Ordering::SeqCst);
+    store.delete_account("a", "test").unwrap();
+    handle.reload().await.unwrap();
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("a".to_string(), "sa".to_string(), 1, "incarnation")
+    );
+    now.store(300_001, Ordering::SeqCst);
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("b".to_string(), "sb".to_string(), 1, "ttl")
+    );
+    // Ten minutes in, behind the entry's lapse and its event.
+    now.store(600_000, Ordering::SeqCst);
+    store.delete_account("b", "test").unwrap();
+    handle.reload().await.unwrap();
+    assert!(
+        handle.affinity().read().unwrap().is_empty(),
+        "the reload's purge removed the entry with its account"
+    );
+    no_further_event(&mut events).await;
+}
+
+#[tokio::test]
+async fn a_restart_behind_the_lapse_fires_no_event_for_the_saved_entry() {
+    let store = half_hour_affinity(&["a"]);
+    let now = Arc::new(AtomicI64::new(0));
+    {
+        let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+        handle
+            .report(Report::Affinity(warm_report(&handle, "a", 0)))
+            .await;
+        wait_for(WRITTEN, || {
+            (!store.load_routing().unwrap().affinity.is_empty()).then_some(())
+        })
+        .await;
+    }
+    // Ten minutes in, behind the saved entry's lapse and inside the pool's TTL.
+    now.store(600_000, Ordering::SeqCst);
+    let handle = spawn(store, clock(&now), ticking()).unwrap();
+    // Ahead of the first await, since the interval's first tick runs at once.
+    let mut events = handle.subscribe_events();
+    no_further_event(&mut events).await;
+}
+
+#[tokio::test]
+async fn a_link_only_report_between_the_lapse_and_the_tick_keeps_the_entrys_event() {
+    let now = Arc::new(AtomicI64::new(0));
+    let handle = spawn(half_hour_affinity(&["a"]), clock(&now), ticking()).unwrap();
+    let mut events = handle.subscribe_events();
+    handle
+        .report(Report::Affinity(warm_report(&handle, "a", 0)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    // The report carries its own instant behind the lapse while the router's clock stands ahead of it, so no tick
+    // can meet the lapse ahead of the report.
+    handle
+        .report(Report::Affinity(affinity_report(&handle, "a", 300_010)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    now.store(300_010, Ordering::SeqCst);
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("a".to_string(), "s".to_string(), 1, "ttl")
+    );
+    no_further_event(&mut events).await;
+}
+
+#[tokio::test]
+async fn an_entry_warmed_again_behind_its_lapse_writes_the_event_of_its_next_lapse() {
+    let now = Arc::new(AtomicI64::new(0));
+    let handle = spawn(half_hour_affinity(&["a"]), clock(&now), ticking()).unwrap();
+    let mut events = handle.subscribe_events();
+    handle
+        .report(Report::Affinity(warm_report(&handle, "a", 0)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    now.store(300_001, Ordering::SeqCst);
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("a".to_string(), "s".to_string(), 1, "ttl")
+    );
+    now.store(400_000, Ordering::SeqCst);
+    handle
+        .report(Report::Affinity(warm_report(&handle, "a", 400_000)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    // One millisecond past the lifetime that the second report started.
+    now.store(700_001, Ordering::SeqCst);
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("a".to_string(), "s".to_string(), 1, "ttl")
+    );
+}
+
+#[tokio::test]
+async fn an_entry_that_another_account_replaces_behind_its_lapse_keeps_its_event() {
+    let now = Arc::new(AtomicI64::new(0));
+    let handle = spawn(half_hour_affinity(&["a", "b"]), clock(&now), ticking()).unwrap();
+    let mut events = handle.subscribe_events();
+    handle
+        .report(Report::Affinity(warm_report(&handle, "a", 0)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    // The other account's answer at the same boundary carries its own instant behind the lapse while the router's
+    // clock stands ahead of it, so no tick can meet the lapse ahead of the replace.
+    handle
+        .report(Report::Affinity(affinity_report(&handle, "b", 300_010)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    now.store(300_010, Ordering::SeqCst);
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("a".to_string(), "s".to_string(), 1, "ttl")
+    );
     no_further_event(&mut events).await;
 }
 

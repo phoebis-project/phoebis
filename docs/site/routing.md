@@ -378,7 +378,10 @@ message to be placed under the cap. An entry's warmth lasts the marker's TTL on 
 request carried one TTL and the response reports its cache writes at the other alone, the reported TTL is the lifetime
 of the message boundaries that response wrote, and of the static boundaries only when the response read nothing from the
 cache, since the usage names no tier. A static tier the response read from and a tier it only read keep their marker's
-lifetime, and a request with markers at both TTLs keeps each marker's.
+lifetime, and a request with markers at both TTLs keeps each marker's. The router keeps an entry until the pool's
+affinity TTL has passed since its last write, or until its account leaves. The routing log's `warm_prefix_expired` event
+marks the end of the entry's own cache lifetime, which can come well before that, or the entry's removal where the
+pool's affinity TTL or its account ends first.
 
 The eligible set starts from every account that can serve the canonical model: enabled, paired or keyed, `ready` or
 `funding_required` past its retry instant, off cooldown, and not already tried by this request. A request sent fast is

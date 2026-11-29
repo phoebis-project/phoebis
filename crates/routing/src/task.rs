@@ -475,8 +475,9 @@ pub enum RouterEvent {
         plan: Option<String>,
         tier: Option<String>,
     },
-    /// The entries the purge removed for one root on one account, with the largest among them. `deepest.depth` is
-    /// the ordinal the entry was written at, never the count removed.
+    /// The cache-map entries of one root on one account whose own cache lifetime ended, or that the purge removed
+    /// while still warm, at the pool's affinity TTL or with their account, with the largest among them.
+    /// `deepest.depth` is the ordinal the entry was written at, never the count of entries.
     WarmPrefixExpired {
         account_id: String,
         key_id: String,
@@ -2253,6 +2254,7 @@ pub fn spawn(
     let load_counts = LoadCounts::of(&load, &initial, now);
     let mut state = RoutingState::from_load(load);
     state.drop_usage_based_overage(&initial);
+    state.mark_restored_lapses(now);
     state.drop_thinking_sums_of_gone_holders(&initial);
     let snapshot = Arc::new(RwLock::new(initial));
     // A restored wall keeps the anchor its stored pair gives it: without the seed every within-margin head after a
@@ -5315,6 +5317,14 @@ impl Task {
                 at: now,
             });
         }
+        // Ahead of the purge, so an entry whose lifetime ended and that the purge removes on this tick writes the
+        // lapse's event and leaves marked.
+        let lapses = self
+            .state
+            .affinity()
+            .write()
+            .expect("affinity lock poisoned")
+            .lapsed(now);
         let purged = self.state.purge(&snapshot, now);
         self.slow_down_edges(now);
         tracing::debug!(
@@ -5383,7 +5393,15 @@ impl Task {
         let restored = !std::mem::replace(&mut self.purged, true);
         self.clock_resets(now, restored);
         self.wind_downs(&snapshot, now, restored);
-        self.expiries(&snapshot, &purged.affinity_entries, now);
+        self.expiries(&snapshot, &lapses, now);
+        // An entry whose lapse wrote its event leaves without a second one, and an entry that the cache never
+        // confirmed held no warm prefix.
+        let left_warm: Vec<PurgedEntry> = purged
+            .affinity_entries
+            .into_iter()
+            .filter(|purged| purged.entry.ttl_ms > 0 && !purged.entry.lapse_fired)
+            .collect();
+        self.expiries(&snapshot, &left_warm, now);
         let mut writes: Vec<StateWrite> = purged
             .cooldowns
             .into_iter()
@@ -5851,8 +5869,10 @@ impl Task {
         self.winding = winding;
     }
 
-    /// One expiry per root and account from the entries the purge removed: how many left, the largest of them, and
-    /// `incarnation` when any left with its account rather than its age.
+    /// One expiry per root and account from the entries that one call hands it: the warm entries whose own cache
+    /// lifetime ended, or the entries that the purge removed while still warm, at the pool's affinity TTL or with
+    /// their account. Each names how many, the largest of them, and `incarnation` when any left with its account
+    /// rather than its age.
     fn expiries(&self, snapshot: &RegistrySnapshot, purged: &[PurgedEntry], now: i64) {
         let mut groups: BTreeMap<(&str, &str), Vec<&PurgedEntry>> = BTreeMap::new();
         for purged in purged {

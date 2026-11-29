@@ -2472,6 +2472,15 @@ impl RoutingState {
             .retain(|account_id, _| !snapshot.usage_based(account_id));
     }
 
+    /// Marks each restored affinity entry whose own lifetime ended before `now`, the load's instant, as fired: no
+    /// stored column says whether the stopped build wrote its event.
+    pub(crate) fn mark_restored_lapses(&mut self, now: i64) {
+        self.affinity
+            .write()
+            .expect("affinity lock poisoned")
+            .mark_restored_lapses(now);
+    }
+
     /// Drops each pin's thinking sum whose holder `snapshot` no longer carries: the id left the registry, or it was
     /// deleted and created again since the sum was summed, and a new holder produced none of those blocks. The pass
     /// writes nothing: the row's next write carries the map, and a start drops a stored sum of a gone holder again.
