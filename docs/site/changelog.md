@@ -82,7 +82,9 @@ the first release, 0.1.0.
   stands at. A script that matched a failure text by its words matches the new text.
 - The report at the end of an ordinary turn is no longer refused once and sent again.
 - A wasted probe is no longer counted twice where the router stops uncleanly. It reaches the figures with the next save
-  of the engine's state, and a stop between that save and the ledger's write leaves it uncounted.
+  of the engine's state, and a stop between that save and the ledger's write leaves it uncounted. A wasted probe that
+  landed after the last successful save also stays uncounted where the router stops uncleanly ahead of the next save, or
+  stops while saves fail.
 - A mod that still holds a key's earlier secret no longer takes a session from the key's present holder.
 
 ## 0.1.0
