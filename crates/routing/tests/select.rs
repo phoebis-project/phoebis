@@ -21604,6 +21604,207 @@ fn a_static_hold_follows_the_write_that_the_answer_proves() {
     );
 }
 
+#[test]
+fn a_pin_released_off_a_paused_account_books_its_body_less_the_static_prefix_that_the_destination_holds(
+) {
+    // An operator paused a, so s1's live pin there is released and the placement lands the session on b.
+    let mut load = load_of(
+        Pool {
+            members: vec![("a", 0), ("b", 1)],
+            ..Pool::default()
+        },
+        &[("a", false, AccountState::Ready)],
+    );
+    load.terms = tier_terms(&["a", "b"]);
+    let s = RegistrySnapshot::from_load(load, [0; 32], 0, 1);
+    let turn = SelectRequest {
+        body_tokens: 10_000,
+        static_boundaries: Arc::from(["x".to_string()]),
+        ..placing(&s, "r-1", "s1", T)
+    };
+    let booked = |holder: &str| {
+        let mut st = priced(vec![burning("s1", "a", 100.0, true, T)]);
+        st.record_sample("b", refreshing(0.3, T + HOUR, T + 72 * HOUR, T - 500), 0);
+        st.affinity().write().unwrap().record(&static_report(
+            holder,
+            &[("x", 4_000)],
+            &standard_lane(),
+            T - 10 * MINUTE,
+        ));
+        let d = decide(&mut st, &s, &turn, &mut rng());
+        assert_eq!(landed(d.result.clone()).0, "b");
+        d.record
+            .outcome
+            .reservation
+            .expect("the selection books on b")
+            .rewrite
+    };
+    let held = booked("b");
+    let unheld = booked("a");
+    assert!(
+        close(held[FIVE_HOUR], 0.0006),
+        "the body less the 4,000 tokens that b holds: {held:?}"
+    );
+    assert!(
+        close(unheld[FIVE_HOUR], 0.001),
+        "the whole body where only the account the session left holds the prefix: {unheld:?}"
+    );
+}
+
+#[test]
+fn a_pin_left_behind_by_its_pool_books_its_body_less_the_static_prefix_that_the_destination_holds()
+{
+    // a left the pool after s1's pin landed there, so the placement replaces the row on b.
+    let s = tiered(Pool {
+        members: vec![("b", 1)],
+        ..Pool::default()
+    });
+    let turn = SelectRequest {
+        body_tokens: 10_000,
+        static_boundaries: Arc::from(["x".to_string()]),
+        ..placing(&s, "r-1", "s1", T)
+    };
+    let booked = |holder: &str| {
+        let mut st = priced(vec![burning("s1", "a", 100.0, true, T)]);
+        st.record_sample("b", refreshing(0.3, T + HOUR, T + 72 * HOUR, T - 500), 0);
+        st.affinity().write().unwrap().record(&static_report(
+            holder,
+            &[("x", 4_000)],
+            &standard_lane(),
+            T - 10 * MINUTE,
+        ));
+        let d = decide(&mut st, &s, &turn, &mut rng());
+        assert_eq!(landed(d.result.clone()).0, "b");
+        d.record
+            .outcome
+            .reservation
+            .expect("the selection books on b")
+            .rewrite
+    };
+    let held = booked("b");
+    let unheld = booked("a");
+    assert!(
+        close(held[FIVE_HOUR], 0.0006),
+        "the body less the 4,000 tokens that b holds: {held:?}"
+    );
+    assert!(
+        close(unheld[FIVE_HOUR], 0.001),
+        "the whole body where only the account the session left holds the prefix: {unheld:?}"
+    );
+}
+
+#[test]
+fn a_move_that_a_helper_call_fires_reads_the_held_prefix_by_the_pins_own_boundary() {
+    let s = spent_pool();
+    // a's 5-hour window is spent, so s1's pin moves to b on the next request, here a helper call of the session.
+    let mut st = priced(vec![PinRow {
+        last_input_tokens: 12_000,
+        static_hash: Some("x".into()),
+        ..burning("s1", "a", 1.0, true, T)
+    }]);
+    st.record_sample("a", refreshing(1.0, T + 9 * HOUR, T + 9 * HOUR, T - 500), 0);
+    st.record_sample("b", refreshing(0.2, T + 9 * HOUR, T + 9 * HOUR, T - 500), 0);
+    // b holds the conversation's static prefix on the pin's lane, and nothing of the call's own chain.
+    st.affinity().write().unwrap().record(&static_report(
+        "b",
+        &[("x", 4_000)],
+        &standard_lane(),
+        T - 10 * MINUTE,
+    ));
+    let call = SelectRequest {
+        static_boundaries: Arc::from(["y".to_string()]),
+        lane: lane_key("claude-sonnet-5", "standard", "none", "high"),
+        ..auxiliary(&s, "s1", T)
+    };
+    let d = decide(&mut st, &s, &call, &mut rng());
+    assert_eq!(
+        landed(d.result.clone()),
+        ("b".into(), Some(MigrateReason::Spent))
+    );
+    let rewrite = d
+        .record
+        .outcome
+        .reservation
+        .expect("the move books on b")
+        .rewrite;
+    assert!(
+        close(rewrite[FIVE_HOUR], 0.0008),
+        "the pin's 12,000 tokens less the 4,000 that b holds: {rewrite:?}"
+    );
+}
+
+#[test]
+fn a_lapsed_agents_return_books_its_whole_body_where_the_destination_holds_the_static_prefix() {
+    let s = lapse_pool();
+    let mut st = beside_warm(vec![lapsing(100.0)], T);
+    st.purge(&s, T);
+    // a, where the return lands by priority, holds the returning request's static prefix live.
+    st.affinity().write().unwrap().record(&static_report(
+        "a",
+        &[("x", 4_000)],
+        &standard_lane(),
+        T - 10 * MINUTE,
+    ));
+    let returned = SelectRequest {
+        body_tokens: 10_000,
+        static_boundaries: Arc::from(["x".to_string()]),
+        ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], T)
+    };
+    let d = decide(&mut st, &s, &returned, &mut rng());
+    assert_eq!(picked(&d.result), "a");
+    let rewrite = d
+        .record
+        .outcome
+        .reservation
+        .expect("the return books on a")
+        .rewrite;
+    assert!(
+        close(rewrite[FIVE_HOUR], 0.001),
+        "the return books its whole body: {rewrite:?}"
+    );
+}
+
+#[test]
+fn a_helper_call_beside_its_sessions_bound_pin_books_its_whole_body_where_the_destination_holds_the_static_prefix(
+) {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    // s1's pin on a holds account state and idled past the pool's hour, so the session's helper call follows the row,
+    // creates no pin and is placed for itself.
+    let idle = PinRow {
+        last_used_at: T - 2 * HOUR,
+        last_refresh_at: T - 2 * HOUR,
+        account_bound: true,
+        ..burning("s1", "a", 100.0, true, T)
+    };
+    let mut st = priced(vec![idle]);
+    st.affinity().write().unwrap().record(&static_report(
+        "a",
+        &[("x", 4_000)],
+        &standard_lane(),
+        T - 10 * MINUTE,
+    ));
+    let call = SelectRequest {
+        body_tokens: 10_000,
+        static_boundaries: Arc::from(["x".to_string()]),
+        ..auxiliary(&s, "s1", T)
+    };
+    let d = decide(&mut st, &s, &call, &mut rng());
+    assert_eq!(landed(d.result.clone()).0, "a");
+    let rewrite = d
+        .record
+        .outcome
+        .reservation
+        .expect("the call books on a")
+        .rewrite;
+    assert!(
+        close(rewrite[FIVE_HOUR], 0.001),
+        "the whole body for a call that replaces no pin: {rewrite:?}"
+    );
+}
+
 /// `tiered`'s terms over `ids` alone, so a case can hold one member off the tier or give one an end.
 fn tier_terms(ids: &[&str]) -> Vec<SubscriptionTerm> {
     ids.iter()

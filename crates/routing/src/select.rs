@@ -1032,7 +1032,9 @@ fn budget_unknown(
 /// prompt no longer holds the conversation. A move to `destination` over a pair whose thinking blocks are bound drops
 /// the blocks the pin's account produced and keeps the destination's own, so its size is that size less the pin's sum
 /// for its account plus its sum for the destination, never under zero. Last, a move leaves out the static prefix that
-/// `destination` holds warm (`held_prefix`), never under zero.
+/// `destination` holds warm (`held_prefix`), never under zero: the request's static chain on the request's lane, or,
+/// for a request that carries no conversation, the one boundary of the pin's `static_hash` on the pin's lane, since a
+/// helper call's chain is not the conversation's.
 fn prompt_size(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1042,7 +1044,29 @@ fn prompt_size(
     destination: Option<&str>,
     now: i64,
 ) -> u64 {
-    let held = held_prefix(snapshot, affinity, request, destination, now);
+    // A helper call carries its own static chain and lane, not the conversation's, so the pin's boundary and lane name
+    // the prefix that its move leaves out.
+    let held = if carries_conversation(request) {
+        held_prefix(
+            snapshot,
+            affinity,
+            request,
+            &request.static_boundaries,
+            &request.lane,
+            destination,
+            now,
+        )
+    } else {
+        held_prefix(
+            snapshot,
+            affinity,
+            request,
+            pin.static_hash.as_slice(),
+            &pin.lane,
+            destination,
+            now,
+        )
+    };
     if pin.last_input_tokens == 0 {
         return request.body_tokens.saturating_sub(held);
     }
@@ -1062,20 +1086,24 @@ fn prompt_size(
     size.saturating_sub(held)
 }
 
-/// The size of the static prefix that `destination` holds warm for `request`: the deepest boundary of the request's
-/// static chain that the destination's holder in `snapshot` holds live on the request's lane, 0 with no destination.
+/// The size of the static prefix that `destination` holds warm: the deepest boundary of `chain` that the destination's
+/// holder in `snapshot` holds live for the request's model on `lane`, 0 with no destination. `prompt_size` passes the
+/// pin's one boundary and lane for a request that carries no conversation, and each other reader passes the request's
+/// chain and lane.
 fn held_prefix(
     snapshot: &RegistrySnapshot,
     affinity: &AffinityMap,
     request: &SelectRequest,
+    chain: &[String],
+    lane: &str,
     destination: Option<&str>,
     now: i64,
 ) -> u64 {
     destination.map_or(0, |destination| {
         affinity.static_held(
             &request.canonical_model,
-            &request.static_boundaries,
-            &request.lane,
+            chain,
+            lane,
             destination,
             now,
             snapshot.incarnation(destination),
@@ -1180,9 +1208,9 @@ pub(crate) fn handed_sums(
 
 /// The rewrite a selection prices for the next write of `figures`: a pin's size as `prompt_size` reads it for the
 /// request, or the body's estimate for a fresh session, and that estimate less the static prefix that `destination`
-/// holds warm for a failover's landing, as one cache write at the lane's TTL (five minutes until a pin reports one),
-/// sized for `destination` where the caller knows it. The gate's booking and the pick's figure price the same tokens
-/// through it.
+/// holds warm for a failover's landing and for a placement that replaces a live pin released off its account or left
+/// behind by its pool, as one cache write at the lane's TTL (five minutes until a pin reports one), sized for
+/// `destination` where the caller knows it. The gate's booking and the pick's figure price the same tokens through it.
 pub(crate) fn rewrite_write(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1206,10 +1234,19 @@ pub(crate) fn rewrite_write(
             prompt_size(state, snapshot, affinity, pin, request, destination, now),
             pin.cache_ttl_ms,
         ),
-        // A failover's landing is a move, so it rewrites only what its destination does not hold. A fresh session's
-        // placement keeps its whole body, since a discount there would move where new sessions land.
-        Figures::FailedOver(_) => (
-            body.saturating_sub(held_prefix(snapshot, affinity, request, destination, now)),
+        // A failover's landing is a move, and so is a placement that replaces a live pin released off its account or
+        // left behind by its pool, so each rewrites only what its destination does not hold. A fresh session's and a
+        // returning agent's placement keep their whole body, since a discount there would move where new sessions land.
+        Figures::FailedOver(_) | Figures::Replaced(_) => (
+            body.saturating_sub(held_prefix(
+                snapshot,
+                affinity,
+                request,
+                &request.static_boundaries,
+                &request.lane,
+                destination,
+                now,
+            )),
             FIVE_MINUTES_MS,
         ),
         Figures::Fresh(_) | Figures::Lapsed(..) => (body, FIVE_MINUTES_MS),
@@ -1275,7 +1312,9 @@ pub(crate) fn pin_figures<'a>(
     let regime = match figures {
         Figures::Pin(pin) => pin.entrypoint.as_deref(),
         Figures::FailedOver(failed_over) => failed_over.row.entrypoint.as_deref(),
-        Figures::Fresh(_) | Figures::Lapsed(..) => request.entrypoint.as_deref(),
+        Figures::Fresh(_) | Figures::Replaced(_) | Figures::Lapsed(..) => {
+            request.entrypoint.as_deref()
+        }
     };
     let mut rewrite = BTreeMap::new();
     let mut burn = BTreeMap::new();
@@ -1313,7 +1352,9 @@ pub(crate) fn pin_figures<'a>(
             // unslowed, so each warm pin counts at its unslowed rate, over its own account's speed. The meter charges
             // the new session under the request's regime, which its pin carries and its booking names, so every warm
             // pin's tokens price under that regime and not their own.
-            Figures::Fresh(warm_pins) | Figures::Lapsed(_, warm_pins) => median(
+            Figures::Fresh(warm_pins)
+            | Figures::Replaced(warm_pins)
+            | Figures::Lapsed(_, warm_pins) => median(
                 warm_pins
                     .iter()
                     .filter(|p| plan_windows(&p.model).any(|w| w == window))
@@ -1342,6 +1383,10 @@ pub(crate) enum Figures<'a> {
     /// A fresh session's: the body and the median burn of the pool's warm pins, which `fresh_prior` collects once per
     /// walk since every candidate of the walk reads the same set.
     Fresh(&'a [PinRow]),
+    /// A placement that replaces a live pin released off its account or left behind by its pool: the body less the
+    /// static prefix that the destination holds warm, as a failover's landing, and the median burn of the pool's warm
+    /// pins that it holds, as a fresh session's.
+    Replaced(&'a [PinRow]),
     /// A lapsed agent's return: the body as its rewrite, and the burn its record kept, with no decay, over the record's
     /// speed. A record whose burn members are all zero kept none, and the median of the pool's warm pins, the second
     /// member, stands in for it.
@@ -2780,17 +2825,28 @@ fn run(
     // request.
     let mut ladder = None;
     // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a pin.
-    // A move and a failover's landing price their own row, so only a returning agent and a fresh session read it.
+    // A move and a failover's landing price their own row, so only a returning agent, a fresh session and a placement
+    // that replaces a live row read it.
     let prior = match (&moving, &request.failed_over) {
         (None, None) => fresh_prior(state, snapshot, pool, request.now),
         _ => Vec::new(),
     };
+    // A token count touches no cache, so it creates no pin: a pin it left on an account at its cap would carry the
+    // agent's next message past the cap, since a renewal never reads it. A request that follows a bound row, live or
+    // idle past the TTL, or a bound record creates none either, so the row or the record stays for the session's next
+    // turn that references the state.
+    let creates = !request.count && !follows_bound;
     // The request's own figures, which the fit, rung 4's gate and the booking read alike. A failover's landing keeps
-    // the row its source lost, whatever record the agent left.
+    // the row its source lost, whatever record the agent left. A placement that writes the session's pin over a row
+    // that was released off its account or left behind by its pool moves the session as a failover's landing does. A
+    // row idle past the TTL expired, so its placement reads the agent's record in the arm ahead, and a request that
+    // creates no pin replaces no row and keeps a fresh session's figures.
+    let replaces_row = creates && (pin.is_some() || expired.is_some());
     let figures = match (&moving, &request.failed_over, &lapsed) {
         (Some(row), ..) => Figures::Pin(row),
         (None, Some(failed_over), _) => Figures::FailedOver(failed_over),
         (None, None, Some((kept, _))) => Figures::Lapsed(kept, &prior),
+        (None, None, None) if replaces_row => Figures::Replaced(&prior),
         (None, None, None) => Figures::Fresh(&prior),
     };
     let fitting: Vec<&Candidate> = if moving.is_some() {
@@ -3094,11 +3150,7 @@ fn run(
                 .map(|f| f.from_account_id.clone())
         })
         .filter(|account| account != &chosen.account_id);
-    // Step 7: a fresh pin with a fresh epoch. A token count touches no cache, so it creates none: a pin it left
-    // on an account at its cap would carry the agent's next message past the cap, since a renewal never reads it. A
-    // request that follows a bound row, live or idle past the TTL, or a bound record creates none either, so the row or
-    // the record stays for the session's next turn that references the state.
-    let creates = !request.count && !follows_bound;
+    // Step 7: a fresh pin with a fresh epoch, for a request that creates one.
     let handed = session.filter(|_| creates).map(|session| {
         let epoch = state.fresh_epoch();
         // A failover's landing carries the row its source lost and remembers the source as a shed move does, and a

@@ -417,11 +417,13 @@ rung above it, and on the last rung while an account outside its wind-down stand
 the relay's estimate of the body's tokens as its rewrite and the median burn of the pool's warm sessions as its burn,
 each warm session's rate at the pace it would run unheld, and reads the account's own burn as the burn the sessions
 already on it would make unheld, so an account calm only because the slow-down holds its sessions reads as full (see
-**The demand**, below). An agent whose pin expired for idleness returns with its own burn in place of the median. The
-router keeps the pin's burn average, as the pin's last answer with usage left it, for 7 days after the pin's last use. A
-placement of the agent inside those 7 days reads that average with no decay over the idle time, at the pace the agent
-ran unheld when the pin expired, and the new pin's burn decays from the placement on. An agent whose pin never reported
-usage returns with the median. A window the account has not read counts as untouched, and an account inside
+**The demand**, below). A placement that replaces a live pin reads a fresh session's burn, and as its rewrite the
+estimate less the static prefix that the account already holds, the write it books there ([What a move
+drops](#what-a-move-drops)). An agent whose pin expired for idleness returns with its own burn in place of the median.
+The router keeps the pin's burn average, as the pin's last answer with usage left it, for 7 days after the pin's last
+use. A placement of the agent inside those 7 days reads that average with no decay over the idle time, at the pace the
+agent ran unheld when the pin expired, and the new pin's burn decays from the placement on. An agent whose pin never
+reported usage returns with the median. A window the account has not read counts as untouched, and an account inside
 `wind_down_minutes` of its subscription end never fits.
 
 What remains is ordered in tiers. With `prefer_subscription` on, the set splits into three kind groups walked in order,
@@ -964,16 +966,18 @@ it, or under the TTL that the response's cache writes prove for the static bound
 the last tool or on a system block of the answer's request, and subtracts the estimated size of the deepest boundary of
 the request that the destination holds on the request's cache lane, never under zero. A marker on a tool that is not the
 last names no boundary, so an answer whose deepest static marker sits there confirms none. The rewrite of a live pin
-that a fallback credit token hands to the account that issued the token leaves that prefix out in the same way, unless
-the pin's account is past its subscription end. A failover's landing, which reads no pin, leaves that prefix out of its
-body's write too, while a fresh session's placement and each other placement that replaces a live pin price their whole
-body. A shedding round reads each pin other than its request's own, and the Sessions route each pin, by the one static
-boundary that the pin names, the end of its static prefix, so they subtract only at a destination that holds the pin's
-whole static prefix. The router keeps these boundaries in memory, so after a restart a move prices the whole prompt
-until new answers report them. The shedding round reads each pin's move at the destination its gate finds for the pin:
-it orders its pins by that rewrite plus the thinking the move drops, counted at the weight of output, and prices a warm
-pin's move at both shares and a cold pin's at the dropped thinking's share, while the `rewrite` of a planned move in the
-round's record reads the write alone.
+that a fallback credit token hands to the account that issued the token leaves that prefix out in the same way. A
+failover's landing, which reads no pin, leaves that prefix out of its body's write too, and so does each placement that
+replaces a live pin released off its account or left behind by its pool, the hand-off that a fallback credit token makes
+off an account past its subscription end among them, while a fresh session's placement and the placement of an agent
+whose pin expired for idleness price their whole body. A shedding round reads each pin other than its request's own, and
+the Sessions route each pin, by the one static boundary that the pin names, the end of its static prefix, so they
+subtract only at a destination that holds the pin's whole static prefix. A move that a helper call fires reads its
+session's pin the same way, by the boundary and the cache lane that the pin names. The router keeps these boundaries in
+memory, so after a restart a move prices the whole prompt until new answers report them. The shedding round reads each
+pin's move at the destination its gate finds for the pin: it orders its pins by that rewrite plus the thinking the move
+drops, counted at the weight of output, and prices a warm pin's move at both shares and a cold pin's at the dropped
+thinking's share, while the `rewrite` of a planned move in the round's record reads the write alone.
 
 ### Slow-down
 

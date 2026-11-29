@@ -33,6 +33,10 @@ the first release, 0.1.0.
 - Each boundary of a static prefix that a destination holds takes the lifetime of the cache marker that covers it, so a
   shorter marker on a system block no longer shortens the time that the tools stay held. A marker on a tool that is not
   the last confirms no static boundary.
+- Where a session's live pin is released off its account or left behind by its pool, the router books the session's
+  cache write on its destination less the static prefix that the destination already holds, as it does for a rule's move
+  and a failover's landing, and the placement reads that smaller write when it picks the account. A move that a helper
+  call fires reads that prefix by the static boundary and the cache lane of the session's pin.
 
 ## 0.1.0
 
