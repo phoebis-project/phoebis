@@ -3246,7 +3246,7 @@ const LATE_EVENT_AT = NOW + 6_000;
 const USAGE_503 = { endpoint: 'usage', error: 'usage request rejected with status 503', status: 503, transport: false };
 
 /** How often the router's usage poll asks every polled account, its `POLL_INTERVAL`. */
-const POLL_INTERVAL_MS = 5 * MINUTE;
+export const POLL_INTERVAL_MS = 5 * MINUTE;
 
 /** An account's failed polls after its last clean read, one 503 at each slot before `endMs`. */
 function failedPolls(accountId: string, cleanAt: string, endMs: number): EventSeed[] {
@@ -3373,9 +3373,9 @@ export const dropDetail = (window: string, before: number, after: number, reset:
 
 /**
  * The claims the story's blocks rest on: studio's use at the instant its block stamps, with the drop of the Fable week
- * it cleared from 0.75 to 0.02, and workshop's refusal 20 minutes back, the claim its block's cooldown comes from. The
- * use leaves the 7-day window as it stood, so it drops no other window. A seed is its id's first account, so each
- * claim's holder is incarnation 1.
+ * it cleared from 0.75 to 0.02 one poll behind it, at the usage poll that wrote the drop, and workshop's refusal 20
+ * minutes back, the claim its block's cooldown comes from. The use leaves the 7-day window as it stood, so it drops no
+ * other window. A seed is its id's first account, so each claim's holder is incarnation 1.
  */
 function claimRows(): EventSeed[] {
   const studio = RESET_BLOCKS.studio;
@@ -3392,7 +3392,7 @@ function claimRows(): EventSeed[] {
       detail: claimDetail(used, '8c1f5a3e-2d74-4b09-9e6a-5f3b7c0d1e82', 200, FABLE_USE, 1),
       kind: 'limit_reset_claimed',
     },
-    { accountId: 'studio', at: iso(usedAt), detail: dropDetail('seven_day_fable', 0.75, 0.02, resetOf('studio', '7d_fable'), readingPairAt('studio', usedAt)), kind: 'window_dropped' },
+    { accountId: 'studio', at: iso(usedAt + POLL_INTERVAL_MS), detail: dropDetail('seven_day_fable', 0.75, 0.02, resetOf('studio', '7d_fable'), readingPairAt('studio', usedAt), readingPairAt('studio', usedAt + POLL_INTERVAL_MS)), kind: 'window_dropped' },
     {
       accountId: 'workshop',
       actor: 'admin',

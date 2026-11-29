@@ -35,7 +35,7 @@ import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
 import { createRng } from './rng';
 import { round } from './round';
-import { ROUTING_LOG_KINDS, WINDOW_DROP_MARGIN, claimDetail, cursorInteger, dropDetail, getDecision, inList, listRoutingLog, routingCursorOf, subscriptionPair, wholePoints } from './routingLog';
+import { POLL_INTERVAL_MS, ROUTING_LOG_KINDS, WINDOW_DROP_MARGIN, claimDetail, cursorInteger, dropDetail, getDecision, inList, listRoutingLog, routingCursorOf, subscriptionPair, wholePoints } from './routingLog';
 import { ROUTING_EVENTS, SUMMARIES } from './routingLog';
 import { ACCOUNT_ROLLUP_SAMPLE, INHERITED_FEATURE_ACCOUNTS, KEEPALIVE_OVERVIEW_SAMPLE, KEY_SAMPLE, NO_FEATURE_ACCOUNTS, PAIRING_SAMPLE, POOL_SAMPLE } from './samples';
 import { DAY, HOUR, MINUTE, NOW, ago, ahead, hourCeil, iso, startOfHour } from './time';
@@ -623,6 +623,11 @@ export class MockApi implements Api {
   // The settings name the bundle's own commit as a router built from it would. The banner reads the build off an
   // answer's header through `call` alone, which the mock never goes through, so it draws none whatever this holds.
   private settings: Settings = decodeSettings({ ...SETTINGS_WIRE, about: { ...SETTINGS_WIRE.about, build: __PHOEBIS_BUILD__ } });
+  /**
+   * The drops of each use, dated at the usage poll one interval behind it, which writes them. A use stands at the
+   * mock's clock and a route lists a written row ahead of it, so each waits here until the clock reaches its instant.
+   */
+  private waitingDrops: { accountId: string; at: number; detail: Record<string, unknown> }[] = [];
   /** The routing log rows this mock's writes recorded, after the story's, as the ledger appends them. */
   private written: RoutingEvent[] = [];
 
@@ -630,9 +635,21 @@ export class MockApi implements Api {
     return Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[this.secretRng.int(0, 35)]).join('');
   }
 
+  /**
+   * Writes each waiting drop whose instant the clock reached. It reads the mock's clock, which stamps the use, since a
+   * harness runs it apart from the wall clock that the routing log's default range ends at.
+   */
+  private landDrops() {
+    const at = mockClock.now();
+    const due = this.waitingDrops.filter((d) => d.at <= at);
+    this.waitingDrops = this.waitingDrops.filter((d) => d.at > at);
+    for (const d of due) this.writeEvent('window_dropped', d.accountId, null, d.at, d.detail);
+  }
+
   /** The registry's lists and the routing log rows the writes recorded, as the routes read them, or none for a fresh
-   *  installation. */
+   *  installation. The drops that came due land first, so each route reads them among the written rows. */
   private registry() {
+    this.landDrops();
     const empty = emptyStore();
     return { accounts: empty ? [] : this.accounts, guardrails: empty ? [] : this.guardrails, keys: empty ? [] : this.keys, pools: empty ? [] : this.pools, sessions: empty ? [] : this.sessions, written: empty ? [] : this.written };
   }
@@ -1825,7 +1842,7 @@ export class MockApi implements Api {
     const limitResets = decodeLimitResets(wire);
     const claimed = limitResets?.grants.find((g) => g.id === grantId);
     const readings = entry.answer.outcome === 'used' && claimed ? readingsAfterReset(a, claimed.clears, claimed.kind, at) : null;
-    if (readings !== null) for (const drop of dropsAfterReset(a, readings)) this.writeEvent('window_dropped', a.id, null, at, drop);
+    if (readings !== null) for (const drop of dropsAfterReset(a, readings)) this.waitingDrops.push({ accountId: a.id, at: at + POLL_INTERVAL_MS, detail: drop });
     this.putAccount({ ...a, ...readings, limitResets });
     return latency(decodeResetUse({ ...entry.answer, limit_resets: wire }), 400);
   }

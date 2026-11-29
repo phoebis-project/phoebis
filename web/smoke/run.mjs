@@ -21881,7 +21881,8 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
   // in the week before it: studio's 7-day reset 2 d 14 h 40 m back (`WEEKLY_RESETS` in mock/routingLog.ts). Its row
   // draws that reset as its last, the figure the first mount drew, beside the note, and its range's cell the dash. Its
   // used reset three hours back cleared the Fable week from 0.75 (its drop's seed in mock/routingLog.ts), which the
-  // Resets cell reads after the count of natural resets, with a hover line for the cleared week.
+  // Resets cell reads after the count of natural resets, with a hover line for the cleared week seen at its drop, the
+  // usage poll five minutes behind the use.
   const short = await mount('/analytics#accounts', { now: CLOCK_ORIGIN });
   const shortRows = [...short.container.querySelectorAll('#accounts .card')]
     .find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Unused allowance by account')
@@ -21890,7 +21891,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
   const studioShort = studioRow && { cells: [...studioRow.children].slice(1, 4).map((td) => [text(td), td.querySelector('span[title]')?.getAttribute('title') ?? null]), notes: [...studioRow.querySelectorAll('td.col-fill .sub')].map(text) };
   short.unmount();
   const studioLast = native?.rows[native.ids.indexOf('studio')]?.[2] ?? null;
-  const usedHover = `Fable cleared by a used reset, seen ${fmtAbsolute(new Date(CLOCK_ORIGIN - 3 * 3_600_000).toISOString())}, 25% left`;
+  const usedHover = `Fable cleared by a used reset, seen ${fmtAbsolute(new Date(CLOCK_ORIGIN - 3 * 3_600_000 + 300_000).toISOString())}, 25% left`;
   results.push({
     name: '/analytics the Unused allowance card reads the week before a short range, and a use in it apart from the natural resets',
     ok: studioLast !== null && studioLast !== '-' && JSON.stringify(studioShort) === JSON.stringify({ cells: [['0, 1 used', usedHover], [studioLast, null], ['-', 'No reset of this window in the range']], notes: ['no reset in range'] }),

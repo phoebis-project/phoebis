@@ -1576,18 +1576,34 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(one.accounts, answer.accounts.filter((a) => a.accountId === 'studio'), 'the Accounts filter keeps its account alone');
   });
 
+  test(`the story's used reset drops its window one poll interval behind its claim, at ${at}`, async () => {
+    const s = await story;
+    // Studio's use three hours back (its seed in mock/resets.ts) and the drop of the Fable week that the usage poll
+    // behind it wrote. Its plan change dropped the same week 16 days back, so ten minutes from the use hold these two.
+    const usedAt = s.now - 3 * HOUR;
+    const { rows } = await s.api.listRoutingLog({ accountIds: ['studio'], from: iso(usedAt), kinds: ['limit_reset_claimed', 'window_dropped'], to: iso(usedAt + 600_000) });
+    const claims = rows.filter((e) => e.kind === 'limit_reset_claimed');
+    const drops = rows.filter((e) => e.kind === 'window_dropped');
+    assert.deepEqual(claims.map((e) => e.detail.outcome), ['used'], 'one used claim');
+    assert.deepEqual(drops.map((e) => e.detail.window), ['seven_day_fable'], 'one drop, of the Fable week');
+    assert.equal(Date.parse(drops[0].at) - Date.parse(claims[0].at), 300_000, 'the drop stands one poll interval behind its claim');
+  });
+
   test(`the allowance answer lists a used reset for the window it cleared alone, at ${at}`, async () => {
     const s = await story;
-    const span = s.lib.allowanceSpan(s.now);
+    // The span ends one poll interval past the story's now, where the drop of the use below stands.
+    const span = s.lib.allowanceSpan(s.now + 300_000);
     const claimsOf = (answer) => answer.accounts.flatMap((a) => a.windows.flatMap((w) => w.claims.map((r) => [a.accountId, w.window, r])));
     // Studio's use three hours back dropped its Fable week from 0.75 (the seed beside its claim in mock/routingLog.ts),
-    // so 0.25 of the week was left, under its current pair, at the week's own reset.
+    // so 0.25 of the week was left, under its current pair, at the week's own reset. The row stands at its drop, which
+    // the usage poll behind the use wrote five minutes after it.
     const studio = s.accounts.find((a) => a.id === 'studio');
-    const studioRow = { observedAt: iso(s.now - 3 * HOUR), plan: 'max_5x', resetAt: iso(Date.parse(studio.fableWindow.resetsAt)), shareLeft: 0.25, source: 'claim', tier: 'default_claude_max_5x' };
+    const studioRow = { observedAt: iso(s.now - 3 * HOUR + 300_000), plan: 'max_5x', resetAt: iso(Date.parse(studio.fableWindow.resetsAt)), shareLeft: 0.25, source: 'claim', tier: 'default_claude_max_5x' };
     assert.deepEqual(claimsOf(await s.api.getAnalyticsUnusedAllowance(span)), [['studio', 'seven_day_fable', studioRow]]);
     // A use of primary's Fable reset clears its Fable week from 0.12 and gives the 7-day window back the week's six
-    // points, 0.73 to 0.67, and the log holds both drops. The claim names the Fable week alone, so the answer lists its
-    // row, 0.88 left, and none for the 7-day window. A fresh mock, so the use leaves the story the other cases read.
+    // points, 0.73 to 0.67, and the usage poll five minutes behind the use writes both drops: a read at the use lists
+    // none, and one at the poll lists both. The claim names the Fable week alone, so the answer lists its row, 0.88
+    // left, and none for the 7-day window. A fresh mock, so the use leaves the story the other cases read.
     const api = new s.lib.MockApi();
     await api.login('admin');
     const primary = s.accounts.find((a) => a.id === 'primary');
@@ -1595,9 +1611,12 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     Date.now = () => s.now;
     try {
       await api.useLimitReset('primary', 'rg-primary-1');
-      const drops = (await api.listRoutingLog({ from: iso(s.now - HOUR), kinds: ['window_dropped'], to: iso(s.now) })).rows.filter((e) => e.accountId === 'primary');
+      const dropsOf = async () => (await api.listRoutingLog({ from: iso(s.now - HOUR), kinds: ['window_dropped'], to: iso(s.now + 300_000) })).rows.filter((e) => e.accountId === 'primary');
+      assert.deepEqual(await dropsOf(), [], 'no drop before the poll behind the use');
+      Date.now = () => s.now + 300_000;
+      const drops = await dropsOf();
       assert.deepEqual(drops.map((e) => [e.detail.window, e.detail.utilization_before, e.detail.utilization]).sort(), [['seven_day', 0.73, 0.67], ['seven_day_fable', 0.12, 0]]);
-      const primaryRow = { observedAt: iso(s.now), plan: 'max_20x', resetAt: iso(Date.parse(primary.fableWindow.resetsAt)), shareLeft: 0.88, source: 'claim', tier: 'default_claude_max_20x' };
+      const primaryRow = { observedAt: iso(s.now + 300_000), plan: 'max_20x', resetAt: iso(Date.parse(primary.fableWindow.resetsAt)), shareLeft: 0.88, source: 'claim', tier: 'default_claude_max_20x' };
       assert.deepEqual(claimsOf(await api.getAnalyticsUnusedAllowance(span, { accountIds: ['primary'] })), [['primary', 'seven_day_fable', primaryRow]]);
     } finally {
       Date.now = wall;
