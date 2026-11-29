@@ -422,9 +422,11 @@ estimate less the static prefix that the account already holds, the write it boo
 drops](#what-a-move-drops)). An agent whose pin expired for idleness returns with its own burn in place of the median.
 The router keeps the pin's burn average, as the pin's last answer with usage left it, for 7 days after the pin's last
 use. A placement of the agent inside those 7 days reads that average with no decay over the idle time, at the pace the
-agent ran unheld when the pin expired, and the new pin's burn decays from the placement on. An agent whose pin never
-reported usage returns with the median. A window the account has not read counts as untouched, and an account inside
-`wind_down_minutes` of its subscription end never fits.
+agent ran unheld when the pin expired, and the new pin's burn decays from the placement on. The selection holds the same
+7 days: a session that returns after its pin idled out and more than 7 days after its last request is placed as a new
+session, with no bind, also where the purge has not run yet. An agent whose pin never reported usage returns with the
+median. A window the account has not read counts as untouched, and an account inside `wind_down_minutes` of its
+subscription end never fits.
 
 What remains is ordered in tiers. With `prefer_subscription` on, the set splits into three kind groups walked in order,
 plan quota, overage, then API key. Within a group, or across the whole set with the flag off, tiers order by priority

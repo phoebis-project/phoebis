@@ -30,9 +30,9 @@ use crate::state::{
     all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling, keeps_off, lapsed_of,
     load_shedding, mark_holds, plan_windows, reservation_shedding, return_to_plan_dwell_ms,
     round_in_dwell, shed_cap, shed_dwell_ms, slow_down, slow_down_hold_ms, slow_down_stretch_ms,
-    standing_mark, warm, BandSegment, BurnUnit, MemberSpend, PinPace, PinRef, PinUsage,
+    standing_mark, warm, within_ttl, BandSegment, BurnUnit, MemberSpend, PinPace, PinRef, PinUsage,
     Reservation, RoutingState, StateWrite, Tier, WindowReading, FAST_INPUT, FAST_OUTPUT, FIVE_HOUR,
-    HOUR_MS, IN_FLIGHT_RECLAIM_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WEEK_MS,
+    HOUR_MS, IN_FLIGHT_RECLAIM_MS, LAPSED_AGENT_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WEEK_MS,
 };
 use crate::windows::{model_week, window_for, window_length_ms, MODEL_WINDOWS};
 use crate::{paid_source, term, Candidate, KeyRefusal, RegistrySnapshot, ResolveError};
@@ -1177,15 +1177,18 @@ fn zero_written_sums(row: &mut PinRow, request: &SelectRequest) {
 }
 
 /// The lapsed agent's record under the request's pin key, where the record names the key's generation the request
-/// carries: a key deleted and created again under its id is another key, whose sessions the record never ran.
+/// carries and its pin's last use lies inside `LAPSED_AGENT_MS` at `now`, the age at which the purge drops it. A key
+/// deleted and created again under its id is another key, whose sessions the record never ran.
 pub(crate) fn lapsed_record<'s>(
     state: &'s RoutingState,
     key: &PinKey,
     key_generation: i64,
+    now: i64,
 ) -> Option<&'s LapsedAgentRow> {
     state
         .lapsed_agent(key)
         .filter(|record| record.key_generation == key_generation)
+        .filter(|record| within_ttl(LAPSED_AGENT_MS, record.last_used_at, now))
 }
 
 /// The thinking sums a selection writes on the session's row from `sums`, those of the row the session stood on or of
@@ -2039,6 +2042,9 @@ fn run(
     let mut pin = None;
     let mut previous_account: Option<String> = None;
     let mut expired: Option<PinKey> = None;
+    // The key of a row idle past `LAPSED_AGENT_MS`, which the placement takes off the state as it takes an expired
+    // row's, and whose sums, mark and figures it reads none of, as after a purge that took the row and wrote no record.
+    let mut outlived: Option<PinKey> = None;
     // The key step 1 reads under, whose row the placement's own fit and Pace score leave out of the account's burn.
     let mut own_key: Option<PinKey> = None;
     // The account of the row step 1 read, with what it hands on, whatever its `found`: a turn after an idle expiry that
@@ -2049,21 +2055,23 @@ fn run(
     // carries no conversation, so the request follows the pin as a token count does: it reads no credit, no move rule
     // runs for it, and where the pin's account cannot serve it, it is placed for itself and writes no pin. Read off the
     // row whatever `found` names it, so a row whose account left the pool binds as a live one does, and off a row that
-    // idled out or a record while the snapshot carries the account that holds the state, since with that holder gone
-    // nothing is left to keep the row or the record for.
+    // idled out or a record while the snapshot carries the account that holds the state and the pin's last use lies
+    // inside `LAPSED_AGENT_MS`, since with that holder gone or past that age nothing is left to keep the row or the
+    // record for.
     let mut follows_bound = false;
     // The row's account stands among the request's candidates, which step 3 reads for a request bound by web search
     // results alone.
     let mut serves = false;
     // The account and the incarnation that hold the session's state once its pin expired for idleness, while the
-    // snapshot carries them: the row's that idled out, else the lapsed agent's record's, to which the bind ahead of
-    // step 4 holds a request of the hold class.
+    // snapshot carries them and the pin's last use lies inside `LAPSED_AGENT_MS`: the row's that idled out, else the
+    // lapsed agent's record's, to which the bind ahead of step 4 holds a request of the hold class.
     let mut lapsed_holder: Option<Holder> = None;
-    // What a placement of a returning agent reads in place of a fresh session's figures: the record the purge left
-    // under the request's key, or the one a row idle past the TTL stands in for, since the same selection writes the
-    // pin that carries the figures. An owned copy, since the booking and the pin's write borrow the state mutably. A
-    // token count, a probe and a request that follows a bound row or record place no pin, so they read neither. The
-    // second member says the state holds it as a record, which the pin's write takes.
+    // What a placement of a returning agent reads in place of a fresh session's figures while the pin's last use lies
+    // inside `LAPSED_AGENT_MS`: the record the purge left under the request's key, or the one a row idle past the TTL
+    // stands in for, since the same selection writes the pin that carries the figures. An owned copy, since the booking
+    // and the pin's write borrow the state mutably. A token count, a probe and a request that follows a bound row or
+    // record place no pin, so they read neither. The second member says the state holds it as a record, which the pin's
+    // write takes.
     let mut lapsed: Option<(LapsedAgentRow, bool)> = None;
     let reads_lapsed = !(request.count || request.probe);
     if let Some(session) = session {
@@ -2111,9 +2119,13 @@ fn run(
                 .iter()
                 .any(|c| c.account_id == current.account_id);
             let idle = request.now - current.last_used_at > ttl_ms;
-            let held = snapshot
-                .holder(&current.account_id, current.incarnation)
-                .is_some();
+            // Past this age the purge would hold no record of the row, so the selection reads none either and places
+            // the session fresh.
+            let keeps_record = within_ttl(LAPSED_AGENT_MS, current.last_used_at, request.now);
+            let held = keeps_record
+                && snapshot
+                    .holder(&current.account_id, current.incarnation)
+                    .is_some();
             follows_bound =
                 current.account_bound && !carries_conversation(request) && (!idle || held);
             let found = if idle {
@@ -2189,13 +2201,15 @@ fn run(
                         incarnation: current.incarnation,
                     });
                 }
-                if reads_lapsed && !follows_bound {
+                if keeps_record && reads_lapsed && !follows_bound {
                     let speed = state.slow_down_speed(pool, &current.account_id, request.now);
                     lapsed = Some((lapsed_of(&current, speed), false));
                 }
             }
             if found == "live" {
                 pin = Some((current, current_key));
+            } else if found == "expired_idle" && !keeps_record {
+                outlived = Some(key.clone());
             } else {
                 // The row stands until the placement replaces it: that placement may be held for a slot first, and
                 // the selection after the wait reads the account the session left from this row.
@@ -2209,7 +2223,7 @@ fn run(
                 request.now,
                 state.pin_pace(&key),
             ));
-            let record = lapsed_record(state, &key, request.key_generation);
+            let record = lapsed_record(state, &key, request.key_generation, request.now);
             if let Some(kept) = record {
                 let held = snapshot
                     .holder(&kept.account_id, kept.incarnation)
@@ -2313,9 +2327,10 @@ fn run(
         standing,
     );
     // A request of the hold class whose session's pin expired for idleness stays bound to the account that holds the
-    // state it references, for as long as the idle row or the lapsed agent's record stands and the snapshot carries
-    // that holder: no measure shows a second account resolving a file or a container, so no other is tried.
-    // `bound_to` is that account's candidate in the eligible set, and an account outside it fences the request below.
+    // state it references, for as long as the idle row or the lapsed agent's record stands, the pin's last use lies
+    // inside `LAPSED_AGENT_MS` and the snapshot carries that holder: no measure shows a second account resolving a file
+    // or a container, so no other is tried. `bound_to` is that account's candidate in the eligible set, and an account
+    // outside it fences the request below.
     let bound = lapsed_holder
         .as_ref()
         .filter(|_| request.portability == Portability::Hold)
@@ -2839,8 +2854,9 @@ fn run(
     // The request's own figures, which the fit, rung 4's gate and the booking read alike. A failover's landing keeps
     // the row its source lost, whatever record the agent left. A placement that writes the session's pin over a row
     // that was released off its account or left behind by its pool moves the session as a failover's landing does. A
-    // row idle past the TTL expired, so its placement reads the agent's record in the arm ahead, and a request that
-    // creates no pin replaces no row and keeps a fresh session's figures.
+    // row idle past the TTL expired, so its placement reads the agent's record in the arm ahead, or a fresh session's
+    // figures once its last use lies past `LAPSED_AGENT_MS`, and a request that creates no pin replaces no row and
+    // keeps a fresh session's figures.
     let replaces_row = creates && (pin.is_some() || expired.is_some());
     let figures = match (&moving, &request.failed_over, &lapsed) {
         (Some(row), ..) => Figures::Pin(row),
@@ -3157,8 +3173,9 @@ fn run(
         // deleted account's landing carries the row alone.
         let failed_over = request.failed_over.as_ref();
         let moving = moving.as_ref().or(failed_over.map(|f| &f.row));
-        // A live row released off its account, or one idle past the TTL or left behind by its pool, is the session's
-        // too, so the thinking and the compaction mark it carries follow the session onto the new row.
+        // A live row released off its account, one idle past the TTL whose last use lies inside `LAPSED_AGENT_MS`, or
+        // one left behind by its pool, is the session's too, so the thinking and the compaction mark it carries follow
+        // the session onto the new row.
         let replaced = moving
             .or(pin.as_ref().map(|(row, _)| row))
             .or(expired.as_ref().and_then(|key| state.pin(key)));
@@ -3206,7 +3223,7 @@ fn run(
             refresh_stamped: true,
             hashes_stamped: request.static_hash().is_some() || !request.boundaries.is_empty(),
         });
-        replace_expired(state, expired.take(), &mut writes);
+        replace_expired(state, expired.take().or(outlived.take()), &mut writes);
         state.put_pin(row.clone());
         // The landing writes the destination's cache, so the pin's next requests wait for this request's head.
         if left.is_some() {

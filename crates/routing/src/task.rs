@@ -3534,7 +3534,8 @@ impl Task {
                 // Read ahead of the selection, which takes the record it places from. The landing reads it only where
                 // no row stood under the key.
                 let lapsed = if before.is_none() {
-                    lapsed_record(&self.state, &pin_key, request.key_generation).cloned()
+                    lapsed_record(&self.state, &pin_key, request.key_generation, request.now)
+                        .cloned()
                 } else {
                     None
                 };

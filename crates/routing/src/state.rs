@@ -1566,7 +1566,7 @@ pub(crate) fn trace_stands(snapshot: &RegistrySnapshot, pin: &PinRow, now: i64) 
 
 /// Whether a row last used at `last_used_at` stands inside the affinity TTL `ttl_ms` at `now`. A zero affinity is a TTL
 /// every row is past: the pool keeps no session on an account.
-fn within_ttl(ttl_ms: i64, last_used_at: i64, now: i64) -> bool {
+pub(crate) fn within_ttl(ttl_ms: i64, last_used_at: i64, now: i64) -> bool {
     ttl_ms > 0 && now - last_used_at <= ttl_ms
 }
 

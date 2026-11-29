@@ -53,6 +53,8 @@ the first release, 0.1.0.
 - The attention item on an unavailable feature account leaves out the selection of a revoked key.
 - `move_cost` on the Sessions route and among a pool's pins answers 0 for a move that costs nothing, where it answered
   null, and null where no price or no destination stands. A script that took a null as 0 reads the same figure.
+- A session that returns after its pool's affinity TTL and more than 7 days after its last request is placed as a new
+  session.
 
 ## 0.1.0
 

@@ -33753,6 +33753,105 @@ fn a_release_class_request_under_a_lapsed_agents_record_is_placed_freely() {
     );
 }
 
+/// A pool that keeps a session on its account for a day past its last use and ranks `a` ahead of `b`, `s1`'s pin on
+/// `b`, last used at 0 with a sum of 4,000 thinking tokens for `b`, and that sum.
+fn day_pool_and_pin_on_b() -> (RegistrySnapshot, PinRow, BTreeMap<String, ThinkingSum>) {
+    let s = snapshot(Pool {
+        affinity: 24 * 3_600,
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let sums = BTreeMap::from([(
+        "b".to_string(),
+        ThinkingSum {
+            incarnation: 1,
+            tokens: 4_000,
+        },
+    )]);
+    let pin = PinRow {
+        thinking_sums: sums.clone(),
+        ..seeded_pin("s1", "b", 1_000)
+    };
+    (s, pin, sums)
+}
+
+#[test]
+fn a_session_that_returns_past_seven_days_is_placed_fresh_and_one_inside_them_keeps_its_rows_figures(
+) {
+    let (s, pin, sums) = day_pool_and_pin_on_b();
+    // Each request runs on a state of its own with no purge, so it finds the row idle past the TTL.
+    let returned_at = |now: i64| {
+        let mut st = loaded(vec![pin.clone()]);
+        decide(
+            &mut st,
+            &s,
+            &of_class(&s, "s1", Portability::Hold, now),
+            &mut rng(),
+        )
+    };
+    let inside = returned_at(7 * 24 * HOUR - MINUTE);
+    assert_eq!(
+        picked(&inside.result),
+        "b",
+        "a minute inside the 7 days the row's account holds what the request references"
+    );
+    assert_eq!(
+        written_sums(&inside),
+        [&sums],
+        "a minute inside the 7 days the new pin takes up the row's sums"
+    );
+    let past = returned_at(7 * 24 * HOUR + MINUTE);
+    assert_eq!(
+        picked(&past.result),
+        "a",
+        "a minute past the 7 days the request is placed by the pool's rank"
+    );
+    assert_eq!(
+        written_sums(&past),
+        [&BTreeMap::new()],
+        "a minute past the 7 days the new pin starts with no sums"
+    );
+}
+
+#[test]
+fn a_stored_record_past_seven_days_places_its_session_fresh() {
+    let (s, pin, sums) = day_pool_and_pin_on_b();
+    // On each state a purge a minute past the TTL takes the pin as expired and keeps its record, and no purge runs
+    // after it.
+    let returned_at = |now: i64| {
+        let mut st = loaded(vec![pin.clone()]);
+        st.purge(&s, 24 * HOUR + MINUTE);
+        decide(
+            &mut st,
+            &s,
+            &of_class(&s, "s1", Portability::Hold, now),
+            &mut rng(),
+        )
+    };
+    let inside = returned_at(7 * 24 * HOUR - MINUTE);
+    assert_eq!(
+        picked(&inside.result),
+        "b",
+        "a minute inside the 7 days the record's account holds what the request references"
+    );
+    assert_eq!(
+        written_sums(&inside),
+        [&sums],
+        "a minute inside the 7 days the new pin takes up the record's sums"
+    );
+    let past = returned_at(7 * 24 * HOUR + MINUTE);
+    assert_eq!(
+        picked(&past.result),
+        "a",
+        "a minute past the 7 days the request is placed by the pool's rank"
+    );
+    assert_eq!(
+        written_sums(&past),
+        [&BTreeMap::new()],
+        "a minute past the 7 days the new pin starts with no sums"
+    );
+}
+
 #[test]
 fn a_row_idle_past_the_ttl_stands_through_a_cap_hold_and_the_landing_after_the_wait_names_the_account_it_left(
 ) {
