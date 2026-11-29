@@ -2721,11 +2721,7 @@ pub const PAGE_HOURS: i64 = 24;
 /// statistics can price that range below the member's seek, which on a long range reads one member's rows where the
 /// range reads every member's. Every other form names nothing, the pool alone under its unary plus included, since on
 /// a form that binds no leading column the named index forces a walk of the whole index and a sort.
-pub(crate) fn select_statement(
-    from_hour: i64,
-    to_hour: i64,
-    select: &RollupSelect,
-) -> (String, Vec<Value>) {
+fn select_statement(from_hour: i64, to_hour: i64, select: &RollupSelect) -> (String, Vec<Value>) {
     let mut binds = vec![Value::Integer(from_hour), Value::Integer(to_hour)];
     let mut clauses = vec!["hour >= ?1 AND hour < ?2".to_string()];
     pool_term(&select.pools, &select.accounts, &mut binds, &mut clauses);
@@ -2918,7 +2914,7 @@ pub const KEY_RANGE_PREDICATE: &str =
 
 /// `read_rollups_for_key`'s statement, its order included, spelled once so the seeded plan test explains the
 /// statement the read runs. It binds `KEY_RANGE_PREDICATE`'s four values.
-pub(crate) fn key_range_statement() -> String {
+fn key_range_statement() -> String {
     format!("SELECT {COLUMNS} FROM rollups_hourly WHERE {KEY_RANGE_PREDICATE} AND {NO_PLAN_PROBES} ORDER BY hour, pool_id, account_id, canonical_model, kind, user_agent, client, effort, request_class, speed, funding, band, tier, classifier")
 }
 
@@ -2978,6 +2974,7 @@ pub fn read_account_rollups_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plan_drift::{plan, seeded, seeks, walks, FROM_HOUR, KEY_GENERATION, TO_HOUR};
     use crate::pricing::Band;
     use crate::record::*;
 
@@ -4918,6 +4915,60 @@ mod tests {
                 },
                 47
             )
+        );
+    }
+
+    #[test]
+    fn the_pool_and_account_rollup_read_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let select = RollupSelect {
+            pools: vec!["p1".into()],
+            accounts: vec!["a1".into(), "a2".into()],
+            ..RollupSelect::default()
+        };
+        let (sql, binds) = select_statement(FROM_HOUR, TO_HOUR, &select);
+        let steps = plan(&db, &sql, params_from_iter(binds));
+        assert!(
+            seeks(
+                &steps,
+                "rollups_hourly_member",
+                &["pool_id=?", "account_id=?"]
+            ) && !walks(&steps, &["rollups_hourly"]),
+            "{steps:?}"
+        );
+    }
+
+    #[test]
+    fn the_pool_only_rollup_read_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let select = RollupSelect {
+            pools: vec!["p1".into()],
+            ..RollupSelect::default()
+        };
+        let (sql, binds) = select_statement(FROM_HOUR, TO_HOUR, &select);
+        let steps = plan(&db, &sql, params_from_iter(binds));
+        assert!(
+            seeks(
+                &steps,
+                "sqlite_autoindex_rollups_hourly_1",
+                &["hour>?", "hour<?"]
+            ) && !walks(&steps, &["rollups_hourly"]),
+            "{steps:?}"
+        );
+    }
+
+    #[test]
+    fn the_key_range_rollup_read_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let steps = plan(
+            &db,
+            &key_range_statement(),
+            params!["main", KEY_GENERATION, FROM_HOUR, TO_HOUR],
+        );
+        assert!(
+            seeks(&steps, "rollups_hourly_key", &["key_id=?"])
+                && !walks(&steps, &["rollups_hourly"]),
+            "{steps:?}"
         );
     }
 }

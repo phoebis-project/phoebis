@@ -193,7 +193,7 @@ pub fn run_retention_blocking(
 /// both blobs, and reading it would walk each row's overflow pages under the lock the budget exists to shorten. The
 /// request row's `response_bytes` counts what the caller received, while the bodies row keeps what the bus delivered
 /// up to the capture's bound, so a stored response counts at its own length.
-pub(crate) const EXPIRED_BODY_BYTES: &str = "SELECT b.rowid, r.id IS NOT NULL, r.request_bytes, length(b.response_body) FROM bodies b LEFT JOIN requests r ON r.id = b.request_id WHERE b.expires_at <= ?1 ORDER BY b.expires_at, b.rowid LIMIT ?2";
+const EXPIRED_BODY_BYTES: &str = "SELECT b.rowid, r.id IS NOT NULL, r.request_bytes, length(b.response_body) FROM bodies b LEFT JOIN requests r ON r.id = b.request_id WHERE b.expires_at <= ?1 ORDER BY b.expires_at, b.rowid LIMIT ?2";
 
 /// What one body frees: the request as its row counts it, received whole since the capture never cuts it, at
 /// `MAX_CAPTURED_BODY` where the count is null, and the stored response at its length, 0 where none was stored. A body
@@ -249,15 +249,15 @@ fn delete_bodies(
 
 /// The attempts of the requests `PURGE_REQUESTS` selects next in the same transaction, so a request row never
 /// outlives its attempts or the other way round. Ordered as the bodies slice is, by the received index.
-pub(crate) const PURGE_ATTEMPTS: &str = "DELETE FROM attempts WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
+const PURGE_ATTEMPTS: &str = "DELETE FROM attempts WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
 
 /// The guardrail matches of the requests `PURGE_REQUESTS` selects next in the same transaction, so no match outlives
 /// its request. The same slice as the attempts'. The primary key is named: once statistics count few matches, SQLite
 /// prices a walk of every match below a lookup per request, and a table grown past its statistics would then be walked
 /// whole on every slice.
-pub(crate) const PURGE_REQUEST_GUARDRAILS: &str = "DELETE FROM request_guardrails INDEXED BY sqlite_autoindex_request_guardrails_1 WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
+const PURGE_REQUEST_GUARDRAILS: &str = "DELETE FROM request_guardrails INDEXED BY sqlite_autoindex_request_guardrails_1 WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
 
-pub(crate) const PURGE_REQUESTS: &str = "DELETE FROM requests WHERE rowid IN (SELECT rowid FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
+const PURGE_REQUESTS: &str = "DELETE FROM requests WHERE rowid IN (SELECT rowid FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
 
 /// The sums rows of each receipt hour before `?1`, the hour the requests' cutoff falls in, so every hour the slices
 /// take ends at or before the cutoff. The table holds no rowid, so the slice selects its rows by their primary key
@@ -269,7 +269,7 @@ pub(crate) static PURGE_SESSION_SUMS: LazyLock<String> = LazyLock::new(|| {
 
 /// Under the requests' cutoff and after their family, so a decision leaves in the pass that takes its request, which
 /// was received before it was decided. One whose request never landed leaves at the same age by its own stamp.
-pub(crate) const PURGE_DECISIONS: &str = "DELETE FROM decisions WHERE rowid IN (SELECT rowid FROM decisions WHERE at < ?1 ORDER BY at, rowid LIMIT ?2)";
+const PURGE_DECISIONS: &str = "DELETE FROM decisions WHERE rowid IN (SELECT rowid FROM decisions WHERE at < ?1 ORDER BY at, rowid LIMIT ?2)";
 
 /// One transaction under the purger over at most `PURGE_SLICE` rows of one family, selected by rowid, or by primary key
 /// for the session totals, whose table holds no rowid, a bodies slice freeing about `PURGE_SLICE_BYTES` with the stored
@@ -415,6 +415,7 @@ fn purge_hourly_rollups(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plan_drift::{seeded, seeks, walks, PURGE_BINDS};
 
     /// The plan lines SQLite reads for `sql` with both parameters bound.
     fn plan(db: &LedgerDb, sql: &str) -> Vec<String> {
@@ -688,6 +689,40 @@ mod tests {
             slice(false),
             (4, false),
             "with no write begun, the next slice takes the rest"
+        );
+    }
+
+    #[test]
+    fn the_bodies_purge_slice_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let steps = crate::plan_drift::plan(&db, EXPIRED_BODY_BYTES, PURGE_BINDS);
+        assert!(
+            seeks(&steps, "bodies_expires", &["expires_at<?"])
+                && !walks(&steps, &["bodies", "b", "requests", "r"]),
+            "{steps:?}"
+        );
+    }
+
+    #[test]
+    fn the_request_family_purge_slices_keep_their_plans_under_statistics() {
+        let (_dir, db) = seeded();
+        for sql in [PURGE_ATTEMPTS, PURGE_REQUEST_GUARDRAILS, PURGE_REQUESTS] {
+            let steps = crate::plan_drift::plan(&db, sql, PURGE_BINDS);
+            assert!(
+                seeks(&steps, "requests_received", &["received_at<?"])
+                    && !walks(&steps, &["attempts", "request_guardrails", "requests"]),
+                "{sql}: {steps:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_decisions_purge_slice_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let steps = crate::plan_drift::plan(&db, PURGE_DECISIONS, PURGE_BINDS);
+        assert!(
+            seeks(&steps, "decisions_at", &["at<?"]) && !walks(&steps, &["decisions"]),
+            "{steps:?}"
         );
     }
 }

@@ -629,7 +629,7 @@ impl Direction {
 
 /// The request list's statement and its binds, spelled once so the seeded plan test explains the statement the
 /// read runs under each filter.
-pub(crate) fn list_requests_statement(
+fn list_requests_statement(
     filter: &RequestFilter,
     live: &LiveKeys,
     order: RequestOrder,
@@ -1003,8 +1003,8 @@ pub struct GuardrailCountRow {
 }
 
 /// The two statements `guardrail_counts` prepares, spelled once so the plan test reads the statements the read runs.
-pub(crate) const GUARDRAIL_COUNTS_SQL: &str = "SELECT guardrail_id, SUM(blocked = 0), SUM(blocked = 1) FROM request_guardrails WHERE received_at >= ?1 AND received_at < ?2 GROUP BY guardrail_id ORDER BY guardrail_id";
-pub(crate) const GUARDRAIL_BLOCKED_BYTES_SQL: &str = "SELECT COALESCE(SUM(r.request_bytes), 0) FROM request_guardrails g JOIN requests r ON r.id = g.request_id WHERE g.guardrail_id = ?1 AND g.blocked = 1 AND g.received_at >= ?2 AND g.received_at < ?3";
+const GUARDRAIL_COUNTS_SQL: &str = "SELECT guardrail_id, SUM(blocked = 0), SUM(blocked = 1) FROM request_guardrails WHERE received_at >= ?1 AND received_at < ?2 GROUP BY guardrail_id ORDER BY guardrail_id";
+const GUARDRAIL_BLOCKED_BYTES_SQL: &str = "SELECT COALESCE(SUM(r.request_bytes), 0) FROM request_guardrails g JOIN requests r ON r.id = g.request_id WHERE g.guardrail_id = ?1 AND g.blocked = 1 AND g.received_at >= ?2 AND g.received_at < ?3";
 
 /// One row per guardrail that matched a request in the whole hours the range from `from` to `to` touches, from the
 /// start of the hour that holds `from` up to and not at the hour ceiling of `to`, ordered by id, through the child
@@ -1055,14 +1055,14 @@ pub struct SampleRow {
 
 /// The pool's sample page before its cursor clause and its order, walked on `requests_received`, kept as a constant
 /// so this module's plan tests pin each statement's plan.
-pub const GUARDRAIL_SAMPLE_POOL_SQL: &str = "SELECT r.id, r.received_at, r.kind, r.canonical_model, r.client, r.request_class, r.agent_type, r.user_agent, r.compaction, r.context_compacted FROM requests r WHERE r.pool_id = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2";
+const GUARDRAIL_SAMPLE_POOL_SQL: &str = "SELECT r.id, r.received_at, r.kind, r.canonical_model, r.client, r.request_class, r.agent_type, r.user_agent, r.compaction, r.context_compacted FROM requests r WHERE r.pool_id = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2";
 /// The key's, seeking `requests_key`.
-pub const GUARDRAIL_SAMPLE_KEY_SQL: &str = "SELECT r.id, r.received_at, r.kind, r.canonical_model, r.client, r.request_class, r.agent_type, r.user_agent, r.compaction, r.context_compacted FROM requests r WHERE r.key_id = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2";
+const GUARDRAIL_SAMPLE_KEY_SQL: &str = "SELECT r.id, r.received_at, r.kind, r.canonical_model, r.client, r.request_class, r.agent_type, r.user_agent, r.compaction, r.context_compacted FROM requests r WHERE r.key_id = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2";
 /// The clause a page past the first appends, its two binds after the subject's and the window's.
-pub const GUARDRAIL_SAMPLE_CURSOR_SQL: &str =
+const GUARDRAIL_SAMPLE_CURSOR_SQL: &str =
     " AND (r.received_at < ?3 OR (r.received_at = ?3 AND r.id < ?4))";
 /// The order and the limit every page appends last, the limit's bind index written by the caller.
-pub const GUARDRAIL_SAMPLE_ORDER_SQL: &str = " ORDER BY r.received_at DESC, r.id DESC LIMIT ?";
+const GUARDRAIL_SAMPLE_ORDER_SQL: &str = " ORDER BY r.received_at DESC, r.id DESC LIMIT ?";
 
 /// The newest captured, non-probe rows of the subject since `since`, newest first, at most `limit`, with the next
 /// cursor in `list_requests`'s spelling under `RequestOrder::ReceivedAt` where more exist, its value read as the
@@ -1158,7 +1158,7 @@ pub fn request_events(
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-pub(crate) const RECENT_EVENTS_OF_KIND: &str = concat!(
+const RECENT_EVENTS_OF_KIND: &str = concat!(
     event_select!(),
     " WHERE kind = ?1 ORDER BY at DESC, rowid DESC LIMIT ?2"
 );
@@ -1577,7 +1577,7 @@ impl Answered {
 const ACCOUNT_ARMS: usize = 64;
 
 /// One statement's clauses and their arguments, over alias `d` for the decisions or `e` for the events.
-pub(crate) struct LogStatement {
+struct LogStatement {
     clauses: Vec<String>,
     args: Vec<rusqlite::types::Value>,
     /// The Account filter's clause by its place in `clauses`, with the bind numbers of the named accounts. The clause
@@ -1660,7 +1660,7 @@ impl LogStatement {
 }
 
 /// `None` when the kinds name no decision, so the statement is never run.
-pub(crate) fn decision_statement(filter: &RoutingLogFilter) -> Option<LogStatement> {
+fn decision_statement(filter: &RoutingLogFilter) -> Option<LogStatement> {
     let mut statement = LogStatement::new("d", None, filter);
     if let Some(kinds) = &filter.kinds {
         let of_kind = (!kinds.decisions.is_empty()).then(|| {
@@ -1758,7 +1758,7 @@ pub fn list_routing_log(
 
 /// The routing log's decision page statement and its binds, spelled once so the seeded plan test explains the statement
 /// the read runs, its binds and its order included.
-pub(crate) fn decision_rows_statement(
+fn decision_rows_statement(
     mut statement: LogStatement,
     dir: Direction,
     cursor: Option<&RoutingLogCursor>,
@@ -3629,7 +3629,7 @@ macro_rules! quota_account_windows_cte {
 
 /// The newest sample of the last day per account and window. Binds `?1`, the day's first bucket. The seek names the
 /// account index, since the primary key leads with the account too but ranges over the bucket before the window.
-pub(crate) const LATEST_QUOTA_SQL: &str = concat!(
+const LATEST_QUOTA_SQL: &str = concat!(
     quota_account_windows_cte!(),
     " SELECT q.account_id, q.bucket, q.window, q.utilization, q.reset_at, q.source, q.observed_at \
         FROM windows w \
@@ -3678,7 +3678,7 @@ macro_rules! hour_floor {
 /// Binds `?1` and `?2`, the range, and `?3` and `?4`, the hour floor of `?1` and the hour ceiling of `?2`. The
 /// ranking and the highest read the whole hours, so a sample of the range is the last of its hour against the hour's
 /// samples outside the range too, and the highest is the hour's own.
-pub(crate) const HOURLY_WINDOW_SAMPLES_SQL: &str = concat!(
+const HOURLY_WINDOW_SAMPLES_SQL: &str = concat!(
     quota_account_windows_cte!(),
     ", ranked AS ( \
          SELECT q.account_id, q.window, q.bucket, q.observed_at, q.utilization, q.reset_at, ",
@@ -3757,8 +3757,7 @@ macro_rules! latest_extra_usage_sql {
 }
 
 /// Binds `?1`, the day's first bucket.
-pub(crate) const LATEST_EXTRA_USAGE_SQL: &str =
-    latest_extra_usage_sql!("", ", s.source = 'head' DESC");
+const LATEST_EXTRA_USAGE_SQL: &str = latest_extra_usage_sql!("", ", s.source = 'head' DESC");
 
 /// The rows of one `latest_extra_usage_sql!` statement over the day before `now`.
 fn latest_extra_usage_of(
@@ -3782,8 +3781,7 @@ pub fn latest_extra_usage(
 }
 
 /// Binds `?1`, the day's first bucket.
-pub(crate) const LATEST_EXTRA_USAGE_POLLED_SQL: &str =
-    latest_extra_usage_sql!(" AND s.source = 'poll'", "");
+const LATEST_EXTRA_USAGE_POLLED_SQL: &str = latest_extra_usage_sql!(" AND s.source = 'poll'", "");
 
 /// The newest extra-usage row of the last day per account whose source is `poll`: the row that carries the amounts,
 /// which a later head row never hides.
@@ -3795,7 +3793,7 @@ pub fn latest_extra_usage_polled(
 }
 
 /// Binds `?1`, the day's first bucket.
-pub(crate) const LATEST_EXTRA_USAGE_SHARE_SQL: &str =
+const LATEST_EXTRA_USAGE_SHARE_SQL: &str =
     latest_extra_usage_sql!(" AND s.utilization IS NOT NULL", ", s.source = 'head' DESC");
 
 /// The newest extra-usage row of the last day per account that carries a share, ranked as `latest_extra_usage` ranks
@@ -4696,7 +4694,7 @@ fn named_sessions_with(
 /// request's, each stopping early, and the two fork facts are read off the marking row by primary key. The
 /// index is named: the lookup binds a key and a session, two indexes lead with one of them each, and the planner weighs
 /// them by statistics the file may lack or that a key holding most rows can mislead.
-pub(crate) fn session_identities_statement(
+fn session_identities_statement(
     sessions: &[SessionSpendKey],
 ) -> (String, Vec<rusqlite::types::Value>) {
     let (named, binds) = named_sessions(sessions);
@@ -5869,7 +5867,7 @@ pub fn rewrite_series(
 
 /// `held_series`'s statement and its binds over the hours `[first, last)`, spelled once so the plan test explains the
 /// statement the read runs.
-pub(crate) fn held_series_statement(
+fn held_series_statement(
     filter: &SeriesFilter,
     first: i64,
     last: i64,
@@ -6009,7 +6007,7 @@ const SESSION_BURN_LIMIT: usize = 20;
 /// search. Named accounts rank by their own attempts alone, the attempts the series then prices, and the unary plus
 /// keeps them off the attempts' account index so the requests' range stays the outer loop. Named keys and pools rank
 /// by their own requests alone, as `session_scope` binds them.
-pub(crate) fn top_sessions_statement(
+fn top_sessions_statement(
     from: i64,
     to: i64,
     limit: usize,
@@ -6192,7 +6190,7 @@ struct SessionAttempt {
 /// carries the range. The named keys and pools price their own requests' attempts alone, as `session_scope` binds them.
 /// The index is named: under statistics a named key that holds most requests draws the planner to `requests_key`,
 /// which reads that key's whole range for the rows of twenty sessions.
-pub(crate) fn session_attempts_statement(
+fn session_attempts_statement(
     from: i64,
     to: i64,
     sessions: &[String],
@@ -6552,6 +6550,7 @@ mod tests {
     use super::*;
 
     use crate::plan::entrypoint_of_client;
+    use crate::plan_drift::{plan, seeded, seeks, walks, FROM, KEY_GENERATION, TO};
     use crate::pricing::effective_instant;
     use crate::test_tables::{plan_of, plan_under};
 
@@ -7739,5 +7738,215 @@ mod tests {
             let rust = sample.map_or_else(|| NO_CLASS.to_string(), fold_identifier);
             assert_eq!(fold(&class, sample), rust, "{sample:?}");
         }
+    }
+
+    #[test]
+    fn the_session_attempts_read_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let sessions = ["s007".to_string(), "s008".to_string()];
+        // The key that holds nearly every row, which would draw the planner to its own index over its whole range.
+        let main = [KeySelector {
+            key_id: "main".into(),
+            key_generation: Some(KEY_GENERATION),
+        }];
+        for keys in [&[][..], &main[..]] {
+            let (sql, binds) = session_attempts_statement(FROM, TO, &sessions, keys, &[]);
+            let steps = plan(&db, &sql, params_from_iter(binds));
+            assert!(
+                seeks(
+                    &steps,
+                    "requests_session",
+                    &["session_id=?", "received_at>?", "received_at<?"]
+                ) && seeks(&steps, "sqlite_autoindex_attempts_1", &["request_id=?"])
+                    && !walks(&steps, &["attempts", "a", "requests", "r"]),
+                "{keys:?}: {steps:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_newest_events_of_a_kind_read_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let steps = plan(&db, RECENT_EVENTS_OF_KIND, params!["pin_migrated", 50]);
+        assert!(
+            seeks(&steps, "events_kind_at", &["kind=?"]) && !walks(&steps, &["events"]),
+            "{steps:?}"
+        );
+    }
+
+    /// A dry run's sample page for `subject` under `base`, on the first page and on a page past its cursor, composed as
+    /// `guardrail_sample_page` composes them.
+    fn sample_pages(db: &LedgerDb, base: &str, subject: &str) -> [Vec<String>; 2] {
+        [
+            plan(
+                db,
+                &format!("{base}{GUARDRAIL_SAMPLE_ORDER_SQL}3"),
+                params![subject, FROM, 51],
+            ),
+            plan(
+                db,
+                &format!("{base}{GUARDRAIL_SAMPLE_CURSOR_SQL}{GUARDRAIL_SAMPLE_ORDER_SQL}5"),
+                params![subject, FROM, TO, "r1000", 51],
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_pool_sample_page_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        for steps in sample_pages(&db, GUARDRAIL_SAMPLE_POOL_SQL, "p1") {
+            assert!(
+                seeks(&steps, "requests_received", &["received_at>?"])
+                    && !walks(&steps, &["requests", "r"]),
+                "{steps:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_key_sample_page_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        for steps in sample_pages(&db, GUARDRAIL_SAMPLE_KEY_SQL, "main") {
+            assert!(
+                seeks(&steps, "requests_key", &["key_id=?"]) && !walks(&steps, &["requests", "r"]),
+                "{steps:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_guardrail_counts_read_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        for steps in [
+            plan(&db, GUARDRAIL_COUNTS_SQL, params![FROM, TO]),
+            plan(&db, GUARDRAIL_BLOCKED_BYTES_SQL, params!["g1", FROM, TO]),
+        ] {
+            assert!(
+                seeks(&steps, "request_guardrails_received", &["received_at>?"])
+                    && !walks(&steps, &["request_guardrails", "g", "requests", "r"]),
+                "{steps:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_quota_sample_reads_keep_their_plans_under_statistics() {
+        let (_dir, db) = seeded();
+        let since = FROM / 1_000;
+        for steps in [
+            plan(&db, LATEST_QUOTA_SQL, params![since]),
+            plan(
+                &db,
+                HOURLY_WINDOW_SAMPLES_SQL,
+                params![since, TO / 1_000, since, TO / 1_000],
+            ),
+        ] {
+            assert!(
+                seeks(
+                    &steps,
+                    "quota_samples_account",
+                    &["account_id=?", "window=?", "bucket>?"]
+                ) && !walks(&steps, &["quota_samples", "q", "s"]),
+                "{steps:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_request_list_by_key_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let filter = RequestFilter {
+            keys: vec!["main".into()],
+            ..RequestFilter::default()
+        };
+        let live = LiveKeys(BTreeMap::from([("main".into(), KEY_GENERATION)]));
+        let (sql, args) = list_requests_statement(
+            &filter,
+            &live,
+            RequestOrder::ReceivedAt,
+            Direction::Desc,
+            None,
+            50,
+        );
+        let steps = plan(&db, &sql, params_from_iter(args));
+        assert!(
+            seeks(&steps, "requests_key", &["key_id=?"]) && !walks(&steps, &["requests"]),
+            "{steps:?}"
+        );
+    }
+
+    #[test]
+    fn the_request_list_by_session_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let filter = RequestFilter {
+            session: Some("s007".into()),
+            ..RequestFilter::default()
+        };
+        let (sql, args) = list_requests_statement(
+            &filter,
+            &LiveKeys::default(),
+            RequestOrder::ReceivedAt,
+            Direction::Desc,
+            None,
+            50,
+        );
+        let steps = plan(&db, &sql, params_from_iter(args));
+        assert!(
+            seeks(&steps, "requests_session", &["session_id=?"]) && !walks(&steps, &["requests"]),
+            "{steps:?}"
+        );
+    }
+
+    /// The default page walks `requests_received` and sorts only the id that breaks a tie on the arrival (`USE TEMP
+    /// B-TREE FOR LAST TERM OF ORDER BY`), where a null term ahead of the arrival would scan the table and sort every
+    /// row the filters admit before the limit. Neither `seeks` nor `walks` reads this plan: its step is a `SCAN`
+    /// through the index.
+    #[test]
+    fn the_unfiltered_request_list_walks_the_arrival_index_under_the_default_order() {
+        let (_dir, db) = seeded();
+        let (sql, args) = list_requests_statement(
+            &RequestFilter::default(),
+            &LiveKeys::default(),
+            RequestOrder::ReceivedAt,
+            Direction::Desc,
+            None,
+            50,
+        );
+        let steps = plan(&db, &sql, params_from_iter(args));
+        assert!(
+            steps
+                .iter()
+                .any(|step| step.contains("INDEX requests_received"))
+                && !steps
+                    .iter()
+                    .any(|step| step == "USE TEMP B-TREE FOR ORDER BY"),
+            "{steps:?}"
+        );
+    }
+
+    /// Either index serves the session's decisions: the session's own, or the range's where the `LIKE` arm of the
+    /// session filter's `OR` keeps the session index off.
+    #[test]
+    fn the_routing_log_by_session_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let filter = RoutingLogFilter {
+            from: FROM,
+            to: TO,
+            session: Some("s007".into()),
+            ..RoutingLogFilter::default()
+        };
+        let statement =
+            decision_statement(&filter).expect("no kind is named, so decisions are read");
+        let (sql, args) = decision_rows_statement(statement, Direction::Desc, None, 51);
+        let steps = plan(&db, &sql, params_from_iter(args));
+        assert!(
+            (seeks(&steps, "decisions_at", &["at>?"])
+                || seeks(&steps, "decisions_session", &["session_id=?"]))
+                && !walks(
+                    &steps,
+                    &["attempts", "a", "x", "decisions", "d", "n", "requests", "r"]
+                ),
+            "{steps:?}"
+        );
     }
 }

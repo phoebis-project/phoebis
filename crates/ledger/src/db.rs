@@ -792,7 +792,7 @@ fn landing_stamp(tx: &Transaction<'_>, now: i64) -> Result<i64, LedgerError> {
 }
 
 /// The writer's landing stamp read, a `MAX` the landed-at index answers from its last entry.
-pub(crate) const LANDING_STAMP_SQL: &str = "SELECT COALESCE(MAX(landed_at), 0) FROM requests";
+const LANDING_STAMP_SQL: &str = "SELECT COALESCE(MAX(landed_at), 0) FROM requests";
 
 /// The newest `landed_at` the ledger holds, 0 where it holds none.
 pub(crate) fn newest_landing_stamp(conn: &Connection) -> Result<i64, LedgerError> {
@@ -1628,6 +1628,7 @@ pub(crate) fn open_temp() -> (LedgerDb, tempfile::TempDir) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plan_drift::{seeded, seeks, walks};
     use crate::record::*;
     use phoebis_store::AccountKind;
     use std::future::Future;
@@ -2924,5 +2925,15 @@ mod tests {
             "a new row with no match leaves the table as it was"
         );
         assert_eq!(matches(&db, "r1").await, ["g3"]);
+    }
+
+    #[test]
+    fn the_landing_stamp_read_keeps_its_plan_under_statistics() {
+        let (_dir, db) = seeded();
+        let steps = crate::plan_drift::plan(&db, LANDING_STAMP_SQL, []);
+        assert!(
+            seeks(&steps, "requests_landed_at", &[]) && !walks(&steps, &["requests"]),
+            "{steps:?}"
+        );
     }
 }
