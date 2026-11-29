@@ -62,6 +62,8 @@ the first release, 0.1.0.
 - The router prices the thinking that a move drops from the accounts' organizations, so a move inside one organization
   is priced with no drop until one is seen there. The registry moves to schema 12 at the first start of this build:
   0.1.0 does not open it afterwards, and the backup taken ahead of the upgrade is the way back.
+- For Fable 5.2, Haiku 5.5, Mythos 5.2 and Sonnet 5.5 the router prices the thinking that a move between accounts of two
+  organizations drops from the first such move on, with no move that showed the drop first.
 
 ## 0.1.0
 

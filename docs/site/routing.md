@@ -976,7 +976,9 @@ two facts for one pair stands, and a move whose answer has not come yet follows 
 reads by the two accounts' organizations: bound across two organizations once the model holds a bound pair, and kept
 inside one organization unless a pair of the model showed a drop under the end user's reason. Where the router holds no
 organization for one of the accounts or for both, the pair reads bound once the model holds a bound pair, and unobserved
-otherwise.
+otherwise. For Claude Fable 5.2, Claude Haiku 5.5, Claude Mythos 5.2 and Claude Sonnet 5.5 a pair of accounts of two
+organizations with no fact of its own reads bound from the first move on, with no move that showed the drop first. The
+list follows the vendor's page on preserved thinking as of 2026-11-12.
 
 A move over a pair that reads bound prices its rewrite as the last prompt, less the pin's sum for the account it
 leaves, plus its sum for the destination, never under zero. A pair that reads kept or unobserved, a session with no pin

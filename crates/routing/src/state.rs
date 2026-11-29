@@ -1739,6 +1739,20 @@ fn pair(account: &str, other: &str) -> (String, String) {
     }
 }
 
+/// The model families whose thinking the upstream binds to the organization that produced it, each as the family and
+/// the version that a model id spells, by the vendor's page on preserved thinking as of 2026-11-12.
+pub const BOUND_THINKING_MODELS: &[&str] = &["fable-5-2", "haiku-5-5", "mythos-5-2", "sonnet-5-5"];
+
+/// Whether `model` is of a listed family and version: the id holds a row's text, and the text ends the id or a hyphen
+/// follows it.
+pub fn binds_thinking(model: &str) -> bool {
+    BOUND_THINKING_MODELS.iter().any(|row| {
+        model
+            .match_indices(row)
+            .any(|(at, _)| matches!(model.as_bytes().get(at + row.len()), None | Some(b'-')))
+    })
+}
+
 /// A landing that took a session off an account whose thinking it held, open until the landed row's first report with
 /// usage says whether the account moved to dropped those blocks.
 pub(crate) struct Observation {
@@ -2510,8 +2524,9 @@ impl RoutingState {
     /// The pair's own fact stands above each other reading. With none, the two accounts' organization ids in `snapshot`
     /// decide: two accounts of two organizations read bound where the model holds a bound fact for any pair, two
     /// accounts of one organization where the model holds a bound fact with the end user's reason, and a pair with an
-    /// account that holds no stored id where the model holds a bound fact for any pair. `false` for a model with no
-    /// facts.
+    /// account that holds no stored id where the model holds a bound fact for any pair. For a model that
+    /// `BOUND_THINKING_MODELS` lists, two accounts of two organizations read bound with no fact of any pair. `false`
+    /// for each other model with no facts.
     pub fn bound(
         &self,
         snapshot: &RegistrySnapshot,
@@ -2525,12 +2540,13 @@ impl RoutingState {
         }
         let facts = || pairs.into_iter().flat_map(|pairs| pairs.values());
         match (snapshot.organization(account), snapshot.organization(other)) {
-            // The upstream keeps the blocks inside the organization that produced them, so one drop between two
-            // organizations reaches every such pair until the pair's own move shows otherwise.
+            // The upstream keeps the blocks inside the organization that produced them, so a listed model drops them
+            // from the first move between two organizations, and for each other model one such drop reaches every
+            // such pair until the pair's own move shows otherwise.
             (Some(organization), Some(other_organization))
                 if organization != other_organization =>
             {
-                facts().any(|fact| fact.bound)
+                binds_thinking(model) || facts().any(|fact| fact.bound)
             }
             // Only a drop below the organization reaches a pair inside one.
             (Some(_), Some(_)) => {
@@ -5431,6 +5447,22 @@ mod tests {
             (second.delete_bindings, second.upsert_bindings),
             (Vec::new(), Vec::new()),
             "the second resolution writes no fact"
+        );
+    }
+
+    #[test]
+    fn a_listed_row_matches_an_id_that_ends_with_its_text_or_continues_it_with_a_hyphen() {
+        assert_eq!(
+            [
+                "claude-fable-5-2",
+                "claude-fable-5-2-20261101",
+                "claude-fable-5-20",
+                "claude-fable-5-3",
+                "claude-fable-5",
+            ]
+            .map(binds_thinking),
+            [true, true, false, false, false],
+            "the row fable-5-2 matches its id and a dated id of it, and no longer version, other version or earlier model"
         );
     }
 

@@ -31398,6 +31398,40 @@ fn a_pair_with_an_unknown_organization_reads_the_models_facts_as_built() {
 }
 
 #[test]
+fn a_listed_models_pair_of_two_organizations_is_priced_with_the_drop_from_the_first_move() {
+    // a and b hold two organizations, and no pair of either model holds a fact. The table lists Sonnet 5.5, and not the
+    // earlier Sonnet 5.
+    let organizations = [("a", "org-1"), ("b", "org-2")];
+    assert!(
+        priced_with_the_drop(&organized_round(
+            &organizations,
+            "claude-sonnet-5-5-20261001",
+            Vec::new()
+        )),
+        "a listed model reads a pair of two organizations bound from the first move on"
+    );
+    assert!(
+        !priced_with_the_drop(&organized_round(
+            &organizations,
+            "claude-sonnet-5",
+            Vec::new()
+        )),
+        "a model outside the table waits for a learned fact"
+    );
+}
+
+#[test]
+fn a_listed_models_pair_with_an_unknown_organization_is_priced_with_no_drop_until_a_fact_is_learned(
+) {
+    // a holds an organization and b none, and no pair holds a fact.
+    assert!(!priced_with_the_drop(&organized_round(
+        &[("a", "org-1")],
+        "claude-sonnet-5-5-20261001",
+        Vec::new()
+    )));
+}
+
+#[test]
 fn the_cedar_window_replay_ends_at_a_zero_factor_with_the_subagent_held_and_no_round() {
     const FABLE: &str = "claude-fable-5-1";
     const OPUS: &str = "claude-opus-5";
