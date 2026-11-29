@@ -371,6 +371,7 @@ async fn a_disabled_or_unready_account_is_absent_and_a_cooled_one_present_with_i
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,

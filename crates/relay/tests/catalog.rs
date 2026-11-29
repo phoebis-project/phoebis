@@ -901,6 +901,7 @@ async fn a_listing_that_drops_the_dated_entry_keeps_the_dated_id_and_its_denial_
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,

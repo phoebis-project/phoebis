@@ -350,6 +350,7 @@ async fn the_suffix_is_folded_before_the_cooldown_lookup_and_absent_from_the_wir
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,

@@ -73,6 +73,8 @@ the first release, 0.1.0.
 - A session keeps its burn figures and, for a non-portable request that holds another reference than a web search
   result, its account across a request that the upstream refused with a client error.
 - A usage reading no longer lifts the cooldown of a usage-based seat.
+- A seat's cooldown keeps the spend share that its refusal named, so a credits reading taken between the refusal and its
+  record no longer sets it.
 
 ## 0.1.0
 

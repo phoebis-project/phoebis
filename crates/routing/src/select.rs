@@ -705,8 +705,10 @@ pub const BUDGET_WINDOW: &str = "budget";
 /// early.
 pub const RATE_LIMIT_REASON: &str = "rate_limit";
 
-/// The window of a cooldown only a `Retry-After` timed. It names no plan window, so no reading lifts it early, and
-/// the relay may wait it out in place.
+/// The window of a cooldown only a `Retry-After` timed. It names no plan window, so no usage sample lifts it early, and
+/// the relay may wait it out in place. A credits reading with room lifts a model's rate-limit row under it, and a
+/// usage-based seat's account row under it keeps the spend share that the router held when it dated the row, which a
+/// credits reading under that share lifts.
 pub const RETRY_AFTER_WINDOW: &str = "retry_after";
 
 #[derive(Clone, Debug, PartialEq, Eq)]

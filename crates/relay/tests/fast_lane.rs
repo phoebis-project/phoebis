@@ -392,6 +392,7 @@ async fn a_pinned_fast_session_under_a_plan_window_cooldown_is_served_on_its_acc
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             incarnation: 1,
             lifecycle_generation: 1,

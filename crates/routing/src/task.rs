@@ -31,6 +31,7 @@ use crate::select::{
     slow_down_ramp, spend_spent, standing_eligible, standing_move_read, zeroes_lapsed_sums,
     zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Judged, JudgedCharge, MoveRead,
     Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult, RATE_LIMIT_REASON,
+    RETRY_AFTER_WINDOW,
 };
 use crate::state::{
     all_plan_windows, burn_average_ms, burn_decayed, ceiling, default_burn_average_ms, fold_usage,
@@ -851,6 +852,10 @@ pub enum Report {
     Cooldown {
         account_id: String,
         row: CooldownRow,
+        /// The spend share that the refusal's own response named (`anthropic-ratelimit-unified-overage-utilization`),
+        /// `None` where it named none. A seat's row of a refusal at the cap keeps it in place of the state's share at
+        /// the row's date.
+        refused_share: Option<f64>,
         pin: Option<PinRef>,
         incarnation: u64,
         lifecycle_generation: u64,
@@ -4179,6 +4184,7 @@ impl Task {
             Report::Cooldown {
                 account_id,
                 mut row,
+                refused_share,
                 pin,
                 incarnation,
                 lifecycle_generation,
@@ -4199,12 +4205,22 @@ impl Task {
                 row.set_at = (self.clock)();
                 row.incarnation = incarnation;
                 row.scope = self.state.canonical_scope(&row.scope);
-                // The share held at a seat's refusal is the line that a later spend reading must come under to lift
-                // the row, whatever reason and window the refusal named.
+                // A seat's row keeps the line that a later spend reading must come under to lift it. A refusal at the
+                // cap keeps the share that its own response named, 1.0 where it named none, since the seat stood at
+                // its cap, so a poll that landed between the refusal and this instant does not lower it. A
+                // `Retry-After` alone names no cap, so the row keeps the share the state reads and lifts on a raised
+                // cap or a reset inside the wait. A plan window's row keeps the state's share too, and any reading
+                // with room lifts it.
                 row.spend_share = if row.scope == CooldownScope::Account {
                     self.state
                         .spend_window(&self.snapshot(), &account_id, row.set_at)
-                        .map(|window| window.utilization.unwrap_or(1.0))
+                        .map(|window| {
+                            if row.window == RETRY_AFTER_WINDOW || is_plan_window(&row.window) {
+                                window.utilization.unwrap_or(1.0)
+                            } else {
+                                refused_share.unwrap_or(1.0)
+                            }
+                        })
                 } else {
                     None
                 };

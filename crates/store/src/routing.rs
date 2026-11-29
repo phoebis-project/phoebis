@@ -277,8 +277,10 @@ pub struct CooldownRow {
     pub window: String,
     pub source_request_id: Option<String>,
     pub incarnation: u64,
-    /// The spend share that the router held when it dated the row, 1.0 where it held none, on an account row of a
-    /// usage-based seat. `None` on each other row.
+    /// The spend share that a credits reading must come under to lift the row, on an account row of a usage-based seat:
+    /// the share that the refusal's response named, 1.0 where it named none, and for a row of the window `retry_after`
+    /// or of a plan window the share that the router held when it dated the row, 1.0 where it held none. `None` on each
+    /// other row.
     pub spend_share: Option<f64>,
 }
 

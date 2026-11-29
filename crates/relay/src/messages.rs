@@ -3515,6 +3515,7 @@ impl Relay {
                                     &account_id,
                                     &canonical_model,
                                     cooldown,
+                                    reading.unified.as_ref().and_then(|u| u.overage_utilization),
                                     mark.map(|(state, cause)| (state, cause, None)),
                                     pin,
                                     &request_id,
@@ -3592,6 +3593,7 @@ impl Relay {
             &ctx.account.id,
             &ctx.admitted.identity.canonical_model,
             cooldown,
+            reading.unified.as_ref().and_then(|u| u.overage_utilization),
             mark.map(marked),
             hands_pin.then(|| ctx.selection.pin.clone()).flatten(),
             &ctx.admitted.trace.request_id,
@@ -5277,12 +5279,15 @@ pub(crate) type Mark = (AccountState, StateCause, Option<String>);
 /// What a failover verdict tells the router, in order: the cooldown, or without one the end of the pin, then the
 /// mark. `generations` is the attempt's (incarnation, lifecycle, credential) triple, which fences the mark: a verdict
 /// about a credential that was replaced, or a holder the id lost, while the request was in flight lands nowhere.
-/// Between legs no client byte has gone out yet, so the response half awaits each report where it stands.
+/// `refused_share` is the spend share that the refused head named, which the cooldown of a usage-based seat refused at
+/// its cap keeps. Between legs no client byte has gone out yet, so the response half awaits each report where it
+/// stands.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn failover_reports(
     account_id: &str,
     canonical_model: &str,
     cooldown: Option<Cooldown>,
+    refused_share: Option<f64>,
     mark: Option<Mark>,
     pin: Option<PinRef>,
     request_id: &str,
@@ -5305,6 +5310,7 @@ pub(crate) fn failover_reports(
         reports.push(Report::Cooldown {
             account_id: account_id.to_string(),
             row,
+            refused_share,
             pin,
             incarnation: generations.0,
             lifecycle_generation: generations.1,

@@ -27,6 +27,7 @@ fn report_cooldown(account_id: &str, scope: &str, until: i64) -> Report {
             incarnation: 1,
             spend_share: None,
         },
+        refused_share: None,
         pin: None,
         lifecycle_generation: 1,
         credential_generation: 1,

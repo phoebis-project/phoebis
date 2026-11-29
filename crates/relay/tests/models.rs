@@ -235,6 +235,7 @@ async fn a_member_whose_fetch_fails_contributes_nothing_and_a_cooled_model_still
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,

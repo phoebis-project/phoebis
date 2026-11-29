@@ -750,6 +750,7 @@ async fn cooldowns_and_funding_are_cleared_by_an_operator_and_shown_on_the_accou
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,

@@ -633,6 +633,7 @@ async fn shutdown_lands_every_acknowledged_write_before_it_returns() {
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -1057,6 +1058,7 @@ async fn a_cooldown_survives_a_restart_and_an_expired_row_does_not_revive() {
                     incarnation: 1,
                     spend_share: None,
                 },
+                refused_share: None,
                 pin: None,
                 lifecycle_generation: 1,
                 credential_generation: 1,
@@ -1214,6 +1216,7 @@ async fn a_persisted_resolution_keys_the_dated_pin_after_a_restart_before_any_re
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -1247,6 +1250,7 @@ fn model_cooldown(account_id: &str, scope: &str, now: i64) -> Report {
             incarnation: 1,
             spend_share: None,
         },
+        refused_share: None,
         pin: None,
         lifecycle_generation: 1,
         credential_generation: 1,
@@ -1449,6 +1453,7 @@ async fn a_rejection_cooldown_under_the_folded_spelling_still_excludes_the_membe
             incarnation: 1,
             spend_share: None,
         },
+        refused_share: None,
         pin: None,
         lifecycle_generation: 1,
         credential_generation: 1,
@@ -2336,6 +2341,7 @@ async fn a_cooldown_about_a_replaced_credential_is_dropped_and_the_pin_survives(
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin_of(&handle).await),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -2370,6 +2376,7 @@ async fn a_cooldown_about_a_replaced_credential_is_dropped_and_the_pin_survives(
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 2,
@@ -2419,6 +2426,7 @@ async fn an_account_recreated_under_a_used_id_inherits_none_of_its_routing_state
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -2553,6 +2561,7 @@ async fn a_delayed_verdict_from_the_previous_holder_leaves_the_new_one_alone() {
         .report(Report::Cooldown {
             account_id: "a".into(),
             row: cooldown_row("a"),
+            refused_share: None,
             pin: None,
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -3760,6 +3769,7 @@ async fn a_failovers_entry_past_its_minute_hands_nothing_on_inside_the_pools_ttl
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(selection.pin.expect("a session pin")),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -5303,6 +5313,7 @@ async fn the_router_broadcasts_pin_cooldown_and_overage_events() {
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -5644,6 +5655,7 @@ fn cooled(account: &str, scope: &str, until: i64, reason: &str, window: &str) ->
             incarnation: 1,
             spend_share: None,
         },
+        refused_share: None,
         pin: None,
         lifecycle_generation: 1,
         credential_generation: 1,
@@ -6327,6 +6339,7 @@ async fn a_fail_over_after_a_cooldown_names_cooldown_in_the_trace() {
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -6417,6 +6430,7 @@ async fn a_fast_row_with_a_pin_invalidates_it_under_fast_lane() {
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -6564,6 +6578,7 @@ async fn a_fail_over_after_a_cooldown_lands_on_the_invalidated_pins_own_burn() {
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin_of(&handle).await),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -6845,9 +6860,14 @@ async fn a_credits_reading_with_room_lifts_the_spent_window_rows_and_leaves_a_mo
 }
 
 /// A refusal of the seat `a` as a whole under `overage`, which is no plan window, so the lift of a spent plan window
-/// leaves the row and the seat's own share decides it.
-fn seat_refused(until: i64) -> Report {
-    cooled("a", "account", until, "rate_limit", "overage")
+/// leaves the row and the seat's own share decides it. `share` is the spend share that the refused response named.
+fn seat_refused(until: i64, share: Option<f64>) -> Report {
+    let mut refusal = cooled("a", "account", until, "rate_limit", "overage");
+    let Report::Cooldown { refused_share, .. } = &mut refusal else {
+        unreachable!("`cooled` builds a cooldown report");
+    };
+    *refused_share = share;
+    refusal
 }
 
 /// The scopes of the rows that the router holds. A case reads them behind each refusal and between two polls, since
@@ -6883,7 +6903,9 @@ async fn a_spend_reading_under_the_share_at_the_refusal_lifts_the_seats_row() {
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
     let mut events = handle.subscribe_events();
     handle.report(credits_at(true, None, Some(97.0), 500)).await;
-    handle.report(seat_refused(1_000 + 5 * HOUR)).await;
+    handle
+        .report(seat_refused(1_000 + 5 * HOUR, Some(0.97)))
+        .await;
     assert_eq!(cooled_scopes(&handle).await, ["account"]);
     handle
         .report(credits_at(true, None, Some(97.0), 2_000))
@@ -6914,7 +6936,7 @@ async fn a_seat_refused_with_no_share_held_lifts_under_one() {
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
     let mut events = handle.subscribe_events();
-    handle.report(seat_refused(1_000 + 5 * HOUR)).await;
+    handle.report(seat_refused(1_000 + 5 * HOUR, None)).await;
     assert_eq!(cooled_scopes(&handle).await, ["account"]);
     handle
         .report(credits_at(true, None, Some(100.0), 2_000))
@@ -6948,7 +6970,9 @@ async fn a_reading_between_the_shares_of_two_refusals_lifts_the_seats_row() {
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
     let mut events = handle.subscribe_events();
     handle.report(credits_at(true, None, Some(90.0), 500)).await;
-    handle.report(seat_refused(1_000 + 5 * HOUR)).await;
+    handle
+        .report(seat_refused(1_000 + 5 * HOUR, Some(0.90)))
+        .await;
     assert_eq!(cooled_scopes(&handle).await, ["account"]);
     handle
         .report(credits_at(true, None, Some(97.0), 1_500))
@@ -6959,7 +6983,9 @@ async fn a_reading_between_the_shares_of_two_refusals_lifts_the_seats_row() {
         "a reading over the first refusal's share leaves the row"
     );
     now.store(2_000, Ordering::SeqCst);
-    handle.report(seat_refused(1_000 + 5 * HOUR)).await;
+    handle
+        .report(seat_refused(1_000 + 5 * HOUR, Some(0.97)))
+        .await;
     assert_eq!(cooled_scopes(&handle).await, ["account"]);
     handle
         .report(credits_at(true, None, Some(95.0), 3_000))
@@ -6972,6 +6998,60 @@ async fn a_reading_between_the_shares_of_two_refusals_lifts_the_seats_row() {
     assert_eq!(
         next_cleared(&mut events).await,
         (CooldownScope::Account, "recovered")
+    );
+}
+
+#[tokio::test]
+async fn a_seats_refusal_that_names_no_share_keeps_the_whole_cap() {
+    let store = seeded_oauth(&["a"]);
+    usage_based_seat(&store, "a");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    handle.report(credits_at(true, None, Some(80.0), 500)).await;
+    handle.report(seat_refused(1_000 + 5 * HOUR, None)).await;
+    assert_eq!(cooled_scopes(&handle).await, ["account"]);
+    handle
+        .report(credits_at(true, None, Some(99.0), 2_000))
+        .await;
+    assert_eq!(
+        cooled_scopes(&handle).await,
+        Vec::<String>::new(),
+        "a refusal that names no share keeps one whatever the state read, so a reading under one lifts the row"
+    );
+}
+
+#[tokio::test]
+async fn a_seats_row_that_a_retry_after_alone_timed_keeps_the_states_share() {
+    let store = seeded_oauth(&["a"]);
+    usage_based_seat(&store, "a");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    handle.report(credits_at(true, None, Some(50.0), 500)).await;
+    handle
+        .report(cooled(
+            "a",
+            "account",
+            1_000 + 30_000,
+            "rate_limit",
+            "retry_after",
+        ))
+        .await;
+    assert_eq!(cooled_scopes(&handle).await, ["account"]);
+    handle
+        .report(credits_at(true, None, Some(50.0), 2_000))
+        .await;
+    assert_eq!(
+        cooled_scopes(&handle).await,
+        ["account"],
+        "a reading at the share the state read leaves the row"
+    );
+    handle
+        .report(credits_at(true, None, Some(40.0), 3_000))
+        .await;
+    assert_eq!(
+        cooled_scopes(&handle).await,
+        Vec::<String>::new(),
+        "a reading under that share lifts the row"
     );
 }
 
@@ -8197,6 +8277,7 @@ async fn a_siblings_fresh_placement_in_the_window_never_consumes_another_agents_
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -8539,6 +8620,7 @@ async fn a_late_fast_429_from_the_lane_the_session_left_never_deletes_its_standa
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(fast),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -8595,6 +8677,7 @@ async fn a_cooldown_reported_with_a_bound_pins_ref_leaves_the_pin() {
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -11567,6 +11650,7 @@ async fn a_cooldown_report_naming_a_marked_pin_clears_its_mark_as_released() {
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(PinRef {
                 key_id: "k".into(),
                 session_id: "s1".into(),
@@ -18171,6 +18255,7 @@ async fn a_fail_over_whose_landing_was_held_names_the_account_left_on_the_next_r
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin_of(&handle).await),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -18759,6 +18844,7 @@ async fn a_classifier_call_inside_a_failover_window_reads_no_failover_and_leaves
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: Some(pin),
             lifecycle_generation: 1,
             credential_generation: 1,
@@ -19416,6 +19502,7 @@ async fn a_placement_that_releases_the_pin_off_a_cooled_account_hands_its_sums_o
                 incarnation: 1,
                 spend_share: None,
             },
+            refused_share: None,
             pin: None,
             incarnation: 1,
             lifecycle_generation: 1,
