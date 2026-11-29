@@ -133,6 +133,8 @@ the first release, 0.1.0.
 - The Peak 5-hour utilization card of the Analytics view lists in its tooltip the accounts that its legend lists.
 - The Analytics bars of moves by fit draw `ending` and `spent` at their place in the router's order, each in an ink of
   its own, the Runway of a candidate inside its wind-down reads a dash, and the verdict `no fit` gains a hover.
+- On the Sessions view a recipe's line under the cause `evicted` says that the cache warming evicted the recipe to make
+  room, and one under `storage limit` that its evictions could not make room.
 
 ## 0.1.0
 
