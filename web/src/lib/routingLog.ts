@@ -1544,8 +1544,9 @@ function rowObstacleChip(c: RecordCandidate, obstacle: NonNullable<RecordCandida
 }
 
 /**
- * The chip of a destination the gate read and found short, where rewrite only and least bad warn and an ending account
- * is neutral, and of a placement's member with no allowance left, in the tone the Pools card gives the word.
+ * The chip of a member whose fit fell short, on a placement's own member and on a move's destination alike: rewrite
+ * only and least bad warn, an ending account is neutral, and a member with no allowance left reads in the tone the
+ * Pools card gives the word.
  */
 const FIT_CHIP: Record<string, { tone: VerdictTone; word: string }> = { ending: { tone: 'neutral', word: 'ending' }, least_bad: { tone: 'warning', word: 'least bad' }, rewrite_only: { tone: 'warning', word: 'rewrite only' }, spent: { tone: 'serious', word: LAST_RESORT_LABEL.spent } };
 
