@@ -119,6 +119,7 @@ the first release, 0.1.0.
 - The Dashboard's bottom row, the day tiles, the routing log's Model column and the Cache warming grid keep their fit in
   a browser that draws a classic scrollbar.
 - A pool warning's link stands in its sentence with no gap ahead of the period.
+- A failed call's toast draws above an open dialog.
 
 ## 0.1.0
 

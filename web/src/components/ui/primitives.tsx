@@ -1,4 +1,4 @@
-import { createContext, forwardRef, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { createContext, forwardRef, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useRouteError } from 'react-router-dom';
 import type { ToastItem } from '@/app/session';
@@ -593,6 +593,28 @@ export function CopyButton({ text, label = 'Copy', size = 'sm' }: { label?: stri
 const HELD_FOCUS = 'a[href], button, input, select, textarea, [tabindex]';
 
 /**
+ * The open modal dialogs, the topmost last. A modal leaves each element outside it inert and under its backdrop, so the
+ * toast draws inside the last one.
+ */
+const openModals: HTMLDialogElement[] = [];
+const modalListeners = new Set<() => void>();
+const topmostModal = (): HTMLDialogElement | null => openModals[openModals.length - 1] ?? null;
+function subscribeModals(listener: () => void): () => void {
+  modalListeners.add(listener);
+  return () => {
+    modalListeners.delete(listener);
+  };
+}
+/** Takes `el` off the stack, and puts it back on top while it stands open, as each `showModal` stacks it. */
+function stackModal(el: HTMLDialogElement, open: boolean): void {
+  const at = openModals.indexOf(el);
+  if (at < 0 && !open) return;
+  if (at >= 0) openModals.splice(at, 1);
+  if (open) openModals.push(el);
+  for (const listener of modalListeners) listener();
+}
+
+/**
  * The outside path of a modal dialog: a backdrop click or the Escape key's `cancel`. While `unsaved` holds, both
  * ask before closing. The X button and a footer's Cancel never pass through here. The element follows `open`, and an
  * element the browser closed by force while `open` still holds shows again.
@@ -646,6 +668,10 @@ function useModalDialog(open: boolean, onClose: () => void, unsaved: boolean) {
     if (!el) return;
     if (open && !el.open) el.showModal();
     if (!open && el.open) el.close();
+    if (!el.open) return;
+    // Every effect run that leaves the element open stacks it, so strict mode's second run stacks it again.
+    stackModal(el, true);
+    return () => stackModal(el, false);
   }, [open]);
   useEffect(() => {
     if (asking || !refocus.current) return;
@@ -679,6 +705,7 @@ function useModalDialog(open: boolean, onClose: () => void, unsaved: boolean) {
     // The browser can close the element over an owner that declined, so the element follows the owner's state again.
     const onElementClose = () => {
       if (latest.current.open && el.isConnected && !el.open) el.showModal();
+      stackModal(el, el.open);
     };
     el.addEventListener('close', onElementClose);
     return () => el.removeEventListener('close', onElementClose);
@@ -1310,10 +1337,12 @@ export function Toast({ onDone, queue }: { onDone: (id: number) => void; queue: 
     const timer = clock.setTimeout(() => done.current(id), dwellMs);
     return () => clock.clearTimeout(timer);
   }, [id, dwellMs, done]);
+  const topmost = useSyncExternalStore(subscribeModals, topmostModal);
   if (!showing) return null;
-  return (
+  const toast = (
     <div className="toast" role="status">
       {showing.message}
     </div>
   );
+  return topmost === null ? toast : createPortal(toast, topmost);
 }

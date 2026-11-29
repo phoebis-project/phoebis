@@ -8387,8 +8387,8 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   const revokedBadge = keyRows()[rowNames.indexOf('desktop')]?.children[2]?.querySelector('.badge')?.textContent?.trim();
   results.push({ name: '/pools revoked key row shows a revoked badge', ok: revokedBadge === 'revoked', missing: [revokedBadge] });
 
-  // A refused move answers inside the Move dialog, which sits in the top layer over the pool dialog, so a toast behind
-  // it would go unseen. It runs before the move below, which takes laptop out of this pool.
+  // A refused move answers inside the Move dialog, which sits over the pool dialog, beside the pool it refused. It runs
+  // before the move below, which takes laptop out of this pool.
   {
     const keyRow = (name) => keyRows().find((tr) => tr.children[0]?.textContent?.trim() === name);
     const laptopRow = () => keyRow('laptop');
@@ -8835,8 +8835,8 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     hours?.dispatchEvent(new window.Event('input', { bubbles: true }));
     await m.settle(150);
   }
-  // A save the router refuses has to reach the operator inside the dialog: the dialog sits in the browser's top layer,
-  // where a toast behind its backdrop would never be seen.
+  // A save the router refuses has to reach the operator inside the dialog, beside the field it refused, since the
+  // transport sends the dialog's save quiet.
   {
     const hours = dlg?.querySelector('input[aria-label="Capture retention in hours"]');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -27209,6 +27209,33 @@ await forView('/keys', async () => {
       JSON.stringify(menu) === JSON.stringify({ open: true, state: 'paused', title: 'Auto reload every 5 s, paused while a menu is open', reads: 0 }) &&
       JSON.stringify(after) === JSON.stringify({ open: false, state: 'on', title: 'Auto reload every 5 s' }),
     missing: [JSON.stringify(dialog), JSON.stringify(closed), JSON.stringify(menu), JSON.stringify(after)],
+  });
+});
+await forView('/keys', async () => {
+  // A modal dialog leaves each element outside it inert and under its backdrop, so a failed call's toast stands inside
+  // the open dialog, and with none open in the shell. The account list is the key dialog's opening read (`accountsRead`
+  // in `web/src/components/KeyDialog.tsx`), which no read of the page shares, so the failure armed ahead of Create key
+  // fails it there. The frozen clock holds the toast until a tick, so the dialog's close moves the same toast.
+  const name = "/keys with the key dialog open a failed call's toast stands inside the dialog, and with none open in the shell";
+  const page = await mount('/keys', { now: CLOCK_ORIGIN });
+  const read = () => {
+    const toasts = [...document.querySelectorAll('.toast')];
+    const dialog = toasts[0]?.closest('dialog') ?? null;
+    return { dialog: dialog?.querySelector('.dialog__title')?.textContent?.trim() ?? null, open: dialog?.hasAttribute('open') ?? null, shell: toasts[0]?.parentElement?.classList.contains('shell') ?? false, text: toasts[0]?.textContent ?? null };
+  };
+  failNextCall('listAccounts', '/admin/accounts', 'the registry is unavailable');
+  [...page.container.querySelectorAll('.filter-bar button')].find((b) => b.textContent?.trim() === 'Create key')?.click();
+  await page.settle(200);
+  const inside = read();
+  buttonIn(openDialogs(page).pop(), 'Cancel')?.click();
+  await page.settle(200);
+  const closed = read();
+  page.unmount();
+  const toast = '/admin/accounts failed: the registry is unavailable';
+  results.push({
+    name,
+    ok: JSON.stringify(inside) === JSON.stringify({ dialog: 'Create key', open: true, shell: false, text: toast }) && JSON.stringify(closed) === JSON.stringify({ dialog: null, open: null, shell: true, text: toast }),
+    missing: [`with the key dialog open ${JSON.stringify(inside)}`, `after its close ${JSON.stringify(closed)}`],
   });
 });
 await forView('/pools', async () => {

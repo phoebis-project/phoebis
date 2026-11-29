@@ -1500,8 +1500,7 @@ export function PoolDialog({
       if (pool) await api.updatePool(pool.id, { ...input, ...guardrailsChange(form.guardrails, opened.guardrails) }, pool.revision);
       else await api.createPool(input);
     } catch (e) {
-      // Stated inside the dialog, which stays open: it sits in the browser's top layer, where a toast raised
-      // behind its backdrop would never be seen, and the edit that was refused is still on screen.
+      // Stated inside the dialog, which stays open, so the refusal reads beside the edit that was refused.
       setBusy(false);
       if (isStaleEdit(e)) {
         // The row moved under the dialog: the edit is about values that are gone, so the operator reloads and
