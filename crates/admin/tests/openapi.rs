@@ -242,10 +242,8 @@ fn example_of<'a>(operation: &'a Value, status: &str, stem: &str) -> &'a Value {
     }
 }
 
-/// The first error of `body` against the answer schema of the operation at `status`, its instance path first. The
-/// schema compiles inside a root that carries the document's `components`, so every `$ref` the document writes
-/// resolves in place.
-fn schema_error(document: &Value, operation_id: &str, status: u16, body: &Value) -> Option<String> {
+/// The answer schema of the operation at `status`.
+fn answer_schema<'a>(document: &'a Value, operation_id: &str, status: u16) -> &'a Value {
     let (_, _, operation) = operations(document)
         .into_iter()
         .find(|(_, _, operation)| operation["operationId"] == operation_id)
@@ -256,6 +254,14 @@ fn schema_error(document: &Value, operation_id: &str, status: u16, body: &Value)
         schema.is_object(),
         "{operation_id} {status} declares no JSON schema"
     );
+    schema
+}
+
+/// The first error of `body` against the answer schema of the operation at `status`, its instance path first. The
+/// schema compiles inside a root that carries the document's `components`, so every `$ref` the document writes
+/// resolves in place.
+fn schema_error(document: &Value, operation_id: &str, status: u16, body: &Value) -> Option<String> {
+    let schema = answer_schema(document, operation_id, status);
     let root = serde_json::json!({
         "components": document["components"],
         "$defs": { "answer": schema },
@@ -267,6 +273,113 @@ fn schema_error(document: &Value, operation_id: &str, status: u16, body: &Value)
         .validate(body)
         .err()
         .map(|e| format!("at {:?}: {e}", e.instance_path().as_str()))
+}
+
+/// Whether `value` fits `schema`, compiled once per schema inside a root that carries the document's `components`.
+fn fits(
+    document: &Value,
+    validators: &mut BTreeMap<String, jsonschema::Validator>,
+    schema: &Value,
+    value: &Value,
+) -> bool {
+    validators
+        .entry(schema.to_string())
+        .or_insert_with(|| {
+            let root = serde_json::json!({
+                "components": document["components"],
+                "$defs": { "branch": schema },
+                "$ref": "#/$defs/branch",
+            });
+            jsonschema::validator_for(&root).expect("a member of the document compiles")
+        })
+        .is_valid(value)
+}
+
+/// The pointer of the first member that `value` leaves out although its schema admits null. A route writes a member
+/// of that schema as null, so a capture without it lost a member that the type writes, and the validator passes the
+/// capture since the member is optional. The walk follows a `$ref`, each member of an `allOf`, an array's `items` and
+/// a map's `additionalProperties`. At a `oneOf` or an `anyOf` it takes the one member that the value fits, since a row
+/// of one kind leaves out the members of another.
+fn omitted_nullable(
+    document: &Value,
+    validators: &mut BTreeMap<String, jsonschema::Validator>,
+    schema: &Value,
+    value: &Value,
+    pointer: &str,
+) -> Option<String> {
+    if value.is_null() {
+        return None;
+    }
+    if let Some(reference) = schema["$ref"].as_str() {
+        let name = reference.rsplit('/').next().unwrap();
+        let target = &document["components"]["schemas"][name];
+        return omitted_nullable(document, validators, target, value, pointer);
+    }
+    for member in schema["allOf"].as_array().into_iter().flatten() {
+        if let Some(found) = omitted_nullable(document, validators, member, value, pointer) {
+            return Some(found);
+        }
+    }
+    for key in ["anyOf", "oneOf"] {
+        let Some(members) = schema[key].as_array() else {
+            continue;
+        };
+        let values: Vec<&Value> = members.iter().filter(|m| m["type"] != "null").collect();
+        let member = match values.as_slice() {
+            [one] => one,
+            _ => values
+                .iter()
+                .find(|m| fits(document, validators, m, value))
+                .unwrap_or_else(|| panic!("{pointer}: the value fits no member of its {key}")),
+        };
+        if let Some(found) = omitted_nullable(document, validators, member, value, pointer) {
+            return Some(found);
+        }
+    }
+    match value {
+        Value::Object(members) => {
+            let properties = schema["properties"].as_object();
+            for (name, property) in properties.into_iter().flatten() {
+                let below = format!("{pointer}/{name}");
+                let found = match members.get(name) {
+                    None if admits_null(property) => Some(below),
+                    None => None,
+                    Some(member) => {
+                        omitted_nullable(document, validators, property, member, &below)
+                    }
+                };
+                if found.is_some() {
+                    return found;
+                }
+            }
+            let rest = &schema["additionalProperties"];
+            if !rest.is_object() {
+                return None;
+            }
+            members
+                .iter()
+                .filter(|(name, _)| !properties.is_some_and(|p| p.contains_key(*name)))
+                .find_map(|(name, member)| {
+                    omitted_nullable(
+                        document,
+                        validators,
+                        rest,
+                        member,
+                        &format!("{pointer}/{name}"),
+                    )
+                })
+        }
+        Value::Array(items) => items.iter().enumerate().find_map(|(i, item)| {
+            omitted_nullable(
+                document,
+                validators,
+                &schema["items"],
+                item,
+                &format!("{pointer}/{i}"),
+            )
+        }),
+        _ => None,
+    }
 }
 
 #[tokio::test]
@@ -639,6 +752,7 @@ async fn every_fixture_validates_against_the_answer_schema_its_table_row_names()
     }
     files.sort();
     let mut seen = BTreeSet::new();
+    let mut validators = BTreeMap::new();
     for path in &files {
         let stem = path.file_stem().unwrap().to_str().unwrap();
         seen.insert(stem);
@@ -668,6 +782,14 @@ async fn every_fixture_validates_against_the_answer_schema_its_table_row_names()
         );
         if let Some(error) = schema_error(&document, operation_id, status, &file["body"]) {
             panic!("{stem}.json does not fit {operation_id} {status} {error}");
+        }
+        let schema = answer_schema(&document, operation_id, status);
+        if let Some(pointer) =
+            omitted_nullable(&document, &mut validators, schema, &file["body"], "")
+        {
+            panic!(
+                "{stem}.json leaves out {pointer}, which {operation_id} {status} admits as null"
+            );
         }
     }
     let rows: BTreeSet<&str> = table.keys().copied().collect();

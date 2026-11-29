@@ -47,7 +47,6 @@ pub(crate) struct KeepaliveOverview {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OverviewLimits {
     pub agents: Limit,
@@ -56,7 +55,6 @@ pub(crate) struct OverviewLimits {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Limit {
     pub count: usize,
@@ -65,7 +63,6 @@ pub(crate) struct Limit {
 
 /// One pool's keepalive day.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoolKeepalive {
     /// The requests a probe kept warm.
@@ -82,7 +79,6 @@ pub(crate) struct PoolKeepalive {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct IdleReturn {
     pub from_seconds: u64,
@@ -288,30 +284,4 @@ pub(crate) async fn overview(
         probes_24h: probes,
     })
     .into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::openapi::round_trip::{round_trips, round_trips_each};
-    use crate::openapi::{AgentCountsView, ProbeCountsView, RecipeViewSchema};
-
-    /// The overview with its two mirrored fields typed as the mirrors, so the whole body round trips.
-    #[derive(serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct OverviewTwin {
-        agents: AgentCountsView,
-        bus_gaps: u64,
-        expired_between_turns_24h: u64,
-        instance_mismatches: u64,
-        last_bus_gap_at: Option<i64>,
-        limits: super::OverviewLimits,
-        pools: Vec<super::PoolKeepalive>,
-        probes_24h: ProbeCountsView,
-    }
-
-    #[test]
-    fn the_keepalive_fixtures_round_trip_through_their_declared_types_and_mirrors() {
-        round_trips::<OverviewTwin>("keepalive_overview");
-        round_trips_each::<RecipeViewSchema>("keepalive_recipes", &["recipes", "*"]);
-    }
 }

@@ -128,7 +128,6 @@ impl Modify for Bearer {
 
 /// Every refusal's body.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ErrorBody {
     /// The message, as the refusal spells it.
@@ -286,7 +285,6 @@ pub(crate) struct RouterUnavailable(ErrorBody);
 pub(crate) struct RegistryUnavailable(ErrorBody);
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AgentCountsView {
     pub busy: u64,
@@ -296,7 +294,6 @@ pub(crate) struct AgentCountsView {
 
 /// The probe counts by outcome.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProbeCountsView {
     pub failed: u64,
@@ -313,7 +310,6 @@ pub(crate) struct ProbeCountsView {
 /// An agent's recipe. `probes_today` and `credited_today` count from midnight UTC and read 0 on a day that has
 /// neither yet.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecipeViewSchema {
     /// The pinned account.
@@ -354,7 +350,6 @@ pub(crate) struct RecipeViewSchema {
 /// One entry of a model rule list: the pattern, checked as the routing page's model rules say, and whether it
 /// denies the models it matches.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelRuleView {
     pub pattern: String,
@@ -363,7 +358,6 @@ pub(crate) struct ModelRuleView {
 
 /// Per claude.ai feature, the id of the account its calls act under, or null for none.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FeatureAccountIdsView {
     pub artifacts: Option<String>,
@@ -401,7 +395,6 @@ impl From<&FeatureOverride> for KeyFeatureAccountView {
 
 /// A key's value for each claude.ai feature.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeyFeatureAccountsView {
     pub artifacts: KeyFeatureAccountView,
@@ -475,7 +468,6 @@ impl From<&Condition> for ConditionView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeepalivePolicyView {
     pub enabled: bool,
@@ -490,7 +482,6 @@ pub(crate) struct KeepalivePolicyView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResolvedCeilingsView {
     pub break_even_seconds: RangeView,
@@ -501,7 +492,6 @@ pub(crate) struct ResolvedCeilingsView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RangeView {
     pub min: f64,
@@ -509,7 +499,6 @@ pub(crate) struct RangeView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CacheTtlPolicyView {
     pub enabled: bool,
@@ -522,7 +511,6 @@ pub(crate) struct CacheTtlPolicyView {
 
 /// One rule set: the TTL by branch, with per-model overrides.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TtlRulesView {
     /// `5m` or `1h`.
@@ -536,7 +524,6 @@ pub(crate) struct TtlRulesView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelTtlView {
     /// `5m` or `1h`.
@@ -550,7 +537,6 @@ pub(crate) struct ModelTtlView {
 
 /// One bucket of a pool's traffic.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TrafficBucketView {
     pub at: i64,
@@ -569,7 +555,6 @@ pub(crate) struct TrafficBucketView {
 
 /// One model's list prices, each cell per million tokens.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelRowView {
     pub input: f64,
@@ -588,7 +573,6 @@ pub(crate) struct ModelRowView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelPriceView {
     pub input: f64,
@@ -599,7 +583,6 @@ pub(crate) struct ModelPriceView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LongContextView {
     /// The prompt length in tokens past which the five cells apply.
@@ -613,7 +596,6 @@ pub(crate) struct LongContextView {
 
 /// Every key of the subscription cost model but `unit`, which the envelope carries once.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubscriptionCostsView {
     /// The revision's `effective` as its file wrote it, a date `YYYY-MM-DD` or an instant `YYYY-MM-DDTHH:MM:SSZ`.
@@ -637,7 +619,6 @@ pub(crate) struct SubscriptionCostsView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnitView {
     pub tier: String,
@@ -645,7 +626,6 @@ pub(crate) struct UnitView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CapacityView {
     pub five_hour: Option<f64>,
@@ -653,7 +633,6 @@ pub(crate) struct CapacityView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PeakView {
     pub capacity_factor: PerWindowView,
@@ -665,7 +644,6 @@ pub(crate) struct PeakView {
 
 /// The peak's factor on each shared window, both always set.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PerWindowView {
     pub five_hour: f64,
@@ -673,7 +651,6 @@ pub(crate) struct PerWindowView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TypeMultiplierView {
     pub cache_read: f64,
@@ -684,7 +661,6 @@ pub(crate) struct TypeMultiplierView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelWindowView {
     pub capacity_factor: f64,
@@ -694,7 +670,6 @@ pub(crate) struct ModelWindowView {
 /// A regime: the entrypoints it prices, and the capacity rows and band factor it sets in place of the base ones. A
 /// tier it leaves out prices at the base row.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegimeView {
     pub entrypoints: Vec<String>,
@@ -705,14 +680,12 @@ pub(crate) struct RegimeView {
 
 /// The band factor a regime sets on each shared window, read inside the base band's hours.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegimePeakView {
     pub capacity_factor: PerWindowView,
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OverrideView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -724,7 +697,6 @@ pub(crate) struct OverrideView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TypeOverrideView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -746,7 +718,6 @@ pub(crate) struct TypeOverrideView {
 
 /// One group of the breakdown.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BreakdownRow {
     /// Under `group_by=key` the key's id for the key that holds it now and `<id>@<generation>` for rows an earlier
@@ -767,11 +738,13 @@ pub(crate) struct BreakdownRow {
     pub label: String,
     /// The key's id under `group_by=key`. Absent for another dimension.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub key_id: Option<String>,
     /// An earlier holder's `created_at` in Unix milliseconds, 0 for a generation with no creation time. The label
     /// carries no instant, so a reader formats this one in its own zone. Absent for the key that holds the id now and
     /// for another dimension.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub key_created_at: Option<i64>,
     pub requests: u64,
     pub succeeded: u64,
@@ -872,7 +845,6 @@ pub(crate) struct BreakdownRow {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TokenSplitView {
     pub cache_read: u64,
@@ -889,7 +861,6 @@ pub(crate) struct TokenSplitView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CostSplitView {
     pub cache_read: f64,
@@ -905,7 +876,6 @@ pub(crate) struct CostSplitView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HistogramsView {
     pub duration_ms: Vec<u64>,
@@ -915,7 +885,6 @@ pub(crate) struct HistogramsView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QuartetView {
     pub p50: Option<f64>,
@@ -925,7 +894,6 @@ pub(crate) struct QuartetView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PercentilesView {
     pub duration_ms: QuartetView,
@@ -935,7 +903,6 @@ pub(crate) struct PercentilesView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeptWarmView {
     pub requests: u64,
@@ -954,7 +921,6 @@ pub(crate) struct KeptWarmView {
 
 /// The read and write halves of a group's cache in the Pro-week figure.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CacheEquivalentView {
     pub read: f64,
@@ -963,7 +929,6 @@ pub(crate) struct CacheEquivalentView {
 
 /// The probe rows in the Pro-week figure and the wasted probes' own counts priced in it, 0 where none was wasted.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProbeEquivalentView {
     pub cost: f64,
@@ -972,7 +937,6 @@ pub(crate) struct ProbeEquivalentView {
 
 /// One bucket of the series: the groups of the bucket, each a breakdown row.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SeriesPointView {
     pub at: i64,
@@ -999,7 +963,6 @@ pub(crate) struct HourPointView {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FastCells {
     pub input_per_m: f64,
@@ -1010,7 +973,6 @@ pub(crate) struct FastCells {
 }
 
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LongContextCells {
     /// The prompt length in tokens past which the five cells apply.
@@ -1195,78 +1157,14 @@ pub(crate) fn document(text: Bytes) -> Response {
 }
 
 #[cfg(test)]
-pub(crate) mod round_trip {
-    use serde::de::DeserializeOwned;
-    use serde::Serialize;
-    use serde_json::Value;
-
-    /// The committed body of a route fixture.
-    pub(crate) fn fixture(stem: &str) -> Value {
-        let (_, _, text) = super::FIXTURES
-            .iter()
-            .find(|(name, ..)| *name == stem)
-            .unwrap_or_else(|| panic!("{stem}.json is not among the embedded fixtures"));
-        let file: Value = serde_json::from_str(text).unwrap();
-        file["body"].clone()
-    }
-
-    /// The fixture's body deserializes into the declared type with no unknown field and serializes back to the
-    /// same value, so the declared type and the captured answer cannot part. The compare is `Value` equality,
-    /// order-insensitive: the key order is the capture harness's business.
-    pub(crate) fn round_trips<T: DeserializeOwned + Serialize>(stem: &str) {
-        let body = fixture(stem);
-        let typed: T = serde_json::from_value(body.clone())
-            .unwrap_or_else(|e| panic!("{stem}.json does not fit the declared type: {e}"));
-        assert_eq!(serde_json::to_value(&typed).unwrap(), body, "{stem}.json");
-    }
-
-    /// Every value at `path` in the fixture's body (a key per segment, `*` for each element of an array or each
-    /// value of an object) round trips through `T` with no unknown field: the mirror of a type another crate owns is
-    /// held to that type here, since the view's own field keeps the source type and serializes it as it is.
-    pub(crate) fn round_trips_each<T: DeserializeOwned + Serialize>(stem: &str, path: &[&str]) {
-        fn walk<'a>(v: &'a Value, path: &[&str], out: &mut Vec<&'a Value>) {
-            match path.split_first() {
-                None => out.push(v),
-                Some((&"*", rest)) => match v {
-                    Value::Array(items) => items.iter().for_each(|e| walk(e, rest, out)),
-                    Value::Object(members) => members.values().for_each(|e| walk(e, rest, out)),
-                    _ => panic!("{v} is neither an array nor an object"),
-                },
-                Some((key, rest)) => walk(&v[*key], rest, out),
-            }
-        }
-        let body = fixture(stem);
-        let mut values = Vec::new();
-        walk(&body, path, &mut values);
-        assert!(!values.is_empty(), "{stem}.json holds nothing at {path:?}");
-        for value in values {
-            let typed: T = serde_json::from_value(value.clone())
-                .unwrap_or_else(|e| panic!("{stem}.json at {path:?} does not fit the mirror: {e}"));
-            assert_eq!(
-                &serde_json::to_value(&typed).unwrap(),
-                value,
-                "{stem}.json at {path:?}"
-            );
-        }
-    }
-
-    /// A fully set `source` serializes and deserializes through the mirror `T` with no unknown field and back to the
-    /// same value, so a mirror the capture never reaches is still held to its source type.
-    pub(crate) fn round_trips_source<S: Serialize, T: DeserializeOwned + Serialize>(source: S) {
-        let value = serde_json::to_value(&source).unwrap();
-        let typed: T = serde_json::from_value(value.clone())
-            .unwrap_or_else(|e| panic!("the source does not fit the mirror: {e}"));
-        assert_eq!(serde_json::to_value(&typed).unwrap(), value);
-    }
-}
-
-#[cfg(test)]
 mod tests {
-    use super::round_trip::round_trips_source;
+    use std::collections::BTreeSet;
+
     use super::{ModelTtlView, OverrideView, TypeOverrideView};
     use indexmap::IndexMap;
     use phoebis_ledger::{Override, TypeOverride};
     use phoebis_relay::{CacheTtl, ModelTtl};
+    use utoipa::PartialSchema;
 
     fn every_cell() -> TypeOverride {
         TypeOverride {
@@ -1278,22 +1176,37 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_model_ttl_with_every_field_set_round_trips_through_its_mirror() {
-        round_trips_source::<_, ModelTtlView>(ModelTtl {
-            main: CacheTtl::OneHour,
-            model: "claude-opus-4-6".to_string(),
-            subagent: CacheTtl::FiveMinutes,
-        });
-    }
-
-    /// The members a source serializes. An all-optional mirror reads a missing key as unset, so a member the source
-    /// drops still round trips, and the count of a fully set source is what catches it.
-    fn members(source: &impl serde::Serialize) -> usize {
+    /// The members a fully set source writes. No captured answer holds a per-model TTL or an override, so these cases
+    /// alone hold each mirror's schema to the members of its source.
+    fn members(source: &impl serde::Serialize) -> BTreeSet<String> {
         serde_json::to_value(source)
             .unwrap()
             .as_object()
-            .map_or(0, serde_json::Map::len)
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    /// The members a mirror's schema lists.
+    fn properties<T: PartialSchema>() -> BTreeSet<String> {
+        let schema = serde_json::to_value(T::schema()).unwrap();
+        schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_model_ttl_with_every_field_set_round_trips_through_its_mirror() {
+        let source = ModelTtl {
+            main: CacheTtl::OneHour,
+            model: "claude-opus-4-6".to_string(),
+            subagent: CacheTtl::FiveMinutes,
+        };
+        assert_eq!(members(&source), properties::<ModelTtlView>());
     }
 
     #[test]
@@ -1305,22 +1218,12 @@ mod tests {
                 ("seven_day".to_string(), 0.75),
             ])),
         };
-        assert_eq!(
-            members(&source),
-            2,
-            "the two members of Override, each set here"
-        );
-        round_trips_source::<_, OverrideView>(source);
+        assert_eq!(members(&source), properties::<OverrideView>());
     }
 
     #[test]
     fn a_type_override_with_every_cell_set_round_trips_through_its_mirror() {
-        assert_eq!(
-            members(&every_cell()),
-            5,
-            "the five cells of TypeOverride, each set here"
-        );
-        round_trips_source::<_, TypeOverrideView>(every_cell());
+        assert_eq!(members(&every_cell()), properties::<TypeOverrideView>());
     }
 
     #[test]

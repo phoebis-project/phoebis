@@ -2605,7 +2605,6 @@ pub(crate) async fn account_context(
 
 /// The accounts, one row each.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountList {
     /// Each row carries the account's fields, the same shape `GET /admin/accounts/{id}` answers at the top level.
@@ -2614,7 +2613,6 @@ pub(crate) struct AccountList {
 
 /// An account as the registry, the router and the ledger see it.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Account {
     pub id: String,
@@ -2686,7 +2684,6 @@ pub(crate) struct Account {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountIdentity {
     pub email: String,
@@ -2696,7 +2693,6 @@ pub(crate) struct AccountIdentity {
 
 /// The credential's standing.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountCredential {
     pub access_expires_at: i64,
@@ -2710,7 +2706,6 @@ pub(crate) struct AccountCredential {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Cooldown {
     pub scope: String,
@@ -2721,7 +2716,6 @@ pub(crate) struct Cooldown {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Overage {
     pub in_use: bool,
@@ -2732,7 +2726,6 @@ pub(crate) struct Overage {
 
 /// Seven values read off the stored profile document as they are.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountProfile {
     /// Usually a string, null when the document lacks it.
@@ -2754,7 +2747,6 @@ pub(crate) struct AccountProfile {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountSubscription {
     /// The plan the stored profile resolves to: `free`, `pro`, `max_5x`, `max_20x`, `max` (a Max organization whose
@@ -2773,7 +2765,6 @@ pub(crate) struct AccountSubscription {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountWindow {
     pub id: String,
@@ -2800,7 +2791,6 @@ pub(crate) struct AccountWindow {
 
 /// The slow-down entry the account's last pinned selection wrote, the figures its holds apply.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountSlowDownView {
     /// The burn the 5-hour window can still carry to its reset over the demand, from 0 to 1: under 1 the account is
@@ -2828,7 +2818,6 @@ pub(crate) struct AccountSlowDownView {
 
 /// The fast lane's input and output buckets as the router last read them off an answer's head.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FastLane {
     pub input: Option<LaneReading>,
@@ -2836,7 +2825,6 @@ pub(crate) struct FastLane {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LaneReading {
     pub utilization: f64,
@@ -2846,7 +2834,6 @@ pub(crate) struct LaneReading {
 
 /// An account's one-time limit resets, as the block's last read and the claims since left them.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountLimitResets {
     /// Epoch milliseconds: the block's cooldown while it lies after the route's clock, else null.
@@ -2871,7 +2858,6 @@ pub(crate) struct AccountLimitResets {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountLimitResetGrant {
     /// The window names that block the grant, in the router's names, empty where none.
@@ -2938,7 +2924,6 @@ pub(crate) struct LimitResetUse {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExtraUsage {
     pub currency: Option<String>,
@@ -2953,7 +2938,6 @@ pub(crate) struct ExtraUsage {
 
 /// A usage-based seat's spend window: the poll's amounts, the newest share and the window's reset.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Spend {
     /// Null while no polled row of the last day carries the amounts.
@@ -2974,7 +2958,6 @@ pub(crate) struct Spend {
 
 /// The polled row's `spend` figures, or its `extra_usage` amounts where the body carried no `spend` object.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SpendAmounts {
     pub currency: String,
@@ -2988,7 +2971,6 @@ pub(crate) struct SpendAmounts {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoolMembership {
     pub pool_id: String,
@@ -2996,7 +2978,6 @@ pub(crate) struct PoolMembership {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RequestCounts {
     pub last_24h: u64,
@@ -3006,7 +2987,6 @@ pub(crate) struct RequestCounts {
 
 /// The poll's standing on an `oauth` account, as `GET /admin/accounts/{id}/usage` answers it.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UsageStanding {
     pub error: Option<String>,
@@ -3019,7 +2999,6 @@ pub(crate) struct UsageStanding {
 /// The poll's standing. The instants are Unix milliseconds, `backoff_since` null outside a run of 429s and
 /// `next_attempt_at` null once the account's next slot may ask it.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PollStatusView {
     pub backoff_since: Option<i64>,

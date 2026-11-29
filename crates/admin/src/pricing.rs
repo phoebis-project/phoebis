@@ -156,24 +156,3 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>) -> Response {
     ))
     .into_response()
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::openapi::round_trip::round_trips_each;
-    use crate::openapi::{ModelRowView, SubscriptionCostsView, UnitView};
-
-    #[test]
-    fn the_pricing_fixture_round_trips_through_the_mirrors() {
-        round_trips_each::<ModelRowView>("pricing", &["api_prices", "content", "models", "*"]);
-        round_trips_each::<UnitView>("pricing", &["subscription_costs", "unit"]);
-        round_trips_each::<SubscriptionCostsView>("pricing", &["subscription_costs", "content"]);
-        round_trips_each::<ModelRowView>(
-            "pricing",
-            &["api_prices", "revisions", "*", "content", "models", "*"],
-        );
-        round_trips_each::<SubscriptionCostsView>(
-            "pricing",
-            &["subscription_costs", "revisions", "*", "content"],
-        );
-    }
-}

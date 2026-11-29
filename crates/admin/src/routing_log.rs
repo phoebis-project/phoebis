@@ -63,10 +63,9 @@ enum PageRow {
 }
 
 /// One row of the page.
-// Declared for the document and the tests, since the route answers its rows as `PageRow`.
-#[cfg_attr(not(test), expect(dead_code))]
+// Declared for the document, since the route answers its rows as `PageRow`.
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(untagged)]
 pub(crate) enum Row {
     Decision(Box<DecisionRow>),
@@ -78,9 +77,8 @@ pub(crate) enum Row {
 /// with a null `unit`. A request that passed an account over at its cap after a wait that freed, as when another
 /// request took the freed slot, reads the same `answer`.
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DecisionRow {
     /// `decision`.
@@ -141,9 +139,8 @@ pub(crate) struct DecisionRow {
 }
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryBy {
     /// `rule`, `rung`, `strategy`, `hold`, `exhaustion`, `refusal` or `none`.
@@ -157,9 +154,8 @@ pub(crate) struct SummaryBy {
 }
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryFact {
     pub key: String,
@@ -172,10 +168,8 @@ pub(crate) struct SummaryFact {
 }
 
 /// A fact's value in its bare JSON form: a boolean, a number, a word or a list of words.
-// Declared for the document and the tests, since the route answers a decision row as a JSON value.
-#[cfg_attr(not(test), expect(dead_code))]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
-#[cfg_attr(test, serde(untagged))]
+// Declared for the document, since the route answers a decision row as a JSON value.
+#[expect(dead_code)]
 pub(crate) enum FactValue {
     Bool(bool),
     Int(i64),
@@ -207,9 +201,8 @@ impl utoipa::PartialSchema for FactValue {
 impl ToSchema for FactValue {}
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FactEntity {
     /// One of `account`, `key`, `pool` or `model`.
@@ -219,9 +212,8 @@ pub(crate) struct FactEntity {
 }
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryScore {
     pub account_id: String,
@@ -231,9 +223,8 @@ pub(crate) struct SummaryScore {
 
 /// Where a fresh placement's account came from.
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryPlacement {
     /// `content` (the deepest message boundary), `static` (the deepest static boundary) or `with_main` (the parent
@@ -247,9 +238,8 @@ pub(crate) struct SummaryPlacement {
 }
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryWarmth {
     pub verdict: String,
@@ -257,9 +247,8 @@ pub(crate) struct SummaryWarmth {
 }
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryHold {
     pub account_id: String,
@@ -286,13 +275,13 @@ pub(crate) struct SummaryHold {
     pub cycle_ms: Option<i64>,
     /// The request whose head the hold waited for. Set under `rewrite`, absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub waits_for: Option<String>,
 }
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryExhaustion {
     pub kind: String,
@@ -305,13 +294,13 @@ pub(crate) struct SummaryExhaustion {
     pub obstacle: Option<String>,
     /// The HTTP status of the exhaustion's answer. Absent on a row of an earlier build.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub status: Option<u16>,
 }
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryRefusal {
     /// The refusal's kind: `key` for the router's own refusals, a resolve refusal among them, `client` for the relay's
@@ -325,9 +314,8 @@ pub(crate) struct SummaryRefusal {
 }
 
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CacheFacts {
     pub hit: bool,
@@ -338,7 +326,6 @@ pub(crate) struct CacheFacts {
 
 /// An event row.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EventRow {
     /// `event`.
@@ -374,9 +361,8 @@ pub(crate) struct Counts {
 /// of it. The record holds what the engine read, in the order it read it, and what it wrote. Every entity is its
 /// id, and no credential, token or message content is in it.
 // The served document reads the type's schema, and no route builds a value.
-#[cfg_attr(not(test), expect(dead_code))]
+#[expect(dead_code)]
 #[derive(ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize, serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DecisionRecord {
     pub request_id: String,
@@ -738,26 +724,5 @@ pub(crate) async fn record(
         Ok(Some(record)) => Json(record).into_response(),
         Ok(None) => missing(),
         Err(e) => ledger_failure(e),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::openapi::round_trip::{fixture, round_trips};
-
-    use super::{DecisionRecord, Row};
-
-    #[test]
-    fn the_routing_log_fixtures_round_trip_through_their_declared_types() {
-        round_trips::<DecisionRecord>("decision");
-        for row in fixture("routing_log")["rows"].as_array().unwrap() {
-            let typed: Row = serde_json::from_value(row.clone())
-                .unwrap_or_else(|e| panic!("{row} does not fit a declared row: {e}"));
-            assert_eq!(serde_json::to_value(&typed).unwrap(), *row);
-            assert!(matches!(
-                (&typed, row["type"].as_str()),
-                (Row::Decision(_), Some("decision")) | (Row::Event(_), Some("event"))
-            ));
-        }
     }
 }

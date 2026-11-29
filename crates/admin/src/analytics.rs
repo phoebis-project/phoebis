@@ -313,7 +313,6 @@ pub(crate) fn ledger_failure(error: LedgerError) -> Response {
 /// The series bucketed to the range. Under `group_by=key` a point's `groups` entries carry `key` in the same form
 /// as the breakdown route's key row. Each entry carries the breakdown row's `cost_shares`, `plan_requests` and
 /// `plan_output_tokens` under the same rules, summed over the bucket's rows.
-// `GroupRow` serializes alone, so the series does too and the test-only `SeriesTwin` carries the round trip.
 #[derive(serde::Serialize, ToSchema)]
 pub(crate) struct Series {
     pub from: i64,
@@ -401,7 +400,6 @@ pub(crate) async fn series(
 }
 
 /// The breakdown per group.
-// `GroupRow` serializes alone, so the breakdown does too and the test-only `BreakdownTwin` carries the round trip.
 #[derive(serde::Serialize, ToSchema)]
 pub(crate) struct Breakdown {
     pub from: i64,
@@ -499,14 +497,12 @@ fn bound_shares(
 
 /// One row per budgeted period of a pool member.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Budgets {
     pub members: Vec<BudgetMember>,
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BudgetMember {
     pub pool_id: String,
@@ -569,7 +565,6 @@ pub(crate) async fn budgets(State(state): State<Arc<AdminState>>) -> Response {
 
 /// One row per rung reached.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Placements {
     pub from: i64,
@@ -578,7 +573,6 @@ pub(crate) struct Placements {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlacementRow {
     /// `content`, `static`, or `with_main`.
@@ -688,7 +682,6 @@ fn raise_peak(row: &mut AccountRollupRow, window: &str, utilization: f64) {
 
 /// The account rollups over the range.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AnalyticsAccounts {
     pub from: i64,
@@ -697,7 +690,6 @@ pub(crate) struct AnalyticsAccounts {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountRollup {
     pub account_id: String,
@@ -711,7 +703,6 @@ pub(crate) struct AccountRollup {
 /// The account's peaks over the range, each the highest of the same peak among its listed hours, so an hour's
 /// highest quota sample counts as its attempts' heads do (`RollupHour`).
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RollupPeak {
     pub five_hour: Option<f64>,
@@ -720,7 +711,6 @@ pub(crate) struct RollupPeak {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RollupPins {
     pub created: u64,
@@ -732,7 +722,6 @@ pub(crate) struct RollupPins {
 /// zero counts. A peak is the larger of the highest utilization the attempts' heads carried in the hour and the hour's
 /// highest quota sample of the peak's window, null where the hour holds neither.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RollupHour {
     pub hour: i64,
@@ -781,7 +770,6 @@ fn windows_schema() -> utoipa::openapi::schema::Object {
 /// sample's instant toward the window's reset, or toward the account's subscription end when that comes first, null
 /// with the utilization for a sample that reported the reset alone.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WindowSample {
     pub utilization: Option<f64>,
@@ -921,7 +909,6 @@ pub(crate) async fn accounts(
 /// do a plan-funded row's list dollars in `plan_usd` beside the billed dollars in `usd`. A group none of whose rows in
 /// the range holds a token answers no point.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Burn {
     pub from: i64,
@@ -935,7 +922,6 @@ pub(crate) struct Burn {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BurnPoint {
     pub at: i64,
@@ -1162,7 +1148,6 @@ pub(crate) async fn burn(
 
 /// The reconciled windows of the trailing 30 days, newest first.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Reconciliations {
     pub reconciliations: Vec<Reconciliation>,
@@ -1174,7 +1159,6 @@ pub(crate) struct Reconciliations {
 /// One completed window of an account: the rise its readings showed against the share the router priced for its own
 /// plan-funded attempts completed between those readings, each under its own regime.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Reconciliation {
     pub account_id: String,
@@ -1253,7 +1237,6 @@ pub(crate) async fn reconciliations(
 /// model and category, the largest count first and then the model and the category, beside the requests in range
 /// that presented a fallback credit.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RefusalCategories {
     pub from: i64,
@@ -1268,7 +1251,6 @@ pub(crate) struct RefusalCategories {
 
 /// One model and category's refused requests over the range.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RefusalCategoryRow {
     /// The request's canonical model, the name the `models` filter reads.
@@ -1354,7 +1336,6 @@ pub(crate) async fn refusal_categories(
 /// `window_reset` events, and before each used limit reset or plan change that cleared a window, read off the stored
 /// `window_dropped` events, both of which the request retention bounds.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnusedAllowance {
     pub from: i64,
@@ -1366,7 +1347,6 @@ pub(crate) struct UnusedAllowance {
 
 /// One subscription account's weekly windows over the range.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnusedAllowanceAccount {
     pub account_id: String,
@@ -1381,7 +1361,6 @@ pub(crate) struct UnusedAllowanceAccount {
 
 /// One weekly window's resets over the range.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnusedAllowanceWindow {
     /// `seven_day` or `seven_day_<model>`.
@@ -1398,7 +1377,6 @@ pub(crate) struct UnusedAllowanceWindow {
 /// One reset of the window, a used limit reset or a plan change that cleared it, or the account's term end read as a
 /// reset.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnusedAllowanceReset {
     /// The window's reset instant, epoch milliseconds: the unchanged reset of the week the drop fell in for a `claim`
@@ -1535,7 +1513,6 @@ pub(crate) async fn unused_allowance(
 
 /// The rewrite tokens per bucket, the moves over the range and the slow-down's held time per bucket.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Rewrites {
     pub from: i64,
@@ -1552,7 +1529,6 @@ pub(crate) struct Rewrites {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HeldPoint {
     pub at: i64,
@@ -1563,7 +1539,6 @@ pub(crate) struct HeldPoint {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RewritePoint {
     pub at: i64,
@@ -1651,7 +1626,6 @@ pub(crate) async fn rewrites(
 
 /// The guardrail matches of the range.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuardrailCounts {
     pub from: i64,
@@ -1662,7 +1636,6 @@ pub(crate) struct GuardrailCounts {
 
 /// One guardrail's matches over the range.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuardrailCount {
     pub id: String,
@@ -1726,79 +1699,4 @@ pub(crate) async fn guardrails(
             .collect(),
     })
     .into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        AnalyticsAccounts, Budgets, Burn, GuardrailCounts, Placements, Reconciliations,
-        RefusalCategories, Rewrites, UnusedAllowance, WindowSample,
-    };
-    use crate::openapi::round_trip::{fixture, round_trips};
-    use crate::openapi::{BreakdownRow, SeriesPointView};
-
-    /// The breakdown with its rows typed as the mirror, so the whole body round trips.
-    #[derive(serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct BreakdownTwin {
-        from: i64,
-        to: i64,
-        group_by: String,
-        rows: Vec<BreakdownRow>,
-    }
-
-    /// The series with its points typed as the mirror, so the whole body round trips.
-    #[derive(serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct SeriesTwin {
-        from: i64,
-        to: i64,
-        bucket_seconds: i64,
-        group_by: String,
-        points: Vec<SeriesPointView>,
-        input_transformations_reported_from: Option<i64>,
-    }
-
-    #[test]
-    fn the_analytics_fixtures_round_trip_through_their_declared_types_and_mirrors() {
-        round_trips::<AnalyticsAccounts>("analytics_accounts");
-        for stem in [
-            "analytics_breakdown",
-            "analytics_breakdown_accounts",
-            "analytics_breakdown_speed",
-        ] {
-            round_trips::<BreakdownTwin>(stem);
-        }
-        round_trips::<Budgets>("analytics_budgets");
-        round_trips::<Burn>("analytics_burn");
-        round_trips::<GuardrailCounts>("analytics_guardrails");
-        round_trips::<Placements>("analytics_placements");
-        round_trips::<Reconciliations>("analytics_reconciliations");
-        round_trips::<RefusalCategories>("analytics_refusal_categories");
-        round_trips::<Rewrites>("analytics_rewrites");
-        for stem in ["analytics_series", "analytics_series_accounts"] {
-            round_trips::<SeriesTwin>(stem);
-        }
-        round_trips::<UnusedAllowance>("analytics_unused_allowance");
-        // Each window is a sample or null, as `windows_schema` declares, so every window of every hour is read as
-        // the nullable sample and the mirror is proved on the ones that hold one.
-        let accounts = fixture("analytics_accounts");
-        let mut sampled = 0;
-        for (window, sample) in accounts["accounts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|a| a["hours"].as_array().unwrap())
-            .flat_map(|hour| hour["windows"].as_object().unwrap())
-        {
-            let typed: Option<WindowSample> =
-                serde_json::from_value(sample.clone()).unwrap_or_else(|e| panic!("{window}: {e}"));
-            assert_eq!(serde_json::to_value(&typed).unwrap(), *sample, "{window}");
-            sampled += typed.is_some() as usize;
-        }
-        assert!(
-            sampled >= 1,
-            "at least one window of one hour holds a sample, so WindowSample is exercised"
-        );
-    }
 }

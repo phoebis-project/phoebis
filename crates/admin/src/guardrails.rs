@@ -115,7 +115,6 @@ pub(crate) struct AttachmentView {
 
 /// A guardrail on a pool's or a key's list.
 #[derive(Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuardrailRef {
     pub id: String,

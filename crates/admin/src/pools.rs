@@ -903,7 +903,6 @@ pub(crate) async fn set_members(
 }
 
 /// The pools, one row each.
-// `Pool` serializes alone, so the list does too and the test-only `PoolListTwin` carries the round trip.
 #[derive(serde::Serialize, ToSchema)]
 pub(crate) struct PoolList {
     pub pools: Vec<Pool>,
@@ -1025,7 +1024,6 @@ pub(crate) struct Pool {
 
 /// One static check that holds on the pool's settings. A warning blocks nothing.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoolWarning {
     /// `affinity_under_cache_ttl`, `cap_under_cohort`, `cap_under_quarter`, `five_hour_ceiling_low`,
@@ -1180,7 +1178,6 @@ fn warnings_of(row: &PoolRow, cache_ttl: &CacheTtlPolicy, cohort: usize) -> Vec<
 
 /// One member of a pool.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoolMemberView {
     pub account_id: String,
@@ -1230,7 +1227,6 @@ pub(crate) struct PoolMemberView {
 
 /// A member's fit under one regime of the cost model in force.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegimeFitView {
     /// The regime's name as the cost model in force spells it, null for the base regime, which prices a session whose
@@ -1253,7 +1249,6 @@ pub(crate) struct RegimeFitView {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SpendReport {
     /// `day` or `month`.
@@ -1264,7 +1259,6 @@ pub(crate) struct SpendReport {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoolKey {
     pub id: String,
@@ -1295,7 +1289,6 @@ pub(crate) struct PoolPinList {
 
 /// One pin under the pool's keys, under the names an agent line of `GET /admin/sessions` gives a pin.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoolPin {
     pub key_id: String,
@@ -1848,99 +1841,4 @@ pub(crate) async fn pins(State(state): State<Arc<AdminState>>, Path(id): Path<St
         })
         .collect();
     Json(PoolPinList { pins }).into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::openapi::round_trip::{round_trips, round_trips_each};
-    use crate::openapi::{
-        CacheTtlPolicyView, KeepalivePolicyView, ModelRuleView, ResolvedCeilingsView,
-        TrafficBucketView,
-    };
-    use std::collections::BTreeMap;
-
-    /// A pool with its five mirrored fields typed as the mirrors, so the whole row round trips.
-    #[derive(serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct PoolTwin {
-        id: String,
-        label: String,
-        enabled: bool,
-        strategy: String,
-        prefer_subscription: bool,
-        affinity_ttl_seconds: u64,
-        overage_policy: String,
-        affinity_mode: String,
-        subagent_placement: String,
-        session_placement: String,
-        min_shared_prefix_tokens: u64,
-        five_hour_ceiling: f64,
-        weekly_ceiling: f64,
-        model_rules: Vec<ModelRuleView>,
-        load_shedding: bool,
-        fable_reservation_shedding: bool,
-        shed_cap: f64,
-        burn_average_seconds: u64,
-        shed_dwell_seconds: u64,
-        migrate_when_spent: bool,
-        warm_sessions: String,
-        slow_down: bool,
-        slow_down_stretch_seconds: u32,
-        slow_down_hold_seconds: u32,
-        retry_in_place_seconds: u64,
-        in_flight_cap: u32,
-        overage_move_grace_minutes: u32,
-        wind_down_minutes: u32,
-        return_to_plan: String,
-        return_to_plan_dwell_seconds: u32,
-        moves_per_hour: BTreeMap<String, f64>,
-        keepalive: KeepalivePolicyView,
-        keepalive_resolved: Option<ResolvedCeilingsView>,
-        cache_ttl: CacheTtlPolicyView,
-        cache_diagnostics: bool,
-        thinking_diagnostics: bool,
-        auto_mode_server: bool,
-        feature_accounts: crate::openapi::FeatureAccountIdsView,
-        body_capture_hours: u32,
-        created_at: i64,
-        updated_at: i64,
-        revision: u64,
-        members: Vec<super::PoolMemberView>,
-        keys: Vec<super::PoolKey>,
-        status: String,
-        requests_24h: u64,
-        cost_24h: f64,
-        billed_24h: f64,
-        equivalent_24h: Option<f64>,
-        active_pins: usize,
-        traffic_24h: Vec<TrafficBucketView>,
-        guardrails: Vec<crate::guardrails::GuardrailRef>,
-        warnings: Vec<super::PoolWarning>,
-    }
-
-    #[derive(serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct PoolListTwin {
-        pools: Vec<PoolTwin>,
-    }
-
-    #[derive(serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct PoolTrafficTwin {
-        pool_id: String,
-        from: i64,
-        to: i64,
-        bucket_seconds: i64,
-        buckets: Vec<TrafficBucketView>,
-    }
-
-    #[test]
-    fn the_pool_fixtures_round_trip_through_their_declared_types_and_mirrors() {
-        round_trips::<PoolListTwin>("pools");
-        round_trips::<PoolTrafficTwin>("pool_traffic");
-        round_trips_each::<super::PoolPin>("pool_pins", &["pins", "*"]);
-        round_trips_each::<KeepalivePolicyView>("pools", &["pools", "*", "keepalive"]);
-        round_trips_each::<CacheTtlPolicyView>("pools", &["pools", "*", "cache_ttl"]);
-        round_trips_each::<TrafficBucketView>("pools", &["pools", "*", "traffic_24h", "*"]);
-    }
 }

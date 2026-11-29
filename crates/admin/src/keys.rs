@@ -125,7 +125,6 @@ pub(crate) struct KeyList {
 
 /// A key as the registry and the ledger see it.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Key {
     pub id: String,
@@ -179,7 +178,6 @@ pub(crate) struct Key {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeyUsage {
     /// The dollars of the billed rows alone (fast mode, overage, API key accounts and usage-based seats), a part of
@@ -195,7 +193,6 @@ pub(crate) struct KeyUsage {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeyLifetime {
     /// The dollars of the billed rows alone (fast mode, overage, API key accounts and usage-based seats), a part of
@@ -211,7 +208,6 @@ pub(crate) struct KeyLifetime {
 
 /// The key's fields and `secret`, the one answer that carries the secret.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeyCreated {
     pub id: String,
@@ -897,31 +893,28 @@ fn key_json(
 
 #[cfg(test)]
 mod tests {
-    use crate::openapi::round_trip::{fixture, round_trips, round_trips_each};
-    use crate::openapi::ModelRuleView;
+    use utoipa::PartialSchema;
 
     use super::{Key, KeyCreated};
 
-    #[test]
-    fn every_model_rule_of_the_key_list_round_trips_through_its_mirror() {
-        round_trips_each::<ModelRuleView>("keys", &["keys", "*", "model_rules", "*"]);
+    /// The members that a type's schema lists, in the document's order.
+    fn properties<T: PartialSchema>() -> Vec<String> {
+        let schema = serde_json::to_value(T::schema()).unwrap();
+        schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
     }
 
-    #[test]
-    fn the_created_key_answer_round_trips_through_its_declared_type() {
-        round_trips::<KeyCreated>("key_created");
-    }
-
+    // The route writes the created answer as a `Key` with the secret behind it (`with_secret`), and the document
+    // describes it through `KeyCreated`. The corpus test holds the capture to `KeyCreated` and this case holds
+    // `KeyCreated` to `Key`, so a member of `Key` that no capture writes still reaches the document.
     #[test]
     fn the_created_key_is_a_key_with_the_secret_last() {
-        let mut body = fixture("key_created");
-        let object = body.as_object_mut().unwrap();
-        assert_eq!(
-            object.keys().next_back().map(String::as_str),
-            Some("secret")
-        );
-        assert!(object.shift_remove("secret").is_some_and(|s| s.is_string()));
-        let key: Key = serde_json::from_value(body.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&key).unwrap(), body);
+        let mut key = properties::<Key>();
+        key.push("secret".to_string());
+        assert_eq!(properties::<KeyCreated>(), key);
     }
 }

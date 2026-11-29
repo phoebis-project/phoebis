@@ -29,7 +29,6 @@ pub(crate) struct Settings {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct About {
     /// The full commit the router was built from, or `unknown` for a build that had none, as every answer carries it
@@ -40,7 +39,6 @@ pub(crate) struct About {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Access {
     pub admin_configured: bool,
@@ -48,7 +46,6 @@ pub(crate) struct Access {
 
 /// The feature listener and its CA. Null on a router without the listener.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FeaturesSettings {
     /// The CA's end, in Unix milliseconds.
@@ -61,7 +58,6 @@ pub(crate) struct FeaturesSettings {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Listeners {
     pub metrics: String,
@@ -73,7 +69,6 @@ pub(crate) struct Listeners {
 /// The retention bounds the router runs under: file settings of the `stats` section the console shows and never
 /// edits. The two day counts read 0 for forever.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Retention {
     pub body_capture_max_hours: u32,
@@ -85,7 +80,6 @@ pub(crate) struct Retention {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionsSettings {
     pub expire_after_seconds: u64,
@@ -97,7 +91,6 @@ pub(crate) struct SessionsSettings {
 
 /// The two table paths null when their key is unset.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Storage {
     pub api_prices_path: Option<String>,
@@ -108,7 +101,6 @@ pub(crate) struct Storage {
 
 /// The `usage` section's file settings, which the console shows and never edits.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UsageSettings {
     /// `usage.limit_reset_warning_days`: how many days before an unused limit reset ends the Dashboard and the Quota
@@ -174,39 +166,4 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>) -> Response {
         },
     })
     .into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::openapi::round_trip::{round_trips, round_trips_each};
-
-    #[derive(serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct SettingsTwin {
-        about: About,
-        access: Access,
-        api_prices: serde_json::Value,
-        features: Option<FeaturesSettings>,
-        listeners: Listeners,
-        retention: Retention,
-        sessions: SessionsSettings,
-        storage: Storage,
-        subscription_costs: serde_json::Value,
-        usage: UsageSettings,
-    }
-
-    #[test]
-    fn the_settings_fixture_round_trips_through_its_declared_type_and_the_pricing_mirrors() {
-        round_trips::<SettingsTwin>("settings");
-        round_trips_each::<crate::openapi::ModelRowView>(
-            "settings",
-            &["api_prices", "content", "models", "*"],
-        );
-        round_trips_each::<crate::openapi::UnitView>("settings", &["subscription_costs", "unit"]);
-        round_trips_each::<crate::openapi::SubscriptionCostsView>(
-            "settings",
-            &["subscription_costs", "content"],
-        );
-    }
 }

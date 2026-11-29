@@ -709,13 +709,3 @@ pub(crate) async fn quota(
     })
     .into_response()
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::openapi::round_trip::round_trips;
-
-    #[test]
-    fn the_account_list_answer_round_trips_through_its_declared_type() {
-        round_trips::<crate::routes::AccountList>("accounts");
-    }
-}

@@ -25,7 +25,6 @@ pub(crate) struct SessionList {
 
 /// One session row. On a row with no pin `pinned_at` and the keys from `burn` to `move_drop_cost` read null.
 #[derive(Default, serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Session {
     pub key_id: String,
@@ -196,7 +195,6 @@ pub(crate) struct Session {
 
 /// A pin's shed stamp, written by a shedding round's move or a failover's landing.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionShed {
     /// The account a shedding round's move or a failover's landing took the pin from, which keeps the pin off that
@@ -213,7 +211,6 @@ pub(crate) struct SessionShed {
 
 /// A shedding round's mark on a pin.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionMark {
     /// The account a shedding round's mark on the pin was made on, the account the session is to leave. The mark
@@ -238,7 +235,6 @@ impl From<&phoebis_store::PinMark> for SessionMark {
 
 /// One conversation pin the row lists as a line, read from this pin alone.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AgentContext {
     pub agent_id: String,
@@ -308,7 +304,6 @@ pub(crate) struct AgentContext {
 /// naming the agent whose recipe it is, every member null while no agent holds one. A session whose own option holds
 /// the cache warming off names no agent and reads the cause `session_opted_out` and the state `ended`.
 #[derive(Default, serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionKeepalive {
     /// The agent whose recipe stands for the row: main where main holds a recipe, else the agent with the newest
@@ -337,7 +332,6 @@ impl From<&phoebis_session_engine::KeepaliveSummary> for SessionKeepalive {
 
 /// The session's reported facts, each cleaned by the router before it is kept.
 #[derive(Default, serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionFacts {
     pub branch: Option<String>,
@@ -365,7 +359,6 @@ impl From<&phoebis_session_engine::SessionFacts> for SessionFacts {
 
 /// One agent's reported facts.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionAgentFacts {
     pub agent_id: String,
@@ -376,7 +369,6 @@ pub(crate) struct SessionAgentFacts {
 
 /// The per-model cost card the console shows beside the sessions.
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionCosts {
     /// The `effective` of the price revision in force as its file wrote it, a date `YYYY-MM-DD` or an instant
@@ -386,7 +378,6 @@ pub(crate) struct SessionCosts {
 }
 
 #[derive(serde::Serialize, ToSchema)]
-#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CostRow {
     pub model: String,
@@ -1049,16 +1040,4 @@ pub(crate) async fn costs(State(state): State<Arc<AdminState>>) -> Response {
             .collect(),
     })
     .into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::openapi::round_trip::{round_trips, round_trips_each};
-
-    #[test]
-    fn the_session_fixtures_round_trip_through_their_declared_types() {
-        round_trips_each::<Session>("sessions", &["sessions", "*"]);
-        round_trips::<SessionCosts>("sessions_costs");
-    }
 }

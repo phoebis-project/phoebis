@@ -102,6 +102,8 @@ the first release, 0.1.0.
 - An account that is deleted and created again under its id starts each agent's learned cache lifetime anew.
 - `GET /admin/analytics/burn` answers an unknown `group_by` in the form `group_by: unknown variant ...`, the API
   document lists the parameter's words, and a script that compares the old sentence has to read the status.
+- The API document types `waits_for` of a hold, `status` of an exhaustion, and `key_id` and `key_created_at` of an
+  analytics group row as never null, and a client generated from the document loses the null case of the four.
 
 ## 0.1.0
 

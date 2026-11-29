@@ -66,14 +66,3 @@ pub(crate) async fn replay_parked(State(state): State<Arc<AdminState>>) -> Respo
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::openapi::round_trip::round_trips;
-    use crate::openapi::ErrorBody;
-
-    #[test]
-    fn the_held_replay_refusal_round_trips_through_the_error_body() {
-        round_trips::<ErrorBody>("replay_held");
-    }
-}
