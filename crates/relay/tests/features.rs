@@ -13,7 +13,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use common::*;
 use fake_upstream::{
-    FakeUpstream, RecordedRequest, Respond, Rule, SseEvent, Switched, UpstreamSocket,
+    install, Captured, FakeUpstream, RecordedRequest, Respond, Rule, SseEvent, Switched,
+    UpstreamSocket,
 };
 use phoebis_bus::{Bus, Delivery, Event, FeatureEnd, FeatureOutcome, ResponseChunk, QUEUE_DEPTH};
 use phoebis_relay::{Accounting, AccountingSource, Limits, Relay};
@@ -685,6 +686,49 @@ async fn a_call_without_a_key_reaches_no_upstream() {
         .await;
     assert_eq!(status, 401, "{headers:?}");
     assert_eq!(feature_lines(&up), Vec::<String>::new());
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_refused_call_writes_the_default_log_for_a_known_key_alone() {
+    let captured = Captured::default();
+    let _guard = install(&captured);
+    let up = upstream().await;
+    let h = feature_harness(&up).await;
+    let listener = feature_listener(&h).await;
+    let refused = || {
+        captured
+            .text()
+            .lines()
+            .filter(|line| line.contains("phoebis_relay::features: a feature call was refused"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let (status, headers, _) = listener
+        .send(
+            API,
+            b"GET /api/unknown HTTP/1.1\r\nHost: api.anthropic.com\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+    assert_eq!(status, 401, "{headers:?}");
+    assert_eq!(
+        refused().len(),
+        0,
+        "a call with no key wrote the default log: {}",
+        captured.text()
+    );
+    let (status, headers, _) = listener
+        .send(API, &keyed("GET /api/unknown", API, "", b""))
+        .await;
+    assert_eq!(status, 403, "{headers:?}");
+    let lines = refused();
+    assert_eq!(
+        lines.len(),
+        1,
+        "a refusal under a known key wrote other than one line to the default log: {}",
+        captured.text()
+    );
+    assert!(lines[0].contains(" INFO "), "{lines:?}");
     up.shutdown().await;
 }
 

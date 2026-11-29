@@ -98,6 +98,7 @@ async fn feature_call(State(listener): State<Listener>, request: Request) -> Res
         method: method.to_owned(),
         path: parts.uri.path().to_owned(),
         received_at: (relay.clock)(),
+        routine: false,
     };
     if let Some(method) = is_domain_check(
         &table.domain_check,
@@ -145,6 +146,7 @@ async fn feature_call(State(listener): State<Listener>, request: Request) -> Res
         host.as_deref(),
         parts.uri.path(),
     ) else {
+        call.routine = routine(table, parts.method.as_str(), host.as_deref(), &call.path);
         return refusal(relay, call, &FEATURE_NOT_ALLOWED, &key.label).await;
     };
     call.feature = Some(feature.as_str());
@@ -338,9 +340,9 @@ async fn token_unknown(relay: &Relay, mut call: Call) -> Response {
 
 /// The line of a refused feature endpoint request, with the path alone: at INFO where the call's key resolved, so the
 /// default log names the path a key's holder asked for, and at DEBUG for a call with no key, whose caller could
-/// otherwise write the default log at will.
+/// otherwise write the default log at will, and for a call the profile's table lists as refused by design.
 fn refused_line(code: &str, call: &Call, key: &str) {
-    if call.key_id.is_some() {
+    if call.key_id.is_some() && !call.routine {
         tracing::info!(
             code,
             method = %call.method,
@@ -357,6 +359,30 @@ fn refused_line(code: &str, call: &Call, key: &str) {
             "a feature call was refused"
         );
     }
+}
+
+/// Whether an entry of the table's routine refusals names the request: the host and the method as `matched` compares
+/// them, and the path as the client sent it without its query, byte for byte, equal to an entry's whole path or going
+/// on behind its prefix by one byte or more. A decoded or folded spelling of a routine path is no routine call, since
+/// the client sends none, so its refusal stays in the default log as the refusal of a path the table does not know
+/// does. Behind a prefix the path has to be plain and its own last form too, so a path that an upstream could fold into
+/// another one, by an escape, a dot segment, an empty segment, a backslash or a semicolon, is none either.
+fn routine(table: &FeatureTable, method: &str, host: Option<&str>, path: &str) -> bool {
+    let Some(host) = host else {
+        return false;
+    };
+    table.routine_refusals.iter().any(|entry| {
+        entry.host == host
+            && entry.methods.contains(&method)
+            && match entry.path {
+                PathRule::Under(prefix) => {
+                    path.len() > prefix.len()
+                        && path.starts_with(prefix)
+                        && plain_path(path).is_some_and(|form| form == path.as_bytes())
+                }
+                PathRule::Whole(whole) => path == whole,
+            }
+    })
 }
 
 /// A domain check under the cap and its one deadline from `arrived`, which bounds the wait for a place, the send and

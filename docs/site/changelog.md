@@ -89,6 +89,8 @@ the first release, 0.1.0.
 - A step of the host's clock no longer lengthens or shortens the pause between usage reads of an account.
 - The analytics reads price a boundary hour from one state of the ledger, so a figure no longer mixes the hour before
   and behind a write that lands during the read.
+- The refusals of the client's routine feature calls write at `debug`. An operator who counted them in the default log
+  raises the level for the relay's feature target (`RUST_LOG=info,phoebis_relay::features=debug`).
 
 ## 0.1.0
 

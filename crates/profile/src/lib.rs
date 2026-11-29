@@ -82,6 +82,14 @@ pub struct KeylessRow {
     pub path: &'static str,
 }
 
+/// A call the client sends as a matter of routine and the router refuses by design.
+#[derive(Clone, Copy, Debug)]
+pub struct RoutineRefusal {
+    pub host: &'static str,
+    pub methods: &'static [&'static str],
+    pub path: PathRule,
+}
+
 /// One socket of a claude.ai feature: a `GET` that upgrades to a WebSocket on a whole path.
 #[derive(Clone, Copy, Debug)]
 pub struct SocketRow {
@@ -93,7 +101,8 @@ pub struct SocketRow {
 }
 
 /// The calls of each claude.ai feature the router forwards, as this client build sends them, the two it serves without
-/// a key, and the sockets, which carry no key either.
+/// a key, the sockets, which carry no key either, and the calls the client sends as a matter of routine that the router
+/// refuses by design.
 pub struct FeatureTable {
     pub artifacts: &'static [FeatureRow],
     pub connectors: &'static [FeatureRow],
@@ -101,6 +110,9 @@ pub struct FeatureTable {
     pub domain_check: KeylessRow,
     /// The first-start check of an interactive client, which the router answers itself.
     pub hello: KeylessRow,
+    /// The calls the client sends as a matter of routine and the router refuses by design, so the listener writes their
+    /// refusal below the default level. Each one is on no row or is a row's exception.
+    pub routine_refusals: &'static [RoutineRefusal],
     /// The sockets the router carries, each admitted by its feature's own rule rather than a router key.
     pub sockets: &'static [SocketRow],
 }
@@ -207,6 +219,43 @@ static PROFILE_2_1_310: Profile = Profile {
             methods: &["GET", "HEAD"],
             path: "/api/hello",
         },
+        routine_refusals: &[
+            RoutineRefusal {
+                host: "api.anthropic.com",
+                methods: &["GET"],
+                path: PathRule::Whole("/api/claude_cli/bootstrap"),
+            },
+            RoutineRefusal {
+                host: "api.anthropic.com",
+                methods: &["GET"],
+                path: PathRule::Whole("/api/claude_code/policy_limits"),
+            },
+            RoutineRefusal {
+                host: "api.anthropic.com",
+                methods: &["GET"],
+                path: PathRule::Whole("/api/claude_code_grove"),
+            },
+            RoutineRefusal {
+                host: "api.anthropic.com",
+                methods: &["POST"],
+                path: PathRule::Whole("/api/frame/track"),
+            },
+            RoutineRefusal {
+                host: "api.anthropic.com",
+                methods: &["GET"],
+                path: PathRule::Whole("/api/oauth/account/settings"),
+            },
+            RoutineRefusal {
+                host: "api.anthropic.com",
+                methods: &["GET"],
+                path: PathRule::Whole("/api/oauth/profile"),
+            },
+            RoutineRefusal {
+                host: "api.anthropic.com",
+                methods: &["POST"],
+                path: PathRule::Whole("/v1/design/mcp"),
+            },
+        ],
         // A capture of the client's socket hello equals the inference connector's, so the socket leaves on that plane,
         // whatever the plane of the page reads under `/api/frame/`.
         sockets: &[SocketRow {

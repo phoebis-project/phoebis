@@ -485,6 +485,9 @@ pub(crate) struct Call {
     /// The path without its query, since a query can name what the caller looked for.
     pub(crate) path: String,
     pub(crate) received_at: i64,
+    /// Whether the profile's table lists the call as one the client sends as a matter of routine and the router
+    /// refuses by design, which puts its refusal's line at DEBUG. The call's event leaves it out.
+    pub(crate) routine: bool,
 }
 
 impl Call {
