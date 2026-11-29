@@ -170,24 +170,6 @@ jobs:
           provenance: ${{ needs.guard.outputs.push == 'true' && 'mode=max' || 'false' }}
           sbom: ${{ needs.guard.outputs.push == 'true' }}
           tags: ${{ needs.guard.outputs.image }}
-      # The smoke job starts the amd64 image alone. This step starts the arm64 image on its own runner, so an image
-      # that cannot start there fails the run before the publish job tags it.
-      - if: matrix.slug == 'linux-arm64'
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-          IMAGE: ${{ needs.guard.outputs.image }}
-          PUSH: ${{ needs.guard.outputs.push }}
-          VERSION: ${{ needs.guard.outputs.version }}
-        run: |
-          if [ "$PUSH" = true ]; then
-            ref="$IMAGE@$DIGEST"
-          else
-            docker load -i /tmp/phoebis.tar
-            ref="$IMAGE"
-          fi
-          printed=$(docker run --rm "$ref" --version)
-          [ "$printed" = "phoebis $VERSION" ] \
-            || { echo "--version printed '$printed', not 'phoebis $VERSION'"; exit 1; }
       - if: needs.guard.outputs.push == 'true'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -201,11 +183,11 @@ jobs:
           name: digest-${{ matrix.slug }}
           path: ${{ runner.temp }}/digests/*
           retention-days: 1
-      - if: needs.guard.outputs.push != 'true' && matrix.slug == 'linux-amd64'
+      - if: needs.guard.outputs.push != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           if-no-files-found: error
-          name: image-linux-amd64
+          name: image-${{ matrix.slug }}
           path: /tmp/phoebis.tar
           retention-days: 1
   binary:
@@ -285,7 +267,11 @@ jobs:
           retention-days: 1
   smoke:
     needs: [guard, build]
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.guard.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
     # A release smokes the digest the build pushed, pulled from the registry.
     permissions:
       contents: read
@@ -301,12 +287,12 @@ jobs:
       - if: needs.guard.outputs.push == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: digest-linux-amd64
+          name: digest-${{ matrix.slug }}
           path: ${{ runner.temp }}/digests
       - if: needs.guard.outputs.push != 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: image-linux-amd64
+          name: image-${{ matrix.slug }}
           path: ${{ runner.temp }}
       - id: image
         env:
