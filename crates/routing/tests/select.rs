@@ -33852,6 +33852,136 @@ fn a_stored_record_past_seven_days_places_its_session_fresh() {
     );
 }
 
+/// The pool of `bind_pool` under the overage policy `policy`, which `bind_pool` leaves at `prefer_plan`.
+fn bind_pool_under(policy: OveragePolicy) -> RegistrySnapshot {
+    snapshot(Pool {
+        policy,
+        affinity: 300,
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    })
+}
+
+#[test]
+fn a_bound_request_on_an_account_whose_model_week_is_spent_is_answered_spent_under_never_and_goes_on_under_allow(
+) {
+    let never = bind_pool_under(OveragePolicy::Never);
+    let reset = T + 9 * HOUR;
+    // Each side runs on a state of its own, in which the session's row on `b` idled out inside the 7 days, so the
+    // row binds the session's request of the hold class to `b`.
+    let bound_on_b = |row: PinRow, sample: UtilizationSample| {
+        let mut st = loaded(vec![row]);
+        st.record_sample("b", sample, 0);
+        st
+    };
+    let fable_row = PinRow {
+        model: "claude-fable-5-1".into(),
+        ..idle_on_b()
+    };
+    let fable = |s: &RegistrySnapshot| request(s, Some("s1"), "claude-fable-5-1", false, &[], T);
+    let mut st = bound_on_b(
+        fable_row.clone(),
+        with_fable(sample(0.2, 0.1, T - 500), 1.0, Some(reset)),
+    );
+    assert_eq!(
+        select(&mut st, &never, &fable(&never), &mut rng()).0,
+        SelectResult::Exhausted(Exhaustion::Timed {
+            deadline: reset,
+            window: "seven_day_fable".into()
+        }),
+        "under never the bound request gets the week's reset"
+    );
+    let allow = bind_pool_under(OveragePolicy::Allow);
+    let mut st = bound_on_b(
+        fable_row.clone(),
+        with_fable(sample(0.2, 0.1, T - 500), 1.0, Some(reset)),
+    );
+    st.record_credits("b", credits(true, None, Some(0.2), T - 500));
+    assert_eq!(
+        picked(&select(&mut st, &allow, &fable(&allow), &mut rng()).0),
+        "b",
+        "under allow the open extra usage takes the bound request"
+    );
+    let mut st = bound_on_b(fable_row, with_fable(sample(0.2, 0.1, T - 500), 1.0, None));
+    assert_eq!(
+        select(&mut st, &never, &fable(&never), &mut rng()).0,
+        SelectResult::Exhausted(Exhaustion::Untimed),
+        "a spent week that names no reset refuses the bound request too"
+    );
+    let mut st = bound_on_b(idle_on_b(), sample(1.0, 0.1, T - 500));
+    let sonnet = request(&never, Some("s1"), "claude-sonnet-5", false, &[], T);
+    assert_eq!(
+        picked(&select(&mut st, &never, &sonnet, &mut rng()).0),
+        "b",
+        "a request judged in the 7-day window keeps its bind on a spent 5-hour window, as step 6 drops no account for it"
+    );
+}
+
+#[test]
+fn a_live_pin_of_the_hold_class_on_a_spent_model_week_is_answered_spent_under_never() {
+    let s = bind_pool_under(OveragePolicy::Never);
+    let reset = T + 9 * HOUR;
+    let row = PinRow {
+        model: "claude-fable-5-1".into(),
+        lane: lane_key("claude-fable-5-1", "standard", "none", "-"),
+        ..seeded_pin("s1", "a", T)
+    };
+    // Each side runs on a state of its own, in which the session's live Fable pin stands on `a`, whose week is spent.
+    let pinned_on_a = || {
+        let mut st = loaded(vec![row.clone()]);
+        st.record_sample(
+            "a",
+            with_fable(sample(0.2, 0.1, T - 500), 1.0, Some(reset)),
+            0,
+        );
+        st
+    };
+    let turn = request(&s, Some("s1"), "claude-fable-5-1", false, &[], T);
+    let mut st = pinned_on_a();
+    let (result, writes) = select(&mut st, &s, &turn, &mut rng());
+    assert_eq!(
+        result,
+        SelectResult::Exhausted(Exhaustion::Timed {
+            deadline: reset,
+            window: "seven_day_fable".into()
+        }),
+        "the session's next turn gets the week's reset"
+    );
+    assert_eq!(
+        st.pin(&PinKey::new("k", "s1", "main", "claude-fable-5-1")),
+        Some(&row),
+        "the pin stays on its account as it was loaded"
+    );
+    assert!(!touches_a_pin(&writes), "{writes:?}");
+    let released = SelectRequest {
+        portability: Portability::Release,
+        ..turn.clone()
+    };
+    assert_eq!(
+        picked(&select(&mut pinned_on_a(), &s, &released, &mut rng()).0),
+        "a",
+        "a turn bound by web search results alone renews its pin"
+    );
+    let count = SelectRequest {
+        count: true,
+        ..turn.clone()
+    };
+    assert_eq!(
+        picked(&select(&mut pinned_on_a(), &s, &count, &mut rng()).0),
+        "a",
+        "a token count of the session keeps its pin's account"
+    );
+    let probe = SelectRequest {
+        probe: true,
+        ..turn
+    };
+    assert_eq!(
+        picked(&select(&mut pinned_on_a(), &s, &probe, &mut rng()).0),
+        "a",
+        "a probe of the session keeps its pin's account"
+    );
+}
+
 #[test]
 fn a_row_idle_past_the_ttl_stands_through_a_cap_hold_and_the_landing_after_the_wait_names_the_account_it_left(
 ) {

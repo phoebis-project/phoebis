@@ -1470,6 +1470,56 @@ fn holds_allowance(
     allowance_windows(window).all(|name| spent_reading(state, account_id, name, now).is_none())
 }
 
+/// Whether an account with no allowance in the request's window still takes the request: under `allow`, where its
+/// extra usage is not read as blocked.
+fn overage_funds(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    account_id: &str,
+    now: i64,
+) -> bool {
+    // Extra usage funds every model, so under `allow` a spent window goes on in overage unless the poll read the
+    // account's extra usage as blocked. A state the poll has not read is no refusal.
+    pool.overage_policy == OveragePolicy::Allow
+        && state.credits_blocked(snapshot, account_id, now).is_none()
+}
+
+/// What a request bound to `account_id` answers where the account holds no allowance in `window` and
+/// `overage_funds` does not take the request: the spent obstacle of step 6's partition, dated by `spent_until`, or no
+/// obstacle where no spent window names a reset, which answers untimed as step 6 answers a pool of that one account.
+/// `None` for a request that goes on to the account: one outside the hold class, one judged in `seven_day`, whose
+/// allowance step 6 tests for no account either, and a token count or a probe. A count books nothing against the
+/// allowance, and a probe answered here would read as exhausted while a sibling serves, so both keep their pin's
+/// account.
+fn spent_fence(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    request: &SelectRequest,
+    account_id: &str,
+    window: &str,
+    rec: &mut Recorder,
+) -> Option<Exhaustion> {
+    let goes_on = request.portability != Portability::Hold
+        || request.count
+        || request.probe
+        || window == SEVEN_DAY
+        || holds_allowance(state, snapshot, account_id, window, request.now)
+        || overage_funds(state, snapshot, pool, account_id, request.now);
+    if goes_on {
+        return None;
+    }
+    let spent =
+        spent_until(state, snapshot, account_id, window, request.now).map(|(until, name)| {
+            Obstacle::Spent {
+                until,
+                window: name.to_string(),
+            }
+        });
+    Some(fenced(request, account_id, spent, rec))
+}
+
 /// The account's prediction on the plan window `window` where it stands at 1.0 or past it, so the window has no
 /// allowance left.
 fn spent_reading(
@@ -2329,8 +2379,8 @@ fn run(
     // A request of the hold class whose session's pin expired for idleness stays bound to the account that holds the
     // state it references, for as long as the idle row or the lapsed agent's record stands, the pin's last use lies
     // inside `LAPSED_AGENT_MS` and the snapshot carries that holder: no measure shows a second account resolving a file
-    // or a container, so no other is tried. `bound_to` is that account's candidate in the eligible set, and an account
-    // outside it fences the request below.
+    // or a container, so no other is tried. `bound_to` is that account's candidate in the eligible set. An account
+    // outside it fences the request below, and so does one in it that `spent_fence` refuses for its allowance.
     let bound = lapsed_holder
         .as_ref()
         .filter(|_| request.portability == Portability::Hold)
@@ -2445,8 +2495,9 @@ fn run(
         rec.step("probe", "passed", facts);
     }
 
-    // Step 3: a non-portable request is bound to the live pin it holds and renews it where its account can serve. Where
-    // that account cannot, a request of the hold class gets the account's own answer, and a request bound by web
+    // Step 3: a non-portable request is bound to the live pin it holds and renews it where its account can serve, but
+    // a request that `spent_fence` refuses for that account's allowance gets the spent window's answer. Where that
+    // account cannot serve, a request of the hold class gets the account's own answer, and a request bound by web
     // search results alone waits for it only where the wait ends while the pin still stands, else it goes on as a
     // portable request with that pin does. The client's classifier call holds no pin, so it goes where the direction
     // read above or the placement sends it.
@@ -2455,6 +2506,18 @@ fn run(
         (request.portability.is_portable(), pin.as_ref().zip(warmth))
     {
         if let Some(candidate) = candidate_in(&eligible, &current.account_id) {
+            // Ahead of the read below, which writes the account's entry, so a refused turn writes nothing.
+            if let Some(exhaustion) = spent_fence(
+                state,
+                snapshot,
+                pool,
+                request,
+                &current.account_id,
+                window,
+                rec,
+            ) {
+                return (SelectResult::Exhausted(exhaustion), writes);
+            }
             // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read writes
             // the account's entry and can open its slowed span.
             if !(request.count || request.probe || follows_bound) {
@@ -2517,12 +2580,20 @@ fn run(
         pin = None;
         expired = own_key.clone();
     }
-    // Past the idle expiry the account that holds the state answers for a bound request outside the eligible set as a
-    // live pin's account does above. The row or the record stays, so the bind keeps its start at the pin's last use.
-    if let Some(account_id) = bound.filter(|_| bound_to.is_none()) {
-        let own = own_obstacle(state, snapshot, pool, request, account_id);
-        let exhaustion = fenced(request, account_id, own, rec);
-        return (SelectResult::Exhausted(exhaustion), writes);
+    // Past the idle expiry the account that holds the state answers for a bound request as a live pin's account does
+    // above: with its own obstacle outside the eligible set, and with the spent window's answer inside it where
+    // `spent_fence` refuses the request. The row or the record stays, so the bind keeps its start at the pin's last
+    // use.
+    if let Some(account_id) = bound {
+        let exhaustion = if bound_to.is_none() {
+            let own = own_obstacle(state, snapshot, pool, request, account_id);
+            Some(fenced(request, account_id, own, rec))
+        } else {
+            spent_fence(state, snapshot, pool, request, account_id, window, rec)
+        };
+        if let Some(exhaustion) = exhaustion {
+            return (SelectResult::Exhausted(exhaustion), writes);
+        }
     }
     // Step 4: the moves, for a portable request with a live pin and for a request bound by web search results alone
     // that step 3 sent on with its pin. A pin on an account past its saved end never reaches them: step 5 releases it
@@ -2768,13 +2839,7 @@ fn run(
                     },
                 ));
             }
-            // Extra usage funds every model, so under `allow` a spent window goes on in overage unless the poll read
-            // the account's extra usage as blocked. A state the poll has not read is no refusal.
-            let funded = pool.overage_policy == OveragePolicy::Allow
-                && state
-                    .credits_blocked(snapshot, &c.account_id, request.now)
-                    .is_none();
-            if funded {
+            if overage_funds(state, snapshot, pool, &c.account_id, request.now) {
                 spent_model.push(c.account_id.clone());
                 left.push(c);
             } else {
