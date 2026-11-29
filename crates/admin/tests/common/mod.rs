@@ -165,32 +165,6 @@ pub async fn admin_parts_full_with_session_caps(caps: SessionCaps) -> Full {
     )
 }
 
-/// The full harness over a ledger on a file under the directory it answers, whose pool of `READERS` connections a
-/// test holds one by one. The directory comes back beside the parts so the file outlives the test's last read.
-pub async fn admin_parts_full_on_disk() -> (tempfile::TempDir, Full) {
-    let dir = tempfile::tempdir().unwrap();
-    let parts = build_app_bounded(
-        None,
-        ACCOUNT_UUID,
-        false,
-        None,
-        None,
-        None,
-        None,
-        None,
-        RouterConfig::default(),
-        LedgerConfig::default(),
-        Duration::from_secs(86_400),
-        Duration::from_secs(3_600),
-        Some(dir.path().join("ledger.sqlite")),
-        None,
-        false,
-        SessionCaps::default(),
-    )
-    .await;
-    (dir, full_from(parts))
-}
-
 /// The full harness with its relay's admission reading the ledger's standing through `accounting`, as the router
 /// wires it: a case that needs the router's own `503 ledger_behind` names a reading it can flip.
 pub async fn admin_parts_full_with_accounting(accounting: AccountingSource) -> Full {

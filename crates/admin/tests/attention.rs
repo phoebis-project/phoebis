@@ -672,7 +672,7 @@ async fn hold_every_reader(db: &Arc<LedgerDb>) -> (Vec<std::sync::mpsc::Sender<(
 /// runtime thread instead is released by the watchdog alone, which its flag records.
 #[tokio::test]
 async fn the_attention_route_answers_while_every_pooled_reader_is_held() {
-    let (_dir, parts) = common::admin_parts_full_on_disk().await;
+    let parts = common::admin_parts_full().await;
     let cookie = login(&parts.app, "admin-secret").await;
     let (releases, held) = hold_every_reader(&parts.db).await;
     let releases = Arc::new(Mutex::new(releases));
@@ -760,7 +760,7 @@ fn the_attention_route_answers_when_queued_reads_hold_the_pool_behind_its_job() 
         .build()
         .unwrap();
     let status = runtime.block_on(async {
-        let (_dir, parts) = common::admin_parts_full_on_disk().await;
+        let parts = common::admin_parts_full().await;
         let cookie = login(&parts.app, "admin-secret").await;
         let (open, gate) = std::sync::mpsc::channel::<()>();
         let _held = tokio::task::spawn_blocking(move || gate.recv());
