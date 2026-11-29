@@ -350,7 +350,7 @@ pub(crate) struct SessionsState {
 /// Whether the registry still holds the key id under the generation that created it. The sessions of a key and the
 /// facts they filed leave by this one test, so they leave together.
 pub(crate) fn key_stands(snapshot: &RegistrySnapshot, key_id: &str, key_generation: i64) -> bool {
-    snapshot.key(key_id).map(|k| k.created_at) == Some(key_generation)
+    snapshot.key_holder(key_id, key_generation).is_some()
 }
 
 impl SessionsState {

@@ -1557,8 +1557,8 @@ pub(crate) fn lapsed_of(pin: &PinRow, speed: f64) -> LapsedAgentRow {
 pub(crate) fn trace_stands(snapshot: &RegistrySnapshot, pin: &PinRow, now: i64) -> bool {
     snapshot.account(&pin.account_id).is_none()
         && snapshot
-            .key(&pin.key_id)
-            .is_some_and(|key| key.created_at == pin.key_generation)
+            .key_holder(&pin.key_id, pin.key_generation)
+            .is_some()
         && snapshot
             .key_pool(&pin.key_id)
             .map(affinity_ttl_ms)
@@ -4543,8 +4543,8 @@ impl RoutingState {
             .extract_if(|_, record| {
                 !within_ttl(LAPSED_AGENT_MS, record.last_used_at, now)
                     || snapshot
-                        .key(&record.key_id)
-                        .is_none_or(|key| key.created_at != record.key_generation)
+                        .key_holder(&record.key_id, record.key_generation)
+                        .is_none()
             })
             .map(|(key, _)| key)
             .collect();

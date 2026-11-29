@@ -206,11 +206,9 @@ impl RegistrySnapshot {
         now: i64,
     ) -> Result<&ApiKeyRow, KeyRefusal> {
         let key = self.keys.get(key_id).ok_or(KeyRefusal::Unknown)?;
-        let key = self.live(key, now)?;
-        if key.created_at != key_generation {
-            return Err(KeyRefusal::Replaced);
-        }
-        Ok(key)
+        self.live(key, now)?;
+        self.key_holder(key_id, key_generation)
+            .ok_or(KeyRefusal::Replaced)
     }
 
     fn live<'a>(&'a self, key: &'a ApiKeyRow, now: i64) -> Result<&'a ApiKeyRow, KeyRefusal> {
@@ -238,6 +236,11 @@ impl RegistrySnapshot {
     pub fn holder(&self, id: &str, incarnation: u64) -> Option<&AccountRow> {
         self.account(id)
             .filter(|account| account.incarnation == incarnation)
+    }
+    /// The key under the id while it is still the key of `generation`, `None` once the id is gone or was deleted and
+    /// created again.
+    pub fn key_holder(&self, id: &str, generation: i64) -> Option<&ApiKeyRow> {
+        self.key(id).filter(|key| key.created_at == generation)
     }
     /// The incarnation of the id's current holder, `None` for an id the snapshot no longer holds.
     pub fn incarnation(&self, id: &str) -> Option<u64> {
