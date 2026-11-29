@@ -65,6 +65,8 @@ pub(crate) const TRANSFORMATIONS_NONE: &str = "none";
 /// The reserved key of `input_transformations` that counts a request whose serving attempt's answer carried the
 /// member, whatever it listed.
 pub(crate) const TRANSFORMATIONS_REPORTED: &str = "reported";
+/// The `meta` key of the instant from which an hour's reported count is whole.
+pub(crate) const TRANSFORMATIONS_REPORTED_FROM: &str = "transformations_reported_from";
 
 /// The value a request files under when its answer named no `usage.speed` and it did not ask for `fast`; `fast`
 /// is the other value.
@@ -1164,9 +1166,10 @@ fn folded_with_probe_unsent(
     Ok(from.is_none_or(|from| landed_at >= from))
 }
 
-/// Folds a landed request into the hourly and account rows. `previous` is the replaced request with its attempts and
-/// the `landed_at` it carried, which tells whether its probe was folded with `probe_unsent`. That stamp is `None` on a
-/// row from before the column, which was folded before each step.
+/// Folds a landed request into the hourly and account rows, and at the ledger's first reported count writes the instant
+/// from which the count is whole. `previous` is the replaced request with its attempts and the `landed_at` it carried,
+/// which tells whether its probe was folded with `probe_unsent`. That stamp is `None` on a row from before the column,
+/// which was folded before each step.
 pub fn fold_request(
     tx: &Transaction<'_>,
     request: &RequestRecord,
@@ -1194,6 +1197,17 @@ pub fn fold_request(
     }
     for delta in deltas_of(request, attempts, prices) {
         fold_delta(tx, &delta)?;
+        if delta
+            .input_transformations
+            .contains_key(TRANSFORMATIONS_REPORTED)
+        {
+            // The first reported count names the instant once. A later report and a replaced request leave it.
+            tx.prepare_cached("INSERT OR IGNORE INTO meta (key, value) VALUES (?1, ?2)")?
+                .execute(params![
+                    TRANSFORMATIONS_REPORTED_FROM,
+                    (hour_end(delta.hour) * 1_000).to_string()
+                ])?;
+        }
     }
     for a in attempts {
         if reads_utilization(a) {

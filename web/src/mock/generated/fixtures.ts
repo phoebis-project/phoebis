@@ -9759,7 +9759,8 @@ export const FIXTURES: Record<string, Fixture> = {
             }
           ]
         }
-      ]
+      ],
+      "input_transformations_reported_from": 1791723600000
     }
   },
   "analytics_series_accounts": {
@@ -13205,7 +13206,8 @@ export const FIXTURES: Record<string, Fixture> = {
             }
           ]
         }
-      ]
+      ],
+      "input_transformations_reported_from": 1791723600000
     }
   },
   "analytics_unused_allowance": {
@@ -30587,7 +30589,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "ready": true,
       "dead": [],
       "ledger": {
-        "schema_version": 7,
+        "schema_version": 8,
         "written": 90,
         "dropped": 0,
         "write_failures": 0,

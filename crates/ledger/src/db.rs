@@ -2747,6 +2747,45 @@ mod tests {
         assert_eq!(probes_of_m(&db), (4, 1), "failed and unsent_failed");
     }
 
+    /// A ledger stored at step 7 whose hours hold, in Unix seconds: at 0 a map that is no JSON and one whose `reported`
+    /// is a text, at 3,600 a dropped block's key alone, and at 7,200 and 14,400 a reported count of 1 each.
+    #[tokio::test]
+    async fn the_eighth_step_names_the_hour_after_the_first_hour_with_a_whole_reported_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite");
+        let mut conn = Connection::open(&path).unwrap();
+        prepare(&mut conn, &path, &schema::MIGRATIONS[..6]).unwrap();
+        conn.execute_batch(
+            r#"
+            INSERT INTO rollups_hourly (hour, key_id, pool_id, account_id, canonical_model, kind, user_agent, requests,
+              succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits, cache_misses,
+              uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens,
+              output_tokens, kept_warm_requests, kept_warm_5m_tokens, wasted_probes, wasted_probe_reasons_json,
+              ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json, cache_miss_reasons_json,
+              input_transformations_json) VALUES
+              (0, 'k1', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                '{}', x'', x'', x'', x'', '{}', '{}', 'not json'),
+              (0, 'k2', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                '{}', x'', x'', x'', x'', '{}', '{}', '{"reported":"1"}'),
+              (3600, 'k1', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                '{}', x'', x'', x'', x'', '{}', '{}', '{"thinking.prefix_binding_mismatch":1}'),
+              (7200, 'k1', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                '{}', x'', x'', x'', x'', '{}', '{}', '{"reported":1}'),
+              (14400, 'k1', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                '{}', x'', x'', x'', x'', '{}', '{}', '{"reported":1}');
+            "#,
+        )
+        .unwrap();
+        drop(conn);
+        let db = Arc::new(LedgerDb::open(&path).unwrap());
+        assert_eq!(
+            crate::query::transformations_reported_from(&db)
+                .await
+                .unwrap(),
+            Some(10_800_000)
+        );
+    }
+
     #[tokio::test]
     async fn a_batch_waits_for_a_purge_slice_holding_the_write_lock_and_lands() {
         let dir = tempfile::tempdir().unwrap();

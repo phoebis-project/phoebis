@@ -22,7 +22,8 @@
 //! whose answer reported its dropped blocks, the wide edge set) changes what a request adds to its hour, so the first
 //! start of a build that holds a rule folds again each retained request that landed before the rule's mark: its deltas
 //! under the rules it was folded under come out and its deltas under every rule go in, at the thresholds its rows stand
-//! under. That pass runs before the band re-fold and resumes from a cursor of its own.
+//! under. That pass runs before the band re-fold and resumes from a cursor of its own, and behind it the start derives
+//! the instant from which the reported count is whole where none stands, as ledger step 8 does.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -40,7 +41,7 @@ use crate::pricing::{LongContext, ModelPrice, ModelRow, PriceRevisions, PriceTab
 use crate::record::{AttemptRecord, RequestRecord};
 use crate::rollup::{
     deltas_of, deltas_under, fold_delta, read_rollup, refold_delta, unfold, FoldRule, FoldRules,
-    RollupRow,
+    RollupRow, TRANSFORMATIONS_REPORTED_FROM,
 };
 use crate::LedgerError;
 
@@ -79,11 +80,11 @@ pub fn mark_fold_rules(db: &LedgerDb) -> Result<(), LedgerError> {
     })
 }
 
-/// Re-folds the retained requests that were folded without a rule whose pass is not done. Answers how many moved.
-/// A start that finds the cursor of a pass that stopped finishes that pass for the cursor's rules first, so a rule
-/// marked since then gets a pass of its own over every request. Each request folds at the thresholds its rows stand
-/// under (`Bands::of`), and the band re-fold moves the rows after this pass. The walk is `refold_bands`'s, bounded by
-/// the same retentions.
+/// Re-folds the retained requests that were folded without a rule whose pass is not done, and behind both passes
+/// derives the instant from which the reported count is whole where none stands. Answers how many moved. A start that
+/// finds the cursor of a pass that stopped finishes that pass for the cursor's rules first, so a rule marked since then
+/// gets a pass of its own over every request. Each request folds at the thresholds its rows stand under (`Bands::of`),
+/// and the band re-fold moves the rows after this pass. The walk is `refold_bands`'s, bounded by the same retentions.
 pub fn refold_rules(
     db: &LedgerDb,
     retention_days: u32,
@@ -107,8 +108,29 @@ pub fn refold_rules(
         moved += rules_pass(db, &walk, Some(cursor))?;
     }
     moved += rules_pass(db, &walk, None)?;
+    db.write(|c| {
+        if phoebis_store::migrations::meta_value(c, TRANSFORMATIONS_REPORTED_FROM)?.is_none() {
+            c.execute(
+                TRANSFORMATIONS_REPORTED_FROM_DERIVED,
+                params![TRANSFORMATIONS_REPORTED_FROM],
+            )?;
+        }
+        Ok(())
+    })?;
     Ok(moved)
 }
+
+/// Ledger step 8's derivation of `TRANSFORMATIONS_REPORTED_FROM` as its own text, since a landed step stays as it
+/// landed: the start of the hour after the first hour whose rows hold a reported count, where none stands yet.
+const TRANSFORMATIONS_REPORTED_FROM_DERIVED: &str = "\
+    INSERT OR IGNORE INTO meta (key, value) \
+    SELECT ?1, CAST((first + 3600) * 1000 AS TEXT) \
+    FROM (SELECT MIN(hour) AS first FROM rollups_hourly \
+          WHERE CASE WHEN json_valid(input_transformations_json) \
+                THEN json_type(input_transformations_json, '$.reported') = 'integer' \
+                     AND json_extract(input_transformations_json, '$.reported') > 0 \
+                ELSE 0 END) \
+    WHERE first IS NOT NULL";
 
 /// What a rules pass reads besides the rules: the walk's floor, the guard of `walk_bounds` and the thresholds.
 struct RulesWalk {
@@ -1889,6 +1911,56 @@ mod tests {
                 (TRANSFORMATIONS_REPORTED.to_string(), 1),
                 ("thinking.prefix_binding_mismatch".to_string(), 1)
             ])
+        );
+    }
+
+    /// Ahead of the pass the hour 0 holds a map that is no JSON and one whose `reported` is a text, so neither names an
+    /// instant. `haiku`'s request carries no timing, miss reason, hold or cache marker, so no other open rule moves it.
+    #[tokio::test]
+    async fn a_rules_pass_that_folds_the_first_reported_count_names_the_next_hour() {
+        let (db, _dir) = crate::db::open_temp();
+        let db = std::sync::Arc::new(db);
+        db.write(|c| {
+            c.execute_batch(
+                r#"
+                INSERT INTO rollups_hourly (hour, key_id, pool_id, account_id, canonical_model, kind, user_agent,
+                  requests, succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits,
+                  cache_misses, uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens,
+                  cache_write_1h_tokens, output_tokens, kept_warm_requests, kept_warm_5m_tokens, wasted_probes,
+                  wasted_probe_reasons_json, ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json,
+                  cache_miss_reasons_json, input_transformations_json) VALUES
+                  (0, 'k1', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                    '{}', x'', x'', x'', x'', '{}', '{}', 'not json'),
+                  (0, 'k2', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                    '{}', x'', x'', x'', x'', '{}', '{}', '{"reported":"1"}');
+                "#,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let (request, mut attempts) = haiku("r1", NEW_YEAR + DAY, 100);
+        attempts[0].input_transformations = Some(BTreeMap::from([(
+            "thinking.prefix_binding_mismatch".to_string(),
+            InputTransformation {
+                blocks: 1,
+                first_message: 0,
+            },
+        )]));
+        store(
+            &db,
+            &(request, attempts),
+            &list(Some(1_000)),
+            FoldRules::ALL.without(FoldRule::TransformationsReported),
+            0,
+        );
+        mark_fold_rules(&db).unwrap();
+        refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
+        assert_eq!(
+            crate::query::transformations_reported_from(&db)
+                .await
+                .unwrap(),
+            Some(1_767_315_600_000),
+            "the hour after the request's hour 1,767,312,000"
         );
     }
 

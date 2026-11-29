@@ -10,12 +10,12 @@ use phoebis_ledger::{
     hour_of, key_request_totals, list_requests, member_spends, placements, pool_traffic,
     pools_traffic, price_shares, read_account_rollups, read_rollups, refusal_categories,
     rewrite_series, run_retention_blocking, series, series_paged, session_identities,
-    AttemptRecord, BudgetedMember, CostRevisions, EventRecord, FundingFilter, GroupBy, GroupRow,
-    Histogram, InputTransformation, KeepaliveDelta, LedgerConfig, LedgerDb, LiveKeys, ModelPrice,
-    ModelRow, Patterns, PlacementRow, PlanTables, PriceRevisions, PriceTable, RequestFilter,
-    RequestRecord, RollupFilter, RollupRow, RollupSelect, SeriesFilter, SessionSpendKey, Speed,
-    WindowShares, FAST_FUNDING, NO_CLASS, OTHER_DIMENSION, OVERAGE_FUNDING, PAGE_HOURS,
-    PLAN_FUNDING, UNATTRIBUTED, USAGE_BASED_FUNDING,
+    transformations_reported_from, AttemptRecord, BudgetedMember, CostRevisions, EventRecord,
+    FundingFilter, GroupBy, GroupRow, Histogram, InputTransformation, KeepaliveDelta, LedgerConfig,
+    LedgerDb, LiveKeys, ModelPrice, ModelRow, Patterns, PlacementRow, PlanTables, PriceRevisions,
+    PriceTable, RequestFilter, RequestRecord, RollupFilter, RollupRow, RollupSelect, SeriesFilter,
+    SessionSpendKey, Speed, WindowShares, FAST_FUNDING, NO_CLASS, OTHER_DIMENSION, OVERAGE_FUNDING,
+    PAGE_HOURS, PLAN_FUNDING, UNATTRIBUTED, USAGE_BASED_FUNDING,
 };
 use phoebis_ledger::{RefusalCount, Refusals};
 use phoebis_routing::{
@@ -9887,6 +9887,72 @@ async fn an_answer_that_lists_two_keys_adds_one_to_the_reported_count() {
             ])
         ),
         "one request for the member, one under each key"
+    );
+}
+
+/// A request received at `received_at` whose one attempt answered, carrying `dropped` as its answer's member.
+fn dropped_at(
+    id: &str,
+    received_at: i64,
+    dropped: Option<BTreeMap<String, InputTransformation>>,
+) -> (RequestRecord, Vec<AttemptRecord>) {
+    (
+        RequestRecord {
+            id: id.into(),
+            received_at,
+            key_id: Some("desktop".into()),
+            pool_id: Some("p".into()),
+            canonical_model: "claude-sonnet-5".into(),
+            model: "claude-sonnet-5".into(),
+            kind: "inference".into(),
+            origin: "client".into(),
+            status: Some(200),
+            outcome: "succeeded".into(),
+            attempts: 1,
+            ..Default::default()
+        },
+        vec![AttemptRecord {
+            request_id: id.into(),
+            attempt: 1,
+            account_id: "a".into(),
+            account_kind: AccountKind::Oauth,
+            started_at: received_at,
+            upstream_status: Some(200),
+            outcome: "succeeded".into(),
+            input_tokens: Some(100),
+            output_tokens: Some(10),
+            input_transformations: dropped,
+            ..Default::default()
+        }],
+    )
+}
+
+/// The three requests arrive at the starts of the hours 3,600, 7,200 and 14,400 in Unix seconds: the first one's answer
+/// carries no member, and each later one's lists no block.
+#[tokio::test]
+async fn the_first_reported_answer_names_the_next_hour_and_a_later_one_leaves_it() {
+    let (db, _dir) = common::temp_ledger();
+    let db = std::sync::Arc::new(db);
+    let (request, attempts) = dropped_at("unreported", 3_600_000, None);
+    db.insert_request(&request, &attempts, None).unwrap();
+    assert_eq!(
+        transformations_reported_from(&db).await.unwrap(),
+        None,
+        "an answer with no member reports no count"
+    );
+    let (request, attempts) = dropped_at("first", 7_200_000, Some(BTreeMap::new()));
+    db.insert_request(&request, &attempts, None).unwrap();
+    assert_eq!(
+        transformations_reported_from(&db).await.unwrap(),
+        Some(10_800_000),
+        "the hour after the first reported one"
+    );
+    let (request, attempts) = dropped_at("later", 14_400_000, Some(BTreeMap::new()));
+    db.insert_request(&request, &attempts, None).unwrap();
+    assert_eq!(
+        transformations_reported_from(&db).await.unwrap(),
+        Some(10_800_000),
+        "a later report leaves the instant"
     );
 }
 

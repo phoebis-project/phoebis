@@ -37,7 +37,7 @@ use crate::rollup::{
     COLUMNS as ROLLUP_COLUMNS, DIMENSION_MAX_BYTES, EXPIRED_BETWEEN_TURNS,
     EXPIRED_BETWEEN_TURNS_UNRELEASED, HIT_SUFFIX, NO_CLASS, NO_EFFORT, NO_PLAN_PROBES,
     OTHER_DIMENSION, TRANSFORMATIONS_MOVED, TRANSFORMATIONS_NONE, TRANSFORMATIONS_REPORTED,
-    UNATTRIBUTED,
+    TRANSFORMATIONS_REPORTED_FROM, UNATTRIBUTED,
 };
 use crate::session_totals::{
     fill_ended, Serving, SessionRequest, FACTS_COLUMNS as SESSION_FACTS_COLUMNS, RESERVED_ID,
@@ -3347,6 +3347,13 @@ pub async fn series_paged(
             groups: sums.finish(&read),
         })
         .collect())
+}
+
+/// The instant in Unix milliseconds from which each hour's reported count of input transformations is whole, none
+/// until the ledger first holds an hour with one.
+pub async fn transformations_reported_from(db: &Arc<LedgerDb>) -> Result<Option<i64>, LedgerError> {
+    db.read(|c| crate::refold::read_meta(c, TRANSFORMATIONS_REPORTED_FROM))
+        .await
 }
 
 /// `breakdown` over `[from, to)` (milliseconds) under `filter`, read through `read_rollups_paged` and folded into the

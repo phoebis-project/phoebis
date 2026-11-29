@@ -12,9 +12,9 @@ use phoebis_ledger::{
     breakdown_paged, bucket_seconds, burn_groups_paged, guardrail_counts, held_series, hour_ceil,
     hour_end, hour_of, hourly_window_samples, lead_over_pace, moves_by_reason_and_fit,
     names_one_account, parse_range, read_account_rollups_at, read_reconciliations, rewrite_series,
-    series_paged, session_burn_series, term_end_of, AccountRollupRow, FundingFilter, GroupBy,
-    GroupRow, HourlyWindowSample, LedgerError, LiveKeys, Patterns, RequestFilter, RollupFilter,
-    SeriesFilter, TermEnd,
+    series_paged, session_burn_series, term_end_of, transformations_reported_from,
+    AccountRollupRow, FundingFilter, GroupBy, GroupRow, HourlyWindowSample, LedgerError, LiveKeys,
+    Patterns, RequestFilter, RollupFilter, SeriesFilter, TermEnd,
 };
 use phoebis_routing::{
     account_window_id, term, window_deadline, BurnUnit, UtilizationSample, FIVE_HOUR, SEVEN_DAY,
@@ -303,6 +303,10 @@ pub(crate) struct Series {
     pub group_by: String,
     #[schema(value_type = Vec<crate::openapi::SeriesPointView>)]
     pub points: Vec<phoebis_ledger::SeriesPoint>,
+    /// The instant in Unix milliseconds from which the reported count of each hour is whole, null until the ledger
+    /// first holds an hour with a reported count. The same on each read, whatever the range, the grouping and the
+    /// bucket size.
+    pub input_transformations_reported_from: Option<i64>,
 }
 
 /// Read the series per group.
@@ -350,9 +354,14 @@ pub(crate) async fn series(
             BTreeMap::new()
         }
     };
-    let (reported, read) = tokio::join!(samples, read);
+    let whole_from = transformations_reported_from(state.ledger.db());
+    let (reported, read, whole_from) = tokio::join!(samples, read, whole_from);
     let mut points = match read {
         Ok(p) => p,
+        Err(e) => return ledger_failure(e),
+    };
+    let input_transformations_reported_from = match whole_from {
+        Ok(at) => at,
         Err(e) => return ledger_failure(e),
     };
     for point in &mut points {
@@ -364,6 +373,7 @@ pub(crate) async fn series(
         bucket_seconds: bucket,
         group_by: group_by.as_str().into(),
         points,
+        input_transformations_reported_from,
     })
     .into_response()
 }
@@ -1721,6 +1731,7 @@ mod tests {
         bucket_seconds: i64,
         group_by: String,
         points: Vec<SeriesPointView>,
+        input_transformations_reported_from: Option<i64>,
     }
 
     #[test]

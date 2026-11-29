@@ -4506,6 +4506,35 @@ async fn the_series_points_carry_the_same_shares_per_bucket() {
     }
 }
 
+/// The one request arrives at the start of the hour 7,200 in Unix seconds, and its answer lists no block. The first
+/// range starts at the hour after it, the second at its own hour.
+#[tokio::test]
+async fn the_series_names_the_first_whole_hour_of_its_reported_count_whatever_the_range() {
+    let parts = common::admin_parts_full().await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let mut row = record("r", 7_200_000, "claude-sonnet-5", "s1");
+    if let Record::Request { attempts, .. } = &mut row {
+        attempts[0].input_transformations = Some(Default::default());
+    }
+    parts.ledger.record(row);
+    common::landed(&parts, "r").await;
+    for range in ["10800000,18000000", "7200000,18000000"] {
+        let series = json(
+            get(
+                &parts.app,
+                &format!("/admin/analytics/series?range={range}"),
+                Some(&cookie),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            series["input_transformations_reported_from"], 10_800_000,
+            "the range {range}: {series}"
+        );
+    }
+}
+
 /// The partition is recorded with each row, so the registry's later state moves no dollar between the two sides: the
 /// api_key account's row stays billed once the account is deleted and once its id comes back as an oauth account.
 #[tokio::test]

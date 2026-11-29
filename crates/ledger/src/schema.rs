@@ -1,7 +1,7 @@
 //! The ledger schema at version 1: `account_rollups_hourly`, `attempts`, `bodies`, `cooldown_segments`,
 //! `cooldown_spans`, `decisions`, `events`, `extra_usage_samples`, `kept_warm_marks`, `parked_records`,
 //! `quota_samples`, `request_guardrails`, `requests`, `rollups_hourly`, `routing_conditions` and
-//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 7.
+//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 8.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -551,6 +551,21 @@ const STEP_7: &str = "\
     INSERT INTO meta (key, value) \
     SELECT 'probe_unsent_from', CAST(COALESCE(MAX(landed_at), 0) + 1 AS TEXT) FROM requests";
 
+/// Step 8 names the instant from which an hour's reported count of input transformations is whole: the start of the
+/// hour after the first hour whose rows hold one. A ledger with no such hour takes no value here: the fold writes it at
+/// its first reported count, and the rules pass at a start writes it where it gave a stored hour its first reported
+/// count. A row whose map is no JSON, or whose count is no whole number, holds no reported count here, as the row's
+/// reader takes it.
+const STEP_8: &str = "\
+    INSERT INTO meta (key, value) \
+    SELECT 'transformations_reported_from', CAST((first + 3600) * 1000 AS TEXT) \
+    FROM (SELECT MIN(hour) AS first FROM rollups_hourly \
+          WHERE CASE WHEN json_valid(input_transformations_json) \
+                THEN json_type(input_transformations_json, '$.reported') = 'integer' \
+                     AND json_extract(input_transformations_json, '$.reported') > 0 \
+                ELSE 0 END) \
+    WHERE first IS NOT NULL";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or rebuild a
 /// table, so an older build refuses a newer ledger rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -563,4 +578,5 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (5, STEP_5),
     (6, STEP_6),
     (7, STEP_7),
+    (8, STEP_8),
 ];
