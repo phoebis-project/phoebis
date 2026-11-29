@@ -5,7 +5,6 @@ use std::collections::{BTreeSet, HashMap};
 
 use phoebis_bus::user_agent_of;
 use phoebis_ledger::Band;
-use phoebis_routing::SEVEN_DAY;
 
 use crate::sessions::state::{AgentState, SessionKey, SessionsState, AGENT_HELD};
 use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref, AgentWarming};
@@ -40,7 +39,7 @@ pub(crate) struct PriorCoverage {
     pub fast: bool,
     pub real_at: i64,
     pub ttl_ms: i64,
-    pub until: Option<i64>,
+    pub until: i64,
 }
 
 impl PriorCoverage {
@@ -61,7 +60,7 @@ impl PriorCoverage {
         // scheduler read (`answer.started` before `chain_end`, `now >= expires`): a request at or after the lapse read
         // a cache nothing the probe paid for kept, so that probe settles as expired, and a credit here would contradict
         // that settlement.
-        let entry_alive = self.until.is_some_and(|until| request_started < until);
+        let entry_alive = request_started < self.until;
         let same_model = self.model == model;
         // The upstream shares no cached prefix across speeds, so a probe on the other lane kept nothing this request
         // read.
@@ -168,8 +167,8 @@ fn request_open(pending: &HashMap<String, (SessionKey, String)>, warming: &Agent
 /// unanswered probe where none held, so a late probe's `covered: false` never shadows an older covered one whose entry
 /// still lives, and the coverage leaves with the probes the request keeps. A recipe the idle limit ended leaves its
 /// probes kept and pending, as a failed turn hands back the probes it took, so the newest of those whose entry still
-/// lives stands in for it. The gap runs from the last turn that answered, since a failed turn is no evidence about the
-/// cache.
+/// lives stands in for it. Where the agent holds no such probe, or has seen no real request, it answers none. The gap
+/// runs from the last turn that answered, since a failed turn is no evidence about the cache.
 pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCoverage> {
     let newest_kept = warming
         .kept
@@ -183,10 +182,10 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
         .find(|p| p.covered)
         .or(warming.unanswered.last());
     let answered_at = warming.last_answered_at.or(warming.last_real_at);
-    answered_at.map(|real_at| {
+    answered_at.and_then(|real_at| {
         let ttl_ms = warming.ttl_ms;
         match (newest_unanswered, newest_kept) {
-            (Some(probe), _) => PriorCoverage {
+            (Some(probe), _) => Some(PriorCoverage {
                 account: probe.charge.account.clone(),
                 covered: probe.covered,
                 unit: probe.unit,
@@ -195,9 +194,9 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
                 fast: probe.fast,
                 real_at,
                 ttl_ms,
-                until: Some(probe.expires),
-            },
-            (None, Some(kept)) => PriorCoverage {
+                until: probe.expires,
+            }),
+            (None, Some(kept)) => Some(PriorCoverage {
                 account: kept.charge.account.clone(),
                 covered: kept.covered,
                 unit: kept.unit,
@@ -206,19 +205,9 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
                 fast: kept.fast,
                 real_at,
                 ttl_ms,
-                until: Some(kept.entry_expires),
-            },
-            (None, None) => PriorCoverage {
-                account: None,
-                covered: false,
-                unit: None,
-                window: SEVEN_DAY,
-                model: warming.canonical_model.clone(),
-                fast: false,
-                real_at,
-                ttl_ms,
-                until: None,
-            },
+                until: kept.entry_expires,
+            }),
+            (None, None) => None,
         }
     })
 }

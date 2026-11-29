@@ -2525,6 +2525,43 @@ async fn a_saved_probe_whose_speed_reads_null_restores_and_settles_at_standard()
     );
 }
 
+/// A prior saved with no end, as an earlier build saved one for an agent with no probe to read, leaves the agent's
+/// recipe in place at the load, so a restarted engine gives the view the first engine gives.
+#[tokio::test]
+async fn a_saved_prior_with_no_end_keeps_its_recipe_at_the_load() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    let (sessions, mut agents) = (saved_sessions(&r), saved_agents(&r));
+    let mut payload: serde_json::Value = serde_json::from_str(&agents[0].payload).unwrap();
+    payload["current"]["prior"] = json!({
+        "account": null,
+        "covered": false,
+        "unit": null,
+        "window": "seven_day",
+        "model": "claude-sonnet-4-5",
+        "fast": false,
+        "real_at": NOW,
+        "ttl_ms": 300_000,
+        "until": null,
+    });
+    agents[0].payload = payload.to_string();
+    r.h.store
+        .save_engine_state(&EngineBatch {
+            sessions,
+            warming_agents: agents,
+            ..EngineBatch::default()
+        })
+        .unwrap();
+    let second = r.restart().await;
+    second.load_persisted().await;
+    assert_eq!(
+        view_of(&second, "session", "main").unwrap(),
+        r.view("main"),
+        "the restarted engine's view of the agent equals the first engine's"
+    );
+}
+
 /// A probe left unanswered at a save settles as wasted after the load, and a due probe the restored recipe withholds
 /// files its skip. Both rows key the client and the user agent of the request the recipe came from, so a restarted
 /// router files neither under the reserved ones.

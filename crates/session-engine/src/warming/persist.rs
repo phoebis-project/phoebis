@@ -193,6 +193,7 @@ pub(crate) struct PersistedPrior {
     pub fast: bool,
     pub real_at: i64,
     pub ttl_ms: i64,
+    /// A row saved before an agent with no probe read no coverage holds a prior with no end.
     pub until: Option<i64>,
 }
 
@@ -403,7 +404,7 @@ impl PersistedWarming {
                     fast: prior.fast,
                     real_at: prior.real_at,
                     ttl_ms: prior.ttl_ms,
-                    until: prior.until,
+                    until: Some(prior.until),
                 }),
                 poisoned: o.poisoned,
                 recipe: PersistedRecipe {
@@ -575,17 +576,20 @@ impl PersistedObservation {
         let headers: Vec<(String, String)> = serde_json::from_str(&row.headers).ok()?;
         let prior = match self.prior {
             None => None,
-            Some(prior) => Some(PriorCoverage {
-                account: prior.account,
-                covered: prior.covered,
-                unit: optional(prior.unit, unit_of)?,
-                window: window_of(prior.window)?,
-                model: prior.model,
-                fast: prior.fast,
-                real_at: prior.real_at,
-                ttl_ms: prior.ttl_ms,
-                until: prior.until,
-            }),
+            Some(prior) => match prior.until {
+                None => None,
+                Some(until) => Some(PriorCoverage {
+                    account: prior.account,
+                    covered: prior.covered,
+                    unit: optional(prior.unit, unit_of)?,
+                    window: window_of(prior.window)?,
+                    model: prior.model,
+                    fast: prior.fast,
+                    real_at: prior.real_at,
+                    ttl_ms: prior.ttl_ms,
+                    until,
+                }),
+            },
         };
         Some(Observation {
             id: self.id,
