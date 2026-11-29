@@ -1118,17 +1118,19 @@ the same on the open row closes it. The drawer holds the request's id and time, 
   the request carries a match ([Guardrails](guardrails.md)).
 - Phases: a waterfall over Received, Selected, Written, Head, First content, Stream end and Finished, a phase the
   ledger holds no instant for reading "not measured".
-- Usage: Input (uncached), Cache read, "Cache write, 5m", "Cache write, 1h", "Output, thinking", "Output, plain", Server
-  tool calls and Estimated cost in the top bar's unit: a subscription request's figure in the chosen week under Native
-  as one chip with the dollar equivalent after it and the hint's plan and its shares as chips on a row of their own
-  under it, its dollar equivalent with `equivalent` under All in dollars and Dollar equivalent and a dash under Billed
-  dollars, and a billed request's dollars, or a dash under Dollar equivalent. Its hover names why a dollar figure or a
-  dash stands, as the Cost cell's hover does, then the hint, the serving account's tier (`Account tier {tier}`) and the
-  price list and cost model in force when the request arrived (`Priced at the API prices of {date} and the cost model of
-  {date}`, each date with its time where the entry carries one). A client classifier call's row reads its zero figure
-  under Native and `$0.00` with `equivalent` under All in dollars and Dollar equivalent, each with the hover "Free on
-  the plan: a client classifier call takes no window share", and a dash under Billed dollars with the hover "Nothing
-  billed: a subscription request".
+- Usage: Server tool calls and Estimated cost in the top bar's unit: a subscription request's figure in the chosen week
+  under Native as one chip with the dollar equivalent after it and the hint's plan and its shares as chips on a row of
+  their own under it, its dollar equivalent with `equivalent` under All in dollars and Dollar equivalent and a dash
+  under Billed dollars, and a billed request's dollars, or a dash under Dollar equivalent. Its hover names why a dollar
+  figure or a dash stands, as the Cost cell's hover does, then the hint, the serving account's tier (`Account tier
+  {tier}`) and the price list and cost model in force when the request arrived (`Priced at the API prices of {date} and
+  the cost model of {date}`, each date with its time where the entry carries one). A client classifier call's row reads
+  its zero figure under Native and `$0.00` with `equivalent` under All in dollars and Dollar equivalent, each with the
+  hover "Free on the plan: a client classifier call takes no window share", and a dash under Billed dollars with the
+  hover "Nothing billed: a subscription request". The token bar over the table draws the request's tokens by kind, and
+  its legend lists each of the six kinds with its count. The legend's Thinking and Output rows and their two bar
+  segments carry one hover, "Output is {whole} tokens in all, {thinking} of them thinking.", since the thinking is a
+  share of the output and the Output row leaves that share out.
 - Request: Session, Agent, Client with the request class badge and the fork line where the session branched from another
   conversation, User agent (such as `claude-cli/2.1.310 (external, cli)`), Key, Pool and Kind.
 - Attempts: one row per attempt in its order, with its account, its outcome and status in the words and tones of the
@@ -1251,18 +1253,19 @@ passed reads the account list again at each interval, as it reads its charts.
 
 Filtered to one session the view sums the request log instead of the hourly rollups and says so in four heads: Traffic,
 Cache and Cost read "From the request log, since rollups carry no session" after their figures, and Latency reads it in
-place of "Percentiles read from merged per-hour histograms". The sums run over the first 10,000 requests of the range,
-and a session with more reads "Partial: the first 10,000 requests of the range" on a line under the bar. On a custom
-range the view walks the session's pages once, and each auto reload re-reads the first page alone, with the later pages
-standing as loaded. Under that filter the Cost split reads "Cost split is not available for a session view.", the Write
-cost vs read cost legend reads a dash for each cost, and Cache warming reads "Cache warming figures are not available
-for a session view." with "not in the request log" under its probe tiles, since a request row carries one cost total and
-no probe or kept-warm fact. Grouped by key, a deleted key's group reads `<id> (deleted, created <time>)`, its creation
-instant in the viewer's zone. The range, the grouping, every filter, the client groups, the probes switch and the sort
-with its direction live in the page's address. A link that carries `unit` sets the top bar's Unit switch to that
-position and leaves the address, so a shared link opens on its unit. The section bar under it shows one section at a
-time, Traffic, Burn, Latency, Cache, Cost, Cache warming or Accounts, and a range with nothing reads "No traffic in this
-range." What each figure means is on [Statistics](statistics.md).
+place of "Percentiles read from merged per-hour histograms". The sums run over the first 10,000 rows of the request log
+in the range, probe rows among them, and a session with more reads "Partial: the first 10,000 rows of the request log in
+the range" on a line under the bar. On a custom range the view walks the session's pages once, and each auto reload
+re-reads the first page alone, with the later pages standing as loaded. Under that filter the Cost split reads "Cost
+split is not available for a session view.", the Write cost vs read cost legend reads a dash for each cost, and Cache
+warming reads "Cache warming figures are not available for a session view." with "not in the request log" under its
+probe tiles, since a request row carries one cost total and no probe or kept-warm fact. Grouped by key, a deleted key's
+group reads `<id> (deleted, created <time>)`, its creation instant in the viewer's zone. The range, the grouping, every
+filter, the client groups, the probes switch and the sort with its direction live in the page's address. A link that
+carries `unit` sets the top bar's Unit switch to that position and leaves the address, so a shared link opens on its
+unit. The section bar under it shows one section at a time, Traffic, Burn, Latency, Cache, Cost, Cache warming or
+Accounts, and a range with nothing reads "No traffic in this range." What each figure means is on
+[Statistics](statistics.md).
 
 Traffic reads `{n} requests, {pct} errors` and draws Requests by outcome (OK, Rate limited, Failed, Incomplete, Client
 canceled, Exhausted and Rejected, where Rejected draws in the muted ink for the requests the router rejected itself),
