@@ -599,7 +599,10 @@ an equal rollup retention the purge drops the hour that cutoff splits: that hour
 a budgeted member moves. The re-fold moves the request rows alone. A wasted probe's counts and a probe the keepalive
 still holds keep the band they settled or were recorded in, so the waste of a probe whose prompt falls between the old
 and the new threshold inside the retained window stays priced at that band. The first start after an upgrade that
-changes what a request adds to its hour folds the retained requests again before the router serves.
+changes what a request adds to its hour folds the retained requests again before the router serves. That fold takes back
+what this build computes for a request and nothing else, so a count that an earlier build added and this build does not
+compute can stay in its hour until the rollup purge drops the hour, and the count of an hour whose requests the request
+retention already dropped stays as it is.
 
 ## Metrics
 
