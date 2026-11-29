@@ -235,12 +235,10 @@ const PURGE_CHANGES: &str = "DELETE FROM registry_changes WHERE id IN ( \
                             WHERE n.target = c.target AND n.kind = c.kind)) \
      ORDER BY c.id LIMIT ?2)";
 
-// A stored set whose session last reported before the cutoff. Each select leads with the kind, so the index
-// `companion_facts_seen` serves both cuts.
-const PURGE_AGENT_FACTS: &str = "DELETE FROM companion_facts WHERE rowid IN ( \
+// A stored set of one kind whose session last reported before the cutoff. The select leads with the kind, so the index
+// `companion_facts_seen` serves the cut of each kind.
+const PURGE_FACTS_OF_KIND: &str = "DELETE FROM companion_facts WHERE rowid IN ( \
      SELECT rowid FROM companion_facts WHERE kind = ?3 AND seen_at < ?1 LIMIT ?2)";
-const PURGE_SESSION_FACTS: &str = "DELETE FROM companion_facts WHERE rowid IN ( \
-     SELECT rowid FROM companion_facts WHERE kind IN (?3, ?4) AND seen_at < ?1 LIMIT ?2)";
 
 // A known plaintext under its own associated data: the row proves which key sealed the registry without opening a
 // credential, and AES-GCM gives a reader of the plaintext nothing toward the key.
@@ -714,19 +712,30 @@ impl Store {
         agents_before_ms: Option<i64>,
         sessions_before_ms: i64,
     ) -> Result<PurgedFacts, StoreError> {
-        Ok(PurgedFacts {
-            agents: match agents_before_ms {
-                Some(before_ms) => {
-                    self.purge_in_slices(PURGE_AGENT_FACTS, before_ms, &[&FactsKind::Agents])?
-                }
-                None => 0,
-            },
-            sessions: self.purge_in_slices(
-                PURGE_SESSION_FACTS,
-                sessions_before_ms,
-                &[&FactsKind::Project, &FactsKind::Title],
-            )?,
-        })
+        let mut purged = PurgedFacts {
+            agents: 0,
+            sessions: 0,
+        };
+        for kind in FactsKind::WORDS
+            .iter()
+            .copied()
+            .filter_map(FactsKind::parse)
+        {
+            // No wildcard arm, so a kind that joins `FactsKind` does not compile until it names its cutoff here.
+            let before_ms = match kind {
+                FactsKind::Agents => agents_before_ms,
+                FactsKind::Project | FactsKind::Title => Some(sessions_before_ms),
+            };
+            let Some(before_ms) = before_ms else {
+                continue;
+            };
+            let count = self.purge_in_slices(PURGE_FACTS_OF_KIND, before_ms, &[&kind])?;
+            match kind {
+                FactsKind::Agents => purged.agents += count,
+                FactsKind::Project | FactsKind::Title => purged.sessions += count,
+            }
+        }
+        Ok(purged)
     }
 
     /// `sql` binds the cutoff as `?1`, the slice's size as `?2` and `extra` from `?3` on.
