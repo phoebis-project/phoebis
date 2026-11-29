@@ -122,6 +122,8 @@ the first release, 0.1.0.
 - A failed call's toast draws above an open dialog.
 - The definitions of `PLAN`, `PRIVATE_HOSTS` and `SETUP` on the Settings view's client configuration card quote the
   values that they hold.
+- A reset dialog on the Quota view that opens on its confirmation announces to a screen reader that the reset has
+  nothing to clear yet.
 
 ## 0.1.0
 

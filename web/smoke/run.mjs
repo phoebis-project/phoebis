@@ -2854,6 +2854,34 @@ const resetButtonOf = (label) => resetCardOf(label)?.querySelector('.qcard__use'
     missing: [JSON.stringify(read)],
   });
 }
+{
+  // A dialog that opens on its confirmation draws its status region empty and fills it on a later render, since a
+  // screen reader announces a change inside a region that it knows. No block of the story lists one usable reset whose
+  // windows read 100% left at this point, so the read is staged: it lists rg-primary-2 alone, and primary's Fable week
+  // reads 100% left since the use of rg-primary-1 above (`RESET_BLOCKS` in `web/src/mock/resets.ts`). primary's dialog
+  // opened in the cases above, so this open is not the first of its component.
+  const { readLimitResets } = api;
+  api.readLimitResets = async (...args) => {
+    const read = await readLimitResets.apply(api, args);
+    return { ...read, limitResets: { ...read.limitResets, grants: read.limitResets.grants.filter((g) => g.id === 'rg-primary-2') } };
+  };
+  const records = [];
+  const observer = new window.MutationObserver((batch) => records.push(...batch));
+  observer.observe(document.body, { childList: true, subtree: true });
+  resetButtonOf('primary')?.click();
+  await m.settle(600);
+  records.push(...observer.takeRecords());
+  observer.disconnect();
+  api.readLimitResets = readLimitResets;
+  const region = resetDialogs()[0]?.querySelector('[role="status"]') ?? null;
+  const read = { changed: region !== null && records.some((r) => region.contains(r.target)), open: resetDialogs().length, text: region?.textContent?.trim() ?? null };
+  await escapeOn(m);
+  results.push({
+    name: '/quota a reset dialog that opens on its confirmation draws its status region empty before the warning fills it (seed primary)',
+    ok: read.changed && (read.text ?? '').endsWith('so this reset has nothing to clear yet.'),
+    missing: [JSON.stringify(read)],
+  });
+}
 // The card chips' tones by account and window, read before the section switch hides the cards, for the timeline's
 // chips to be read against: the cards and the lanes draw the three windows in one order.
 const cardToneOf = new Map([...m.container.querySelectorAll('.qcard')].map((c) => [c.querySelector('.qcard__name')?.textContent?.trim() ?? '', [...c.querySelectorAll('.qchip')].map((q) => [...q.classList].find((n) => n.startsWith('qchip--'))?.slice('qchip--'.length) ?? 'none')]));
