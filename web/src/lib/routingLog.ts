@@ -1172,17 +1172,19 @@ function pinKeyParts(text: string): { agentId: string; sessionId: string } | nul
   return parts.length === 4 && !parts.includes('') ? { agentId: parts[2], sessionId: parts[1] } : null;
 }
 
-/** A pin key with no one reading, whole behind its key id, so its chip names no session the text does not fix. */
+/**
+ * A pin key whole behind its key id, for a chip that links no session: a skipped pin's key with no one reading, or a
+ * mark with no entry.
+ */
 const behindKeyId = (text: string): string => text.slice(text.indexOf('/') + 1);
 
 /**
- * A shedding mark is its pin's key, `key/session/agent/model`. The session's prefix and the agent tell a round's marks
- * apart. `member` is the record's own entry for the mark, which names the session whole.
+ * A shedding mark's chip. The session's prefix and the agent tell a round's marks apart, and both come from `member`,
+ * the record's own entry for the mark. A mark with no entry draws its text whole behind the key id.
  */
-export function markChip(text: string, member: { agentId: string; sessionId: string } | null): Chip {
-  const pin = member ?? pinKeyParts(text);
-  if (pin === null) return { label: 'mark', mono: true, title: text, value: behindKeyId(text) };
-  return { href: entityHref('session', pin.sessionId), label: 'mark', mono: true, title: text, value: `${pin.sessionId.slice(0, 8)}/${pin.agentId}` };
+function markChip(text: string, member: { agentId: string; sessionId: string } | null): Chip {
+  if (member === null) return { label: 'mark', mono: true, title: text, value: behindKeyId(text) };
+  return { href: entityHref('session', member.sessionId), label: 'mark', mono: true, title: text, value: `${member.sessionId.slice(0, 8)}/${member.agentId}` };
 }
 
 /**
