@@ -130,6 +130,7 @@ the first release, 0.1.0.
   legend rows and segments name the whole output count on hover.
 - In a session view the Cache warming tab counts probe rows whatever the Include probes toggle says, and the partial
   note names its bound in rows of the request log.
+- The Peak 5-hour utilization card of the Analytics view lists in its tooltip the accounts that its legend lists.
 
 ## 0.1.0
 

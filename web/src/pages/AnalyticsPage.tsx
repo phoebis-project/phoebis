@@ -3010,6 +3010,10 @@ function AccountsSection({
   // unsampled dash.
   const fableless = useMemo(() => new Set((registry ?? []).filter((a) => a.fableWindow === null).map((a) => a.id)), [registry]);
   const data = useMemo(() => peakLines(rollups ?? [], accounts, span, bucketMs), [rollups, accounts, span, bucketMs]);
+  // An account of the rollups with no 5-hour peak in the range draws no line, so the legend, the tooltip and the lines
+  // list the accounts with one, as a window card's list those that its own answer draws. The list is cut by the range,
+  // so a hovered bucket without an account's peak reads a dash in its row.
+  const peaked = useMemo(() => accounts.filter((a) => data.some((p) => p[a] !== null && p[a] !== undefined)), [accounts, data]);
   const [window, setWindow] = useState('five_hour');
   const usage = useMemo(() => windowLines(rollups ?? [], window, 'usage', span, bucketMs), [rollups, window, span, bucketMs]);
   const pace = useMemo(() => windowLines(rollups ?? [], window, 'pace', span, bucketMs), [rollups, window, span, bucketMs]);
@@ -3020,8 +3024,6 @@ function AccountsSection({
   }, [pace]);
   const toggle = <Segmented value={window} options={WINDOW_OPTIONS} onChange={setWindow} ariaLabel="Window" />;
   const colorOf = (a: string) => accountColor(ink, slotOf(a));
-  // The Peak chart draws a line for every account, so its tooltip keeps a row for each, and a window card's follows
-  // the accounts its own answer draws.
   const legendOf = (listed: string[]) => listed.map((a) => ({ color: colorOf(a), label: a, shape: 'line' as const }));
   const shareTipOf = (listed: string[]) => timeTip<Record<string, number | null> & { at: number }>((p) => listed.map((a) => ({ color: colorOf(a), label: a, value: pct(p[a]) })));
   const scoreOf = (p: Record<string, number | null>, a: string) => {
@@ -3034,14 +3036,14 @@ function AccountsSection({
         title="Peak 5-hour utilization"
         subtitle="Highest utilization seen in each bucket, per account"
         loading={loading}
-        legend={legendOf(accounts.filter((a) => data.some((p) => p[a] !== null && p[a] !== undefined)))}
+        legend={legendOf(peaked)}
       >
         <LineChart data={data} margin={CHART_MARGIN}>
           <CartesianGrid vertical={false} stroke={ink.grid} />
           <XAxis {...axis} />
           <YAxis {...PCT_AXIS} />
-          <Tooltip cursor={{ stroke: ink.axis }} content={shareTipOf(accounts)} />
-          {accounts.map((a) => (
+          <Tooltip cursor={{ stroke: ink.axis }} content={shareTipOf(peaked)} />
+          {peaked.map((a) => (
             <Line key={a} type="monotone" dataKey={a} stroke={colorOf(a)} strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
           ))}
         </LineChart>
