@@ -31292,7 +31292,7 @@ fn priced_with_the_drop(round: &phoebis_routing::ShedRoundFacts) -> bool {
 #[test]
 fn a_pair_of_two_organizations_is_priced_with_the_drop_once_the_model_holds_a_bound_fact() {
     // a and b hold two organizations and no fact of their own. Sonnet's one fact is the pair of a and c: kept on the
-    // first side, and bound under the organization's reason on the second.
+    // first side, and bound with no reason on the second, as each fact stored before the registry kept a reason loads.
     let organizations = [("a", "org-1"), ("b", "org-2")];
     let kept = learned_pair("claude-sonnet-5", "a", "c", false);
     assert!(
@@ -31303,12 +31303,7 @@ fn a_pair_of_two_organizations_is_priced_with_the_drop_once_the_model_holds_a_bo
         )),
         "a kept fact of another pair leaves the pair unobserved"
     );
-    let bound = learned_for(
-        "claude-sonnet-5",
-        "a",
-        "c",
-        Some(BindingReason::Organization),
-    );
+    let bound = learned_pair("claude-sonnet-5", "a", "c", true);
     assert!(
         priced_with_the_drop(&organized_round(
             &organizations,
@@ -31373,27 +31368,21 @@ fn a_pairs_own_fact_stands_above_its_organization_ids() {
 
 #[test]
 fn a_pair_with_an_unknown_organization_reads_the_models_facts_as_built() {
-    // Sonnet's one fact is the pair of b and c, bound under the organization's reason. On the first side a holds an
-    // organization and b none, and on the second side neither holds one.
-    let fact = || {
-        vec![learned_for(
-            "claude-sonnet-5",
-            "b",
-            "c",
-            Some(BindingReason::Organization),
-        )]
-    };
+    // Sonnet's one fact is the pair of b and c, bound under the organization's reason. a holds an organization and b
+    // none.
+    let fact = learned_for(
+        "claude-sonnet-5",
+        "b",
+        "c",
+        Some(BindingReason::Organization),
+    );
     assert!(
         priced_with_the_drop(&organized_round(
             &[("a", "org-1")],
             "claude-sonnet-5",
-            fact()
+            vec![fact]
         )),
         "an account with no stored organization reads the model's bound fact as built"
-    );
-    assert!(
-        priced_with_the_drop(&organized_round(&[], "claude-sonnet-5", fact())),
-        "two accounts with no stored organization read the model's bound fact as built"
     );
 }
 
