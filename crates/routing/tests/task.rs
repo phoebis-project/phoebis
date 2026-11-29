@@ -8183,7 +8183,7 @@ async fn a_siblings_fresh_placement_in_the_window_never_consumes_another_agents_
 
 #[tokio::test]
 async fn a_probe_after_a_compacted_request_refreshes_warmth() {
-    use phoebis_routing::{warm, Report};
+    use phoebis_routing::{warm, Report, Warmth, WarmthCause};
     let store = seeded(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
@@ -8199,10 +8199,21 @@ async fn a_probe_after_a_compacted_request_refreshes_warmth() {
         .select(request(&handle, Some("s1"), 1_000))
         .await
         .unwrap();
+    let mut events = handle.subscribe_events();
     handle.select(compacted(2_000, false)).await.unwrap();
+    // A cold turn stamps the refresh as a refreshing one does, so the verdict is what tells the two apart.
+    let (_, decided) = next_decision(&mut events).await;
+    let read = decided.pin.expect("the compacted request's pin block");
     let pin = handle.pins().await.unwrap().remove(0);
     assert_eq!(
-        pin.last_refresh_at, 2_000,
+        ((read.warmth, read.warmth_cause), pin.last_refresh_at),
+        (
+            (
+                Some(Warmth::Cold.as_str()),
+                Some(WarmthCause::Compacted.as_str())
+            ),
+            2_000
+        ),
         "the client's compacted request reads the pin cold and rewrites its prefix, which stamps the refresh"
     );
     let answer = handle.select(compacted(3_000, true)).await.unwrap();

@@ -11385,10 +11385,16 @@ fn a_main_or_subagent_or_compaction_class_refreshes_a_pin_and_any_other_class_le
     let mut now = 1_000;
     for class in ["main", "subagent", "compaction"] {
         now += 1_000;
-        select(&mut st, &s, &at(now, class), &mut rng());
+        let d = decide(&mut st, &s, &at(now, class), &mut rng());
         assert_eq!(
-            pinned(&st, "s1").last_refresh_at,
-            now,
+            (verdict(&d), pinned(&st, "s1").last_refresh_at),
+            (
+                (
+                    Warmth::Refresh.as_str(),
+                    WarmthCause::ClassRefreshes.as_str()
+                ),
+                now
+            ),
             "a {class} turn refreshes the pin"
         );
     }
@@ -11429,7 +11435,7 @@ fn without_the_class_a_continuation_refreshes_a_restart_is_cold_and_a_foreign_re
         (Some("s0"), Some("m2")),
         "a fresh pin carries the request's hashes"
     );
-    select(
+    let d = decide(
         &mut st,
         &s,
         &at(T + 2_000, "s0", &["m1", "m2", "m3", "m4"]),
@@ -11437,8 +11443,12 @@ fn without_the_class_a_continuation_refreshes_a_restart_is_cold_and_a_foreign_re
     );
     let pin = pinned(&st, "s1");
     assert_eq!(
-        (pin.last_refresh_at, pin.tail_hash.as_deref()),
-        (T + 2_000, Some("m4")),
+        (verdict(&d), pin.last_refresh_at, pin.tail_hash.as_deref()),
+        (
+            (Warmth::Refresh.as_str(), WarmthCause::ContinuesPin.as_str()),
+            T + 2_000,
+            Some("m4")
+        ),
         "the boundaries contain the pin's tail, so the request continues it"
     );
     let d = decide(&mut st, &s, &at(T + 3_000, "s0", &["x1"]), &mut rng());
@@ -11468,10 +11478,15 @@ fn without_the_class_a_continuation_refreshes_a_restart_is_cold_and_a_foreign_re
         (T + 3_000, Some("s0"), Some("x1"), T + 4_000),
         "a request matching neither hash changes nothing but the pin's use"
     );
-    select(&mut st, &s, &at(T + 5_000, "s0", &["x1", "x2"]), &mut rng());
+    let d = decide(&mut st, &s, &at(T + 5_000, "s0", &["x1", "x2"]), &mut rng());
     let pin = pinned(&st, "s1");
-    assert!(
-        pin.last_refresh_at == T + 5_000 && warm(&pin, T + 5_000),
+    assert_eq!(
+        (verdict(&d), pin.last_refresh_at, warm(&pin, T + 5_000)),
+        (
+            (Warmth::Refresh.as_str(), WarmthCause::ContinuesPin.as_str()),
+            T + 5_000,
+            true
+        ),
         "the restarted conversation's continuation refreshes the pin"
     );
 }
@@ -11556,7 +11571,7 @@ fn a_body_without_a_chain_refreshes_on_every_request() {
         &mut rng(),
     );
     for now in [T + 1_000, T + 2_000] {
-        select(
+        let d = decide(
             &mut st,
             &s,
             &request(&s, Some("s1"), "claude-sonnet-5", true, &[], now),
@@ -11565,11 +11580,17 @@ fn a_body_without_a_chain_refreshes_on_every_request() {
         let pin = pinned(&st, "s1");
         assert_eq!(
             (
+                verdict(&d),
                 pin.last_refresh_at,
                 pin.static_hash.as_deref(),
                 pin.tail_hash.as_deref()
             ),
-            (now, Some("s0"), Some("m1")),
+            (
+                (Warmth::Refresh.as_str(), WarmthCause::Chainless.as_str()),
+                now,
+                Some("s0"),
+                Some("m1")
+            ),
             "a request that carries no fact refreshes the pin and keeps its hashes"
         );
     }
@@ -13608,6 +13629,7 @@ fn the_turn_that_confirms_a_compaction_hands_on_no_size() {
         "a body at half of it continues the conversation and hands on the size of its expired entry"
     );
 }
+
 
 /// `s1`'s pin on `a` as `seeded_pin` holds it, marked by a compaction call whose prompt read 100,000 tokens, with a sum
 /// of 4,000 thinking tokens for `a`.
