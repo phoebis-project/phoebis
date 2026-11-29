@@ -13115,6 +13115,24 @@ async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_r
         vec![("b".to_string(), 1)],
         "the poll's own fall"
     );
+    // The answer of another account's profile read leaves b's fall waiting for its own.
+    handle.profile_answered("a", 1).await.unwrap();
+    handle
+        .report(observed(
+            "b",
+            weekly_poll(3_500, reset, &[(SEVEN_DAY, 0.10)]),
+        ))
+        .await;
+    handle.samples().await.unwrap();
+    assert_eq!(
+        restarts_of(&mut restarts),
+        vec![("b".to_string(), 1)],
+        "b's poll asks again"
+    );
+    let drops: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|event| dropped_of(event).is_some())
+        .collect();
+    assert!(drops.is_empty(), "no drop of b: {drops:?}");
 
     // Two weekly windows of one head fall together, and the report signals once.
     handle
@@ -13177,6 +13195,40 @@ async fn a_poll_of_a_holder_paired_again_writes_no_drop_of_the_holder_before_it(
     assert!(
         drops.is_empty(),
         "the old holder's pending fall left with it: {drops:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_late_answer_for_the_holder_before_a_pairing_leaves_the_new_holder_s_fall_waiting() {
+    let store = seeded_oauth(&["a"]);
+    store.delete_account("a", "test").unwrap();
+    store
+        .insert_account(&AccountRow::for_tests("a", AccountKind::Oauth))
+        .unwrap();
+    let now = Arc::new(AtomicI64::new(4_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let mut events = handle.subscribe_events();
+    let reset = 7 * 24 * HOUR;
+    let paired_again = |at, utilization| Report::Sample {
+        account_id: "a".into(),
+        sample: weekly_poll(at, reset, &[(SEVEN_DAY, utilization)]),
+        incarnation: 2,
+        source_request_id: None,
+    };
+    for report in [paired_again(1_000, 0.60), paired_again(2_000, 0.10)] {
+        handle.report(report).await;
+        handle.samples().await.unwrap();
+    }
+    // A read that the holder before the pairing sent answers behind the new holder's fall.
+    handle.profile_answered("a", 1).await.unwrap();
+    handle.report(paired_again(3_000, 0.10)).await;
+    handle.samples().await.unwrap();
+    let drops: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|event| dropped_of(event).is_some())
+        .collect();
+    assert!(
+        drops.is_empty(),
+        "the fall waits for its own holder's answer: {drops:?}"
     );
 }
 
