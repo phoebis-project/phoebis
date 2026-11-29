@@ -211,12 +211,14 @@ function idleLimitRanOutAt(session: Session, pool: Pool | null): string | null {
 /**
  * Why a session holds no recipe line where neither its pool, its key nor its own option says so. The engine holds
  * no record of a session that no mod registered, and it lists a line only for an agent that has sent a request.
- * A row with a spend or an agent's requests has sent one, whatever its last-request instant reads.
+ * A row with a spend or an agent's requests has sent one, whatever its last-request instant reads. A session that its
+ * mod ended reads `none` and keeps the instant of its end, so the registration reads both members.
  */
-function noLineReason(session: Pick<Session, 'agentRequests' | 'companion' | 'lastRequestAt' | 'spend'>, warmed: boolean): string {
-  if (session.companion === 'none' && warmed) return 'no companion mod registered the session';
+function noLineReason(session: Pick<Session, 'agentRequests' | 'companion' | 'companionSince' | 'lastRequestAt' | 'spend'>, warmed: boolean): string {
+  const registered = session.companion !== 'none' || session.companionSince !== null;
+  if (!registered && warmed) return 'no companion mod registered the session';
   const sentNone = session.lastRequestAt === null && session.spend === null && session.agentRequests.length === 0;
-  if (session.companion !== 'none' && sentNone) return 'the session has sent no request yet';
+  if (registered && sentNone) return 'the session has sent no request yet';
   return 'the last request left no cacheable prefix to replay';
 }
 

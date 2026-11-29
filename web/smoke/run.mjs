@@ -26272,7 +26272,7 @@ await forView('/sessions', async () => {
   // it, its pool all warms caches and its key laptop permits the warming. It holds no line and no ledger fact of a
   // request either, so a reason for a session with no request that answered ahead of the registration's would name it.
   const listed = await api.listSessions();
-  const unledgered = listed.find((s) => s.companion === 'none' && s.lastRequestAt === null && s.lastUsedAt === null);
+  const unledgered = listed.find((s) => s.companion === 'none' && s.companionSince === null && s.lastRequestAt === null && s.lastUsedAt === null);
   const page = await mount('/sessions');
   const tr = unledgered === undefined ? null : page.container.querySelector(`[id="${sessionRowId(unledgered)}"]`);
   tr?.click();
@@ -26308,6 +26308,29 @@ await forView('/sessions', async () => {
     name: '/sessions the open row of a registered session with a spend and no last-request instant keeps the last phrase',
     ok: none === 'Nothing is scheduled because the last request left no cacheable prefix to replay.',
     missing: [none ?? 'no missing recipe sentence on the registered row'],
+  });
+});
+await forView('/sessions', async () => {
+  // The router answers `none` for a session that its mod ended, with the instant of the end, and the end releases main,
+  // so the row stands under Finished sessions. The story's registered row stands in for such a session ended before its
+  // first request, staged with that word, that instant and main's released word, and still no last request, no spend
+  // and no agent's requests.
+  const REGISTERED_ID = '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43';
+  const { listSessions } = api;
+  api.listSessions = async (...args) => (await listSessions.apply(api, args)).map((s) => (s.sessionId === REGISTERED_ID ? { ...s, agentRequests: [], companion: 'none', companionSince: '2026-09-16T14:25:00.000Z', lastRequestAt: null, lifecycle: 'released', spend: null } : s));
+  const registered = (await api.listSessions()).find((s) => !s.historical && s.sessionId === REGISTERED_ID);
+  const page = await mount('/sessions?finished=1');
+  const tr = registered === undefined ? null : page.container.querySelector(`[id="${sessionRowId(registered)}"]`);
+  tr?.click();
+  await page.settle(150);
+  const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+  const none = detail?.querySelector('.agents__none > span:not(.badge)')?.textContent?.trim() ?? null;
+  page.unmount();
+  api.listSessions = listSessions;
+  results.push({
+    name: '/sessions the open row of a session that its mod ended before its first request says that it has sent no request',
+    ok: none === 'Nothing is scheduled because the session has sent no request yet.',
+    missing: [none ?? 'no missing recipe sentence on the ended row'],
   });
 });
 await forView('/sessions', async () => {
