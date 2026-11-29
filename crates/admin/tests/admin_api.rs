@@ -7345,23 +7345,30 @@ async fn a_pin_marked_by_a_reservations_round_reads_no_move_cost_while_its_one_s
             })
         })
         .unwrap();
-    // Two warm Sonnet 5.5 pins on a, each with a last prompt of 1,000 tokens that a move rewrites as one 5-minute
-    // write: `s-reserved` under a standing mark of a reservation's round and `s-window` under one of a window's round.
+    // Three warm Sonnet 5.5 pins, each with a last prompt of 1,000 tokens that a move rewrites as one 5-minute write
+    // and each under a standing mark made on its account: on a, `s-reserved` under a mark of a reservation's round and
+    // `s-window` under one of a window's round, and on b, `s-kept` under a mark of a reservation's round.
     let key_generation = generation(&seed.store, "desktop");
-    let marked = |session: &str, source: phoebis_store::MarkSource| phoebis_store::PinRow {
-        model: "claude-sonnet-5-5".into(),
-        lane: phoebis_routing::lane_key("claude-sonnet-5-5", "standard", "none", "-"),
-        mark: Some(phoebis_store::PinMark {
-            at: NOW - 60_000,
-            on: "a".into(),
-            window: phoebis_routing::SEVEN_DAY.into(),
-            source: Some(source),
-        }),
-        ..burning_opus_pin(session, "a", key_generation, NOW, 0.0, 0.0)
-    };
+    let marked =
+        |session: &str, account: &str, source: phoebis_store::MarkSource| phoebis_store::PinRow {
+            model: "claude-sonnet-5-5".into(),
+            lane: phoebis_routing::lane_key("claude-sonnet-5-5", "standard", "none", "-"),
+            mark: Some(phoebis_store::PinMark {
+                at: NOW - 60_000,
+                on: account.into(),
+                window: phoebis_routing::SEVEN_DAY.into(),
+                source: Some(source),
+            }),
+            ..burning_opus_pin(session, account, key_generation, NOW, 0.0, 0.0)
+        };
     for pin in [
-        marked("s-reserved", phoebis_store::MarkSource::FableReservation),
-        marked("s-window", phoebis_store::MarkSource::Projection),
+        marked(
+            "s-reserved",
+            "a",
+            phoebis_store::MarkSource::FableReservation,
+        ),
+        marked("s-window", "a", phoebis_store::MarkSource::Projection),
+        marked("s-kept", "b", phoebis_store::MarkSource::FableReservation),
     ] {
         seed.store.upsert_pin(&pin).unwrap();
     }
@@ -7384,6 +7391,16 @@ async fn a_pin_marked_by_a_reservations_round_reads_no_move_cost_while_its_one_s
         ],
     )
     .await;
+    // a holds no Fable reading and so no reservation, and it holds room on both windows that a Sonnet move draws.
+    read_windows(
+        &parts,
+        "a",
+        &[
+            (phoebis_routing::FIVE_HOUR, 0.1, Some(NOW + 50 * HOUR)),
+            (phoebis_routing::SEVEN_DAY, 0.5, Some(NOW + 50 * HOUR)),
+        ],
+    )
+    .await;
     let cookie = login(&parts.app, "admin-secret").await;
     let pins = json(get(&parts.app, "/admin/pools/main/pins", Some(&cookie)).await).await;
     let move_cost = |session: &str| {
@@ -7395,13 +7412,17 @@ async fn a_pin_marked_by_a_reservations_round_reads_no_move_cost_while_its_one_s
             .unwrap_or_else(|| panic!("no pin of {session}: {pins}"))["move_cost"]
             .as_f64()
     };
-    // At b the rewrite's 1,000 tokens at the 5-minute write's multiplier of 2 and Sonnet 5.5's weight of 1 are 2,000
-    // units, 0.0002 of the anchor's 10,000,000 on the week.
+    // At b and at a alike the rewrite's 1,000 tokens at the 5-minute write's multiplier of 2 and Sonnet 5.5's weight of
+    // 1 are 2,000 units, 0.0002 of the anchor's 10,000,000 on the week.
     assert_eq!(
-        (move_cost("s-reserved"), close(move_cost("s-window"), 0.0002)),
-        (None, true),
-        "the reservation's mark keeps its pin off b, which stands under its own reservation, and the window's mark \
-         reads the move to b: {pins}"
+        (
+            move_cost("s-reserved"),
+            close(move_cost("s-window"), 0.0002),
+            close(move_cost("s-kept"), 0.0002)
+        ),
+        (None, true, true),
+        "the reservation's mark keeps its pin off b, which stands under its own reservation, the window's mark reads \
+         the move to b, and the reservation's mark on b reads the move to a, which holds no reservation: {pins}"
     );
 }
 
