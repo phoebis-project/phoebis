@@ -3616,7 +3616,9 @@ async function poolDialogWalk(theme, mode) {
   for (const group of frame.groups) {
     try {
       await railEntry(dialog, group).click();
-      // The shedding Preview draws no line until the pool's pins, which the dialog reads as it opens, have landed.
+      // The dialog reads the pool's pins and the keepalive overview as it opens, and this advance lands both: the
+      // shedding Preview draws no line until the pins have landed, and the Keepalive group's return rate reads the
+      // overview.
       if (group === 'Load shedding') await advance(LOAD_MS);
       else await settle();
       const { found, line } = await check(group);
@@ -11495,8 +11497,7 @@ async function candidateTableFits(theme) {
       const table = document.querySelector('.routing-log__panel .decision-card .decision-card__candidates');
       const wrap = table?.closest('.table-wrap');
       if (!table || !wrap) return null;
-      // Projection stands sixth from a row's end whatever a merged window cell spans.
-      const cells = [...table.querySelectorAll(':scope > tbody > tr')].map((tr) => tr.children[tr.children.length - 6]);
+      const cells = [...table.querySelectorAll(':scope > tbody > tr')].map((tr) => tr.querySelector(':scope > td.decision-card__projection'));
       return {
         client: wrap.clientWidth,
         columns: [...table.querySelectorAll(':scope > thead > tr > th')].map((th) => [th.textContent ?? '', Math.round(th.getBoundingClientRect().width * 10) / 10]),
