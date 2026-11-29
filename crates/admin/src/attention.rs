@@ -32,9 +32,9 @@ pub(crate) struct AttentionItem {
     pub link: Option<AttentionLink>,
     /// The pools the item belongs to: an account's memberships, a pool's own id, the pool of a drift item's key, and
     /// for `feature_account_unavailable` the pools whose selection names the account and the pools of the keys whose
-    /// own selection names it, each once in the order of the ids, whether or not the account is their member. Empty
-    /// for a router subject, a model, a deleted pool, and a routing condition whose account or pool the registry no
-    /// longer holds.
+    /// own selection names it and that are not revoked, each once in the order of the ids, whether or not the account
+    /// is their member. Empty for a router subject, a model, a deleted pool, and a routing condition whose account or
+    /// pool the registry no longer holds.
     pub pools: Vec<String>,
     /// Unix milliseconds: the start of the backoff run, the first failed attempt of a refresh run, the first exhaustion
     /// or refusal of a run, the oldest parked row, the refused certificate reload, 3 days before a refresh token's end,
@@ -92,9 +92,9 @@ pub(crate) struct AttentionItem {
     /// while the keepalive still held their agent, on a pool whose keepalive policy is on, under a key that holds the
     /// `keepalive` permission). `feature_account_unavailable` carries `account`, `label`, `obstacle` (`ended` for an
     /// account past its subscription's end, `unready` for a stored state other than ready) and `selections`, one entry
-    /// per selection that names the account with `feature` (`artifacts` or `connectors`), `key` (the key whose own
-    /// selection it is, null for a pool's) and `pool` (the selecting pool, or the key's pool), ordered by pool, a
-    /// pool's own ahead of its keys', then by key and by feature.
+    /// per selection that names the account, a revoked key's left out, with `feature` (`artifacts` or `connectors`),
+    /// `key` (the key whose own selection it is, null for a pool's) and `pool` (the selecting pool, or the key's pool),
+    /// ordered by pool, a pool's own ahead of its keys', then by key and by feature.
     #[schema(value_type = Object)]
     pub detail: Value,
 }

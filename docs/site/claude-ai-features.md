@@ -942,8 +942,9 @@ is, or it is past its subscription's end. The message closes on `(operator)` for
 While a selection of a pool or of a key names an account that is not ready or past its subscription's end, the
 dashboard's attention line and the selecting pools' cards show the item `feature_account_unavailable` ([Conditions and
 gauges](statistics.md#conditions-and-gauges)), and the selects of the pool dialog and the key dialog list the account
-disabled with its reason. The stored selection stays as it is, and the account refuses the calls its selections send
-until it can serve again or the selection moves.
+disabled with its reason. The item leaves out the selection of a revoked key, which sends no call again, and counts the
+selection of a disabled or an expired key, since one edit makes such a key serve. The stored selection stays as it is,
+and the account refuses the calls its selections send until it can serve again or the selection moves.
 
 A paused account keeps serving the features. A pause stops the routing of model requests and nothing else, and the
 router keeps a paused account's sign-in fresh. A spent window, a cooldown, a budget, overage, the utilization ceiling, a

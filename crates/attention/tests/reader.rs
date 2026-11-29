@@ -800,6 +800,50 @@ async fn an_unready_accounts_feature_item_dates_from_the_change_to_its_state() {
     assert_eq!((item.holds, item.since), (true, Some(NOW + 1_000)));
 }
 
+#[tokio::test]
+async fn a_revoked_keys_selection_raises_no_item_and_a_disabled_keys_does() {
+    let rig = rig().await;
+    let (attention, _arm) = rig.attention(None);
+    mark(&rig, "business", AccountState::ReauthRequired, NOW);
+    let desktop = rig.store.api_key("desktop").unwrap().unwrap();
+    rig.store
+        .update_api_key_with_guardrails(
+            &ApiKeyRow {
+                enabled: false,
+                feature_accounts: KeyFeatureAccounts {
+                    artifacts: FeatureOverride::Account("business".into()),
+                    connectors: FeatureOverride::Inherit,
+                },
+                ..desktop.clone()
+            },
+            desktop.updated_at,
+            None,
+            "test",
+        )
+        .unwrap();
+    rig.router.reload().await.unwrap();
+    let conditions = read(&attention, NOW).await;
+    let item = find(&conditions, Kind::FeatureAccountUnavailable, "business").unwrap();
+    assert_eq!(
+        (item.holds, &item.pools, &item.detail["selections"]),
+        (
+            true,
+            &vec!["main".to_string()],
+            &json!([{ "feature": "artifacts", "key": "desktop", "pool": "main" }])
+        ),
+        "one edit makes a disabled key serve, so its selection still counts"
+    );
+    rig.store.revoke_api_key("desktop", NOW, "test").unwrap();
+    rig.router.reload().await.unwrap();
+    let conditions = read(&attention, NOW).await;
+    let item = find(&conditions, Kind::FeatureAccountUnavailable, "business").unwrap();
+    assert_eq!(
+        (item.holds, &item.pools, &item.detail["selections"]),
+        (false, &Vec::<String>::new(), &json!([])),
+        "a revoked key sends no call again, so its selection raises nothing"
+    );
+}
+
 fn resolve(rig: &Rig, outcome: AttemptOutcome) -> u64 {
     let id = rig.store.open_refresh_attempt("business", 1, 1, 1).unwrap();
     rig.store.resolve_refresh_attempt(id, 1, outcome).unwrap();

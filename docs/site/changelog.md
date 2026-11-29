@@ -50,6 +50,7 @@ the first release, 0.1.0.
   account's room under its reservation.
 - A session with a 5-hour mark on a pool that slows its sessions keeps its account once the window's reset, or the
   account's end where it comes first, is nearer than the stretch threshold, and pays no rewrite.
+- The attention item on an unavailable feature account leaves out the selection of a revoked key.
 
 ## 0.1.0
 

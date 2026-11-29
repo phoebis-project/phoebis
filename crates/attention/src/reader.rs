@@ -549,7 +549,8 @@ struct Selection {
 }
 
 /// Each account's selections, from one walk of the snapshot's pools and keys, in the order the detail lists them.
-/// A key that inherits its pool's account is no selection of its own.
+/// A key that inherits its pool's account is no selection of its own. A revoked key's selection is left out, and a
+/// disabled or an expired key's counts, since one edit makes such a key serve.
 fn feature_selections(snapshot: &RegistrySnapshot) -> HashMap<String, Vec<Selection>> {
     let mut selections: HashMap<String, Vec<Selection>> = HashMap::new();
     let mut select = |account: &str, selection: Selection| {
@@ -573,6 +574,10 @@ fn feature_selections(snapshot: &RegistrySnapshot) -> HashMap<String, Vec<Select
         }
     }
     for key in snapshot.keys() {
+        // A revoked key sends no call again and no edit turns it back, so its selection can meet no refusal.
+        if key.revoked_at.is_some() {
+            continue;
+        }
         for feature in Feature::ALL {
             if let Some(account) = key.feature_accounts.get(feature).account_id() {
                 select(
