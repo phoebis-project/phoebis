@@ -279,6 +279,43 @@ async fn a_request_behind_a_registration_that_turns_the_warming_back_on_is_retai
     );
 }
 
+/// A recipe that the idle limit ended leaves its probe kept until the entry lapses, so main holds nothing else for the
+/// warming. The registration that turns the warming off still settles that probe in its own step, under `released`,
+/// rather than leaving it to the lapse, which files it under the idle limit.
+#[tokio::test]
+async fn a_registration_that_ends_the_warming_settles_a_kept_probe_as_released() {
+    let mut r = rig(RigSpec {
+        policy: KeepalivePolicy {
+            max_idle_seconds: 500,
+            ..RigSpec::default().policy
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.observe("main").await;
+    r.advance(270_000);
+    r.step().await;
+    r.advance(270_000);
+    r.step().await;
+    assert_eq!(
+        (
+            r.view("main").cause,
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Reason::IdleLimit, 0),
+        "the idle limit ended the recipe"
+    );
+    r.event(json!({"event": "session_start", "cache_warming": false}))
+        .await
+        .unwrap();
+    r.engine.flush_persisted().await;
+    assert_eq!(
+        probes_and_credits(&final_rollups(&r).await),
+        (1, BTreeMap::from([("released".to_string(), 1)]), 0),
+        "the kept probe settled under the drop"
+    );
+}
+
 /// The attention reader counts an expiry between turns on the pools this set names alone.
 #[tokio::test]
 async fn the_warming_pools_are_the_pools_whose_policy_is_on() {
