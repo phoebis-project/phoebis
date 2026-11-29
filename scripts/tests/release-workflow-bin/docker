@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# A fake of the registry for scripts/tests/release-workflow.sh. It answers the three calls of docker that the job
+# publish makes, from the directory that FAKE_REGISTRY names:
+#   members/<hex>   the platform object of the image with the digest sha256:<hex>
+#   tags/<tag>      the list that the tag names, as the registry serves it
+#   fail-read       where the file exists, each read of a tag fails as a registry that does not answer
+# An absent tag and a failed read end with status 1 and differ in their words alone, as buildx reports them.
+set -euo pipefail
+registry=${FAKE_REGISTRY:?}
+[ "${1-} ${2-}" = "buildx imagetools" ] || { echo "the stand-in knows no docker $*" >&2; exit 2; }
+shift 2
+# index runs inside a command substitution, where bash drops errexit: without the exit below, a member that the
+# registry lacks ahead of the last would drop out of the list with no error.
+index() {
+  local ref hex
+  for ref in "$@"; do
+    hex=${ref##*@sha256:}
+    jq -c --arg digest "sha256:$hex" '{digest: $digest, platform: .}' "$registry/members/$hex" || exit 2
+  done | jq -c -s '{schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json", manifests: .}'
+}
+case ${1-} in
+  create)
+    shift
+    dry=no
+    tags=()
+    refs=()
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --dry-run) dry=yes ;;
+        -t) tags+=("${2##*:}"); shift ;;
+        -*) echo "the stand-in knows no flag $1 of docker buildx imagetools create" >&2; exit 2 ;;
+        *) refs+=("$1") ;;
+      esac
+      shift
+    done
+    list=$(index "${refs[@]}")
+    if [ "$dry" = yes ]; then
+      printf '%s\n' "$list"
+    else
+      for tag in "${tags[@]}"; do printf '%s\n' "$list" > "$registry/tags/$tag"; done
+    fi
+    ;;
+  inspect)
+    [ "${2-}" = --raw ] || { echo "the stand-in reads a tag with --raw alone" >&2; exit 2; }
+    ref=$3
+    name=${ref%:*}
+    tag=${ref##*:}
+    if [ -e "$registry/fail-read" ]; then
+      address="https://ghcr.io/v2/${name#ghcr.io/}/manifests/$tag"
+      echo "ERROR: unexpected status from HEAD request to $address: 500 Internal Server Error" >&2
+      exit 1
+    fi
+    [ -e "$registry/tags/$tag" ] || { echo "ERROR: $ref: not found" >&2; exit 1; }
+    cat "$registry/tags/$tag"
+    ;;
+  *) echo "the stand-in knows no docker buildx imagetools $1" >&2; exit 2 ;;
+esac

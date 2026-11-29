@@ -93,6 +93,63 @@ expect_output() {
   grep -Fqx -- "$2" "$tmp/output" || fail "$1 wrote no line $2"
 }
 
+# The job publish of the version 0.1.0 under the image name that the guard derives from run_block's repository, the
+# hex digests of the run's two members and the tags that the job writes for that version. The name holds the
+# registry's host, since buildx prints an absent tag's reference normalized, which reads as the block wrote it only for
+# a name with a host.
+image=ghcr.io/example-owner/example
+amd64_member=1111111111111111111111111111111111111111111111111111111111111111
+arm64_member=2222222222222222222222222222222222222222222222222222222222222222
+publish_tags="$image:0.1.0
+$image:0.1
+$image:latest
+$image:sha-0123456"
+
+# Makes the directory of one case of the job publish and prints its path: digests/ with one empty file per member of
+# the run's list, named by the member's hex digest, registry/ in the layout that the stand-in for docker reads, with
+# the two members, an empty tags/ and no tag, and assets/, which is empty.
+new_publish_case() {
+  local dir
+  dir=$(mktemp -d "$tmp/publish.XXXXXX")
+  mkdir -p "$dir/digests" "$dir/registry/members" "$dir/registry/tags" "$dir/assets"
+  touch "$dir/digests/$amd64_member" "$dir/digests/$arm64_member"
+  echo '{"architecture":"amd64","os":"linux"}' > "$dir/registry/members/$amd64_member"
+  echo '{"architecture":"arm64","os":"linux"}' > "$dir/registry/members/$arm64_member"
+  echo "$dir"
+}
+
+# Copies registry/tags to tags.before, then runs the block of the step that writes the tags inside <case-dir>/digests
+# through run_block, with the stand-ins' directory in front of PATH, RUNNER_TEMP=<case-dir>,
+# FAKE_REGISTRY=<case-dir>/registry, IMAGE=ghcr.io/example-owner/example, VERSION=0.1.0, the TAGS of that version and
+# each NAME=value. Ends with FAIL ahead of the block where a stand-in of scripts/tests/release-workflow-bin is missing
+# or not executable, since the shell's search would skip such a file and the block would call another docker.
+run_tag_step() {
+  local dir=$1 name
+  shift
+  for name in docker; do
+    [ -x "$here/scripts/tests/release-workflow-bin/$name" ] \
+      || fail "the stand-in for $name is missing or not executable"
+  done
+  cp -R "$dir/registry/tags" "$dir/tags.before"
+  run_block "$tmp/tags.sh" "$dir/digests" PATH="$here/scripts/tests/release-workflow-bin:$PATH" RUNNER_TEMP="$dir" \
+    FAKE_REGISTRY="$dir/registry" IMAGE="$image" VERSION=0.1.0 TAGS="$publish_tags" "$@"
+}
+
+# FAIL <case> where registry/tags differs from tags.before.
+expect_tags_unmoved() {
+  diff -r "$2/tags.before" "$2/registry/tags" > /dev/null || fail "$1 moved the tags"
+}
+
+# FAIL <case> where a tag of TAGS has no file with the run's two members.
+expect_tags_written() {
+  local tag members
+  while IFS= read -r tag; do
+    members=$(jq -c '[.manifests[].digest] | sort' "$2/registry/tags/${tag##*:}" 2> /dev/null) || members=
+    [ "$members" = "[\"sha256:$amd64_member\",\"sha256:$arm64_member\"]" ] \
+      || fail "$1 left the tag ${tag##*:} without the run's two members"
+  done <<< "$publish_tags"
+}
+
 block guard decide > "$tmp/decide.sh"
 
 # The tree holds the tag's section, so the compare with the version alone refuses the tag.
@@ -174,3 +231,40 @@ run_block "$tmp/archives.sh" "$archives/workspace" RUNNER_TEMP="$archives" VERSI
 expect_status "a publish that finds the archives of both targets" 0
 run_block "$tmp/archives.sh" "$archives/workspace" RUNNER_TEMP="$archives" VERSION=0.1.0 MATRIX=
 expect_status "a publish whose step reads no matrix" 1
+
+# The version's tag stays on the list its release made. The fake's own create writes a tag that the registry holds
+# ahead of the run, so the cases hold no second form of a list.
+block publish '~imagetools create' > "$tmp/tags.sh"
+fake="$here/scripts/tests/release-workflow-bin/docker"
+other_amd64=3333333333333333333333333333333333333333333333333333333333333333
+other_arm64=4444444444444444444444444444444444444444444444444444444444444444
+
+dir=$(new_publish_case)
+echo '{"architecture":"amd64","os":"linux"}' > "$dir/registry/members/$other_amd64"
+echo '{"architecture":"arm64","os":"linux"}' > "$dir/registry/members/$other_arm64"
+FAKE_REGISTRY="$dir/registry" "$fake" buildx imagetools create -t "$image:0.1.0" \
+  "$image@sha256:$other_amd64" "$image@sha256:$other_arm64"
+run_tag_step "$dir"
+expect_status "a publish whose version tag holds other members" 1
+expect_tags_unmoved "a publish whose version tag holds other members" "$dir"
+
+dir=$(new_publish_case)
+run_tag_step "$dir"
+expect_status "a publish with no version tag in the registry" 0
+expect_tags_written "a publish with no version tag in the registry" "$dir"
+dir=$(new_publish_case)
+FAKE_REGISTRY="$dir/registry" "$fake" buildx imagetools create -t "$image:0.1.0" \
+  "$image@sha256:$amd64_member" "$image@sha256:$arm64_member"
+run_tag_step "$dir"
+expect_status "a publish whose version tag holds the run's own members" 0
+expect_tags_written "a publish whose version tag holds the run's own members" "$dir"
+
+dir=$(new_publish_case)
+echo '{"architecture":"amd64","os":"linux"}' > "$dir/registry/members/$other_amd64"
+echo '{"architecture":"arm64","os":"linux"}' > "$dir/registry/members/$other_arm64"
+FAKE_REGISTRY="$dir/registry" "$fake" buildx imagetools create -t "$image:0.1.0" \
+  "$image@sha256:$other_amd64" "$image@sha256:$other_arm64"
+touch "$dir/registry/fail-read"
+run_tag_step "$dir"
+expect_status "a publish whose read of the version tag fails" 1
+expect_tags_unmoved "a publish whose read of the version tag fails" "$dir"

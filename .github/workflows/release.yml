@@ -472,6 +472,17 @@ jobs:
           list=$(docker buildx imagetools create --dry-run "${refs[@]}")
           jq -e '[.manifests[] | select(.platform.os == "linux") | .platform.architecture] | unique
                  | (["amd64", "arm64"] - .) == []' <<< "$list"
+          # A version tag stays on the list its release made: a second run that built the images again holds other
+          # digests and ends here, ahead of each tag and of the upload. The tool ends an absent tag and a failed read
+          # with the same status and tells them apart by its words alone, so each other failure ends the step too.
+          members() { jq -c '[.manifests[].digest] | sort' <<< "$1"; }
+          if held=$(docker buildx imagetools inspect --raw "$IMAGE:$VERSION" 2> "$RUNNER_TEMP/version-tag.err"); then
+            [ "$(members "$held")" = "$(members "$list")" ] \
+              || { echo "the tag $IMAGE:$VERSION holds another list than this run's, so no tag is written"; exit 1; }
+          elif ! grep -q -F -e "$IMAGE:$VERSION: not found" "$RUNNER_TEMP/version-tag.err"; then
+            cat "$RUNNER_TEMP/version-tag.err"
+            exit 1
+          fi
           docker buildx imagetools create "${args[@]}" "${refs[@]}"
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
