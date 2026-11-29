@@ -13,8 +13,8 @@ use fake_upstream::{install_at, Captured, Respond};
 use phoebis_bus::{Event as BusEvent, Outcome, Usage};
 use phoebis_ledger::{hour_of, read_rollups, KeepaliveDelta, Record, RollupSelect};
 use phoebis_session_engine::{
-    CompanionState, Engine, KeepaliveLimits, KeepalivePolicy, KeepaliveTiming, Lifecycle, ParkKind,
-    Reason, RecipeState, SessionCaps, LEASE_MS,
+    CompanionState, Engine, Guard, KeepaliveLimits, KeepalivePolicy, KeepaliveTiming, Lifecycle,
+    ParkKind, Reason, RecipeState, SessionCaps, LEASE_MS,
 };
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
@@ -920,6 +920,62 @@ async fn a_row_saved_with_the_static_hash_and_tail_pair_loads_with_no_boundary_b
         day_counts(&second, NOW / DAY).1[1],
         1,
         "the loaded window counts a return on its tail"
+    );
+}
+
+/// A lapse closes main's idle window, and the save keeps the start it closed at as the floor that the next window's
+/// start has to pass, so the registration after a restart opens no second window from the same start.
+#[tokio::test]
+async fn a_window_a_lapse_closed_ahead_of_a_restart_opens_no_second_time_behind_the_registration() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.state("main", "idle").await;
+    r.advance_attended(6 * MINUTE).await;
+    r.step().await;
+    r.advance(r.lease_ms());
+    r.step().await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.reregister().await;
+    r.step().await;
+    assert_eq!(
+        day_counts(&r.engine, NOW / DAY).0,
+        [1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+        "the one window reached its first two buckets ahead of the lapse"
+    );
+}
+
+/// A prompt announces main's return, and the return's age is read at the prompt however late its request arrives, so
+/// a restart between the two keeps the prompt's instant with the open window.
+#[tokio::test]
+async fn a_return_after_a_restart_counts_in_the_bucket_of_the_prompt_that_announced_it() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.state("main", "idle").await;
+    r.advance_attended(6 * MINUTE).await;
+    r.step().await;
+    r.report(json!({"event": "activity", "agent_id": "main", "kind": "prompt"}))
+        .await
+        .unwrap();
+    r.engine.flush_persisted().await;
+    let second = r.restart().await;
+    second.load_persisted().await;
+    r.advance(14 * MINUTE);
+    let (static_hash, boundaries) = chain_of(BODY);
+    second.observe(r.observed_with(
+        "back",
+        "main",
+        None,
+        Some(&static_hash),
+        &[&boundaries[0], "next"],
+        BODY.as_bytes(),
+        "claude-sonnet-4-5",
+    ));
+    assert_eq!(
+        day_counts(&second, NOW / DAY).1,
+        [0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+        "the prompt came 6 minutes into the window and the request 20 minutes in"
     );
 }
 
@@ -2978,6 +3034,123 @@ async fn a_recipe_saved_paused_sends_no_probe_after_a_restart() {
         (r.up.requests().len(), r.view("main").next_probe_at),
         (sent, None),
         "the probe at 270 s read 1,000 of the 2,000 prompt tokens, which paused the recipe ahead of its entry's end at 300 s"
+    );
+}
+
+/// The day's credits ride the save beside the day they count, so a restart on the day of a credit keeps it in the
+/// view's count of the day.
+#[tokio::test]
+async fn a_restart_on_the_day_of_a_credit_keeps_the_credit_in_the_days_count() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.advance_attended(40_000).await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    assert_eq!(
+        r.view("main").credited_today,
+        1,
+        "the request at 310 s came past the first request's entry and read the entry the probe at 270 s kept"
+    );
+}
+
+/// The day counts ride the save beside the day they count, which a request that earns no credit leaves in place, so a
+/// restart after midnight reads the probe of the day before as none of the new day's.
+#[tokio::test]
+async fn a_restart_after_midnight_reads_no_probe_of_the_day_before_in_the_days_count() {
+    let mut r = rig(on_disk()).await;
+    let start = DAY - 285_000;
+    let now = r.now();
+    r.advance(start - now);
+    r.reregister().await;
+    r.observe("main").await;
+    r.advance_attended(270_000).await;
+    r.step().await;
+    // 5 s past midnight and 290 s after the first request, inside its entry, so this request earns no credit.
+    r.advance_attended(20_000).await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    assert_eq!(
+        r.view("main").probes_today,
+        0,
+        "the one probe went out 15 s before midnight"
+    );
+}
+
+/// A failed turn is no evidence about the cache, so the gap a credit reads runs from the last turn that answered. The
+/// save keeps that turn's instant, so a request after a restart that comes past the answered turn's entry is credited
+/// though a failed turn arrived inside that entry.
+#[tokio::test]
+async fn the_credit_after_a_restart_reads_its_gap_from_the_last_turn_that_answered() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.advance_attended(10_000).await;
+    r.engine.observe(r.observed("failed", "main", BODY));
+    r.engine.observe(r.selected("failed", "a"));
+    r.engine
+        .observe(r.complete("failed", Outcome::Failed, None));
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.advance(30_000);
+    r.observe("main").await;
+    assert_eq!(
+        r.view("main").credited_today,
+        1,
+        "the request at 310 s came 310 s after the answered turn and 30 s after the failed one"
+    );
+}
+
+/// The guard's verdict on main's first request after a restart, a request on the rig's static prefix and model whose
+/// chain holds `boundaries`.
+async fn guard_after_a_restart(boundaries: &[&str]) -> Option<Guard> {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    let second = r.restart().await;
+    second.load_persisted().await;
+    let (static_hash, _) = chain_of(BODY);
+    second.observe(r.observed_with(
+        "next",
+        "main",
+        None,
+        Some(&static_hash),
+        boundaries,
+        BODY.as_bytes(),
+        "claude-sonnet-4-5",
+    ));
+    view_of(&second, "session", "main")
+        .expect("main sent a request")
+        .last_guard
+}
+
+/// The guard reads the restored recipe's last boundary, so a request after a restart that continues the chain re-arms
+/// the recipe.
+#[tokio::test]
+async fn a_request_that_continues_the_chain_after_a_restart_rearms_the_restored_recipe() {
+    let (_, boundaries) = chain_of(BODY);
+    assert_eq!(
+        guard_after_a_restart(&[&boundaries[0], "next"]).await,
+        Some(Guard::Rearm),
+        "the request's chain holds the recipe's last boundary"
+    );
+}
+
+/// The guard reads the restored recipe's static prefix and model, so a fresh chain after a restart under the same
+/// prefix and model starts the conversation over, where another prefix or another model would be a foreign request.
+#[tokio::test]
+async fn a_fresh_chain_under_the_same_prefix_and_model_after_a_restart_restarts_the_recipe() {
+    assert_eq!(
+        guard_after_a_restart(&["fresh"]).await,
+        Some(Guard::Restart),
+        "the request's chain holds none of the recipe's boundaries"
     );
 }
 
