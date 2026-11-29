@@ -4372,3 +4372,94 @@ async fn a_failover_replaces_the_booking_and_a_usage_a_refusal_or_an_exhaustion_
     assert!((five_hour(&h, "a").await - 0.5).abs() < 1e-9);
     up.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_failovers_landing_books_the_body_less_the_tools_that_an_hour_marker_still_holds() {
+    let up = FakeUpstream::start(vec![]).await;
+    up.add_credential_rule(A, "/v1/messages", json_429_unified(RESET, "five_hour"));
+    // The body's markers carry two lifetimes, so the answer's write split corrects no hold.
+    up.add_credential_rule(
+        B,
+        "/v1/messages",
+        Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"id":"msg_b01","type":"message","content":[],"usage":{"input_tokens":10,"cache_creation_input_tokens":20,"output_tokens":1}}"#
+                .to_vec(),
+        },
+    );
+    let h = priced_harness(&up, &[oauth("a", A, 0), oauth("b", B, 1)]).await;
+    // The pool's TTL policy is off, so each marker goes upstream with the lifetime it carries here.
+    let body = serde_json::json!({
+        "model": "claude-sonnet-4-5",
+        "system": [
+            {"type": "text", "text": BARE_PLACEHOLDER_LINE},
+            {"type": "text", "text": "be helpful", "cache_control": {"type": "ephemeral"}},
+        ],
+        "tools": [{
+            "name": "t",
+            "input_schema": {"type": "object"},
+            "cache_control": {"type": "ephemeral", "ttl": "1h"},
+        }],
+        "messages": [user("hi")],
+    });
+
+    // a's 429 fails the first request over to b, so b's answer writes the holds that the landing reads.
+    let resp = h
+        .app
+        .clone()
+        .oneshot(claude_code_request(KEY, "s1", &body))
+        .await
+        .unwrap();
+    assert_eq!(outcome(&resp).account_id, "b");
+    resp.into_body().collect().await.unwrap();
+    wait_for_async(Duration::from_secs(5), || async {
+        h.router
+            .pins()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|p| p.last_input_tokens == 30)
+    })
+    .await;
+    // The first 429's cooldown would keep the second request off a.
+    h.router
+        .clear_cooldown("a", CooldownScope::Account)
+        .await
+        .unwrap();
+    // A hold still stands at its own lifetime, so the clock passes the system block's five minutes by a second and
+    // stays inside the tools' hour.
+    h.clock
+        .store(NOW + 301_000, std::sync::atomic::Ordering::SeqCst);
+
+    let mut events = h.router.subscribe_events();
+    let resp = h
+        .app
+        .clone()
+        .oneshot(claude_code_request(KEY, "s2", &body))
+        .await
+        .unwrap();
+    let o = outcome(&resp);
+    assert_eq!((o.account_id.as_str(), o.attempt), ("b", 2));
+    resp.into_body().collect().await.unwrap();
+    let seen = router_events_until(&mut events, |event| {
+        matches!(event, RouterEvent::Decision { record, .. }
+            if record.request.request_id == o.request_id
+                && record.outcome.account_id.as_deref() == Some("b"))
+    })
+    .await;
+    let (_, landing) = decisions_of(&seen, &o.request_id)
+        .pop()
+        .expect("the landing's decision");
+    let booked = landing
+        .outcome
+        .reservation
+        .as_ref()
+        .and_then(|booked| booked.rewrite.get(FIVE_HOUR).copied());
+    // The body's 469 bytes are 117 tokens, less the 11 of the tools' 47 canonical bytes, a ten-millionth each.
+    assert!(
+        booked.is_some_and(|share| (share - 0.000_010_6).abs() < 1e-9),
+        "{booked:?}"
+    );
+    up.shutdown().await;
+}
