@@ -1875,6 +1875,49 @@ fn a_reservation_fires_no_round_over_pins_with_no_priced_burn_and_holds_back_no_
 }
 
 #[test]
+fn a_reservation_round_runs_and_marks_the_priced_pin_beside_a_pin_with_no_priced_burn() {
+    let s = reserving_pool(Strategy::Pace, true);
+    // s1's 4 tokens a second are the round's whole priced burn, and s2's model has no price. One priced pin lets the
+    // test fire, and s2's burn is unknown, so s2 is the pin that stays and the last-pin guard refuses nothing.
+    let mut st = loaded_with_hours(
+        vec![fable_hour("a", 99, 0.05)],
+        vec![
+            burning("s1", "a", 4.0, false, RESERVATION_WAITED),
+            PinRow {
+                model: "claude-sonnet-4-5".into(),
+                lane: lane_key("claude-sonnet-4-5", "standard", "none", "-"),
+                ..burning("s2", "a", 2.0, false, RESERVATION_WAITED)
+            },
+        ],
+        unpriced_sonnet_pricer(),
+        vec![
+            ("a", reserved_read(0.76, RESERVED_AT)),
+            (
+                "b",
+                refreshing(
+                    0.1,
+                    RESERVED_AT + HOUR,
+                    RESERVED_AT + 24 * HOUR,
+                    RESERVED_AT,
+                ),
+            ),
+        ],
+    );
+    let round = reserved_round(&mut st, &s, "s1")
+        .shed_round
+        .expect("the reservation fires")
+        .facts;
+    assert_eq!(
+        round
+            .pins
+            .iter()
+            .map(|p| (p.session_id.as_str(), p.planned.as_deref(), p.skip))
+            .collect::<Vec<_>>(),
+        [("s1", Some("b"), None), ("s2", None, None)]
+    );
+}
+
+#[test]
 fn a_reservation_round_marks_the_one_other_pin_beside_fable_pins_that_keep_burning() {
     let s = reserving_pool(Strategy::Pace, true);
     // s1's 4 tokens a second are the round's whole walked burn, and the Fable pins' 1 and 1 stay on the account, more
