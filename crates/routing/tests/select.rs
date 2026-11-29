@@ -21234,6 +21234,30 @@ fn a_hold_books_nothing_and_the_selection_after_it_books_for_the_request() {
 }
 
 #[test]
+fn a_booking_holds_until_the_reclaim_span_and_leaves_at_it() {
+    let s = tiered(Pool {
+        strategy: Strategy::Pace,
+        members: vec![("a", 0)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.set_share(ratio_pricer());
+    st.record_sample("a", sample(0.5, 0.1, T), 0);
+    decide(&mut st, &s, &placing(&s, "r-1", "s1", T), &mut rng());
+    st.expire_reservations(T + IN_FLIGHT_RECLAIM_MS - 1);
+    assert!(
+        close(st.reserved("a", FIVE_HOUR), 0.02),
+        "one millisecond short of the span the booking still holds 200 000 tokens at a ten-millionth each"
+    );
+    st.expire_reservations(T + IN_FLIGHT_RECLAIM_MS);
+    assert_eq!(
+        st.reserved("a", FIVE_HOUR),
+        0.0,
+        "the sweep at the booking's expires_at removes it"
+    );
+}
+
+#[test]
 fn a_fresh_sessions_prior_counts_a_pin_only_on_the_windows_its_model_draws() {
     let s = tiered(Pool {
         members: vec![("a", 0)],
