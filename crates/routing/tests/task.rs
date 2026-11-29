@@ -15275,6 +15275,121 @@ async fn a_standing_pin_subtracts_by_its_own_static_hash() {
     );
 }
 
+/// The standing move cost of `s1`'s pin on `a`, whose row names the tail `m2` and the static boundary `y`, with a
+/// 100,000 token prompt, on the Priority pool where b ranks ahead of c and both fit the pin at 0.1. c's answers to
+/// other turns hold `y`'s 30,000 tokens live and wrote the entry at `m2` at `tail_at` under a one-hour lifetime. Under
+/// the equivalent of a ten-millionth per cache-write token, the read prices a move to c at 0.007 and one to b at 0.01.
+async fn standing_cost_beside_a_tail(tail_at: i64) -> Option<f64> {
+    let store = shedding_store(&["a", "b", "c"]);
+    for account in ["a", "b", "c"] {
+        with_tier(&store, account);
+    }
+    store
+        .upsert_pin(&PinRow {
+            last_input_tokens: 100_000,
+            static_hash: Some("y".into()),
+            tail_hash: Some("m2".into()),
+            ..stored_pin(&store, "s1", "a", 1, 1.0)
+        })
+        .unwrap();
+    let config = RouterConfig {
+        share: priced_config().share.with_equivalent(|_, _, _, usage, _| {
+            Some((usage.write_5m + usage.write_1h) as f64 / 10_000_000.0)
+        }),
+        ..priced_config()
+    };
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(store.clone(), clock(&now), config).unwrap();
+    for sibling in ["b", "c"] {
+        handle
+            .report(observed(
+                sibling,
+                sample_with(AT, FIVE_HOUR, 0.1, Some(AT + HOUR)).with(
+                    SEVEN_DAY,
+                    WindowReading {
+                        utilization: 0.1,
+                        reset: Some(AT + 72 * HOUR),
+                        observed_at: AT,
+                        source: WindowSource::Head,
+                        plan: None,
+                        tier: None,
+                    },
+                ),
+            ))
+            .await;
+    }
+    let s = handle.snapshot();
+    let answer = |at: i64| AffinityReport {
+        account_id: "c".into(),
+        incarnation: s.account("c").unwrap().incarnation,
+        key_id: "k".into(),
+        key_generation: s.key("k").unwrap().created_at,
+        canonical_model: "claude-sonnet-5".into(),
+        lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
+        root: "s2".into(),
+        static_boundaries: Arc::from([]),
+        message_boundaries: Arc::from([]),
+        static_sizes: Vec::new(),
+        static_marked: None,
+        static_hold_ttls: Vec::new(),
+        static_ttl_ms: None,
+        message_ttl_ms: None,
+        cache_touched: true,
+        prefix_tokens: 50_000,
+        now: at,
+        cache_write_5m_tokens: None,
+        cache_write_1h_tokens: None,
+        uniform_ttl_ms: None,
+        request_id: "r-2".into(),
+        seq: 1,
+        attempt: 1,
+        message_id: None,
+    };
+    handle
+        .report(Report::Affinity(AffinityReport {
+            message_boundaries: Arc::from(["m2".to_string()]),
+            message_ttl_ms: Some(HOUR),
+            ..answer(tail_at)
+        }))
+        .await;
+    handle
+        .report(Report::Affinity(AffinityReport {
+            static_boundaries: Arc::from(["y".to_string()]),
+            static_sizes: vec![30_000],
+            static_marked: Some(0),
+            static_hold_ttls: vec![(0, HOUR)],
+            static_ttl_ms: Some(HOUR),
+            prefix_tokens: 30_000,
+            request_id: "r-3".into(),
+            ..answer(AT - 10 * 60_000)
+        }))
+        .await;
+    let standing = handle.pins_standing().await.unwrap();
+    standing
+        .iter()
+        .find(|p| p.pin.session_id == "s1")
+        .unwrap_or_else(|| panic!("no pin of s1: {standing:?}"))
+        .move_read
+        .cost
+}
+
+#[tokio::test]
+async fn a_standing_pin_is_read_at_the_sibling_that_holds_its_stored_tail() {
+    // The entry at the tail, written ten minutes ago, stands live.
+    let cost = standing_cost_beside_a_tail(AT - 10 * 60_000).await;
+    assert!(
+        close(cost, 0.007),
+        "the write of the 70,000 tokens past c's prefix: {cost:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_standing_pin_whose_stored_tail_lapsed_is_read_at_the_strategys_pick() {
+    // The entry at the tail, written two hours ago, lapsed an hour ago, so the read takes b at the whole prompt.
+    let cost = standing_cost_beside_a_tail(AT - 2 * HOUR).await;
+    assert!(close(cost, 0.01), "the write of the whole prompt: {cost:?}");
+}
+
 #[tokio::test]
 async fn a_predicted_wall_with_no_reset_holds_back_a_sample_whose_reset_lands_within_a_minute_past_its_length(
 ) {

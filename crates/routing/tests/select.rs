@@ -21736,10 +21736,10 @@ fn in_a_round_another_pin_subtracts_by_its_own_static_hash() {
     );
 }
 
-/// The round of `in_a_round_another_pin_subtracts_by_its_own_static_hash` beside `pins`: `heavy` and the request's own
-/// `small` warm on `a`, `a` at 0.967 of its 5-hour window resetting an hour out, each of `siblings` at 0.1, and the
-/// projection's wait on `a` passed. A walked pin burning 0.4 input tokens a second over a last prompt of 100,000 covers
-/// the target of 0.002 an hour as `heavy` does, at a smaller rewrite, so the round marks it.
+/// The round of `in_a_round_another_pin_subtracts_by_its_own_static_hash` beside `pins`: `heavy` and `small` warm on
+/// `a`, `a` at 0.967 of its 5-hour window resetting an hour out, each of `siblings` at 0.1, and the projection's wait
+/// on `a` passed. A walked pin burning 0.4 input tokens a second over a last prompt of 100,000 covers the target of
+/// 0.002 an hour as `heavy` does, at a smaller rewrite, so the round marks it.
 fn planning(s: &RegistrySnapshot, pins: Vec<PinRow>, siblings: &[&str]) -> RoutingState {
     let mut on_a = vec![
         PinRow {
@@ -21930,6 +21930,94 @@ fn a_round_plans_no_pin_at_a_sibling_that_holds_its_prefix_and_that_it_does_not_
         near(rewrite, 100_000.0 / 60_000_000.0),
         "the Pro-week figure of the whole prompt: {rewrite:?}"
     );
+}
+
+#[test]
+fn a_round_plans_the_requests_own_pin_by_the_requests_own_chain() {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2)],
+        ..Pool::default()
+    });
+    // The request is `held`'s, whose row names no tail, and c holds the live entry at the request's last boundary.
+    let mut st = planning(
+        &s,
+        vec![PinRow {
+            last_input_tokens: 100_000,
+            ..burning("held", "a", 0.4, true, T)
+        }],
+        &["b", "c"],
+    );
+    seed_affinity(
+        &st,
+        vec![affinity_row(
+            &s,
+            "claude-sonnet-5",
+            "r1",
+            AffinityChain::Message,
+            "c",
+            T - 10 * MINUTE,
+            HOUR,
+            50_000,
+            "held",
+        )],
+    );
+    let req = SelectRequest {
+        boundaries: Arc::from(["r1".to_string()]),
+        ..auxiliary(&s, "held", T)
+    };
+    let (planned, _) = planned_move(&mut st, &s, &req, "held");
+    assert_eq!(planned.as_deref(), Some("c"));
+}
+
+#[test]
+fn a_round_plans_the_requests_own_pin_by_the_requests_own_chain_behind_an_earlier_mark() {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2)],
+        ..Pool::default()
+    });
+    // Three pins at 1 input token a second, 0.01 of the window an hour each, take a at 0.982 to 1.012 at its reset an
+    // hour out, a target of 0.012 an hour that no pin covers alone. The order leads with `first`, whose prompt is the
+    // smallest, and marks it at b, the strategy's first. `own` and `last` then each cover the 0.002 left, so the pick
+    // reads both with that booking planned and marks `own`, whose 50,000 tokens cost less than `last`'s 100,000.
+    let mut st = rounding(vec![
+        PinRow {
+            last_input_tokens: 10_000,
+            ..burning("first", "a", 1.0, true, T)
+        },
+        PinRow {
+            last_input_tokens: 50_000,
+            ..burning("own", "a", 1.0, true, T)
+        },
+        PinRow {
+            last_input_tokens: 100_000,
+            ..burning("last", "a", 1.0, true, T)
+        },
+    ]);
+    st.record_sample("a", refreshing(0.982, T + HOUR, T + 72 * HOUR, T - 500), 0);
+    st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T - 500), 0);
+    st.record_sample("c", refreshing(0.1, T + HOUR, T + 72 * HOUR, T - 500), 0);
+    past_the_wait(&mut st, &s, "p", "a", T);
+    // The request is `own`'s, whose row names no tail, and c holds the live entry at the request's last boundary.
+    seed_affinity(
+        &st,
+        vec![affinity_row(
+            &s,
+            "claude-sonnet-5",
+            "r1",
+            AffinityChain::Message,
+            "c",
+            T - 10 * MINUTE,
+            HOUR,
+            50_000,
+            "own",
+        )],
+    );
+    let req = SelectRequest {
+        boundaries: Arc::from(["r1".to_string()]),
+        ..auxiliary(&s, "own", T)
+    };
+    let (planned, _) = planned_move(&mut st, &s, &req, "own");
+    assert_eq!(planned.as_deref(), Some("c"));
 }
 
 #[test]
