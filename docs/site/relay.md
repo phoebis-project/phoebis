@@ -516,12 +516,12 @@ view, and the router never refuses a report over a fact's content.
 
 The router accepts five states. `busy` is an agent at work. `idle` is an agent between requests: a prompt that sent no
 request, such as a local command, lets the idle window go on, and a park that ended restarts it. `parked` is an agent
-waiting on a background command or a scheduled wakeup, and carries `park_kind` (`background`, `scheduled` or `both`),
-`wake_at`, the earliest scheduled wakeup, required under `scheduled` and `both` and refused under `background`, and
-`deadline`, the latest deadline across the background commands the park waits on, taken under `background` and `both`
-and refused under `scheduled`. `released` ends the agent's run and discards its recipe, and a released main ends its
-session's idle window. `unknown` discards the recipe too, under its own reason. The mod sends the first four. The lease
-a `session_start` or a `heartbeat` renews runs 90 seconds, and the pool's idle limits take over when it lapses.
+waiting on a background command, a subagent or a scheduled wakeup, and carries `park_kind` (`background`, `scheduled` or
+`both`), `wake_at`, the earliest scheduled wakeup, required under `scheduled` and `both` and refused under `background`,
+and `deadline`, the latest deadline across the background commands the park waits on, taken under `background` and
+`both` and refused under `scheduled`. `released` ends the agent's run and discards its recipe, and a released main ends
+its session's idle window. `unknown` discards the recipe too, under its own reason. The mod sends the first four. The
+lease a `session_start` or a `heartbeat` renews runs 90 seconds, and the pool's idle limits take over when it lapses.
 
 A `200` carries an acknowledgment with `session_id`, `instance_id`, `sequence`, `lease_expires_ms` and
 `request_generation`: for an agent event the named agent's generation beside its `agent_id`, and for a session-level
