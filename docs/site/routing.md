@@ -818,10 +818,10 @@ pin with a destination leaves the walk to the order, which marks a pin only wher
 what the target still asks, warm or cold. A pin under that share stays as it is (`sliver`), since its move relieves too
 little of the rest, and the round's record names the share as `mark_share`. A pin whose burn carries the removed burn
 past the target stays marked, and the walk stops there. A round that marks nothing records why: `no_runway` when no
-priced pin had a destination, `sliver` when the order left a pin under a tenth of the rest, `off_window`, `fable_model`,
-`ended`, `account_bound` or `no_burn` when it walked no pin and a pin it left out carried that word, `unpriced` when no
-burn was priced, `last_pin` when every pin the target asked for would have left too little burn unmarked, and `standing`
-when every pin walked was a pending move. Either way the round is recorded, so the dwell holds.
+priced pin had a destination, `sliver` when the order left a pin under a tenth of the rest, `off_window`, `ended`,
+`account_bound` or `no_burn` when it walked no pin and a pin it left out carried that word, `unpriced` when no burn was
+priced, `last_pin` when every pin the target asked for would have left too little burn unmarked, and `standing` when
+every pin walked was a pending move. Either way the round is recorded, so the dwell holds.
 
 A marked session moves at its next real request, the request that ran the round included, since the mark check follows
 the round. A mark on a pin whose session holds account state moves nothing until a portable turn of the conversation
