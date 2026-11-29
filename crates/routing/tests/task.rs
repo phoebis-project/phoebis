@@ -14234,7 +14234,7 @@ async fn an_account_that_leaves_ahead_of_the_lapse_writes_the_event_once_and_one
 }
 
 #[tokio::test]
-async fn a_restart_behind_the_lapse_fires_no_event_for_the_saved_entry() {
+async fn a_restart_marks_a_saved_entry_behind_its_lapse_and_leaves_a_live_one_its_event() {
     let store = half_hour_affinity(&["a"]);
     let now = Arc::new(AtomicI64::new(0));
     {
@@ -14242,16 +14242,31 @@ async fn a_restart_behind_the_lapse_fires_no_event_for_the_saved_entry() {
         handle
             .report(Report::Affinity(warm_report(&handle, "a", 0)))
             .await;
+        // Another conversation's entry under five minutes from 400,000, so its lifetime ends at 700,000.
+        handle
+            .report(Report::Affinity(AffinityReport {
+                root: "s2".into(),
+                message_boundaries: Arc::from(["c1".to_string()]),
+                ..warm_report(&handle, "a", 400_000)
+            }))
+            .await;
         wait_for(WRITTEN, || {
-            (!store.load_routing().unwrap().affinity.is_empty()).then_some(())
+            (store.load_routing().unwrap().affinity.len() == 2).then_some(())
         })
         .await;
     }
-    // Ten minutes in, behind the saved entry's lapse and inside the pool's TTL.
+    // Ten minutes in: behind the first entry's lapse at 300,000, ahead of the second's at 700,000, and inside the
+    // pool's TTL for both.
     now.store(600_000, Ordering::SeqCst);
     let handle = spawn(store, clock(&now), ticking()).unwrap();
     // Ahead of the first await, since the interval's first tick runs at once.
     let mut events = handle.subscribe_events();
+    no_further_event(&mut events).await;
+    now.store(700_001, Ordering::SeqCst);
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("a".to_string(), "s2".to_string(), 1, "ttl")
+    );
     no_further_event(&mut events).await;
 }
 
