@@ -48,6 +48,8 @@ the first release, 0.1.0.
   cache that this account holds, and the move cost of the Sessions view and of a pool's pins reads that account too.
 - A reservation's round stops marking sessions onto an account once the rewrites that it planned there take that
   account's room under its reservation.
+- A session with a 5-hour mark on a pool that slows its sessions keeps its account once the window's reset, or the
+  account's end where it comes first, is nearer than the stretch threshold, and pays no rewrite.
 
 ## 0.1.0
 

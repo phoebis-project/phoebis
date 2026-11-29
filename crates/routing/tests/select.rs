@@ -29798,6 +29798,43 @@ fn a_mark_made_with_the_slow_down_off_heals_under_the_projection() {
 }
 
 #[test]
+fn a_five_hour_mark_on_a_slowing_pool_heals_inside_the_threshold_before_the_reset() {
+    let (_, s) = stretch_pools(1800);
+    // a at 0.96 stands over the ceiling of 0.95, where the pins' 0.15 of the window an hour read an overrun of 240
+    // seconds, so the stretch reads the reset's distance plus four minutes, over the threshold of 30 minutes on both
+    // sides. b at 0.9 fits no pin, so a mark that stands renews in place.
+    let at_reset = |reset_in: i64| {
+        let mut st = marked_s1(10.0, 5.0, 0.96);
+        // Observed at T, after `marked_s1`'s reading, since a reading lands only over an older one.
+        st.record_sample("a", refreshing(0.96, T + reset_in, T + 72 * HOUR, T), 0);
+        st.record_sample("b", refreshing(0.9, T + 2 * HOUR, T + 72 * HOUR, T), 0);
+        let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
+        (st, d)
+    };
+    // The reset 29 minutes out less the threshold lies a minute before the request, so the mark heals with the stretch
+    // of 33 minutes it read, and the pin renews on a.
+    let (st, d) = at_reset(29 * MINUTE);
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    let cleared = d.record.outcome.mark_cleared.clone().expect("the heal");
+    assert_eq!(
+        (
+            cleared.reason,
+            cleared.marked_window.as_str(),
+            cleared.stretch_ms,
+            cleared.threshold_ms
+        ),
+        ("healed", "five_hour", Some(1_980_000), Some(1_800_000))
+    );
+    assert!(!marked(&st, "s1"));
+    assert_eq!(d.record.outcome.kind, "renewed");
+    // The reset 31 minutes out less the threshold lies a minute after it, and the mark stands.
+    let (st, d) = at_reset(31 * MINUTE);
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    assert_eq!(d.record.outcome.mark_cleared, None);
+    assert!(marked(&st, "s1"));
+}
+
+#[test]
 fn the_four_switch_combinations_run_what_each_says() {
     let pool = |load_shedding: bool, slow_down: bool| {
         tiered(Pool {

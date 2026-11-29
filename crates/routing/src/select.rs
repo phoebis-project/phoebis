@@ -6311,7 +6311,7 @@ fn reservation_trigger(
 }
 
 /// What the heal check read when it cleared a mark: the healing projection, with the stretch and the threshold where
-/// the stretch healed it, else the line the projection read under.
+/// the slow-down's test healed a 5-hour mark, else the line the projection read under.
 pub(crate) enum Healed {
     Stretch {
         projection: f64,
@@ -6327,15 +6327,16 @@ pub(crate) enum Healed {
 }
 
 /// Whether a marked pin's window reads back under the round's test at `now`, the test the window fires on. A 5-hour
-/// mark on a pool that slows its pins heals when the stretch reads at or under the threshold, read here since the heal
-/// runs ahead of the selection's own read, and answers the demand's projection at the reset less the threshold, or the
-/// prediction where that instant has passed, since no horizon lies ahead to price. Every other mark heals when the
-/// projection on its window at its horizon, on the achieved burn, reads under the round's limit for that horizon,
-/// strictly, since a reading at the line leaves the pin's next turn no room: the wall at the account's end or the
-/// window's own reset, where the quota left is lost, and the ceiling at the five-hour bound. On a pool that sheds on
-/// the Fable reservation, a `seven_day` mark on a pin whose model draws no model week also stands while the account's
-/// 7-day room reads under its reservation, since a mark of the reservation's round would otherwise heal on the
-/// projection alone before its pin moved. `None` for a mark that stands or whose window the account has no read of.
+/// mark on a pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies
+/// nearer than the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
+/// projection at the reset less the threshold, or the prediction where that instant has passed, since no horizon lies
+/// ahead to price. Every other mark heals when the projection on its window at its horizon, on the achieved burn, reads
+/// under the round's limit for that horizon, strictly, since a reading at the line leaves the pin's next turn no room:
+/// the wall at the account's end or the window's own reset, where the quota left is lost, and the ceiling at the
+/// five-hour bound. On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no
+/// model week also stands while the account's 7-day room reads under its reservation, since a mark of the reservation's
+/// round would otherwise heal on the projection alone before its pin moved. `None` for a mark that stands or whose
+/// window the account has no read of.
 fn healed(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -6347,7 +6348,9 @@ fn healed(
     let tier = snapshot.priced_tier(&pin.account_id).unwrap_or_default();
     if window == FIVE_HOUR && slow_down(pool) {
         let read = slow_down_of(state, snapshot, pool, &pin.account_id, tier, now)?;
-        if read.stretch_ms > read.threshold_ms {
+        // With the reset nearer than the threshold the slow-down alone holds the window to its reset, as the round's
+        // test reads it, so the mark has nothing left to shed.
+        if read.stretch_ms > read.threshold_ms && read.stretch_horizon() > now {
             return None;
         }
         return Some(Healed::Stretch {

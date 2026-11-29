@@ -841,14 +841,15 @@ on the account still runs, since a cooldown can hold one model alone. An unmarke
 mark holds until the pin moves, is released or expires, or its account heals: when the account's projection on the
 marked window reads under the line its horizon sets (the wall at the account's end or the window's own reset, the
 window's own ceiling at the five-hour bound) at the pin's next request, or, for a mark the stretch made, when the
-stretch reads at or under `slow_down_stretch_seconds`, the mark clears and the pin stays. On a pool that sheds on the
-Fable reservation, a `seven_day` mark on a pin whose model draws no model week heals only once the account's 7-day room
-also reads at or above its reservation, so a mark of the reservation's round stands while either test reads over and
-does not clear on the projection alone before its pin moves. A later round adds its marks beside the standing ones.
-`shed_dwell_seconds` (default 900) thus has two roles, the pause between two rounds on one account and the time a shed
-session keeps off the account that shed it. The marks live on the pins' rows in the registry, beside each account's last
-round, so a restart neither forgets a mark nor starts a fresh round inside the dwell. A held request does not survive
-one (the relay's open connection closes and the client retries), and the routing log's router started row says so.
+stretch reads at or under `slow_down_stretch_seconds` or the window's reset, or the account's end where it comes first,
+lies nearer than it, the mark clears and the pin stays. On a pool that sheds on the Fable reservation, a `seven_day`
+mark on a pin whose model draws no model week heals only once the account's 7-day room also reads at or above its
+reservation, so a mark of the reservation's round stands while either test reads over and does not clear on the
+projection alone before its pin moves. A later round adds its marks beside the standing ones. `shed_dwell_seconds`
+(default 900) thus has two roles, the pause between two rounds on one account and the time a shed session keeps off the
+account that shed it. The marks live on the pins' rows in the registry, beside each account's last round, so a restart
+neither forgets a mark nor starts a fresh round inside the dwell. A held request does not survive one (the relay's open
+connection closes and the client retries), and the routing log's router started row says so.
 
 **Warmth** A pin stays warm while its last refresh is younger than the cache TTL in force for it. A `main`, `subagent`
 or `compaction` request ([`x-claude-code-request-class`](client.md#claude_code_gateway_hint_headers)) refreshes it, and
@@ -904,20 +905,21 @@ its `reason` (the cooldown row's own word, such as `rate_limit`) and its `window
 and the state's `cause`. A failover with neither, a 401 whose refresh failed with a transient error the request could
 not wait out, carries none. A mark that clears records `mark_cleared` with the reason `healed` (the account's projection
 on the marked window read under its line again, the wall at the window's reset or the account's end and the window's own
-ceiling at the five-hour bound, which the event names as `limit`, or its stretch under the threshold for a mark the
-stretch made), `moved` or `released`. A reservation that leaves without the usage that would have replaced it records
-`reservation_expired`, with the relay's word for a request that ended without usage (`canceled`, `exhausted`, `refused`
-or `transport_error`) or `timeout` for a booking an hour old. A pin released without a move records `pin_expired` with
-`reasons`, every fact the selection found against the account: `attempted`, `budget` (the pinned member has reached one
-of its spend budgets), `budget_unknown` (the ledger is degraded and the pinned member carries a budget), `cooldown`,
-`deleted`, `expired`, `fast_credits` (a fast request's pinned account whose `fast_credits` row stands or whose usage
-credits the poll reads as unavailable) and `fast_rate_limit` (one whose `fast` row is the blocking row that stands
-latest), `overage`, `paused`, `spent`, `subscription_ended`, `unserved`, the account's state when it cannot serve
-(`disconnected`, `funding_required` until its retry is admitted, `reauth_required`, `unpaired`), or `released` when the
-selection found nothing else against the account, as with a move whose destination emptied. A pin whose creating request
-was answered 400, 403 or 404, or was bound to its account and ended at an authentication failure that marked nothing,
-with no cooldown or mark on the account and no other turn of the session renewing it meanwhile, records the single
-reason `client_error`: it never served, so the session's next request is placed afresh rather than moved.
+ceiling at the five-hour bound, which the event names as `limit`, or, for a mark the stretch made, its stretch under the
+threshold or the window's reset, or the account's end where it comes first, nearer than the threshold), `moved` or
+`released`. A reservation that leaves without the usage that would have replaced it records `reservation_expired`, with
+the relay's word for a request that ended without usage (`canceled`, `exhausted`, `refused` or `transport_error`) or
+`timeout` for a booking an hour old. A pin released without a move records `pin_expired` with `reasons`, every fact the
+selection found against the account: `attempted`, `budget` (the pinned member has reached one of its spend budgets),
+`budget_unknown` (the ledger is degraded and the pinned member carries a budget), `cooldown`, `deleted`, `expired`,
+`fast_credits` (a fast request's pinned account whose `fast_credits` row stands or whose usage credits the poll reads as
+unavailable) and `fast_rate_limit` (one whose `fast` row is the blocking row that stands latest), `overage`, `paused`,
+`spent`, `subscription_ended`, `unserved`, the account's state when it cannot serve (`disconnected`, `funding_required`
+until its retry is admitted, `reauth_required`, `unpaired`), or `released` when the selection found nothing else against
+the account, as with a move whose destination emptied. A pin whose creating request was answered 400, 403 or 404, or was
+bound to its account and ended at an authentication failure that marked nothing, with no cooldown or mark on the account
+and no other turn of the session renewing it meanwhile, records the single reason `client_error`: it never served, so
+the session's next request is placed afresh rather than moved.
 
 A placement that replaces a live pin and lands on another account is a move as well, recorded as `pin_migrated` with the
 reason the pin left its account for (`paused`, `disconnected`, `funding_required`, `reauth_required`, `unpaired`,
