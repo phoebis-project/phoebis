@@ -33,7 +33,7 @@ import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
 import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, GroupedDialog, GroupLink, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS_CODEC, sortDirOf, type PoolsAddress } from '@/lib/address';
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
-import { defaultRegime, regimeOptions } from '@/lib/costs';
+import { defaultRegime, regimeNames, regimeOptions } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { fmtCompact, fmtDuration, fmtHours, fmtInt, fmtPct, fmtPeriodEnd, fmtShortTime, fmtUsd, messageOf, noun, plural, shortModel } from '@/lib/format';
 import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, type AccountListState, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
@@ -243,6 +243,7 @@ export function PoolsPage() {
   const { unit, week } = useAppSettings();
   // The cost model whose capacities scale the day's figures to the chosen week. The Pro week reads without it.
   const { reading, settings } = useWeekReading(week);
+  const regimeOrder = useMemo(() => (settings.data === null ? [] : regimeNames(settings.data.subscriptionCosts)), [settings.data]);
   // The dialog's one-shot `edit` and `group` wait in the address until the lists load, so a pick written before then
   // carries them through.
   const { address, filters, update } = useQueryFilters(POOLS_CODEC, { keep: EDIT_PARAMS });
@@ -369,6 +370,7 @@ export function PoolsPage() {
                   attention={attentionOf.get(p.id) ?? []}
                   now={now}
                   reading={reading}
+                  regimeOrder={regimeOrder}
                   onEdit={() => setDialog({ initialGroup: null, pool: p })}
                   onDelete={() => setDeleting(p)}
                 />
@@ -595,6 +597,7 @@ function PoolCard({
   onEdit,
   onDelete,
   reading,
+  regimeOrder,
 }: {
   accountById: Map<string, Account>;
   /** Null until the account list is read. The status sentence then says only what the pool's verdicts carry. */
@@ -610,12 +613,14 @@ function PoolCard({
   onEdit: () => void;
   pool: Pool;
   reading: WeekReading;
+  /** The cost file's regimes in its order, empty until the settings read lands. */
+  regimeOrder: readonly string[];
 }) {
   const standingId = useId();
   const { unit } = useAppSettings();
   const named = namedCostLabel(unit);
   const warnedAt = pool.warnings.length === 0 ? null : warningGroup(pool.warnings[0]);
-  const regimes = poolRegimes(pool);
+  const regimes = poolRegimes(pool, regimeOrder);
   // Null until the operator chooses, so the start value follows the lists as they arrive. '' is the base.
   const [chosen, setChosen] = useState<string | null>(null);
   const regime = chosen !== null && (chosen === '' || regimes.includes(chosen)) ? chosen : defaultRegime(regimes);

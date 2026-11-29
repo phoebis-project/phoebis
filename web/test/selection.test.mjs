@@ -538,3 +538,11 @@ test('while the accounts are unread the status sentence says only what the verdi
   assert.equal(read(single), `Active: ${labelOf('plan')} takes every fresh session.`);
   assert.equal(read(exhausted, cooled), `Exhausted: no member can take a request until ${labelOf('over')}'s cooldown ends ${fmtRelative(hoursFromNow(1), NOW)}.`);
 });
+
+test("a pool's regimes read in the cost file's order", () => {
+  // The first member lists b alone and the second a and b, so the members' order reads b first, where the cost file
+  // lists a ahead of b.
+  const fits = (...regimes) => regimes.map((regime) => ({ fit: 'fits', regime, runwayMs: null }));
+  const pool = { members: [{ ...member('first', 0), regimeFits: fits('b') }, { ...member('second', 1), regimeFits: fits('a', 'b') }] };
+  assert.deepEqual(d.poolRegimes(pool, ['a', 'b']), ['a', 'b']);
+});

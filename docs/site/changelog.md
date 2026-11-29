@@ -142,6 +142,8 @@ the first release, 0.1.0.
   in a sentence of its own.
 - The Accounts view's four weeks' total, where it reads a dash, names in its hover the plan of the first row of its
   column that prices nothing.
+- The Pools view's Regime picker lists a pool's regimes in the cost file's order, as the Plan rates tab of the Cost
+  reference dialog lists them.
 
 ## 0.1.0
 

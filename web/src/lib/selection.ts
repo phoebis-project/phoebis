@@ -167,8 +167,13 @@ export function regimeFitOf(member: Pick<PoolMember, 'regimeFits'> | undefined, 
   return fits.find((f) => f.regime === regime) ?? fits.find((f) => f.regime === null) ?? null;
 }
 
-/** The named regimes of a pool's members' lists, each once, in the order the route lists them. */
-export const poolRegimes = (pool: Pick<Pool, 'members'>): string[] => [...new Set(pool.members.flatMap((m) => (m.regimeFits ?? []).flatMap((f) => (f.regime === null ? [] : [f.regime]))))];
+/** The named regimes of a pool's members' lists, each once, in the order of `order`: the cost file's (`regimeNames`),
+ *  in which the Plan rates tab of the Cost reference dialog lists them. A regime that `order` lacks follows in the
+ *  members' order. */
+export const poolRegimes = (pool: Pick<Pool, 'members'>, order: readonly string[]): string[] => {
+  const listed = [...new Set(pool.members.flatMap((m) => (m.regimeFits ?? []).flatMap((f) => (f.regime === null ? [] : [f.regime]))))];
+  return [...order.filter((name) => listed.includes(name)), ...listed.filter((name) => !order.includes(name))];
+};
 
 /** A kind tier by `GROUP_LABEL`'s order: a paid source files with the metered sources whatever its overage reads. */
 export const kindGroup = (paid: boolean, overage: boolean): 0 | 1 | 2 => (paid ? 2 : overage ? 1 : 0);
