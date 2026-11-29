@@ -439,8 +439,8 @@ const holdsReading = (a: Account): boolean => readWindows(a).length > 0 || ledge
 
 /**
  * A written member as the route answers it: the kind, the burn, the Pace score, the speed and the fit read off the
- * account under the saved pool's settings, and no spend, since the mock keeps no ledger to price one from. A member sent
- * without a budget field has no budget over that period.
+ * account under the saved pool's settings, and no spend, since the mock keeps no ledger to price one from. A member
+ * sent without a budget field has no budget over that period.
  */
 const writtenMember = (m: PoolInput['members'][number], account: Account | undefined, pool: Pick<PoolInput, 'fiveHourCeiling' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>, eligible: (member: Omit<PoolMember, 'activePins' | 'eligible'>) => MemberEligibility): Omit<PoolMember, 'activePins'> => {
   const member = { accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd ?? null, budgetMonthlyUsd: m.budgetMonthlyUsd ?? null, budgetUntil: null, kind: account?.kind ?? 'oauth', priority: m.priority, spends: [], ...servedFigures(m.accountId, Date.now(), pool) };
@@ -544,7 +544,9 @@ const cursorKeyOf = (cursor: string, order: RequestOrder): OrderKey | null => {
 /** The pair the route orders the feature call list by and its cursor names: the receipt, then the id. */
 const featureCallKey = (c: FeatureCall): OrderKey => ({ figure: Date.parse(c.receivedAt), id: c.id });
 
-/** As the route reads its query: an absent or empty list narrows nothing, and each end of the range holds its instant. */
+/**
+ * As the route reads its query: an absent or empty list narrows nothing, and each end of the range holds its instant.
+ */
 const matchesFeatureCall = (c: FeatureCall, q: FeatureCallQuery): boolean =>
   inList(q.accounts, c.accountId) &&
   inList(q.features, c.feature) &&
@@ -1266,11 +1268,11 @@ export class MockApi implements Api {
   }
 
   /**
-   * The story's conditions, or none for a fresh installation, the parked records' items gone once a replay landed them.
-   * The refresh tokens near their end are read off the live accounts, so a re-pair's new end clears its item, and the
-   * feature accounts that cannot serve off the live pools, keys and accounts at the read's instant, the one the dialogs'
-   * options read, so a moved selection or a new pairing clears its item. Both stand at their kind's rank, as the route
-   * ranks the kinds.
+   * The story's conditions, or none for a fresh installation, the parked records' items gone once a replay landed
+   * them. The refresh tokens near their end are read off the live accounts, so a re-pair's new end clears its item, and
+   * the feature accounts that cannot serve off the live pools, keys and accounts at the read's instant, the one the
+   * dialogs' options read, so a moved selection or a new pairing clears its item. Both stand at their kind's rank, as
+   * the route ranks the kinds.
    */
   getAttention() {
     const { attention } = ledger();
