@@ -2,7 +2,8 @@
 //! than the relay reads, refused `400` `body_shape` before its parse, and a key moved to another pool between its
 //! admission and its selection, which answers the exhaustion `503` with `Retry-After: 1` under the outcome's obstacle
 //! `pool_moved` and files the request `rejected` with `accounts_unavailable`, as an account whose stored uuid the body
-//! cannot carry does.
+//! cannot carry does. A call that presents a rotated key's retired secret stamps that secret's last use, which the
+//! store reads back.
 
 mod common;
 
@@ -519,5 +520,33 @@ async fn a_body_one_element_past_the_bound_is_refused_for_its_shape_and_one_at_t
         .await
         .unwrap();
     assert_eq!(at.status(), 200, "{}", text_of(at).await);
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_model_request_under_a_retired_secret_stamps_its_last_use() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
+    let retired = add_rotated_key(&h).await;
+    // A minute into the grace, so the call's instant differs from the rotation's.
+    h.clock.store(1_060_000, Ordering::SeqCst);
+    let mut request = request_to("/v1/messages");
+    request.headers_mut().insert(
+        "authorization",
+        format!("Bearer {retired}").parse().unwrap(),
+    );
+    let response = h.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 200, "{}", text_of(response).await);
+    let row = || h.store.api_key("rotated").unwrap().unwrap();
+    // The router task writes both stamps in one statement on a blocking thread, behind the answer.
+    wait_for(Duration::from_secs(5), || {
+        (row().last_used_at == Some(1_060_000)).then_some(())
+    })
+    .await;
+    assert_eq!(
+        row().retired_secret_last_used_at,
+        Some(1_060_000),
+        "the call stamps the retired secret's last use"
+    );
     up.shutdown().await;
 }

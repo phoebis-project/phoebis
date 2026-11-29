@@ -1206,6 +1206,38 @@ pub fn rename(
     })
 }
 
+/// A second key in the pool of `desktop`, rotated at `NOW`: the secret that the rotation retired, which
+/// authenticates through the grace. Its label differs from its id, so a stamp handed under the label lands on no row.
+pub async fn add_rotated_key(h: &Harness) -> &'static str {
+    const RETIRED: &str = "phoebis-testkey-retired";
+    const CURRENT: &str = "phoebis-testkey-rotated";
+    let desktop = h.store.api_key("desktop").unwrap().unwrap();
+    h.store
+        .insert_api_key(
+            &ApiKeyRow {
+                id: "rotated".into(),
+                label: "laptop".into(),
+                secret_digest: h.store.api_key_digest(RETIRED).to_vec(),
+                prefix: phoebis_store::key_prefix(RETIRED),
+                ..desktop
+            },
+            "test",
+        )
+        .unwrap();
+    h.store
+        .rotate_api_key(
+            "rotated",
+            &h.store.api_key_digest(CURRENT),
+            &phoebis_store::key_prefix(CURRENT),
+            NOW,
+            "test",
+        )
+        .unwrap();
+    // Behind both writes: a snapshot between them holds the retired secret as the key's live one.
+    h.router.reload().await.unwrap();
+    RETIRED
+}
+
 /// A fake serving plain HTTP has no certificate to trust, and `X509::from_pem` refuses the empty string.
 fn trust_fake_ca(builder: &mut boring::ssl::SslConnectorBuilder, up: &FakeUpstream) {
     if !up.ca_pem().is_empty() {

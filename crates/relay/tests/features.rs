@@ -796,6 +796,34 @@ async fn a_keyed_call_the_table_refuses_moves_the_keys_last_use() {
 }
 
 #[tokio::test]
+async fn a_feature_call_under_a_retired_secret_stamps_its_last_use() {
+    let up = upstream().await;
+    let h = feature_harness(&up).await;
+    let retired = add_rotated_key(&h).await;
+    // A minute into the grace, so the call's instant differs from the rotation's.
+    h.clock.store(1_060_000, Ordering::SeqCst);
+    let call = format!(
+        "GET /not/on/the/table HTTP/1.1\r\nHost: {API}\r\nAuthorization: Bearer {retired}\r\n\
+         Connection: close\r\n\r\n"
+    );
+    let listener = feature_listener(&h).await;
+    let (status, headers, _) = listener.send(API, call.as_bytes()).await;
+    assert_eq!(status, 403, "{headers:?}");
+    let row = || h.store.api_key("rotated").unwrap().unwrap();
+    // The router task writes both stamps in one statement on a blocking thread, behind the answer.
+    wait_for(Duration::from_secs(5), || {
+        (row().last_used_at == Some(1_060_000)).then_some(())
+    })
+    .await;
+    assert_eq!(
+        row().retired_secret_last_used_at,
+        Some(1_060_000),
+        "the call stamps the retired secret's last use"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_keys_none_wins_over_the_pools_account() {
     let none = fake(vec![("/api/frame/", json_200())]).await;
     let h = features_harness(
