@@ -95,6 +95,7 @@ the first release, 0.1.0.
 - A failed token refresh of an earlier sign-in no longer marks the account's current sign-in as needing a new pairing.
 - The start, `backup`, `check-config` and `health` print a refused `keepalive.max_retained_bytes` once, where they
   repeated the line under `Caused by:`.
+- A session expiry above 9,223,372,036,854,775 seconds no longer ends each session at once.
 
 ## 0.1.0
 

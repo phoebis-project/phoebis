@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use boring::error::ErrorStack;
 use boring::x509::{X509Ref, X509};
+use phoebis_routing::saturating_ms;
 use phoebis_store::permissions::{check_private_file, create_private_file};
 use phoebis_store::Clock;
 use rcgen::{
@@ -222,7 +223,7 @@ impl FeatureLeaves {
     /// The issuing step: replaces each certificate that ends within `LEAF_RENEW_AHEAD`.
     pub(crate) fn renew_due(&mut self) -> Result<(), FeatureCaError> {
         let now = (self.clock)();
-        let ahead = millis(LEAF_RENEW_AHEAD);
+        let ahead = saturating_ms(LEAF_RENEW_AHEAD);
         let due: Vec<usize> = self
             .current
             .iter()
@@ -360,10 +361,6 @@ fn valid(params: &mut CertificateParams, issued: i64, until: i64) {
 
 fn seconds(duration: Duration) -> i64 {
     i64::try_from(duration.as_secs()).unwrap_or(i64::MAX)
-}
-
-fn millis(duration: Duration) -> i64 {
-    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn issue_error(error: rcgen::Error) -> FeatureCaError {

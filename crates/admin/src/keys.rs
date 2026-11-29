@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use phoebis_routing::RegistrySnapshot;
+use phoebis_routing::{saturating_ms, RegistrySnapshot};
 use phoebis_store::{
     stamp_token, ApiKeyRow, AttachmentSubject, CompanionPermission, CompanionPermissions, Feature,
     FeatureOverride, KeyFeatureAccounts, StoreError, ROTATION_GRACE_MS,
@@ -432,7 +432,7 @@ async fn recent_activity(
     if !rows.iter().any(|row| in_rotation_grace(row, now)) {
         return Vec::new();
     }
-    let cutoff = now - state.session_expiry.as_millis() as i64;
+    let cutoff = now - saturating_ms(state.session_expiry);
     match state
         .ledger
         .db()

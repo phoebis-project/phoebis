@@ -2160,8 +2160,7 @@ impl Relay {
         // one `retry_in_place` at most. Kept on both clocks: the slot wait sleeps on the runtime's and the reset
         // wait reads the relay's.
         let mut hold_deadline: Option<(tokio::time::Instant, i64)> = None;
-        let retry_in_place_ms =
-            i64::try_from(admitted.retry_in_place.as_millis()).unwrap_or(i64::MAX);
+        let retry_in_place_ms = phoebis_routing::saturating_ms(admitted.retry_in_place);
         // Whether a hold ran out, and whether any leg dialled: an untimed exhaustion reached through holds alone
         // is a pool at its cap, which frees on its own, not one only an operator can clear.
         let mut held_out = false;

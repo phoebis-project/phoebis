@@ -20,7 +20,7 @@ use phoebis_ledger::{Ledger, Metrics, PlanTables, Pricing};
 use phoebis_oauth::Clock;
 use phoebis_relay::Relay;
 use phoebis_routing::{
-    budget_deadline, listing, Holder, MemberSpend, RegistrySnapshot, RouterHandle,
+    budget_deadline, listing, saturating_ms, Holder, MemberSpend, RegistrySnapshot, RouterHandle,
 };
 use phoebis_store::{AccountKind, Store};
 use tokio_util::sync::CancellationToken;
@@ -167,7 +167,7 @@ impl Engine {
                 parts.timing,
                 parts.limits.clone(),
                 parts.session_caps.clone(),
-                parts.session_expiry.as_millis() as i64,
+                saturating_ms(parts.session_expiry),
             )),
             parts,
             cancel: CancellationToken::new(),

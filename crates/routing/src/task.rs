@@ -3322,8 +3322,8 @@ fn pins_standing(
         .collect()
 }
 
-/// A duration setting in the milliseconds the state reads, held at `i64::MAX` past it.
-fn saturating_ms(duration: Duration) -> i64 {
+/// A duration in whole milliseconds, held at `i64::MAX` where the count passes it.
+pub fn saturating_ms(duration: Duration) -> i64 {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 

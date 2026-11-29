@@ -12,7 +12,9 @@ use phoebis_bus::{
 };
 use phoebis_oauth::Clock;
 use phoebis_relay::CatalogChange;
-use phoebis_routing::{MemberSpend, RegistrySnapshot, Report, RouterHandle, SEVEN_DAY};
+use phoebis_routing::{
+    saturating_ms, MemberSpend, RegistrySnapshot, Report, RouterHandle, SEVEN_DAY,
+};
 use phoebis_store::{AccountKind, BudgetPeriod, Store, StoreError};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot, watch, Mutex};
@@ -1949,9 +1951,7 @@ async fn run_purge(
     // says. An agent's leave at the requests' cutoff, so a zero `retention_days` keeps them as it keeps the requests.
     // `sessions.expire_after_seconds` has no upper bound, so the age saturates, and an expiry that no instant can hold
     // puts the cutoff before each stamp.
-    let sessions_before = now.saturating_sub(
-        i64::try_from(config.session_facts_kept_for.as_millis()).unwrap_or(i64::MAX),
-    );
+    let sessions_before = now.saturating_sub(saturating_ms(config.session_facts_kept_for));
     let facts = store_pass(store, "stored facts", move |s| {
         s.purge_companion_facts(requests_before, sessions_before)
     })

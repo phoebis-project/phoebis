@@ -433,7 +433,7 @@ pub(crate) async fn rows(state: &AdminState) -> Result<Vec<Session>, Response> {
         Some(session_key(&p.key_id, *live.get(&p.key_id)?, &p.session_id))
     };
     let now = (state.clock)();
-    let cutoff = now - state.session_expiry.as_millis() as i64;
+    let cutoff = now - phoebis_routing::saturating_ms(state.session_expiry);
     let idle_bound = now
         - state
             .non_companion_idle

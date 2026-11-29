@@ -973,6 +973,24 @@ async fn a_session_refused_the_slot_expires_one_expiry_after_its_newest_refused_
     );
 }
 
+/// The file sets no ceiling on the session expiry. An expiry whose milliseconds pass the range of `i64` holds at
+/// `i64::MAX`, so a session one second past its last request stays through a sweep.
+#[tokio::test]
+async fn a_session_expiry_above_the_millisecond_range_ends_no_session_at_the_sweep() {
+    let r = rig(RigSpec {
+        session_expiry: Duration::from_secs(u64::MAX),
+        ..RigSpec::default()
+    })
+    .await;
+    arm(&r, "first", "session", "main", 1_000);
+    r.advance(1_000);
+    r.engine.expire();
+    assert!(
+        lifecycle_of(&r.engine, "session", "main").is_some(),
+        "one second after the session's last request"
+    );
+}
+
 /// A start that replaces a session under another instance of the same key generation inherits the slot the replaced
 /// session took beside its request time, so under a session cap of one a second session that registered first is still
 /// refused at its first request.
