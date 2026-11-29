@@ -1213,6 +1213,25 @@ async fn a_refresh_requested_after_the_drain_began_starts_nothing_and_is_refused
 }
 
 #[tokio::test]
+async fn a_forced_refresh_asked_after_the_drain_began_is_refused_at_once() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![], now).await;
+    store
+        .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
+        .unwrap();
+    let row = store.account("a").unwrap().unwrap();
+    mgr.drain().await;
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), mgr.refresh_now(&row, 1))
+        .await
+        .expect("the call ended inside its bound");
+    assert!(
+        matches!(answer, Err(AcquireError::ShuttingDown)),
+        "{answer:?}"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_late_invalid_grant_leaves_the_re_paired_slot_alone() {
     let now = Arc::new(AtomicI64::new(1_000_000));
     let rule = Rule {
@@ -1299,6 +1318,176 @@ async fn a_late_invalid_grant_leaves_the_re_paired_slot_alone() {
         attempt.detail.as_deref(),
         Some("disconnected"),
         "the disconnect settled the attempt, and the late verdict does not rewrite it"
+    );
+    up.shutdown().await;
+}
+
+/// The token endpoint refusing each refresh token for good, each post held until the case releases the gate.
+fn refusing_until_released() -> Rule {
+    Rule {
+        path_prefix: "/v1/oauth/token".into(),
+        respond: Respond::Gated(Box::new(Respond::Json {
+            status: 400,
+            headers: vec![],
+            body: br#"{"error":"invalid_grant","error_description":"revoked"}"#.to_vec(),
+        })),
+    }
+}
+
+/// A bundle past its expiry, so an acquisition refreshes it, under its own refresh token.
+fn expired_bundle(refresh_token: &str) -> NewBundle {
+    NewBundle {
+        access_token: Secret::new("old"),
+        refresh_token: Some(Secret::new(refresh_token)),
+        issued_at: 0,
+        expires_at: 1,
+        refresh_expires_at: None,
+        scopes: "user:profile user:inference".into(),
+    }
+}
+
+/// Signs account `a` in again as an operator does, through a disconnect and a pairing under the next lifecycle, with
+/// an expired bundle under `refresh_token`, and answers the new sign-in's row.
+fn sign_in_again(store: &Store, refresh_token: &str) -> AccountRow {
+    let lifecycle = store.bump_lifecycle("a", StateCause::Operator).unwrap();
+    store
+        .set_state("a", AccountState::Ready, StateCause::Operator)
+        .unwrap();
+    store
+        .commit_credentials(
+            "a",
+            1,
+            lifecycle,
+            None,
+            None,
+            &expired_bundle(refresh_token),
+        )
+        .unwrap();
+    store.account("a").unwrap().unwrap()
+}
+
+/// Returns once each task of the case is parked with no blocking read in flight, the one state in which a paused clock
+/// moves on. A call spawned ahead of it is then parked on the refresh it joined, since the gate holds that refresh's
+/// post and each read ahead of the join ends by itself. The clock runs again before the case releases the gate, since a
+/// paused one would lapse the timeout of a post whose bytes are still crossing the socket.
+async fn settled() {
+    tokio::time::pause();
+    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    tokio::time::resume();
+}
+
+#[tokio::test]
+async fn a_forced_refresh_that_joined_another_sign_ins_refused_refresh_takes_its_own() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![refusing_until_released()], now).await;
+    up.set_rule_after(1, "/v1/oauth/token", token_answer());
+    store
+        .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
+        .unwrap();
+    let first = store.account("a").unwrap().unwrap();
+    let mgr = Arc::new(mgr);
+    tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.refresh_now(&first, 1).await }
+    });
+    fake_upstream::wait_for(std::time::Duration::from_secs(5), || {
+        (token_posts(&up) == 1).then_some(())
+    })
+    .await;
+    let second = sign_in_again(&store, "rt2");
+    let joined = tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.refresh_now(&second, 1).await }
+    });
+    settled().await;
+    up.release();
+    let token = joined.await.unwrap().unwrap();
+    assert_eq!(
+        (token.sign_in, token.secret.expose()),
+        ((1, 2), "sk-ant-oat01-PLACEHOLDER")
+    );
+    assert_eq!(
+        token_posts(&up),
+        2,
+        "the second sign-in's refresh is a token request of its own"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_acquisition_that_joined_another_sign_ins_refused_refresh_takes_its_own() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![refusing_until_released()], now).await;
+    up.set_rule_after(1, "/v1/oauth/token", token_answer());
+    store
+        .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
+        .unwrap();
+    let mgr = Arc::new(mgr);
+    // An acquisition's refresh holds no sign-in, so its failure names the sign-in of the row it read.
+    tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.acquire("a").await }
+    });
+    fake_upstream::wait_for(std::time::Duration::from_secs(5), || {
+        (token_posts(&up) == 1).then_some(())
+    })
+    .await;
+    let second = sign_in_again(&store, "rt2");
+    let joined = tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.acquire_for(&second, None).await }
+    });
+    settled().await;
+    up.release();
+    let token = joined.await.unwrap().unwrap();
+    assert_eq!(
+        (token.sign_in, token.secret.expose()),
+        ((1, 2), "sk-ant-oat01-PLACEHOLDER")
+    );
+    assert_eq!(
+        token_posts(&up),
+        2,
+        "the second sign-in's refresh is a token request of its own"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_acquisition_whose_row_was_replaced_under_it_answers_stale_and_records_nothing() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![refusing_until_released()], now).await;
+    store
+        .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
+        .unwrap();
+    let mgr = Arc::new(mgr);
+    let first = tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.acquire("a").await }
+    });
+    fake_upstream::wait_for(std::time::Duration::from_secs(5), || {
+        (token_posts(&up) == 1).then_some(())
+    })
+    .await;
+    // The first caller goes away while its refresh runs on in a task of its own. It would record that refresh's
+    // failure as its own, and the record is fenced on the incarnation alone, so it would land on the third sign-in's
+    // credential, whose record this case reads.
+    first.abort();
+    let second = sign_in_again(&store, "rt2");
+    let mut replaced = tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.acquire_for(&second, None).await }
+    });
+    settled().await;
+    sign_in_again(&store, "rt3");
+    up.release();
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), &mut replaced).await;
+    replaced.abort();
+    let answer = answer.expect("the call ended inside its bound").unwrap();
+    assert!(matches!(answer, Err(AcquireError::Stale)), "{answer:?}");
+    assert_eq!(
+        store.credential_metadata("a").unwrap().unwrap().last_error,
+        None,
+        "a failure of another sign-in's refresh is no failure of this row"
     );
     up.shutdown().await;
 }

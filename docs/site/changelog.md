@@ -92,6 +92,7 @@ the first release, 0.1.0.
 - The refusals of the client's routine feature calls write at `debug`. An operator who counted them in the default log
   raises the level for the relay's feature target (`RUST_LOG=info,phoebis_relay::features=debug`).
 - The router refuses a `POST` under `/api/frame/` whose path holds a byte outside ASCII.
+- A failed token refresh of an earlier sign-in no longer marks the account's current sign-in as needing a new pairing.
 
 ## 0.1.0
 

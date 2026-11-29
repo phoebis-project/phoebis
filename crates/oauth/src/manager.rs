@@ -97,7 +97,8 @@ pub enum AcquireError {
     /// routing snapshot only learns of it from a report, so the caller that got the mark sends it.
     #[error("account has to be paired again")]
     ReauthRequired(Option<LandedMark>),
-    /// The stored account is of another sign-in than the row the caller holds, so nothing of it was rotated.
+    /// The stored account is of another sign-in than the row the caller holds, so the call hands back nothing of the
+    /// stored one.
     #[error("the account signed in again since the call was admitted")]
     Stale,
     #[error("account has no credentials")]
@@ -121,9 +122,9 @@ impl AcquireError {
     }
 }
 
-/// The refresh outcome shared by every caller joined to one refresh. Separate from `AcquireError` because
-/// `Shared` requires a cloneable output and `StoreError` wraps io, SQLite, and serde errors that cannot be
-/// cloned; `store_failure` renders those into a message instead.
+/// The class of a refresh's failure, which `Failed` carries to every caller joined to one refresh. Separate from
+/// `AcquireError` because `Shared` requires a cloneable output and `StoreError` wraps io, SQLite, and serde errors that
+/// cannot be cloned, so `store_failure` renders those into a message instead.
 #[derive(Clone, Debug)]
 enum RefreshFailure {
     Disconnected,
@@ -147,7 +148,15 @@ impl From<RefreshFailure> for AcquireError {
     }
 }
 
-type RefreshFuture = Joined<Result<AccessToken, RefreshFailure>>;
+/// A refresh's failure with the sign-in it ran for: the pair of the row the job read, the pair a forced refresh
+/// held where the job read no row, and `None` where neither stands.
+#[derive(Clone, Debug)]
+struct Failed {
+    failure: RefreshFailure,
+    sign_in: Option<(u64, u64)>,
+}
+
+type RefreshFuture = Joined<Result<AccessToken, Failed>>;
 
 /// A backoff the manager armed on an account, on the manager's clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -392,14 +401,26 @@ impl CredentialManager {
         if bundle.expires_at - now > refresh_margin(&bundle) {
             return Ok(access_token(account, &bundle));
         }
+        // A failure that names another sign-in than the row's is no answer for the row, so the call goes around once
+        // more, where the finished refresh has left the in-flight map. One refresh runs per account id and names the
+        // row that it read, so a second failure of another sign-in means that the caller's row is no longer the stored
+        // one.
+        let own = account.sign_in();
+        let mut replaced = false;
         let joined = loop {
             match self
                 .join_or_start(account_id, bundle.generation, None)
                 .await
             {
                 // The refusal of a forced refresh that a call of another sign-in started says nothing of this row.
-                Err(AcquireError::Stale) => {}
-                joined => break joined,
+                Err((AcquireError::Stale, _)) => {}
+                Err((_, Some(named))) if named != own => {
+                    if replaced {
+                        return Err(AcquireError::Stale);
+                    }
+                    replaced = true;
+                }
+                joined => break joined.map_err(|(error, _)| error),
             }
         };
         match joined {
@@ -499,9 +520,9 @@ impl CredentialManager {
     ) -> Result<AccessToken, AcquireError> {
         let held = account.sign_in();
         // A refresh is shared under the account's id, so one that a call of another sign-in started answers that
-        // sign-in's token or refusal, which is not this call's own. The next round reads the row again: it refuses a
-        // call of an earlier sign-in, and a call of the current one joins or starts anew, since the finished refresh
-        // has left the in-flight map by then.
+        // sign-in's token or refusal, which is not this call's own. A failure of another sign-in's refresh is that
+        // sign-in's too. The next round reads the row again: it refuses a call of an earlier sign-in, and a call of the
+        // current one joins or starts anew, since the finished refresh has left the in-flight map by then.
         let token = loop {
             let id = account.id.clone();
             // On a blocking thread, as the acquisition's read: a leg's worker serves other requests rather than wait
@@ -518,8 +539,9 @@ impl CredentialManager {
                 .await
             {
                 Ok(token) if token.sign_in == held => break token,
-                Ok(_) | Err(AcquireError::Stale) => {}
-                Err(error) => return Err(error),
+                Ok(_) | Err((AcquireError::Stale, _)) => {}
+                Err((_, Some(named))) if named != held => {}
+                Err((error, _)) => return Err(error),
             }
         };
         let id = account.id.clone();
@@ -675,19 +697,20 @@ impl CredentialManager {
     /// before it got here, which the job rechecks once it holds the slot: the two are not one atomic step, so
     /// another caller can commit a rotation in between and this one must not rotate on top of it. `held` is the
     /// `(incarnation, lifecycle_generation)` of the row a forced refresh holds, which the job compares with the row
-    /// it reads, and `None` for an acquisition, whose refresh at the margin no upstream 401 started.
+    /// it reads, and `None` for an acquisition, whose refresh at the margin no upstream 401 started. A failure comes
+    /// with the sign-in that `Failed` names, and `ShuttingDown`, which no refresh answers, with none.
     async fn join_or_start(
         &self,
         account_id: &str,
         observed_generation: u64,
         held: Option<(u64, u64)>,
-    ) -> Result<AccessToken, AcquireError> {
+    ) -> Result<AccessToken, (AcquireError, Option<(u64, u64)>)> {
         let shared = {
             let mut inflight = self.inner.inflight.lock().expect(LOCK_POISONED);
             match inflight.get(account_id) {
                 Some(existing) => existing.clone(),
                 None if self.inner.closing.load(Ordering::SeqCst) => {
-                    return Err(AcquireError::ShuttingDown)
+                    return Err((AcquireError::ShuttingDown, None))
                 }
                 None => spawn_into(
                     &mut inflight,
@@ -695,12 +718,19 @@ impl CredentialManager {
                     |inner| &inner.inflight,
                     account_id,
                     // A panicked refresh leaves its attempt row pending, and `recover_on_start` settles it.
-                    || Err(RefreshFailure::Unavailable("refresh panicked".into())),
+                    || {
+                        Err(Failed {
+                            failure: RefreshFailure::Unavailable("refresh panicked".into()),
+                            sign_in: None,
+                        })
+                    },
                     move |inner, id| async move { inner.refresh(&id, observed_generation, held).await },
                 ),
             }
         };
-        shared.await.map_err(AcquireError::from)
+        shared
+            .await
+            .map_err(|failed| (AcquireError::from(failed.failure), failed.sign_in))
     }
 }
 
@@ -858,7 +888,7 @@ impl Inner {
         account_id: &str,
         observed_generation: u64,
         held: Option<(u64, u64)>,
-    ) -> Result<AccessToken, RefreshFailure> {
+    ) -> Result<AccessToken, Failed> {
         self.refresh_inner(account_id, observed_generation, held)
             .instrument(tracing::debug_span!("refresh", account = %account_id))
             .await
@@ -869,7 +899,7 @@ impl Inner {
         account_id: &str,
         observed_generation: u64,
         held: Option<(u64, u64)>,
-    ) -> Result<AccessToken, RefreshFailure> {
+    ) -> Result<AccessToken, Failed> {
         // Test seam, see `debug_panic_on_next_refresh`. Checked before anything durable happens, so the
         // panicking refresh leaves no attempt row behind.
         #[cfg(any(test, feature = "debug-hooks"))]
@@ -879,11 +909,32 @@ impl Inner {
         // Read ahead of the store reads, so a pairing or a disconnect committed anywhere under this refresh shows as
         // a moved epoch when the result is published.
         let epoch = self.epoch(account_id);
+        // A failure names the sign-in of the row that the job read, as its token does, so a joined caller of another
+        // sign-in can tell that the refresh was not its own.
         let account = self
             .store
             .account(account_id)
-            .map_err(store_failure)?
-            .ok_or(RefreshFailure::Unpaired)?;
+            .map_err(store_failure)
+            .and_then(|account| account.ok_or(RefreshFailure::Unpaired))
+            .map_err(|failure| Failed {
+                failure,
+                sign_in: held,
+            })?;
+        let sign_in = Some(account.sign_in());
+        self.refresh_row(account_id, account, epoch, observed_generation, held)
+            .await
+            .map_err(|failure| Failed { failure, sign_in })
+    }
+
+    /// The job behind its row read: the checks of the row and its bundle, the token request and its ending.
+    async fn refresh_row(
+        &self,
+        account_id: &str,
+        account: AccountRow,
+        epoch: u64,
+        observed_generation: u64,
+        held: Option<(u64, u64)>,
+    ) -> Result<AccessToken, RefreshFailure> {
         // A sign-in that landed since the caller's read is not rotated on the word of the earlier one's 401.
         if held.is_some_and(|held| account.sign_in() != held) {
             return Err(RefreshFailure::Stale);
