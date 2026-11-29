@@ -510,7 +510,6 @@ pub fn spawn(
         // the purge that frees room waiting.
         let _ = tokio::time::timeout(purge_config.purge_interval, start_committed).await;
         let mut backfill = Some(0usize);
-        let mut filling = true;
         loop {
             let now = (purging.clock)();
             fold_conditions(
@@ -526,20 +525,9 @@ pub fn spawn(
                 .condition_folds
                 .fetch_add(1, Ordering::Relaxed);
             // The session totals fill ahead of the first wait and behind each pass, until a run finds none left, and
-            // again once a landing drops the cursor of the fill that ended.
-            if !filling
-                && matches!(
-                    purging.db.read(crate::session_totals::fill_ended).await,
-                    Ok(false)
-                )
-            {
-                filling = true;
-            }
-            if filling {
-                filling = fill_sessions(&purging.db, &purging.pricing, &mut tick).await;
-            } else {
-                tick.tick().await;
-            }
+            // again once a landing drops the cursor of the fill that ended: each pass calls the fill, which reads that
+            // cursor itself.
+            fill_sessions(&purging.db, &purging.pricing, &mut tick).await;
             run_purge(
                 &purging.db,
                 &purge_store,
@@ -2005,22 +1993,22 @@ async fn continue_backfill(db: &Arc<LedgerDb>, mut written: usize) -> Option<usi
 }
 
 /// The fill of the sessions no landing marked, one session per blocking call, so a shutdown's abort lands between two
-/// sessions and a due purge pass waits for one session at most. Every exit leaves the purge's tick taken, and the
-/// answer says whether the fill goes on behind the pass: a call that finds no session left ends it until the next
-/// start or until a landing drops the cursor, and a call the ledger refused leaves the run to go on from the cursor, or
+/// sessions and a due purge pass waits for one session at most. Every exit leaves the purge's tick taken. A call whose
+/// stored cursor reads ended reads that cursor alone and waits for the tick, so the fill walks again once a landing
+/// drops the cursor, and a call the ledger refused leaves the run to go on behind the next pass from the cursor, or
 /// from the top where that pass dropped it.
 async fn fill_sessions(
     db: &Arc<LedgerDb>,
     pricing: &Arc<Pricing>,
     tick: &mut tokio::time::Interval,
-) -> bool {
+) {
     loop {
         let prices = pricing.revisions();
         match blocking(db, move |db| crate::session_totals::fill_step(db, &prices)).await {
             Ok(true) => {}
             Ok(false) => {
                 tick.tick().await;
-                return false;
+                return;
             }
             Err(error) => {
                 tracing::warn!(
@@ -2028,11 +2016,11 @@ async fn fill_sessions(
                     "a session's totals could not be filled, so the fill goes on behind the next pass"
                 );
                 tick.tick().await;
-                return true;
+                return;
             }
         }
         if tick_due(tick).await {
-            return true;
+            return;
         }
     }
 }
