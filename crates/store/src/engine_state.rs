@@ -18,6 +18,15 @@ text_enum! {
     }
 }
 
+/// A session row's identity in the registry. The members stand in the order of the table's key, which the derived order
+/// follows.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SessionRowKey {
+    pub key_id: String,
+    pub key_generation: i64,
+    pub session_id: String,
+}
+
 /// The key of one stored set. `agent_id` is empty for the two session kinds.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FactsKey {
@@ -119,24 +128,23 @@ pub struct IdleReturnsRow {
 #[derive(Debug, Default, PartialEq)]
 pub struct EngineBatch {
     pub sessions: Vec<CompanionSessionRow>,
-    /// `((key_id, key_generation, session_id), last_report_at)`: the instant of each session's last report, which the
-    /// save stamps on each stored set of the session.
-    pub session_reports: Vec<((String, i64, String), i64)>,
+    /// `(session, last_report_at)`: the instant of each session's last report, which the save stamps on each stored
+    /// set of the session.
+    pub session_reports: Vec<(SessionRowKey, i64)>,
     pub agents: Vec<CompanionAgentRow>,
     pub warming_agents: Vec<KeepaliveAgentRow>,
-    /// `(key_id, key_generation, session_id)`.
-    pub removed_sessions: Vec<(String, i64, String)>,
-    /// `(key_id, key_generation, session_id, agent_id)`.
-    pub removed_agents: Vec<(String, i64, String, String)>,
+    pub removed_sessions: Vec<SessionRowKey>,
+    /// `(session, agent_id)`.
+    pub removed_agents: Vec<(SessionRowKey, String)>,
     pub counters: Vec<IdleReturnsRow>,
     /// The counters' rows of a day before this one leave in the same transaction, `None` keeping every day. A batch
     /// that carries the purge alone is not empty, so a flush with no other row still reaches the delete.
     pub purge_counters_before: Option<i64>,
     pub facts: Vec<FactsRow>,
     pub removed_facts: Vec<FactsKey>,
-    /// `(key_id, key_generation, session_id, kind)`: each stored set of the kind under the session leaves, an agent's
-    /// set of an agent that the engine holds no record of among them.
-    pub removed_fact_kinds: Vec<(String, i64, String, FactsKind)>,
+    /// `(session, kind)`: each stored set of the kind under the session leaves, an agent's set of an agent that the
+    /// engine holds no record of among them.
+    pub removed_fact_kinds: Vec<(SessionRowKey, FactsKind)>,
 }
 
 impl EngineBatch {
@@ -238,7 +246,12 @@ impl Store {
             let mut warming_agents = tx.prepare_cached(
                 "DELETE FROM keepalive_agents WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3",
             )?;
-            for (key_id, key_generation, session_id) in &batch.removed_sessions {
+            for SessionRowKey {
+                key_id,
+                key_generation,
+                session_id,
+            } in &batch.removed_sessions
+            {
                 sessions.execute(params![key_id, key_generation, session_id])?;
                 agents.execute(params![key_id, key_generation, session_id])?;
                 warming_agents.execute(params![key_id, key_generation, session_id])?;
@@ -253,7 +266,15 @@ impl Store {
                 "DELETE FROM keepalive_agents \
                  WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3 AND agent_id = ?4",
             )?;
-            for (key_id, key_generation, session_id, agent_id) in &batch.removed_agents {
+            for (
+                SessionRowKey {
+                    key_id,
+                    key_generation,
+                    session_id,
+                },
+                agent_id,
+            ) in &batch.removed_agents
+            {
                 agents.execute(params![key_id, key_generation, session_id, agent_id])?;
                 warming_agents.execute(params![key_id, key_generation, session_id, agent_id])?;
             }
@@ -263,7 +284,15 @@ impl Store {
                 "DELETE FROM companion_facts \
                  WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3 AND kind = ?4",
             )?;
-            for (key_id, key_generation, session_id, kind) in &batch.removed_fact_kinds {
+            for (
+                SessionRowKey {
+                    key_id,
+                    key_generation,
+                    session_id,
+                },
+                kind,
+            ) in &batch.removed_fact_kinds
+            {
                 stmt.execute(params![key_id, key_generation, session_id, kind])?;
             }
         }
@@ -394,7 +423,15 @@ impl Store {
                 "UPDATE companion_facts SET seen_at = ?4 \
                  WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3 AND seen_at <> ?4",
             )?;
-            for ((key_id, key_generation, session_id), seen_at) in &batch.session_reports {
+            for (
+                SessionRowKey {
+                    key_id,
+                    key_generation,
+                    session_id,
+                },
+                seen_at,
+            ) in &batch.session_reports
+            {
                 stmt.execute(params![key_id, key_generation, session_id, seen_at])?;
             }
         }
@@ -529,14 +566,13 @@ impl Store {
         })
     }
 
-    /// The stored sets of `sessions`, each `(key_id, key_generation, session_id)`, in the order of the table's key. A
-    /// set that does not open under its row's key answers `value: None`, and a stored kind word outside `FactsKind`
-    /// fails the read.
+    /// The stored sets of `sessions`, in the order of the table's key. A set that does not open under its row's key
+    /// answers `value: None`, and a stored kind word outside `FactsKind` fails the read.
     pub fn load_companion_facts(
         &self,
-        sessions: &[(String, i64, String)],
+        sessions: &[SessionRowKey],
     ) -> Result<Vec<StoredFacts>, StoreError> {
-        let mut sessions: Vec<&(String, i64, String)> = sessions.iter().collect();
+        let mut sessions: Vec<&SessionRowKey> = sessions.iter().collect();
         sessions.sort();
         sessions.dedup();
         type Sealed = (FactsKey, u32, Vec<u8>, Vec<u8>);
@@ -547,7 +583,12 @@ impl Store {
                 "SELECT kind, agent_id, record_version, facts_sealed, facts_nonce FROM companion_facts \
                  WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3 ORDER BY kind, agent_id",
             )?;
-            for (key_id, key_generation, session_id) in sessions {
+            for SessionRowKey {
+                key_id,
+                key_generation,
+                session_id,
+            } in sessions
+            {
                 let rows =
                     statement.query_map(params![key_id, key_generation, session_id], |r| {
                         Ok((

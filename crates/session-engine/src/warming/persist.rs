@@ -5,10 +5,10 @@ use bytes::Bytes;
 use phoebis_ledger::{Band, Speed};
 use phoebis_routing::{FIVE_HOUR, SEVEN_DAY};
 use phoebis_store::engine_state::BodyWrite;
-use phoebis_store::{IdleReturnsRow, KeepaliveAgentRow};
+use phoebis_store::{IdleReturnsRow, KeepaliveAgentRow, SessionRowKey};
 use serde::{Deserialize, Serialize};
 
-use crate::sessions::persist::{versioned, PersistKey};
+use crate::sessions::persist::versioned;
 use crate::sessions::state::{Agent, SessionKey, AGENT_HELD};
 use crate::warming::agent::{warming_mut, AgentWarming};
 use crate::warming::causes::{Reason, Wasted};
@@ -636,7 +636,7 @@ impl PersistedObservation {
 /// One agent row of the warming as the store keeps it: the payload, the recipe's columns when one is retained, and its
 /// prompt as a clone of the retained handle, only when the recipe changed since the last landed save that carried it.
 pub(crate) fn agent_row(
-    key: &PersistKey,
+    key: &SessionRowKey,
     agent: &Agent,
     warming: &AgentWarming,
     now: i64,
@@ -650,9 +650,9 @@ pub(crate) fn agent_row(
         _ => BodyWrite::Keep,
     };
     let row = KeepaliveAgentRow {
-        key_id: key.0.clone(),
-        key_generation: key.1,
-        session_id: key.2.clone(),
+        key_id: key.key_id.clone(),
+        key_generation: key.key_generation,
+        session_id: key.session_id.clone(),
         agent_id: agent.id.clone(),
         record_version: WARMING_RECORD_VERSION,
         payload: serde_json::to_string(&PersistedWarming::of(warming))?,

@@ -7,9 +7,9 @@ use phoebis_store::{
     FeatureOverride, GuardrailAttachment, GuardrailRow, Identity, KeepaliveAgentRow,
     KeyFeatureAccounts, MarkSource, MemberWrite, MemoryKey, MemoryRecord, MemoryStore, ModelRule,
     NewBundle, OveragePolicy, PinBurn, PinMark, PinRow, PoolFeatureAccounts, PoolRow, PresetStamp,
-    RefreshAttempt, ReturnToPlan, RulesMode, Secret, SessionPlacement, ShedStamp, SlowDown,
-    StateCause, StorageKey, Store, StoreError, Strategy, SubagentPlacement, SubscriptionRow,
-    ThinkingBindingRow, WarmSessions, WindowRow,
+    RefreshAttempt, ReturnToPlan, RulesMode, Secret, SessionPlacement, SessionRowKey, ShedStamp,
+    SlowDown, StateCause, StorageKey, Store, StoreError, Strategy, SubagentPlacement,
+    SubscriptionRow, ThinkingBindingRow, WarmSessions, WindowRow,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -1531,10 +1531,7 @@ fn title_set(key_id: &str, generation: i64, session: &str, value: &[u8]) -> Fact
 }
 
 /// The key id and the opened value of each stored set of `sessions`, in the read's order.
-fn stored_sets(
-    store: &Store,
-    sessions: &[(String, i64, String)],
-) -> Vec<(String, Option<Vec<u8>>)> {
+fn stored_sets(store: &Store, sessions: &[SessionRowKey]) -> Vec<(String, Option<Vec<u8>>)> {
     store
         .load_companion_facts(sessions)
         .unwrap()
@@ -1572,8 +1569,16 @@ fn deleting_a_key_drops_its_stored_fact_sets_and_leaves_another_keys() {
         stored_sets(
             &store,
             &[
-                ("back".into(), back, "s-1".into()),
-                ("front".into(), front, "s-2".into())
+                SessionRowKey {
+                    key_id: "back".into(),
+                    key_generation: back,
+                    session_id: "s-1".into(),
+                },
+                SessionRowKey {
+                    key_id: "front".into(),
+                    key_generation: front,
+                    session_id: "s-2".into(),
+                }
             ]
         ),
         vec![(
@@ -1624,8 +1629,16 @@ fn a_set_of_a_deleted_keys_generation_reaches_no_row_behind_a_re_creation_of_its
         stored_sets(
             &store,
             &[
-                ("back".into(), first, "s-1".into()),
-                ("front".into(), front, "s-2".into())
+                SessionRowKey {
+                    key_id: "back".into(),
+                    key_generation: first,
+                    session_id: "s-1".into(),
+                },
+                SessionRowKey {
+                    key_id: "front".into(),
+                    key_generation: front,
+                    session_id: "s-2".into(),
+                }
             ]
         ),
         vec![(

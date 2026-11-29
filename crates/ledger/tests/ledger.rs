@@ -24,8 +24,8 @@ use phoebis_ledger::{
 };
 use phoebis_profile::fixtures::BodyFixture;
 use phoebis_store::{
-    AccountKind, BudgetPeriod, EngineBatch, FactsKey, FactsKind, FactsRow, MemberWrite, StorageKey,
-    Store,
+    AccountKind, BudgetPeriod, EngineBatch, FactsKey, FactsKind, FactsRow, MemberWrite,
+    SessionRowKey, StorageKey, Store,
 };
 use tower::ServiceExt;
 
@@ -8028,7 +8028,11 @@ fn store_harbor_set(
 /// Each stored set of `session_id` under the key `harbor` as `(kind, agent, value)`, in the order of the read.
 fn harbor_sets(h: &Harness, generation: i64, session_id: &str) -> Vec<(FactsKind, String, String)> {
     h.store
-        .load_companion_facts(&[("harbor".into(), generation, session_id.into())])
+        .load_companion_facts(&[SessionRowKey {
+            key_id: "harbor".into(),
+            key_generation: generation,
+            session_id: session_id.into(),
+        }])
         .unwrap()
         .into_iter()
         .map(|set| {

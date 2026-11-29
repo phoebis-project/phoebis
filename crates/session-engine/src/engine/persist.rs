@@ -17,12 +17,13 @@ use phoebis_routing::RegistrySnapshot;
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
     CompanionAgentRow, EngineBatch, EngineState, FactsKey, FactsKind, FactsRow, KeepaliveAgentRow,
+    SessionRowKey,
 };
 
 use crate::engine::{Engine, Inner};
 use crate::sessions::facts::{StoredSessionFacts, FACTS_RECORD_VERSION};
-use crate::sessions::persist::{decode_session, session_row, PersistKey, SESSION_RECORD_VERSION};
-use crate::sessions::state::{key_stands, Agent, Session, SessionKey, MAIN_AGENT};
+use crate::sessions::persist::{decode_session, session_row, SESSION_RECORD_VERSION};
+use crate::sessions::state::{key_stands, Agent, SessionKey, MAIN_AGENT};
 use crate::warming::agent::{warming_mut, AgentWarming};
 use crate::warming::causes::{Reason, Wasted};
 use crate::warming::config::KeepaliveTiming;
@@ -45,10 +46,10 @@ pub(crate) struct FiledFacts {
 /// the later call wins.
 #[derive(Debug, Default)]
 pub(crate) struct Dirty {
-    pub sessions: BTreeMap<PersistKey, u64>,
-    pub agents: BTreeMap<(PersistKey, String), u64>,
-    pub removed_sessions: BTreeMap<PersistKey, u64>,
-    pub removed_agents: BTreeMap<(PersistKey, String), u64>,
+    pub sessions: BTreeMap<SessionRowKey, u64>,
+    pub agents: BTreeMap<(SessionRowKey, String), u64>,
+    pub removed_sessions: BTreeMap<SessionRowKey, u64>,
+    pub removed_agents: BTreeMap<(SessionRowKey, String), u64>,
     pub pools: BTreeMap<String, u64>,
     /// Each set of reported facts as its report filed it. The save writes the filed set and never reads one from the
     /// records, since a registration by another instance takes an agent's record out of the map while the set it
@@ -57,7 +58,7 @@ pub(crate) struct Dirty {
     /// The leave of each stored set of one kind under a session, filed by a registration whose list leaves the kind
     /// out. Filing it takes back each set of the kind that is filed and not yet saved, and a set filed behind it
     /// stands, since the save runs the leaves of a kind ahead of its writes.
-    pub fact_kinds: BTreeMap<(PersistKey, FactsKind), u64>,
+    pub fact_kinds: BTreeMap<(SessionRowKey, FactsKind), u64>,
 }
 
 /// What one flush carries, with the revision each row was read at, so the acknowledgment retires only those.
@@ -67,15 +68,15 @@ pub(crate) struct Snapshot {
     /// The settlements held for a save, taken under the lock this snapshot was read under: a save that lands releases
     /// them, and one that fails puts them back in front of the ones held since.
     pub settled: Vec<Settlement>,
-    sessions: Vec<(PersistKey, u64)>,
-    agents: Vec<((PersistKey, String), u64)>,
+    sessions: Vec<(SessionRowKey, u64)>,
+    agents: Vec<((SessionRowKey, String), u64)>,
     /// The agent rows whose body this save seals (true) or clears (false), at the revision each was read at.
-    bodies: Vec<((PersistKey, String), u64, bool)>,
-    removed_sessions: Vec<(PersistKey, u64)>,
-    removed_agents: Vec<((PersistKey, String), u64)>,
+    bodies: Vec<((SessionRowKey, String), u64, bool)>,
+    removed_sessions: Vec<(SessionRowKey, u64)>,
+    removed_agents: Vec<((SessionRowKey, String), u64)>,
     pools: Vec<(String, u64)>,
     facts: Vec<(FactsKey, u64)>,
-    fact_kinds: Vec<((PersistKey, FactsKind), u64)>,
+    fact_kinds: Vec<((SessionRowKey, FactsKind), u64)>,
 }
 
 /// An agent read back from its two rows: the session engine's record, the warming's, and the observation's fields
@@ -101,12 +102,16 @@ fn decode_agent(
     Some((agent, warming, observation))
 }
 
-pub(crate) fn persist_key_of(key: &SessionKey, key_generation: i64) -> PersistKey {
-    (key.0.clone(), key_generation, key.1.clone())
+pub(crate) fn persist_key_of(key: &SessionKey, key_generation: i64) -> SessionRowKey {
+    SessionRowKey {
+        key_id: key.0.clone(),
+        key_generation,
+        session_id: key.1.clone(),
+    }
 }
 
-fn session_key_of(row: &PersistKey) -> SessionKey {
-    (row.0.clone(), row.2.clone())
+fn session_key_of(row: &SessionRowKey) -> SessionKey {
+    (row.key_id.clone(), row.session_id.clone())
 }
 
 impl Inner {
@@ -115,15 +120,11 @@ impl Inner {
         self.revision
     }
 
-    fn persist_key(&self, key: &SessionKey) -> Option<PersistKey> {
+    fn persist_key(&self, key: &SessionKey) -> Option<SessionRowKey> {
         self.sessions
             .entries
             .get(key)
             .map(|session| persist_key_of(key, session.key_generation))
-    }
-
-    fn session_of(&self, key: &PersistKey) -> Option<&Session> {
-        self.sessions.held_by(&session_key_of(key), key.1)
     }
 
     /// The session's row is dirty under the generation it is held under now.
@@ -180,13 +181,13 @@ impl Inner {
         self.file_removed_session(row);
     }
 
-    fn file_removed_session(&mut self, row: PersistKey) {
+    fn file_removed_session(&mut self, row: SessionRowKey) {
         let revision = self.bump();
         self.dirty.sessions.remove(&row);
         self.dirty.removed_sessions.insert(row, revision);
     }
 
-    fn file_removed_agent(&mut self, row: PersistKey, agent_id: String) {
+    fn file_removed_agent(&mut self, row: SessionRowKey, agent_id: String) {
         let revision = self.bump();
         let row = (row, agent_id);
         self.dirty.agents.remove(&row);
@@ -198,7 +199,7 @@ impl Inner {
     /// lock.
     pub(crate) fn file_facts(
         &mut self,
-        row: &PersistKey,
+        row: &SessionRowKey,
         kind: FactsKind,
         agent_id: &str,
         value: Option<Vec<u8>>,
@@ -207,9 +208,9 @@ impl Inner {
         let revision = self.bump();
         self.dirty.facts.insert(
             FactsKey {
-                key_id: row.0.clone(),
-                key_generation: row.1,
-                session_id: row.2.clone(),
+                key_id: row.key_id.clone(),
+                key_generation: row.key_generation,
+                session_id: row.session_id.clone(),
                 kind,
                 agent_id: agent_id.to_string(),
             },
@@ -223,12 +224,12 @@ impl Inner {
 
     /// Files the leave of each stored set of `kind` under the session, and takes back each set of that kind and
     /// session that is filed and not yet saved. A set filed behind it stands.
-    pub(crate) fn file_kind_leave(&mut self, row: &PersistKey, kind: FactsKind) {
+    pub(crate) fn file_kind_leave(&mut self, row: &SessionRowKey, kind: FactsKind) {
         let revision = self.bump();
         self.dirty.facts.retain(|key, _| {
-            !(key.key_id == row.0
-                && key.key_generation == row.1
-                && key.session_id == row.2
+            !(key.key_id == row.key_id
+                && key.key_generation == row.key_generation
+                && key.session_id == row.session_id
                 && key.kind == kind)
         });
         self.dirty.fact_kinds.insert((row.clone(), kind), revision);
@@ -253,7 +254,10 @@ impl Inner {
             ..Snapshot::default()
         };
         for (row, revision) in &self.dirty.sessions {
-            if let Some(session) = self.session_of(row) {
+            if let Some(session) = self
+                .sessions
+                .held_by(&session_key_of(row), row.key_generation)
+            {
                 match session_row(row, session, now) {
                     Ok(session_row) => {
                         snapshot.batch.sessions.push(session_row);
@@ -263,18 +267,20 @@ impl Inner {
                             .push((row.clone(), session.last_report_at));
                     }
                     Err(error) => {
-                        tracing::warn!(key = %row.0, session = %row.2, %error, "a keepalive session could not be written")
+                        tracing::warn!(key = %row.key_id, session = %row.session_id, %error, "a keepalive session could not be written")
                     }
                 }
             }
             snapshot.sessions.push((row.clone(), *revision));
         }
         for ((row, agent_id), revision) in &self.dirty.agents {
+            let key = session_key_of(row);
             if let Some(agent) = self
-                .session_of(row)
+                .sessions
+                .held_by(&key, row.key_generation)
                 .and_then(|session| session.agents.get(agent_id))
             {
-                let warming = self.warming.held(&session_key_of(row), agent_id);
+                let warming = self.warming.held(&key, agent_id);
                 // Both of the agent's rows or neither, so no batch writes one of them beside a stale other.
                 match (
                     crate::sessions::persist::agent_row(row, agent, now),
@@ -297,7 +303,7 @@ impl Inner {
                         snapshot.batch.warming_agents.push(warming_row);
                     }
                     (Err(error), _) | (_, Err(error)) => {
-                        tracing::warn!(key = %row.0, session = %row.2, agent = %agent_id, %error, "a keepalive agent could not be written")
+                        tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, %error, "a keepalive agent could not be written")
                     }
                 }
             }
@@ -310,12 +316,10 @@ impl Inner {
             snapshot.removed_sessions.push((row.clone(), *revision));
         }
         for ((row, agent_id), revision) in &self.dirty.removed_agents {
-            snapshot.batch.removed_agents.push((
-                row.0.clone(),
-                row.1,
-                row.2.clone(),
-                agent_id.clone(),
-            ));
+            snapshot
+                .batch
+                .removed_agents
+                .push((row.clone(), agent_id.clone()));
             snapshot
                 .removed_agents
                 .push(((row.clone(), agent_id.clone()), *revision));
@@ -333,10 +337,7 @@ impl Inner {
             snapshot.facts.push((key.clone(), filed.revision));
         }
         for ((row, kind), revision) in &self.dirty.fact_kinds {
-            snapshot
-                .batch
-                .removed_fact_kinds
-                .push((row.0.clone(), row.1, row.2.clone(), *kind));
+            snapshot.batch.removed_fact_kinds.push((row.clone(), *kind));
             snapshot.fact_kinds.push(((row.clone(), *kind), *revision));
         }
         for (pool_id, revision) in &self.dirty.pools {
@@ -364,12 +365,13 @@ impl Inner {
         for ((row, agent_id), revision, sealed) in &snapshot.bodies {
             let unchanged =
                 self.dirty.agents.get(&(row.clone(), agent_id.clone())) == Some(revision);
+            let key = session_key_of(row);
             if self
-                .session_of(row)
+                .sessions
+                .held_by(&key, row.key_generation)
                 .is_some_and(|session| session.agents.contains_key(agent_id))
             {
-                self.warming
-                    .settle_body(&session_key_of(row), agent_id, *sealed, unchanged);
+                self.warming.settle_body(&key, agent_id, *sealed, unchanged);
             }
         }
         fn retire<K: Ord, V>(
@@ -458,14 +460,14 @@ impl Inner {
             self.warming.timing,
         );
         self.warming.restore_counters(counters);
-        let mut by_session: BTreeMap<PersistKey, BTreeMap<String, AgentRows>> = BTreeMap::new();
+        let mut by_session: BTreeMap<SessionRowKey, BTreeMap<String, AgentRows>> = BTreeMap::new();
         for row in agents {
             let rows = by_session
-                .entry((
-                    row.key_id.clone(),
-                    row.key_generation,
-                    row.session_id.clone(),
-                ))
+                .entry(SessionRowKey {
+                    key_id: row.key_id.clone(),
+                    key_generation: row.key_generation,
+                    session_id: row.session_id.clone(),
+                })
                 .or_default()
                 .entry(row.agent_id.clone())
                 .or_default();
@@ -473,11 +475,11 @@ impl Inner {
         }
         for row in warming_agents {
             let rows = by_session
-                .entry((
-                    row.key_id.clone(),
-                    row.key_generation,
-                    row.session_id.clone(),
-                ))
+                .entry(SessionRowKey {
+                    key_id: row.key_id.clone(),
+                    key_generation: row.key_generation,
+                    session_id: row.session_id.clone(),
+                })
                 .or_default()
                 .entry(row.agent_id.clone())
                 .or_default();
@@ -504,11 +506,11 @@ impl Inner {
         let mut agent_count = self.sessions.agent_count();
         let mut live_sessions = self.sessions.live_sessions();
         for row in sessions {
-            let stored: PersistKey = (
-                row.key_id.clone(),
-                row.key_generation,
-                row.session_id.clone(),
-            );
+            let stored = SessionRowKey {
+                key_id: row.key_id.clone(),
+                key_generation: row.key_generation,
+                session_id: row.session_id.clone(),
+            };
             let agent_rows = by_session.remove(&stored).unwrap_or_default();
             // Counted for one line after the loop rather than one per row: every row an upgrade finds is one of them.
             if row.record_version < SESSION_RECORD_VERSION {
@@ -756,13 +758,13 @@ impl Engine {
         self.flush_persisted().await;
     }
 
-    /// The stored facts of `sessions`, each `(key_id, key_generation, session_id)`, read from the registry on the
-    /// blocking pool. A session with no stored set has no entry. A row that does not open, a value that does not parse
-    /// and a row of another record version read as no fact, and so does each row where the read itself fails.
+    /// The stored facts of `sessions`, read from the registry on the blocking pool. A session with no stored set has no
+    /// entry. A row that does not open, a value that does not parse and a row of another record version read as no
+    /// fact, and so does each row where the read itself fails.
     pub async fn stored_facts(
         &self,
-        sessions: Vec<(String, i64, String)>,
-    ) -> BTreeMap<(String, i64, String), StoredSessionFacts> {
+        sessions: Vec<SessionRowKey>,
+    ) -> BTreeMap<SessionRowKey, StoredSessionFacts> {
         let store = self.parts.store.clone();
         let rows = match tokio::task::spawn_blocking(move || store.load_companion_facts(&sessions))
             .await
@@ -779,7 +781,7 @@ impl Engine {
         };
         let decoded = crate::sessions::facts::decode(rows);
         for id in &decoded.unreadable {
-            tracing::warn!(key = %id.0, session = %id.2, "a stored set of reported facts could not be read, so it reads as no fact");
+            tracing::warn!(key = %id.key_id, session = %id.session_id, "a stored set of reported facts could not be read, so it reads as no fact");
         }
         decoded.stored
     }

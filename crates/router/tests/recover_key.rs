@@ -14,7 +14,7 @@ use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, AttemptOutcome, CanaryRead,
     CompanionPermissions, CompanionSessionRow, EngineBatch, FactsKey, FactsKind, FactsRow,
     KeepaliveAgentRow, KeyFeatureAccounts, NewBundle, OutcomeWord, PoolRow, RefreshAttempt,
-    RulesMode, Secret, StateCause, StorageKey, Store, StoreError,
+    RulesMode, Secret, SessionRowKey, StateCause, StorageKey, Store, StoreError,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -1086,7 +1086,7 @@ fn a_registry_whose_only_sealed_rows_are_recipe_bodies_is_judged_by_them() {
 /// One stored set of reported facts, the title of the session `s-1` under the key `desktop`, which it inserts with
 /// its pool. A key's row holds a digest of its secret and no sealed value, so the set is the one sealed row it adds.
 /// Answers the session as `load_companion_facts` names it.
-fn store_a_fact_set(store: &Store) -> (String, i64, String) {
+fn store_a_fact_set(store: &Store) -> SessionRowKey {
     store.insert_pool(&PoolRow::new("main"), "test").unwrap();
     let generation = store
         .insert_api_key(
@@ -1135,7 +1135,11 @@ fn store_a_fact_set(store: &Store) -> (String, i64, String) {
             ..EngineBatch::default()
         })
         .unwrap();
-    ("desktop".into(), generation, "s-1".into())
+    SessionRowKey {
+        key_id: "desktop".into(),
+        key_generation: generation,
+        session_id: "s-1".into(),
+    }
 }
 
 // The canary leaves by the statement of the operations page's hand sequence, through a connection of the case's own.

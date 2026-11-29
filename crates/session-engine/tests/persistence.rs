@@ -18,7 +18,7 @@ use phoebis_session_engine::{
 };
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
-    CompanionSessionRow, EngineBatch, FactsKind, IdleReturnsRow, KeepaliveAgentRow,
+    CompanionSessionRow, EngineBatch, FactsKind, IdleReturnsRow, KeepaliveAgentRow, SessionRowKey,
 };
 use serde_json::{json, Value};
 
@@ -1376,22 +1376,21 @@ async fn a_flush_failure_keeps_the_rows_dirty_with_their_revisions_and_the_next_
 }
 
 /// The rig's session as the registry keys its stored sets, read off its saved row.
-fn rig_session(r: &Rig) -> (String, i64, String) {
+fn rig_session(r: &Rig) -> SessionRowKey {
     let row = saved_sessions(r)
         .into_iter()
         .find(|row| row.session_id == "session")
         .expect("the rig's registration is saved");
-    (row.key_id, row.key_generation, row.session_id)
+    SessionRowKey {
+        key_id: row.key_id,
+        key_generation: row.key_generation,
+        session_id: row.session_id,
+    }
 }
 
 /// One stored set of `session`, read through the store and parsed as JSON, `None` where the registry holds no row of
 /// that kind and agent.
-fn stored_set(
-    r: &Rig,
-    session: &(String, i64, String),
-    kind: FactsKind,
-    agent_id: &str,
-) -> Option<Value> {
+fn stored_set(r: &Rig, session: &SessionRowKey, kind: FactsKind, agent_id: &str) -> Option<Value> {
     r.h.store
         .load_companion_facts(std::slice::from_ref(session))
         .unwrap()
@@ -1400,7 +1399,7 @@ fn stored_set(
         .map(|set| serde_json::from_slice(&set.value.expect("the set opens")).unwrap())
 }
 
-fn stored_title(r: &Rig, session: &(String, i64, String)) -> Option<Value> {
+fn stored_title(r: &Rig, session: &SessionRowKey) -> Option<Value> {
     stored_set(r, session, FactsKind::Title, "").map(|set| set["title"].clone())
 }
 

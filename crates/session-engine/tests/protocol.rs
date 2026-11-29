@@ -13,7 +13,9 @@ use phoebis_ledger::{hour_of, read_rollups, RollupSelect};
 use phoebis_session_engine::{
     events_router, AgentState, CompanionState, Lifecycle, ParkKind, EVENTS_PATH,
 };
-use phoebis_store::{ApiKeyRow, CompanionPermissions, KeyFeatureAccounts, RulesMode};
+use phoebis_store::{
+    ApiKeyRow, CompanionPermissions, KeyFeatureAccounts, RulesMode, SessionRowKey,
+};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -2321,11 +2323,11 @@ async fn a_facts_report_replaces_the_whole_set() {
         .await
         .unwrap();
     r.event(session_facts(None)).await.unwrap();
-    let session = (
-        "desktop".to_string(),
-        r.generation("desktop"),
-        "session".to_string(),
-    );
+    let session = SessionRowKey {
+        key_id: "desktop".to_string(),
+        key_generation: r.generation("desktop"),
+        session_id: "session".to_string(),
+    };
     r.engine.flush_persisted().await;
     let stored = r
         .engine

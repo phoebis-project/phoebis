@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use phoebis_store::{CompanionAgentRow, CompanionSessionRow};
+use phoebis_store::{CompanionAgentRow, CompanionSessionRow, SessionRowKey};
 use serde::{Deserialize, Serialize};
 
 use crate::sessions::config::LEASE_MS;
@@ -17,9 +17,6 @@ pub(crate) const SESSION_RECORD_VERSION: u32 = 3;
 /// The shape of the session engine's agent payload. A row of another version is dropped at the load, and the agent's
 /// row of the warming with it.
 pub(crate) const AGENT_RECORD_VERSION: u32 = 3;
-
-/// A session row's key in the store: key id, key generation, session id.
-pub(crate) type PersistKey = (String, i64, String);
 
 /// Every field of `Session` but its agents, which have rows of their own, and the restored standing, which the load
 /// derives from `attended`.
@@ -69,11 +66,11 @@ pub(crate) struct PersistedAgent {
 }
 
 impl PersistedSession {
-    fn of(key: &PersistKey, session: &Session) -> PersistedSession {
+    fn of(key: &SessionRowKey, session: &Session) -> PersistedSession {
         PersistedSession {
-            key_id: key.0.clone(),
+            key_id: key.key_id.clone(),
             key_generation: session.key_generation,
-            session_id: key.2.clone(),
+            session_id: key.session_id.clone(),
             instance: session.instance.clone(),
             sequence: session.sequence,
             lease: session.lease,
@@ -157,14 +154,14 @@ impl PersistedAgent {
 
 /// One session row as the store keeps it.
 pub(crate) fn session_row(
-    key: &PersistKey,
+    key: &SessionRowKey,
     session: &Session,
     now: i64,
 ) -> Result<CompanionSessionRow, serde_json::Error> {
     Ok(CompanionSessionRow {
-        key_id: key.0.clone(),
-        key_generation: key.1,
-        session_id: key.2.clone(),
+        key_id: key.key_id.clone(),
+        key_generation: key.key_generation,
+        session_id: key.session_id.clone(),
         record_version: SESSION_RECORD_VERSION,
         payload: serde_json::to_string(&PersistedSession::of(key, session))?,
         updated_at: now,
@@ -173,14 +170,14 @@ pub(crate) fn session_row(
 
 /// One agent row of the session engine as the store keeps it.
 pub(crate) fn agent_row(
-    key: &PersistKey,
+    key: &SessionRowKey,
     agent: &Agent,
     now: i64,
 ) -> Result<CompanionAgentRow, serde_json::Error> {
     Ok(CompanionAgentRow {
-        key_id: key.0.clone(),
-        key_generation: key.1,
-        session_id: key.2.clone(),
+        key_id: key.key_id.clone(),
+        key_generation: key.key_generation,
+        session_id: key.session_id.clone(),
         agent_id: agent.id.clone(),
         record_version: AGENT_RECORD_VERSION,
         payload: serde_json::to_string(&PersistedAgent::of(agent))?,

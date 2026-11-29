@@ -5,11 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use phoebis_store::{FactsKey, FactsKind, StoredFacts};
+use phoebis_store::{FactsKey, FactsKind, SessionRowKey, StoredFacts};
 use serde::Deserialize;
 use unicode_general_category::{get_general_category, GeneralCategory};
-
-use crate::sessions::persist::PersistKey;
 
 /// The cap of a branch, a description, a name, a title or a type, in bytes of UTF-8.
 const SHORT_CAP: usize = 256;
@@ -172,8 +170,8 @@ pub struct StoredSessionFacts {
 /// What the stored rows of one read hold: each session's sets joined, and the session of each row that reads as no
 /// fact, in the rows' order.
 pub(crate) struct Decoded {
-    pub stored: BTreeMap<PersistKey, StoredSessionFacts>,
-    pub unreadable: Vec<PersistKey>,
+    pub stored: BTreeMap<SessionRowKey, StoredSessionFacts>,
+    pub unreadable: Vec<SessionRowKey>,
 }
 
 /// The stored rows of one read, decoded under this module's rules. A row of another record version, a row that did not
@@ -181,8 +179,8 @@ pub(crate) struct Decoded {
 /// the target that an operator's filter selects.
 pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
     // The title and the project rest in two rows, so a session's own set is joined ahead of the rules.
-    let mut own: BTreeMap<PersistKey, RawSessionFacts> = BTreeMap::new();
-    let mut stored: BTreeMap<PersistKey, StoredSessionFacts> = BTreeMap::new();
+    let mut own: BTreeMap<SessionRowKey, RawSessionFacts> = BTreeMap::new();
+    let mut stored: BTreeMap<SessionRowKey, StoredSessionFacts> = BTreeMap::new();
     let mut unreadable = Vec::new();
     for row in rows {
         let FactsKey {
@@ -192,7 +190,11 @@ pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
             kind,
             agent_id,
         } = row.key;
-        let id = (key_id, key_generation, session_id);
+        let id = SessionRowKey {
+            key_id,
+            key_generation,
+            session_id,
+        };
         let value = (row.record_version == FACTS_RECORD_VERSION)
             .then_some(row.value)
             .flatten();
@@ -436,7 +438,11 @@ mod tests {
                 b"not json",
             ),
         ]);
-        let session = ("key-tides".to_owned(), 4, "session-harbor".to_owned());
+        let session = SessionRowKey {
+            key_id: "key-tides".to_owned(),
+            key_generation: 4,
+            session_id: "session-harbor".to_owned(),
+        };
         assert_eq!(
             decoded
                 .stored

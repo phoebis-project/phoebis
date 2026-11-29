@@ -5,7 +5,7 @@ use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
     keepalive_aad, ApiKeyRow, CompanionAgentRow, CompanionPermissions, CompanionSessionRow,
     EngineBatch, EngineState, FactsKey, FactsKind, FactsRow, IdleReturnsRow, KeepaliveAgentRow,
-    KeyFeatureAccounts, PoolRow, RulesMode, StorageKey, Store,
+    KeyFeatureAccounts, PoolRow, RulesMode, SessionRowKey, StorageKey, Store,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -24,6 +24,15 @@ fn session(key_generation: i64, session_id: &str) -> CompanionSessionRow {
         record_version: 1,
         payload: format!(r#"{{"session_id":"{session_id}"}}"#),
         updated_at: 1_000,
+    }
+}
+
+/// The row key of `session_id` under the key `k`.
+fn row_key(key_generation: i64, session_id: &str) -> SessionRowKey {
+    SessionRowKey {
+        key_id: "k".into(),
+        key_generation,
+        session_id: session_id.into(),
     }
 }
 
@@ -248,8 +257,8 @@ fn the_keepalive_rows_round_trip_and_the_body_is_sealed_at_rest() {
     store
         .save_engine_state(&EngineBatch {
             warming_agents: vec![replaced.clone()],
-            removed_sessions: vec![("k".into(), 1, "s:x".into())],
-            removed_agents: vec![("k".into(), 1, "s".into(), "x:y".into())],
+            removed_sessions: vec![row_key(1, "s:x")],
+            removed_agents: vec![(row_key(1, "s"), "x:y".into())],
             counters: vec![IdleReturnsRow {
                 pool_id: "main".into(),
                 day: 0,
@@ -541,7 +550,7 @@ fn sealed_sets_swapped_between_two_rows_of_one_session_read_as_no_fact() {
         .unwrap();
     let values = || -> Vec<Option<Vec<u8>>> {
         store
-            .load_companion_facts(&[("k".into(), generation, "s".into())])
+            .load_companion_facts(&[row_key(generation, "s")])
             .unwrap()
             .into_iter()
             .map(|stored| stored.value)
@@ -593,9 +602,9 @@ fn facts_set(
 
 /// Each stored set of `sessions` under the key `k` that stands, as `(session, kind, agent)`, in the order of the read.
 fn standing(store: &Store, generation: i64, sessions: &[&str]) -> Vec<(String, FactsKind, String)> {
-    let sessions: Vec<(String, i64, String)> = sessions
+    let sessions: Vec<SessionRowKey> = sessions
         .iter()
-        .map(|session| ("k".to_string(), generation, session.to_string()))
+        .map(|session| row_key(generation, session))
         .collect();
     store
         .load_companion_facts(&sessions)
@@ -729,7 +738,7 @@ fn a_save_stamps_each_set_of_the_session_whose_row_it_writes_and_no_other_sessio
     store
         .save_engine_state(&EngineBatch {
             sessions: vec![session(generation, "s1")],
-            session_reports: vec![(("k".into(), generation, "s1".into()), 2_000)],
+            session_reports: vec![(row_key(generation, "s1"), 2_000)],
             facts: vec![facts_set(
                 generation,
                 "s1",

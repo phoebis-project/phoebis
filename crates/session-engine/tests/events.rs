@@ -559,11 +559,11 @@ async fn kept(fields: serde_json::Value) -> SessionFacts {
         panic!("the report is taken, not refused as {}", refused.code);
     }
     r.engine.flush_persisted().await;
-    let session = (
-        "desktop".to_string(),
-        r.generation("desktop"),
-        "session".to_string(),
-    );
+    let session = phoebis_store::SessionRowKey {
+        key_id: "desktop".to_string(),
+        key_generation: r.generation("desktop"),
+        session_id: "session".to_string(),
+    };
     r.engine
         .stored_facts(vec![session.clone()])
         .await
