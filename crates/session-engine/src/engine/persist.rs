@@ -18,12 +18,9 @@ use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
     CompanionAgentRow, EngineBatch, EngineState, FactsKey, FactsKind, FactsRow, KeepaliveAgentRow,
 };
-use serde::Deserialize;
 
 use crate::engine::{Engine, Inner};
-use crate::sessions::facts::{
-    AgentFacts, RawAgentFacts, RawSessionFacts, SessionFacts, StoredSessionFacts,
-};
+use crate::sessions::facts::{StoredSessionFacts, FACTS_RECORD_VERSION};
 use crate::sessions::persist::{decode_session, session_row, PersistKey, SESSION_RECORD_VERSION};
 use crate::sessions::state::{key_stands, Agent, Session, SessionKey, MAIN_AGENT};
 use crate::warming::agent::{warming_mut, AgentWarming};
@@ -32,10 +29,6 @@ use crate::warming::config::KeepaliveTiming;
 use crate::warming::observation::{Observation, Settlement};
 use crate::warming::persist::{decode_warming, Disposed, PersistedObservation};
 use crate::warming::state::{Change, Changes};
-
-/// The shape of a stored set's value: a JSON object of the members of the row's kind under the raw form's names, an
-/// absent one as `null`.
-pub(crate) const FACTS_RECORD_VERSION: u32 = 1;
 
 /// One filed set: the value to write, or `None` where the row leaves, with the instant of the filing's report.
 #[derive(Debug)]
@@ -727,11 +720,6 @@ impl Inner {
     }
 }
 
-/// A stored value in the raw form `T`, `None` for a row that held no value to read or whose value does not parse.
-fn parsed<T: for<'de> Deserialize<'de>>(value: Option<Vec<u8>>) -> Option<T> {
-    serde_json::from_slice(&value?).ok()
-}
-
 impl Engine {
     /// Reads back what the last process saved, at start and before the scheduler ticks, bounded by the current limits.
     /// The rows the load drops or rewrites are saved before it returns, so the store and the map agree from here.
@@ -789,60 +777,11 @@ impl Engine {
                 return BTreeMap::new();
             }
         };
-        // The title and the project rest in two rows, so a session's own set is joined ahead of the rules.
-        let mut own: BTreeMap<PersistKey, RawSessionFacts> = BTreeMap::new();
-        let mut stored: BTreeMap<PersistKey, StoredSessionFacts> = BTreeMap::new();
-        for row in rows {
-            let FactsKey {
-                key_id,
-                key_generation,
-                session_id,
-                kind,
-                agent_id,
-            } = row.key;
-            let id = (key_id, key_generation, session_id);
-            let value = (row.record_version == FACTS_RECORD_VERSION)
-                .then_some(row.value)
-                .flatten();
-            let read = match kind {
-                FactsKind::Agents => parsed::<RawAgentFacts>(value).map(|raw| {
-                    let facts = AgentFacts::of(raw);
-                    if !facts.is_empty() {
-                        stored
-                            .entry(id.clone())
-                            .or_default()
-                            .agents
-                            .push((agent_id, facts));
-                    }
-                }),
-                FactsKind::Project => parsed::<RawSessionFacts>(value).map(|raw| {
-                    // Whole, so a member that joins the raw form takes a decision here.
-                    let RawSessionFacts {
-                        branch,
-                        cwd,
-                        project,
-                        repository,
-                        repository_root,
-                        title: _,
-                    } = raw;
-                    let joined = own.entry(id.clone()).or_default();
-                    joined.branch = branch;
-                    joined.cwd = cwd;
-                    joined.project = project;
-                    joined.repository = repository;
-                    joined.repository_root = repository_root;
-                }),
-                FactsKind::Title => parsed::<RawSessionFacts>(value)
-                    .map(|raw| own.entry(id.clone()).or_default().title = raw.title),
-            };
-            if read.is_none() {
-                tracing::warn!(key = %id.0, session = %id.2, "a stored set of reported facts could not be read, so it reads as no fact");
-            }
+        let decoded = crate::sessions::facts::decode(rows);
+        for id in &decoded.unreadable {
+            tracing::warn!(key = %id.0, session = %id.2, "a stored set of reported facts could not be read, so it reads as no fact");
         }
-        for (id, raw) in own {
-            stored.entry(id).or_default().session = SessionFacts::of(raw);
-        }
-        stored
+        decoded.stored
     }
 
     /// A snapshot, its save and its acknowledgment, on the blocking pool under the flush lock whole: two flushes never
