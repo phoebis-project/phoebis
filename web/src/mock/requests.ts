@@ -1150,15 +1150,15 @@ interface StorySeed {
   unfiled?: true;
   /**
    * A story row that takes no draw from the streams the drawn rows read, so it keeps its written class and instants
-   * and every drawn figure stays where it was. The routing log derives its records as it does a drawn row's, or writes
-   * them by hand where `STORY_IDS` names it, as it does for the rows that stamp a round's window and keep its account
-   * pinned to the round and for the three rows of the pin an auxiliary call moves. The derived ones: the
-   * contract seat's rows on fleet, the approved Ultra's rows on bench, the last turns of the desktop session the mod
-   * ended, the one turn of story 4's Explore subagent, the classifier call its judged account could not take, the turn
-   * whose placement replaced an expired row, the three turns of the conversation whose pin the purge takes twice, the
-   * two turns of the conversation the Overflow workspace's lapse moves, the two subagent turns the laptop session's
-   * classifier calls judge, the first turn of the subagent `f2c8` that the 11:00 round reads, the turn the upstream
-   * answered 400 and the two turns of the conversation that moves off the deleted account.
+   * and the drawn rows keep each figure, while the row adds to each count that it joins. The routing log derives its
+   * records as it does a drawn row's, or writes them by hand where `STORY_IDS` names it, as it does for the rows that
+   * stamp a round's window and keep its account pinned to the round and for the three rows of the pin an auxiliary call
+   * moves. The derived ones: the contract seat's rows on fleet, the approved Ultra's rows on bench, the last turns of
+   * the desktop session the mod ended, the one turn of story 4's Explore subagent, the classifier call its judged
+   * account could not take, the turn whose placement replaced an expired row, the three turns of the conversation whose
+   * pin the purge takes twice, the two turns of the conversation the Overflow workspace's lapse moves, the two subagent
+   * turns the laptop session's classifier calls judge, the first turn of the subagent `f2c8` that the 11:00 round
+   * reads, the turn the upstream answered 400 and the two turns of the conversation that moves off the deleted account.
    */
   unseeded?: true;
   usage?: Partial<Usage>;
@@ -1540,7 +1540,7 @@ function storySeeds(): StorySeed[] {
     answered('primary', t(14, 19, 2), 7_100, { agentId: 'main', errorCode: 'overloaded_error', handWritten: true, id: 'req_9a07c4e1-d55', outcome: 'failed', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', usage: { cacheRead: 44_900, cacheWrite1h: 1_800, input: 2_600, output: 960 } }),
     // The runner sends again on its key after its revocation at 14:17:30, which the selection refuses. Refused before
     // it resolved a model, the request carries no model, as the router records it.
-    { agentId: 'main', at: t(14, 18, 5), attempts: [], errorCode: 'auth_unknown', handWritten: true, id: 'req_6c3a9e27-5b1', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: 'main', session: 'cd9a5904', status: 401 },
+    { agentId: null, at: t(14, 18, 5), attempts: [], errorCode: 'auth_unknown', handWritten: true, id: 'req_6c3a9e27-5b1', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: 'main', session: 'cd9a5904', status: 401 },
     // A compacted conversation renews its pin cold and writes its prefix afresh.
     answered('primary', t(14, 17, 52), 3_300, { agentId: 'main', contextCompacted: 'auto', errorCode: 'stream_incomplete', handWritten: true, id: 'req_31f0b7c2-6e1', outcome: 'incomplete', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: '4ef130f1', usage: { cacheWrite5m: 22_900, input: 1_100, output: 410 } }),
     { agentId: 'main', at: t(14, 16, 40), attempts: [], cacheMarker: false, errorCode: 'accounts_exhausted', handWritten: true, id: 'req_51d0e2b8-7a0', keyId: 'ci', model: HAIKU, outcome: 'exhausted', requestClass: 'main', session: 'cd9a5904', status: 429 },
@@ -3096,9 +3096,9 @@ interface ThinkingHistory {
  * lists the prefix key. Where the model binds its thinking, a report on any other account drops the block under the
  * account reason, so it lists the account key with that block in place of the prefix key, with or without a move
  * between, since the upstream reads the block's account and never the router's events. By the same rule, where the
- * model binds its thinking, a report adds to the account key one block for each answered turn since the last
- * compaction that thought on another account than the one that answers, and the turn that wrote the carried block adds
- * none, since that block counts once. A row names the token's sender beside a reported map alone.
+ * model binds its thinking, a report adds to the account key one block for each answered turn whose thinking ran on
+ * another account than the one that answers, counted from the last compaction, and the turn that wrote the carried
+ * block adds none, since that block counts once. A row names the token's sender beside a reported map alone.
  */
 function fillDroppedBlocks() {
   const fresh = (): ThinkingHistory => ({ carriedBy: null, compacted: false, lastAnswered: null, thinkers: [] });
@@ -3662,6 +3662,8 @@ function historicalRollups(): HourlyRollup[] {
         const probeUsage: Usage = { input: 0, cacheRead: probes * h.int(30_000, 80_000), cacheWrite5m: 0, cacheWrite1h: 0, output: probes, ...NO_ANSWER_FACTS };
         const probeCost = costOf(model, probeUsage, false, t);
         const probeOutcomes: HourlyRollup['requests'] = { ...ZERO_OUTCOMES, ok: probes, upstream_error: failed };
+        // The stream was seeded with this hour's draws in this order: the histograms, `skipped`, the kept chance, then
+        // the push's own, so the histograms draw outside the push: a draw moved into it would move each later one.
         const histograms = { durationMs: histogramOf(sampled(h, probes, 600, 0.3)), outputTps: emptyHistogram(), ttfbMs: histogramOf(sampled(h, probes, 320, 0.3)), ttftMs: emptyHistogram() };
         const skipped = h.int(0, 2);
         // The stream was seeded while a probe hour drew a probe served by another account between `skipped` and the
