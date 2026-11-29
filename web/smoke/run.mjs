@@ -26088,7 +26088,7 @@ await forView('/sessions', async () => {
   results.push({
     name: '/sessions a failed pools read names the pool list as the missing recipe\'s cause',
     ok: pooled.length > 0 && off.length === 0,
-    missing: off.length > 0 ? off.map((r) => `${r.id}: ${r.sentence}`) : ['no row reads the pool list'],
+    missing: off.length > 0 ? off.map((r) => (r.session === undefined ? `${r.id}: no listed session matches this row` : `${r.id}: ${r.sentence}`)) : ['no row reads the pool list'],
   });
   page.unmount();
 });
@@ -26121,8 +26121,8 @@ await forView('/sessions', async () => {
   // drop when the option went off keeps an earlier refusal's cause. The story's registered row stands in for such a
   // session on a pool that keeps caches warm and a key that permits the warming: its cause set, its lines taken away
   // but one record of main under `unsupported_shape`, and a warmth of its own, so that the Cache cell draws its recipe
-  // word where it would else read `no pin`. The row is else the registered one, so the story's figures stay as they
-  // are.
+  // word where it would otherwise read `no pin`. The row is otherwise the registered one, so the story's figures stay
+  // as they are.
   const REGISTERED_ID = '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43';
   const { listKeepaliveRecipes, listSessions } = api;
   api.listSessions = async (...args) => (await listSessions.apply(api, args)).map((s) => (s.sessionId === REGISTERED_ID ? { ...s, agentContexts: [], keepalive: { ...s.keepalive, cause: 'session_opted_out' }, warm: false } : s));
