@@ -323,6 +323,16 @@ test('earlierAgents lists the agents with ledgered requests that no line names, 
   );
 });
 
+test('figuresOf sums the spend of two entries', () => {
+  // One entry answers its own spend whatever the sum does, so the case sums two. Each expected figure is the first
+  // entry's plus the second's: billed overage 1 + 2, billed by business 1 + 2, equivalent 2 + 3, requests 1 + 2, the
+  // business 5h share 1 + 2 and usd 3 + 4. Neither entry ran a probe.
+  const noProbes = { billedUsd: {}, billedUsdByAccount: {}, equivalent: 0, requests: 0, shares: {}, usd: 0 };
+  const first = ledgerEntry('a1', 'claude-sonnet-5', ms(14, 0), { spend: { billedUsd: { overage: 1 }, billedUsdByAccount: { business: 1 }, equivalent: 2, probes: noProbes, requests: 1, shares: { business: { '5h': 1 } }, usd: 3 } });
+  const second = ledgerEntry('c3', 'claude-haiku-4-5', ms(13, 30), { spend: { billedUsd: { overage: 2 }, billedUsdByAccount: { business: 2 }, equivalent: 3, probes: noProbes, requests: 2, shares: { business: { '5h': 2 } }, usd: 4 } });
+  assert.deepEqual(d.figuresOf([first, second]).spend, { billedUsd: { overage: 3 }, billedUsdByAccount: { business: 3 }, equivalent: 5, probes: noProbes, requests: 3, shares: { business: { '5h': 3 } }, usd: 7 });
+});
+
 /** Every filter off, as the address reads with none set. */
 const NO_FILTERS = { account: [], active: '', agentType: [], cache: [], client: [], companion: [], effort: [], finished: false, forked: false, key: [], model: [], pool: [], released: false, search: '', session: '', slowed: false, status: [] };
 /** A drawn line with the two members the Model and Status filters read. */
