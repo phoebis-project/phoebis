@@ -715,13 +715,13 @@ function ShedBadge({ session }: { session: Pick<Session, 'accountId' | 'mark'> }
 }
 
 const ACCOUNT_BOUND_HINT =
-  "This session's requests name state that its account holds, such as a file, a container or a skill. The router keeps its pin on that account, and no rule or round moves it.";
+  "Account-bound. This session's requests name state that its account holds, such as a file, a container or a skill. A shedding round leaves its pin out, and the router keeps the pin on that account while that state binds it.";
 
 /** The badge of a pin that holds state on its account, and nothing for any other pin. */
 function BoundBadge({ bound }: { bound: boolean | null }) {
   return bound === true ? (
     <Badge tone="neutral" title={ACCOUNT_BOUND_HINT}>
-      account-bound
+      bound
     </Badge>
   ) : null;
 }

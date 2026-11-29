@@ -479,7 +479,9 @@ size, weight and ink of the Cache warming line's, and the model chip's `(any age
 the chip's word), the fork badge's face (under the session id, in the face of the Status badges), the fork badges
 (inside their cell and whole), the row's badges (on the first row whose Status and Cache cells both draw one and whose
 Status cell draws its presence line, else the first with both, the two in one face and height, and the Agents, Requests,
-Cost and Cache cells' sub lines in the type of the Status cell's), the badges' tones (on the bare view `busy` accent,
+Cost and Cache cells' sub lines in the type of the Status cell's), the bound badge's cost (mock pass, at 1280 by 800:
+the Account and the Session columns' widths as drawn, without the bound row's badge and without the `leaving` badges),
+the badges' tones (on the bare view `busy` accent,
 `idle` and `warm` good, `parked`, `registered`, `cold`, `+$` and "+N" neutral, the `silent` sub line in `--warning-ink`,
 the `unreported` and `no pin` words in the ink of the bar's muted count, and the fork badge carrying `.srow__fork`), the
 session row's chevron (14 px square at the icon's 1.75 stroke), the Sessions read error (mock pass, on loads of its own

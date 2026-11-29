@@ -14174,6 +14174,51 @@ async function sessionsRowBadges(theme) {
   }
 }
 
+/** The word of the bound badge, by which its cost below finds the badge in an Account cell. */
+const SESSION_BOUND_WORD = 'bound';
+
+/**
+ * The bound badge's cost on the bare Sessions view at the pass's 1280 by 800: the Account and the Session columns'
+ * widths as drawn, with the bound row's badge out of the layout, and with each `leaving` badge out of the layout. The
+ * Account cell's items wrap, so the column is as wide as its widest item, and the Session column, the fill, takes what
+ * the fit columns leave, so a bound badge that is the widest item narrows the Session column. The story's `leaving`
+ * rows stand on one account and draw equal cells, so hiding one of them would leave the column as it was. The widths
+ * are recorded and held to nothing, since a badge's word and width are decisions, and only a story that draws no
+ * bound row or no `leaving` row fails, so the line never reads nothing. Each badge is hidden through its inline style
+ * and shown again, so the measures after it and the shot read the view as it first drew.
+ */
+async function sessionsBoundBadge(theme) {
+  const say = (what) => failures.push(`${theme} /sessions bound badge: ${what}`);
+  const read = await page.evaluate((word) => {
+    const table = document.querySelector('.sessions-table');
+    const heads = table === null ? [] : [...table.querySelectorAll(':scope > thead > tr > th')];
+    const account = heads.find((th) => th.textContent?.trim() === 'Account');
+    const session = heads.find((th) => th.textContent?.trim() === 'Session');
+    if (!account || !session) return null;
+    const cells = [...table.querySelectorAll(':scope > tbody > tr.srow')].map((tr) => tr.children[account.cellIndex]).filter(Boolean);
+    const badges = (text) => cells.flatMap((td) => [...td.querySelectorAll('.badge')].filter((b) => b.textContent?.trim() === text));
+    const bound = badges(word);
+    const leaving = badges('leaving');
+    const hundredths = (n) => Math.round(n * 100) / 100;
+    const widths = () => ({ account: hundredths(account.getBoundingClientRect().width), session: hundredths(session.getBoundingClientRect().width) });
+    const without = (hidden) => {
+      const kept = hidden.map((b) => b.style.display);
+      try {
+        for (const b of hidden) b.style.display = 'none';
+        return widths();
+      } finally {
+        hidden.forEach((b, i) => {
+          b.style.display = kept[i];
+        });
+      }
+    };
+    return { badges: { bound: bound.length, leaving: leaving.length }, drawn: widths(), withoutBound: without(bound), withoutLeaving: without(leaving) };
+  }, SESSION_BOUND_WORD);
+  measurements.push(`${theme} /sessions bound badge at 1280px ${JSON.stringify(read)}`);
+  if (read === null || read.badges.bound === 0) say(`the story draws a bound row, yet no Account cell draws the ${SESSION_BOUND_WORD} badge`);
+  if (read === null || read.badges.leaving === 0) say('the story marks rows to leave, yet no Account cell draws the leaving badge');
+}
+
 /** The tone each badge word of a Sessions row takes, `+N` standing for every count of other agents or accounts. */
 const SESSION_BADGE_TONES = { '+$': 'neutral', '+N': 'neutral', busy: 'accent', cold: 'neutral', idle: 'good', parked: 'neutral', registered: 'neutral', warm: 'good' };
 
@@ -14660,6 +14705,7 @@ try {
         await sessionForkMark(theme);
         await sessionForkBadges(theme);
         await sessionsRowBadges(theme);
+        if (mock) await sessionsBoundBadge(theme);
         await sessionBadgeTones(theme);
         for (const what of await chevronWeight(`${theme} /sessions row`, page.locator('.srow__chevron > svg'), 14, 1.75)) failures.push(`${theme} /sessions row: ${what}`);
       }

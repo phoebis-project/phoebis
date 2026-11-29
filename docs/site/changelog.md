@@ -135,6 +135,8 @@ the first release, 0.1.0.
   its own, the Runway of a candidate inside its wind-down reads a dash, and the verdict `no fit` gains a hover.
 - On the Sessions view a recipe's line under the cause `evicted` says that the cache warming evicted the recipe to make
   room, and one under `storage limit` that its evictions could not make room.
+- The Sessions view's badge for a pin that holds state on its account reads `bound`, and its hover no longer says that
+  no rule moves such a pin.
 
 ## 0.1.0
 

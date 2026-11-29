@@ -28897,26 +28897,26 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   }
   {
     // The notebook session whose placement names state that studio holds (`ACCOUNT_BOUND_SESSION_ID` in
-    // mock/requests.ts) reads the badge account-bound with its hover in its row's Account cell and in its main line's.
+    // mock/requests.ts) reads the badge bound with its hover in its row's Account cell and in its main line's.
     const BOUND_ID = '2c7e9a41-5b83-4f16-a0d4-8e1b3f6c9d52';
-    const HINT = "This session's requests name state that its account holds, such as a file, a container or a skill. The router keeps its pin on that account, and no rule or round moves it.";
+    const HINT = "Account-bound. This session's requests name state that its account holds, such as a file, a container or a skill. A shedding round leaves its pin out, and the router keeps the pin on that account while that state binds it.";
     const boundRow = live(BOUND_ID);
     const bound = await mount('/sessions', { now: CLOCK_ORIGIN });
     const tr = boundRow === undefined ? null : bound.container.querySelector(`[id="${sessionRowId(boundRow)}"]`);
-    const rowBadge = [...(sessionCell(bound, tr, 'Account')?.querySelectorAll('.badge') ?? [])].find((b) => b.textContent?.trim() === 'account-bound');
+    const rowBadge = [...(sessionCell(bound, tr, 'Account')?.querySelectorAll('.badge') ?? [])].find((b) => b.textContent?.trim() === 'bound');
     tr?.click();
     await bound.settle(150);
     const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
-    const lineBadges = [...(detail?.querySelectorAll('table.agents-table > tbody > tr .agents__account .badge') ?? [])].filter((b) => b.textContent?.trim() === 'account-bound');
+    const lineBadges = [...(detail?.querySelectorAll('table.agents-table > tbody > tr .agents__account .badge') ?? [])].filter((b) => b.textContent?.trim() === 'bound');
     bound.unmount();
-    const want = { cls: 'badge badge--neutral', dot: false, text: 'account-bound', title: HINT };
+    const want = { cls: 'badge badge--neutral', dot: false, text: 'bound', title: HINT };
     results.push({
-      name: '/sessions an account-bound row reads the badge account-bound with its hover in its Account cell',
+      name: '/sessions an account-bound row reads the badge bound with its hover in its Account cell',
       ok: boundRow !== undefined && JSON.stringify(badgeOf(rowBadge)) === JSON.stringify(want),
       missing: [JSON.stringify(badgeOf(rowBadge))],
     });
     results.push({
-      name: "/sessions the account-bound row's main line reads the badge account-bound with its hover in its Account cell",
+      name: "/sessions the account-bound row's main line reads the badge bound with its hover in its Account cell",
       ok: lineBadges.length === 1 && JSON.stringify(badgeOf(lineBadges[0])) === JSON.stringify(want),
       missing: [JSON.stringify(lineBadges.map(badgeOf))],
     });
