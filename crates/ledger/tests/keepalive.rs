@@ -7,9 +7,9 @@ use std::time::Duration;
 use common::*;
 use fake_upstream::FakeUpstream;
 use phoebis_ledger::{
-    breakdown, fold_keepalive, hour_of, read_expired_between_turns, read_rollups, AttemptRecord,
-    KeepaliveDelta, LedgerConfig, LedgerDb, LiveKeys, PriceRevisions, Record, RequestRecord,
-    RollupSelect, Speed,
+    breakdown, fold_keepalive, hour_of, read_expired_between_turns, read_overview_rollups,
+    read_rollups, AttemptRecord, ExpiredBetweenTurns, KeepaliveDelta, LedgerConfig, LedgerDb,
+    LiveKeys, PriceRevisions, Record, RequestRecord, RollupSelect, Speed,
 };
 use phoebis_store::AccountKind;
 
@@ -706,6 +706,49 @@ fn the_expiry_read_sums_a_pool_and_keys_rows_across_hours() {
             (("main".to_string(), "laptop".to_string()), 1),
         ]),
         "the pair with an expiry in each of two hours counts both"
+    );
+}
+
+/// Both expiry readers count a row's reserved key where it holds a whole number of zero or more. A fraction, a negative
+/// number and a text that is no JSON each count nothing and fail neither read.
+#[test]
+fn the_expiry_readers_count_a_whole_number_and_read_each_other_value_as_none() {
+    let (db, _dir) = common::temp_ledger();
+    let at = 1_700_000_000_000;
+    land_expiry(&db, "r1", at, "whole");
+    land_expiry(&db, "r2", at, "fraction");
+    land_expiry(&db, "r3", at, "negative");
+    land_expiry(&db, "r4", at, "damaged");
+    db.write(|c| {
+        c.execute_batch(
+            r#"UPDATE rollups_hourly SET cache_miss_reasons_json = CASE key_id
+                 WHEN 'whole' THEN '{"expired_between_turns_unreleased":3}'
+                 WHEN 'fraction' THEN '{"expired_between_turns_unreleased":1.5}'
+                 WHEN 'negative' THEN '{"expired_between_turns_unreleased":-2}'
+                 WHEN 'damaged' THEN '{"expired_between_turns_unreleased":3'
+               END"#,
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let (from, to) = (hour_of(at), hour_of(at) + 3_600);
+    let (overview, _) = db
+        .read_blocking(|c| read_overview_rollups(c, from, to))
+        .unwrap();
+    let by_pair = db
+        .read_blocking(|c| read_expired_between_turns(c, from, to))
+        .unwrap();
+    assert_eq!(
+        (overview, by_pair),
+        (
+            3,
+            vec![ExpiredBetweenTurns {
+                pool_id: "main".into(),
+                key_id: "whole".into(),
+                expired: 3,
+            }]
+        ),
+        "the row whose key holds 3 counts, and the fraction, the negative number and the cut text count nothing"
     );
 }
 

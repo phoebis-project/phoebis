@@ -896,12 +896,7 @@ fn router_config(
         band: phoebis_routing::BandWeight::new(move |window, entrypoint, at| {
             band.band_factor(window, entrypoint, at)
         }),
-        rates: phoebis_routing::BurnRates {
-            dollars: prices.rate_table(),
-            five_hour: tables.regime_rates(phoebis_routing::FIVE_HOUR, now),
-            seven_day: tables.regime_rates(phoebis_routing::SEVEN_DAY, now),
-            fast: prices.fast_rate_table(),
-        },
+        rates: tables.burn_rates(prices, now),
         share: phoebis_routing::SharePricer::new(
             move |window, entrypoint, tier, model, usage, at| {
                 tables.share_at(window, entrypoint, tier, model, usage, at)

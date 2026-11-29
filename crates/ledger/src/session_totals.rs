@@ -270,11 +270,10 @@ pub(crate) fn sums_of(
     ))
 }
 
-/// One `session_facts` row's columns beside its key. The session's own row holds the first four, an agent's row the
+/// One `session_facts` row's columns beside its key. The session's own row holds the first three, an agent's row the
 /// rest.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Facts {
-    pub(crate) last_request_at: Option<i64>,
     pub(crate) last_request: Option<LastRequest>,
     pub(crate) last_inference_at: Option<i64>,
     pub(crate) served: Option<Served>,
@@ -286,6 +285,7 @@ pub(crate) struct Facts {
 /// The session's newest client request, a refused one included, with what the Sessions poll reads of it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LastRequest {
+    pub(crate) at: i64,
     pub(crate) id: String,
     pub(crate) model: String,
     pub(crate) account_id: Option<String>,
@@ -334,15 +334,13 @@ impl Facts {
         if request.probe() {
             return;
         }
-        let pick = self.last_request_at.map(|at| {
-            let id = self
-                .last_request
-                .as_ref()
-                .map_or("", |last| last.id.as_str());
-            (at, id)
-        });
+        let pick = self
+            .last_request
+            .as_ref()
+            .map(|last| (last.at, last.id.as_str()));
         if newer(request, pick) {
             self.last_request = Some(LastRequest {
+                at: request.received_at,
                 id: request.id.clone(),
                 model: request.canonical_model.clone(),
                 account_id: request.serving.as_ref().map(|s| s.account_id.clone()),
@@ -351,7 +349,6 @@ impl Facts {
                 rotation_at: request.rotation_at,
             });
         }
-        self.last_request_at = self.last_request_at.max(Some(request.received_at));
         if request.kind != Kind::CountTokens.as_str() {
             self.last_inference_at = self.last_inference_at.max(Some(request.received_at));
         }
@@ -398,7 +395,7 @@ impl Facts {
     /// The instant of `pick`, `None` where the row holds none.
     fn instant(&self, pick: Pick) -> Option<i64> {
         match pick {
-            Pick::LastRequest => self.last_request_at,
+            Pick::LastRequest => self.last_request.as_ref().map(|l| l.at),
             Pick::LastInference => self.last_inference_at,
             Pick::Served => self.served.as_ref().map(|s| s.at),
             Pick::FirstRequest => self.first_request_at,
@@ -894,7 +891,8 @@ pub(crate) const SUMS_COLUMNS: &str = "agent_id, probe, account_id, canonical_mo
     classifier, request_class, received_hour, completed_hour, requests, input_tokens, cache_read_tokens, \
     cache_write_5m_tokens, cache_write_1h_tokens, output_tokens";
 
-/// The facts columns past the key's four, in `Facts`' order, with the six of `last_request` at the end.
+/// The facts columns past the key's four, in `Facts`' order, with the six of `last_request` past its instant at the
+/// end.
 pub(crate) const FACTS_COLUMNS: &str = "last_request_at, last_inference_at, served_at, served_id, user_agent, first_request_at, \
     newest_at, newest_id, newest_model, newest_agent_type, newest_account_id, probe_at, probe_id, probe_model, \
     last_request_id, last_request_model, last_request_account_id, last_request_user_agent, last_request_retired, \
@@ -1176,12 +1174,12 @@ fn facts_of(row: &rusqlite::Row, first: usize) -> rusqlite::Result<Facts> {
     let (model, agent_type, account_id) = (text(8)?, text(9)?, text(10)?);
     let probe = at(11)?.zip(text(12)?);
     let probe_model = text(13)?;
-    let last_request = last_request_at.and(text(14)?);
+    let last_request = last_request_at.zip(text(14)?);
     let (request_model, request_account, request_agent) = (text(15)?, text(16)?, text(17)?);
     let (retired, rotation_at) = (row.get::<_, Option<bool>>(first + 18)?, at(19)?);
     Ok(Facts {
-        last_request_at,
-        last_request: last_request.map(|id| LastRequest {
+        last_request: last_request.map(|(at, id)| LastRequest {
+            at,
             id,
             model: request_model.unwrap_or_default(),
             account_id: request_account,
@@ -1248,7 +1246,7 @@ fn write_facts(
         key_generation,
         session_id,
         agent,
-        facts.last_request_at,
+        last.map(|l| l.at),
         facts.last_inference_at,
         served.map(|s| s.at),
         served.map(|s| &s.id),
@@ -1351,20 +1349,17 @@ fn reread(
     for pick in picks {
         match pick {
             Pick::LastRequest => {
-                let newest = read_pick(tx, &SESSION_NEWEST, &session, |r| {
-                    Ok((
-                        r.get(0)?,
-                        LastRequest {
-                            id: r.get(1)?,
-                            model: r.get(2)?,
-                            account_id: r.get(3)?,
-                            user_agent: r.get(4)?,
-                            on_retired_secret: r.get(5)?,
-                            rotation_at: r.get(6)?,
-                        },
-                    ))
-                })?;
-                (facts.last_request_at, facts.last_request) = newest.unzip();
+                facts.last_request = read_pick(tx, &SESSION_NEWEST, &session, |r| {
+                    Ok(LastRequest {
+                        at: r.get(0)?,
+                        id: r.get(1)?,
+                        model: r.get(2)?,
+                        account_id: r.get(3)?,
+                        user_agent: r.get(4)?,
+                        on_retired_secret: r.get(5)?,
+                        rotation_at: r.get(6)?,
+                    })
+                })?
             }
             Pick::LastInference => {
                 facts.last_inference_at =
@@ -1824,7 +1819,7 @@ impl Accrued {
             })
             .collect();
         SessionFigures {
-            last_request_at: own.last_request_at,
+            last_request_at: own.last_request.as_ref().map(|l| l.at),
             last_inference_at: own.last_inference_at,
             user_agent: own.served.as_ref().map(|s| s.user_agent.clone()),
             spend: self.spend,

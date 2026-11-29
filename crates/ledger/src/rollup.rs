@@ -47,7 +47,7 @@ pub const EXPIRED_BETWEEN_TURNS: &str = "expired_between_turns";
 
 /// The reserved key of `cache_miss_reasons` that counts the requests of `EXPIRED_BETWEEN_TURNS` whose agent the
 /// keepalive still held: the pin carried no `ended` when the routing task took the request. The attention item and the
-/// keepalive overview read it through `expired_at`, and a group row takes it out of its reasons.
+/// keepalive overview read it through `EXPIRED_UNRELEASED`, and a group row takes it out of its reasons.
 pub(crate) const EXPIRED_BETWEEN_TURNS_UNRELEASED: &str = "expired_between_turns_unreleased";
 
 /// The share of its prompt, in percent, that an attempt read from the cache to count as a hit under its reason.
@@ -2664,15 +2664,6 @@ fn counts_at(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<BTreeMap<Strin
     Ok(serde_json::from_str(r.get_ref(i)?.as_str()?).unwrap_or_default())
 }
 
-/// The count a row's miss reasons at `i` file under `EXPIRED_BETWEEN_TURNS_UNRELEASED`, so a released agent's expiry
-/// stays out of the attention item and the keepalive overview, which both read it here.
-fn expired_at(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<u64> {
-    Ok(counts_at(r, i)?
-        .get(EXPIRED_BETWEEN_TURNS_UNRELEASED)
-        .copied()
-        .unwrap_or(0))
-}
-
 fn row_to_account(r: &rusqlite::Row<'_>) -> rusqlite::Result<AccountRollupRow> {
     Ok(AccountRollupRow {
         hour: r.get(0)?,
@@ -2791,6 +2782,21 @@ pub(crate) fn visit_rollups(
     Ok(())
 }
 
+/// The count a row's miss reasons file under `EXPIRED_BETWEEN_TURNS_UNRELEASED`, as a column of a statement over
+/// `rollups_hourly`, so a released agent's expiry stays out of the attention item and the keepalive overview, which
+/// both read it here.
+static EXPIRED_UNRELEASED: LazyLock<String> = LazyLock::new(|| {
+    let path = format!("'$.\"{EXPIRED_BETWEEN_TURNS_UNRELEASED}\"'");
+    // A count is a whole number of zero or more. Each other value and a text that is no JSON count nothing, as the
+    // module reads a text that it cannot parse.
+    format!(
+        "CASE WHEN NOT json_valid(cache_miss_reasons_json) THEN 0 \
+         WHEN json_type(cache_miss_reasons_json, {path}) = 'integer' \
+         AND json_extract(cache_miss_reasons_json, {path}) >= 0 \
+         THEN json_extract(cache_miss_reasons_json, {path}) ELSE 0 END"
+    )
+});
+
 /// The count every row of `[from_hour, to_hour)` files under `EXPIRED_BETWEEN_TURNS_UNRELEASED`, the expiries of the
 /// agents the keepalive still held, and the probe and kept-warm rows among them in no order, since the overview's fold
 /// only sums them and lists no other row.
@@ -2799,16 +2805,20 @@ pub fn read_overview_rollups(
     from_hour: i64,
     to_hour: i64,
 ) -> Result<(u64, Vec<OverviewRollupRow>), LedgerError> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT kind, kept_warm_requests, cache_miss_reasons_json, funding, pool_id, account_id, succeeded, failed, \
-         rate_limited, exhausted, rejected, incomplete, probes_held, probes_skipped, wasted_probes, \
-         wasted_probe_reasons_json, probe_unsent FROM rollups_hourly WHERE hour >= ?1 AND hour < ?2",
-    )?;
+    static STATEMENT: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "SELECT kind, kept_warm_requests, {}, funding, pool_id, account_id, succeeded, failed, rate_limited, \
+             exhausted, rejected, incomplete, probes_held, probes_skipped, wasted_probes, wasted_probe_reasons_json, \
+             probe_unsent FROM rollups_hourly WHERE hour >= ?1 AND hour < ?2",
+            *EXPIRED_UNRELEASED
+        )
+    });
+    let mut stmt = conn.prepare_cached(&STATEMENT)?;
     let mut rows = stmt.query(params![from_hour, to_hour])?;
     let mut expired = 0u64;
     let mut kept = Vec::new();
     while let Some(r) = rows.next()? {
-        expired += expired_at(r, 2)?;
+        expired += r.get::<_, i64>(2)? as u64;
         let u = |i: usize| -> rusqlite::Result<u64> { Ok(r.get::<_, i64>(i)? as u64) };
         let kept_warm_requests = u(1)?;
         let kind = r.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
@@ -2852,14 +2862,17 @@ pub fn read_expired_between_turns(
     from_hour: i64,
     to_hour: i64,
 ) -> Result<Vec<ExpiredBetweenTurns>, LedgerError> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT pool_id, key_id, cache_miss_reasons_json FROM rollups_hourly \
-         WHERE hour >= ?1 AND hour < ?2",
-    )?;
+    static STATEMENT: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "SELECT pool_id, key_id, {} FROM rollups_hourly WHERE hour >= ?1 AND hour < ?2",
+            *EXPIRED_UNRELEASED
+        )
+    });
+    let mut stmt = conn.prepare_cached(&STATEMENT)?;
     let mut rows = stmt.query(params![from_hour, to_hour])?;
     let mut by_pair: BTreeMap<(String, String), u64> = BTreeMap::new();
     while let Some(r) = rows.next()? {
-        let expired = expired_at(r, 2)?;
+        let expired = r.get::<_, i64>(2)? as u64;
         if expired > 0 {
             *by_pair.entry((r.get(0)?, r.get(1)?)).or_default() += expired;
         }

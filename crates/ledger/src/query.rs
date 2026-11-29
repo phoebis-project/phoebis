@@ -4070,10 +4070,10 @@ fn usage_less(a: PinUsage, b: PinUsage) -> Option<PinUsage> {
 #[derive(Debug, Default)]
 pub(crate) struct Sides(BTreeMap<i64, Vec<Side>>);
 
-/// One piece of a split sum, in the order `split_sum` hands them on: each part of the spans between the loaded boundary
-/// hours, in the spans' order, then each loaded boundary hour inside the spans, ascending.
+/// One piece of a split sum, in the order `split_sum` hands them on: each part of the range between the loaded boundary
+/// hours, ascending, then each loaded boundary hour inside the range, ascending.
 enum Piece {
-    Span(Span),
+    Hours { from_hour: i64, to_hour: i64 },
     Stored(i64),
 }
 
@@ -4128,62 +4128,43 @@ impl Sides {
         )
     }
 
-    /// A priced SQL sum over `spans` (ascending, as `revision_spans` answers them) with the loaded boundary hours bound
-    /// out: each span is cut around those hours and `piece` takes each part in order as a `Piece::Span`, the part
-    /// keeping its span's `at`, so the statement runs for every hour no entry splits. Then `piece` takes each loaded
-    /// boundary hour inside the spans as a `Piece::Stored`, ascending, to price that hour's stored rows by their parts,
-    /// since `price_group` would price the hour whole at its end.
+    /// A priced SQL sum over `[from_hour, to_hour)` with the loaded boundary hours bound out: the range is cut around
+    /// those hours and `piece` takes each part in order as a `Piece::Hours`, so the statement runs for every hour no
+    /// entry splits. Then `piece` takes each loaded boundary hour inside the range as a `Piece::Stored`, ascending, to
+    /// price that hour's stored rows by their parts, since `price_group` would price the hour whole at its end.
     fn split_sum(
         &self,
-        spans: impl IntoIterator<Item = Span>,
+        from_hour: i64,
+        to_hour: i64,
         mut piece: impl FnMut(Piece) -> Result<(), LedgerError>,
     ) -> Result<(), LedgerError> {
         let mut bound_out = Vec::new();
-        for span in spans {
-            let mut start = span.from_hour;
-            for hour in self
-                .0
-                .keys()
-                .copied()
-                .filter(|hour| *hour >= span.from_hour && *hour < span.to_hour)
-            {
-                if hour > start {
-                    piece(Piece::Span(Span {
-                        from_hour: start,
-                        to_hour: hour,
-                        ..span
-                    }))?;
-                }
-                start = hour_end(hour);
-                bound_out.push(hour);
-            }
-            if span.to_hour > start {
-                piece(Piece::Span(Span {
+        let mut start = from_hour;
+        for hour in self
+            .0
+            .keys()
+            .copied()
+            .filter(|hour| *hour >= from_hour && *hour < to_hour)
+        {
+            if hour > start {
+                piece(Piece::Hours {
                     from_hour: start,
-                    ..span
-                }))?;
+                    to_hour: hour,
+                })?;
             }
+            start = hour_end(hour);
+            bound_out.push(hour);
+        }
+        if to_hour > start {
+            piece(Piece::Hours {
+                from_hour: start,
+                to_hour,
+            })?;
         }
         for hour in bound_out {
             piece(Piece::Stored(hour))?;
         }
         Ok(())
-    }
-
-    /// `split_sum` over `[from_hour, to_hour)` as one span, for a reader that prices each group at its own hour, as
-    /// `price_group` does, and so never reads the span's `at`.
-    fn split_range(
-        &self,
-        from_hour: i64,
-        to_hour: i64,
-        piece: impl FnMut(Piece) -> Result<(), LedgerError>,
-    ) -> Result<(), LedgerError> {
-        let span = Span {
-            from_hour,
-            to_hour,
-            at: 0,
-        };
-        self.split_sum([span], piece)
     }
 }
 
@@ -4503,10 +4484,10 @@ fn grouped_totals<K: Ord>(
     let mut stmt = conn.prepare(&format!("SELECT {group_columns}, {PRICE_GROUP_COLUMNS}, {PRICE_GROUP_SUMS} FROM rollups_hourly WHERE {NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2 GROUP BY {group_columns}, {PRICE_GROUP_COLUMNS} ORDER BY {group_columns}, {PRICE_GROUP_COLUMNS}"))?;
     let mut rows_stmt: Option<rusqlite::Statement<'_>> = None;
     let mut out: BTreeMap<K, Totals> = BTreeMap::new();
-    sides.split_range(since_hour, to_hour, |piece| {
+    sides.split_sum(since_hour, to_hour, |piece| {
         match piece {
-            Piece::Span(span) => {
-                let rows = stmt.query_map(params![span.from_hour, span.to_hour], |r| {
+            Piece::Hours { from_hour, to_hour } => {
+                let rows = stmt.query_map(params![from_hour, to_hour], |r| {
                     let Some(key) = key_of(r)? else {
                         return Ok(None);
                     };
@@ -4923,20 +4904,13 @@ pub fn member_spends(
     ) in members.iter().zip(periods)
     {
         let mut spent_usd = 0.0;
-        sides.split_sum(
-            revision_spans(prices, period_start / 1_000, period_end / 1_000),
-            |piece| {
+        for span in revision_spans(prices, period_start / 1_000, period_end / 1_000) {
+            let table = prices.in_force(span.at);
+            sides.split_sum(span.from_hour, span.to_hour, |piece| {
                 match piece {
-                    Piece::Span(span) => {
-                        let table = prices.in_force(span.at);
+                    Piece::Hours { from_hour, to_hour } => {
                         let rows = stmt.query_map(
-                            params![
-                                pool_id,
-                                account_id,
-                                span.from_hour,
-                                span.to_hour,
-                                metered_only
-                            ],
+                            params![pool_id, account_id, from_hour, to_hour, metered_only],
                             |r| {
                                 Ok((
                                     r.get::<_, String>(0)?,
@@ -4977,8 +4951,8 @@ pub fn member_spends(
                     }
                 }
                 Ok(())
-            },
-        )?;
+            })?;
+        }
         out.push(MemberSpend {
             pool_id: pool_id.clone(),
             account_id: account_id.clone(),
@@ -5245,10 +5219,10 @@ pub fn pools_traffic(
     ))?;
     let mut rows_args = args.clone();
     let mut rows: Option<rusqlite::Statement<'_>> = None;
-    fold.sides.split_range(from_hour, to_hour, |piece| {
+    fold.sides.split_sum(from_hour, to_hour, |piece| {
         match piece {
-            Piece::Span(span) => {
-                (args[0], args[1]) = (span.from_hour.into(), span.to_hour.into());
+            Piece::Hours { from_hour, to_hour } => {
+                (args[0], args[1]) = (from_hour.into(), to_hour.into());
                 let groups = stmt.query_map(params_from_iter(&args), |r| {
                     Ok((
                         r.get::<_, String>(0)?,

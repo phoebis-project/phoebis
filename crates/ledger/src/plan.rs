@@ -17,7 +17,7 @@ use phoebis_routing::{
 };
 use phoebis_store::{AccountKind, PinBurn};
 
-use crate::pricing::{Revisions, Speed};
+use crate::pricing::{PriceTable, Revisions, Speed};
 use crate::rollup::{
     BILLED_FUNDING, FAST_FUNDING, OVERAGE_FUNDING, PLAN_FUNDING, USAGE_BASED_FUNDING,
 };
@@ -1286,6 +1286,17 @@ impl PlanTables {
                         .map(move |entrypoint| (entrypoint.clone(), name.clone()))
                 })
                 .collect(),
+        }
+    }
+
+    /// The four rate tables that a pin's burn is priced through at `at`: the dollar and fast cells of `prices`, and the
+    /// regime rates of the two windows in force at `at`.
+    pub fn burn_rates(&self, prices: &PriceTable, at: i64) -> phoebis_routing::BurnRates {
+        phoebis_routing::BurnRates {
+            dollars: prices.rate_table(),
+            five_hour: self.regime_rates(FIVE_HOUR, at),
+            seven_day: self.regime_rates(SEVEN_DAY, at),
+            fast: prices.fast_rate_table(),
         }
     }
 

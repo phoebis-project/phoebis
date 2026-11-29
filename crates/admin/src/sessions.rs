@@ -840,12 +840,7 @@ impl<'a> BurnPricing<'a> {
         BurnPricing {
             snapshot,
             reported,
-            rates: BurnRates {
-                dollars: prices.rate_table(),
-                five_hour: state.tables.regime_rates(FIVE_HOUR, now),
-                seven_day: state.tables.regime_rates(SEVEN_DAY, now),
-                fast: prices.fast_rate_table(),
-            },
+            rates: state.tables.burn_rates(prices, now),
             tables: &state.tables,
             now,
         }
