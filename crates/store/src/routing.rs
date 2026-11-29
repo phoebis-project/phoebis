@@ -168,8 +168,9 @@ impl PinRow {
     }
 }
 
-/// What the router keeps of an agent whose pin the purge took as expired, for a placement of that agent to read in
-/// place of a fresh session's figures.
+/// What the router keeps of an agent whose pin left, for a placement of that agent to read in place of a fresh
+/// session's figures. The purge writes it for a pin that it took as expired, and the release writes it for a pin whose
+/// creating request ended in a client error.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LapsedAgentRow {
     pub key_id: String,
@@ -193,7 +194,7 @@ pub struct LapsedAgentRow {
     pub thinking_sums: BTreeMap<String, ThinkingSum>,
     /// The pin's session held account state when the pin was taken, as the pin's own flag read.
     pub account_bound: bool,
-    /// The pin carried its compaction mark when the purge took it.
+    /// The pin carried its compaction mark when the pin was taken.
     pub compacted: bool,
 }
 

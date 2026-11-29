@@ -3695,7 +3695,8 @@ impl Task {
                 }
                 if selected {
                     // A failover's landing finds no row under the key, since the failover took it, and neither does a
-                    // lapsed agent's return, whose record stands in for the row the purge took.
+                    // lapsed agent's return, whose record stands in for the row that the purge or a release at a client
+                    // error took.
                     let stood_on = before
                         .as_ref()
                         .or(request.failed_over.as_ref().map(|failed| &failed.row))
@@ -5303,8 +5304,8 @@ impl Task {
         let moved = landed.account_id != *account_id;
         let held = sums.get(account_id).map_or(0, |sum| sum.tokens);
         // A failover's waiting row can name a holder the id has moved past since the purge last ran, and a lapsed
-        // agent's record one the id moved past since the purge took its pin, and the answer would teach the pair under
-        // that holder: the test the purge's `retain` applies to an open observation.
+        // agent's record one the id moved past since its pin left, and the answer would teach the pair under that
+        // holder: the test the purge's `retain` applies to an open observation.
         if moved && held > 0 && holder(&self.snapshot(), account_id, incarnation).is_some() {
             self.state.open_observation(
                 key,
@@ -6022,8 +6023,9 @@ enum DeferredKey {
         scope: CooldownScope,
     },
     Credits(String),
-    /// A lapsed agent's record, apart from `Pin` under the same key: the purge writes a pin's delete and its record's
-    /// upsert together, and under one key the later write would replace the delete.
+    /// A lapsed agent's record, apart from `Pin` under the same key: the purge and the release at a client error each
+    /// write a pin's delete and its record's upsert together, and under one key the later write would replace the
+    /// delete.
     LapsedAgent(PinKey),
     /// A model week's hour of an account: each write carries the hour's whole sum, so the last one stands for all.
     ModelWeekHour {

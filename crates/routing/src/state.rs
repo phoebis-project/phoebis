@@ -451,7 +451,8 @@ pub enum StateWrite {
     UpsertAffinity(Vec<AffinityRow>),
     UpsertCooldown(CooldownRow),
     UpsertCredits(CreditsRow),
-    /// The record the purge wrote for a pin it took as expired.
+    /// The record that the purge wrote for a pin it took as expired, or that the release wrote for a pin whose creating
+    /// request ended in a client error.
     UpsertLapsedAgent(LapsedAgentRow),
     /// One clock hour of a model week's record at the sum the state holds after a completion added to it.
     UpsertModelWeekHour(ModelWeekHourRow),
