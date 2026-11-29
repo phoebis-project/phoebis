@@ -100,6 +100,8 @@ the first release, 0.1.0.
   one.
 - A Sessions row's cache warming summary names the agent that it reads.
 - An account that is deleted and created again under its id starts each agent's learned cache lifetime anew.
+- `GET /admin/analytics/burn` answers an unknown `group_by` in the form `group_by: unknown variant ...`, the API
+  document lists the parameter's words, and a script that compares the old sentence has to read the status.
 
 ## 0.1.0
 

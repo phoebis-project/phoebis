@@ -197,7 +197,8 @@ impl Modify for QueryRefusals {
     }
 }
 
-/// The schema of a query parameter that takes one word of a ledger type: a string whose `enum` is the type's `WORDS`.
+/// The schema of a query parameter that takes one word of a `text_enum!` type: a string whose `enum` is the type's
+/// `WORDS`.
 // A member names its marker as `value_type = Option<...>` with `inline`, since `schema_with` drops the member's doc
 // comment from the parameter, and the `Option` keeps the parameter optional.
 macro_rules! word_schemas {
@@ -217,6 +218,7 @@ macro_rules! word_schemas {
     )*};
 }
 word_schemas!(
+    BurnGroupByWords => crate::analytics::BurnGroupBy,
     DirectionWords => phoebis_ledger::Direction,
     FundingFilterWords => phoebis_ledger::FundingFilter,
     GroupByWords => phoebis_ledger::GroupBy,

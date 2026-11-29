@@ -24,8 +24,8 @@ use phoebis_store::{AccountKind, SubscriptionTerm};
 use utoipa::ToSchema;
 
 use crate::openapi::{
-    chart_refusal, patterns_refusal, range_refusal, ErrorBody, FundingFilterWords, GroupByWords,
-    LedgerFailure, RouterUnavailable,
+    chart_refusal, patterns_refusal, range_refusal, BurnGroupByWords, ErrorBody,
+    FundingFilterWords, GroupByWords, LedgerFailure, RouterUnavailable,
 };
 use crate::requests::list_param as list;
 use crate::routes::{failure, reported_samples, router_unavailable, windows_lacked, AdminQuery};
@@ -197,6 +197,27 @@ pub(crate) struct PlacementsQuery {
     pub include_probes: Option<bool>,
 }
 
+phoebis_store::text_enum! {
+    plain deserialize
+    /// A grouping of the burn series: each dimension of the analytics but `all`, and `session`, which only the burn
+    /// reads.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum BurnGroupBy {
+        Account => "account",
+        Classifier => "classifier",
+        Client => "client",
+        Effort => "effort",
+        Key => "key",
+        Kind => "kind",
+        Model => "model",
+        Pool => "pool",
+        RequestClass => "request_class",
+        Session => "session",
+        Speed => "speed",
+        UserAgent => "user_agent",
+    }
+}
+
 /// `GET /admin/analytics/burn`'s query.
 #[derive(serde::Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -207,7 +228,8 @@ pub(crate) struct BurnQuery {
     /// `speed`, or `user_agent`. Default `account`. The `session` grouping reads the twenty sessions with the most
     /// tokens over the range, since the hourly rollups carry no session dimension. The rest read the hourly rollups the
     /// way `breakdown` and `series` do.
-    pub group_by: Option<String>,
+    #[param(value_type = Option<BurnGroupByWords>, inline)]
+    pub group_by: Option<BurnGroupBy>,
     /// A comma-separated list. Naming exactly one account answers `unit` and the shares under any grouping, with
     /// `five_hour_share` and `seven_day_share` each null where the account's shared window set lacks its window.
     pub accounts: Option<String>,
@@ -984,7 +1006,7 @@ pub(crate) struct BurnPoint {
     params(BurnQuery),
     responses(
         (status = 200, description = "The points over the range.", body = Burn),
-        (status = 400, description = concat!(range_refusal!(), "\n\n", chart_refusal!(), "\n\nFor the other parameters:\n- `group_by is account, classifier, client, effort, key, kind, model, pool, request_class, session, speed, or user_agent`\n- `patterns are at most 256 characters, at most 32 of them`, for `user_agent_groups`"), body = ErrorBody, example = json!({"error": "range is 1h, 24h, 7d, 30d, or <from>,<to> in Unix milliseconds"})),
+        (status = 400, description = concat!(range_refusal!(), "\n\n", chart_refusal!(), "\n\nFor the other parameters:\n- `patterns are at most 256 characters, at most 32 of them`, for `user_agent_groups`"), body = ErrorBody, example = json!({"error": "range is 1h, 24h, 7d, 30d, or <from>,<to> in Unix milliseconds"})),
         (status = 500, response = LedgerFailure),
     ),
 )]
@@ -1004,20 +1026,22 @@ pub(crate) async fn burn(
         Ok(r) => r,
         Err(refusal) => return refusal,
     };
-    let group_by = q.group_by.unwrap_or_else(|| "account".into());
+    let group_by = q.group_by.unwrap_or(BurnGroupBy::Account);
     // `session` beside the page's group-by dimensions: only the burn answers it, from the attempts, since the hourly
     // rollups carry no session. `None` names it.
-    let by = match group_by.as_str() {
-        "session" => None,
-        name => match GroupBy::parse(name) {
-            Some(by) if by != GroupBy::All => Some(by),
-            _ => {
-                return failure(
-                    StatusCode::BAD_REQUEST,
-                    "group_by is account, classifier, client, effort, key, kind, model, pool, request_class, session, speed, or user_agent",
-                )
-            }
-        },
+    let by = match group_by {
+        BurnGroupBy::Account => Some(GroupBy::Account),
+        BurnGroupBy::Classifier => Some(GroupBy::Classifier),
+        BurnGroupBy::Client => Some(GroupBy::Client),
+        BurnGroupBy::Effort => Some(GroupBy::Effort),
+        BurnGroupBy::Key => Some(GroupBy::Key),
+        BurnGroupBy::Kind => Some(GroupBy::Kind),
+        BurnGroupBy::Model => Some(GroupBy::Model),
+        BurnGroupBy::Pool => Some(GroupBy::Pool),
+        BurnGroupBy::RequestClass => Some(GroupBy::RequestClass),
+        BurnGroupBy::Session => None,
+        BurnGroupBy::Speed => Some(GroupBy::Speed),
+        BurnGroupBy::UserAgent => Some(GroupBy::UserAgent),
     };
     let agent_groups = match agent_list(q.user_agent_groups.as_deref()) {
         Ok(groups) => groups,
@@ -1130,7 +1154,7 @@ pub(crate) async fn burn(
         from,
         to,
         bucket_seconds: bucket,
-        group_by,
+        group_by: group_by.as_str().into(),
         points,
     })
     .into_response()
