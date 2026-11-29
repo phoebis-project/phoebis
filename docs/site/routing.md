@@ -1062,8 +1062,9 @@ are slowed at the account's speed. When the reset is nearer than the threshold t
 round fires however long the stretch reads and the slow-down alone holds the window to its reset. At the default
 threshold a round moves sessions only when the demand would pass the ceiling two and a half hours before the reset, so
 inside a window's last two and a half hours the slow-down alone holds the account, and a shorter threshold, one that
-moves sessions earlier, is a pool's own setting. A mark the stretch made heals when the stretch reads at or under the
-threshold at the pin's next request. The weekly windows keep the projection trigger on the achieved burn.
+moves sessions earlier, is a pool's own setting. A mark the stretch made heals when, at the pin's next request, the
+stretch reads at or under the threshold or the window's reset, or the account's end where it comes first, lies nearer
+than the threshold. The weekly windows keep the projection trigger on the achieved burn.
 
 The two switches are independent. With `slow_down` on and `load_shedding` off no round runs on any window and the
 slow-down holds the line to the cap, where the ceiling's margin absorbs what the cap cannot. The chain of last resorts

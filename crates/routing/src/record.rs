@@ -581,15 +581,15 @@ pub struct MarkClearedFacts {
     pub marked_at: i64,
     pub marked_on: String,
     pub marked_window: String,
-    /// The healing projection, on `healed`. Where the stretch healed the mark it is the demand's at the reset less the
+    /// The healing projection, on `healed`. Where the heal read the stretch it is the demand's at the reset less the
     /// threshold, or the prediction where that instant has passed.
     pub projection: Option<f64>,
     /// The stretch and the pool's threshold the heal read, on a `healed` mark the stretch made. None otherwise.
     pub stretch_ms: Option<i64>,
     pub threshold_ms: Option<i64>,
     /// The line the healing projection read under, on a mark the projection healed: 1.0 where the heal's horizon
-    /// was bound to the wall, the window's ceiling where it was bound to the span. `None` on a heal by the stretch,
-    /// which reads `stretch_ms` and `threshold_ms`, and under `moved` and `released`.
+    /// was bound to the wall, the window's ceiling where it was bound to the span. `None` where the heal read the
+    /// stretch, whose figures `stretch_ms` and `threshold_ms` carry, and under `moved` and `released`.
     pub limit: Option<f64>,
 }
 

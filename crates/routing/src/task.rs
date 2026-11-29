@@ -250,10 +250,10 @@ pub enum RouterEvent {
         at: i64,
     },
     /// A shedding mark left a pin: the heal check found the window back under its test at the pin's request (`healed`,
-    /// with the healing projection, and with the stretch and the threshold where the stretch healed a 5-hour mark, else
-    /// the `limit` the projection read under), the pin moved off the account the mark was made on (`moved`), or the pin
-    /// was released, expired or lost a rekey's merge without a move, or asked while its pool's load shedding was off
-    /// (`released`). `account_id` is the account the pin sat on when the mark cleared.
+    /// with the healing projection, and with the stretch and the threshold where the heal read the stretch of a 5-hour
+    /// mark, else the `limit` the projection read under), the pin moved off the account the mark was made on (`moved`),
+    /// or the pin was released, expired or lost a rekey's merge without a move, or asked while its pool's load shedding
+    /// was off (`released`). `account_id` is the account the pin sat on when the mark cleared.
     MarkCleared {
         account_id: String,
         pin: PinKey,
@@ -265,8 +265,8 @@ pub enum RouterEvent {
         stretch_ms: Option<i64>,
         threshold_ms: Option<i64>,
         /// The line the healing projection read under, on a mark the projection healed: 1.0 where the heal's horizon
-        /// was bound to the wall, the window's ceiling where it was bound to the span. `None` on a heal by the
-        /// stretch, which reads `stretch_ms` and `threshold_ms`, and under `moved` and `released`.
+        /// was bound to the wall, the window's ceiling where it was bound to the span. `None` where the heal read the
+        /// stretch, whose figures `stretch_ms` and `threshold_ms` carry, and under `moved` and `released`.
         limit: Option<f64>,
         /// The pool the event's key ran in: the pool of the decision's request for an event of a selection, else the
         /// pool the snapshot in force names for the key, `None` for a key the snapshot no longer holds.
