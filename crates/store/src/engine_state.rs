@@ -581,3 +581,22 @@ impl Store {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A set that an earlier build sealed opens only while this text stays the same. The save and the load build it
+    /// with the same function, so a round trip passes any change of it.
+    #[test]
+    fn facts_aad_writes_each_part_with_its_length_in_the_documented_order() {
+        let key = FactsKey {
+            key_id: "k:1".into(),
+            key_generation: 12,
+            session_id: "s:2".into(),
+            kind: FactsKind::Agents,
+            agent_id: "a:b".into(),
+        };
+        assert_eq!(facts_aad(&key), "3:k:12:123:s:26:agents3:a:b5:facts");
+    }
+}
