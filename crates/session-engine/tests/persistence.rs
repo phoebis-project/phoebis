@@ -14,7 +14,7 @@ use phoebis_bus::{Event as BusEvent, Outcome, Usage};
 use phoebis_ledger::{hour_of, read_rollups, KeepaliveDelta, Record, RollupSelect};
 use phoebis_session_engine::{
     CompanionState, Engine, KeepaliveLimits, KeepalivePolicy, KeepaliveTiming, Lifecycle, ParkKind,
-    Reason, SessionCaps, LEASE_MS,
+    Reason, RecipeState, SessionCaps, LEASE_MS,
 };
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
@@ -2559,6 +2559,44 @@ async fn a_saved_prior_with_no_end_keeps_its_recipe_at_the_load() {
         view_of(&second, "session", "main").unwrap(),
         r.view("main"),
         "the restarted engine's view of the agent equals the first engine's"
+    );
+}
+
+/// A prior saved with no end still has its window word read at the load, so a word this build does not know refuses
+/// the observation and the restarted engine ends the agent's recipe under the reset.
+#[tokio::test]
+async fn a_saved_prior_with_no_end_and_an_unknown_window_refuses_its_recipe() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    let (sessions, mut agents) = (saved_sessions(&r), saved_agents(&r));
+    let mut payload: serde_json::Value = serde_json::from_str(&agents[0].payload).unwrap();
+    payload["current"]["prior"] = json!({
+        "account": null,
+        "covered": false,
+        "unit": null,
+        "window": "fortnight",
+        "model": "claude-sonnet-4-5",
+        "fast": false,
+        "real_at": NOW,
+        "ttl_ms": 300_000,
+        "until": null,
+    });
+    agents[0].payload = payload.to_string();
+    r.h.store
+        .save_engine_state(&EngineBatch {
+            sessions,
+            warming_agents: agents,
+            ..EngineBatch::default()
+        })
+        .unwrap();
+    let second = r.restart().await;
+    second.load_persisted().await;
+    let main = view_of(&second, "session", "main").expect("the agent keeps its record");
+    assert_eq!(
+        (main.state, main.cause, main.next_probe_at),
+        (RecipeState::Ended, Reason::Reset, None),
+        "the refused observation leaves the agent without its recipe"
     );
 }
 

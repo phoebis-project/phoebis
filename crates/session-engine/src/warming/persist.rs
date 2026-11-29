@@ -576,20 +576,22 @@ impl PersistedObservation {
         let headers: Vec<(String, String)> = serde_json::from_str(&row.headers).ok()?;
         let prior = match self.prior {
             None => None,
-            Some(prior) => match prior.until {
-                None => None,
-                Some(until) => Some(PriorCoverage {
+            Some(prior) => {
+                // A word this build does not know refuses the row, even on a prior with no end that the restore drops.
+                let unit = optional(prior.unit, unit_of)?;
+                let window = window_of(prior.window)?;
+                prior.until.map(|until| PriorCoverage {
                     account: prior.account,
                     covered: prior.covered,
-                    unit: optional(prior.unit, unit_of)?,
-                    window: window_of(prior.window)?,
+                    unit,
+                    window,
                     model: prior.model,
                     fast: prior.fast,
                     real_at: prior.real_at,
                     ttl_ms: prior.ttl_ms,
                     until,
-                }),
-            },
+                })
+            }
         };
         Some(Observation {
             id: self.id,
