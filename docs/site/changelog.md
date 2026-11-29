@@ -91,6 +91,7 @@ the first release, 0.1.0.
   and behind a write that lands during the read.
 - The refusals of the client's routine feature calls write at `debug`. An operator who counted them in the default log
   raises the level for the relay's feature target (`RUST_LOG=info,phoebis_relay::features=debug`).
+- The router refuses a `POST` under `/api/frame/` whose path holds a byte outside ASCII.
 
 ## 0.1.0
 

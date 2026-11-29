@@ -878,7 +878,9 @@ call under the feature account's sign-in, and the client builds none of these fo
 where a decoded path reads it ahead of a `?` or a `#`, and where a decoded path reads it with each space and each
 character outside ASCII left out and with each empty segment that this leaves dropped, so `POST /api/frame/Track`,
 `POST /api/frame/%74rack`, `POST /api/frame/track%3Fx`, `POST /api/frame/track%20` and `POST /api/frame/track/%20` are
-refused too.
+refused too. A `POST` under `/api/frame/` whose decoded path holds a character outside ASCII matches no row, so
+`POST /api/frame/trac%E2%84%AA`, which ends in the Kelvin sign, is refused: an upstream could fold such a character to a
+letter of the event report's path.
 
 The two calls without a key match by their whole form. `GET` and `HEAD` on `/api/hello` answer `200` with an empty body
 and send nothing upstream, which is where the first-start check of an interactive client ends, so a start needs no

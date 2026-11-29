@@ -491,7 +491,9 @@ fn request_host(headers: &HeaderMap) -> Option<String> {
 /// of a form ahead of each `?` or `#` it holds keeps a plain form's segment rules, so neither a segment nor the part of
 /// one ahead of a `?` or `#` reads `.` or `..` by its visible ASCII characters. The visible ASCII characters of the
 /// last form's part ahead of its first `?` or `#`, with each empty segment left out, have to go on behind a row's
-/// prefix too, and an excepted path holds where they spell it.
+/// prefix too, and an excepted path holds where they spell it. A row that holds an exception for the request's method
+/// matches no path whose last form holds a byte outside ASCII, since an upstream could fold the character that such
+/// bytes spell to a letter of the excepted path.
 fn matched(
     table: &'static FeatureTable,
     method: &str,
@@ -501,6 +503,10 @@ fn matched(
     let host = host?;
     // A path the upstream could fold into another one would carry a refused call under the account's token.
     let mut call = plain_path(path)?;
+    // An upstream that folds a character outside ASCII to a letter (the Kelvin sign to `k`), a compatibility form to its
+    // plain letters or an overlong sequence to its short form would read the excepted call, and no such form can be
+    // listed, so the row matches no path that holds a byte outside ASCII under a method it excepts.
+    let outside_ascii = !call.is_ascii();
     // An upstream that decodes a path and then cuts it at a `?` or a `#` would read the part ahead of the mark as the
     // path, so each form's part keeps the segment rules. The cut can change the last segment of a part alone, and the
     // marks of the last form stand in for each form's: an empty segment or a dot segment by its visible characters
@@ -566,7 +572,7 @@ fn matched(
             // excepted call under another spelling. An excepted path holds no `%`, so of the path's forms the last,
             // which holds no escape, is the one that can be it.
             let excepted = row.except.iter().any(|(held, whole)| {
-                *held == method && whole.as_bytes().eq_ignore_ascii_case(&call)
+                *held == method && (outside_ascii || whole.as_bytes().eq_ignore_ascii_case(&call))
             });
             (row.host == host && on_path && !excepted).then_some((feature, row, method))
         })

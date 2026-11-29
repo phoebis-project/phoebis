@@ -495,6 +495,44 @@ async fn a_spelling_of_the_excepted_call_with_a_space_or_a_byte_outside_ascii_is
 }
 
 #[tokio::test]
+async fn a_post_under_the_excepted_prefix_with_a_byte_outside_ascii_is_refused() {
+    let up = fake(vec![("/api/frame/", json_200())]).await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    let mut answers = Vec::new();
+    for request_line in [
+        "POST /api/frame/trac%E2%84%AA",
+        "POST /api/frame/trac%C1%AB",
+        "GET /api/frame/trac%E2%84%AA",
+    ] {
+        let (status, headers, _) = listener.send(API, &keyed(request_line, API, "", b"")).await;
+        let (status, code, _) = refusal_of(status, &headers);
+        answers.push((request_line, status, code.to_owned()));
+    }
+    assert_eq!(
+        answers,
+        [
+            (
+                "POST /api/frame/trac%E2%84%AA",
+                403,
+                "feature_not_allowed".to_owned()
+            ),
+            (
+                "POST /api/frame/trac%C1%AB",
+                403,
+                "feature_not_allowed".to_owned()
+            ),
+            ("GET /api/frame/trac%E2%84%AA", 200, String::new()),
+        ]
+    );
+    assert_eq!(
+        feature_lines(&up),
+        ["GET /api/frame/trac%E2%84%AA HTTP/1.1"]
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_dot_segment_by_its_visible_characters_is_refused() {
     let up = fake(vec![("/api/frame/", json_200())]).await;
     let h = features_harness(&up, both_features_at_a()).await;
