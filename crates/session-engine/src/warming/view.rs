@@ -108,11 +108,15 @@ impl From<AgentState> for SummaryState {
     }
 }
 
-/// Main's recipe as the session row reads it, or the newest other agent's where main holds none, every member null
-/// while no agent holds one. A session whose own option holds the cache warming off reads the cause
-/// `session_opted_out` and the state `ended`.
+/// Main's recipe as the session row reads it, or the newest other agent's where main holds none, with `agent_id`
+/// naming the agent whose recipe it is, every member null while no agent holds one. A session whose own option holds
+/// the cache warming off names no agent and reads the cause `session_opted_out` and the state `ended`.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct KeepaliveSummary {
+    /// The agent whose recipe stands for the row: main where main holds a recipe, else the agent with the newest
+    /// request among those that hold one. `None` where no agent of the session holds a recipe and where the session's
+    /// own option holds the warming off.
+    pub agent_id: Option<String>,
     pub cause: Option<Reason>,
     pub last_guard: Option<Guard>,
     pub next_probe_at: Option<i64>,
@@ -165,29 +169,31 @@ impl WarmingState {
             // session whose main sent auxiliary calls alone while a subagent works still reads a recipe.
             let summary = session
                 .agents
-                .get(MAIN_AGENT)
-                .map(|agent| (agent, warming_of(MAIN_AGENT)))
-                .filter(|(_, warming)| warming.holds_recipe())
+                .get_key_value(MAIN_AGENT)
+                .map(|(id, agent)| (id, agent, warming_of(id)))
+                .filter(|(_, _, warming)| warming.holds_recipe())
                 .or_else(|| {
                     session
                         .agents
                         .iter()
-                        .map(|(id, agent)| (agent, warming_of(id)))
-                        .filter(|(_, warming)| warming.holds_recipe())
-                        .max_by_key(|(_, warming)| warming.last_real_at)
+                        .map(|(id, agent)| (id, agent, warming_of(id)))
+                        .filter(|(_, _, warming)| warming.holds_recipe())
+                        .max_by_key(|(_, _, warming)| warming.last_real_at)
                 });
             KeepaliveSummary {
-                cause: summary.map(|(_, warming)| warming.reason),
-                last_guard: summary.and_then(|(_, warming)| warming.last_guard),
+                agent_id: summary.map(|(id, _, _)| id.clone()),
+                cause: summary.map(|(_, _, warming)| warming.reason),
+                last_guard: summary.and_then(|(_, _, warming)| warming.last_guard),
                 next_probe_at: session
                     .agents
                     .keys()
                     .filter_map(|id| warming_of(id).next_probe_at())
                     .min(),
-                state: summary.map(|(agent, _)| agent.state.into()),
+                state: summary.map(|(_, agent, _)| agent.state.into()),
             }
         } else {
             KeepaliveSummary {
+                agent_id: None,
                 cause: Some(Reason::SessionOptedOut),
                 last_guard: None,
                 next_probe_at: None,

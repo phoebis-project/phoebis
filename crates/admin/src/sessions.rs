@@ -303,13 +303,17 @@ pub(crate) struct AgentContext {
     pub lifecycle: Option<String>,
 }
 
-/// Main's recipe as the session row reads it, or the newest other agent's where main holds none, every member null
-/// while no agent holds one. A session whose own option holds the cache warming off reads the cause
-/// `session_opted_out` and the state `ended`.
+/// Main's recipe as the session row reads it, or the newest other agent's where main holds none, with `agent_id`
+/// naming the agent whose recipe it is, every member null while no agent holds one. A session whose own option holds
+/// the cache warming off names no agent and reads the cause `session_opted_out` and the state `ended`.
 #[derive(Default, serde::Serialize, ToSchema)]
 #[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionKeepalive {
+    /// The agent whose recipe stands for the row: main where main holds a recipe, else the agent with the newest
+    /// request among those that hold one. Null where no agent of the session holds a recipe and where the session's
+    /// own option holds the warming off.
+    pub agent_id: Option<String>,
     #[schema(value_type = Option<String>)]
     pub cause: Option<phoebis_session_engine::Reason>,
     #[schema(value_type = Option<String>)]
@@ -321,6 +325,7 @@ pub(crate) struct SessionKeepalive {
 impl From<&phoebis_session_engine::KeepaliveSummary> for SessionKeepalive {
     fn from(summary: &phoebis_session_engine::KeepaliveSummary) -> Self {
         SessionKeepalive {
+            agent_id: summary.agent_id.clone(),
             cause: summary.cause,
             last_guard: summary.last_guard,
             next_probe_at: summary.next_probe_at,

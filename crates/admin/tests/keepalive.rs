@@ -1245,17 +1245,161 @@ async fn a_session_registered_with_the_warming_off_reads_session_opted_out_and_e
     let listed = json(get(&parts.app, "/admin/sessions", Some(&cookie)).await).await;
     let summary = |session: &str| {
         let keepalive = &row_of(&listed, session)["keepalive"];
-        (keepalive["cause"].clone(), keepalive["state"].clone())
+        (
+            keepalive["cause"].clone(),
+            keepalive["state"].clone(),
+            keepalive["agent_id"].clone(),
+        )
     };
     assert_eq!(
         (summary("s-off"), summary("s-on")),
         (
             (
                 serde_json::json!("session_opted_out"),
-                serde_json::json!("ended")
+                serde_json::json!("ended"),
+                serde_json::Value::Null
             ),
-            (serde_json::Value::Null, serde_json::Value::Null)
+            (
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+                serde_json::Value::Null
+            )
         ),
+        "{listed}"
+    );
+}
+
+/// Main's compaction ends main's recipe while a subagent's recipe stands with its probe scheduled, so the row's summary
+/// reads the subagent's recipe and names the subagent, where a member read off main's record names main.
+#[tokio::test]
+async fn a_sessions_summary_names_the_subagent_whose_recipe_stands_where_main_holds_none() {
+    let (parts, cookie, secret) = stored_facts_harness().await;
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &secret,
+        serde_json::json!({
+            "protocol": 1,
+            "event": "session_start",
+            "session_id": "s1",
+            "instance_id": "i1",
+            "sequence": 1
+        }),
+    )
+    .await;
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &secret,
+        serde_json::json!({
+            "protocol": 1,
+            "event": "agent_start",
+            "session_id": "s1",
+            "instance_id": "i1",
+            "sequence": 2,
+            "agent_id": "worker"
+        }),
+    )
+    .await;
+    let generation = common::generation(&parts.store, "desktop");
+    let incarnation = parts.store.account("direct").unwrap().unwrap().incarnation;
+    // A completion that wrote the cache arms the recipe of a real request, and a compaction's ends its agent's recipe.
+    let request = |id: &str, agent: &str, class: Option<&str>| {
+        parts.keepalive.observe(phoebis_bus::Event::RequestObserved(phoebis_bus::RequestObserved {
+            request_id: id.into(),
+            origin: phoebis_bus::Origin::Client,
+            kind: phoebis_bus::Kind::Inference,
+            key_id: Some("desktop".into()),
+            key_generation: generation,
+            pool_id: Some("main".into()),
+            session_id: Some("s1".into()),
+            agent_id: Some(agent.into()),
+            parent_agent_id: None,
+            instance_id: None,
+            model: "claude-sonnet-5".into(),
+            canonical_model: "claude-sonnet-5".into(),
+            wire_model: "claude-sonnet-5".into(),
+            stream: false,
+            headers: vec![],
+            body: bytes::Bytes::from(
+                r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}"#,
+            ),
+            body_capture_hours: 0,
+            shape: phoebis_bus::RequestShape::default(),
+            static_hash: None,
+            boundaries: Vec::new().into(),
+            marked: Vec::new().into(),
+            client: phoebis_bus::ClientFacts {
+                request_class: class.map(String::from),
+                ..phoebis_bus::ClientFacts::default()
+            },
+            auto_mode: None,
+            fork: phoebis_bus::Fork::default(),
+            presented_retired: false,
+            rotation_at: None,
+            guardrail_id: None,
+            guardrails: Vec::new(),
+            received_at: common::NOW,
+            fallback_digest: None,
+            cache_marker: false,
+        }));
+        parts.keepalive.observe(phoebis_bus::Event::AccountSelected(
+            phoebis_bus::AccountSelected {
+                request_id: id.into(),
+                attempt: 1,
+                account_id: "direct".into(),
+                incarnation,
+                account_kind: "api_key".into(),
+                usage_based: false,
+                pin_epoch: Some(1),
+                started_at: common::NOW,
+                cache_ttl_ms: None,
+                selection: None,
+                previous_input_tokens: None,
+                entry_expired: None,
+                agent_released: None,
+            },
+        ));
+        parts.keepalive.observe(phoebis_bus::Event::RequestComplete(
+            phoebis_bus::RequestComplete {
+                request_id: id.into(),
+                key_id: Some("desktop".into()),
+                pool_id: Some("main".into()),
+                origin: phoebis_bus::Origin::Client,
+                kind: phoebis_bus::Kind::Inference,
+                attempt: 1,
+                account_id: Some("direct".into()),
+                outcome: phoebis_bus::Outcome::Succeeded,
+                status: 200,
+                usage: Some(phoebis_bus::Usage {
+                    cache_write_5m_tokens: Some(2_000),
+                    ..Default::default()
+                }),
+                response: phoebis_bus::ResponseFacts::default(),
+                ttfb_ms: None,
+                ttfc_ms: None,
+                error_code: None,
+                client_drift: None,
+                client_contract: None,
+                client_version: None,
+                response_bytes: None,
+                response_chunks: None,
+                held: None,
+                diagnostics: None,
+                thinking_diagnostics: None,
+                message_id: None,
+                skipped_events: 0,
+                interruption: None,
+                classifier: None,
+                finished_at: common::NOW,
+            },
+        ));
+    };
+    request("r-main", "main", None);
+    request("r-worker", "worker", None);
+    request("r-compaction", "main", Some("compaction"));
+    let listed = json(get(&parts.app, "/admin/sessions", Some(&cookie)).await).await;
+    assert_eq!(
+        row_of(&listed, "s1")["keepalive"]["agent_id"],
+        serde_json::json!("worker"),
         "{listed}"
     );
 }
@@ -2931,7 +3075,7 @@ async fn an_ended_session_is_listed_without_a_companion() {
             row["presence_age_seconds"].clone()
         ),
         (
-            serde_json::json!({"cause": null, "last_guard": null, "next_probe_at": null, "state": null}),
+            serde_json::json!({"agent_id": null, "cause": null, "last_guard": null, "next_probe_at": null, "state": null}),
             serde_json::Value::Null
         ),
         "no recipe and no presence reported"

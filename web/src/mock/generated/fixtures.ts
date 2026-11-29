@@ -28056,6 +28056,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -28156,6 +28157,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -28260,6 +28262,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -28360,6 +28363,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -28652,6 +28656,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": "Checkout retry rework"
           },
           "keepalive": {
+            "agent_id": "main",
             "cause": "scheduled",
             "last_guard": "rearm",
             "next_probe_at": 1791721240000,
@@ -28777,6 +28782,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -28877,6 +28883,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -28977,6 +28984,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -29103,6 +29111,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -29203,6 +29212,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -29307,6 +29317,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -29407,6 +29418,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -29532,6 +29544,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -29612,6 +29625,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": "Ferry timetable import"
           },
           "keepalive": {
+            "agent_id": null,
             "cause": null,
             "last_guard": null,
             "next_probe_at": null,
@@ -29685,6 +29699,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "title": null
           },
           "keepalive": {
+            "agent_id": null,
             "cause": "session_opted_out",
             "last_guard": null,
             "next_probe_at": null,
