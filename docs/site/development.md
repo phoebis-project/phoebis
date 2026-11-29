@@ -606,7 +606,8 @@ release build with the next dry run or release, and `Tests` covers it until then
    it for a release with no moved pin too. Then create the release on GitHub with the tag `X.Y.Z`, no `v` prefix, at the
    commit that the dry run proved, with the version as its title and a link to the changelog page in its notes. Create
    the release of a version with a suffix as a prerelease. Publishing it starts the workflow.
-4. On each event the workflow's guard refuses a workspace version that is not `X.Y.Z` or `X.Y.Z-suffix`
+4. On each event the workflow's guard refuses a workspace version that is not `X.Y.Z` or `X.Y.Z-suffix`, a number with a
+   leading zero and a suffix with an empty part among them
    (`Cargo.toml states a workspace version that is not X.Y.Z or X.Y.Z-suffix`). On a pull request and on a dry run it
    refuses a changelog with no section for that version
    (`docs/site/changelog.md has no '## {version}' section for the workspace version`), so the dry run of step 3 shows a
