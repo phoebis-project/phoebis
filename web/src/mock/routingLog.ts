@@ -715,10 +715,10 @@ function runwayTiesOf<T>(ties: T[], read: (c: T) => boolean, runway: (c: T) => n
  * this instant reads zero to 1.0 on no window, the pair its row states too.
  */
 function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCeiling' | 'weeklyCeiling' | 'windDownMinutes'>, model: string, tokens: number, pinBurn: Record<string, number>, move: boolean): FitRead {
-  const read = (facts: WalkFact[], verdict: string, bounded: Runway[] = [], walls: Runway[] = []): FitRead => ({
+  const read = (facts: WalkFact[], verdict: string, bounded: Runway[] = [], walls: Runway[] = [], shown = shownOf(bounded)): FitRead => ({
     facts: [...facts, fact('verdict', verdict)].map((f) => ({ ...f, accountId: c.accountId })),
     runwayMs: bindingOf(bounded)?.runway ?? null,
-    shown: shownOf(bounded),
+    shown,
     verdict,
     wallRunwayMs: bindingOf(walls)?.runway ?? null,
     wallShown: shownOf(walls),
@@ -757,7 +757,7 @@ function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCei
   }
   const shown = shownOf(bounded);
   const verdict = unread ? 'least_bad' : every ? 'fits' : lands ? 'rewrite_only' : 'least_bad';
-  return read([...projections, ...(shown ? [fact('runway_ms', shown.runway, 'ms')] : []), ...rewrites, ...reserved, ...(shown ? [fact('binding', shown.window)] : [])], verdict, bounded, walls);
+  return read([...projections, ...(shown ? [fact('runway_ms', shown.runway, 'ms')] : []), ...rewrites, ...reserved, ...(shown ? [fact('binding', shown.window)] : [])], verdict, bounded, walls, shown);
 }
 
 /** The newest round any pool ran on the account by `at`. */
@@ -2795,7 +2795,7 @@ function storySpecs(): Spec[] {
     // there, leaving its warmth, with no rule run and no slow-down read. The annex stands at its cap again at 14:08,
     // so the slowed studio, which a fresh session no longer fits, stays the engine's pick for the session.
     at('req_7c4a1e86-d39', 1, 1, t(14, 8), 'placed', 'studio', { inFlight: { annex: 16 } }),
-    at(ACCOUNT_BOUND_CALL_ID, 1, 1, t(14, 12), 'renewed', 'studio', { pin: live('class_auxiliary', 234_000, 'untouched') }),
+    at(ACCOUNT_BOUND_CALL_ID, 1, 1, t(14, 12), 'renewed', 'studio', { pin: live('class_auxiliary', 240_000, 'untouched') }),
   ];
 }
 
@@ -3005,7 +3005,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
   // strategy's tie. Round robin's cursor names one turn, so the runway never speaks there. The walk reads it with the
   // moves booked so far, and the order with none (`order`). The fit and the booking price the write at the
   // destination, the last prompt less the thinking a bound pair drops (`bound`). Null where nothing fits.
-  const read = (p: RoundPin, bound: number | null, order = false) => {
+  const destinationOf = (p: RoundPin, bound: number | null, order: boolean) => {
     const tokens = rewriteTokensOf(p.lastInputTokens, bound);
     const siblings = record.candidates.filter((c) => c.obstacle === null && c.accountId !== accountId && c.inFlight < c.inFlightCap && holdsAllowance(c, p.model));
     const reads = siblings.map((c) => {
@@ -3015,7 +3015,10 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
     const fitting = reads.filter((x) => x.fit.verdict === 'fits');
     const ranked = [...fitting].sort((x, y) => (tierBefore(x.base.tier, y.base.tier) ? -1 : tierBefore(y.base.tier, x.base.tier) ? 1 : pool.strategy === 'pace' ? scoreOf(y.base) - scoreOf(x.base) : 0));
     const ties = ranked.filter((x) => tierKey(x.base.tier) === tierKey(ranked[0].base.tier) && (pool.strategy !== 'pace' || scoreOf(x.base) === scoreOf(ranked[0].base)));
-    const chosen = pool.strategy === 'round_robin' ? ranked[0] : longestOf(ties, (x) => x.fit.runwayMs)[0];
+    return { chosen: pool.strategy === 'round_robin' ? ranked[0] : longestOf(ties, (x) => x.fit.runwayMs)[0], tokens };
+  };
+  const read = (p: RoundPin, bound: number | null) => {
+    const { chosen, tokens } = destinationOf(p, bound, false);
     if (!chosen) return null;
     const rewrite = rewriteOf(tokens, p.model);
     // A pin with no prompt size reported yet is unsized, so its rewrite reads nothing, and the Pro-week figure is null
@@ -3037,9 +3040,9 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
   const bounds = new Map(pins.map((p) => [p, earlier ? null : droppedThinkingOf({ accountId, agentId: p.agentId, keyId: p.keyId, model: p.model, sessionId: p.sessionId }, at)]));
   const boundOf = (p: RoundPin) => bounds.get(p) ?? null;
   // An order read skips the booked moves and books none, so one read per pin serves both of its readers.
-  const orderReads = new Map<RoundPin, ReturnType<typeof read>>();
+  const orderReads = new Map<RoundPin, string | null>();
   const orderReadOf = (p: RoundPin) => {
-    if (!orderReads.has(p)) orderReads.set(p, read(p, boundOf(p), true));
+    if (!orderReads.has(p)) orderReads.set(p, destinationOf(p, boundOf(p), true).chosen?.base.accountId ?? null);
     return orderReads.get(p) ?? null;
   };
   const unread = { destination: null, rewrite: null, runway: null, window: null };
@@ -3079,7 +3082,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
         }
       }
     }
-    for (const p of walk) if (!replay.has(p)) replay.set(p, { ...unread, destination: orderReadOf(p)?.figures.destination ?? null });
+    for (const p of walk) if (!replay.has(p)) replay.set(p, { ...unread, destination: orderReadOf(p) });
     return replay;
   };
   const replay = pickReplayOf(pins);
