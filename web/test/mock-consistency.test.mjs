@@ -92,15 +92,15 @@ const RETIRED = ['business', 'codex', 'Console workspace', 'console', 'direct', 
 async function storyAt(at) {
   const wall = Date.now;
   Date.now = () => Date.parse(at);
-  let d;
+  let d, api, accounts, pools, keys, sessions, attention, overview;
   try {
     d = await import(`./dist/api.js?consistency=${at}`);
+    api = new d.MockApi();
+    await api.login('admin');
+    [accounts, pools, keys, sessions, attention, overview] = await Promise.all([api.listAccounts(), api.listPools(), api.listKeys(), api.listSessions(), api.getAttention(), api.getOverview()]);
   } finally {
     Date.now = wall;
   }
-  const api = new d.MockApi();
-  await api.login('admin');
-  const [accounts, pools, keys, sessions, attention, overview] = await Promise.all([api.listAccounts(), api.listPools(), api.listKeys(), api.listSessions(), api.getAttention(), api.getOverview()]);
   // The probes too, which the list leaves out unless asked, since the story's checks read every row it holds.
   const { requests } = await api.listRequests({ includeProbes: true, limit: 100_000 });
   const events = (await Promise.all(requests.map((r) => api.getRequest(r.id)))).flatMap((detail) => detail?.events ?? []);
@@ -793,7 +793,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const s = await story;
     for (const a of s.accounts) {
       assert.equal(a.requests.last24h, s.totalled.filter((r) => r.accountId === a.id).length, `${a.id}'s day`);
-      assert.ok(a.requests.lifetime >= a.requests.last7d, `${a.id}'s lifetime reads ${a.requests.lifetime}, under what the rollups hold`);
+      assert.ok(a.requests.lifetime >= a.requests.last7d, `${a.id}'s lifetime reads ${a.requests.lifetime}, under its week's ${a.requests.last7d}`);
     }
   });
 
@@ -4124,8 +4124,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const s = await story;
     const from = s.now - DAY;
     const counts = await s.api.getAnalyticsGuardrails({ from: iso(from), to: iso(s.now) });
-    const read = counts.guardrails.map((c) => [c.id, c.observed, c.blocked, c.blockedBytes]);
-    assert.ok(read.some(([, observed]) => observed > 0) && read.some(([, , blocked]) => blocked > 0), 'the day holds an observed match and a block');
+    const read = counts.guardrails.map((c) => [c.observed, c.blocked]);
+    assert.ok(read.some(([observed]) => observed > 0) && read.some(([, blocked]) => blocked > 0), 'the day holds an observed match and a block');
     const names = new Map((await s.api.listGuardrails()).map((g) => [g.id, g.name]));
     assert.deepEqual(counts.guardrails.map((c) => c.name), counts.guardrails.map((c) => names.get(c.id) ?? null));
     const day = await s.api.getAnalyticsGuardrails('24h');
