@@ -1444,10 +1444,11 @@ pub(crate) async fn pool_context(
             Default::default()
         } else {
             let ids = pool_ids.clone();
+            // One snapshot, so the hour's sides and its stored rows are one state of the ledger.
             state
                 .ledger
                 .db()
-                .read(move |c| {
+                .read_snapshot(move |c| {
                     Ok((
                         phoebis_ledger::pools_traffic(
                             c, &ids, day_start, to, 3_600, &prices, &tables, now,

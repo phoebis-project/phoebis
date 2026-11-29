@@ -32,12 +32,12 @@ use crate::record::{
 };
 use crate::rollup::{
     add_counts, deltas_of, detail_json, fold_identifier_of, fold_user_agent_of, hour_end, hour_of,
-    last_millisecond, migration_reason, read_rollups_paged, row_to_rollup_at, trailing_day_hours,
+    last_millisecond, migration_reason, read_rollups, row_to_rollup_at, trailing_day_hours,
     visit_rollups, CostSplit, KeySelector, RollupRow, RollupSelect, RoutingKind,
     COLUMNS as ROLLUP_COLUMNS, DIMENSION_MAX_BYTES, EXPIRED_BETWEEN_TURNS,
     EXPIRED_BETWEEN_TURNS_UNRELEASED, HIT_SUFFIX, NO_CLASS, NO_EFFORT, NO_PLAN_PROBES,
-    OTHER_DIMENSION, TRANSFORMATIONS_MOVED, TRANSFORMATIONS_NONE, TRANSFORMATIONS_REPORTED,
-    TRANSFORMATIONS_REPORTED_FROM, UNATTRIBUTED,
+    OTHER_DIMENSION, PAGE_HOURS, TRANSFORMATIONS_MOVED, TRANSFORMATIONS_NONE,
+    TRANSFORMATIONS_REPORTED, TRANSFORMATIONS_REPORTED_FROM, UNATTRIBUTED,
 };
 use crate::session_totals::{
     fill_ended, Serving, SessionRequest, FACTS_COLUMNS as SESSION_FACTS_COLUMNS, RESERVED_ID,
@@ -3098,8 +3098,7 @@ struct GroupSum {
 }
 
 /// What one read folds every row under: the grouping, whether probes count as requests, whether the groups answer
-/// their shares, the tables and instant every row prices at and the sides its boundary hours split their rows by.
-/// Built once per read.
+/// their shares, and the tables and instant every row prices at. Built once per read.
 struct GroupRead<'a> {
     costs: &'a PlanTables,
     grouping: Grouping<'a>,
@@ -3108,7 +3107,6 @@ struct GroupRead<'a> {
     probes_counted: bool,
     /// Whether each group holds one account's rows, the one place a read answers the shares.
     shares: bool,
-    sides: &'a Sides,
 }
 
 impl<'a> GroupRead<'a> {
@@ -3120,7 +3118,6 @@ impl<'a> GroupRead<'a> {
         prices: &'a PriceRevisions,
         costs: &'a PlanTables,
         now: i64,
-        sides: &'a Sides,
     ) -> GroupRead<'a> {
         GroupRead {
             costs,
@@ -3133,7 +3130,6 @@ impl<'a> GroupRead<'a> {
             prices,
             probes_counted: filter.probes_counted(),
             shares: holds_one_account(by, &filter.accounts),
-            sides,
         }
     }
 }
@@ -3144,8 +3140,8 @@ struct GroupSums(BTreeMap<String, GroupSum>);
 impl GroupSums {
     /// Folds one stored row in: its counts, its histograms, its maps and the figures of its wasted and kept-warm counts
     /// once, at its hour's end, and its dollars, its shares and its Pro-week figure once per part, as `row_parts`
-    /// answers them.
-    fn add(&mut self, read: &GroupRead<'_>, row: &RollupRow) {
+    /// answers them on `sides`.
+    fn add(&mut self, read: &GroupRead<'_>, row: &RollupRow, sides: &Sides) {
         let GroupRead {
             costs,
             grouping,
@@ -3153,7 +3149,6 @@ impl GroupSums {
             prices,
             probes_counted,
             shares,
-            sides,
         } = *read;
         let key = grouping.group_of(row);
         let entry = self.0.entry(key).or_default();
@@ -3272,7 +3267,7 @@ impl GroupSums {
 fn sum_groups(rows: &[&RollupRow], read: &GroupRead<'_>) -> Vec<GroupRow> {
     let mut sums = GroupSums::default();
     for row in rows {
-        sums.add(read, row);
+        sums.add(read, row, &Sides::default());
     }
     sums.finish(read)
 }
@@ -3294,7 +3289,6 @@ pub fn series(
     costs: &PlanTables,
     now: i64,
 ) -> Result<Vec<SeriesPoint>, LedgerError> {
-    let sides = Sides::default();
     let read = GroupRead {
         costs,
         grouping: Grouping {
@@ -3307,7 +3301,6 @@ pub fn series(
         probes_counted,
         // The rows come with no filter, so only the account grouping holds one account's rows per group.
         shares: holds_one_account(group_by, &[]),
-        sides: &sides,
     };
     let (first, last) = series_edges(from, to, bucket_seconds)?;
     Ok(bucket_starts(first, last, bucket_seconds)
@@ -3338,7 +3331,6 @@ pub fn breakdown(
     costs: &PlanTables,
     now: i64,
 ) -> Vec<GroupRow> {
-    let sides = Sides::default();
     let read = GroupRead {
         costs,
         grouping: Grouping {
@@ -3351,17 +3343,54 @@ pub fn breakdown(
         probes_counted,
         // The rows come with no filter, so only the account grouping holds one account's rows per group.
         shares: holds_one_account(group_by, &[]),
-        sides: &sides,
     };
     sum_groups(&rows.iter().collect::<Vec<_>>(), &read)
 }
 
-/// `series` over `[from, to)` (milliseconds) under `filter`, read through `read_rollups_paged` and folded into each
+/// The rows of `[from_hour, to_hour)` under `select`, one `PAGE_HOURS` page per read, each handed to `visit` with the
+/// sides of its page's boundary hours, in the order one read of the whole range would answer them. A page whose span
+/// holds a boundary hour loads those hours' sides and its rows on one snapshot, and a page with none loads no side.
+/// `costs` is `None` for a reader that prices dollars alone.
+async fn read_pages_with_sides(
+    db: &Arc<LedgerDb>,
+    select: &RollupSelect,
+    prices: &PriceRevisions,
+    costs: Option<&CostRevisions>,
+    from_hour: i64,
+    to_hour: i64,
+    mut visit: impl FnMut(&RollupRow, &Sides),
+) -> Result<(), LedgerError> {
+    let select = Arc::new(select.clone());
+    let mut page = from_hour;
+    while page < to_hour {
+        let end = page.saturating_add(PAGE_HOURS * 3_600).min(to_hour);
+        let select = Arc::clone(&select);
+        let hours = boundary_hours(prices, costs, page, end);
+        let (sides, rows) = if hours.is_empty() {
+            let rows = db
+                .read(move |c| read_rollups(c, page, end, &select))
+                .await?;
+            (Sides::default(), rows)
+        } else {
+            let prices = prices.clone();
+            db.read_snapshot(move |c| {
+                let sides = Sides::load(c, &prices, &hours, None)?;
+                Ok((sides, read_rollups(c, page, end, &select)?))
+            })
+            .await?
+        };
+        rows.iter().for_each(|row| visit(row, &sides));
+        page = end;
+    }
+    Ok(())
+}
+
+/// `series` over `[from, to)` (milliseconds) under `filter`, read through `read_pages_with_sides` and folded into each
 /// bucket's group sums as the pages arrive, so a long range holds one page of rows at a time. The groups' shares are
 /// answered where each group holds one account's rows, and every row's shares, dollars and Pro-week figure price from
 /// its parts on `prices` and `costs`, the figure against the anchor row in force at `now`, the read's instant. The
-/// sides of the range's boundary hours load in one read ahead of the pages, so each request of such an hour prices at
-/// the entries in force when it arrived.
+/// sides of each boundary hour load with the page that holds that hour, on that page's snapshot, so each request of
+/// such an hour prices at the entries in force when it arrived.
 #[allow(clippy::too_many_arguments)]
 pub async fn series_paged(
     db: &Arc<LedgerDb>,
@@ -3378,17 +3407,24 @@ pub async fn series_paged(
     let (first, last) = series_edges(from, to, bucket_seconds)?;
     let starts: Vec<i64> = bucket_starts(first, last, bucket_seconds).collect();
     let mut buckets: Vec<GroupSums> = starts.iter().map(|_| GroupSums::default()).collect();
-    let sides = Sides::paged(db, prices, Some(&costs.revisions), hour_of(from), last).await?;
-    let read = GroupRead::paged(filter, live, group_by, prices, costs, now, &sides);
+    let read = GroupRead::paged(filter, live, group_by, prices, costs, now);
     if let Some(select) = filter.rollup_select(live) {
-        read_rollups_paged(db, &select, hour_of(from), last, |row| {
-            if !passes_funding(row, filter) {
-                return;
-            }
-            if let Some(sums) = bucket_slot(&mut buckets, first, bucket_seconds, row.hour) {
-                sums.add(&read, row);
-            }
-        })
+        read_pages_with_sides(
+            db,
+            &select,
+            prices,
+            Some(&costs.revisions),
+            hour_of(from),
+            last,
+            |row, sides| {
+                if !passes_funding(row, filter) {
+                    return;
+                }
+                if let Some(sums) = bucket_slot(&mut buckets, first, bucket_seconds, row.hour) {
+                    sums.add(&read, row, sides);
+                }
+            },
+        )
         .await?;
     }
     Ok(starts
@@ -3408,11 +3444,11 @@ pub async fn transformations_reported_from(db: &Arc<LedgerDb>) -> Result<Option<
         .await
 }
 
-/// `breakdown` over `[from, to)` (milliseconds) under `filter`, read through `read_rollups_paged` and folded into the
-/// group sums as the pages arrive. The groups' shares are answered where each group holds one account's rows, and
+/// `breakdown` over `[from, to)` (milliseconds) under `filter`, read through `read_pages_with_sides` and folded into
+/// the group sums as the pages arrive. The groups' shares are answered where each group holds one account's rows, and
 /// every row's shares, dollars and Pro-week figure price from its parts on `prices` and `costs`, the figure against
-/// the anchor row in force at `now`, the read's instant. The sides of the range's boundary hours load in one read
-/// ahead of the pages, so each request of such an hour prices at the entries in force when it arrived.
+/// the anchor row in force at `now`, the read's instant. The sides of each boundary hour load with the page that holds
+/// that hour, on that page's snapshot, so each request of such an hour prices at the entries in force when it arrived.
 #[allow(clippy::too_many_arguments)]
 pub async fn breakdown_paged(
     db: &Arc<LedgerDb>,
@@ -3426,21 +3462,21 @@ pub async fn breakdown_paged(
     now: i64,
 ) -> Result<Vec<GroupRow>, LedgerError> {
     let mut sums = GroupSums::default();
-    let sides = Sides::paged(
-        db,
-        prices,
-        Some(&costs.revisions),
-        hour_of(from),
-        hour_ceil(to),
-    )
-    .await?;
-    let read = GroupRead::paged(filter, live, group_by, prices, costs, now, &sides);
+    let read = GroupRead::paged(filter, live, group_by, prices, costs, now);
     if let Some(select) = filter.rollup_select(live) {
-        read_rollups_paged(db, &select, hour_of(from), hour_ceil(to), |row| {
-            if passes_funding(row, filter) {
-                sums.add(&read, row);
-            }
-        })
+        read_pages_with_sides(
+            db,
+            &select,
+            prices,
+            Some(&costs.revisions),
+            hour_of(from),
+            hour_ceil(to),
+            |row, sides| {
+                if passes_funding(row, filter) {
+                    sums.add(&read, row, sides);
+                }
+            },
+        )
         .await?;
     }
     Ok(sums.finish(&read))
@@ -4042,9 +4078,8 @@ enum Piece {
 }
 
 impl Sides {
-    /// The sides of each of `hours` on `conn`, as `boundary_hours` answers them. A reader loads them ahead of its
-    /// stored rows: a request that lands between the two reads then joins a row and no side, and prices with the
-    /// row's remainder.
+    /// The sides of each of `hours` on `conn`, as `boundary_hours` answers them. Each reader loads them with that
+    /// hour's stored rows on one snapshot, so a request that lands during the read joins both or neither.
     fn load(
         conn: &Connection,
         prices: &PriceRevisions,
@@ -4091,23 +4126,6 @@ impl Sides {
             &boundary_hours(prices, None, from_hour, to_hour),
             Some((key_id, key_generation)),
         )
-    }
-
-    /// `on` for a paged reader, through one read of `db`, and through none where the range holds no boundary hour.
-    async fn paged(
-        db: &Arc<LedgerDb>,
-        prices: &PriceRevisions,
-        costs: Option<&CostRevisions>,
-        from_hour: i64,
-        to_hour: i64,
-    ) -> Result<Sides, LedgerError> {
-        let hours = boundary_hours(prices, costs, from_hour, to_hour);
-        if hours.is_empty() {
-            return Ok(Sides::default());
-        }
-        let prices = prices.clone();
-        db.read(move |c| Sides::load(c, &prices, &hours, None))
-            .await
     }
 
     /// A priced SQL sum over `spans` (ascending, as `revision_spans` answers them) with the loaded boundary hours bound
@@ -5160,8 +5178,9 @@ pub async fn pool_traffic(
     now: i64,
 ) -> Result<Vec<TrafficBucket>, LedgerError> {
     let pool_ids = vec![pool_id.to_string()];
+    // One snapshot, so the hour's sides and its stored rows are one state of the ledger.
     let mut traffic = db
-        .read(move |c| {
+        .read_snapshot(move |c| {
             pools_traffic(
                 c,
                 &pool_ids,
@@ -5732,12 +5751,13 @@ fn burn_tiers(tables: &PlanTables) -> BTreeSet<&str> {
 }
 
 /// The burn series of every group under `group_by`, any dimension `GroupBy` names, within `filter`'s scopes, read
-/// through `read_rollups_paged` and priced into the group's buckets as the pages arrive: each group's points are priced
-/// from that group's rows alone, the shares answered where each group holds one account's rows. A group is answered
-/// where a row of the range itself holds a token, and the read reaches back to the first bucket's edge, which may start
-/// before it. Each group carries the unit its rows' recorded funding names, as `BurnGroup::finish` reads it. The sides
-/// of the read's boundary hours load in one read ahead of the pages, so each request of such an hour prices at the
-/// entries in force when it arrived. A filter whose keys name no lifetime answers no group.
+/// through `read_pages_with_sides` and priced into the group's buckets as the pages arrive: each group's points are
+/// priced from that group's rows alone, the shares answered where each group holds one account's rows. A group is
+/// answered where a row of the range itself holds a token, and the read reaches back to the first bucket's edge, which
+/// may start before it. Each group carries the unit its rows' recorded funding names, as `BurnGroup::finish` reads it.
+/// The sides of each boundary hour load with the page that holds that hour, on that page's snapshot, so each request
+/// of such an hour prices at the entries in force when it arrived. A filter whose keys name no lifetime answers no
+/// group.
 #[allow(clippy::too_many_arguments)]
 pub async fn burn_groups_paged(
     db: &Arc<LedgerDb>,
@@ -5766,35 +5786,42 @@ pub async fn burn_groups_paged(
         keys,
         ..RollupSelect::default()
     };
-    let sides = Sides::paged(db, prices, Some(&tables.revisions), first, last).await?;
     let mut groups: BTreeMap<String, BurnGroup> = BTreeMap::new();
     let tiers = burn_tiers(tables);
-    read_rollups_paged(db, &select, first, last, |row| {
-        let group = groups
-            .entry(grouping.group_of(row))
-            .or_insert_with(|| BurnGroup::new(first, last, filter.bucket_seconds, &tiers));
-        // A token is what `price_request` prices, whatever the tables then answer, so a group whose model has no
-        // weight stays and reads unpriced.
-        if tokens_of(row.usage()) > 0 {
-            group.held |= row.hour >= from_hour && row.hour < last;
-            group.plan_funded |= row.funding_kind() == Funding::Plan;
-        }
-        let Some(point) = bucket_slot(&mut group.sums, first, filter.bucket_seconds, row.hour)
-        else {
-            return;
-        };
-        // The rollup keeps no completion, so the key reads the band at the row's hour.
-        for part in row_parts(row, &sides) {
-            price_usage(
-                point,
-                prices,
-                tables,
-                row.price_key(part.at, now),
-                part.usage,
-                shares,
-            );
-        }
-    })
+    read_pages_with_sides(
+        db,
+        &select,
+        prices,
+        Some(&tables.revisions),
+        first,
+        last,
+        |row, sides| {
+            let group = groups
+                .entry(grouping.group_of(row))
+                .or_insert_with(|| BurnGroup::new(first, last, filter.bucket_seconds, &tiers));
+            // A token is what `price_request` prices, whatever the tables then answer, so a group whose model has no
+            // weight stays and reads unpriced.
+            if tokens_of(row.usage()) > 0 {
+                group.held |= row.hour >= from_hour && row.hour < last;
+                group.plan_funded |= row.funding_kind() == Funding::Plan;
+            }
+            let Some(point) = bucket_slot(&mut group.sums, first, filter.bucket_seconds, row.hour)
+            else {
+                return;
+            };
+            // The rollup keeps no completion, so the key reads the band at the row's hour.
+            for part in row_parts(row, sides) {
+                price_usage(
+                    point,
+                    prices,
+                    tables,
+                    row.price_key(part.at, now),
+                    part.usage,
+                    shares,
+                );
+            }
+        },
+    )
     .await?;
     Ok(groups
         .into_iter()

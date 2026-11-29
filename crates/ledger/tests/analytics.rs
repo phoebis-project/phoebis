@@ -10754,6 +10754,36 @@ async fn the_breakdown_prices_each_request_of_a_split_hour_at_the_entry_in_force
     );
 }
 
+/// The split hour stands six hours into the second page of a range from 12:00 UTC on 2026-01-14 to 21:00 UTC on
+/// 2026-01-15, and that page loads the hour's sides with its rows, so the first scope still reads $15.
+#[tokio::test]
+async fn the_breakdown_prices_a_split_hour_in_its_second_page_at_the_entry_in_force_when_each_request_arrived(
+) {
+    let (db, _dir) = common::temp_ledger();
+    let db = std::sync::Arc::new(db);
+    let prices = plant_a_split_hour(&db);
+    let groups = breakdown_paged(
+        &db,
+        &first_pool(),
+        &LiveKeys::default(),
+        ms(2026, 1, 14, 12, 0),
+        ms(2026, 1, 15, 21, 0),
+        GroupBy::All,
+        &prices,
+        &phoebis_ledger::test_tables::subscription_costs(),
+        NOW,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        groups
+            .iter()
+            .map(|g| (g.cost_usd, g.requests))
+            .collect::<Vec<_>>(),
+        [(15.0, 2)]
+    );
+}
+
 /// The series loads the sides of its own range, so its point of the split hour reads the first scope's $15.
 #[tokio::test]
 async fn the_series_prices_each_request_of_a_split_hour_at_the_entry_in_force_when_it_arrived() {
@@ -10804,7 +10834,8 @@ fn the_dashboards_day_prices_each_request_of_a_split_hour_at_the_entry_in_force_
     assert_eq!(hour.cost, 25.0);
 }
 
-/// The burn route's read loads the sides ahead of its pages, so the first pool's point of the split hour reads $15.
+/// The burn route's read loads the split hour's sides with the page that holds it, so the first pool's point of the
+/// split hour reads $15.
 #[tokio::test]
 async fn the_burn_prices_each_request_of_a_split_hour_at_the_entry_in_force_when_it_arrived() {
     let (db, _dir) = common::temp_ledger();

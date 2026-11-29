@@ -385,7 +385,8 @@ async fn totals(
             .keys
             .get(week_start, || {
                 let (prices, tables) = (prices.clone(), tables.clone());
-                state.ledger.db().read(move |c| {
+                // One snapshot, so the hour's sides and its stored rows are one state of the ledger.
+                state.ledger.db().read_snapshot(move |c| {
                     phoebis_ledger::key_request_totals_by_generation(
                         c,
                         i64::MIN,
@@ -398,10 +399,11 @@ async fn totals(
             })
             .await?;
         let old = live.live_totals(by_generation);
+        // One snapshot, so the hour's sides and its stored rows are one state of the ledger.
         let week = state
             .ledger
             .db()
-            .read(move |c| {
+            .read_snapshot(move |c| {
                 phoebis_ledger::key_request_totals(c, week_start, to, &live, &prices, &tables, now)
             })
             .await?;

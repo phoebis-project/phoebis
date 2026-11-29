@@ -72,10 +72,11 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>) -> Response {
     let prices = state.pricing.revisions();
     let tables = state.tables.clone();
     let (board, pins) = tokio::join!(
+        // One snapshot, so the hour's sides and its stored rows are one state of the ledger.
         state
             .ledger
             .db()
-            .read(move |c| dashboard_on(c, now, &prices, &tables)),
+            .read_snapshot(move |c| dashboard_on(c, now, &prices, &tables)),
         state.router.pins_by_pool(),
     );
     let board = match board {

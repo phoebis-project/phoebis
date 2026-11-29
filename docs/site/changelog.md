@@ -87,6 +87,8 @@ the first release, 0.1.0.
   stops while saves fail.
 - A mod that still holds a key's earlier secret no longer takes a session from the key's present holder.
 - A step of the host's clock no longer lengthens or shortens the pause between usage reads of an account.
+- The analytics reads price a boundary hour from one state of the ledger, so a figure no longer mixes the hour before
+  and behind a write that lands during the read.
 
 ## 0.1.0
 

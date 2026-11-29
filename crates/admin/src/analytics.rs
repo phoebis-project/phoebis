@@ -1582,10 +1582,11 @@ pub(crate) async fn rewrites(
         pools: list(q.pools.as_deref()),
         ..Default::default()
     };
+    // The three series read one state of the ledger.
     let read = state
         .ledger
         .db()
-        .read(move |c| {
+        .read_snapshot(move |c| {
             Ok((
                 rewrite_series(c, &filter)?,
                 moves_by_reason_and_fit(c, &filter)?,

@@ -3,7 +3,7 @@
 //! the requests it summarises.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql, Transaction};
@@ -12,7 +12,6 @@ use phoebis_bus::Kind;
 use phoebis_relay::{identifier_byte, is_filed_word, EFFORT_LEVELS, MAX_FILED_WORD_LEN};
 use phoebis_routing::{under_account_reason, window_length_ms, PinUsage, DAY_MS, HOUR_MS, WEEK_MS};
 
-use crate::db::LedgerDb;
 #[cfg(test)]
 use crate::histogram::bucket_index;
 use crate::histogram::Histogram;
@@ -2722,7 +2721,7 @@ pub struct RollupSelect {
 /// billed probe's, whose dollars the cost sums count.
 pub(crate) const NO_PLAN_PROBES: &str = "(kind != 'probe' OR funding != 'plan')";
 
-/// The page of the paged read, `read_rollups_paged`, which takes each page as its own read and folds it into the
+/// The page of the paged read, `read_pages_with_sides`, which takes each page as its own read and folds it into the
 /// accumulators as it arrives: a long range holds one page in memory and releases a reader connection between pages.
 pub const PAGE_HOURS: i64 = 24;
 
@@ -2873,29 +2872,6 @@ pub fn read_expired_between_turns(
             expired,
         })
         .collect())
-}
-
-/// The rows of `[from_hour, to_hour)` under `select`, one `PAGE_HOURS` page per `read`, handed to `visit` in the
-/// order one read of the whole range would answer them.
-pub async fn read_rollups_paged(
-    db: &Arc<LedgerDb>,
-    select: &RollupSelect,
-    from_hour: i64,
-    to_hour: i64,
-    mut visit: impl FnMut(&RollupRow),
-) -> Result<(), LedgerError> {
-    let select = Arc::new(select.clone());
-    let mut page = from_hour;
-    while page < to_hour {
-        let end = page.saturating_add(PAGE_HOURS * 3_600).min(to_hour);
-        let select = Arc::clone(&select);
-        let rows = db
-            .read(move |c| read_rollups(c, page, end, &select))
-            .await?;
-        rows.iter().for_each(&mut visit);
-        page = end;
-    }
-    Ok(())
 }
 
 /// One page of one key's rows at generation 0, the unstamped rows the startup stamp moves onto a live key:
