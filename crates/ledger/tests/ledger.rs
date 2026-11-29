@@ -9899,6 +9899,127 @@ fn a_pin_move_lists_under_the_account_it_left_and_the_one_it_landed_on() {
     assert_eq!(log_ids(&db, &accounts("c")), Vec::<String>::new());
 }
 
+/// Under a filter that names both ends of a move, the move stands in the arm of the account it landed on and in the
+/// moves' arm, and both tie at 100 with the event of `a` written behind the move, while the arm of `a` holds more rows
+/// than a page of one.
+#[test]
+fn a_move_between_two_named_accounts_lists_once_and_the_next_page_starts_behind_it() {
+    let (db, _dir) = common::temp_ledger();
+    let moved = phoebis_ledger::event_of(&phoebis_routing::RouterEvent::PinMigrated {
+        pin: phoebis_store::PinKey::new("k", "s1", "main", "claude-sonnet-5"),
+        from_account: "a".into(),
+        to_account: "b".into(),
+        epoch: 2,
+        reason: "spent".into(),
+        reasons: Vec::new(),
+        fit: Some("fits"),
+        runway_ms: None,
+        binding: None,
+        cause: None,
+        pool_id: Some("main".into()),
+        at: 100,
+    })
+    .expect("a pin row");
+    db.insert_event(&moved).unwrap();
+    for at in [100, 200, 300] {
+        db.insert_event(&EventRecord {
+            account_id: Some("a".into()),
+            ..logged_event(at, "cooldown_set")
+        })
+        .unwrap();
+    }
+    let filter = phoebis_ledger::RoutingLogFilter {
+        accounts: vec!["a".into(), "b".into()],
+        ..log_filter()
+    };
+    let page = |dir: Direction, cursor: Option<&phoebis_ledger::RoutingLogCursor>, limit: usize| {
+        db.read_blocking(|c| phoebis_ledger::list_routing_log(c, &filter, dir, cursor, limit))
+            .unwrap()
+    };
+    let first = page(Direction::Desc, None, 2);
+    assert_eq!(
+        first.rows.iter().map(log_id).collect::<Vec<_>>(),
+        ["e:cooldown_set@300", "e:cooldown_set@200"]
+    );
+    let cursor = first.next_cursor.expect("two rows lie past the first page");
+    let next = page(
+        Direction::Desc,
+        Some(&phoebis_ledger::RoutingLogCursor::parse(&cursor).expect("the cursor parses back")),
+        2,
+    );
+    assert_eq!(
+        next.rows.iter().map(log_id).collect::<Vec<_>>(),
+        ["e:cooldown_set@100", "e:pin_migrated@100"],
+        "at their instant the event written behind the move comes first, and the move lists once"
+    );
+    assert_eq!(next.next_cursor, None, "no row lies past the move");
+    assert_eq!(
+        page(Direction::Asc, None, 2)
+            .rows
+            .iter()
+            .map(log_id)
+            .collect::<Vec<_>>(),
+        ["e:pin_migrated@100", "e:cooldown_set@100"],
+        "oldest first the move comes first at its instant, and lists once"
+    );
+    // The walk stops at twice the rows, so a cursor that rereads a row fails the comparison rather than looping.
+    let walk = |dir: Direction| {
+        let mut walked = Vec::new();
+        let mut cursor: Option<phoebis_ledger::RoutingLogCursor> = None;
+        for _ in 0..8 {
+            let one = page(dir, cursor.as_ref(), 1);
+            walked.extend(one.rows.iter().map(log_id));
+            match one.next_cursor {
+                Some(next) => cursor = phoebis_ledger::RoutingLogCursor::parse(&next),
+                None => break,
+            }
+        }
+        walked
+    };
+    assert_eq!(
+        walk(Direction::Desc),
+        [
+            "e:cooldown_set@300",
+            "e:cooldown_set@200",
+            "e:cooldown_set@100",
+            "e:pin_migrated@100"
+        ],
+        "one row a page lists each row once, newest first"
+    );
+    assert_eq!(
+        walk(Direction::Asc),
+        [
+            "e:pin_migrated@100",
+            "e:cooldown_set@100",
+            "e:cooldown_set@200",
+            "e:cooldown_set@300"
+        ],
+        "one row a page lists each row once, oldest first"
+    );
+}
+
+/// SQLite refuses a compound of more than 500 terms, and the route caps no list of accounts.
+#[test]
+fn a_page_under_five_hundred_named_accounts_lists_their_rows() {
+    let (db, _dir) = common::temp_ledger();
+    for (at, account) in [(100, "a7"), (200, "a493"), (300, "z")] {
+        db.insert_event(&EventRecord {
+            account_id: Some(account.into()),
+            ..logged_event(at, "cooldown_set")
+        })
+        .unwrap();
+    }
+    let filter = phoebis_ledger::RoutingLogFilter {
+        accounts: (0..500).map(|i| format!("a{i}")).collect(),
+        ..log_filter()
+    };
+    assert_eq!(
+        log_ids(&db, &filter),
+        ["e:cooldown_set@200", "e:cooldown_set@100"],
+        "the two named accounts' events, and none of an account the filter leaves out"
+    );
+}
+
 /// A decision row's identity, its own attempt, the request's count, and the answering attempt's status and cache.
 type CompletionFacts = (
     String,

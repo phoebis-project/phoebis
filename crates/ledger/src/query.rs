@@ -1572,10 +1572,18 @@ impl Answered {
     }
 }
 
+/// The most named accounts that the event page reads an arm each for. SQLite refuses a compound of more than 500 terms
+/// and the route caps no list, so a longer list keeps the one read under the Account filter's OR.
+const ACCOUNT_ARMS: usize = 64;
+
 /// One statement's clauses and their arguments, over alias `d` for the decisions or `e` for the events.
 pub(crate) struct LogStatement {
     clauses: Vec<String>,
     args: Vec<rusqlite::types::Value>,
+    /// The Account filter's clause by its place in `clauses`, with the bind numbers of the named accounts. The clause
+    /// stays for the counts and for a list longer than `ACCOUNT_ARMS`, and the event page reads an arm per account in
+    /// its place.
+    accounts: Option<(usize, std::ops::Range<usize>)>,
 }
 
 impl LogStatement {
@@ -1620,8 +1628,11 @@ impl LogStatement {
             &mut args,
             &mut clauses,
         );
+        let mut accounts = None;
         if !filter.accounts.is_empty() {
+            let first = args.len() + 1;
             let marks = bind_all(&filter.accounts, &mut args);
+            accounts = Some((clauses.len(), first..args.len() + 1));
             // No index leads with `from_account_id`, so an arm on that column alone walks the whole range. A move is
             // the one event that fills it, and with its kind named the arm seeks the index on `(kind, at)`. Each arm
             // repeats the range, since the planner binds the outer range to neither arm's seek, and a seek without it
@@ -1636,7 +1647,11 @@ impl LogStatement {
                 ),
             });
         }
-        LogStatement { clauses, args }
+        LogStatement {
+            clauses,
+            args,
+            accounts,
+        }
     }
 
     fn sql(&self) -> String {
@@ -1841,7 +1856,11 @@ fn decision_rows(
 }
 
 /// The routing log's event page statement and its binds, spelled once so the plan case explains the statement the
-/// read runs, its binds and its order included.
+/// read runs, its binds and its order included. Under an Account filter it reads one arm per named account and one for
+/// the moves, each with the page's clauses, order and limit, and the `UNION` lists a move between two named accounts
+/// once. Each account's arm seeks its index in the page's order and stops at a page. The moves' arm reads the range's
+/// moves in that order until it holds a page, since no index leads with `from_account_id`, so it reads each move of the
+/// range where the named accounts left few.
 fn event_rows_statement(
     mut statement: LogStatement,
     dir: Direction,
@@ -1867,13 +1886,46 @@ fn event_rows_statement(
         }
     }
     statement.args.push(page.into());
+    let limit = statement.args.len();
     let dir = dir.sql();
-    let sql = format!(
-        "SELECT e.rowid, e.at, e.kind, e.account_id, e.key_id, e.pool_id, e.session_id, e.agent_id, e.model, \
-         e.request_id, e.actor, e.detail FROM events e WHERE {} ORDER BY e.at {dir}, e.rowid {dir} LIMIT ?{}",
-        statement.sql(),
-        statement.args.len()
-    );
+    let read = |order_columns: &str, clauses: &[String]| {
+        format!(
+            "SELECT {order_columns}, e.kind, e.account_id, e.key_id, e.pool_id, e.session_id, e.agent_id, e.model, \
+             e.request_id, e.actor, e.detail FROM events e WHERE {} ORDER BY e.at {dir}, e.rowid {dir} LIMIT ?{limit}",
+            clauses.join(" AND ")
+        )
+    };
+    let sql = match statement.accounts.clone() {
+        Some((place, binds)) if binds.len() <= ACCOUNT_ARMS => {
+            let marks = binds
+                .clone()
+                .map(|n| format!("?{n}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut terms = binds
+                .map(|n| format!("e.account_id = ?{n}"))
+                .collect::<Vec<_>>();
+            terms.push(format!(
+                "e.kind = '{PIN_MIGRATED}' AND e.from_account_id IN ({marks})"
+            ));
+            let mut clauses = statement.clauses.clone();
+            let arms = terms
+                .into_iter()
+                .map(|term| {
+                    clauses[place] = term;
+                    format!(
+                        "SELECT * FROM ({})",
+                        read("e.rowid AS rowid, e.at AS at", &clauses)
+                    )
+                })
+                .collect::<Vec<_>>();
+            format!(
+                "{} ORDER BY at {dir}, rowid {dir} LIMIT ?{limit}",
+                arms.join(" UNION ")
+            )
+        }
+        _ => read("e.rowid, e.at", &statement.clauses),
+    };
     (sql, statement.args)
 }
 
@@ -6892,57 +6944,92 @@ mod tests {
         );
     }
 
-    /// Each arm of the Account filter seeks an index of its own within the range and no step walks the range, on an
-    /// empty ledger and on statistics shaped like a live file's, where an account holds hundreds of events and a kind
-    /// fewer. The move's arm names its kind for that seek, since no index leads with `from_account_id`, and each arm
-    /// repeats the range, since the planner binds the outer range to neither seek.
+    /// Each named account's arm and the moves' arm seek an index of their own within the range in the page's order, so
+    /// each stops at a page and none sorts its rows ahead of the merge, on an empty ledger and on statistics shaped like
+    /// a live file's, where an account holds hundreds of events and a kind fewer. The moves' arm names its kind for its
+    /// seek, since no index leads with `from_account_id`, and an arm that read two accounts would sort their rows.
     #[test]
     fn the_event_page_under_an_account_filter_seeks_both_arms_and_scans_no_range() {
-        let filter = RoutingLogFilter {
-            from: 0,
-            to: 3_600_000,
-            accounts: vec!["a".into()],
-            ..RoutingLogFilter::default()
+        let arms_seek_in_order = |accounts: &[&str]| {
+            let filter = RoutingLogFilter {
+                from: 0,
+                to: 3_600_000,
+                accounts: accounts.iter().map(|a| a.to_string()).collect(),
+                ..RoutingLogFilter::default()
+            };
+            let statement = event_statement(&filter).expect("no kind is named, so events are read");
+            let (sql, binds) = event_rows_statement(statement, Direction::Desc, None, 51);
+            let reads = [
+                ("an empty ledger", plan_of(&sql, binds.clone())),
+                (
+                    "a live file's statistics",
+                    plan_under(
+                        &sql,
+                        binds,
+                        &[
+                            ("events", "events_account", "12000 500 2"),
+                            ("events", "events_at", "12000 2"),
+                            ("events", "events_kind_at", "12000 150 1"),
+                        ],
+                    ),
+                ),
+            ];
+            for (read, plan) in reads {
+                let seeks_on = |index: &str, column: &str| {
+                    plan.iter()
+                        .filter(|step| {
+                            step.starts_with(&format!("SEARCH e USING INDEX {index} ({column}=? "))
+                                && step.contains("at>?")
+                                && step.contains("at<?")
+                        })
+                        .count()
+                };
+                assert_eq!(
+                    seeks_on("events_account", "account_id"),
+                    accounts.len(),
+                    "{read}: one seek per named account: {plan:?}"
+                );
+                assert_eq!(
+                    seeks_on("events_kind_at", "kind"),
+                    1,
+                    "{read}: one seek for the moves: {plan:?}"
+                );
+                assert_eq!(
+                    plan.iter()
+                        .filter(|step| step.starts_with("SEARCH e "))
+                        .count(),
+                    accounts.len() + 1,
+                    "{read}: no other read of the events: {plan:?}"
+                );
+                for (place, step) in plan
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, step)| step.starts_with("SEARCH e "))
+                {
+                    let arm = plan[..place]
+                        .last()
+                        .and_then(|before| before.strip_prefix("CO-ROUTINE "))
+                        .unwrap_or_else(|| {
+                            panic!("{read}: {step} reads no arm of its own: {plan:?}")
+                        });
+                    assert_eq!(
+                        plan.get(place + 1),
+                        Some(&format!("SCAN {arm}")),
+                        "{read}: a sort stands between {step} and the merge: {plan:?}"
+                    );
+                }
+                assert!(
+                    !plan.iter().any(|step| step.starts_with("SCAN e")),
+                    "{read}: {plan:?}"
+                );
+                assert!(
+                    !plan.iter().any(|step| step.contains("events_at")),
+                    "{read}: {plan:?}"
+                );
+            }
         };
-        let statement = event_statement(&filter).expect("no kind is named, so events are read");
-        let (sql, binds) = event_rows_statement(statement, Direction::Desc, None, 51);
-        let seeks_both_arms = |read: &str, plan: &[String]| {
-            assert!(
-                plan.iter().any(|step| step.starts_with("SEARCH e ")
-                    && step.contains("events_kind_at")
-                    && step.contains("at>?")
-                    && step.contains("at<?")),
-                "{read}: {plan:?}"
-            );
-            assert!(
-                plan.iter().any(|step| step.starts_with("SEARCH e ")
-                    && step.contains("events_account")
-                    && step.contains("at>?")
-                    && step.contains("at<?")),
-                "{read}: {plan:?}"
-            );
-            assert!(
-                !plan.iter().any(|step| step.starts_with("SCAN")),
-                "{read}: {plan:?}"
-            );
-            assert!(
-                !plan.iter().any(|step| step.contains("events_at")),
-                "{read}: {plan:?}"
-            );
-        };
-        seeks_both_arms("an empty ledger", &plan_of(&sql, binds.clone()));
-        seeks_both_arms(
-            "a live file's statistics",
-            &plan_under(
-                &sql,
-                binds,
-                &[
-                    ("events", "events_account", "12000 500 2"),
-                    ("events", "events_at", "12000 2"),
-                    ("events", "events_kind_at", "12000 150 1"),
-                ],
-            ),
-        );
+        arms_seek_in_order(&["a"]);
+        arms_seek_in_order(&["a", "b"]);
     }
 
     /// The plans of a dry run's sample page for `subject`, on the first page and on a page past its cursor.
