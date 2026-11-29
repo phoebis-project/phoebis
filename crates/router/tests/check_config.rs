@@ -606,6 +606,27 @@ fn the_non_companion_timeout_passes_inside_its_bounds_and_fails_check_config_out
     }
 }
 
+/// The two caps share one type, so the compiler accepts their arguments exchanged. The values differ from each other
+/// and from both defaults, so an exchange, a default or one cap printed twice changes the line.
+#[test]
+fn check_config_prints_each_session_cap_under_its_own_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_file(
+        dir.path(),
+        "session-caps",
+        "sessions:\n  max_agents: 9\n  max_sessions: 7\n",
+    );
+    let out = check_config(&mut phoebis(), &config);
+    assert!(out.status.success(), "{}", printed(&out));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        stdout.lines().find(|line| line.starts_with("sessions: ")),
+        Some("sessions: 7 sessions, 9 agents"),
+        "{}",
+        printed(&out)
+    );
+}
+
 /// The shipped key paths do not exist on a test host and an absent key file refuses the check, so each file is
 /// copied with its two `storage` members pointed into the temp directory and nothing else changed.
 #[test]
