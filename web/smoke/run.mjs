@@ -8220,7 +8220,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       ok:
         before === 10 && read.value === '30 days' && read.rows === 0 &&
         read.hint === 'Of the idle windows that reached each age in the last 30 days, the ones whose next request continued the same prefix within it.' &&
-        JSON.stringify(read.error) === JSON.stringify(['Could not load the return rate: ledger locked']),
+        JSON.stringify(read.error) === JSON.stringify(['Could not load the return rate: ledger locked Try again']),
       missing: [String(before), JSON.stringify(read)],
     });
     page.unmount();
@@ -8273,7 +8273,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       name: '/pools a failed reload of the return rate after a key write keeps the 7-day rows and draws its error above them',
       ok:
         revoked && before === 10 && read.value === '7 days' && JSON.stringify(read.rows) === JSON.stringify([10, '0 to 5m | 24 of 96 | meter 25', 'over 32h | 0 of 1 | meter 0']) && read.above &&
-        JSON.stringify(read.error) === JSON.stringify(['Could not load the return rate: ledger locked']),
+        JSON.stringify(read.error) === JSON.stringify(['Could not load the return rate: ledger locked Try again']),
       missing: [revoked ? 'a key revoked' : 'no key to revoke', String(before), JSON.stringify(read)],
     });
     page.unmount();
@@ -9894,6 +9894,55 @@ await forView('/pools', async () => {
     missing: [row ? 'row' : 'no row', chips ? 'chips' : 'no chips', why],
   });
   p.unmount();
+});
+
+// A failed read inside the pool dialog of the story's all offers Try again, which reads the source again in the open
+// dialog: the return rate, whose 7-day read lands the ten rows of the mock's `IDLE_REACHED` and `IDLE_RETURNED` seeds,
+// and the pins that the shedding preview counts. Each failure lifts after its one call.
+await forView('/pools', async () => {
+  localStorage.setItem('phoebis.expertView', 'on');
+  const p = await mount('/pools', { now: CLOCK_ORIGIN });
+  const open = async () => {
+    [...p.container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Edit pool all')?.click();
+    await p.settle(300);
+    return openDialogs(p).pop() ?? null;
+  };
+  const close = async (dlg) => {
+    [...(dlg?.querySelectorAll(':scope > .dialog__inner > .dialog__foot button') ?? [])].find((b) => b.textContent?.trim() === 'Cancel')?.click();
+    await p.settle(300);
+  };
+  const fieldIn = (dlg, groupLabel, label) => [...(group(dlg, groupLabel)?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === label);
+  const noticeIn = (field, name) => [...(field?.querySelectorAll('p') ?? [])].find((e) => (e.textContent ?? '').startsWith(`Could not load the ${name}:`)) ?? null;
+
+  failNextCall('getKeepaliveOverview', '/admin/keepalive/overview', 'ledger locked', { quiet: true });
+  let dlg = await open();
+  const rate = () => fieldIn(dlg, 'Keepalive', 'Return rate by idle age');
+  const rateFailed = noticeIn(rate(), 'return rate') !== null;
+  buttonIn(noticeIn(rate(), 'return rate'), 'Try again')?.click();
+  const rateRead = await until(p, () => noticeIn(rate(), 'return rate') === null && (rate()?.querySelectorAll('.return-rate__row').length ?? 0) > 0);
+  const rateRows = rate()?.querySelectorAll('.return-rate__row').length ?? 0;
+  await close(dlg);
+  results.push({
+    name: "/pools the pool dialog's failed return rate reads again on Try again",
+    ok: rateFailed && rateRead && rateRows === 10,
+    missing: [rateFailed ? 'the failure drawn' : 'no failure drawn', rateRead ? 'read again' : 'the notice stands or no row landed', `${rateRows} rows`],
+  });
+
+  failNextCall('listPoolPins', '/admin/pools/all/pins', 'store busy', { quiet: true });
+  dlg = await open();
+  const preview = () => fieldIn(dlg, 'Load shedding', 'Preview');
+  const pinsFailed = noticeIn(preview(), "pool's pins") !== null;
+  buttonIn(noticeIn(preview(), "pool's pins"), 'Try again')?.click();
+  const pinsRead = await until(p, () => noticeIn(preview(), "pool's pins") === null && (preview()?.querySelector('.shed-preview')?.textContent ?? '') !== '');
+  const line = preview()?.querySelector('.shed-preview')?.textContent ?? null;
+  await close(dlg);
+  p.unmount();
+  localStorage.removeItem('phoebis.expertView');
+  results.push({
+    name: "/pools the shedding preview's failed pins read reads again on Try again",
+    ok: pinsFailed && pinsRead && line !== null && line !== '',
+    missing: [pinsFailed ? 'the failure drawn' : 'no failure drawn', pinsRead ? 'read again' : 'the notice stands or no count landed', String(line)],
+  });
 });
 
 // The pool dialog's claude.ai features group: its place on the rail, a choice of an account outside the pool that a
@@ -11954,6 +12003,30 @@ await forView('/keys', async () => {
     name: "/keys the key dialog's notice on a pool move stands empty until a move is picked",
     ok: region !== null && before.children === 0 && before.text === '' && other !== null && after.same && after.text !== '' && after.icon,
     missing: [region ? 'a status region in the Key group' : 'no status region in the Key group', `before the pick ${JSON.stringify(before)}`, `picked ${other}`, `behind the pick ${JSON.stringify(after)}`],
+  });
+});
+// A failed read of the key dialog's effective list offers Try again, which reads the list again in the open dialog. The
+// failure lifts after its one call. The mock's laptop, whose list holds its own entries and its pool's.
+await forView('/keys', async () => {
+  const page = await mount('/keys', { now: CLOCK_ORIGIN });
+  failNextCall('getKeyModels', '/admin/keys/laptop/models', 'the rule store is busy', { quiet: true });
+  [...page.container.querySelectorAll('.card--table tbody tr')].find((r) => r.children[0]?.querySelector('b')?.textContent?.trim() === 'laptop')?.querySelector('.menu__trigger')?.click();
+  await page.settle(120);
+  [...page.container.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === 'Edit')?.click();
+  await page.settle(400);
+  const dlg = openDialogs(page).pop() ?? null;
+  const field = () => [...(group(dlg, 'Models')?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === 'Effective list');
+  const notice = () => [...(field()?.querySelectorAll('p') ?? [])].find((e) => (e.textContent ?? '').startsWith('Could not load the effective list:')) ?? null;
+  const failed = notice() !== null;
+  buttonIn(notice(), 'Try again')?.click();
+  const read = await until(page, () => notice() === null && (field()?.querySelectorAll('.effective-rules li').length ?? 0) > 0);
+  const rows = field()?.querySelectorAll('.effective-rules li').length ?? 0;
+  page.unmount();
+  const answered = (await api.getKeyModels('laptop')).rules.length;
+  results.push({
+    name: "/keys the key dialog's failed effective list reads again on Try again",
+    ok: failed && read && answered > 0 && rows === answered,
+    missing: [failed ? 'the failure drawn' : 'no failure drawn', read ? 'read again' : 'the notice stands or no entry landed', `${rows} entries drawn, ${answered} answered`],
   });
 });
 await forView('/keys', async () => {

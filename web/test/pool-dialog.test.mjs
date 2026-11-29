@@ -523,7 +523,7 @@ test("a saved pool's Preview draws the failure of its pins' read in place of a c
   const { container, draw } = mount();
   await draw(poolDialog({ accounts: accountsRead(accounts), initialGroup: 'shedding', pool: pools.find((p) => p.id === 'all') }));
   const field = await shedPreviewField(container);
-  assert.deepEqual([field?.querySelector('.shed-preview')?.textContent ?? null, field?.querySelector('p.muted')?.textContent ?? null], [null, "Could not load the pool's pins: store busy"]);
+  assert.deepEqual([field?.querySelector('.shed-preview')?.textContent ?? null, field?.querySelector('p.muted')?.textContent ?? null], [null, "Could not load the pool's pins: store busy Try again"]);
 });
 
 test("a saved pool's Preview draws a placeholder and no count while its pins' read is in flight", async () => {

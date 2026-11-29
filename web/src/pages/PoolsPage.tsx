@@ -30,7 +30,7 @@ import { sumTileOf, Tile } from '@/components/ui/Tile';
 import { UtilizationBar } from '@/components/UtilizationBar';
 import { IconPencil, IconPlus } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, GroupedDialog, GroupLink, Input, Menu, Meter, NumberInput, PageLink, ReadFailed, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
+import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, GroupedDialog, GroupLink, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS_CODEC, sortDirOf, type PoolsAddress } from '@/lib/address';
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
 import { defaultRegime, regimeOptions } from '@/lib/costs';
@@ -101,6 +101,7 @@ interface ReturnRateProps {
   error: string | null;
   loading: boolean;
   onRange: (range: OverviewRange) => void;
+  onRetry: () => void;
   range: OverviewRange;
 }
 const BREAK_EVEN_HINT = "The pause length at which the recipe's probes cost one re-write of its prefix, for this pool's funding, cache TTL and models.";
@@ -880,7 +881,7 @@ const PoolTraffic = memo(function PoolTraffic({ requests24h, traffic }: { reques
 });
 
 /** The pool's idle-age counters: of the idle windows that reached each age, how many the next request continued. */
-function ReturnRate({ buckets, error, loading, onRange, range }: ReturnRateProps) {
+function ReturnRate({ buckets, error, loading, onRange, onRetry, range }: ReturnRateProps) {
   return (
     <div className="field return-rate">
       <label className="row">
@@ -891,7 +892,7 @@ function ReturnRate({ buckets, error, loading, onRange, range }: ReturnRateProps
         </Select>
       </label>
       <p className="field__hint">Of the idle windows that reached each age in the last {range === '7d' ? 7 : 30} days, the ones whose next request continued the same prefix within it.</p>
-      {error !== null && <ReadFailed name="return rate" error={error} />}
+      {error !== null && <ReadNotice className="muted" name="return rate" error={error} retry={onRetry} />}
       {loading ? (
         <Skeleton height={28} />
       ) : buckets.every((b) => b.reached === 0) ? (
@@ -1296,6 +1297,7 @@ export function PoolDialog({
     error: overview.loading ? null : overview.error,
     loading: answer === null && overview.loading,
     onRange: setReturnRange,
+    onRetry: overview.reload,
     range: returnRange,
   };
   // The flag `GroupedDialog` hands its expert wrappers, whose registry the bodies built here cannot reach: a half cell
@@ -2103,7 +2105,7 @@ export function PoolDialog({
                     current one alone and draws no count without it. */}
                 {pool !== null && pinsRead.current === null ? (
                   pinsRead.error !== null && !pinsRead.loading ? (
-                    <ReadFailed name="pool's pins" error={pinsRead.error} />
+                    <ReadNotice className="muted" name="pool's pins" error={pinsRead.error} retry={pinsRead.reload} />
                   ) : (
                     <Skeleton height={28} />
                   )

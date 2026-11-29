@@ -111,6 +111,7 @@ the first release, 0.1.0.
 - After an account is created or deleted, the Accounts page moves on once the list has been read again, and a failed
   read behind a new account shows the missing-account note at that account's address.
 - The key dialog's notice on a pool move draws the warning icon and is announced when a move is picked.
+- A failed read of the return rate, of the pool's pins or of a key's effective list offers Try again inside its dialog.
 
 ## 0.1.0
 
