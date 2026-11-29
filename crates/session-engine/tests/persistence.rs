@@ -2803,6 +2803,184 @@ async fn a_hold_that_spans_a_restart_files_one_skip_for_its_one_withheld_probe()
     );
 }
 
+/// The rig's body on Claude Opus 5.5 asked fast, a model the upstream serves fast.
+fn fast_body() -> String {
+    BODY.replace("claude-sonnet-4-5", "claude-opus-5-5")
+        .replacen('{', r#"{"speed":"fast","#, 1)
+}
+
+/// An answer reading the 2,000-token prefix back, served fast.
+fn fast_read_back() -> Respond {
+    Respond::Json {
+        status: 200,
+        headers: vec![],
+        body: br#"{"id":"msg_p","type":"message","content":[],"usage":{"input_tokens":0,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0,"output_tokens":0,"speed":"fast"}}"#.to_vec(),
+    }
+}
+
+/// The funding and the speed of each skip row that main's restored recipe files: main's request on `body` through
+/// `secret`, answered by `answer`, a save and a restart, then the pool disabled across the probe due at 270 s.
+async fn restored_skip_rows(
+    mut r: Rig,
+    secret: &str,
+    body: &str,
+    answer: Respond,
+) -> Vec<(String, String)> {
+    r.up.push_credential_rule(secret, "/v1/messages", answer);
+    r.observe_with("main", body).await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    let mut pool = r.h.store.pool("main").unwrap().unwrap();
+    pool.enabled = false;
+    r.h.store
+        .update_pool(&pool, pool.updated_at, "test")
+        .unwrap();
+    r.h.router.reload().await.unwrap();
+    r.advance(270_000);
+    r.step().await;
+    settle_ledger(&r, &mut 0).await;
+    let rows =
+        r.db.read_blocking(|c| {
+            read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
+        })
+        .unwrap();
+    rows.into_iter()
+        .filter(|row| row.kind == "probe" && row.probes_skipped > 0)
+        .map(|row| (row.funding, row.speed))
+        .collect()
+}
+
+/// A restored recipe's skip files under the kind of the account its request ran on and the speed its body asked, so a
+/// fast recipe on an API key files `billed` and `fast` after a restart.
+#[tokio::test]
+async fn a_skip_after_a_restart_files_under_the_funding_and_the_speed_of_the_recipes_request() {
+    let r = rig(on_disk()).await;
+    assert_eq!(
+        restored_skip_rows(r, A, &fast_body(), fast_read_back()).await,
+        vec![("billed".to_string(), "fast".to_string())],
+        "the recipe came from a fast request on an API key"
+    );
+}
+
+/// A restored recipe's skip files under the class of the seat its request ran on.
+#[tokio::test]
+async fn a_skip_after_a_restart_on_a_usage_based_seat_files_under_usage_based() {
+    const OAUTH: &str = "sk-ant-oat01-OOOO";
+    let r = rig(RigSpec {
+        accounts: vec![oauth("o", OAUTH, 0)],
+        tier: Some("default_claude_zero"),
+        ..on_disk()
+    })
+    .await;
+    assert_eq!(
+        restored_skip_rows(r, OAUTH, BODY, probe_answer(2_000, 0)).await,
+        vec![("usage_based".to_string(), "standard".to_string())],
+        "the recipe came from a request on a usage-based seat"
+    );
+}
+
+/// A restored recipe's skip files under the overage its request's answer reported.
+#[tokio::test]
+async fn a_skip_after_a_restart_files_under_overage_where_the_recipes_request_ran_in_overage() {
+    const OAUTH: &str = "sk-ant-oat01-OOOO";
+    let r = rig(RigSpec {
+        accounts: vec![oauth("o", OAUTH, 0)],
+        pool: PoolSpec {
+            overage_policy: phoebis_store::OveragePolicy::Allow,
+            ..PoolSpec::default()
+        },
+        tier: Some("default_claude_max_5x"),
+        ..on_disk()
+    })
+    .await;
+    let Respond::Json {
+        body: read_back, ..
+    } = probe_answer(2_000, 0)
+    else {
+        unreachable!("the standing probe answer is a JSON body")
+    };
+    let in_overage = Respond::Json {
+        status: 200,
+        headers: vec![(
+            "anthropic-ratelimit-unified-overage-in-use".into(),
+            "true".into(),
+        )],
+        body: read_back,
+    };
+    assert_eq!(
+        restored_skip_rows(r, OAUTH, BODY, in_overage).await,
+        vec![("overage".to_string(), "standard".to_string())],
+        "the recipe's request was answered with overage in use"
+    );
+}
+
+/// A probe the save carries unanswered keeps what the credit of the first request after a restart reads: its coverage,
+/// its entry, its model, its speed and its unit. The requests ask fast, since the upstream shares no cached prefix
+/// across speeds and a probe restored at the other speed credits nothing.
+#[tokio::test]
+async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_save_kept_unanswered() {
+    let mut r = rig(on_disk()).await;
+    let fast = fast_body();
+    r.up.push_credential_rule(A, "/v1/messages", fast_read_back());
+    r.observe_with("main", &fast).await;
+    r.up.push_credential_rule(A, "/v1/messages", fast_read_back());
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.advance(40_000);
+    r.up.push_credential_rule(A, "/v1/messages", fast_read_back());
+    r.observe_with("main", &fast).await;
+    assert_eq!(
+        r.view("main").credited_today,
+        1,
+        "the request at 310 s came past the first request's entry and read the entry the probe at 270 s kept"
+    );
+}
+
+/// A probe the idle limit leaves pending keeps what the credit of the first request after a restart reads through the
+/// save: its coverage, its entry, its model, its speed and its unit. The requests ask fast, as in the case of the
+/// probe saved unanswered.
+#[tokio::test]
+async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_idle_limit_left_pending()
+{
+    let mut r = rig(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        policy: KeepalivePolicy {
+            max_idle_seconds: 500,
+            ..RigSpec::default().policy
+        },
+        ..on_disk()
+    })
+    .await;
+    let fast = fast_body();
+    r.up.push_credential_rule(A, "/v1/messages", fast_read_back());
+    r.observe_with("main", &fast).await;
+    r.up.push_credential_rule(A, "/v1/messages", fast_read_back());
+    r.advance(270_000);
+    r.step().await;
+    r.advance(270_000);
+    r.step().await;
+    assert_eq!(
+        r.view("main").cause,
+        Reason::IdleLimit,
+        "the idle limit left the probe pending"
+    );
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.advance(5_000);
+    r.up.push_credential_rule(A, "/v1/messages", fast_read_back());
+    r.observe_with("main", &fast).await;
+    assert_eq!(
+        r.view("main").credited_today,
+        1,
+        "the request at 545 s came past the first request's entry and inside the entry the probe at 270 s kept to 570 s"
+    );
+}
+
 /// A saved session of record version 2 carries a probe's dollars in place of its usage, its account tier, its
 /// instant and its band, so nothing would settle its waste under the cells and the revision the probe ran at: the
 /// load drops it whole.
