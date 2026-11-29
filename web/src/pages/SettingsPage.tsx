@@ -53,11 +53,11 @@ const ENV_TERMS: Record<SnippetName, { body: string; term: string }> = {
   },
   PLAN: {
     term: 'PLAN',
-    body: 'Holds max or pro.',
+    body: 'Holds "max" or "pro".',
   },
   PRIVATE_HOSTS: {
     term: 'PRIVATE_HOSTS',
-    body: "Holds no, or yes for a hosts file of each start's own on Linux, read under SETUP=redirect alone.",
+    body: 'Holds "no", or "yes" for a hosts file of each start\'s own on Linux, read under SETUP=redirect alone.',
   },
   PROXY_URL: {
     term: 'PROXY_URL',
@@ -69,7 +69,7 @@ const ENV_TERMS: Record<SnippetName, { body: string; term: string }> = {
   },
   SETUP: {
     term: 'SETUP',
-    body: `Holds proxy for "${SETUP_LABEL.proxy}", redirect for "${SETUP_LABEL.redirect}".`,
+    body: `Holds "proxy" for "${SETUP_LABEL.proxy}", "redirect" for "${SETUP_LABEL.redirect}".`,
   },
   _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL: {
     term: '_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1',

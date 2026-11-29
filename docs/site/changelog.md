@@ -120,6 +120,8 @@ the first release, 0.1.0.
   a browser that draws a classic scrollbar.
 - A pool warning's link stands in its sentence with no gap ahead of the period.
 - A failed call's toast draws above an open dialog.
+- The definitions of `PLAN`, `PRIVATE_HOSTS` and `SETUP` on the Settings view's client configuration card quote the
+  values that they hold.
 
 ## 0.1.0
 
