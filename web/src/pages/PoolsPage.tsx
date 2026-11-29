@@ -36,7 +36,7 @@ import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REAS
 import { defaultRegime, regimeOptions } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { fmtCompact, fmtDuration, fmtHours, fmtInt, fmtPct, fmtPeriodEnd, fmtShortTime, fmtUsd, messageOf, noun, plural, shortModel } from '@/lib/format';
-import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
+import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, type AccountListState, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
 import { failedFirst, refreshAttention, useAsync, useAttention, useLatest, useNow, useQueryFilters, useWeekReading, type Loaded } from '@/lib/hooks';
 import { POOL_CREATE_MARKS, POOL_RAIL } from '@/lib/poolRail';
 import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf, shedPreview, shedPreviewLine, slowDownPreview, slowDownPreviewLine, type FailoverPreset, type SheddingPreset } from '@/lib/presets';
@@ -1262,6 +1262,7 @@ export function PoolDialog({
   const accounts = accountsRead.data ?? [];
   // The Members group names a read that never answered in place of the table.
   const accountsFailed = failedFirst(accountsRead) ? accountsRead.error : null;
+  const accountsState: AccountListState = accountsFailed !== null ? 'failed' : accountsRead.data === null ? 'waiting' : 'landed';
   // Until the read answers or fails, no stored member is refused or marked unlisted.
   const accountsLoaded = accountsRead.data !== null || accountsRead.error !== null;
   const onRetryAccounts = accountsRead.reload;
@@ -1843,7 +1844,7 @@ export function PoolDialog({
           {accountsFailed !== null && <ErrorState title="The account list did not load" body={accountsFailed} retry={onRetryAccounts} />}
           {FEATURE_WORD_VALUES.map((feature) => {
             const chosen = form.featureAccounts[feature];
-            const options = featureAccountOptions(accounts, feature, poolNameOf, now, chosen);
+            const options = featureAccountOptions(accounts, feature, poolNameOf, now, chosen, accountsState);
             const account = chosen === null ? undefined : accounts.find((a) => a.id === chosen);
             return (
               <Field key={feature} label={FEATURE_LABEL[feature]} hint={account && featureStandingLine(account, now)}>

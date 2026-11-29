@@ -332,10 +332,23 @@ export interface FeatureAccountOption {
   label: string;
 }
 
+/** What a dialog knows of the account list: no read has landed, one landed, or the first read failed. */
+export type AccountListState = 'failed' | 'landed' | 'waiting';
+
+/**
+ * The words behind a stored account's id where the options lack it. Null under a failed read, where the error state
+ * above the selects says why the list is missing.
+ */
+export function unlistedWords(list: AccountListState): string | null {
+  return list === 'waiting' ? 'waiting for the account list' : list === 'landed' ? 'not listed' : null;
+}
+
 /** The accounts a feature's selection can name: each OAuth account in the order of the labels, with its pool
  * behind the label, disabled where its grants lack the feature or where it cannot serve a feature call at `now`,
- * with the reason behind the pool, the scope's where both hold. An API-key account is left out. */
-export function featureAccountOptions(accounts: readonly Account[], feature: FeatureWord, poolNameOf: (account: Account) => string | null, now: number, selected: string | null = null): FeatureAccountOption[] {
+ * with the reason behind the pool, the scope's where both hold. An API-key account is left out. A `selected` id the
+ * options lack reads as waiting while `list` has not landed, as not listed where the landed list lacks it, and by its
+ * id alone under a failed read. */
+export function featureAccountOptions(accounts: readonly Account[], feature: FeatureWord, poolNameOf: (account: Account) => string | null, now: number, selected: string | null = null, list: AccountListState = 'landed'): FeatureAccountOption[] {
   const options = accounts
     .filter(isSubscription)
     .sort((a, b) => a.label.localeCompare(b.label))
@@ -347,13 +360,14 @@ export function featureAccountOptions(accounts: readonly Account[], feature: Fea
     });
   // A select whose value matches no option draws its first, so a stored choice the list lacks keeps an option of
   // its own.
-  return selected === null || options.some((o) => o.accountId === selected) ? options : [...options, unlistedFeatureOption(selected)];
+  return selected === null || options.some((o) => o.accountId === selected) ? options : [...options, unlistedFeatureOption(selected, list)];
 }
 
-/** The option for a selected account the options lack, the list not there yet or without the id, so the stored
- * choice still shows. */
-function unlistedFeatureOption(accountId: string): FeatureAccountOption {
-  return { accountId, disabled: false, label: `${accountId} (not listed)` };
+/** The option for a selected account the options lack, so the stored choice still shows: its id with the words of
+ * the list's state behind it, waiting or not listed, and the id alone under a failed read. */
+function unlistedFeatureOption(accountId: string, list: AccountListState): FeatureAccountOption {
+  const words = unlistedWords(list);
+  return { accountId, disabled: false, label: words === null ? accountId : `${accountId} (${words})` };
 }
 
 const ACCOUNT_VALUE = 'account:';

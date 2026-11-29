@@ -124,6 +124,8 @@ the first release, 0.1.0.
   values that they hold.
 - A reset dialog on the Quota view that opens on its confirmation announces to a screen reader that the reset has
   nothing to clear yet.
+- The Features selects of the key dialog and the pool dialog name a stored account as waiting until the account list
+  lands, and by its id alone when the list fails to load.
 
 ## 0.1.0
 

@@ -12058,6 +12058,40 @@ await forView('/keys', async () => {
     missing: [failed ? 'the failure drawn' : 'no failure drawn', read ? 'read again' : 'the notice stands or no entry landed', `${rows} entries drawn, ${answered} answered`],
   });
 });
+// A failed read of the key dialog's account list draws its error state above the selects, so a stored account and the
+// inherited one read their ids alone. The mock's laptop, which names contract for Artifacts and inherits reserve from
+// the pool all for Connectors, and whose edit is canceled.
+await forView('/keys', async () => {
+  const page = await mount('/keys', { now: CLOCK_ORIGIN });
+  const outage = failCalls({ listAccounts: '/admin/accounts' }, 'the registry is unavailable');
+  let read;
+  try {
+    [...page.container.querySelectorAll('.card--table tbody tr')].find((r) => r.children[0]?.querySelector('b')?.textContent?.trim() === 'laptop')?.querySelector('.menu__trigger')?.click();
+    await page.settle(120);
+    [...page.container.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === 'Edit')?.click();
+    await page.settle(400);
+    const dlg = openDialogs(page).pop() ?? null;
+    rail(dlg, 'features')?.click();
+    await page.settle(100);
+    const features = group(dlg, 'claude.ai features');
+    const selectOf = (label) => features?.querySelector(`select[aria-label="${label}"]`) ?? null;
+    read = {
+      artifacts: selectOf('Artifacts')?.selectedOptions[0]?.textContent ?? null,
+      connectors: selectOf('Connectors')?.options[0]?.textContent ?? null,
+      failed: features?.querySelector('.empty--error .empty__title')?.textContent ?? null,
+    };
+    buttonIn(dlg, 'Cancel')?.click();
+    await page.settle(200);
+  } finally {
+    outage.restore();
+  }
+  page.unmount();
+  results.push({
+    name: '/keys under a failed account read a stored feature account and the inherited one read their ids alone',
+    ok: JSON.stringify(read) === JSON.stringify({ artifacts: 'contract', connectors: 'Inherit (reserve)', failed: 'The account list did not load' }),
+    missing: [JSON.stringify(read)],
+  });
+});
 await forView('/keys', async () => {
   const page = await mount('/keys', { now: CLOCK_ORIGIN });
   const spy = countCalls('listKeys');

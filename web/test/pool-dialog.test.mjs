@@ -153,6 +153,16 @@ test("a stored member's row waits disabled for the account list, then the list's
   assert.deepEqual(read(missing), { badge: 'not listed', checked: true, disabled: false, title: null }, 'the member the list lacks keeps its ticked row, enabled and marked');
 });
 
+test('a stored feature account reads as waiting while the account list is out', async () => {
+  const pool = { ...pools[0], featureAccounts: { artifacts: 'studio', connectors: null } };
+  const { container, draw } = mount();
+  await draw(poolDialog({ accounts: accountsRead(null), pool }));
+  const select = fieldIn(container, 'Artifacts')?.querySelector('select');
+  assert.equal(select?.value, 'account:studio', 'the stored choice, never None (refused)');
+  const option = [...(select?.options ?? [])].find((o) => o.value === 'account:studio');
+  assert.equal(option?.textContent ?? null, 'studio (waiting for the account list)');
+});
+
 test('a stored feature account the list lacks stays shown and marked', async () => {
   const pool = { ...pools[0], featureAccounts: { artifacts: 'retired', connectors: null } };
   const { container, draw } = mount();
@@ -195,6 +205,23 @@ test('a key that inherits an account that cannot serve draws the line under Inhe
   assert.equal(artifacts.querySelector('.field__hint'), null, 'an account that serves draws no line');
 });
 
+test("a key's named feature account and its inherited one read as waiting while the account list is out", async () => {
+  // A read that never settles holds the dialog where an empty list would read as a list without either account.
+  api.listAccounts = () => new Promise(() => {});
+  const pool = { ...pools[0], featureAccounts: { artifacts: null, connectors: 'reserve' } };
+  const desktop = (await mock.listKeys()).find((k) => k.id === 'desktop');
+  assert.ok(desktop, 'the mock holds the desktop key');
+  const key = { ...desktop, featureAccounts: { artifacts: { accountId: 'contract', mode: 'account' }, connectors: { accountId: null, mode: 'inherit' } }, poolId: pool.id };
+  const { container, draw } = mount();
+  await draw(h(KeyDialog, { existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools: [pool] }));
+  const artifacts = fieldIn(container, 'Artifacts')?.querySelector('select');
+  const connectors = fieldIn(container, 'Connectors')?.querySelector('select');
+  assert.deepEqual(
+    [[...(artifacts?.options ?? [])].find((o) => o.value === 'account:contract')?.textContent ?? null, connectors?.options[0]?.textContent ?? null],
+    ['contract (waiting for the account list)', 'Inherit (reserve, waiting for the account list)'],
+  );
+});
+
 test('a pool dialog whose account list failed draws the failure with its retry, and no member row waits', async () => {
   const pool = pools.find((p) => p.members.length > 0);
   assert.ok(pool, 'the mock holds a pool with members');
@@ -207,6 +234,14 @@ test('a pool dialog whose account list failed draws the failure with its retry, 
   assert.equal(members?.querySelectorAll('.members-table input[type="checkbox"][disabled][title="Waiting for the account list"]').length, 0, 'no stored member waits for a list that failed');
   act(() => failed?.querySelector('button')?.click());
   assert.equal(reloads, 1, 'Try again reads the list again');
+});
+
+test('a stored feature account reads its id alone when the account list failed', async () => {
+  const pool = { ...pools[0], featureAccounts: { artifacts: 'studio', connectors: null } };
+  const { container, draw } = mount();
+  await draw(poolDialog({ accounts: { data: null, error: 'HTTP 503', reload() {} }, pool }));
+  const option = [...(fieldIn(container, 'Artifacts')?.querySelector('select')?.options ?? [])].find((o) => o.value === 'account:studio');
+  assert.equal(option?.textContent ?? null, 'studio');
 });
 
 test("the key override is unbounded with the floor's sentence until the page hands the limit down as a prop", async () => {
