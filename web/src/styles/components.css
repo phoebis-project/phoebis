@@ -1558,8 +1558,10 @@ textarea.input {
   opacity: 0.5;
 }
 
-/* A link inside a group's sentence reads as one of its words, so it takes no side padding. */
-.dialog-group .link-btn {
+/* A link inside a sentence of the dialog, a group's or a warning strip's, reads as one of its words, so it takes no
+   side padding. */
+.dialog-group .link-btn,
+.pool-warnings .link-btn {
   padding: 0;
 }
 
