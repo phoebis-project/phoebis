@@ -1,6 +1,6 @@
 import type { Usage } from '@/api/types';
 import { TOKEN_SERIES } from '@/components/charts/theme';
-import { fmtInt, tokensTotal } from '@/lib/format';
+import { fmtInt, plural, tokensTotal } from '@/lib/format';
 
 export interface TokenSegment {
   count: number;
@@ -12,6 +12,10 @@ export interface TokenSegment {
 
 /** The routes answer one output sum, so each view that splits it into thinking and plain output reads the rest here. */
 export const plainOutputOf = (t: { output: number; thinking: number }): number => Math.max(0, t.output - t.thinking);
+
+/** The sentence on what the legend's Output leaves out: the request's whole output count and its thinking share. */
+export const outputHover = (usage: Pick<Usage, 'output' | 'thinking'>): string =>
+  `Output is ${plural(usage.output, 'token')} in all, ${fmtInt(usage.thinking)} of them thinking.`;
 
 /** The counts behind the Tokens chart's kinds: the plain output is the output less its thinking share. */
 const countsOf = (usage: Usage): Record<TokenSegment['key'], number> => ({
@@ -34,11 +38,15 @@ export function tokenSegments(usage: Usage): TokenSegment[] {
   return TOKEN_SERIES.filter((s) => counts[s.key] > 0).map((s) => ({ count: counts[s.key], key: s.key, label: s.label, share: counts[s.key] / total, slot: s.slot }));
 }
 
-/** The bar's spoken label: the total and each kind's count, "no tokens" at zero. */
+/**
+ * The bar's spoken label: the total and each kind's count, "no tokens" at zero. Where the request holds output, the
+ * legend's hover on the output follows, since a screen reader reads the track's label and none of its segments' titles.
+ */
 export function tokenBarLabel(usage: Usage): string {
   const total = tokensTotal(usage);
   if (total <= 0) return 'no tokens';
-  return `${fmtInt(total)} tokens: ${tokenSegments(usage)
+  const kinds = `${fmtInt(total)} tokens: ${tokenSegments(usage)
     .map((s) => `${s.label} ${fmtInt(s.count)}`)
     .join(', ')}`;
+  return usage.output > 0 ? `${kinds}. ${outputHover(usage)}` : kinds;
 }

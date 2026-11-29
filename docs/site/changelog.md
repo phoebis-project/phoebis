@@ -126,6 +126,8 @@ the first release, 0.1.0.
   nothing to clear yet.
 - The Features selects of the key dialog and the pool dialog name a stored account as waiting until the account list
   lands, and by its id alone when the list fails to load.
+- The request drawer's Usage table keeps Server tool calls and Estimated cost, and the token bar's Thinking and Output
+  legend rows and segments name the whole output count on hover.
 
 ## 0.1.0
 

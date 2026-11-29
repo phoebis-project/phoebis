@@ -9659,8 +9659,8 @@ async function fastLane(theme, path) {
  * in dollars draws no chip there, which is recorded). The mock pass
  * reads them again on the story's plan-funded Fable answer, whose chips read the figure in the Ultra week, the plan,
  * then a 5-hour, a 7-day and a Fable week share in that order. The Phases
- * legend lists the seven phases, and the token bar draws a segment wherever the Usage table holds tokens (a request
- * that ended with no answer holds none and draws none). A request that ended with no answer draws no chip, so then the
+ * legend lists the seven phases, and the token bar draws a segment wherever its spoken label counts tokens (a request
+ * that ended with no answer counts none and draws none). A request that ended with no answer draws no chip, so then the
  * chips are read on the newest request that answered 200. The router's seeded answers name no stop reason, speed or
  * region, so there the ids' chips carry that measure. Scrolled up to 600 px at 1280 by 800, the drawer's top stands at
  * or under the section bar's bottom, with the scroll recorded, and a page that does not scroll fails the mock pass
@@ -9776,10 +9776,9 @@ async function requestDrawerCompact(theme) {
                 wrap: wrap.scrollWidth,
               }
             : null,
-        // The Usage table's six token rows summed, the figure a zero segment count is judged against.
-        tokens: [...document.querySelectorAll('.drawer .usage-table tr')]
-          .filter((tr) => ['Input (uncached)', 'Cache read', 'Cache write, 5m', 'Cache write, 1h', 'Output, thinking', 'Output, plain'].includes(tr.children[0]?.textContent?.trim() ?? ''))
-          .reduce((n, tr) => n + Number((tr.querySelector('.num')?.textContent ?? '0').replace(/,/g, '')), 0),
+        // The total that leads the bar's spoken label, the figure a zero segment count is judged against. The label
+        // works it out from the usage alone, while the legend counts the segments, and reads "no tokens" at 0.
+        tokens: Number((/^([\d,]+) tokens\b/.exec(document.querySelector('.drawer .token-bar__track')?.getAttribute('aria-label') ?? '')?.[1] ?? '0').replace(/,/g, '')),
       };
     });
   let chips = 0;

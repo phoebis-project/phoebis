@@ -40,7 +40,6 @@ import { TRANSFORMATION_KEYS, transformationLabel, transformationOrder } from '@
 import { costCellOf, costHeaderTitle, type CostTable, type CostUnit, costUnitOf, FREE_SHARE_TITLE, FUNDING_WORD, heldWords, NO_SHARE_TITLE, orderedTokens, requestCostUnit, requestHintArgs, requestOrder, revisionsTitle } from '@/lib/requests';
 import { requestsWiden } from '@/lib/requestsLink';
 import { type Chip, logHref, requestLink, words } from '@/lib/routingLog';
-import { plainOutputOf } from '@/lib/tokenBar';
 import type { UnitPosition } from '@/lib/unit';
 
 // `fill` marks the columns the table draws `col-fill`, so the table takes its content width when none of them shows.
@@ -719,30 +718,6 @@ function RequestDrawer({ context, guardrails, request, requestId, now, onClose, 
             <TokenBar usage={r.usage} />
             <table className="table usage-table">
               <tbody>
-                <tr>
-                  <td>Input (uncached)</td>
-                  <td className="right num">{fmtInt(r.usage.input)}</td>
-                </tr>
-                <tr>
-                  <td>Cache read</td>
-                  <td className="right num">{fmtInt(r.usage.cacheRead)}</td>
-                </tr>
-                <tr>
-                  <td>Cache write, 5m</td>
-                  <td className="right num">{fmtInt(r.usage.cacheWrite5m)}</td>
-                </tr>
-                <tr>
-                  <td>Cache write, 1h</td>
-                  <td className="right num">{fmtInt(r.usage.cacheWrite1h)}</td>
-                </tr>
-                <tr>
-                  <td>Output, thinking</td>
-                  <td className="right num">{fmtInt(r.usage.thinking)}</td>
-                </tr>
-                <tr>
-                  <td>Output, plain</td>
-                  <td className="right num">{fmtInt(plainOutputOf(r.usage))}</td>
-                </tr>
                 <tr>
                   <td>Server tool calls</td>
                   <td className="right num">

@@ -13713,7 +13713,7 @@ await m.navigate(`/requests/${laptopRow.id}`);
   // The titles are read as titles, since the Outcome row and the bodies' Request block would carry two of the words.
   // The drawer draws no body text, so the bodies' needles are read from what Copy all hands over.
   const titles = [...m.container.querySelectorAll('.drawer .section-title')].map((h) => h.textContent?.trim() ?? '');
-  const needles = ['Session', 'Agent', 'succeeded', 'Cache read', 'Cache write, 5m', 'Cache write, 1h', 'Output, thinking', 'Output, plain', 'Server tool calls', 'Estimated cost', 'Response'];
+  const needles = ['Session', 'Agent', 'succeeded', 'Server tool calls', 'Estimated cost', 'Response'];
   const [request = ''] = await copiedByCopyAll(bodyBlockOf(m, 'Request')?.querySelector('.body-block__head'));
   const [response = ''] = await copiedByCopyAll(bodyBlockOf(m, 'Response')?.querySelector('.body-block__head'));
   const bodyNeedles = [
@@ -13755,26 +13755,33 @@ await m.navigate(`/requests/${laptopRow.id}`);
   }
 }
 {
-  // The bar's labels are the Tokens chart's and the table's rows spell their own, so the map pairs each legend
-  // entry with the row it must equal. The plain output is the table's own reading, the output less its thinking.
-  const ROW_OF = { 'Cache read': 'Cache read', 'Cache write 1h': 'Cache write, 1h', 'Cache write 5m': 'Cache write, 5m', Output: 'Output, plain', Thinking: 'Output, thinking', 'Uncached input': 'Input (uncached)' };
+  // The legend's counts are read against the opened request's own usage, its plain output the output less its thinking.
   const ORDER = ['Uncached input', 'Cache read', 'Cache write 5m', 'Cache write 1h', 'Thinking', 'Output'];
   const u = laptopRow.usage;
   const counts = { 'Cache read': u.cacheRead, 'Cache write 1h': u.cacheWrite1h, 'Cache write 5m': u.cacheWrite5m, Output: Math.max(0, u.output - u.thinking), Thinking: u.thinking, 'Uncached input': u.input };
   const kinds = Object.values(counts).filter((n) => n > 0).length;
   const total = u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h + u.output;
-  const tableOf = (label) => [...m.container.querySelectorAll('.drawer .usage-table tr')].find((tr) => tr.children[0]?.textContent?.trim() === label)?.querySelector('.num')?.textContent?.trim() ?? null;
-  const legend = [...m.container.querySelectorAll('.drawer .token-bar__legend li')].map((li) => ({ count: li.querySelector('.num')?.textContent?.trim() ?? null, label: li.children[1]?.textContent?.trim() ?? '' }));
-  const matched = legend.every((l) => l.count !== null && l.count === tableOf(ROW_OF[l.label]));
+  const legend = [...m.container.querySelectorAll('.drawer .token-bar__legend li')].map((li) => ({ count: li.querySelector('.num')?.textContent?.trim() ?? null, label: li.children[1]?.textContent?.trim() ?? '', title: li.getAttribute('title') }));
+  const matched = legend.every((l) => l.count !== null && l.count === counts[l.label]?.toLocaleString('en-US'));
   const segments = m.container.querySelectorAll('.drawer .token-bar__seg').length;
   const aria = m.container.querySelector('.drawer .token-bar__track')?.getAttribute('aria-label') ?? '';
   // A segment's title names its kind, so its width is read against that kind's share of the row's tokens.
   const widths = [...m.container.querySelectorAll('.drawer .token-bar__seg')].map((seg) => ({ label: seg.getAttribute('title')?.split(':')[0] ?? '', width: parseFloat(seg.style.width) }));
   const sized = widths.length === kinds && widths.every((w) => w.label in counts && Math.abs(w.width - (counts[w.label] / total) * 100) < 0.01);
+  // The legend's Output is the output less its thinking, so the two kinds that split the output carry the whole count:
+  // the sentence the spoken label ends on stands as the Thinking and Output rows' title and behind their segments'
+  // lead, and on no other row or segment. It is read off the label, so no words are pinned here.
+  const SPLIT = ['Thinking', 'Output'];
+  const sentence = aria.includes('. ') ? aria.slice(aria.indexOf('. ') + 2) : '';
+  const titles = [...m.container.querySelectorAll('.drawer .token-bar__seg')].map((seg) => seg.getAttribute('title') ?? '');
+  const placed =
+    sentence !== '' &&
+    legend.every((l) => (SPLIT.includes(l.label) ? l.title === sentence : l.title === null)) &&
+    titles.every((t) => (SPLIT.includes(t.split(':')[0]) ? t.endsWith(`. ${sentence}`) : !t.includes(sentence)));
   results.push({
-    name: "/requests the token bar's segments count the kinds with tokens, each as wide as its share, and its legend's counts equal the Usage table's",
-    ok: kinds > 0 && segments === kinds && sized && JSON.stringify(legend.map((l) => l.label)) === JSON.stringify(ORDER) && matched && aria.startsWith(`${total.toLocaleString('en-US')} tokens`),
-    missing: [`${segments} segments for ${kinds} kinds`, JSON.stringify(widths), JSON.stringify(legend), aria],
+    name: "/requests the token bar's segments count the kinds with tokens, each as wide as its share, its legend's counts equal the opened request's usage, and its Thinking and Output rows and segments carry the label's last sentence",
+    ok: kinds > 0 && segments === kinds && sized && JSON.stringify(legend.map((l) => l.label)) === JSON.stringify(ORDER) && matched && aria.startsWith(`${total.toLocaleString('en-US')} tokens`) && placed,
+    missing: [`${segments} segments for ${kinds} kinds`, JSON.stringify(widths), JSON.stringify(legend), aria, JSON.stringify(titles)],
   });
 }
 {

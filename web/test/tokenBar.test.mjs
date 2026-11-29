@@ -29,6 +29,6 @@ test('a request with no tokens has no segment and a "no tokens" label', () => {
 });
 
 test("the label names the total and each kind's count", () => {
-  assert.equal(d.tokenBarLabel(FILLED), '520 tokens: Uncached input 100, Cache read 300, Cache write 1h 50, Thinking 20, Output 50');
+  assert.equal(d.tokenBarLabel(FILLED), '520 tokens: Uncached input 100, Cache read 300, Cache write 1h 50, Thinking 20, Output 50. Output is 70 tokens in all, 20 of them thinking.');
   assert.equal(d.tokenBarLabel({ ...EMPTY, cacheRead: 12_345 }), '12,345 tokens: Cache read 12,345');
 });
