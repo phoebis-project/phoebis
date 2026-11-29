@@ -480,18 +480,19 @@ account's obstacle names an end, and that end lies before the pin's idle expiry,
 affinity TTL. Otherwise it is placed as a portable request is, and the placement writes the session's pin on the new
 account. That account refuses the search results once, and the refusal releases the pin that the placement wrote, under
 the reason `client_error`. The client then drops the search results and sends the request again. The session holds no
-pin by then, so the router places that request afresh, with the pool's median burn in place of the session's own. A
-request of the second class waits for its account whatever the obstacle, and it stays bound past the pin's idle expiry:
-for 7 days after the pin's last use it goes to that account alone, and while the account cannot serve, it is answered
-with that account's own exhaustion. A request of the second class for a model with a week of its own, on an account
-whose allowance for that model is spent in its week or in a shared window, is refused under the overage policies `never`
-and `prefer_plan`: with `429` `accounts_exhausted` and the reset of the spent window where that window names one, and
-with `503` `accounts_unavailable` where it names none. Under `allow` it goes to the account unless its extra usage reads
-as blocked. A token count and a probe of such a session keep their pin's account. The router refuses on its own reading
-of the windows, so a window that was reset early stays refused until the next reading. A side request of the session
-that holds no reference is placed for itself meanwhile and leaves that binding. A non-portable request that nothing
-binds runs the normal selection instead, and the account-scoped reference it carries may then not resolve: with affinity
-off, for the first class with no live pin, and for the second class behind those 7 days, once its account has left the
+pin by then, so the router places that request afresh, with the session's own burn where a move rule wrote the released
+pin and with the pool's median burn where the placement replaced the live pin. A request of the second class waits for
+its account whatever the obstacle, and it stays bound past the pin's idle expiry or its release at a client error: for 7
+days after the pin's last use it goes to that account alone, and while the account cannot serve, it is answered with
+that account's own exhaustion. A request of the second class for a model with a week of its own, on an account whose
+allowance for that model is spent in its week or in a shared window, is refused under the overage policies `never` and
+`prefer_plan`: with `429` `accounts_exhausted` and the reset of the spent window where that window names one, and with
+`503` `accounts_unavailable` where it names none. Under `allow` it goes to the account unless its extra usage reads as
+blocked. A token count and a probe of such a session keep their pin's account. The router refuses on its own reading of
+the windows, so a window that was reset early stays refused until the next reading. A side request of the session that
+holds no reference is placed for itself meanwhile and leaves that binding. A non-portable request that nothing binds
+runs the normal selection instead, and the account-scoped reference it carries may then not resolve: with affinity off,
+for the first class with no live pin, and for the second class behind those 7 days, once its account has left the
 registry.
 
 Every decision is recorded in full, with what the engine read in the order it read it, and read in the console's
@@ -999,14 +1000,15 @@ that a fallback credit token hands to the account that issued the token leaves t
 failover's landing, which reads no pin, leaves that prefix out of its body's write too, and so does each placement that
 replaces a live pin released off its account or left behind by its pool, the hand-off that a fallback credit token makes
 off an account past its subscription end among them, while a fresh session's placement and the placement of an agent
-whose pin expired for idleness price their whole body. A shedding round reads each pin other than its request's own, and
-the Sessions route each pin, by the one static boundary that the pin names, the end of its static prefix, so they
-subtract only at a destination that holds the pin's whole static prefix. A move that a helper call fires reads its
-session's pin the same way, by the boundary and the cache lane that the pin names. The router keeps these boundaries in
-memory, so after a restart a move prices the whole prompt until new answers report them. The shedding round reads each
-pin's move at the destination its gate finds for the pin: it orders its pins by that rewrite plus the thinking the move
-drops, counted at the weight of output, and prices a warm pin's move at both shares and a cold pin's at the dropped
-thinking's share, while the `rewrite` of a planned move in the round's record reads the write alone.
+whose pin expired for idleness or was released at a client error price their whole body. A shedding round reads each pin
+other than its request's own, and the Sessions route each pin, by the one static boundary that the pin names, the end of
+its static prefix, so they subtract only at a destination that holds the pin's whole static prefix. A move that a helper
+call fires reads its session's pin the same way, by the boundary and the cache lane that the pin names. The router keeps
+these boundaries in memory, so after a restart a move prices the whole prompt until new answers report them. The
+shedding round reads each pin's move at the destination its gate finds for the pin: it orders its pins by that rewrite
+plus the thinking the move drops, counted at the weight of output, and prices a warm pin's move at both shares and a
+cold pin's at the dropped thinking's share, while the `rewrite` of a planned move in the round's record reads the write
+alone.
 
 ### Slow-down
 

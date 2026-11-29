@@ -1401,7 +1401,8 @@ pub(crate) enum Figures<'a> {
     Lapsed(&'a LapsedAgentRow, &'a [PinRow]),
 }
 
-/// Whether a lapsed agent's record kept a burn: a pin that left before an answer with usage renewed it holds each copy
+/// Whether a lapsed agent's record kept a burn: a pin that took no burn at its placement, from the row that a move or a
+/// failover took off its source or from a record, and that left before an answer with usage renewed it holds each copy
 /// at zero.
 fn kept_burn(kept: &LapsedAgentRow) -> bool {
     [
@@ -2592,10 +2593,10 @@ fn run(
         pin = None;
         expired = own_key.clone();
     }
-    // Past the idle expiry the account that holds the state answers for a bound request as a live pin's account does
-    // above: with its own obstacle outside the eligible set, and with the spent window's answer inside it where
-    // `spent_fence` refuses the request. The row or the record stays, so the bind keeps its start at the pin's last
-    // use.
+    // Past the idle expiry or a release at a client error the account that holds the state answers for a bound request
+    // as a live pin's account does above: with its own obstacle outside the eligible set, and with the spent window's
+    // answer inside it where `spent_fence` refuses the request. The row or the record stays, so the bind keeps its
+    // start at the pin's last use.
     if let Some(account_id) = bound {
         let exhaustion = if bound_to.is_none() {
             let own = own_obstacle(state, snapshot, pool, request, account_id);
@@ -8114,9 +8115,10 @@ fn subscription_ended(snapshot: &RegistrySnapshot, account_id: &str, now: i64) -
 /// set under the incarnation that answered the refusal, and under its in-flight cap unless the live pin is already
 /// there, since a renewal reads no cap. A count creates no pin and follows its pin, a probe warms the pin it was sent
 /// for, a request that `follows_bound` follows the pin of a session that holds account state as a count does, and the
-/// binding of a non-portable request is decided at the bind past the pin's idle expiry ahead of this read or at step 3
-/// behind it, whether it holds or a request bound by web search results alone leaves it, so none of them reads a
-/// credit. `credit_unread` is that reading, which the selection hands the relay as `Selection::credit_unread`.
+/// binding of a non-portable request is decided at the bind past the pin's idle expiry or its release at a client error
+/// ahead of this read or at step 3 behind it, whether it holds or a request bound by web search results alone leaves
+/// it, so none of them reads a credit. `credit_unread` is that reading, which the selection hands the relay as
+/// `Selection::credit_unread`.
 fn credit_candidate<'a>(
     request: &SelectRequest,
     credit_unread: bool,
