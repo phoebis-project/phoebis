@@ -3,9 +3,11 @@ on:
   # No push starts this workflow: the image build prints the event that started the run, and a push event holds the
   # pusher's account address.
   # A pull request that touches the image's or the static binary's inputs builds amd64 without pushing, so a broken
-  # Dockerfile or cross build is caught before a release runs it. The list holds what Tests does not build. A member's
-  # manifest stays in it, since a feature change can pull in C code with no change to Cargo.lock, and a workspace
-  # member outside crates/ adds its own line.
+  # Dockerfile or cross build is caught before a release runs it. Tests builds and tests the sources on each pull
+  # request, so the list leaves them out, and a change to a file outside it gets its release build with the next dry
+  # run. A member's manifest stays in it, since a feature change can pull in C code with no change to Cargo.lock, and
+  # a workspace member outside crates/ adds its own line. The three web/ files stay in it, since the image runs npm ci
+  # from the two package files under the node stage's Node and the binary job takes its Node from web/.nvmrc.
   pull_request:
     paths:
       - .dockerignore
@@ -25,7 +27,7 @@ on:
     types: [published]
   # The dry run: every platform is built and smoked, nothing is pushed.
   workflow_dispatch:
-# Read-only by default; each job that reaches the registry names the scope it needs.
+# Read-only by default, and each job that reaches the registry or the release names the scope it needs.
 permissions:
   contents: read
 concurrency:
@@ -60,6 +62,8 @@ jobs:
           form='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
           printf '%s' "$version" | grep -Eq "$form" \
             || { echo "Cargo.toml states a workspace version that is not X.Y.Z or X.Y.Z-suffix"; exit 1; }
+          # The heading is compared as fixed text and never as a pattern: a line matches where it is the heading or
+          # goes on behind it with a space.
           section() {
             awk -v heading="## $1" '$0 == heading || index($0, heading " ") == 1 { found = 1 } END { exit !found }' \
               docs/site/changelog.md
@@ -68,7 +72,7 @@ jobs:
           amd64+='"target":"x86_64-unknown-linux-musl"}'
           arm64='{"platform":"linux/arm64","runner":"ubuntu-24.04-arm","slug":"linux-arm64",'
           arm64+='"target":"aarch64-unknown-linux-musl"}'
-          # ghcr.io accepts lower-case names only; GITHUB_REPOSITORY keeps the owner's spelling.
+          # ghcr.io accepts lower-case names only, and GITHUB_REPOSITORY keeps the owner's spelling.
           registry_image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "registry_image=$registry_image" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" = release ]; then
@@ -200,7 +204,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.guard.outputs.matrix) }}
     # Both triples build on the amd64 runner: cross's target images are amd64, and cross compiling the arm64 asset
-    # there is what the tool is for; the smoke below runs each asset on its own platform.
+    # there is what the tool is for. The smoke below runs each asset on its own platform.
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -365,13 +369,14 @@ jobs:
             || { cat "$tmp/status.txt"; echo "status exited non-zero"; exit 1; }
           head -n 1 "$tmp/status.txt" | grep -q ', ready$' \
             || { cat "$tmp/status.txt"; echo "status's first line does not end in ready"; exit 1; }
-          # The two copies and the manifest land on the volume; backup creates the missing parent.
+          # The two copies and the manifest land on the volume, and backup creates the missing parent.
           docker exec phoebis-smoke phoebis backup --to /var/lib/phoebis/backups/smoke
           # A second, short container with a certificate pair on the admin listener, generated here: the image must
           # terminate TLS with an operator's pair and serve the console shell to a client that trusts that certificate.
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=localhost \
             -addext subjectAltName=DNS:localhost,IP:127.0.0.1 -keyout "$tmp/admin.key" -out "$tmp/admin.pem" 2>/dev/null
-          chmod 0444 "$tmp/admin.pem" "$tmp/admin.key"   # uid 65532 reads both; the start warns about the key's mode
+          # uid 65532 reads both, and the start warns about the key's mode.
+          chmod 0444 "$tmp/admin.pem" "$tmp/admin.key"
           awk '{print} /^  listen: 0.0.0.0:8081$/ && !done {print "  tls:"; \
             print "    cert_file: /etc/phoebis/admin.pem"; print "    key_file: /etc/phoebis/admin.key"; done=1}' \
             deploy/config.container.yaml > "$tmp/config.tls.yaml"
@@ -431,7 +436,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          # The major-only tag would name 0.x releases that break each other; latest never names a prerelease.
+          # The major-only tag would name 0.x releases that break each other, and latest never names a prerelease.
           flavor: latest=false
           images: ${{ needs.guard.outputs.registry_image }}
           tags: |
@@ -448,8 +453,8 @@ jobs:
           while IFS= read -r tag; do [ -n "$tag" ] && args+=(-t "$tag"); done <<< "$TAGS"
           refs=()
           for digest in *; do refs+=("$IMAGE@sha256:$digest"); done
-          # The step ends here where the tags lack the version's own tag. Without this line the job would move latest
-          # and upload the archives of a version whose image has no tag.
+          # The step ends here where the tags lack the version's own tag. Without this line the job would write the
+          # other tags and upload the archives of a version that no image tag names.
           grep -qxF "$IMAGE:$VERSION" <<< "$TAGS"
           # The dry run prints the list that these references make and pushes nothing. Its output goes into a variable
           # rather than a pipe, so a dry run that fails ends the step with its own status. A list that lacks a platform
