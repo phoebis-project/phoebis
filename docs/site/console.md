@@ -1580,7 +1580,8 @@ companion session reads `seen 9s ago` while the mod reports, or `silent 2h 18m` 
 with the companion's sentence and the instant on hover. Agents counts the session's agents less the ones the mod
 released, main counted where no line names it, over the agents by word (`1 busy, 2 idle, 1 parked`). Model reads main's
 model, short with the id on hover, and a "+N" badge where N agents of the session are pinned on another model, its hover
-naming each agent with its model and account in the lines' order. Account links to the pinned account's page with its
+naming each agent by its label with its id, `reviewer (a1b2)`, or by the id alone where its companion reported no name
+and no description, with its model and account in the lines' order. Account links to the pinned account's page with its
 kind on hover, then the speed chip on a slowed session with the Quota view's hover, the warning badge `leaving` while a
 shedding round's mark stands on the session's pin, its hover naming the account the mark was made on and its window, and
 a "+N" for the agents pinned on another account. A session that a round's move or a failover's landing already took off

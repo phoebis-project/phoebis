@@ -28630,8 +28630,9 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   }
   {
     // Account: the pinned account as a link to its page with its kind's sentence on hover, then a neutral "+N" over the
-    // lines pinned on another account: the story's first session sits on primary with its two subagents on nightly
-    // (`sessionSpec[0]`'s subagents). A row with no account reads a dash.
+    // lines pinned on another account: the story's first session sits on primary with its two subagents on nightly,
+    // c21e and e4b7 (`STORY_AGENTS[0]` in mock/requests.ts), each line naming the label of the agent's reported facts
+    // (`sessionSpec[0]`) with its id behind it. A row with no account reads a dash.
     const accountOf = (s) => {
       const td = cellOf(s, 'Account');
       const link = td?.querySelector('a');
@@ -28645,7 +28646,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       ok:
         absent.length === 0 &&
         JSON.stringify({ ...story, plus: story.plus === null ? null : { ...story.plus, lines: [story.plus.lines[0], ...story.plus.lines.slice(1).sort()] } }) ===
-          JSON.stringify({ dash: null, href: '/accounts/primary', link: 'primary', plus: { cls: 'badge badge--neutral', lines: ['Agents on another account:', 'Trace the export job timeouts across the invoice and payout batch runs: claude-sonnet-5 on nightly', 'reviewer: claude-sonnet-5 on nightly'], text: '+2' }, title: 'Subscription account: quota windows apply' }) &&
+          JSON.stringify({ dash: null, href: '/accounts/primary', link: 'primary', plus: { cls: 'badge badge--neutral', lines: ['Agents on another account:', 'Trace the export job timeouts across the invoice and payout batch runs (e4b7): claude-sonnet-5 on nightly', 'reviewer (c21e): claude-sonnet-5 on nightly'], text: '+2' }, title: 'Subscription account: quota windows apply' }) &&
         JSON.stringify(registered) === JSON.stringify({ dash: '-', href: null, link: null, plus: null, title: null }),
       missing: [JSON.stringify(story), JSON.stringify(registered)],
     });
@@ -28938,7 +28939,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     const read = { account: plusOf('Account'), model: plusOf('Model') };
     const count = filtered.container.querySelector('.filter-bar__count')?.textContent ?? null;
     filtered.unmount();
-    const OTHERS = ['Trace the export job timeouts across the invoice and payout batch runs: claude-sonnet-5 on nightly', 'reviewer: claude-sonnet-5 on nightly'];
+    const OTHERS = ['Trace the export job timeouts across the invoice and payout batch runs (e4b7): claude-sonnet-5 on nightly', 'reviewer (c21e): claude-sonnet-5 on nightly'];
     const want = { account: { lines: ['Agents on another account:', ...OTHERS], text: '+2' }, model: { lines: ['Agents on another model:', ...OTHERS], text: '+2' } };
     results.push({
       name: '/sessions an Agents filter leaves the Model and Account +N counting every line on another model or account, and the count names the matching agents',
@@ -30070,8 +30071,14 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     twice?.click();
     await byActivity.settle(150);
     const detail = twice?.nextElementSibling?.classList.contains('srow__detail') ? twice.nextElementSibling : null;
+    // An Agent cell draws the id under a label and the id alone where no label stands, as the hover names the agent.
+    const nameOf = (cell) => {
+      const label = cell?.querySelector('.agent-cell__label')?.textContent?.trim();
+      const id = cell?.querySelector('.sub')?.textContent?.trim();
+      return id === undefined ? label : `${label} (${id})`;
+    };
     const lined = [...(detail?.querySelectorAll('table.agents-table > tbody > tr') ?? [])]
-      .map((l) => `${l.children[0]?.querySelector('.agent-cell__label')?.textContent?.trim()}: ${l.children[2]?.getAttribute('title') ?? l.children[2]?.querySelector(':scope > :not(.sub)')?.textContent?.trim()}`)
+      .map((l) => `${nameOf(l.children[0])}: ${l.children[2]?.getAttribute('title') ?? l.children[2]?.querySelector(':scope > :not(.sub)')?.textContent?.trim()}`)
       .filter((line) => hovered.includes(line));
     byActivity.unmount();
     results.push({ name: "/sessions the +N hover lists the agents pinned elsewhere in the expanded lines' order", ok: twiceSession !== undefined && hovered.length === 2 && JSON.stringify(lined) === JSON.stringify(hovered), missing: [JSON.stringify(hovered), JSON.stringify(lined)] });

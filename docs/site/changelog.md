@@ -137,6 +137,7 @@ the first release, 0.1.0.
   room, and one under `storage limit` that its evictions could not make room.
 - The Sessions view's badge for a pin that holds state on its account reads `bound`, and its hover no longer says that
   no rule moves such a pin.
+- The "+N" hover of a Sessions row names each agent with its id behind its label.
 
 ## 0.1.0
 

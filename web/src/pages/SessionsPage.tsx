@@ -861,7 +861,7 @@ function SessionRows({
   // matches the filters, a line `shownLines` holds.
   const placed = drawnLines.flatMap((l) => {
     const accountId = lineAccountOf(l);
-    return accountId !== null && l.model !== null ? [{ accountId, label: agentLabel(l.agentId, l.facts) ?? l.agentId, matched: shownLines.includes(l), model: l.model }] : [];
+    return accountId !== null && l.model !== null ? [{ accountId, label: withId(agentLabel(l.agentId, l.facts), l.agentId), matched: shownLines.includes(l), model: l.model }] : [];
   });
   const otherModels = placed.filter((l) => l.model !== session.model);
   const otherAccounts = placed.filter((l) => l.accountId !== session.accountId);
@@ -1575,7 +1575,8 @@ type OtherPin = { accountId: string; label: string; model: string };
 
 /**
  * "+2" beside a row's figure, hovering into `lead` and one line per agent that sits on another model or account, in the
- * accent tone where one of those agents matches the filter standing on its column.
+ * accent tone where one of those agents matches the filter standing on its column. A line names its agent by label and
+ * id, so two agents that report one label read apart.
  */
 function OtherPins({ accent, agents, lead }: { accent: boolean; agents: OtherPin[]; lead: string }) {
   if (agents.length === 0) return null;
