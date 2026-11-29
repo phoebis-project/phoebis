@@ -32309,6 +32309,22 @@ const fingerprintLine = `PHOEBIS_FEATURE_CA_SHA256='${decodeSettings(SETTINGS_WI
   await showSetup(m, 'Base URL');
 }
 {
+  // Under each feature setup the list names each of the shown block's variables in the block's order, then the prompt
+  // cache's term, which no block holds.
+  const read = [];
+  for (const setup of ['Base URL and proxy', 'Base URL and DNS redirect']) {
+    await showSetup(m, setup);
+    const names = shownLines(m).flatMap((line) => /^([A-Z_][A-Z0-9_]*)=/.exec(line)?.slice(1) ?? []);
+    read.push({ names, setup, terms: [...m.container.querySelectorAll('.envdl dt')].map((dt) => dt.textContent?.trim()) });
+  }
+  await showSetup(m, 'Base URL');
+  results.push({
+    name: '/settings each line of the shown block has its definition',
+    ok: read.every((r) => r.names.length > 0 && JSON.stringify(r.terms) === JSON.stringify([...r.names, 'CLAUDE_CODE_PROMPT_CACHE_TTL=5m'])),
+    missing: read.map((r) => JSON.stringify(r)),
+  });
+}
+{
   // A stub stands for the clipboard and records what the one click hands it.
   const copied = [];
   Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: (text) => (copied.push(text), Promise.resolve()) } });
