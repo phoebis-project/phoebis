@@ -174,6 +174,15 @@ export const blankAccountRow = (input: Pick<Account, 'id' | 'kind' | 'label'>, s
 
 const CONTRACT_SUBSCRIPTION: Omit<Subscription, 'plan'> = { billingType: 'stripe_subscription_contracted', organizationType: 'claude_enterprise', planDisplayName: null, rateLimitTier: 'default_claude_zero', since: ago(45 * DAY), trialEndsAt: null, endsAt: null };
 
+// The slowed studio login at 14:05: its 5-hour window read 0.86 with 84 min to the reset at 15:29, where the pace stood
+// at 0.72, and its sessions' demand of 0.1286 an hour would pass the ceiling 42 min before the reset, so the pool's
+// slow-down, slowing them since 13:48, holds them at half speed. The window and the slow-down's entry read these, so
+// its stretch figure follows from the account it sits on.
+const STRETCH_DEMAND = 0.1286;
+const STRETCH_RESET = clock(15, 29);
+const STRETCH_SINCE = clock(13, 48);
+const STRETCH_THRESHOLD_MS = 1_800_000;
+
 // Each plan label derives from the entry's subscription by the decoder's own rule, so the mock and the served
 // console draw one name. The day's and the week's request counts derive from the request rows and the rollups in
 // `requests.ts`; a lifetime reaches past both, so it is the story's own, raised there to what the rollups hold. The
@@ -303,11 +312,8 @@ const SEEDS = [
     requests: { last24h: 0, last7d: 0, lifetime: 7_420 },
     cooldowns: [],
   },
-  // The work pool's Max 5x login, paired a fortnight ago. At 14:05 its 5-hour window read 0.86 with 84 min to the
-  // reset at 15:29, where the pace stood at 0.72, and its sessions' demand of 0.1286 an hour would pass the ceiling 42
-  // min before the reset, so the pool's slow-down, slowing them since 13:48, holds them at half speed: their burn is
-  // half their demand, and the window reads 0.887 now, the burn since 14:05 added, which lands it on the ceiling at the
-  // reset.
+  // The work pool's Max 5x login, paired a fortnight ago, as read at 14:05 above. Its sessions' burn is half their
+  // demand, and the window reads 0.887 now, the burn since 14:05 added, which lands it on the ceiling at the reset.
   {
     ...ACCOUNT_SAMPLE,
     id: 'studio',
@@ -317,7 +323,7 @@ const SEEDS = [
     email: 'operator+studio@example.com',
     status: 'ready',
     routingEnabled: true,
-    windows: [{ ...win('5h', 0.887, 59 * MINUTE, 40_000, 0.0643), demand: 0.1286 }, win('7d', 0.27, 4 * DAY + 9 * HOUR + 20 * MINUTE)],
+    windows: [{ ...win('5h', 0.887, 59 * MINUTE, 40_000, 0.0643), demand: STRETCH_DEMAND }, win('7d', 0.27, 4 * DAY + 9 * HOUR + 20 * MINUTE)],
     fableWindow: win('7d_fable', 0.19, 4 * DAY + 9 * HOUR + 20 * MINUTE),
     extraUsage: null,
     fastLane: null,
@@ -335,12 +341,12 @@ const SEEDS = [
       factor: 0.5,
       holdMs: 120_000,
       ramp: 1,
-      since: iso(clock(13, 48)),
+      since: iso(STRETCH_SINCE),
       speed: 0.5,
       stretchMs: 2_520_000,
       // The read of 14:05 above: 0.86 plus 54 minutes of the demand to 14:59, the reset less the threshold.
-      stretchProjection: 0.86 + (0.1286 * (clock(15, 29) - 1_800_000 - clock(14, 5))) / HOUR,
-      thresholdMs: 1_800_000,
+      stretchProjection: 0.86 + (STRETCH_DEMAND * (STRETCH_RESET - STRETCH_THRESHOLD_MS - clock(14, 5))) / HOUR,
+      thresholdMs: STRETCH_THRESHOLD_MS,
     },
   },
   // The work pool's API-key member, which takes the sessions a round moves off studio.
