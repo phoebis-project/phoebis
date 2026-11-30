@@ -527,8 +527,12 @@ async fn an_ended_recipe_keeps_its_row_with_the_cause() {
     assert_eq!(row(&r, "main").state, RecipeState::Retained);
     r.advance_attended(60_000).await;
     r.step().await;
-    assert!(
-        r.engine.recipes_for("desktop", "session").is_empty(),
+    assert_eq!(
+        (
+            recipe_agents(&r.engine, "desktop", "session"),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Vec::<String>::new(), 0),
         "the idle window ended the recipe"
     );
     let ended = row(&r, "main");

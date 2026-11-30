@@ -322,7 +322,7 @@ async fn a_heartbeat_after_the_restart_answers_instance_ended_and_the_same_insta
         .await
         .expect("the next sequence is accepted");
     assert_eq!(
-        r.engine.recipes_for("desktop", "session"),
+        recipe_agents(&r.engine, "desktop", "session"),
         vec!["main".to_string()],
         "the recipe the mod's session left stays retained"
     );
@@ -485,7 +485,7 @@ async fn an_ended_session_and_an_expired_recipe_are_dropped_at_the_load_under_ex
         view_of(&second, "session", "main").map(|main| main.cause),
         Some(Reason::ExpiredAtRestart)
     );
-    assert!(second.recipes_for("desktop", "session").is_empty());
+    assert!(recipe_agents(&second, "desktop", "session").is_empty());
     assert_eq!(
         (
             second.stats().sessions.entries,
@@ -996,7 +996,7 @@ async fn a_body_that_cannot_be_opened_leaves_the_agent_without_a_recipe() {
 
     let main = view_of(&second, "session", "main").expect("the agent keeps its record");
     assert_eq!(main.cause, Reason::Reset);
-    assert!(second.recipes_for("desktop", "session").is_empty());
+    assert!(recipe_agents(&second, "desktop", "session").is_empty());
     assert_eq!(
         (
             second.stats().sessions.agents,
@@ -1866,10 +1866,10 @@ async fn a_restart_under_smaller_limits_restores_the_newest_rows_and_disposes_th
         BTreeMap::from([("evicted".to_string(), 1)])
     );
     assert_eq!(
-        second.recipes_for("desktop", "newer"),
+        recipe_agents(&second, "desktop", "newer"),
         vec!["main".to_string()]
     );
-    assert!(second.recipes_for("desktop", "session").is_empty());
+    assert!(recipe_agents(&second, "desktop", "session").is_empty());
     assert_eq!(
         rows(&r),
         vec![
@@ -1905,7 +1905,7 @@ async fn a_restart_under_the_session_cap_restores_the_session_that_sent_a_reques
     second.load_persisted().await;
     assert_eq!(
         (
-            second.recipes_for("desktop", "session"),
+            recipe_agents(&second, "desktop", "session"),
             second.stats().sessions.entries
         ),
         (vec!["main".to_string()], 2)
@@ -3700,9 +3700,10 @@ async fn a_registration_that_turns_the_warming_off_saves_the_drop_of_the_held_pr
     assert_eq!(
         (
             second.sessions()[0].keepalive.cause,
-            second.recipes_for("desktop", "session")
+            recipe_agents(&second, "desktop", "session"),
+            second.stats().warming.retained_bytes
         ),
-        (Some(Reason::SessionOptedOut), Vec::<String>::new()),
+        (Some(Reason::SessionOptedOut), Vec::<String>::new(), 0),
         "the load reads the session's option off and no prompt held"
     );
 }
@@ -4044,7 +4045,7 @@ async fn a_restored_park_past_the_idle_window_survives_one_lease_length_and_ends
         r.step().await;
     }
     assert_eq!(
-        r.engine.recipes_for("desktop", "session"),
+        recipe_agents(&r.engine, "desktop", "session"),
         vec!["main".to_string()],
         "the parked recipe is still probed before the restart"
     );
@@ -4056,7 +4057,7 @@ async fn a_restored_park_past_the_idle_window_survives_one_lease_length_and_ends
     second.step().await;
     let main = view_of(&second, "session", "main").unwrap();
     assert_eq!(
-        (second.recipes_for("desktop", "session"), main.cause),
+        (recipe_agents(&second, "desktop", "session"), main.cause),
         (vec!["main".to_string()], Reason::Scheduled),
         "the first tick after the load keeps the park: {main:?}"
     );
@@ -4067,15 +4068,19 @@ async fn a_restored_park_past_the_idle_window_survives_one_lease_length_and_ends
     );
     tick_until(&r, &second, loaded + LEASE_MS - 1).await;
     assert_eq!(
-        second.recipes_for("desktop", "session"),
+        recipe_agents(&second, "desktop", "session"),
         vec!["main".to_string()],
         "still probed a millisecond before the window's end"
     );
     tick_until(&r, &second, loaded + LEASE_MS).await;
     let main = view_of(&second, "session", "main").unwrap();
     assert_eq!(
-        (second.recipes_for("desktop", "session"), main.cause),
-        (Vec::new(), Reason::IdleLimit),
+        (
+            recipe_agents(&second, "desktop", "session"),
+            main.cause,
+            second.stats().warming.retained_bytes
+        ),
+        (Vec::new(), Reason::IdleLimit, 0),
         "no registration came, so the silent session's idle window applies at the window's end: {main:?}"
     );
 }

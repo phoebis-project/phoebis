@@ -1217,7 +1217,7 @@ async fn opting_the_key_out_discards_an_armed_recipe_without_another_request() {
         (Reason::KeyOptedOut, None, 0),
         "the recipe is gone"
     );
-    assert!(r.engine.recipes_for("desktop", "session").is_empty());
+    assert!(recipe_agents(&r.engine, "desktop", "session").is_empty());
     r.engine.flush_persisted().await;
     let rows = wait_for(std::time::Duration::from_secs(5), || {
         let rows =
@@ -1727,7 +1727,7 @@ async fn the_retention_rules_reach_a_paused_recipe() {
         "the 429's first rung would land at the entry's expiry, so the ladder paused the recipe and cleared its \
          schedule"
     );
-    assert!(!r.engine.recipes_for("desktop", "session").is_empty());
+    assert!(!recipe_agents(&r.engine, "desktop", "session").is_empty());
     let mut key = r.h.store.api_key("desktop").unwrap().unwrap();
     key.companion_permissions.keepalive = false;
     r.h.store

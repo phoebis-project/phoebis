@@ -817,7 +817,7 @@ async fn storage_bounds_hold_and_the_status_carries_no_prompt() {
     r3.observe("newest").await;
     assert_eq!(r3.view("main").cause, Reason::Evicted);
     assert_eq!(r3.view("newest").cause, Reason::Scheduled);
-    let mut kept = r3.engine.recipes_for("desktop", "session");
+    let mut kept = recipe_agents(&r3.engine, "desktop", "session");
     kept.sort();
     assert_eq!(kept, ["active", "newest"]);
     r3.engine.flush_persisted().await;
@@ -889,7 +889,7 @@ async fn a_registered_session_holds_no_slot_until_its_first_request_and_one_over
         (
             other.cause,
             other.state,
-            r.engine.recipes_for("desktop", "session"),
+            recipe_agents(&r.engine, "desktop", "session"),
             r.engine.stats().warming.retained_bytes,
             r.engine.stats().sessions.live,
         ),
@@ -977,7 +977,7 @@ async fn a_session_refused_the_slot_expires_one_expiry_after_its_newest_refused_
     assert_eq!(
         (
             view_of(&r.engine, "other", "main").map(|line| line.cause),
-            r.engine.recipes_for("desktop", "other"),
+            recipe_agents(&r.engine, "desktop", "other"),
         ),
         (Some(Reason::SessionLimit), Vec::<String>::new()),
         "the session's next request was refused the slot too"
@@ -1070,7 +1070,7 @@ async fn eviction_takes_unattended_then_the_oldest_idle_and_nothing_when_it_cann
     r.state("newer", "idle").await;
     r.advance_attended(10_000).await;
     arm(&r, "third", "session", "third", 10_000);
-    let mut kept = r.engine.recipes_for("desktop", "session");
+    let mut kept = recipe_agents(&r.engine, "desktop", "session");
     kept.sort();
     assert_eq!(
         (r.view("older").cause, kept),
@@ -1109,7 +1109,7 @@ async fn eviction_takes_unattended_then_the_oldest_idle_and_nothing_when_it_cann
     arm(&r, "idle", "session", "idle", 10_000);
     r.state("idle", "idle").await;
     arm(&r, "large", "session", "large", 16_000);
-    let mut kept = r.engine.recipes_for("desktop", "session");
+    let mut kept = recipe_agents(&r.engine, "desktop", "session");
     kept.sort();
     assert_eq!(
         (r.view("large").cause, kept),

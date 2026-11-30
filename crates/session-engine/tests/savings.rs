@@ -1106,7 +1106,7 @@ async fn a_recipe_a_failed_request_left_armed_lapses_and_is_evicted_as_any_armed
         (r.view("main").cause, r.view("third").cause),
         (Reason::Evicted, Reason::Scheduled)
     );
-    let mut kept = r.engine.recipes_for("desktop", "session");
+    let mut kept = recipe_agents(&r.engine, "desktop", "session");
     kept.sort();
     assert_eq!(kept, ["third", "worker"]);
 }

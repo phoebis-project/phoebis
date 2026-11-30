@@ -139,8 +139,7 @@ fn returned(r: &Rig) -> [u64; 10] {
 }
 
 fn retained(r: &Rig) -> bool {
-    r.engine
-        .recipes_for("desktop", "session")
+    recipe_agents(&r.engine, "desktop", "session")
         .iter()
         .any(|id| id == "main")
 }

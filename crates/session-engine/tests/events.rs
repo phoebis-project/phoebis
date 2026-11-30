@@ -302,7 +302,7 @@ async fn a_request_of_a_later_generation_arms_nothing_on_the_previous_holders_se
     }
     r.engine.observe(observed);
     assert!(
-        r.engine.recipes_for("desktop", "session").is_empty(),
+        recipe_agents(&r.engine, "desktop", "session").is_empty(),
         "a key id created again finds the previous holder's session, and arms nothing on it"
     );
     assert_eq!(

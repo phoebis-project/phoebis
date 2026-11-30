@@ -28,7 +28,7 @@ use phoebis_relay::AccountingSource;
 use phoebis_routing::RouterConfig;
 use phoebis_session_engine::{
     events_router, AgentState, Engine, EngineParts, KeepaliveLimits, KeepalivePolicy,
-    KeepaliveTiming, Lifecycle, Reason, RecipeView, SessionCaps, EVENTS_PATH,
+    KeepaliveTiming, Lifecycle, Reason, RecipeState, RecipeView, SessionCaps, EVENTS_PATH,
 };
 use phoebis_store::{AccountKind, StorageKey, Store};
 use serde_json::{json, Value};
@@ -1058,6 +1058,24 @@ pub fn view_of(engine: &Engine, session_id: &str, agent: &str) -> Option<RecipeV
         .recipes()
         .into_iter()
         .find(|v| v.key_id == "desktop" && v.session_id == session_id && v.agent_id == agent)
+}
+
+/// The agents of one session whose recipe line reads held, paused or retained. `Engine::recipes` also lists an agent
+/// whose recipe ended or was never retained, and those stay out.
+pub fn recipe_agents(engine: &Engine, key_id: &str, session_id: &str) -> Vec<String> {
+    engine
+        .recipes()
+        .into_iter()
+        .filter(|row| {
+            row.key_id == key_id
+                && row.session_id == session_id
+                && matches!(
+                    row.state,
+                    RecipeState::Held | RecipeState::Paused | RecipeState::Retained
+                )
+        })
+        .map(|row| row.agent_id)
+        .collect()
 }
 
 /// Waits until `engine` has no probe in flight, read off `Engine::stats`: a worker lowers the count behind its last
