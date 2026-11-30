@@ -2938,8 +2938,9 @@ function phaseRequests() {
  * past the row's last refresh, or its last use for a row only auxiliary requests used, plus the session's cache TTL
  * (`pinCacheTtlOf`). Each other attempt reads null, and a resend in place copies the fact with the size. A placement
  * stamps the refresh at its selection and marks a row that a request of an auxiliary class placed, a turn's renewal
- * stamps it at its selection and clears the mark, a compacted turn's renewal zeroes it, a probe's renewal stamps it at
- * the report, and a token count and an auxiliary call leave both.
+ * stamps it at its selection and clears the mark, a compacted turn's renewal stamps it at its selection whatever its
+ * class and clears the mark where the turn carries the conversation, a probe's renewal stamps it at the report, and a
+ * token count, and an auxiliary call that is not compacted, leave both.
  *
  * The row also keeps the router's mark of an ended agent. The reported end of a subagent-class request whose answer
  * stopped with `end_turn` sets it, a request of the pin's key reads it at its selection, a request that is no probe and
@@ -3032,11 +3033,15 @@ function walkSessionTurns() {
       else if (end === 'renew' && row !== undefined) {
         row.at = Math.max(row.at, stamp);
         // A refresh keeps the later of its stamp and the one before it, as the last use does, since a turn and a probe
-        // that overlap land their stamps out of arrival order. A compacted turn's zero alone moves it back.
+        // that overlap land their stamps out of arrival order.
         if (r.kind === 'probe') {
           if (reportsRenewal(r, renews)) row.refreshedAt = Math.max(row.refreshedAt, stamp);
-        } else if (r.kind !== 'count_tokens' && r.contextCompacted !== null) row.refreshedAt = 0;
-        else if (r.kind !== 'count_tokens' && refreshing) Object.assign(row, { auxiliaryOnly: false, refreshedAt: Math.max(row.refreshedAt, selectedAt) });
+        } else if (r.kind !== 'count_tokens') {
+          // A compacted turn is cold whatever its class, and a cold turn stamps the refresh as a refreshing one does.
+          // The mark leaves for a turn that carries the conversation alone.
+          if (refreshing || r.contextCompacted !== null) row.refreshedAt = Math.max(row.refreshedAt, selectedAt);
+          if (refreshing) row.auxiliaryOnly = false;
+        }
       } else if (end === 'place') {
         // The selection that placed the pin is the one the last attempt went out under.
         let decided = r.attempts.length - 1;
