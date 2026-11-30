@@ -159,6 +159,7 @@ the first release, 0.1.0.
   no priced burn, and predicts no round there.
 - The Cache cell of a Sessions row reads the agent that the router's summary names. A row none of whose agents holds
   a recipe reads `no recipe`.
+- In the Cache warming details of a Sessions row, a recipe's line with no measured cache lifetime reads a dash in TTL.
 
 ## 0.1.0
 

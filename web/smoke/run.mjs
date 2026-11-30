@@ -28544,6 +28544,21 @@ await forView('/sessions', async () => {
       missing: lines.map((l) => JSON.stringify({ account: l.account, agent: l.agent, context: l.context, effort: l.effort, model: l.model, ttl: l.ttl })),
     });
   }
+  {
+    // The router sends a lifetime of 0 while the engine holds no measured TTL for the agent, and a line that draws it
+    // as a duration reads `1s`. The story's first such line is main of the first session (`sessionSpec[0]` in
+    // `web/src/mock/operations.ts`), whose request awaits its cache evidence.
+    const zero = recipes.find((r) => r.ttlSeconds === 0);
+    const session = zero === undefined ? undefined : listed.find((s) => !s.historical && s.keyId === zero.keyId && s.sessionId === zero.sessionId);
+    const page = await mount('/sessions', { now: CLOCK_ORIGIN });
+    const line = session === undefined ? undefined : linesOf(page, await open(page, session)).lines.find((l) => l.agent === zero.agentId);
+    page.unmount();
+    results.push({
+      name: "/sessions a recipe's line with a lifetime of 0 reads a dash in TTL",
+      ok: line !== undefined && line.ttl === '-',
+      missing: [zero === undefined ? 'no line with a lifetime of 0' : `${zero.sessionId} ${zero.agentId}: ${line?.ttl ?? 'no line drawn'}`],
+    });
+  }
 });
 
 // The session view checks below land on Analytics, so the call names /analytics too.
