@@ -12,8 +12,8 @@ import type { AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, FundingFilter, I
 const METRICS = ['durationMs', 'outputTps', 'ttfbMs', 'ttftMs'] as const;
 
 /** The probe outcomes a group counts, which a sum of groups or of buckets adds one by one. */
-export const PROBE_COUNTERS = ['failed', 'held', 'ok', 'planOk', 'skipped'] as const satisfies readonly (keyof AnalyticsGroup['probes'])[];
-export const emptyProbes = (): AnalyticsGroup['probes'] => ({ failed: 0, held: 0, ok: 0, planOk: 0, skipped: 0 });
+export const PROBE_COUNTERS = ['failed', 'held', 'ok', 'planOk', 'skipped', 'unsentFailed'] as const satisfies readonly (keyof AnalyticsGroup['probes'])[];
+export const emptyProbes = (): AnalyticsGroup['probes'] => ({ failed: 0, held: 0, ok: 0, planOk: 0, skipped: 0, unsentFailed: 0 });
 
 /**
  * A group as the routes answer one, every figure present and the shares null. `foldGroups` fills `costShares` under

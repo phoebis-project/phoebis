@@ -1888,8 +1888,9 @@ export interface AnalyticsGroup {
   /** The plan-funded probes and their wasted part in the Pro-week figure, 0 without one, null where a plan probe row
    *  priced nothing and on a fold, which measures no probe. */
   probeEquivalent: { cost: number; wasted: number } | null;
-  /** `planOk` is the part of `ok` a plan account served. */
-  probes: { failed: number; held: number; ok: number; planOk: number; skipped: number };
+  /** `planOk` is the part of `ok` a plan account served. `unsentFailed` is the part of `failed` that the router refused
+   *  with no attempt. */
+  probes: { failed: number; held: number; ok: number; planOk: number; skipped: number; unsentFailed: number };
   rateLimited: number;
   /** The refused requests of the group by error code, each counted here and in `refused`, never in `requests`. */
   refusals: Record<string, number>;

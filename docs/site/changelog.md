@@ -144,6 +144,8 @@ the first release, 0.1.0.
   column that prices nothing.
 - The Pools view's Regime picker lists a pool's regimes in the cost file's order, as the Plan rates tab of the Cost
   reference dialog lists them.
+- The Cache warming tiles of the Analytics view no longer count a probe that the router refused before any attempt as
+  sent.
 
 ## 0.1.0
 

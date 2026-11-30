@@ -22868,8 +22868,9 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
 
       await tab(native, 'Cache warming');
       const probeCount = (g) => g.probes.ok + g.probes.held + g.probes.skipped + g.probes.failed;
-      // A side's probe cost latches on the probes that reached the upstream, since a held or skipped probe never ran.
-      const upstreamCount = (g) => g.probes.ok + g.probes.failed;
+      // A side's probe cost latches on the probes that reached the upstream, since a held or skipped probe never ran
+      // and a probe that the router refused with no attempt never left it.
+      const upstreamCount = (g) => g.probes.ok + g.probes.failed - g.probes.unsentFailed;
       const whole = sumGroups((await answerOf((q) => q.groupBy === 'key' && q.funding === undefined && q.includeProbes === true)) ?? []);
       const billedAnswer = await answerOf((q) => q.groupBy === 'key' && q.funding === 'billed' && q.includeProbes === true);
       const billed = sumGroups(billedAnswer ?? []);
@@ -23002,7 +23003,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       // side $0.10 saved less $0.50 of probes.
       const now = Date.now();
       const template = (await api.getAnalyticsBreakdown({ from: new Date(now - 24 * 3_600_000).toISOString(), groupBy: 'account', to: new Date(now).toISOString() })).find((g) => g.key === 'primary');
-      const probesOf = (ok) => ({ failed: 0, held: 0, ok, skipped: 0 });
+      const probesOf = (ok) => ({ failed: 0, held: 0, ok, skipped: 0, unsentFailed: 0 });
       const whole = template === undefined ? null : { ...template, keptWarm: { requests: 5, tokens1h: 0, tokens5m: 5_000 }, probeCostUsd: 0.7, probeEquivalent: { cost: 0.005, wasted: 0 }, probes: probesOf(10), savingEquivalent: 0.02, savingUsd: 0.6 };
       const paid = template === undefined ? null : { ...template, cacheEquivalent: null, costEquivalent: null, keptWarm: { requests: 1, tokens1h: 0, tokens5m: 1_000 }, planOutputTokens: 0, planRequests: 0, probeCostUsd: 0.5, probeEquivalent: null, probes: probesOf(4), savingEquivalent: null, savingUsd: 0.1 };
       api.getAnalyticsBreakdown = async (q) => (whole === null ? [] : [q.funding === 'billed' ? paid : whole]);
@@ -23030,7 +23031,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       // credits saved 2% of a Pro week, and no probe priced anything.
       const now = Date.now();
       const template = (await api.getAnalyticsBreakdown({ from: new Date(now - 24 * 3_600_000).toISOString(), groupBy: 'account', to: new Date(now).toISOString() })).find((g) => g.key === 'primary');
-      const none = { failed: 0, held: 0, ok: 0, skipped: 0 };
+      const none = { failed: 0, held: 0, ok: 0, skipped: 0, unsentFailed: 0 };
       const whole = template === undefined ? null : { ...template, keptWarm: { requests: 4, tokens1h: 0, tokens5m: 4_000 }, probeCostUsd: 0, probeEquivalent: null, probes: { ...none, held: 3, skipped: 2 }, savingEquivalent: 0.02, savingUsd: 0.5, wastedProbeUsd: 0, wastedProbes: 0 };
       const paid = template === undefined ? null : { ...template, cacheEquivalent: null, costEquivalent: null, keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 }, planOutputTokens: 0, planRequests: 0, probeCostUsd: 0, probeEquivalent: null, probes: none, savingEquivalent: null, savingUsd: 0, wastedProbeUsd: 0, wastedProbes: 0 };
       const at = new Date(Math.floor((CLOCK_ORIGIN - 2 * 3_600_000) / 3_600_000) * 3_600_000).toISOString();
@@ -23299,7 +23300,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const now = Date.now();
       const query = { from: new Date(now - 24 * 3_600_000).toISOString(), groupBy: 'account', to: new Date(now).toISOString() };
       const template = (await api.getAnalyticsBreakdown(query)).find((g) => g.key === 'primary');
-      const probesOf = (ok) => ({ failed: 0, held: 0, ok, skipped: 0 });
+      const probesOf = (ok) => ({ failed: 0, held: 0, ok, skipped: 0, unsentFailed: 0 });
       // The plan paid for the requests the probes kept warm, so their saving lives on the plan side alone.
       const zero = { requests: 0, tokens1h: 0, tokens5m: 0 };
       api.getAnalyticsBreakdown = async (q) => {
@@ -23357,7 +23358,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const query = { from: new Date(now - 24 * 3_600_000).toISOString(), groupBy: 'account', to: new Date(now).toISOString() };
       const template = (await api.getAnalyticsBreakdown(query)).find((g) => g.key === 'primary');
       const hours = [3, 2].map((h) => new Date(Math.floor((now - h * 3_600_000) / 3_600_000) * 3_600_000).toISOString());
-      const probesOf = (ok) => ({ failed: 0, held: 0, ok, skipped: 0 });
+      const probesOf = (ok) => ({ failed: 0, held: 0, ok, skipped: 0, unsentFailed: 0 });
       const zero = { requests: 0, tokens1h: 0, tokens5m: 0 };
       const asked = [];
       api.getAnalyticsSeries = async (q) => {
@@ -25687,7 +25688,7 @@ await forView('/analytics', async () => {
     planRequests: 0,
     probeCostUsd: 0,
     probeEquivalent: { cost: 0, wasted: 0 },
-    probes: { failed: 0, held: 0, ok: 0, planOk: 0, skipped: 0 },
+    probes: { failed: 0, held: 0, ok: 0, planOk: 0, skipped: 0, unsentFailed: 0 },
     rateLimited: 0,
     refusals: {},
     refused: 0,
@@ -25706,7 +25707,7 @@ await forView('/analytics', async () => {
   // The second group is one upstream error with no usage, which the mock counts as a request that priced nothing. The
   // third is one billed probe's cache read, $0.25, which a read with Include probes off counts as no request.
   const PROBE_DOLLARS = { ...NO_SPLIT, cacheRead: 0.25 };
-  const billedProbe = (template) => ({ ...nothing(template, 'billed-probe'), billed: PROBE_DOLLARS, billedUsd: 0.25, cost: PROBE_DOLLARS, costUsd: 0.25, probeCostUsd: 0.25, probes: { failed: 0, held: 0, ok: 1, planOk: 0, skipped: 0 } });
+  const billedProbe = (template) => ({ ...nothing(template, 'billed-probe'), billed: PROBE_DOLLARS, billedUsd: 0.25, cost: PROBE_DOLLARS, costUsd: 0.25, probeCostUsd: 0.25, probes: { failed: 0, held: 0, ok: 1, planOk: 0, skipped: 0, unsentFailed: 0 } });
   const cut = (by, groups) =>
     STORY[by] === undefined || groups.length === 0
       ? groups

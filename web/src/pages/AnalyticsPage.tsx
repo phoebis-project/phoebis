@@ -1277,10 +1277,10 @@ function Section({ id, title, meta, metaTitle, shown = true, children }: { child
 
 /**
  * A probe figure's two sides under native: the plan probes' Pro-week figure off the whole read and the billed probes'
- * dollars off the billed read, told apart by the counts of their answered and failed probes (`upstreamProbes`), since a
- * held or skipped probe costs nothing. `undefined` leaves out a side with no such probe, null reads a dash where the
- * plan probes priced nothing, and a group with no such probe on either side reads its zero in each unit, as an empty
- * range does.
+ * dollars off the billed read, told apart by the counts of their probes that reached the upstream (`upstreamProbes`),
+ * since a held or skipped probe and one that the router refused with no attempt cost nothing. `undefined` leaves out a
+ * side with no such probe, null reads a dash where the plan probes priced nothing, and a group with no such probe on
+ * either side reads its zero in each unit, as an empty range does.
  */
 function probeSidesOf(whole: AnalyticsGroup, billed: AnalyticsGroup | null | undefined, read: 'cost' | 'wasted'): { billed: number | undefined; equivalent: number | null | undefined } {
   const billedProbes = billed ? upstreamProbes(billed) : 0;
@@ -1293,10 +1293,11 @@ function probeSidesOf(whole: AnalyticsGroup, billed: AnalyticsGroup | null | und
 /**
  * The saving's two sides under native, told apart by their kept-warm credits, the plan side's the whole read's less the
  * billed read's: the plan credits' Pro-week saving off the whole read and the billed credits' dollars off `billed`.
- * `net` reads each side's saving less its probes' cost, so a side stands there on a credit or on an answered or failed
- * probe, and a side whose probes kept nothing warm nets their cost under zero. A held or skipped probe costs
- * nothing, so it leaves its side's saving whole. `undefined` leaves a side out, null reads a dash where the plan rows
- * priced nothing, and a group with nothing on either side reads its zero in each unit.
+ * `net` reads each side's saving less its probes' cost, so a side stands there on a credit or on a probe that reached
+ * the upstream, and a side whose probes kept nothing warm nets their cost under zero. A held or skipped probe and one
+ * that the router refused with no attempt cost nothing, so they leave their side's saving whole. `undefined` leaves a
+ * side out, null reads a dash where the plan rows priced nothing, and a group with nothing on either side reads its
+ * zero in each unit.
  */
 function savingSidesOf(whole: AnalyticsGroup, billed: AnalyticsGroup | null | undefined, read: 'gross' | 'net'): ReturnType<typeof probeSidesOf> {
   const credits = (g: AnalyticsGroup | null | undefined) => (g?.keptWarm ? keptWarmTokens(g.keptWarm) : 0);

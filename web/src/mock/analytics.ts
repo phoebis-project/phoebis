@@ -91,8 +91,9 @@ export interface HourlyRollup {
   model: string;
   poolId: string;
   probeCostUsd: number;
-  /** `held` counts the probes the router refused with `503 ledger_behind` while its ledger caught up, outside `failed`. */
-  probes: { failed: number; held: number; ok: number; skipped: number };
+  /** `held` counts the probes the router refused with `503 ledger_behind` while its ledger caught up, outside `failed`.
+   *  `unsentFailed` is the part of `failed` that the router refused with no attempt. */
+  probes: { failed: number; held: number; ok: number; skipped: number; unsentFailed: number };
   /** The refused requests of the row by error code, counted here and under none of `requests`. */
   refusals: Record<string, number>;
   /** The class the lane's requests sent; the rollups file a row with none, a probe's among them, under `-`. */
@@ -314,7 +315,7 @@ const shareAccountOf = (key: string, groupBy: AnalyticsGroupBy | BurnGroup, acco
 
 // The zeros a group's member-wise sums start from, the token one in the key order the answer carries.
 const ZERO_KEPT: HourlyRollup['keptWarm'] = { requests: 0, tokens1h: 0, tokens5m: 0 };
-const ZERO_PROBES: HourlyRollup['probes'] = { failed: 0, held: 0, ok: 0, skipped: 0 };
+const ZERO_PROBES: HourlyRollup['probes'] = { failed: 0, held: 0, ok: 0, skipped: 0, unsentFailed: 0 };
 const ZERO_TOKENS: HourlyRollup['tokens'] = { cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, output: 0, thinking: 0, uncachedInput: 0, webFetch: 0, webSearch: 0 };
 
 /**

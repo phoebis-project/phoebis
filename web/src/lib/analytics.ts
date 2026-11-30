@@ -348,12 +348,12 @@ export const reportedCovers = (points: AnalyticsPoint[]): boolean =>
     return !dropped || p.groups.some((g) => g.inputTransformationsReported > 0);
   });
 /**
- * The answered and the failed probes, the count a side's probe cost latches on and the Cache warming notes print as
- * the probes sent. The wire's `failed` count also holds the exhausted and rejected probes the relay refuses itself. A
- * held or skipped probe never ran, so a group whose probes were all held or skipped spent nothing on probes and its
- * saving stands.
+ * The probes that reached the upstream: the answered and the failed ones less the failed ones that the router refused
+ * with no attempt. A side's probe cost latches on this count and the Cache warming notes print it as the probes sent.
+ * A held or skipped probe never ran, so a group whose probes were all held, skipped or refused spent nothing on
+ * probes and its saving stands.
  */
-export const upstreamProbes = (g: Pick<AnalyticsGroup, 'probes'>): number => g.probes.ok + g.probes.failed;
+export const upstreamProbes = (g: Pick<AnalyticsGroup, 'probes'>): number => g.probes.ok + g.probes.failed - g.probes.unsentFailed;
 /**
  * The named account's whole: the position's totals with its shares summed over the groups the route answered them on.
  */

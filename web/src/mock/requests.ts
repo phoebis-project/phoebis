@@ -3323,7 +3323,9 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
     const retried = list.some((r) => r.status === 200 && r.attempts.some((_, i) => i > 0 && !resentInPlace(r, i)));
     const migrations = retried && h.chance(0.5) && moved.length > 0 ? 1 : 0;
     const probeCostUsd = isProbe ? sumOf(list, (r) => r.costUsd) : 0;
-    const probes = isProbe ? { ok: okRows.length, failed: list.length - okRows.length, held: 0, skipped: h.int(0, 2) } : null;
+    // A failed probe with no attempt never reached the upstream, which the ledger counts apart, and a refused request
+    // counts in no outcome there.
+    const probes = isProbe ? { ok: okRows.length, failed: list.length - okRows.length, held: 0, skipped: h.int(0, 2), unsentFailed: list.filter((r) => r.status !== 200 && !r.refused && r.attempts.length === 0).length } : null;
     // The stream was seeded while a probe lane hour drew probes served by another account, so the hour still draws the
     // chance and the count, and drops both, which keeps every later draw in its place.
     if (isProbe && h.chance(0.35)) h.int(1, 2);
@@ -3435,7 +3437,7 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
         keptWarm: { requests: keptHere.length, tokens1h: sumOf(keptHere, (r) => keptOf(r).tokens1h), tokens5m: sumOf(keptHere, (r) => keptOf(r).tokens5m) },
         // The ledger prices a freed call's kept tokens under the row's own key, which reads zero, as its cost does.
         savingUsd: freed ? 0 : sumOf(keptHere, (r) => savingUsdOf(r.model, keptOf(r), promptOf(r.usage), servingResponse(r)?.speed === 'fast', r.at)),
-        probes: probes ?? { ok: 0, failed: 0, held: 0, skipped: 0 },
+        probes: probes ?? { ok: 0, failed: 0, held: 0, skipped: 0, unsentFailed: 0 },
         probeCostUsd,
         ...waste,
       });
@@ -3644,7 +3646,7 @@ function historicalRollups(): HourlyRollup[] {
         keptWarm: { requests: keptRequests, ...keptSplit },
         // A synthesized hour's kept requests carry its mean prompt, which selects the cells their saving prices at.
         savingUsd: savingUsdOf(model, keptSplit, ok === 0 ? 0 : promptOf(usage) / ok, fast, t),
-        probes: { ok: 0, failed: 0, held: 0, skipped: 0 },
+        probes: { ok: 0, failed: 0, held: 0, skipped: 0, unsentFailed: 0 },
         probeCostUsd: 0,
         ...ZERO_WASTE,
       };
@@ -3710,7 +3712,7 @@ function historicalRollups(): HourlyRollup[] {
           histograms,
           keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
           savingUsd: 0,
-          probes: { ok: probes, failed, held: heldRng.chance(0.04) ? 1 : 0, skipped },
+          probes: { ok: probes, failed, held: heldRng.chance(0.04) ? 1 : 0, skipped, unsentFailed: 0 },
           probeCostUsd: probeCost,
           ...wastedProbes(h, probes, probeCost),
         });
@@ -3783,7 +3785,7 @@ function idleWarming(rows: RequestLog[]): HourlyRollup[] {
       histograms: { durationMs: histogramOf([600]), outputTps: emptyHistogram(), ttfbMs: histogramOf([320]), ttftMs: emptyHistogram() },
       keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
       savingUsd: 0,
-      probes: { failed: 0, held: 0, ok: 1, skipped: 0 },
+      probes: { failed: 0, held: 0, ok: 1, skipped: 0, unsentFailed: 0 },
       probeCostUsd: costUsd,
       wastedProbeReasons,
       wastedProbeUsd: costUsd,
