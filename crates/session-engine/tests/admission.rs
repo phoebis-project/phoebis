@@ -1583,7 +1583,8 @@ async fn a_compaction_leaves_the_armed_recipe_its_retained_bytes_and_its_reason_
 /// A compaction that fails or is canceled leaves the old context the live one: after its selection on another account
 /// than the recipe's, its head and its usage, the recipe, its schedule, its account and the probe it paid for stand as
 /// they stood before the compaction, nothing settled, and the schedule resumes on that recipe. A probe in flight
-/// across the compaction lands its result, and main's idle window still counts from the turn before it.
+/// across the compaction lands its result beside the probe that stood unanswered, and main's idle window still counts
+/// from the turn before it.
 async fn a_compaction_that_ends_short_keeps_the_previous_recipe(
     outcome: Outcome,
     status: u16,
@@ -1599,7 +1600,22 @@ async fn a_compaction_that_ends_short_keeps_the_previous_recipe(
     })
     .await;
     r.observe("main").await;
-    // The first probe waits upstream until the compaction has ended, so its result meets the fence behind it.
+    r.advance_attended(270_000).await;
+    r.step().await;
+    let before = without_guard(&r, "main");
+    assert_eq!(
+        (
+            before.account_id.as_deref(),
+            before.probes_today,
+            r.saved_unanswered("main").await,
+            before.cause
+        ),
+        (Some("a"), 1, 1, Reason::Scheduled),
+        "{before:?}"
+    );
+    // The probe 540 s in, which the first probe's entry scheduled, waits upstream until the compaction has ended, so
+    // the compaction completes beside the first probe's unanswered entry and the second probe's result meets the fence
+    // behind it.
     r.up.push_credential_rule(
         A,
         "/v1/messages",
@@ -1608,10 +1624,10 @@ async fn a_compaction_that_ends_short_keeps_the_previous_recipe(
     r.advance_attended(270_000).await;
     r.engine.step().await;
     fake_upstream::wait_for(Duration::from_secs(5), || {
-        (r.up.requests().len() == 2).then_some(())
+        (r.up.requests().len() == 3).then_some(())
     })
     .await;
-    let before = without_guard(&r, "main");
+    let held = without_guard(&r, "main");
     let retained = r.engine.stats().warming.retained_bytes;
     r.advance_attended(10_000).await;
     compact(&r, "compaction", "b", status, read, outcome);
@@ -1620,40 +1636,27 @@ async fn a_compaction_that_ends_short_keeps_the_previous_recipe(
             without_guard(&r, "main"),
             r.engine.stats().warming.retained_bytes
         ),
-        (before, retained),
-        "{outcome:?}: the recipe, its schedule, its account and its probe stand as they stood"
+        (held, retained),
+        "{outcome:?}: the recipe, its schedule, its account and its probes stand as they stood"
     );
     assert_eq!(last_guard(&r, "main"), Some(Guard::Compaction));
     r.up.release();
     no_probe_running(&r.engine).await;
     r.pump(None).await;
-    let landed = without_guard(&r, "main");
+    let resumed = without_guard(&r, "main");
     assert_eq!(
         (
-            landed.account_id.as_deref(),
-            landed.probes_today,
-            r.saved_unanswered("main").await,
-            landed.cause
-        ),
-        (Some("a"), 1, 1, Reason::Scheduled),
-        "{outcome:?}: the probe sent ahead of the compaction landed its result: {landed:?}"
-    );
-    // 540 s in, the probe the first probe's entry scheduled.
-    r.advance_attended(260_000).await;
-    r.step().await;
-    let resumed = r.view("main");
-    assert_eq!(
-        (
+            resumed.account_id.as_deref(),
             resumed.probes_today,
             r.saved_unanswered("main").await,
-            resumed.cause,
-            resumed.account_id.as_deref()
+            resumed.cause
         ),
-        (2, 2, Reason::Scheduled, Some("a")),
-        "{outcome:?}: the schedule resumed on the previous recipe"
+        (Some("a"), 2, 2, Reason::Scheduled),
+        "{outcome:?}: the probe that stood and the one sent ahead of the compaction wait unanswered on the previous \
+         recipe: {resumed:?}"
     );
-    // 600 s in, the idle limit counted from the turn 0 s in, which the compaction 280 s in did not restart.
-    r.advance_attended(60_000).await;
+    // 600 s in, the idle limit counted from the turn 0 s in, which the compaction 550 s in did not restart.
+    r.advance_attended(50_000).await;
     r.step().await;
     assert_eq!(
         r.view("main").cause,
