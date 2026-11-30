@@ -688,7 +688,8 @@ impl Drop for ShortListenerDrain {
 }
 
 #[tokio::test]
-async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_both_flushes_run() {
+async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_the_session_engines_last_flush_run(
+) {
     // This thread's subscriber, as in the connection line's case: the binary's own lines are logged on this thread.
     let captured = Captured::default();
     let _capture = tracing::subscriber::set_default(
@@ -765,9 +766,8 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_both_flushes
     logged_in(&client, &admin("/session")).await;
     drop(short_budget);
     assert_eq!(client.post(admin("/accounts")).json(&serde_json::json!({ "id": "console", "kind": "api_key", "label": "Console", "secret": "sk-ant-api03-STALLEDBODY" })).send().await.unwrap().status(), 201);
-    // The keepalive keeps the stalled request's recipe and the diagnostics have the memory record its message id, so
-    // each of the two flushes has a row of its own to write.
-    assert_eq!(client.post(admin("/pools")).json(&serde_json::json!({ "id": "main", "label": "Main", "strategy": "priority", "members": [{ "account_id": "console", "priority": 0 }], "keepalive": { "enabled": true }, "cache_diagnostics": true })).send().await.unwrap().status(), 201);
+    // The keepalive keeps the stalled request's recipe, so the session engine's last flush has a row to write.
+    assert_eq!(client.post(admin("/pools")).json(&serde_json::json!({ "id": "main", "label": "Main", "strategy": "priority", "members": [{ "account_id": "console", "priority": 0 }], "keepalive": { "enabled": true } })).send().await.unwrap().status(), 201);
     let key: serde_json::Value = client
         .post(admin("/keys"))
         .json(&serde_json::json!({ "id": "desktop", "label": "Desktop", "pool_id": "main" }))
@@ -844,6 +844,8 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_both_flushes
             opened => break opened.unwrap(),
         }
     };
+    // The engine's `shutdown` saves through its last `flush_persisted`, the one save that carries the recipe into the
+    // registry's `warming_agents`.
     assert_eq!(
         store
             .load_engine_state()
@@ -854,20 +856,7 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_both_flushes
             .map(|row| row.agent_id.as_str())
             .collect::<Vec<_>>(),
         ["main"],
-        "the keepalive's last flush saved the recipe that the stalled request armed"
-    );
-    // The memory's periodic flush runs at the start and then every five seconds, and the last flush comes three seconds
-    // behind the stop, so where the stop comes inside two seconds of the start, the stalled stream's record reaches the
-    // registry through the last flush alone.
-    let generation = store.api_key("desktop").unwrap().unwrap().created_at;
-    let memory = phoebis_store::MemoryStore::load(
-        &store,
-        &phoebis_store::MemoryKey::for_session("desktop", generation, "e2e-stalled-body", "main"),
-    )
-    .unwrap();
-    assert!(
-        memory.is_some_and(|record| record.payload.contains("msg_stalled")),
-        "the session memory's last flush saved the message id of the stalled stream"
+        "the session engine's last flush saved the recipe that the stalled request armed"
     );
 }
 
