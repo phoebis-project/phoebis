@@ -12,7 +12,6 @@ use crate::warming::idle::{utc_day, IdleEpisode, PrefixAnchor};
 use crate::warming::observation::{
     AsideRecipe, Kept, Observation, OpenCompaction, Settlement, UnansweredProbe,
 };
-use crate::warming::usage::ProbeUsage;
 
 /// The warming's record of one agent: its recipe, its schedule, its probes and its idle window. One stands for each
 /// agent record of the session engine, made and dropped in the same hold as that record.
@@ -82,8 +81,6 @@ pub(crate) struct AgentWarming {
     pub hold_counted: bool,
     pub paused: bool,
     pub in_flight: bool,
-    pub probes: u64,
-    pub usage: ProbeUsage,
     /// Every probe since the last real request with the entry it wrote, settled as wasted when the recipe stops, and
     /// the newest covered one, else the newest, the coverage the next request reads.
     pub unanswered: Vec<UnansweredProbe>,
@@ -140,8 +137,6 @@ impl AgentWarming {
             hold_counted: false,
             paused: false,
             in_flight: false,
-            probes: 0,
-            usage: ProbeUsage::default(),
             unanswered: Vec::new(),
             kept: Vec::new(),
             last_real_at: None,

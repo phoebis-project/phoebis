@@ -633,8 +633,6 @@ impl WarmingState {
                     hold_counted: _,
                     paused: _,
                     in_flight: _,
-                    probes: _,
-                    usage: _,
                     unanswered: _,
                     kept: _,
                     last_real_at: _,

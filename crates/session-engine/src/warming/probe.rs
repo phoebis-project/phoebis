@@ -428,7 +428,6 @@ impl WarmingState {
         };
         warming.in_flight = true;
         warming.hold_counted = false;
-        warming.probes += 1;
         warming.count_probe(now);
         self.running += 1;
         let changes = self.set_reason(sessions, key, agent_id, Reason::Probing);
@@ -591,7 +590,6 @@ impl WarmingState {
             changes.append(self.pause(sessions, key, agent_id, Reason::InvalidProbeUsage));
             return changes;
         };
-        warming.usage.add(usage);
         if usage.output != 0 || !content.is_empty() {
             changes.append(self.pause(sessions, key, agent_id, Reason::UnexpectedOutput));
             return changes;

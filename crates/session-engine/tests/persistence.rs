@@ -923,6 +923,59 @@ async fn a_row_saved_with_the_static_hash_and_tail_pair_loads_with_no_boundary_b
     );
 }
 
+/// A warming row that 0.1.0 saved carries the agent's count of probes and their summed usage, which this build no
+/// longer writes. The load reads past both, so the agent keeps its recipe.
+#[tokio::test]
+async fn a_warming_row_saved_with_a_probe_count_and_usage_loads_with_its_recipe() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    let held = r.engine.stats().warming.retained_bytes;
+    let conn = registry(&r);
+    let payload: String = conn
+        .query_row(
+            "SELECT payload FROM keepalive_agents WHERE agent_id = 'main'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    payload["probes"] = 1.into();
+    payload["usage"] = json!({
+        "read": 2_000,
+        "write": 0,
+        "output": 0,
+        "five_minutes": 0,
+        "one_hour": 0,
+        "input": 0,
+        "speed": "standard"
+    });
+    let rewritten = conn
+        .execute(
+            "UPDATE keepalive_agents SET payload = ?1 WHERE agent_id = 'main'",
+            [payload.to_string()],
+        )
+        .unwrap();
+    assert_eq!(rewritten, 1);
+    let second = r.restart().await;
+    second.load_persisted().await;
+    let main = view_of(&second, "session", "main")
+        .map(|main| (main.cause, main.state, main.next_probe_at));
+    let stats = second.stats();
+    assert_eq!(
+        (main, stats.sessions.agents, stats.warming.retained_bytes),
+        (
+            Some((
+                Reason::Scheduled,
+                RecipeState::Retained,
+                Some(r.now() + 270_000)
+            )),
+            1,
+            held
+        )
+    );
+}
+
 /// A lapse closes main's idle window, and the save keeps the start it closed at as the floor that the next window's
 /// start has to pass, so the registration after a restart opens no second window from the same start.
 #[tokio::test]

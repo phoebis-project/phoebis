@@ -74,8 +74,6 @@ pub(crate) struct PersistedWarming {
     pub last_guard: Option<Guard>,
     pub hold_counted: bool,
     pub paused: bool,
-    pub probes: u64,
-    pub usage: PersistedUsage,
     pub unanswered: Vec<PersistedUnanswered>,
     pub kept: Vec<PersistedKept>,
     pub last_real_at: Option<i64>,
@@ -439,8 +437,6 @@ impl PersistedWarming {
             last_guard: warming.last_guard,
             hold_counted: warming.hold_counted,
             paused: warming.paused,
-            probes: warming.probes,
-            usage: persisted_usage(&warming.usage),
             unanswered: warming
                 .unanswered
                 .iter()
@@ -525,8 +521,6 @@ impl PersistedWarming {
         warming.entrypoint = self.entrypoint;
         warming.hold_counted = self.hold_counted;
         warming.paused = self.paused;
-        warming.probes = self.probes;
-        warming.usage = probe_usage(self.usage);
         warming.unanswered = self
             .unanswered
             .into_iter()

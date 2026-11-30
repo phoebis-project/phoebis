@@ -174,6 +174,15 @@ fn retained(r: &Rig, agent: &str) -> bool {
         .any(|id| id == agent)
 }
 
+/// The probes the upstream's stub received, each a replay with `max_tokens` 0. A case reads it for the rig's one agent
+/// that holds a recipe.
+fn probes_sent(r: &Rig) -> u64 {
+    r.up.requests()
+        .into_iter()
+        .filter(|q| q.body.windows(14).any(|w| w == b"\"max_tokens\":0"))
+        .count() as u64
+}
+
 /// The due probes the ledger counts as withheld so far.
 fn skipped_now(r: &Rig) -> u64 {
     r.db.read_blocking(|c| {
@@ -254,9 +263,12 @@ async fn ends_at(r: &mut Rig, agent: &str, end: i64, reason: Reason, label: &str
         (reason, false),
         "{agent} ends at {end}: {view:?}"
     );
-    // The lifetime count, since a break-even can run past a UTC midnight that the view's day count restarts at.
-    let probes = r.saved(agent).await["probes"].as_u64().unwrap();
+    // The probes the stub received, since a break-even can run past a UTC midnight that restarts the view's day count.
+    let probes = probes_sent(r);
     assert!(probes > 0, "{view:?}");
+    // A stop's settlements reach the ledger with the save that drops its probes, which the production flusher runs on
+    // its own.
+    r.engine.flush_persisted().await;
     if label == "idle_limit" {
         let lapse = pending_lapse(r, agent).await;
         tick_to(r, lapse).await;
@@ -952,8 +964,8 @@ async fn a_subagents_park_follows_the_park_rules_and_no_idle_window_applies_to_i
         (Lifecycle::Busy, Reason::Scheduled, 3_600, true),
         "{view:?}"
     );
-    // The lifetime count: the day ran past a UTC midnight, where the view's day count starts again.
-    let probes = r.saved("worker").await["probes"].as_u64().unwrap();
+    // The probes the stub received: the day ran past a UTC midnight, where the view's day count starts again.
+    let probes = probes_sent(&r);
     assert!(probes >= 26, "{view:?}");
 }
 

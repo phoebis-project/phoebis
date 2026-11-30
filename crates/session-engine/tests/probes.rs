@@ -171,13 +171,15 @@ async fn a_gzip_request_observed_is_replayed_plain_by_its_probe() {
         "the recipe's own body, edited for a probe"
     );
     let saved = r.saved("main").await;
+    let status = r.view("main");
     assert_eq!(
         (
-            r.view("main").probes_today,
+            status.probes_today,
             saved["failures"].as_u64(),
-            saved["usage"]["read"].as_u64()
+            status.cause,
+            status.next_probe_at
         ),
-        (1, Some(0), Some(2_000)),
+        (1, Some(0), Reason::Scheduled, Some(r.now() + 270_000)),
         "the probe was answered 200 and its usage read"
     );
 }
@@ -227,15 +229,7 @@ async fn a_probe_preserves_routing_and_constraints() {
     );
     let status = r.view("main");
     let saved = r.saved("main").await;
-    assert_eq!(
-        (
-            status.probes_today,
-            saved["usage"]["read"].as_u64(),
-            saved["usage"]["output"].as_u64(),
-            status.cause
-        ),
-        (1, Some(2_000), Some(0), Reason::Scheduled)
-    );
+    assert_eq!((status.probes_today, status.cause), (1, Reason::Scheduled));
     assert_eq!(
         status.next_probe_at,
         Some(r.now() + 270_000),

@@ -118,15 +118,6 @@ impl ProbeUsage {
         ttl
     }
 
-    pub fn add(&mut self, other: ProbeUsage) {
-        self.read += other.read;
-        self.write += other.write;
-        self.output += other.output;
-        self.five_minutes += other.five_minutes;
-        self.one_hour += other.one_hour;
-        self.input += other.input;
-    }
-
     pub fn evidence(&self) -> u64 {
         self.read + self.write
     }
