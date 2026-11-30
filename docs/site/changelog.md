@@ -151,6 +151,8 @@ the first release, 0.1.0.
 - The Analytics view's Cost split draws six token kinds, and its Cost by table splits Cache write by lifetime, gains
   Thinking and leaves the thinking share out of its Output column. What an operator has to do: a saved link sorted by
   Cache write names one of the two new columns.
+- The Time in cooldown column of the Analytics view's Accounts tab says on hover that it counts the account's own
+  cooldown.
 
 ## 0.1.0
 

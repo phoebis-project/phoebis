@@ -3168,15 +3168,17 @@ export const ATTEMPT_COOLDOWNS: (CooldownRow & { model: string; requestId: strin
 );
 
 /**
- * The seconds an account stood under at least one of its cooldown rows, by the hour each part elapsed in, up to the
- * read. Taken in the order they were set, each row counts from the later of its start and the latest end of the rows
- * before it to the earlier of its end and the read: the ledger books a row only past the latest end that the account's
- * scopes are accounted to, and the route cuts the part it booked past the clock.
+ * The seconds an account stood under at least one cooldown row of the account's own scope, by the hour each part
+ * elapsed in, up to the read. A model's cooldown and the fast lane's book no second, as the router books them, since
+ * the account still serves each other request under one. Taken in the order they were set, each row of the account's
+ * own scope counts from the later of its start and the latest end of those before it to the earlier of its end and the
+ * read: the ledger books a row only past the latest end that the account's spans are accounted to, and the route cuts
+ * the part it booked past the clock.
  */
-export function cooldownSecondsByHour(rows: readonly Pick<CooldownRow, 'setAt' | 'until'>[]): Map<number, number> {
+export function cooldownSecondsByHour(rows: readonly Pick<CooldownRow, 'scope' | 'setAt' | 'until'>[]): Map<number, number> {
   const ms = new Map<number, number>();
   let latest = -Infinity;
-  for (const c of [...rows].sort((a, b) => a.setAt - b.setAt)) {
+  for (const c of rows.filter((r) => r.scope === 'account').sort((a, b) => a.setAt - b.setAt)) {
     const to = Math.min(c.until, NOW);
     for (let at = Math.max(c.setAt, latest); at < to; at = startOfHour(at) + HOUR) {
       const hour = startOfHour(at);
@@ -4064,10 +4066,10 @@ function accountRollups(): AccountRollup[] {
       });
     }
     // The current hour draws nothing, so the stream of the hours before it stays, and it reads no pin count. Its
-    // cooldown is the time the account stood under at least one of its rows, its own and each one a story attempt's
-    // answer set.
+    // cooldown is the time the account stood under at least one row of its own scope, among the account's rows and
+    // the rows that the story attempts' answers set.
     if (end >= from && end <= until) {
-      const own = account.cooldowns.map((c) => ({ setAt: Date.parse(c.setAt), until: Date.parse(c.until) }));
+      const own = account.cooldowns.map((c) => ({ scope: c.scope, setAt: Date.parse(c.setAt), until: Date.parse(c.until) }));
       listHour(account, end, { cooldownSeconds: cooldownSecondsByHour([...own, ...ATTEMPT_COOLDOWNS.filter((x) => x.accountId === account.id)]).get(end) ?? 0 });
     }
     // A row whose plan ended holds no reading, so its draws list no hour, while the ledger keeps its samples.

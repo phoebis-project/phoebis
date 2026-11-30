@@ -2962,6 +2962,10 @@ function BudgetTable({ budgets, error, now }: { budgets: MemberBudget[] | null; 
 }
 
 const NO_SAMPLE_HINT = 'no utilization sampled in range';
+/** The hover of the Time in cooldown head: the router books an hour for the account's own cooldown alone. */
+const COOLDOWN_HEAD_HINT =
+  "Time under the account's own cooldown. A cooldown of Fast mode, of Fast mode credits or of one model adds none. " +
+  'An hour that an earlier build booked under one keeps that time until the rollup purge drops it.';
 const UNSAMPLED = <span className="muted" title={NO_SAMPLE_HINT}>-</span>;
 const NO_FABLE = <span className="muted" title="no Fable window">n/a</span>;
 const peakCell = (v: number | null, none: ReactNode = UNSAMPLED): ReactNode => (v === null ? none : fmtPct(v));
@@ -3104,7 +3108,7 @@ function AccountsSection({
         failure={failed(error)}
         loading={loading}
         groupLabel="Account"
-        columns={['Peak 5h', 'Peak 7d', 'Peak Fable', 'Time in overage', 'Time in cooldown', 'Pins created', 'Migrated in', 'Migrated out']}
+        columns={['Peak 5h', 'Peak 7d', 'Peak Fable', 'Time in overage', <span key="cooldown" title={COOLDOWN_HEAD_HINT}>Time in cooldown</span>, 'Pins created', 'Migrated in', 'Migrated out']}
         rows={table.map((r) => ({
           key: r.id,
           label: r.id,

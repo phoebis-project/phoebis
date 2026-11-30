@@ -584,15 +584,26 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
 
   test(`the accounts answer ends at the current hour and cuts an open cooldown at the read, at ${at}`, async () => {
     const s = await story;
-    // Secondary's model row (mock/accounts.ts) and the story attempts' rows on it (mock/requests.ts), counted once
-    // where they overlap, from the hour's start to the read. The model row runs from 34 minutes before the read to 26
-    // minutes after it, 13:56 to 14:56 at 14:30, so it covers the hour's elapsed part: 1,800 s at 14:30 and 2,040 s
-    // at 03:40, where it started at 03:06. The 5-hour row from the 429 of `req_b8c3e9d4-e61` at 14:07:50.9, the
-    // account's own row of 14:09:31 and the two 20 s retry-afters at 14:02:11 and 14:06:31 stand inside it.
-    const want = { '2026-09-16T14:30:00Z': 1_800, '2026-09-20T03:40:00Z': 2_040 }[at];
+    // Secondary's rows of its own scope (mock/accounts.ts) and the story attempts' rows of that scope on it
+    // (mock/requests.ts), counted once where they overlap, from the hour's start to the read: the two 20 s retry-afters
+    // from 14:02:11 and 14:06:31, then the 5-hour row from the 429 of `req_b8c3e9d4-e61` at 14:07:50.9 to the read,
+    // 1,329.1 s, with the account's own row of 14:09:31 inside it, so 1,369 s. At 03:40 each row stands as far before
+    // the read, so the hour reads the same. Its model rows, the one from 13:56 and at 14:30 the row of
+    // `req_52f39eb4-8df` up to 14:18:23.8, add none.
     const rows = (await s.api.listAccountRollups(iso(s.now - DAY), iso(s.now + DAY))).filter((r) => r.accountId === 'secondary');
     const newest = rows.map((r) => r.hour).sort().at(-1);
-    assert.deepEqual([newest, rows.find((r) => r.hour === newest)?.cooldownSeconds], [iso(startOfHour(s.now)), want]);
+    assert.deepEqual([newest, rows.find((r) => r.hour === newest)?.cooldownSeconds], [iso(startOfHour(s.now)), 1_369]);
+  });
+
+  test(`an account's time in cooldown counts its own cooldown and neither a model's nor the fast lane's, at ${at}`, async () => {
+    const s = await story;
+    // Primary's rows in the current hour (mock/accounts.ts) and the story attempts' rows on it (mock/requests.ts): its
+    // model row and the row of `req_2e7c90a1-6d4`, both from 14:24:10, and its fast lane's row and the row of
+    // `req_4b0e9d17-c31`, both from 14:27:00, add none. Its own row is the 20 s retry-after of the 429 of
+    // `req_9e1b4c63-a52`, from 14:29:01 to 14:29:21, so the hour reads 20 s. At 03:40 each row stands as far before
+    // the read, the own row from 03:39:01 to 03:39:21.
+    const rows = (await s.api.listAccountRollups(iso(s.now - DAY), iso(s.now + DAY))).filter((r) => r.accountId === 'primary');
+    assert.equal(rows.find((r) => r.hour === iso(startOfHour(s.now)))?.cooldownSeconds, 20);
   });
 
   test(`secondary's 7-day sample runs its deadline to the account's end, ahead of the window's reset, at ${at}`, async () => {

@@ -30,7 +30,7 @@ import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, repeatedId, sameConditions, withAttachments } from './guardrails';
 import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, largestCohort, memberPins, pinsUnderPool, poolPinsAt, rowsOfDeletedKey, sessionsListedAt } from './operations';
 import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, resolvedFor, servedFigures, type KeyRow, type PoolRow } from './pools';
-import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf } from './requests';
+import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
 import { createRng } from './rng';
@@ -322,7 +322,7 @@ const OTHER_BUILD = '0'.repeat(40);
  * The account hours the route answers. The drawn hours stand for the ledger's folds on an account that holds a window
  * reading. An API-key account, a deleted one and a subscription row with no window reading take the folds of the
  * routing log's events instead, each booked to its hour as the ledger books it: a pin created, a pin moved in on its
- * destination and out on the account it left, and the time under the account's cooldowns. An ended plan's samples
+ * destination and out on the account it left, and the time under the account's own cooldown. An ended plan's samples
  * already stand in its hours, so its folds join those rows.
  */
 function accountHours(): AccountRollup[] {
@@ -340,7 +340,7 @@ function accountHours(): AccountRollup[] {
     const pins = { created: row.pins.created + (d.created ?? 0), migratedIn: row.pins.migratedIn + (d.migratedIn ?? 0), migratedOut: row.pins.migratedOut + (d.migratedOut ?? 0) };
     hours.set(key, { ...row, cooldownSeconds: row.cooldownSeconds + (d.cooldownSeconds ?? 0), pins });
   };
-  const spans = new Map<string, { setAt: number; until: number }[]>();
+  const spans = new Map<string, Pick<CooldownRow, 'scope' | 'setAt' | 'until'>[]>();
   for (const e of ROUTING_EVENTS) {
     const at = Date.parse(e.at);
     if (e.kind === 'pin_created') fold(e.accountId, at, { created: 1 });
@@ -348,7 +348,8 @@ function accountHours(): AccountRollup[] {
       fold(e.accountId, at, { migratedIn: 1 });
       fold(movedFrom(e), at, { migratedOut: 1 });
     }
-    if (e.kind === 'cooldown_set' && folds(e.accountId) && typeof e.detail.until === 'number') spans.set(e.accountId, [...(spans.get(e.accountId) ?? []), { setAt: at, until: e.detail.until }]);
+    // The router reads an announcement that names no scope as the account's own cooldown.
+    if (e.kind === 'cooldown_set' && folds(e.accountId) && typeof e.detail.until === 'number') spans.set(e.accountId, [...(spans.get(e.accountId) ?? []), { scope: typeof e.detail.scope === 'string' ? e.detail.scope : 'account', setAt: at, until: e.detail.until }]);
   }
   // The ledger stores no account hour that holds nothing.
   for (const [accountId, rows] of spans) for (const [hour, seconds] of cooldownSecondsByHour(rows)) if (seconds > 0) fold(accountId, hour, { cooldownSeconds: seconds });
