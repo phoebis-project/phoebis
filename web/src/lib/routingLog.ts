@@ -1073,7 +1073,7 @@ const SELF_NAMED = new Set(['score', 'standing']);
 const WARMTH_CAUSE_WORD: Record<string, string> = { chainless: 'no chain', class_auxiliary: 'auxiliary class', class_refreshes: 'refreshing class', continues_pin: 'continues the pin', count: 'token count' };
 const WARMTH_WORD: Record<string, string> = { refresh: 'warm' };
 /** Why the reservation's test fired no round, in the console's words. */
-const RESERVATION_WORD: Record<string, string> = { no_other_model: 'no session of another model to move' };
+const RESERVATION_WORD: Record<string, string> = { no_other_model: 'no session of another model to move', no_priced_burn: 'no session with a priced burn to move' };
 const SNAKE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 const unitOf = (unit: string | null): FactUnit | null => FACT_UNIT_VALUES.find((u) => u === unit) ?? null;
 

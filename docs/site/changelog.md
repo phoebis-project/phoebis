@@ -153,6 +153,10 @@ the first release, 0.1.0.
   Cache write names one of the two new columns.
 - The Time in cooldown column of the Analytics view's Accounts tab says on hover that it counts the account's own
   cooldown.
+- The routing log's Shed station names a Fable reservation that fires no round because no session there holds a
+  priced burn.
+- The pool dialog's shedding preview names a member under its Fable reservation whose sessions of another model hold
+  no priced burn, and predicts no round there.
 
 ## 0.1.0
 

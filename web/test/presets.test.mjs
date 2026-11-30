@@ -708,7 +708,7 @@ test('the preview mirrors a Fable reservation round on the non-Fable pins of a m
   // ceiling of 0.9, the closest its 7-day projection of 85 %. The round walks s1 and s2 alone, whose 5 points an hour
   // the cap halves to 2.5, which s1's 3 covers, leaving s2's 2 over a tenth of the 5. A walk of f's 3 beside them would
   // halve 8 to 4, which no pin covers, and mark f and then s1.
-  const none = { idle: [], labels: [], quiet: null, sessions: 0, warm: 0 };
+  const none = { idle: [], labels: [], quiet: null, sessions: 0, unburned: [], warm: 0 };
   // hot's 5-hour round beside res's reservation round, each marking its own pins: two of hot's three, one of them warm,
   // and s1 on res.
   const res = reserving(0.8);
@@ -929,10 +929,16 @@ test("a reservation round reads a sibling's 7-day window past its reset as untou
 
 test('a member under its reservation with no pin of another model to move runs no round', () => {
   const fablePins = [fable('f1', 0.03), fable('f2', 0.02)];
-  assert.deepEqual(reservationRound(fablePins), { idle: ['res'], labels: [], quiet: null, sessions: 0, warm: 0 });
-  // A pin of another model that burns nothing is a pin the round's test can move, so the round runs and marks none. z
-  // leaves under no_burn and the Fable pins under fable_model, so the round walks no pin and reads the first of them.
-  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', 0, false)]), { idle: [], labels: ['res'], quiet: 'fable_model', sessions: 0, warm: 0 }, 'a pin of another model that burns nothing');
+  assert.deepEqual(reservationRound(fablePins), { idle: ['res'], labels: [], quiet: null, sessions: 0, unburned: [], warm: 0 });
+  // A pin of another model that burns nothing is one that the round's test leaves out, so with z beside the Fable pins
+  // the member runs no round and stands apart from a member with no such pin.
+  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', 0, false)]), { idle: [], labels: [], quiet: null, sessions: 0, unburned: ['res'], warm: 0 }, 'a pin of another model that burns nothing');
+  // The test leaves out a pin that it cannot price as well.
+  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', null, false)]), { idle: [], labels: [], quiet: null, sessions: 0, unburned: ['res'], warm: 0 }, 'a pin of another model with no priced burn');
+  // s holds a priced burn, so the round runs, and z leaves under no_burn ahead of the order. s alone covers the target
+  // of 1.5, the cap's half of its 3, and its mark leaves the Fable pins' 5 points an hour on res, over the guard's
+  // tenth of 0.3, so the round marks s, which is cold.
+  assert.deepEqual(reservationRound([pin('res', 's', 0.03, false), pin('res', 'z', 0, false), ...fablePins]), { idle: [], labels: ['res'], quiet: null, sessions: 1, unburned: [], warm: 0 }, 'a priced pin of another model beside one that burns nothing');
 });
 
 test('a reservation round that marks nothing names its reason', () => {
