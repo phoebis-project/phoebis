@@ -2981,6 +2981,232 @@ async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_idle_l
     );
 }
 
+/// The ledger's wasted rows, once one has landed.
+async fn wasted_rows(r: &Rig) -> Vec<phoebis_ledger::RollupRow> {
+    wait_for(Duration::from_secs(30), || {
+        let rows: Vec<phoebis_ledger::RollupRow> =
+            r.db.read_blocking(|c| {
+                read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
+            })
+            .unwrap()
+            .into_iter()
+            .filter(|row| row.kind == "probe" && row.wasted_probes > 0)
+            .collect();
+        (!rows.is_empty()).then_some(rows)
+    })
+    .await
+}
+
+/// The wasted rows of main's probe at 270 s, which `probe` answers and the save carries unanswered, once the
+/// registration and main's release behind a restart settle it: main's request on `body` through `secret`, the probe, a
+/// save and a restart.
+async fn restored_settlement_rows(
+    mut r: Rig,
+    secret: &str,
+    body: &str,
+    probe: Respond,
+) -> Vec<phoebis_ledger::RollupRow> {
+    r.observe_with("main", body).await;
+    r.up.push_credential_rule(secret, "/v1/messages", probe);
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.reregister().await;
+    r.state("main", "released").await;
+    r.engine.flush_persisted().await;
+    wasted_rows(&r).await
+}
+
+/// A probe's settlement files under what its own exchange charged, so a restart between the two keeps the probe's
+/// account, its funding, its band, its speed and its counts. The probe here runs on an API key and reads a prompt past
+/// the case's long-context threshold, and its answer reports uncached input, a read, an aggregate write, output and the
+/// fast speed.
+#[tokio::test]
+async fn a_settlement_after_a_restart_files_the_saved_probes_account_funding_band_speed_and_counts()
+{
+    let r = rig(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        pricing: phoebis_ledger::test_tables::api_prices(),
+        ..on_disk()
+    })
+    .await;
+    let body = BODY.replace("claude-sonnet-4-5", "claude-haiku-5-5");
+    let probe = Respond::Json {
+        status: 200,
+        headers: vec![],
+        body: br#"{"id":"msg_p","type":"message","content":[],"usage":{"input_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":300,"output_tokens":5,"speed":"fast"}}"#.to_vec(),
+    };
+    let settled: Vec<_> = restored_settlement_rows(r, A, &body, probe)
+        .await
+        .into_iter()
+        .map(|row| {
+            (
+                row.account_id,
+                row.funding,
+                row.band,
+                row.speed,
+                [
+                    row.wasted_input_tokens,
+                    row.wasted_cache_read_tokens,
+                    row.wasted_cache_write_5m_tokens,
+                    row.wasted_output_tokens,
+                ],
+            )
+        })
+        .collect();
+    assert_eq!(
+        settled,
+        vec![(
+            "a".to_string(),
+            "billed".to_string(),
+            "long".to_string(),
+            "fast".to_string(),
+            [100, 2_000, 300, 5]
+        )],
+        "the test table prices Claude Haiku 5.5 past 1,000 prompt tokens as long, and the probe's prompt is 2,400"
+    );
+}
+
+/// A plan probe's settlement files under the account tier its exchange ran under and its writes by TTL, so a restart
+/// between the two keeps both.
+#[tokio::test]
+async fn a_settlement_after_a_restart_files_the_saved_probes_tier_and_its_split_writes() {
+    const OAUTH: &str = "sk-ant-oat01-OOOO";
+    let r = rig(RigSpec {
+        accounts: vec![oauth("o", OAUTH, 0)],
+        tier: Some("default_claude_max_20x"),
+        ..on_disk()
+    })
+    .await;
+    let probe = Respond::Json {
+        status: 200,
+        headers: vec![],
+        body: br#"{"id":"msg_p","type":"message","content":[],"usage":{"input_tokens":0,"cache_read_input_tokens":2000,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_5m_input_tokens":300,"ephemeral_1h_input_tokens":200},"output_tokens":0}}"#.to_vec(),
+    };
+    let settled: Vec<_> = restored_settlement_rows(r, OAUTH, BODY, probe)
+        .await
+        .into_iter()
+        .map(|row| {
+            (
+                row.tier,
+                row.wasted_cache_write_5m_tokens,
+                row.wasted_cache_write_1h_tokens,
+            )
+        })
+        .collect();
+    assert_eq!(
+        settled,
+        vec![("default_claude_max_20x".to_string(), 300, 200)],
+        "the probe wrote 300 tokens for five minutes and 200 for an hour"
+    );
+}
+
+/// A probe's settlement files under the overage its own answer reported, so a restart between the two keeps it.
+#[tokio::test]
+async fn a_settlement_after_a_restart_files_a_probe_answered_in_overage_under_overage() {
+    const OAUTH: &str = "sk-ant-oat01-OOOO";
+    let r = rig(RigSpec {
+        accounts: vec![oauth("o", OAUTH, 0)],
+        pool: PoolSpec {
+            overage_policy: phoebis_store::OveragePolicy::Allow,
+            ..PoolSpec::default()
+        },
+        tier: Some("default_claude_max_5x"),
+        ..on_disk()
+    })
+    .await;
+    let Respond::Json {
+        body: read_back, ..
+    } = probe_answer(2_000, 0)
+    else {
+        unreachable!("the standing probe answer is a JSON body")
+    };
+    let in_overage = Respond::Json {
+        status: 200,
+        headers: vec![(
+            "anthropic-ratelimit-unified-overage-in-use".into(),
+            "true".into(),
+        )],
+        body: read_back,
+    };
+    let fundings: Vec<String> = restored_settlement_rows(r, OAUTH, BODY, in_overage)
+        .await
+        .into_iter()
+        .map(|row| row.funding)
+        .collect();
+    assert_eq!(
+        fundings,
+        vec!["overage".to_string()],
+        "the probe's answer reported overage in use"
+    );
+}
+
+/// A probe's settlement files under the class of the seat its exchange ran on, so a restart between the two keeps it.
+#[tokio::test]
+async fn a_settlement_after_a_restart_files_a_seats_probe_under_usage_based() {
+    const OAUTH: &str = "sk-ant-oat01-OOOO";
+    let r = rig(RigSpec {
+        accounts: vec![oauth("o", OAUTH, 0)],
+        tier: Some("default_claude_zero"),
+        ..on_disk()
+    })
+    .await;
+    let fundings: Vec<String> = restored_settlement_rows(r, OAUTH, BODY, probe_answer(2_000, 0))
+        .await
+        .into_iter()
+        .map(|row| row.funding)
+        .collect();
+    assert_eq!(
+        fundings,
+        vec!["usage_based".to_string()],
+        "the probe ran on a usage-based seat"
+    );
+}
+
+/// The idle limit keeps its probe pending with the keys it was paid under, so the sweep that settles it behind a
+/// restart files its row under the key generation and the pool the probe ran under.
+#[tokio::test]
+async fn a_pending_probe_settled_after_a_restart_files_under_its_key_generation_and_pool() {
+    let mut r = rig(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        policy: KeepalivePolicy {
+            max_idle_seconds: 500,
+            ..RigSpec::default().policy
+        },
+        ..on_disk()
+    })
+    .await;
+    r.observe("main").await;
+    r.advance(270_000);
+    r.step().await;
+    r.advance(270_000);
+    r.step().await;
+    assert_eq!(
+        r.view("main").cause,
+        Reason::IdleLimit,
+        "the idle limit left the probe pending"
+    );
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    // The probe's entry ends at 570 s.
+    r.advance(30_000);
+    r.step().await;
+    r.engine.flush_persisted().await;
+    let keys: Vec<(i64, String)> = wasted_rows(&r)
+        .await
+        .into_iter()
+        .map(|row| (row.key_generation, row.pool_id))
+        .collect();
+    assert_eq!(
+        keys,
+        vec![(r.generation("desktop"), "main".to_string())],
+        "the probe ran under the rig's key in the pool main"
+    );
+}
+
 /// A saved session of record version 2 carries a probe's dollars in place of its usage, its account tier, its
 /// instant and its band, so nothing would settle its waste under the cells and the revision the probe ran at: the
 /// load drops it whole.
