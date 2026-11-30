@@ -458,6 +458,65 @@ fn pick(kind: Kind) -> &'static str {
 RS
 out=$(python3 "$tmp/codes-arm/scripts/check-docs.py" codes 2>&1) && fail "a code bound to an arm the check cannot read passed"
 echo "$out" | grep -qF 'event.rs:8: arm format!("a") of fn pick is no code the check reads' || fail "the arm the check cannot read did not report: $out"
+# A `;` inside the brackets of a signature ends no declaration, so a function that returns an array keeps its body.
+cp -R "$tmp/codes" "$tmp/codes-array-return"
+cat > "$tmp/codes-array-return/crates/relay/src/models.rs" <<'RS'
+fn refuse(id: &str) -> Response {
+    let code = f();
+    anthropic_error(StatusCode::BAD_REQUEST, "invalid_request_error", code, "m", id)
+}
+fn f() -> [u8; 4] {
+    match 0 {
+        _ => "body_shape",
+    }
+}
+RS
+out=$(python3 "$tmp/codes-array-return/scripts/check-docs.py" codes 2>&1) || fail "a code bound to a function that returns an array was refused: $out"
+# A declaration ends at its `;` and lists no body, so the local binds the one body of pick. The method behind the
+# declaration holds the `{` that a reader walking past that `;` would take as a second body of pick.
+cp -R "$tmp/codes" "$tmp/codes-declared"
+cat > "$tmp/codes-declared/crates/relay/src/models.rs" <<'RS'
+trait Refusal {
+    fn pick(kind: u8) -> &'static str;
+    fn status() -> u16 {
+        400
+    }
+}
+fn refuse(kind: u8, id: &str) -> Response {
+    let code = pick(kind);
+    anthropic_error(StatusCode::BAD_REQUEST, "invalid_request_error", code, "m", id)
+}
+fn pick(kind: u8) -> &'static str {
+    match kind {
+        _ => "body_shape",
+    }
+}
+RS
+out=$(python3 "$tmp/codes-declared/scripts/check-docs.py" codes 2>&1) || fail "a code bound to a function declared ahead of its body was refused: $out"
+# A local bound to a function of another source reads the arms in that source. The function stands behind another one,
+# so its arm's line lies past the last line of event.rs and no line counted over the local's file can match it.
+cp -R "$tmp/codes" "$tmp/codes-two-files"
+cat > "$tmp/codes-two-files/crates/bus/src/event.rs" <<'RS'
+fn refuse(kind: Kind, id: &str) -> Response {
+    let code = pick(kind);
+    anthropic_error(StatusCode::BAD_REQUEST, "invalid_request_error", code, "m", id)
+}
+RS
+cat > "$tmp/codes-two-files/crates/relay/src/models.rs" <<'RS'
+fn status(kind: Kind) -> u16 {
+    match kind {
+        _ => 400,
+    }
+}
+fn pick(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Shape => "body_shape",
+        Kind::Other => format!("a"),
+    }
+}
+RS
+out=$(python3 "$tmp/codes-two-files/scripts/check-docs.py" codes 2>&1) && fail "a code bound to an arm the check cannot read in another source passed"
+echo "$out" | grep -qF 'models.rs:9:' || fail "the arm the check cannot read did not report the function's file and line: $out"
 echo 'Failure { code: NOWHERE, message: "q" }' >> "$tmp/codes/crates/relay/src/errors.rs"
 out=$(python3 "$tmp/codes/scripts/check-docs.py" codes 2>&1) && fail "a code that resolves to no const passed"
 echo "$out" | grep -q "errors.rs:9: code NOWHERE resolves to no const in the files read" || fail "the unresolved code did not report: $out"

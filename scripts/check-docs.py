@@ -542,15 +542,26 @@ def closing(blanked, opened):
 
 
 def function_bodies(blanked):
-    """(name, open, close) of each function body: the braces after a `fn` signature, a declaration that ends in `;`
-    passed by."""
+    """(name, open, close) of each function body: the first `{` at bracket depth zero after a `fn` name, and the brace
+    that closes it. A `;` at depth zero ahead of that `{` ends a declaration, while a `;` inside the signature's
+    brackets, as in `-> [u8; 4]`, ends nothing. A declaration is passed by, and so is a `fn` whose walk closes a
+    bracket it did not open or reaches the end of the text first."""
     bodies = []
     for fn in FN_NAME.finditer(blanked):
-        opened = blanked.find("{", fn.end())
-        semicolon = blanked.find(";", fn.end())
-        if opened < 0 or 0 <= semicolon < opened:
-            continue
-        bodies.append((fn.group(1), opened, closing(blanked, opened)))
+        depth = 0
+        for pos in range(fn.end(), len(blanked)):
+            char = blanked[pos]
+            if depth == 0 and char == "{":
+                bodies.append((fn.group(1), pos, closing(blanked, pos)))
+                break
+            if depth == 0 and char == ";":
+                break
+            if char in "([{":
+                depth += 1
+            elif char in ")]}":
+                depth -= 1
+                if depth < 0:
+                    break
     return bodies
 
 
