@@ -1078,9 +1078,10 @@ async fn a_recipe_a_failed_request_left_armed_lapses_and_is_evicted_as_any_armed
         sized.observe("main").await;
         sized.engine.stats().warming.retained_bytes
     };
+    let limit = one * 5 / 2;
     let mut r = rig(RigSpec {
         limits: phoebis_session_engine::KeepaliveLimits {
-            max_retained_bytes: one * 5 / 2,
+            max_retained_bytes: limit,
         },
         ..RigSpec::default()
     })
@@ -1109,6 +1110,12 @@ async fn a_recipe_a_failed_request_left_armed_lapses_and_is_evicted_as_any_armed
     let mut kept = recipe_agents(&r.engine, "desktop", "session");
     kept.sort();
     assert_eq!(kept, ["third", "worker"]);
+    // Main's ended line reads so whether or not its prompt left, and a prompt that stayed would hold three bodies past
+    // the bound.
+    assert!(
+        r.engine.stats().warming.retained_bytes <= limit,
+        "the evicted prompt leaves the two kept ones under the bound"
+    );
 }
 
 /// The two halves of a turn of `agent`'s on `a`, observed and placed and its first stream event written, open for a

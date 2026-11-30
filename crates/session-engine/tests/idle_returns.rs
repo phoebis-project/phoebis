@@ -736,8 +736,12 @@ async fn a_key_that_moves_pools_keeps_the_open_window_in_its_first_pool() {
     let start = idle_after_request(&mut r).await;
     tick_to(&mut r, start, 10).await;
     assert_eq!(
-        (r.view("main").cause, retained(&r)),
-        (Reason::IdleLimit, false)
+        (
+            r.view("main").cause,
+            retained(&r),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Reason::IdleLimit, false, 0)
     );
     move_key_to_warm(&r).await;
     tick_to(&mut r, start, 12).await;
@@ -797,8 +801,12 @@ async fn a_changed_prefix_counts_as_no_return_before_and_after_the_recipes_dispo
     let start = idle_after_request(&mut r).await;
     tick_to(&mut r, start, 20).await;
     assert_eq!(
-        (r.view("main").cause, retained(&r)),
-        (Reason::IdleLimit, false)
+        (
+            r.view("main").cause,
+            retained(&r),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Reason::IdleLimit, false, 0)
     );
     r.observe_with("main", &fresh_chain()).await;
     assert_eq!(last_guard(&r), Some(Guard::Rearm));
@@ -854,8 +862,12 @@ async fn the_boundary_before_the_last_counts_a_return_before_and_after_the_recip
     let start = idle_after_request_with(&mut r, &two_messages()).await;
     tick_to(&mut r, start, 20).await;
     assert_eq!(
-        (r.view("main").cause, retained(&r)),
-        (Reason::IdleLimit, false)
+        (
+            r.view("main").cause,
+            retained(&r),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Reason::IdleLimit, false, 0)
     );
     r.observe_with("main", &reshaped_after_two_messages()).await;
     assert_eq!(

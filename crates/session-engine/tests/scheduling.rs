@@ -1728,6 +1728,11 @@ async fn the_retention_rules_reach_a_paused_recipe() {
          schedule"
     );
     assert!(!recipe_agents(&r.engine, "desktop", "session").is_empty());
+    // A paused line reads so whether or not its prompt is kept, and main holds the rig's one recipe.
+    assert!(
+        r.engine.stats().warming.retained_bytes > 0,
+        "the pause keeps the prompt for the opt-out to discard"
+    );
     let mut key = r.h.store.api_key("desktop").unwrap().unwrap();
     key.companion_permissions.keepalive = false;
     r.h.store

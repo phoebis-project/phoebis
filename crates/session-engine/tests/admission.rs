@@ -796,9 +796,10 @@ async fn storage_bounds_hold_and_the_status_carries_no_prompt() {
         sized.observe("main").await;
         sized.engine.stats().warming.retained_bytes
     };
+    let limit = one * 5 / 2;
     let mut r3 = rig(RigSpec {
         limits: KeepaliveLimits {
-            max_retained_bytes: one * 5 / 2,
+            max_retained_bytes: limit,
         },
         ..RigSpec::default()
     })
@@ -820,6 +821,12 @@ async fn storage_bounds_hold_and_the_status_carries_no_prompt() {
     let mut kept = recipe_agents(&r3.engine, "desktop", "session");
     kept.sort();
     assert_eq!(kept, ["active", "newest"]);
+    // Main's ended line reads so whether or not its prompt left, and a prompt that stayed would hold three bodies past
+    // the bound.
+    assert!(
+        r3.engine.stats().warming.retained_bytes <= limit,
+        "the evicted prompt leaves the two kept ones under the bound"
+    );
     r3.engine.flush_persisted().await;
     let evicted = fake_upstream::wait_for(Duration::from_secs(5), || {
         let rows = r3
@@ -970,16 +977,19 @@ async fn a_session_refused_the_slot_expires_one_expiry_after_its_newest_refused_
         .await
         .expect("the rig's session has sent nothing, so it holds no slot");
     arm(&r, "first", "session", "main", 1_000);
+    let held = r.engine.stats().warming.retained_bytes;
     arm(&r, "second", "other", "main", 1_000);
     // Under one expiry, so the rig's session still holds the slot.
     r.advance(300_000);
     arm(&r, "third", "other", "main", 1_000);
+    // The refused line reads not retained whether or not its prompt is kept, so the bytes are the rig's main's alone.
     assert_eq!(
         (
             view_of(&r.engine, "other", "main").map(|line| line.cause),
             recipe_agents(&r.engine, "desktop", "other"),
+            r.engine.stats().warming.retained_bytes,
         ),
-        (Some(Reason::SessionLimit), Vec::<String>::new()),
+        (Some(Reason::SessionLimit), Vec::<String>::new(), held),
         "the session's next request was refused the slot too"
     );
     r.advance(600_000 - 1);
@@ -1072,11 +1082,18 @@ async fn eviction_takes_unattended_then_the_oldest_idle_and_nothing_when_it_cann
     arm(&r, "third", "session", "third", 10_000);
     let mut kept = recipe_agents(&r.engine, "desktop", "session");
     kept.sort();
+    // The evicted line reads ended whether or not its prompt left, and a prompt that stayed would hold three bodies
+    // past the bound.
     assert_eq!(
-        (r.view("older").cause, kept),
+        (
+            r.view("older").cause,
+            kept,
+            r.engine.stats().warming.retained_bytes <= 25_000
+        ),
         (
             Reason::Evicted,
-            vec!["newer".to_string(), "third".to_string()]
+            vec!["newer".to_string(), "third".to_string()],
+            true
         ),
         "the oldest idle recipe goes, the newer one stays"
     );
@@ -1108,14 +1125,21 @@ async fn eviction_takes_unattended_then_the_oldest_idle_and_nothing_when_it_cann
     arm(&r, "busy", "session", "busy", 10_000);
     arm(&r, "idle", "session", "idle", 10_000);
     r.state("idle", "idle").await;
+    let held = r.engine.stats().warming.retained_bytes;
     arm(&r, "large", "session", "large", 16_000);
     let mut kept = recipe_agents(&r.engine, "desktop", "session");
     kept.sort();
+    // The refused line reads not retained whether or not its prompt is kept, so the bytes are the two kept recipes'.
     assert_eq!(
-        (r.view("large").cause, kept),
+        (
+            r.view("large").cause,
+            kept,
+            r.engine.stats().warming.retained_bytes
+        ),
         (
             Reason::StorageLimit,
-            vec!["busy".to_string(), "idle".to_string()]
+            vec!["busy".to_string(), "idle".to_string()],
+            held
         ),
         "evicting the idle recipe would not make room, so nothing is evicted"
     );

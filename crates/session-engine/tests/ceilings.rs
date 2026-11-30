@@ -167,8 +167,8 @@ async fn tick(r: &mut Rig, at: i64, attended: bool) {
     }
 }
 
-/// Whether the agent's recipe line reads held, paused or retained. A paused line reads so whether or not its prompt is
-/// kept, so a case reads the retained bytes there.
+/// Whether the agent's recipe line reads held, paused or retained. A paused or an ended line takes its word from the
+/// cause whether or not its prompt is kept, so a case reads the retained bytes there.
 fn retained(r: &Rig, agent: &str) -> bool {
     recipe_agents(&r.engine, "desktop", "session")
         .iter()
@@ -260,21 +260,23 @@ async fn ends_at(r: &mut Rig, agent: &str, end: i64, reason: Reason, label: &str
     tick_to(r, end).await;
     let view = r.view(agent);
     assert_eq!(
-        (view.cause, retained(r, agent)),
-        (reason, false),
+        (
+            view.cause,
+            retained(r, agent),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (reason, false, 0),
         "{agent} ends at {end}: {view:?}"
     );
     // The probes the stub received, since a break-even can run past a UTC midnight that restarts the view's day count.
     let probes = probes_sent(r);
     assert!(probes > 0, "{view:?}");
-    // A stop's settlements reach the ledger with the save that drops its probes, which the production flusher runs on
-    // its own.
+    // A settlement reaches the ledger with the save that drops its probe, which the production flusher runs on its own:
+    // the stop's here, and the sweep's at the end of the pending probes' entries below.
     r.engine.flush_persisted().await;
     if label == "idle_limit" {
         let lapse = pending_lapse(r, agent).await;
         tick_to(r, lapse).await;
-        // The sweep's settlements reach the ledger with the save that drops the probes, which the production
-        // flusher runs on its own.
         r.engine.flush_persisted().await;
     }
     assert_eq!(
@@ -611,9 +613,10 @@ async fn a_disabled_pool_lapses_a_recipe_at_its_expiry_and_one_enabled_again_ins
         (
             r.view("main").cause,
             retained(&r, "main"),
+            r.engine.stats().warming.retained_bytes,
             r.view("main").probes_today
         ),
-        (Reason::Expired, false, 0)
+        (Reason::Expired, false, 0, 0)
     );
     let mut r = rig(RigSpec {
         timing: exact(),
@@ -856,8 +859,12 @@ async fn a_park_reported_while_the_tick_waits_for_the_routers_view_ends_before_i
     tick.await;
     no_probe_running(&r.engine).await;
     assert_eq!(
-        (r.view("worker").cause, retained(&r, "worker")),
-        (Reason::ParkedLimit, false),
+        (
+            r.view("worker").cause,
+            retained(&r, "worker"),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Reason::ParkedLimit, false, 0),
         "the wake had passed at the tick's instant"
     );
 }
@@ -943,8 +950,12 @@ async fn a_subagents_park_follows_the_park_rules_and_no_idle_window_applies_to_i
     // At the deadline nothing says probe for a subagent: it ends at once.
     tick_to(&mut r, start + 90 * MINUTE).await;
     assert_eq!(
-        (r.view("worker").cause, retained(&r, "worker")),
-        (Reason::ParkedLimit, false)
+        (
+            r.view("worker").cause,
+            retained(&r, "worker"),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Reason::ParkedLimit, false, 0)
     );
     // A busy subagent has no ceiling of its own.
     let mut r = rig(dollars(policy(|_| {}))).await;
@@ -986,8 +997,12 @@ async fn a_silent_session_is_probed_under_the_window_from_its_last_real_request_
     tick_silent_to(&mut r, start + HOUR).await;
     let view = r.view("main");
     assert_eq!(
-        (view.cause, retained(&r, "main")),
-        (Reason::IdleLimit, false),
+        (
+            view.cause,
+            retained(&r, "main"),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Reason::IdleLimit, false, 0),
         "the park would probe to its deadline, but a silent session reads the window alone: {view:?}"
     );
 }
@@ -1030,8 +1045,12 @@ async fn a_price_file_with_no_usable_row_falls_back_to_the_shipped_tightest_row(
     assert!(retained(&r, "main"), "{:?}", r.view("main"));
     tick_to(&mut r, start + 2_760_000).await;
     assert_eq!(
-        (r.view("main").cause, retained(&r, "main")),
-        (Reason::IdleLimit, false),
+        (
+            r.view("main").cause,
+            retained(&r, "main"),
+            r.engine.stats().warming.retained_bytes
+        ),
+        (Reason::IdleLimit, false, 0),
         "a zero idle window resolves to the shipped tightest row's break-even"
     );
 }
@@ -1068,8 +1087,12 @@ async fn funding_and_ttl_pick_the_break_even() {
         assert!(retained(&r, "main"), "{name}: {:?}", r.view("main"));
         tick_to(&mut r, start + window).await;
         assert_eq!(
-            (r.view("main").cause, retained(&r, "main")),
-            (Reason::IdleLimit, false),
+            (
+                r.view("main").cause,
+                retained(&r, "main"),
+                r.engine.stats().warming.retained_bytes
+            ),
+            (Reason::IdleLimit, false, 0),
             "{name}"
         );
     }

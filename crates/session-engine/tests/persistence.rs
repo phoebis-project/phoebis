@@ -923,8 +923,8 @@ async fn a_row_saved_with_the_static_hash_and_tail_pair_loads_with_no_boundary_b
     );
 }
 
-/// A warming row that 0.1.0 saved carries the agent's count of probes and their summed usage, which this build no
-/// longer writes. The load reads past both, so the agent keeps its recipe.
+/// A warming row that 0.1.0 saved carries the agent's count of probes and their summed usage, which this build does not
+/// write. The load reads past both, so the agent keeps its recipe.
 #[tokio::test]
 async fn a_warming_row_saved_with_a_probe_count_and_usage_loads_with_its_recipe() {
     let mut r = rig(on_disk()).await;
