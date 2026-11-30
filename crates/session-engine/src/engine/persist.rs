@@ -267,7 +267,7 @@ impl Inner {
                             .push((row.clone(), session.last_report_at));
                     }
                     Err(error) => {
-                        tracing::warn!(key = %row.key_id, session = %row.session_id, %error, "a keepalive session could not be written")
+                        tracing::warn!(key = %row.key_id, session = %row.session_id, %error, "a session's row could not be written")
                     }
                 }
             }
@@ -303,7 +303,7 @@ impl Inner {
                         snapshot.batch.warming_agents.push(warming_row);
                     }
                     (Err(error), _) | (_, Err(error)) => {
-                        tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, %error, "a keepalive agent could not be written")
+                        tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, %error, "an agent's row could not be written")
                     }
                 }
             }
@@ -523,7 +523,7 @@ impl Inner {
             }
             let payload = decode_session(&row);
             let Some(payload) = payload else {
-                tracing::warn!(key = %row.key_id, session = %row.session_id, "a saved keepalive session could not be read and is dropped");
+                tracing::warn!(key = %row.key_id, session = %row.session_id, "a saved session could not be read and is dropped");
                 self.file_removed_session(stored);
                 continue;
             };
@@ -544,13 +544,13 @@ impl Inner {
                     warming: Some(warming_row),
                 } = rows
                 else {
-                    tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, "a saved keepalive agent could not be read and is dropped");
+                    tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, "a saved agent could not be read and is dropped");
                     self.file_removed_agent(stored.clone(), agent_id);
                     continue;
                 };
                 let decoded = decode_agent(&agent_row, &warming_row, timing);
                 if decoded.is_none() {
-                    tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, "a saved keepalive agent could not be read and is dropped");
+                    tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, "a saved agent could not be read and is dropped");
                 }
                 agents.push((agent_row, warming_row, decoded));
             }
@@ -559,7 +559,7 @@ impl Inner {
             if !agents.iter().any(|(agent_row, _, decoded)| {
                 agent_row.agent_id == MAIN_AGENT && decoded.is_some()
             }) {
-                tracing::warn!(key = %row.key_id, session = %row.session_id, "a saved keepalive session without a readable main agent is dropped");
+                tracing::warn!(key = %row.key_id, session = %row.session_id, "a saved session without a readable main agent is dropped");
                 self.file_removed_session(stored);
                 continue;
             }
@@ -691,7 +691,7 @@ impl Inner {
         if dropped > 0 {
             tracing::warn!(
                 dropped,
-                "saved keepalive sessions of an older record version are dropped, since their probes carry no funding or no usage to settle under"
+                "saved sessions of an older record version are dropped, since their probes carry no funding or no usage to settle under"
             );
         }
         if by_sessions.sessions > 0 {
@@ -700,7 +700,7 @@ impl Inner {
                 agents = by_sessions.agents,
                 recipes = by_sessions.recipes,
                 max_sessions,
-                "keepalive sessions past max_sessions were not restored"
+                "sessions past max_sessions were not restored"
             );
         }
         if by_agents.agents > 0 {
@@ -709,7 +709,7 @@ impl Inner {
                 agents = by_agents.agents,
                 recipes = by_agents.recipes,
                 max_agents,
-                "keepalive agents past max_agents were not restored"
+                "agents past max_agents were not restored"
             );
         }
         if by_bytes > 0 {
@@ -727,18 +727,18 @@ impl Engine {
     /// The rows the load drops or rewrites are saved before it returns, so the store and the map agree from here.
     pub async fn load_persisted(self: &Arc<Self>) {
         if !self.lock().sessions.entries.is_empty() {
-            tracing::warn!("the keepalive's saved state is read once, at start, and this engine already holds sessions");
+            tracing::warn!("the session engine's saved state is read once, at start, and this engine already holds sessions");
             return;
         }
         let store = self.parts.store.clone();
         let loaded = match tokio::task::spawn_blocking(move || store.load_engine_state()).await {
             Ok(Ok(loaded)) => loaded,
             Ok(Err(error)) => {
-                tracing::warn!(%error, "the keepalive's saved state could not be read, so the engine starts empty");
+                tracing::warn!(%error, "the session engine's saved state could not be read, so the engine starts empty");
                 return;
             }
             Err(error) => {
-                tracing::warn!(%error, "the keepalive's saved state could not be read, so the engine starts empty");
+                tracing::warn!(%error, "the session engine's saved state could not be read, so the engine starts empty");
                 return;
             }
         };
@@ -793,7 +793,7 @@ impl Engine {
     pub async fn flush_persisted(self: &Arc<Self>) {
         let engine = self.clone();
         if let Err(error) = tokio::task::spawn_blocking(move || engine.flush_blocking()).await {
-            tracing::warn!(%error, "the keepalive's flush did not finish");
+            tracing::warn!(%error, "the session engine's flush did not finish");
         }
         self.flush();
     }
@@ -861,7 +861,7 @@ impl Engine {
                 inner.acknowledge(&snapshot);
                 inner.release_settled(settled);
                 if std::mem::take(&mut inner.persist_failing) {
-                    tracing::info!("the keepalive's state reaches the registry again");
+                    tracing::info!("the session engine's state reaches the registry again");
                 }
             }
             Err(error) => {
@@ -869,7 +869,7 @@ impl Engine {
                 inner.warming.return_unsaved_settlements(settled);
                 if !inner.persist_failing {
                     inner.persist_failing = true;
-                    tracing::warn!(%error, "the keepalive's state could not be written to the registry, so the engine keeps it and retries at every flush");
+                    tracing::warn!(%error, "the session engine's state could not be written to the registry, so the engine keeps it and retries at every flush");
                 }
             }
         }

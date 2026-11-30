@@ -769,9 +769,9 @@ pub async fn run_until(
         // flush lock ahead of the shutdown's own.
         keepalive.shutdown().await;
         if let Err(error) = keepalive_flush.await {
-            tracing::warn!(%error, "the keepalive's flush task did not end cleanly");
+            tracing::warn!(%error, "the session engine's flush task did not end cleanly");
         }
-        tracing::info!("the keepalive's last flush ran");
+        tracing::info!("the session engine's last flush ran");
         let mut served = Ok(());
         while let Some(joined) = servers.join_next().await {
             served = served.and(drained(joined));

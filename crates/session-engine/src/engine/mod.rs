@@ -1,4 +1,4 @@
-//! The engine: every session the companion registered or a request revealed, every agent's recipe, and the
+//! The engine: every session the companion registered or the load of a save restored, every agent's recipe, and the
 //! counters behind the views. One mutex, as the Go engine had, held for microseconds at a time. Nothing under
 //! it does I/O.
 
@@ -50,7 +50,7 @@ use crate::warming::state::{Change, Changes, WarmingState};
 use crate::warming::usage::ProbeUsage;
 use crate::warming::view::WarmingCounts;
 
-const LOCK_POISONED: &str = "keepalive engine poisoned by a prior panic";
+const LOCK_POISONED: &str = "session engine poisoned by a prior panic";
 
 pub struct EngineParts {
     pub bus: Bus,
@@ -339,8 +339,8 @@ impl Inner {
         }
     }
 
-    /// Applies what a warming call left, in the order of the call's statements: an end moves the agent's request
-    /// generation in the session engine, and a changed row is marked for the next save.
+    /// Applies what a warming call left, in the order of the call's statements: an end moves the agent's generation
+    /// in the session engine, and a changed row is marked for the next save.
     pub(crate) fn apply_changes(&mut self, changes: Changes) {
         for change in changes.0 {
             match change {

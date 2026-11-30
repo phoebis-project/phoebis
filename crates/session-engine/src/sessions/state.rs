@@ -159,7 +159,7 @@ impl HeldPark {
     }
 }
 
-/// One companion registration, or one session a request revealed before any registration.
+/// One companion registration, or one session the load of a save restored.
 pub(crate) struct Session {
     /// The generation of the key that registered the session, so a key id created again reaches none of the
     /// previous holder's sessions: the companion identity is the pair, never the id alone.

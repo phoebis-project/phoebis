@@ -21,7 +21,7 @@ import tomllib
 import unicodedata
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# The proxy listener's route tables: the relay's own router, the keepalive mod's route, and every router the
+# The proxy listener's route tables: the relay's own router, the companion mod's route, and every router the
 # binary merges beside them. A file listed here that does not exist fails the check rather than narrowing it.
 PROXY_ROUTE_FILES = [
     ROOT / "crates/ledger/src/usage.rs",

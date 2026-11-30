@@ -104,6 +104,8 @@ the first release, 0.1.0.
   document lists the parameter's words, and a script that compares the old sentence has to read the status.
 - The API document types `waits_for` of a hold, `status` of an exhaustion, and `key_id` and `key_created_at` of an
   analytics group row as never null, and a client generated from the document loses the null case of the four.
+- The log lines of the session engine's save and load name the session engine and its sessions and agents in place of
+  "keepalive". A log filter or an alert that matches the old texts has to change.
 
 ## 0.1.0
 

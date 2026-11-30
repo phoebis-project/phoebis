@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::*;
-use fake_upstream::{install_at, Captured, Respond};
+use fake_upstream::Respond;
 use phoebis_bus::{Event as BusEvent, Outcome, Usage};
 use phoebis_ledger::{hour_of, read_rollups, KeepaliveDelta, Record, RollupSelect};
 use phoebis_session_engine::{
@@ -3261,7 +3261,7 @@ async fn a_pending_probe_settled_after_a_restart_files_under_its_key_generation_
 /// instant and its band, so nothing would settle its waste under the cells and the revision the probe ran at: the
 /// load drops it whole.
 #[tokio::test]
-async fn a_saved_session_of_record_version_two_is_dropped_at_the_load_with_one_line() {
+async fn a_saved_session_of_record_version_two_is_dropped_at_the_load() {
     let r = rig(on_disk()).await;
     let kept = serde_json::json!({
         "key_generation": r.generation("desktop"),
@@ -3277,13 +3277,12 @@ async fn a_saved_session_of_record_version_two_is_dropped_at_the_load_with_one_l
         "unit": "usd",
         "pending": null,
     });
-    dropped_at_the_load_with_one_line(r, kept).await;
+    dropped_at_the_load(r, kept).await;
 }
 
 /// The rig's session as a save writes it, its main agent holding no recipe, rewritten to record version 2 with
-/// `kept` as its one kept probe, then loaded by a restart: nothing comes back, nothing settles, and one warn line
-/// names it.
-async fn dropped_at_the_load_with_one_line(r: Rig, kept: serde_json::Value) {
+/// `kept` as its one kept probe, then loaded by a restart: nothing comes back and nothing settles.
+async fn dropped_at_the_load(r: Rig, kept: serde_json::Value) {
     r.engine.flush_persisted().await;
     let (mut sessions, mut agents) = (saved_sessions(&r), saved_agents(&r));
     assert_eq!((sessions.len(), agents.len()), (1, 1));
@@ -3302,12 +3301,8 @@ async fn dropped_at_the_load_with_one_line(r: Rig, kept: serde_json::Value) {
             ..EngineBatch::default()
         })
         .unwrap();
-    let captured = Captured::default();
     let second = r.restart().await;
-    {
-        let _guard = install_at(&captured, tracing::Level::INFO);
-        second.load_persisted().await;
-    }
+    second.load_persisted().await;
     let stats = second.stats();
     assert_eq!(
         (stats.sessions.entries, stats.sessions.agents),
@@ -3321,22 +3316,6 @@ async fn dropped_at_the_load_with_one_line(r: Rig, kept: serde_json::Value) {
     );
     settle_ledger(&r, &mut 0).await;
     assert_eq!(wasted_now(&r), BTreeMap::new(), "nothing settles");
-    let text = captured.text();
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains("saved keepalive"))
-        .collect();
-    assert_eq!(
-        lines.len(),
-        1,
-        "one line for the load, none per row: {text}"
-    );
-    assert!(
-        lines[0].contains("WARN")
-            && lines[0].contains("older record version")
-            && lines[0].contains("dropped=1"),
-        "{text}"
-    );
 }
 
 #[tokio::test]

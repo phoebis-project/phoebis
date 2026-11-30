@@ -95,7 +95,7 @@ impl WarmingState {
 pub(crate) struct Changes(pub Vec<Change>);
 
 pub(crate) enum Change {
-    /// An observation of the agent ended, so the session engine moves the agent's request generation.
+    /// An observation of the agent ended, so the session engine moves the agent's generation.
     Ended { key: SessionKey, agent_id: String },
     /// The agent's row changed and goes into the next save.
     Agent { key: SessionKey, agent_id: String },
