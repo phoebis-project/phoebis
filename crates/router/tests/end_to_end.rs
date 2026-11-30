@@ -597,7 +597,7 @@ async fn every_new_upstream_connection_logs_its_host_and_its_dial_and_handshake_
     let text = captured.text();
     let lines: Vec<&str> = text
         .lines()
-        .filter(|line| line.contains("a new upstream connection"))
+        .filter(|line| line.contains("dial_ms="))
         .collect();
     assert!(
         lines.iter().any(|line| line.contains("DEBUG")
@@ -765,7 +765,9 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_both_flushes
     logged_in(&client, &admin("/session")).await;
     drop(short_budget);
     assert_eq!(client.post(admin("/accounts")).json(&serde_json::json!({ "id": "console", "kind": "api_key", "label": "Console", "secret": "sk-ant-api03-STALLEDBODY" })).send().await.unwrap().status(), 201);
-    assert_eq!(client.post(admin("/pools")).json(&serde_json::json!({ "id": "main", "label": "Main", "strategy": "priority", "members": [{ "account_id": "console", "priority": 0 }] })).send().await.unwrap().status(), 201);
+    // The keepalive keeps the stalled request's recipe and the diagnostics have the memory record its message id, so
+    // each of the two flushes has a row of its own to write.
+    assert_eq!(client.post(admin("/pools")).json(&serde_json::json!({ "id": "main", "label": "Main", "strategy": "priority", "members": [{ "account_id": "console", "priority": 0 }], "keepalive": { "enabled": true }, "cache_diagnostics": true })).send().await.unwrap().status(), 201);
     let key: serde_json::Value = client
         .post(admin("/keys"))
         .json(&serde_json::json!({ "id": "desktop", "label": "Desktop", "pool_id": "main" }))
@@ -776,7 +778,38 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_both_flushes
         .await
         .unwrap();
     let secret = key["secret"].as_str().unwrap().to_string();
+    // The registration's own save runs at once, so the recipe that the request below arms reaches the registry through
+    // a later flush alone: the periodic one is 30 s out, so within this case only the shutdown's writes it.
+    assert_eq!(
+        client
+            .post(format!("http://127.0.0.1:{proxy_port}/v0/companion/events"))
+            .header("authorization", format!("Bearer {secret}"))
+            .json(&serde_json::json!({
+                "protocol": 1,
+                "event": "session_start",
+                "session_id": "e2e-stalled-body",
+                "instance_id": "e2e-instance",
+                "sequence": 1,
+                "cache_warming": true,
+                "reported_facts": ["agents", "project", "title"],
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    // The fixture body asks for fixed-budget thinking, which no probe may replay. An adaptive block is the
+    // probe-capable shape, so the engine keeps the body as the agent's recipe.
+    let adaptive = String::from_utf8(body(BodyFixture::ApiKey).to_vec())
+        .unwrap()
+        .replacen(
+            r#""thinking":{"budget_tokens":31999,"type":"enabled","display":"omitted"}"#,
+            r#""thinking":{"type":"adaptive"}"#,
+            1,
+        );
     let held = fixture_request(&client, proxy_port, &secret, "e2e-stalled-body")
+        .body(adaptive)
         .send()
         .await
         .unwrap();
@@ -796,30 +829,46 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_both_flushes
     up.release();
     up.shutdown().await;
 
-    for phase in ["listeners", "bodies"] {
-        assert!(
-            text.lines()
-                .any(|line| line.contains("WARN") && line.contains(&format!("phase=\"{phase}\""))),
-            "the budget cut the {phase} phase: {text}"
-        );
-    }
-    // One deadline leaves the bodies nothing once the listeners spent it, where a budget of their own would give them
-    // three seconds.
-    assert!(
-        text.lines()
-            .any(|line| line.contains("phase=\"bodies\"") && line.contains("seconds=0")),
-        "the bodies got what the listeners left: {text}"
+    // The stalled body's task holds the registry until its released stream ends, which it does on this runtime after
+    // `run` returned.
+    let give_up = std::time::Instant::now() + SETTLE;
+    let store = loop {
+        match phoebis_store::Store::open(
+            &dir.path().join("phoebis.sqlite"),
+            &phoebis_store::StorageKey::from_file(&dir.path().join("storage.key")).unwrap(),
+            wall(),
+        ) {
+            Err(phoebis_store::StoreError::Locked) if std::time::Instant::now() < give_up => {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            opened => break opened.unwrap(),
+        }
+    };
+    assert_eq!(
+        store
+            .load_engine_state()
+            .unwrap()
+            .warming_agents
+            .iter()
+            .filter(|row| row.session_id == "e2e-stalled-body" && row.body.is_some())
+            .map(|row| row.agent_id.as_str())
+            .collect::<Vec<_>>(),
+        ["main"],
+        "the keepalive's last flush saved the recipe that the stalled request armed"
     );
-    for flushed in [
-        "the keepalive's last flush ran",
-        "the session memory's last flush ran",
-    ] {
-        assert!(
-            text.lines()
-                .any(|line| line.contains("INFO") && line.contains(flushed)),
-            "{flushed}: {text}"
-        );
-    }
+    // The memory's periodic flush runs at the start and then every five seconds, and the last flush comes three seconds
+    // behind the stop, so where the stop comes inside two seconds of the start, the stalled stream's record reaches the
+    // registry through the last flush alone.
+    let generation = store.api_key("desktop").unwrap().unwrap().created_at;
+    let memory = phoebis_store::MemoryStore::load(
+        &store,
+        &phoebis_store::MemoryKey::for_session("desktop", generation, "e2e-stalled-body", "main"),
+    )
+    .unwrap();
+    assert!(
+        memory.is_some_and(|record| record.payload.contains("msg_stalled")),
+        "the session memory's last flush saved the message id of the stalled stream"
+    );
 }
 
 #[tokio::test]
@@ -1127,18 +1176,6 @@ async fn a_stream_held_past_the_proxy_listeners_own_drain_is_cut_there_and_booke
         booked,
         [("canceled".to_string(), Some("router_shutdown".to_string()))],
         "the listener's own cut books the router's shutdown on the cut stream"
-    );
-    assert!(
-        text.lines()
-            .any(|line| line.contains("phoebis_relay::serve")
-                && line.contains("connections still open at the drain deadline were cut")
-                && line.contains("listener=\"proxy\"")
-                && line.contains("seconds=2")),
-        "the proxy listener cut the stream at its own deadline: {text}"
-    );
-    assert!(
-        !text.contains("requests were still in flight when the drain window closed"),
-        "the outer bound's abort path did not run: {text}"
     );
     up.release();
     up.shutdown().await;

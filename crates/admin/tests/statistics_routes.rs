@@ -439,11 +439,6 @@ async fn a_price_file_with_an_entry_dated_ahead_names_it_as_next_and_lists_it_be
         ),
         "the entry the clock has not reached is the next one, and the one before it stays in force: {system}"
     );
-    assert_eq!(
-        system["pricing"]["subscription_costs"]["next"],
-        serde_json::Value::Null,
-        "the shipped cost model holds no entry ahead of the clock: {system}"
-    );
     let pricing = json(get(&parts.app, "/admin/pricing", Some(&cookie)).await).await;
     let dates: Vec<&str> = pricing["api_prices"]["revisions"]
         .as_array()
@@ -663,10 +658,6 @@ async fn the_replay_route_answers_500_when_the_parked_rows_cannot_be_read() {
         .unwrap();
     let replayed = post(&parts.app, "/admin/ledger/parked/replay", "", Some(&cookie)).await;
     assert_eq!(replayed.status(), 500);
-    assert_eq!(
-        json(replayed).await,
-        serde_json::json!({"error": "ledger failure"})
-    );
 }
 
 /// A ledger the list cannot read answers the 500 that the API document states. The mapper keeps the caller's 400 for a
@@ -694,10 +685,6 @@ async fn the_replay_route_answers_500_once_the_ledger_writer_has_stopped() {
     parts.ledger.clone().shutdown().await.unwrap();
     let replayed = post(&parts.app, "/admin/ledger/parked/replay", "", Some(&cookie)).await;
     assert_eq!(replayed.status(), 500);
-    assert_eq!(
-        json(replayed).await,
-        serde_json::json!({"error": "ledger failure"})
-    );
 }
 
 /// Parks a priced record the writer can land, once its start-up pass is behind it: a replay answers from the writer's

@@ -509,6 +509,8 @@ cp -R "$tmp/schema" "$tmp/schema-no-sentence"
 echo 'Schema migrations run when the new binary opens each database.' > "$tmp/schema-no-sentence/docs/site/operations.md"
 out=$(python3 "$tmp/schema-no-sentence/scripts/check-docs.py" schema 2>&1) \
   && fail "a page without the schema sentence passed"
+echo "$out" | grep -qF "operations.md: 0 sentences stating the registry's and the ledger's schema, expected one" \
+  || fail "the page without the schema sentence did not report it: $out"
 # The entry that is no step stands after the step the page names, so a reader that drops it compares 4 with 4.
 cp -R "$tmp/schema" "$tmp/schema-unreadable"
 cat > "$tmp/schema-unreadable/crates/ledger/src/schema.rs" <<'RS'
@@ -520,6 +522,8 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
 RS
 out=$(python3 "$tmp/schema-unreadable/scripts/check-docs.py" schema 2>&1) \
   && fail "a ledger table whose last entry is no (number, expression) step passed"
+echo "$out" | grep -qF "crates/ledger/src/schema.rs:1: a MIGRATIONS table this check cannot read as ascending (number, expression) steps" \
+  || fail "the unreadable ledger table did not report it: $out"
 
 # The hrefs check has to fail on a link to a page that the nav does not hold though the page's file stands, on a call
 # whose arguments it cannot read, on a use of docsHref as a value, on an import of docsHref under another name, on a

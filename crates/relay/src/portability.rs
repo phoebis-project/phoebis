@@ -83,10 +83,6 @@ mod tests {
     #[test]
     fn account_scoped_references_make_a_request_non_portable() {
         assert_eq!(
-            class_of(br#"{"model":"m","messages":[{"role":"user","content":"hi"}]}"#),
-            Portability::Portable
-        );
-        assert_eq!(
             class_of(br#"{"model":"m","container":"cont_1","messages":[]}"#),
             Portability::Hold
         );

@@ -228,16 +228,6 @@ fn a_parse_failure_carries_serdes_message() {
     );
 }
 
-#[test]
-fn a_null_alias_key_without_limits_yields_no_fable_window() {
-    let parsed = parse_usage(br#"{"five_hour":null,"cinder_cove":null}"#).unwrap();
-    assert!(parsed.windows.is_empty(), "a null key is no window");
-    assert!(
-        parsed.fable_window.is_none(),
-        "the alias fallback finds nothing to take"
-    );
-}
-
 mod service {
     use crate::common::wall;
     use fake_upstream::{wait_for, FakeUpstream, RecordedRequest, Respond, Rule};

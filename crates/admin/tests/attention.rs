@@ -265,6 +265,8 @@ async fn the_held_conditions_come_worst_first_then_oldest_first_in_their_shape()
         ],
     )
     .await;
+    // The read comes a second after the marks, so an item dated at the read differs from one dated at its mark.
+    common::step(&parts, Duration::from_secs(1));
     let body = json(get(app, "/admin/attention", Some(&cookie)).await).await;
     let items = body["items"].as_array().unwrap();
     assert_eq!(
