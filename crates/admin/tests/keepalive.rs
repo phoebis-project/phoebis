@@ -1569,7 +1569,7 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
         "a pool with idle-age counters and no ledger rows lists with zeros"
     );
     // Two probes in the day, one on a pool the engine holds no counters for, one a day ago, a credit, wasted probes
-    // with their reasons, and one wasted probe filed under no pool.
+    // with their reasons, and one wasted probe and two skips filed under no pool.
     parts
         .db
         .write(|c| {
