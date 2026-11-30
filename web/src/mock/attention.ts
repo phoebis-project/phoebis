@@ -85,20 +85,21 @@ const keyOrder = (x: string | null, y: string | null): number => (x === y ? 0 : 
  * The `feature_account_unavailable` items of the registry at an instant, by the reader's rule and in the route's
  * order: one for each OAuth account that a pool's own selection or a key's own names and that `featureObstacleOf`
  * refuses at `at`, the rule the dialogs' disabled option reads. A key that inherits its pool's account selects nothing
- * of its own. The selections run by pool, a pool's own ahead of its keys', then by key and feature, and their pools are
- * the cards, a member's pools or not. A signed-out account dates from the story's re-auth item of the account where one
+ * of its own. A revoked key selects nothing, since no edit makes it serve, and a disabled or an expired key's selection
+ * stays. The selections run by pool, a pool's own ahead of its keys', then by key and feature, and their pools are the
+ * cards, a member's pools or not. A signed-out account dates from the story's re-auth item of the account where one
  * stands, since the console's row holds no instant of the change, else from the read. One past its end dates from the
  * earliest of its ends, as the reader's `term::end_of` does.
  */
 export const featureAccountUnavailableOf = (
-  registry: { accounts: readonly Account[]; keys: readonly Pick<ApiKey, 'featureAccounts' | 'id' | 'poolId'>[]; pools: readonly Pick<Pool, 'featureAccounts' | 'id'>[] },
+  registry: { accounts: readonly Account[]; keys: readonly Pick<ApiKey, 'featureAccounts' | 'id' | 'poolId' | 'status'>[]; pools: readonly Pick<Pool, 'featureAccounts' | 'id'>[] },
   at: number,
 ): AttentionItem[] =>
   registry.accounts
     .flatMap((a) => {
       const named: FeatureSelection[] = [
         ...registry.pools.flatMap((p) => poolFeaturesNaming(p, a.id).map((feature) => ({ feature, key: null, pool: p.id }))),
-        ...registry.keys.flatMap((k) => keyFeaturesNaming(k, a.id).map((feature) => ({ feature, key: k.id, pool: k.poolId }))),
+        ...registry.keys.filter((k) => k.status !== 'revoked').flatMap((k) => keyFeaturesNaming(k, a.id).map((feature) => ({ feature, key: k.id, pool: k.poolId }))),
       ].sort((x, y) => byteOrder(x.pool, y.pool) || keyOrder(x.key, y.key) || byteOrder(x.feature, y.feature));
       if (named.length === 0) return [];
       const obstacle = a.kind === 'oauth' ? featureObstacleOf(a, at) : null;
