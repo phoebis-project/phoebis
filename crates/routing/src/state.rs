@@ -2027,16 +2027,6 @@ impl RoutingState {
         }
     }
 
-    /// Sets the held pin's fast usage in the state alone, for a test that prices a round over fast usage. A renewal
-    /// folds its fast usage into the row the task both puts here and writes, so the stored row never lags the state.
-    /// No production path calls it, so it is compiled under `test` and the `debug-hooks` feature alone.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    pub fn set_fast_burn(&mut self, key: &PinKey, burn: PinBurn) {
-        if let Some(pin) = self.pin_mut(key) {
-            pin.burn_fast = burn;
-        }
-    }
-
     /// Every pin with fast usage, by key. The fast-mode tests probe the copy through it and no production path reads
     /// it, so it is compiled under `test` and the `debug-hooks` feature alone.
     #[cfg(any(test, feature = "debug-hooks"))]
@@ -5106,7 +5096,18 @@ mod tests {
             input: 2.0,
             ..PinBurn::default()
         };
-        state.set_fast_burn(&pin.key(), fast);
+        // A fast answer's renewal folds its usage into the fast copy alone. Two input tokens over a one-second window
+        // on a pin with no earlier fold read 2 tokens a second.
+        fold_usage(
+            state.pin_mut(&pin.key()).expect("the loaded pin"),
+            &PinUsage {
+                input: 2,
+                ..PinUsage::default()
+            },
+            [0.0, 0.0, 1.0, 0.0],
+            0,
+            1_000,
+        );
         state.rekey("m", "m-20260101", 0);
         let dated = PinKey {
             model: "m-20260101".into(),

@@ -20460,15 +20460,15 @@ fn a_pins_fast_usage_prices_at_the_fast_cells_in_the_round_and_counts_toward_no_
     // token and two fast tokens a second. `long`'s last prompt is one token over the threshold, `short`'s at it.
     let long = PinRow {
         last_input_tokens: 1_001,
+        burn_fast: input_rate(2.0),
         ..burning("long", "a", 1.0, false, T)
     };
     let short = PinRow {
         last_input_tokens: 1_000,
+        burn_fast: input_rate(2.0),
         ..burning("short", "a", 1.0, false, T)
     };
-    let mut st = loaded(vec![long.clone(), short.clone()]);
-    st.set_fast_burn(&long.key(), input_rate(2.0));
-    st.set_fast_burn(&short.key(), input_rate(2.0));
+    let mut st = loaded(vec![long, short]);
     st.set_rates(BurnRates {
         dollars: long_context_input_prices(
             &[("claude-sonnet-5", Some(1.0))],
