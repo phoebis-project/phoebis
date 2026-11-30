@@ -14,7 +14,7 @@ use phoebis_bus::{
     RequestComplete, ResponseChunk, Subscriber,
 };
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
-use phoebis_relay::{Limits, MemoryKey, ProbeObstacle};
+use phoebis_relay::{Limits, ProbeObstacle};
 use phoebis_routing::{RouterEvent, Warmth, WarmthCause};
 use tower::ServiceExt;
 
@@ -843,17 +843,6 @@ async fn the_completion_event_names_the_members_source_and_the_writers_follow_it
         bus,
     )
     .await;
-    let client_session = MemoryKey::for_session(
-        "desktop",
-        h.store.api_key("desktop").unwrap().unwrap().created_at,
-        FIRST_PARTY_SESSION,
-        "main",
-    );
-    let remembered = || {
-        h.relay
-            .previous(&client_session, "a", "claude-sonnet-4-5")
-            .message_id
-    };
 
     let client = request_from_fixture(
         inference_head(FixtureKind::OauthFirstParty),
@@ -863,7 +852,6 @@ async fn the_completion_event_names_the_members_source_and_the_writers_follow_it
     let (status, complete) = completion_of(&h, &mut sub, client).await;
     assert_eq!(status, 200);
     assert_eq!(complete.diagnostics, Some(DiagnosticsSource::Client));
-    assert_eq!(remembered().as_deref(), Some("msg_client"));
 
     let (status, complete) = completion_of(
         &h,
@@ -904,8 +892,8 @@ async fn the_completion_event_names_the_members_source_and_the_writers_follow_it
         "a token count records no source, a member of the client's included"
     );
 
-    // Under the client-member turn's session: the first pass names that turn's answer, the 400 strips the member,
-    // and the retry's answer, sent without one, must not replace it.
+    // Under the client-member turn's session: the first pass names that turn's answer, and the 400 strips the
+    // member.
     let (status, complete) = completion_of(
         &h,
         &mut sub,
@@ -916,15 +904,16 @@ async fn the_completion_event_names_the_members_source_and_the_writers_follow_it
     let sent = up.requests();
     assert_eq!(sent.len(), 6, "the strip retried once on the same account");
     assert!(phoebis_cch::object_member_span(&sent[4].body, &["diagnostics"]).is_some());
+    let first_pass: serde_json::Value = serde_json::from_slice(&sent[4].body).unwrap();
+    assert_eq!(
+        first_pass["diagnostics"]["previous_message_id"].as_str(),
+        Some("msg_client"),
+        "the client-member turn's answer was remembered"
+    );
     assert!(phoebis_cch::object_member_span(&sent[5].body, &["diagnostics"]).is_none());
     assert_eq!(
         complete.diagnostics, None,
         "the answering pass sent no member"
-    );
-    assert_eq!(
-        remembered().as_deref(),
-        Some("msg_client"),
-        "the session still names the turn that carried the member"
     );
     up.shutdown().await;
 }

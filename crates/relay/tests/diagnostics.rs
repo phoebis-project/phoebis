@@ -10,7 +10,7 @@ use fake_upstream::{install, Captured, FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, DiagnosticsSource, Event, RequestComplete, Subscriber};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
-use phoebis_relay::{MemoryKey, CACHE_DIAGNOSIS_BETA, EXTENDED_TTL_BETA};
+use phoebis_relay::{CACHE_DIAGNOSIS_BETA, EXTENDED_TTL_BETA};
 use phoebis_routing::{
     DecisionRecord, Report, RouterConfig, RouterEvent, UtilizationSample, WindowReading,
     WindowSource, FIVE_HOUR, SEVEN_DAY,
@@ -733,18 +733,16 @@ async fn a_client_sent_member_on_a_body_without_tools_passes_through_as_sent_and
         "the beta goes no more often than the client sent it: {:?}",
         beta_header(sent)
     );
-    let key = MemoryKey::for_session(
-        "desktop",
-        h.store.api_key("desktop").unwrap().unwrap().created_at,
-        FIRST_PARTY_SESSION,
-        "main",
-    );
+    // A history no turn wrote, so the member the router inserts names the memory's answer.
+    let fresh = [user("Summary of the conversation so far, then u2")];
+    turn(
+        &h,
+        conversation_request(KEY, SONNET, FIRST_PARTY_SESSION, &fresh),
+    )
+    .await;
     assert_eq!(
-        h.relay
-            .previous(&key, "acct", "claude-sonnet-4-5")
-            .message_id
-            .as_deref(),
-        Some("msg_01"),
+        named(&up),
+        Some(Some("msg_01".into())),
         "a request that carried the member has its answer remembered"
     );
     up.shutdown().await;
@@ -756,6 +754,7 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
     up.push_credential_rule(ACCT_SECRET, "/v1/messages", ok_with_id("msg_01"));
     up.push_credential_rule(ACCT_SECRET, "/v1/messages", ok_with_id("msg_02"));
     up.push_credential_rule(ACCT_SECRET, "/v1/messages", ok_with_id("msg_03"));
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", ok_with_id("msg_04"));
     let h = harness(
         &up,
         &[api_key("acct", ACCT_SECRET, 0)],
@@ -765,17 +764,6 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
         },
     )
     .await;
-    let key = MemoryKey::for_session(
-        "desktop",
-        h.store.api_key("desktop").unwrap().unwrap().created_at,
-        "s1",
-        "main",
-    );
-    let remembered = || {
-        h.relay
-            .previous(&key, "acct", "claude-sonnet-4-5")
-            .message_id
-    };
 
     let r1 = h
         .app
@@ -785,7 +773,6 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
         .unwrap();
     assert_eq!(r1.status(), 200);
     r1.into_body().collect().await.unwrap();
-    assert_eq!(remembered().as_deref(), Some("msg_01"));
 
     // A turn of the same session that sends no tools list: the gate gives it no member, so its answer is not
     // the next turn's predecessor.
@@ -801,9 +788,12 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
     assert_eq!(r2.status(), 200);
     r2.into_body().collect().await.unwrap();
     assert!(!has_diagnostics(&up.requests()[1].body));
+    // A history no turn wrote names the memory's answer.
+    let fresh = [user("Summary of the conversation so far, then u2")];
+    turn(&h, conversation_request(KEY, SONNET, "s1", &fresh)).await;
     assert_eq!(
-        remembered().as_deref(),
-        Some("msg_01"),
+        named(&up),
+        Some(Some("msg_01".into())),
         "the gated turn's answer is not remembered"
     );
     // The gated turn sends the first turn's messages, so its report refreshes the same tail, and only the turn
@@ -823,9 +813,9 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
         .unwrap();
     assert_eq!(r3.status(), 200);
     assert_eq!(
-        diagnostics_previous(&up.requests()[2].body).as_deref(),
+        diagnostics_previous(&up.requests()[3].body).as_deref(),
         Some("msg_01"),
-        "the next diagnosed turn names the turn before the gated one"
+        "the next turn of the first turn's messages names the turn before the gated one"
     );
     up.shutdown().await;
 }
@@ -1452,6 +1442,7 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
     up.push_credential_rule(ACCT_SECRET, "/v1/messages", ok_with_id("msg_probe_2"));
     up.push_credential_rule(ACCT_SECRET, "/v1/messages", ok_with_id("msg_probe_3"));
     up.push_credential_rule(ACCT_SECRET, "/v1/messages", ok_with_id("msg_turn_2"));
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", ok_with_id("msg_turn_3"));
     let h = harness(
         &up,
         &[api_key("acct", ACCT_SECRET, 0)],
@@ -1508,18 +1499,12 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
         .await;
     assert_eq!(resp.status(), 200);
     assert_diagnosed_turn(&up.requests()[3], None);
-    let key = phoebis_relay::MemoryKey::for_session(
-        "desktop",
-        h.store.api_key("desktop").unwrap().unwrap().created_at,
-        "s1",
-        "main",
-    );
+    // A history no turn wrote names the memory's answer.
+    let fresh = [user("Summary of the conversation so far, then u2")];
+    turn(&h, conversation_request(KEY, SONNET, "s1", &fresh)).await;
     assert_eq!(
-        h.relay
-            .previous(&key, "acct", "claude-sonnet-4-5")
-            .message_id
-            .as_deref(),
-        Some("msg_turn"),
+        named(&up),
+        Some(Some("msg_turn".into())),
         "no probe's answer was remembered"
     );
     settle(&h).await;
@@ -1529,7 +1514,7 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
         "the probes refresh the turn's tail and leave its answer there"
     );
 
-    // The next real turn names the turn before it, not a probe.
+    // The next real turn of the first turn's messages names the turn before it, not a probe.
     let resp = h
         .app
         .clone()
@@ -1537,7 +1522,7 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-    assert_diagnosed_inference_turn(&up.requests()[4], Some("msg_turn"));
+    assert_diagnosed_inference_turn(&up.requests()[5], Some("msg_turn"));
     up.shutdown().await;
 }
 

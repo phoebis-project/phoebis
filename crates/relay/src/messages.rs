@@ -603,15 +603,6 @@ impl Relay {
         request.extensions_mut().insert(probe);
         self.handle(request).await
     }
-
-    /// Read-only test support: the previous-request record the response half maintains for `(key, session,
-    /// agent)` under one account, the same lookup the failover loop reads for `cc_prev_req`. Not part of the
-    /// relay's operational surface; the restoration suite uses it to verify the response id and the message id
-    /// are both retrievable after a commit, end to end rather than through a unit test of the memory alone.
-    #[doc(hidden)]
-    pub fn previous(&self, key: &MemoryKey, account_id: &str, canonical_model: &str) -> Previous {
-        self.memory.previous(key, account_id, canonical_model)
-    }
 }
 
 /// The bus-facing side of one request: the identity every event of the request carries, and the instant the

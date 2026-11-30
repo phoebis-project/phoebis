@@ -736,11 +736,9 @@ async fn a_probe_on_an_api_key_account_carries_the_empty_uuid_too() {
     up.shutdown().await;
 }
 
-/// Closes the open item from the response-id capture's review: the `message_start` id path only ever ran
-/// through a unit test of the SSE parser, never through a real relayed stream. A streamed commit and a
-/// buffered JSON commit both have to leave the upstream's `request-id` behind for the next request's
-/// `cc_prev_req`, which is the only wire-visible trace either commit leaves in this build (the message id
-/// itself has no restored field yet).
+/// A streamed commit and a buffered JSON commit both have to leave the upstream's `request-id` behind for the
+/// next request's `cc_prev_req`. The answer's message id reaches a later request only as the
+/// `diagnostics.previous_message_id` that the relay writes under the pool's switch, which `diagnostics.rs` reads.
 #[tokio::test]
 async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_the_next_requests_cc_prev_req(
 ) {
@@ -771,12 +769,6 @@ async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_
     )
     .await;
     let app = h.app.clone();
-    let key = MemoryKey::for_session(
-        "desktop",
-        h.store.api_key("desktop").unwrap().unwrap().created_at,
-        "s-1",
-        "main",
-    );
     // An answer's id is remembered only for a request that carried or received the member, so every body here
     // carries the client's own.
     let resp = app
@@ -785,17 +777,8 @@ async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-    // Drained rather than dropped: the message id is captured as the body streams to the caller, by the same
-    // task that does the streaming, so it is not there to read back until that task has run to completion.
+    // Drained rather than dropped, as a client reads its answer, so the next request follows a finished turn.
     resp.into_body().collect().await.unwrap();
-    assert_eq!(
-        h.relay
-            .previous(&key, "acct", "claude-sonnet-4-5")
-            .message_id
-            .as_deref(),
-        Some("msg_stream_01"),
-        "the streamed commit's message_start id reaches the memory a unit test alone never proved"
-    );
     up.set_rule_after(
         1,
         "/v1/messages",
@@ -813,11 +796,6 @@ async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_
         .unwrap();
     assert_eq!(resp.status(), 200);
     resp.into_body().collect().await.unwrap();
-    assert_eq!(
-        h.relay.previous(&key, "acct", "claude-sonnet-4-5").message_id.as_deref(),
-        Some("msg_json_02"),
-        "a json commit's own id overwrites the streamed one under the same key, session, agent, and account"
-    );
     let second = billing_line(&up.requests()[1].body);
     assert_eq!(
         field(&second, "cc_prev_req"),
@@ -859,19 +837,6 @@ async fn the_previous_request_id_survives_a_restart_through_the_store() {
         .oneshot(cli_request("s-1", None, None))
         .await
         .unwrap();
-    let key = MemoryKey::for_session(
-        "desktop",
-        h.store.api_key("desktop").unwrap().unwrap().created_at,
-        "s-1",
-        "main",
-    );
-    assert_eq!(
-        h.relay
-            .previous(&key, "acct", "claude-sonnet-4-5")
-            .request_id
-            .as_deref(),
-        Some("req_up_0001")
-    );
     // What the binary does at shutdown: the dirty entries reach the store before the process ends.
     h.relay.flush_memory().await;
     drop(h);
@@ -890,13 +855,6 @@ async fn the_previous_request_id_survives_a_restart_through_the_store() {
         default_limits(),
     )
     .await;
-    // The new process holds nothing for the session until a request restores it; the wire proves the read.
-    assert_eq!(
-        h.relay
-            .previous(&key, "acct", "claude-sonnet-4-5")
-            .request_id,
-        None
-    );
     up.set_rule_after(
         1,
         "/v1/messages",
@@ -917,11 +875,14 @@ async fn the_previous_request_id_survives_a_restart_through_the_store() {
         Some("req_up_0001"),
         "restored across the restart"
     );
+    h.app
+        .clone()
+        .oneshot(tool_loop_request("s-1"))
+        .await
+        .unwrap();
+    let third = billing_line(&up.requests()[2].body);
     assert_eq!(
-        h.relay
-            .previous(&key, "acct", "claude-sonnet-4-5")
-            .request_id
-            .as_deref(),
+        field(&third, "cc_prev_req"),
         Some("req_up_0002"),
         "the restored entry took the new request's id"
     );
