@@ -146,6 +146,8 @@ the first release, 0.1.0.
   reference dialog lists them.
 - The Cache warming tiles of the Analytics view no longer count a probe that the router refused before any attempt as
   sent.
+- The session view's count of expiries between turns takes a short read past the entry's lifetime unless its reason
+  names a change, as the routes' count does.
 
 ## 0.1.0
 

@@ -2102,6 +2102,7 @@ test('a turn expired where it read under half the previous size', () => {
     turn({ cacheRead: 500 }),
     turn({ cacheRead: 0, previousInputTokens: null, reason: 'none' }),
     turn({ cacheRead: 100, reason: 'messages_changed' }),
+    turn({ cacheRead: 100, reason: 'previous_message_not_found' }),
     turn({ cacheRead: 0, reason: null, storedTokens: { input: null, output: null } }),
     turn({ cacheRead: 100, kind: 'count_tokens' }),
     turn({ cacheRead: 100, kind: 'probe' }),
@@ -2111,8 +2112,8 @@ test('a turn expired where it read under half the previous size', () => {
   ];
   assert.deepEqual(
     rows.map(expired),
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    'under half of 1,000 counts, half does not, and no previous size, a divergence, no usage report, a token count, a probe, an unmarked body, an entry inside its lifetime and an attempt with no fact count nothing',
+    [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+    "under half of 1,000 counts, half does not, a reason of the upstream's that names no change counts, and no previous size, a divergence, no usage report, a token count, a probe, an unmarked body, an entry inside its lifetime and an attempt with no fact count nothing",
   );
 });
 

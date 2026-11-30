@@ -1,4 +1,5 @@
 import type { Attempt, AttemptResponse, CacheMissReason, RequestKind, RequestLog } from '@/api/types';
+import { isDivergence } from '@/lib/cache';
 
 /**
  * The folds the router's rollups and its request filters apply to a request, so a console control and the mock file a
@@ -68,26 +69,23 @@ export const hitUnderReason = (r: Pick<RequestLog, 'usage'>): boolean => {
   return u.cacheRead > 0 && 100 * u.cacheRead >= REASON_HIT_PERCENT * (u.cacheRead + u.cacheWrite5m + u.cacheWrite1h + u.input);
 };
 
-/**
- * The reasons that leave a short read to the cache's expiry: no divergence, and the relay's own words. A reason the
- * upstream names says why its comparison missed.
- */
-const EXPIRY_REASONS: readonly CacheMissReason[] = ['none', 'not_requested', 'not_returned', 'pending'];
-/** Whether a reason is one of `EXPIRY_REASONS`, which name no diagnosed fault. */
-export const relayReason = (reason: CacheMissReason): boolean => EXPIRY_REASONS.includes(reason);
+/** The words that the relay files itself as a cache miss reason, which name no diagnosed fault. */
+const RELAY_REASONS: readonly CacheMissReason[] = ['none', 'not_requested', 'not_returned', 'pending'];
+/** Whether a reason is one of `RELAY_REASONS`. */
+export const relayReason = (reason: CacheMissReason): boolean => RELAY_REASONS.includes(reason);
 
 /**
  * Whether a turn found its cache expired: its body carried a cache marker, and its serving attempt stored a usage
  * report, found the pin's entry past its lifetime and read under half the size the pin's last report left on that
- * account, under no reason or one of `EXPIRY_REASONS`. So a short read inside a long entry and an unmarked call never
- * count. A null previous size counts nothing, and so does an attempt stored before the router wrote whether the entry
- * had outlived its lifetime. A probe and a token count are no turns.
+ * account, under no reason or under one that names no change (`isDivergence`), as the routes count it. So a short read
+ * inside a long entry and an unmarked call never count. A null previous size counts nothing, and so does an attempt
+ * stored before the router wrote whether the entry had outlived its lifetime. A probe and a token count are no turns.
  */
 export const expiredBetweenTurns = (r: Pick<RequestLog, 'attempts' | 'cacheMarker' | 'kind' | 'storedTokens' | 'usage'>): boolean => {
   const serving = servingAttempt(r);
   if (!r.cacheMarker || serving?.entryExpired !== true || serving.previousInputTokens === null || r.kind === 'probe' || r.kind === 'count_tokens' || r.storedTokens.input === null) return false;
   const reason = serving.cacheMissReason;
-  return 2 * r.usage.cacheRead < serving.previousInputTokens && (reason === null || relayReason(reason));
+  return 2 * r.usage.cacheRead < serving.previousInputTokens && (reason === null || !isDivergence(reason));
 };
 
 /** The serving attempt's answer, where an attempt served the request. */
