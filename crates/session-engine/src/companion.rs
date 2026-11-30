@@ -86,8 +86,9 @@ struct WindowView {
     projected_at_horizon: f64,
     /// The line `runway_minutes` reads to, so a reader needs no rule for which of the pool's ceilings a window takes.
     ceiling: f64,
-    /// The fit a fresh placement reads on the window, for a request that prices no rewrite: `fits`, `rewrite_only`,
-    /// `least_bad`, `ending` or `spent`.
+    /// The fit a fresh placement reads on the window, for a request that prices no rewrite, under the regime of the
+    /// entrypoint on the session's most recently used pin, the base regime for a session with no pin, for a pin with no
+    /// entrypoint and for an entrypoint that no regime lists: `fits`, `rewrite_only`, `least_bad`, `ending` or `spent`.
     fit: &'static str,
     runway_minutes: Option<u64>,
 }
