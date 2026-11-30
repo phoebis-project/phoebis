@@ -1047,9 +1047,7 @@ fn budget_unknown(
 /// for a request that carries no conversation, the one boundary of the pin's `static_hash` on the pin's lane, since a
 /// helper call's chain is not the conversation's.
 fn prompt_size(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pin: &PinRow,
     request: &SelectRequest,
     destination: Option<&str>,
@@ -1059,8 +1057,7 @@ fn prompt_size(
     // the prefix that its move leaves out.
     let held = if carries_conversation(request) {
         held_prefix(
-            snapshot,
-            affinity,
+            ctx,
             request,
             &request.static_boundaries,
             &request.lane,
@@ -1069,8 +1066,7 @@ fn prompt_size(
         )
     } else {
         held_prefix(
-            snapshot,
-            affinity,
+            ctx,
             request,
             pin.static_hash.as_slice(),
             &pin.lane,
@@ -1086,7 +1082,7 @@ fn prompt_size(
     } else {
         pin.last_input_tokens
     };
-    let size = match bound_destination(state, snapshot, pin, destination) {
+    let size = match bound_destination(ctx.state, ctx.snapshot, pin, destination) {
         Some(destination) => {
             let sum = |account: &str| pin.thinking_sums.get(account).map_or(0, |sum| sum.tokens);
             size.saturating_add(sum(destination))
@@ -1098,12 +1094,11 @@ fn prompt_size(
 }
 
 /// The size of the static prefix that `destination` holds warm: the deepest boundary of `chain` that the destination's
-/// holder in `snapshot` holds live for the request's model on `lane`, 0 with no destination. `prompt_size` passes the
-/// pin's one boundary and lane for a request that carries no conversation, and each other reader passes the request's
-/// chain and lane.
+/// holder in `ctx.snapshot` holds live for the request's model on `lane`, 0 with no destination. `prompt_size` passes
+/// the pin's one boundary and lane for a request that carries no conversation, and each other reader passes the
+/// request's chain and lane.
 fn held_prefix(
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     request: &SelectRequest,
     chain: &[String],
     lane: &str,
@@ -1111,13 +1106,13 @@ fn held_prefix(
     now: i64,
 ) -> u64 {
     destination.map_or(0, |destination| {
-        affinity.static_held(
+        ctx.affinity.static_held(
             &request.canonical_model,
             chain,
             lane,
             destination,
             now,
-            snapshot.incarnation(destination),
+            ctx.snapshot.incarnation(destination),
         )
     })
 }
@@ -1227,9 +1222,7 @@ pub(crate) fn handed_sums(
 /// behind by its pool, as one cache write at the lane's TTL (five minutes until a pin reports one), sized for
 /// `destination` where the caller knows it. The gate's booking and the pick's figure price the same tokens through it.
 pub(crate) fn rewrite_write(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     request: &SelectRequest,
     figures: Figures<'_>,
     destination: Option<&str>,
@@ -1246,7 +1239,7 @@ pub(crate) fn rewrite_write(
     // session's TTL is unknown before a pin exists, so its write prices at five minutes.
     let (tokens, ttl_ms) = match figures {
         Figures::Pin(pin) => (
-            prompt_size(state, snapshot, affinity, pin, request, destination, now),
+            prompt_size(ctx, pin, request, destination, now),
             pin.cache_ttl_ms,
         ),
         // A failover's landing is a move, and so is a placement that replaces a live pin released off its account or
@@ -1254,8 +1247,7 @@ pub(crate) fn rewrite_write(
         // returning agent's placement keep their whole body, since a discount there would move where new sessions land.
         Figures::FailedOver(_) | Figures::Replaced(_) => (
             body.saturating_sub(held_prefix(
-                snapshot,
-                affinity,
+                ctx,
                 request,
                 &request.static_boundaries,
                 &request.lane,
@@ -1291,11 +1283,8 @@ fn cache_write(tokens: u64, ttl_ms: i64) -> PinUsage {
 /// both. The destination gate's fit and the shedding round read it. The third member is the entrypoint the burn is
 /// priced under (the pin's, the failed-over row's, or the request's for a lapsed agent and the median), whose band a
 /// reader that weighs the burn over a span reads it under.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn pin_figures<'a>(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     account_id: &str,
     request: &'a SelectRequest,
@@ -1307,18 +1296,10 @@ pub(crate) fn pin_figures<'a>(
     BTreeMap<String, f64>,
     Option<&'a str>,
 ) {
-    let share = state.share();
+    let share = ctx.state.share();
     let model = request.canonical_model.as_str();
     let average_ms = burn_average_ms(pool);
-    let write = rewrite_write(
-        state,
-        snapshot,
-        affinity,
-        request,
-        figures,
-        Some(account_id),
-        now,
-    );
+    let write = rewrite_write(ctx, request, figures, Some(account_id), now);
     let priced = |window: &str, entrypoint: Option<&str>, p: &PinRow| {
         share
             .rate(window, entrypoint, tier, &p.model, &p.burn, now)
@@ -1333,7 +1314,7 @@ pub(crate) fn pin_figures<'a>(
     };
     let mut rewrite = BTreeMap::new();
     let mut burn = BTreeMap::new();
-    for window in state.plan_windows_held(account_id, model) {
+    for window in ctx.state.plan_windows_held(account_id, model) {
         // Nothing priced, or a share of nothing, is nothing to book.
         if let Some(share) = share
             .price(
@@ -1352,11 +1333,16 @@ pub(crate) fn pin_figures<'a>(
         // the source's speed, which the pin runs at there until the destination's own factor says otherwise.
         let rate = match figures {
             Figures::Pin(pin) => priced(window, regime, pin)
-                .map(|rate| rate / state.slow_down_speed(pool, &pin.account_id, now)),
+                .map(|rate| rate / ctx.state.slow_down_speed(pool, &pin.account_id, now)),
             // A failover's landing knows the session's own burn, and its rewrite above is the body less the static
             // prefix that the destination holds live.
-            Figures::FailedOver(failed_over) => priced(window, regime, &failed_over.row)
-                .map(|rate| rate / state.slow_down_speed(pool, &failed_over.from_account_id, now)),
+            Figures::FailedOver(failed_over) => {
+                priced(window, regime, &failed_over.row).map(|rate| {
+                    rate / ctx
+                        .state
+                        .slow_down_speed(pool, &failed_over.from_account_id, now)
+                })
+            }
             // A returning agent's own burn as its pin left it, over the speed it ran at then: the idle time it spent
             // away would decay it to nothing.
             Figures::Lapsed(kept, _) if kept_burn(kept) => share
@@ -1375,7 +1361,7 @@ pub(crate) fn pin_figures<'a>(
                     .filter(|p| plan_windows(&p.model).any(|w| w == window))
                     .filter_map(|p| {
                         priced(window, regime, p)
-                            .map(|rate| rate / state.slow_down_speed(pool, &p.account_id, now))
+                            .map(|rate| rate / ctx.state.slow_down_speed(pool, &p.account_id, now))
                     })
                     .collect(),
             ),
@@ -2952,6 +2938,12 @@ fn run(
         (None, None, None) if replaces_row => Figures::Replaced(&prior),
         (None, None, None) => Figures::Fresh(&prior),
     };
+    let ctx = ReadContext {
+        affinity: &affinity,
+        memo: None,
+        snapshot,
+        state,
+    };
     let fitting: Vec<&Candidate> = if moving.is_some() {
         selection_set.clone()
     } else {
@@ -2961,9 +2953,7 @@ fn run(
         let mut ending: Vec<&Candidate> = Vec::new();
         for c in selection_set.iter().copied() {
             let read = fit_of(
-                state,
-                snapshot,
-                &affinity,
+                ctx,
                 pool,
                 request,
                 figures,
@@ -2978,7 +2968,7 @@ fn run(
             // one its rung ranks by.
             let no_allowance = matches!(read.verdict, FitWord::LeastBad | FitWord::Ending)
                 && !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                    holds_allowance(state, snapshot, &c.account_id, window, request.now)
+                    holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, request.now)
                 });
             let (fit, runway_ms, binding) = if no_allowance {
                 (FitWord::Spent, None, None)
@@ -3048,7 +3038,7 @@ fn run(
     let not_winding_down: Vec<&Candidate> = selection_set
         .iter()
         .copied()
-        .filter(|c| !winding_down(snapshot, pool, &c.account_id, request.now))
+        .filter(|c| !winding_down(ctx.snapshot, pool, &c.account_id, request.now))
         .collect();
     partitions.push(narrow(
         &mut selection_set,
@@ -3069,12 +3059,10 @@ fn run(
     let placed = match directed {
         Some(_) => None,
         None => placement_of(
-            state,
-            snapshot,
+            ctx,
             pool,
             request,
             figures,
-            &affinity,
             &allowed,
             window,
             own_key.as_ref(),
@@ -3162,9 +3150,13 @@ fn run(
                     }),
                 )
             } else {
-                let cohort = subagent_cohort(
-                    state, snapshot, pool, request, &affinity, &allowed, window, rec,
-                );
+                let ctx = ReadContext {
+                    affinity: &affinity,
+                    memo: None,
+                    snapshot,
+                    state,
+                };
+                let cohort = subagent_cohort(ctx, pool, request, &allowed, window, rec);
                 let hold = HoldFacts {
                     cohort: cohort.map(|c| c.account_id.clone()),
                     ..hold_facts(
@@ -3214,10 +3206,14 @@ fn run(
     state.release_reservation(&request.request_id);
     if !(request.count || request.fast || request.classifier) {
         if let Some(tier) = snapshot.priced_tier(&chosen.account_id) {
-            let (rewrite, burn, regime) = pin_figures(
-                state,
+            let ctx = ReadContext {
+                affinity: &affinity,
+                memo: None,
                 snapshot,
-                &affinity,
+                state,
+            };
+            let (rewrite, burn, regime) = pin_figures(
+                ctx,
                 pool,
                 &chosen.account_id,
                 request,
@@ -3651,6 +3647,15 @@ impl ProjectionMemo {
                 .or_insert_with(|| Rc::new(project())),
         )
     }
+}
+
+/// The references that each pricing read of one selection takes.
+#[derive(Clone, Copy)]
+pub(crate) struct ReadContext<'a> {
+    pub affinity: &'a AffinityMap,
+    pub memo: Option<&'a ProjectionMemo>,
+    pub snapshot: &'a RegistrySnapshot,
+    pub state: &'a RoutingState,
 }
 
 /// The pins the account's pool keeps: a pin under a key of a pool the account left is retained until it ends and
@@ -4321,9 +4326,7 @@ pub(crate) enum Judge {
 /// account's burn leaves out since the placement replaces it, and `None` for a move.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fit_of(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     request: &SelectRequest,
     figures: Figures<'_>,
@@ -4334,18 +4337,15 @@ pub(crate) fn fit_of(
     own: Option<&PinKey>,
 ) -> FitRead {
     fit_read(
-        state, snapshot, affinity, pool, request, figures, candidate, planned, now, judge, own,
-        false, None,
+        ctx, pool, request, figures, candidate, planned, now, judge, own, false,
     )
 }
 
 /// `fit_of`'s read, with each window's word in `words` where `words` is set, and the candidate's projection taken
-/// from `memo` where one is given and `own` is none.
+/// from `ctx.memo` where one is given and `own` is none.
 #[allow(clippy::too_many_arguments)]
 fn fit_read(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     request: &SelectRequest,
     figures: Figures<'_>,
@@ -4355,7 +4355,6 @@ fn fit_read(
     judge: Judge,
     own: Option<&PinKey>,
     words: bool,
-    memo: Option<&ProjectionMemo>,
 ) -> FitRead {
     let mut read = FitRead {
         verdict: FitWord::LeastBad,
@@ -4376,10 +4375,10 @@ fn fit_read(
     // included, since `holds_allowance` reads that reading too and the word must not promise allowance it denies.
     let held = || {
         plan_windows(&request.canonical_model)
-            .filter(move |window| state.predicted(candidate, window, now).is_some())
+            .filter(move |window| ctx.state.predicted(candidate, window, now).is_some())
     };
     let spent_or = |window: &str, word: FitWord| {
-        if spent_reading(state, candidate, window, now).is_some() {
+        if spent_reading(ctx.state, candidate, window, now).is_some() {
             FitWord::Spent
         } else {
             word
@@ -4390,8 +4389,8 @@ fn fit_read(
     };
     // An account inside the wind-down is no destination: the operator's `wind_down_minutes` is the one rule before
     // the end, and the same test keeps a fresh session off the account and drains its cold pins.
-    if winding_down(snapshot, pool, candidate, now) {
-        read.end = account_end(snapshot, candidate, now);
+    if winding_down(ctx.snapshot, pool, candidate, now) {
+        read.end = account_end(ctx.snapshot, candidate, now);
         read.verdict = FitWord::Ending;
         // A spent window reads `spent` ahead of the wind-down, so the member ranks behind the ones that only end.
         if words {
@@ -4401,10 +4400,11 @@ fn fit_read(
         }
         return read;
     }
-    if paid_source(snapshot, candidate) {
+    if paid_source(ctx.snapshot, candidate) {
         // A paid source holds no plan window to project: an api_key bucket refills within its minute, so a line under
         // 1.0 says the account has room, and a usage-based seat reads no bucket at all.
-        let room = state
+        let room = ctx
+            .state
             .sample(candidate)
             .and_then(|s| s.worst_bucket(now))
             .is_none_or(|r| r.utilization < 1.0);
@@ -4425,7 +4425,7 @@ fn fit_read(
     }
     // An unnamed tier, or a plan the cost model does not price, prices neither the rewrite nor the burn, so for a move
     // the figures are the prediction alone and the verdict stays least bad.
-    let tier = snapshot.priced_tier(candidate);
+    let tier = ctx.snapshot.priced_tier(candidate);
     if tier.is_none() && judge == Judge::Placement {
         read.verdict = FitWord::Fits;
         if words {
@@ -4434,17 +4434,13 @@ fn fit_read(
         return read;
     }
     let (rewrite, pin_burn, pin_regime) = tier
-        .map(|tier| {
-            pin_figures(
-                state, snapshot, affinity, pool, candidate, request, figures, tier, now,
-            )
-        })
+        .map(|tier| pin_figures(ctx, pool, candidate, request, figures, tier, now))
         .unwrap_or_default();
-    let share = state.share();
+    let share = ctx.state.share();
     let project = || {
         projections_of(
-            state,
-            snapshot,
+            ctx.state,
+            ctx.snapshot,
             pool,
             candidate,
             tier.unwrap_or_default(),
@@ -4455,7 +4451,7 @@ fn fit_read(
     };
     // A row under `own` leaves the account's burn, so the memo holds the read with no pin of its own alone.
     let (memoized, owned);
-    let projections: &BTreeMap<String, Projection> = match memo.filter(|_| own.is_none()) {
+    let projections: &BTreeMap<String, Projection> = match ctx.memo.filter(|_| own.is_none()) {
         Some(memo) => {
             memoized = memo.projections(pool, candidate, project);
             &memoized
@@ -4481,7 +4477,10 @@ fn fit_read(
     // The same two lists for the runway to 1.0, which the third rung ranks a `least_bad` member by.
     let mut walls: Vec<(&str, i64, bool)> = Vec::new();
     let mut walls_shown: Vec<(&str, i64, bool)> = Vec::new();
-    for window in state.plan_windows_held(candidate, &request.canonical_model) {
+    for window in ctx
+        .state
+        .plan_windows_held(candidate, &request.canonical_model)
+    {
         let Some(projection) = projections.get(window) else {
             if judge == Judge::Move {
                 unread = true;
@@ -4526,7 +4525,7 @@ fn fit_read(
         read.rewrite.insert(window.to_string(), rewrite);
         read.reserved.insert(
             window.to_string(),
-            state.reserved(candidate, window) + planned_rewrite,
+            ctx.state.reserved(candidate, window) + planned_rewrite,
         );
         // The verdict reads the rewrite against the ceiling itself, and the rounding touches the figure alone.
         let lands = predicted + rewrite < limit;
@@ -4664,10 +4663,14 @@ pub(crate) fn fresh_fit(
         body_tokens: 0,
         effort: None,
     };
-    fit_read(
-        state,
-        snapshot,
+    let ctx = ReadContext {
         affinity,
+        memo: Some(memo),
+        snapshot,
+        state,
+    };
+    fit_read(
+        ctx,
         pool,
         &request,
         Figures::Fresh(prior),
@@ -4677,7 +4680,6 @@ pub(crate) fn fresh_fit(
         Judge::Placement,
         None,
         true,
-        Some(memo),
     )
 }
 
@@ -4924,9 +4926,7 @@ fn longest<'a, 'r>(
 /// of the record too.
 #[allow(clippy::too_many_arguments)]
 fn gate<'a>(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     request: &SelectRequest,
     current: &PinRow,
@@ -4943,7 +4943,7 @@ fn gate<'a>(
         .filter(|c| c.account_id != current.account_id && keep(c))
         // An account that holds no allowance in a window the request draws is no destination: a move pays a cold
         // rewrite there for a session that the account's plan cannot serve.
-        .filter(|c| holds_allowance(state, snapshot, &c.account_id, window, now))
+        .filter(|c| holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now))
         .collect();
     let reads: Vec<(String, FitRead)> = set
         .iter()
@@ -4951,9 +4951,7 @@ fn gate<'a>(
             (
                 c.account_id.clone(),
                 fit_of(
-                    state,
-                    snapshot,
-                    affinity,
+                    ctx,
                     pool,
                     request,
                     Figures::Pin(current),
@@ -4973,7 +4971,7 @@ fn gate<'a>(
             member.binding = read.binding.clone();
         }
     }
-    let free = |(c, _): &(&Candidate, &FitRead)| under_cap(state, pool, &c.account_id);
+    let free = |(c, _): &(&Candidate, &FitRead)| under_cap(ctx.state, pool, &c.account_id);
     let fits: Vec<_> = order(&set, &reads, FitWord::Fits)
         .into_iter()
         .filter(free)
@@ -5053,6 +5051,12 @@ fn move_of<'a>(
             && !state.in_overage(&c.account_id, now, fallback_ms)
             && holds_allowance(state, snapshot, &c.account_id, window, now)
     };
+    let ctx = ReadContext {
+        affinity,
+        memo: None,
+        snapshot,
+        state,
+    };
 
     // A spent window is not a hover: the pinned account cannot serve the request until the window resets, so
     // the pin moves outside the round's budget as soon as a sibling is known to hold allowance, rather than
@@ -5079,7 +5083,7 @@ fn move_of<'a>(
             vec![Fact::bool("migrate_when_spent", false)],
             &slow_down_facts,
         );
-    } else if holds_allowance(state, snapshot, &current.account_id, window, now) {
+    } else if holds_allowance(ctx.state, ctx.snapshot, &current.account_id, window, now) {
         rule_line(
             rec,
             MigrateReason::Spent,
@@ -5093,7 +5097,8 @@ fn move_of<'a>(
         // reset, so the wait runs to the later of the two, else the request would select again on a cooled account
         // and be placed afresh.
         let bound = now.saturating_add(seconds_ms(pool.failover.retry_in_place_seconds));
-        let cooled_until = state
+        let cooled_until = ctx
+            .state
             .blocking_cooldown(
                 &current.account_id,
                 &request.canonical_model,
@@ -5111,7 +5116,7 @@ fn move_of<'a>(
                     && matches!(hold.reason, HoldReason::Cap | HoldReason::Reset)
             });
         if let Some((reset, spent_window, until)) =
-            refunded_at(state, snapshot, &current.account_id, window, now)
+            refunded_at(ctx.state, ctx.snapshot, &current.account_id, window, now)
                 .filter(|_| !held_on)
                 .map(|(reset, spent_window)| {
                     (
@@ -5137,18 +5142,16 @@ fn move_of<'a>(
             return MoveVerdict::Wait { until };
         }
         let gate = gate(
-            state,
-            snapshot,
-            affinity,
+            ctx,
             pool,
             request,
             current,
             eligible,
             window,
             &|c| {
-                holds_allowance(state, snapshot, &c.account_id, window, now)
-                    && allowance_known(state, snapshot, &c.account_id, window, now)
-                    && !(prefer_plan && state.in_overage(&c.account_id, now, fallback_ms))
+                holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
+                    && allowance_known(ctx.state, ctx.snapshot, &c.account_id, window, now)
+                    && !(prefer_plan && ctx.state.in_overage(&c.account_id, now, fallback_ms))
             },
             false,
             rec,
@@ -5188,7 +5191,7 @@ fn move_of<'a>(
             vec![kind_fact(current_kind)],
             &slow_down_facts,
         );
-    } else if !state.in_overage(&current.account_id, now, fallback_ms) {
+    } else if !ctx.state.in_overage(&current.account_id, now, fallback_ms) {
         rule_line(
             rec,
             MigrateReason::Overage,
@@ -5198,7 +5201,7 @@ fn move_of<'a>(
         );
     } else {
         let grace_ms = i64::from(pool.failover.overage_move_grace_minutes) * 60_000;
-        let reset = state.overage(&current.account_id).and_then(|e| e.reset);
+        let reset = ctx.state.overage(&current.account_id).and_then(|e| e.reset);
         let mut facts = vec![Fact::bool("in_overage", true)];
         match reset.filter(|reset| reset - now <= grace_ms) {
             Some(reset) => {
@@ -5208,15 +5211,13 @@ fn move_of<'a>(
             }
             None => {
                 let gate = gate(
-                    state,
-                    snapshot,
-                    affinity,
+                    ctx,
                     pool,
                     request,
                     current,
                     eligible,
                     window,
-                    &|c| plan_funded(state, c),
+                    &|c| plan_funded(ctx.state, c),
                     false,
                     rec,
                 );
@@ -5235,7 +5236,7 @@ fn move_of<'a>(
     // row, so `created_at` is the landing here. The member names no reset, so no grace applies.
     let dwell_age_ms = now - current.created_at;
     let mode = pool.failover.return_to_plan;
-    if !paid_source(snapshot, &current.account_id) {
+    if !paid_source(ctx.snapshot, &current.account_id) {
         rule_line(
             rec,
             MigrateReason::ReturnToPlan,
@@ -5277,15 +5278,13 @@ fn move_of<'a>(
             );
         } else {
             let gate = gate(
-                state,
-                snapshot,
-                affinity,
+                ctx,
                 pool,
                 request,
                 current,
                 eligible,
                 window,
-                &|c| plan_funded(state, c),
+                &|c| plan_funded(ctx.state, c),
                 false,
                 rec,
             );
@@ -5311,7 +5310,7 @@ fn move_of<'a>(
             vec![Fact::bool("cold", false)],
             &slow_down_facts,
         );
-    } else if !winding_down(snapshot, pool, &current.account_id, now) {
+    } else if !winding_down(ctx.snapshot, pool, &current.account_id, now) {
         rule_line(
             rec,
             MigrateReason::Drain,
@@ -5321,15 +5320,13 @@ fn move_of<'a>(
         );
     } else {
         let gate = gate(
-            state,
-            snapshot,
-            affinity,
+            ctx,
             pool,
             request,
             current,
             eligible,
             window,
-            &|c| !winding_down(snapshot, pool, &c.account_id, now),
+            &|c| !winding_down(ctx.snapshot, pool, &c.account_id, now),
             false,
             rec,
         );
@@ -5523,10 +5520,14 @@ fn move_of<'a>(
             .last_shed(&pool.id, source)
             .is_none_or(|at| !round_in_dwell(pool, at, now))
         {
-            let round = shed_round(
-                state,
-                snapshot,
+            let ctx = ReadContext {
                 affinity,
+                memo: None,
+                snapshot,
+                state,
+            };
+            let round = shed_round(
+                ctx,
                 pool,
                 request,
                 eligible,
@@ -5610,10 +5611,14 @@ fn move_of<'a>(
         .pin(key)
         .and_then(standing_mark)
         .is_some_and(|mark| mark.source == Some(MarkSource::FableReservation));
-    let gate = gate(
-        state,
-        snapshot,
+    let ctx = ReadContext {
         affinity,
+        memo: None,
+        snapshot,
+        state,
+    };
+    let gate = gate(
+        ctx,
         pool,
         request,
         current,
@@ -5622,7 +5627,14 @@ fn move_of<'a>(
         &|c| {
             !(keeps_off(current, &c.account_id, pool, now)
                 || (reserved_mark
-                    && short_of_reservation(state, snapshot, pool, &c.account_id, &[], now)))
+                    && short_of_reservation(
+                        ctx.state,
+                        ctx.snapshot,
+                        pool,
+                        &c.account_id,
+                        &[],
+                        now,
+                    )))
         },
         true,
         rec,
@@ -6631,9 +6643,7 @@ pub struct MoveRead {
 /// weight is the share of a token as output over its share as a cache write at the pin's TTL, so the cost model sets
 /// it. `req` is the request `pin_request` shapes for the pin in a round, or `standing_request`'s for a standing pin.
 pub(crate) fn move_read(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     req: &SelectRequest,
     pin: &PinRow,
     now: i64,
@@ -6641,7 +6651,7 @@ pub(crate) fn move_read(
 ) -> MoveRead {
     let model = req.canonical_model.as_str();
     let share = |usage: PinUsage| {
-        state.share().equivalent(
+        ctx.state.share().equivalent(
             window_for(model),
             req.entrypoint.as_deref(),
             model,
@@ -6649,11 +6659,12 @@ pub(crate) fn move_read(
             now,
         )
     };
-    let dropped_thinking_tokens = bound_destination(state, snapshot, pin, destination).map(|_| {
-        pin.thinking_sums
-            .get(&pin.account_id)
-            .map_or(0, |sum| sum.tokens)
-    });
+    let dropped_thinking_tokens =
+        bound_destination(ctx.state, ctx.snapshot, pin, destination).map(|_| {
+            pin.thinking_sums
+                .get(&pin.account_id)
+                .map_or(0, |sum| sum.tokens)
+        });
     // An output share of zero weighs the drop at nothing, so the read answers none there: the pin stays in the first
     // part of the cold group, and no zero reaches `move_drop_size` or the order's division.
     let weighed = dropped_thinking_tokens
@@ -6670,8 +6681,8 @@ pub(crate) fn move_read(
         });
     let drop_size = weighed.map(|(size, _)| size);
     let drop_cost = weighed.map(|(_, cost)| cost);
-    let sized = prompt_size(state, snapshot, affinity, pin, req, destination, now);
-    let size = (prompt_size(state, snapshot, affinity, pin, req, None, now) > 0)
+    let sized = prompt_size(ctx, pin, req, destination, now);
+    let size = (prompt_size(ctx, pin, req, None, now) > 0)
         .then(|| (sized as f64 + drop_size.unwrap_or(0.0)).max(1.0));
     // A priced zero stays, since a move whose destination holds the whole rewrite costs nothing. A model with no weight
     // reads none from the pricer, and a pin with no prompt size holds no rewrite to price.
@@ -6699,9 +6710,7 @@ pub(crate) fn move_read(
 /// destinations. `None` when nothing fits.
 #[allow(clippy::too_many_arguments)]
 fn destination_of(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     request: &SelectRequest,
     eligible: &[&Candidate],
@@ -6710,7 +6719,6 @@ fn destination_of(
     planned: &[Reservation],
     now: i64,
     fallback_ms: i64,
-    memo: Option<&ProjectionMemo>,
 ) -> Option<(String, FitRead)> {
     let window = window_for(&pin.model);
     let set: Vec<&Candidate> = eligible
@@ -6718,8 +6726,8 @@ fn destination_of(
         .copied()
         .filter(|c| c.account_id != pin.account_id)
         .filter(|c| !keeps_off(pin, &c.account_id, pool, now))
-        .filter(|c| holds_allowance(state, snapshot, &c.account_id, window, now))
-        .filter(|c| under_cap(state, pool, &c.account_id))
+        .filter(|c| holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now))
+        .filter(|c| under_cap(ctx.state, pool, &c.account_id))
         .collect();
     let reads: Vec<(String, FitRead)> = set
         .iter()
@@ -6727,9 +6735,7 @@ fn destination_of(
             (
                 c.account_id.clone(),
                 fit_read(
-                    state,
-                    snapshot,
-                    affinity,
+                    ctx,
                     pool,
                     request,
                     Figures::Pin(pin),
@@ -6739,7 +6745,6 @@ fn destination_of(
                     Judge::Move,
                     None,
                     false,
-                    memo,
                 ),
             )
         })
@@ -6749,13 +6754,21 @@ fn destination_of(
         .map(|(c, _)| c)
         .collect();
     if let Some(placed) = rung_destination(
-        state, snapshot, affinity, pool, request, pin, current, &fits, now,
+        ctx.state,
+        ctx.snapshot,
+        ctx.affinity,
+        pool,
+        request,
+        pin,
+        current,
+        &fits,
+        now,
     ) {
         return reads.into_iter().find(|(id, _)| *id == placed.account_id);
     }
     let ranked = rank(
-        state,
-        snapshot,
+        ctx.state,
+        ctx.snapshot,
         pool,
         window,
         &fits,
@@ -6803,13 +6816,17 @@ fn rung_destination<'a>(
             ..req.clone()
         }
     };
-    placement_of(
-        state,
+    let ctx = ReadContext {
+        affinity,
+        memo: None,
         snapshot,
+        state,
+    };
+    placement_of(
+        ctx,
         pool,
         &shaped,
         Figures::Pin(pin),
-        affinity,
         fits,
         window_for(&pin.model),
         None,
@@ -6823,9 +6840,7 @@ fn rung_destination<'a>(
 /// `destination_of`'s destination for `pin` with the `move_read` at it, or with none where it finds none.
 #[allow(clippy::too_many_arguments)]
 fn move_at(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     req: &SelectRequest,
     eligible: &[&Candidate],
@@ -6834,12 +6849,9 @@ fn move_at(
     planned: &[Reservation],
     now: i64,
     fallback_ms: i64,
-    memo: Option<&ProjectionMemo>,
 ) -> (Option<(String, FitRead)>, MoveRead) {
     let found = destination_of(
-        state,
-        snapshot,
-        affinity,
+        ctx,
         pool,
         req,
         eligible,
@@ -6848,12 +6860,9 @@ fn move_at(
         planned,
         now,
         fallback_ms,
-        memo,
     );
     let read = move_read(
-        state,
-        snapshot,
-        affinity,
+        ctx,
         req,
         pin,
         now,
@@ -6913,6 +6922,12 @@ pub(crate) fn standing_move_read(
     memo: &ProjectionMemo,
 ) -> MoveRead {
     let request = standing_request(pin);
+    let ctx = ReadContext {
+        affinity,
+        memo: Some(memo),
+        snapshot,
+        state,
+    };
     let (destination, read) = match pool {
         Some(pool) => {
             let reserved_mark = standing_mark(pin)
@@ -6922,13 +6937,18 @@ pub(crate) fn standing_move_read(
                 .iter()
                 .filter(|c| {
                     !(reserved_mark
-                        && short_of_reservation(state, snapshot, pool, &c.account_id, &[], now))
+                        && short_of_reservation(
+                            ctx.state,
+                            ctx.snapshot,
+                            pool,
+                            &c.account_id,
+                            &[],
+                            now,
+                        ))
                 })
                 .collect();
             move_at(
-                state,
-                snapshot,
-                affinity,
+                ctx,
                 pool,
                 &request,
                 &eligible,
@@ -6937,14 +6957,10 @@ pub(crate) fn standing_move_read(
                 &[],
                 now,
                 fallback_ms,
-                Some(memo),
             )
         }
         // A pin whose pool left the registry has no siblings to plan a move among.
-        None => (
-            None,
-            move_read(state, snapshot, affinity, &request, pin, now, None),
-        ),
+        None => (None, move_read(ctx, &request, pin, now, None)),
     };
     let movable = destination.is_some() && !pin.account_bound;
     MoveRead {
@@ -7084,9 +7100,7 @@ fn round_share(
 /// request's, every other pin's the stored ones.
 #[allow(clippy::too_many_arguments)]
 fn shed_round(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     request: &SelectRequest,
     eligible: &[&Candidate],
@@ -7098,26 +7112,27 @@ fn shed_round(
     trigger: &Trigger,
 ) -> Round {
     let account_id = &current.account_id;
-    let unit = burn_unit(state, snapshot, account_id, now, fallback_ms);
-    let in_pool = in_pool(snapshot, pool);
+    let unit = burn_unit(ctx.state, ctx.snapshot, account_id, now, fallback_ms);
+    let in_pool = in_pool(ctx.snapshot, pool);
     let average_ms = burn_average_ms(pool);
     // A window-share round orders by the walk's own figure, filled in below, so it lists its pins unpriced.
     let mut pins: Vec<(PinRow, Option<f64>)> = match unit {
-        BurnUnit::WindowShare => state
+        BurnUnit::WindowShare => ctx
+            .state
             .pins_on(account_id, &in_pool)
             .into_iter()
             .map(|p| (p.clone(), None))
             .collect(),
         BurnUnit::Usd => {
-            state
+            ctx.state
                 .burn_of(account_id, &in_pool, unit, trigger.window, now, average_ms)
                 .0
         }
     };
     // The pins whose agent ended join with no burn for the record's rows alone, each written under its word below.
     pins.extend(
-        state
-            .pins_on(account_id, &ended_in_pool(snapshot, pool))
+        ctx.state
+            .pins_on(account_id, &ended_in_pool(ctx.snapshot, pool))
             .into_iter()
             .map(|p| (p.clone(), None)),
     );
@@ -7148,7 +7163,7 @@ fn shed_round(
     // for a pin the pricer does not weight, the one case left once the partition above took the pins whose model does
     // not draw the window, and the record's figures per hour. Each pin's figure is computed once before the order,
     // which reads it in a window-share round, and the pick's loop reads every covering candidate at every position.
-    let tier = snapshot.priced_tier(account_id).unwrap_or_default();
+    let tier = ctx.snapshot.priced_tier(account_id).unwrap_or_default();
     // A walked pin beside its figures: `burn` the order sorts by, `share` the walk's figure, `read` its move at the
     // destination its own next request would take, and `destination` that account with its fit's runway.
     struct RoundPin {
@@ -7161,7 +7176,7 @@ fn shed_round(
     let pins: Vec<(PinRow, Option<f64>, Option<f64>)> = pins
         .into_iter()
         .map(|(p, burn)| {
-            let share = round_share(state, tier, trigger, average_ms, now, &p);
+            let share = round_share(ctx.state, tier, trigger, average_ms, now, &p);
             // A window-share round orders its pins by the figure the walk prices, so on a span the band crosses the
             // record lists the rows in the order of the figures it shows. A `usd` round keeps the dollar burn at
             // `now`, which counts the fast and classifier usage the account pays for beside the row's copy.
@@ -7189,7 +7204,9 @@ fn shed_round(
         unreserved = eligible
             .iter()
             .copied()
-            .filter(|c| !short_of_reservation(state, snapshot, pool, &c.account_id, &[], now))
+            .filter(|c| {
+                !short_of_reservation(ctx.state, ctx.snapshot, pool, &c.account_id, &[], now)
+            })
             .collect();
         unreserved.as_slice()
     } else {
@@ -7213,9 +7230,7 @@ fn shed_round(
             };
             let req = pin_request(request, &row, current_row);
             let (found, read) = move_at(
-                state,
-                snapshot,
-                affinity,
+                ctx,
                 pool,
                 &req,
                 eligible,
@@ -7224,7 +7239,6 @@ fn shed_round(
                 &[],
                 now,
                 fallback_ms,
-                None,
             );
             RoundPin {
                 row,
@@ -7292,7 +7306,7 @@ fn shed_round(
     let fable_stays: Vec<Option<f64>> = left_out
         .iter()
         .filter(|(p, word)| *word == FABLE_MODEL_LEFT_OUT && !p.ended)
-        .map(|(p, _)| round_share(state, tier, trigger, average_ms, now, p))
+        .map(|(p, _)| round_share(ctx.state, tier, trigger, average_ms, now, p))
         .collect();
     let unpriced_stays = ordered
         .iter()
@@ -7346,7 +7360,14 @@ fn shed_round(
                     .iter()
                     .copied()
                     .filter(|c| {
-                        !short_of_reservation(state, snapshot, pool, &c.account_id, planned, now)
+                        !short_of_reservation(
+                            ctx.state,
+                            ctx.snapshot,
+                            pool,
+                            &c.account_id,
+                            planned,
+                            now,
+                        )
                     })
                     .collect();
                 unreserved.as_slice()
@@ -7354,9 +7375,7 @@ fn shed_round(
                 eligible
             };
             let (found, moved) = move_at(
-                state,
-                snapshot,
-                affinity,
+                ctx,
                 pool,
                 &req,
                 eligible,
@@ -7365,7 +7384,6 @@ fn shed_round(
                 planned,
                 now,
                 fallback_ms,
-                None,
             );
             (
                 found.map(|(destination, fit)| (destination, fit.runway_ms)),
@@ -7380,11 +7398,9 @@ fn shed_round(
             read.skip = Some("no_runway");
             return (read, None);
         };
-        let destination_tier = snapshot.priced_tier(&destination).unwrap_or_default();
+        let destination_tier = ctx.snapshot.priced_tier(&destination).unwrap_or_default();
         let (rewrite, pin_burn, regime) = pin_figures(
-            state,
-            snapshot,
-            affinity,
+            ctx,
             pool,
             &destination,
             &req,
@@ -7395,16 +7411,9 @@ fn shed_round(
         read.runway_ms = runway_ms;
         let model = req.canonical_model.as_str();
         // The record shows the Pro-week figure of the write alone, one unit for every pin.
-        let write = rewrite_write(
-            state,
-            snapshot,
-            affinity,
-            &req,
-            Figures::Pin(p),
-            Some(&destination),
-            now,
-        );
-        read.rewrite = state
+        let write = rewrite_write(ctx, &req, Figures::Pin(p), Some(&destination), now);
+        read.rewrite = ctx
+            .state
             .share()
             .equivalent(SEVEN_DAY, req.entrypoint.as_deref(), model, write, now)
             .filter(|share| *share > 0.0);
@@ -8056,11 +8065,8 @@ fn entry_refusal(
 /// `ending`. Answers the first gate that blocks it: `at_cap` or `no_fit`. The fit leaves the row under `own` out, as
 /// the partition's does. `verdict` is the fit the partition already read for the account, `None` to read it here. The
 /// cap is read here even beside a `verdict`, since the relay moves the in-flight counts from other threads.
-#[allow(clippy::too_many_arguments)]
 fn blocked(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     request: &SelectRequest,
     figures: Figures<'_>,
@@ -8069,13 +8075,11 @@ fn blocked(
     verdict: Option<FitWord>,
 ) -> Option<&'static str> {
     let now = request.now;
-    if !under_cap(state, pool, account_id) {
+    if !under_cap(ctx.state, pool, account_id) {
         Some("at_cap")
     } else if verdict.unwrap_or_else(|| {
         fit_of(
-            state,
-            snapshot,
-            affinity,
+            ctx,
             pool,
             request,
             figures,
@@ -8233,12 +8237,10 @@ struct JudgedTurn {
 /// the account: the state is the same, and step 6 reads the fit of a fresh placement alone.
 #[allow(clippy::too_many_arguments)]
 fn placement_of<'a>(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     request: &SelectRequest,
     figures: Figures<'_>,
-    affinity: &AffinityMap,
     allowed: &[&'a Candidate],
     window: &str,
     own: Option<&PinKey>,
@@ -8256,7 +8258,7 @@ fn placement_of<'a>(
         return None;
     }
     let now = request.now;
-    // One verdict per allowed account across the walks, since `state` stays borrowed immutably for the whole
+    // One verdict per allowed account across the walks, since `ctx.state` stays borrowed immutably for the whole
     // placement and an account's allowance and its rung 4 blocker read the same at every entry of it.
     let index_of = |account_id: &str| allowed.iter().position(|c| c.account_id == account_id);
     let admitted_at: Vec<OnceCell<bool>> = allowed
@@ -8266,13 +8268,15 @@ fn placement_of<'a>(
     let admitted = |account_id: &str| {
         index_of(account_id).is_some_and(|i| {
             *admitted_at[i]
-                .get_or_init(|| holds_allowance(state, snapshot, account_id, window, now))
+                .get_or_init(|| holds_allowance(ctx.state, ctx.snapshot, account_id, window, now))
         })
     };
 
-    let content = affinity.walk(&request.canonical_model, &request.boundaries, |e| {
-        entry_refusal(snapshot, request, e, &admitted)
-    });
+    let content = ctx
+        .affinity
+        .walk(&request.canonical_model, &request.boundaries, |e| {
+            entry_refusal(ctx.snapshot, request, e, &admitted)
+        });
     record_lookups(rec, &content, now, true);
     let matched = content.matched.map(|i| &content.visited[i]);
     if let Some((visited, candidate)) =
@@ -8307,7 +8311,7 @@ fn placement_of<'a>(
         none(rec, "rung:with_main", "policy_off");
     } else {
         // The class knob places a subagent with its parent or not at all: the static rung never runs under it.
-        let parent = state.pin(&PinKey {
+        let parent = ctx.state.pin(&PinKey {
             agent_id: request
                 .parent_agent_id
                 .clone()
@@ -8324,7 +8328,14 @@ fn placement_of<'a>(
         }
         let refusal = if now - pin.last_used_at > affinity_ttl_ms(pool) {
             Some("pin_idle")
-        } else if !admits(state, snapshot, allowed, window, &pin.account_id, now) {
+        } else if !admits(
+            ctx.state,
+            ctx.snapshot,
+            allowed,
+            window,
+            &pin.account_id,
+            now,
+        ) {
             Some("not_admitted")
         } else {
             None
@@ -8382,26 +8393,27 @@ fn placement_of<'a>(
     };
     let blocked_at: Vec<OnceCell<Option<&'static str>>> =
         allowed.iter().map(|_| OnceCell::new()).collect();
-    let walk = affinity.walk(&request.canonical_model, &request.static_boundaries, |e| {
-        entry_refusal(snapshot, request, e, &admitted)
-            .or_else(|| (!size_gate(e)).then_some("size_gate"))
-            .or_else(|| {
-                let judge = || {
-                    blocked(
-                        state,
-                        snapshot,
-                        affinity,
-                        pool,
-                        request,
-                        figures,
-                        &e.account_id,
-                        own,
-                        read_of(verdicts, &e.account_id),
-                    )
-                };
-                index_of(&e.account_id).map_or_else(judge, |i| *blocked_at[i].get_or_init(judge))
-            })
-    });
+    let walk = ctx
+        .affinity
+        .walk(&request.canonical_model, &request.static_boundaries, |e| {
+            entry_refusal(ctx.snapshot, request, e, &admitted)
+                .or_else(|| (!size_gate(e)).then_some("size_gate"))
+                .or_else(|| {
+                    let judge = || {
+                        blocked(
+                            ctx,
+                            pool,
+                            request,
+                            figures,
+                            &e.account_id,
+                            own,
+                            read_of(verdicts, &e.account_id),
+                        )
+                    };
+                    index_of(&e.account_id)
+                        .map_or_else(judge, |i| *blocked_at[i].get_or_init(judge))
+                })
+        });
     record_lookups(rec, &walk, now, false);
     let Some(visited) = walk.matched.map(|i| &walk.visited[i]) else {
         none(rec, "rung:static", "no_entry");
@@ -8498,13 +8510,10 @@ fn any_agent_pin<'a>(
 /// is, so the wait frees a slot there rather than on the strategy's unrelated choice. Gated as rung 4 is (the
 /// zero-size entry, the class knob, the cache gate), so an empty-tools boundary or a strategy-only pool never
 /// names a false cohort.
-#[allow(clippy::too_many_arguments)]
 fn subagent_cohort<'a>(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     request: &SelectRequest,
-    affinity: &AffinityMap,
     allowed: &[&'a Candidate],
     window: &str,
     rec: &mut Recorder,
@@ -8516,13 +8525,14 @@ fn subagent_cohort<'a>(
         return None;
     }
     let (_, entry) =
-        affinity.deepest(&request.canonical_model, &request.static_boundaries, |e| {
-            e.prefix_tokens > 0
-                && entry_refusal(snapshot, request, e, &|id| {
-                    admits(state, snapshot, allowed, window, id, request.now)
-                })
-                .is_none()
-        })?;
+        ctx.affinity
+            .deepest(&request.canonical_model, &request.static_boundaries, |e| {
+                e.prefix_tokens > 0
+                    && entry_refusal(ctx.snapshot, request, e, &|id| {
+                        admits(ctx.state, ctx.snapshot, allowed, window, id, request.now)
+                    })
+                    .is_none()
+            })?;
     let found = candidate_in(allowed, &entry.account_id);
     if found.is_some() {
         rec.hold_place = Some("cohort");
@@ -10275,7 +10285,8 @@ mod banded_tests {
     };
 
     use super::{
-        fit_of, lane_key, runway, slow_down_of, Banded, Figures, Judge, Portability, SelectRequest,
+        fit_of, lane_key, runway, slow_down_of, Banded, Figures, Judge, Portability, ReadContext,
+        SelectRequest,
     };
     use crate::affinity::AffinityMap;
     use crate::state::{
@@ -10536,9 +10547,12 @@ mod banded_tests {
             effort: None,
         };
         let read = fit_of(
-            &state,
-            &snapshot,
-            &AffinityMap::default(),
+            ReadContext {
+                affinity: &AffinityMap::default(),
+                memo: None,
+                snapshot: &snapshot,
+                state: &state,
+            },
             snapshot.pool("p").expect("the case's pool"),
             &request,
             Figures::Fresh(&[]),
