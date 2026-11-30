@@ -6945,9 +6945,10 @@ mod tests {
     }
 
     /// Each named account's arm and the moves' arm seek an index of their own within the range in the page's order, so
-    /// each stops at a page and none sorts its rows ahead of the merge, on an empty ledger and on statistics shaped like
-    /// a live file's, where an account holds hundreds of events and a kind fewer. The moves' arm names its kind for its
-    /// seek, since no index leads with `from_account_id`, and an arm that read two accounts would sort their rows.
+    /// each stops at a page and none sorts its rows ahead of the merge, on an empty ledger and on statistics shaped
+    /// like a live file's, where the table holds thousands of events, an account hundreds and a kind fewer. The moves'
+    /// arm names its kind for its seek, since no index leads with `from_account_id`, and an arm that read two accounts
+    /// would sort their rows.
     #[test]
     fn the_event_page_under_an_account_filter_seeks_both_arms_and_scans_no_range() {
         let arms_seek_in_order = |accounts: &[&str]| {

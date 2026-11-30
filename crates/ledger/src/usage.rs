@@ -143,8 +143,8 @@ impl WindowSum {
 
     fn add(&mut self, row: &RollupRow, usd: f64) {
         if row.kind == Kind::Probe.as_str() {
-            // A probe counts as no request. One that prices at nothing draws no model line, as the operator's
-            // breakdown keeps a group of probes alone only where their billed dollars stand above zero.
+            // A probe that prices at nothing draws no model line, as the operator's breakdown keeps a group of probes
+            // alone only where their billed dollars stand above zero.
             if usd > 0.0 {
                 self.window.cost_usd += usd;
                 self.model(row).cost_usd += usd;
