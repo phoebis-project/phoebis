@@ -936,6 +936,59 @@ async fn a_slot_drawn_behind_a_fresh_reading_polls_an_interval_later_with_no_pro
 }
 
 #[tokio::test]
+async fn a_slot_whose_holders_first_reading_failed_counts_that_poll() {
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    let h = harness_with_poll(
+        &up,
+        &[oauth("a", A, 0), oauth("c", OAUTH_C, 1)],
+        (0, None),
+        LedgerConfig::default(),
+    )
+    .await;
+    let usage = h
+        .usage
+        .clone()
+        .expect("the harness was built with the poll");
+    let paused = start_polling(&h, &up).await;
+    // The schedule of `a_slot_drawn_behind_a_fresh_reading_polls_an_interval_later_with_no_profile`, with each of
+    // `b`'s usage reads answered by a passing fault: `c`'s slot at 450 s spreads the four and draws `b` at 525 s.
+    step_to(&h, &up, &paused, secs(310)).await;
+    pair(&h.store, "b", B);
+    pair_as(
+        &h.store,
+        "d",
+        OAUTH_D,
+        "00000000-0000-4000-8000-000000000198",
+    );
+    up.add_credential_rule(
+        B,
+        "/api/oauth/usage",
+        Respond::Json {
+            status: 500,
+            headers: vec![],
+            body: b"{}".to_vec(),
+        },
+    );
+    assert!(
+        resumed(usage.poll("b")).await.unwrap().error.is_some(),
+        "b's first reading failed and left a snapshot"
+    );
+    step_to(&h, &up, &paused, secs(608)).await;
+    assert_eq!(
+        (usage_asked(&up, B), profile_asked(&up, B)),
+        (1, 0),
+        "the failed reading alone: b's slot waits for the interval after it at 310 s"
+    );
+    step_to(&h, &up, &paused, secs(612)).await;
+    assert_eq!(
+        (usage_asked(&up, B), profile_asked(&up, B)),
+        (2, 0),
+        "b's first poll counts the failed reading as its first and reads no profile"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_re_spread_during_a_hold_reads_the_held_account_when_its_hold_ends() {
     let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
     up.add_credential_rule(A, "/api/oauth/usage", rate_limited_bare());
