@@ -368,7 +368,10 @@ fn key_recreated(s: &RegistrySnapshot, created_at: i64) -> RegistrySnapshot {
         pools: s.pools().cloned().collect(),
         retired_secrets: Vec::new(),
         reused_key_ids: Vec::new(),
-        terms: Vec::new(),
+        terms: s
+            .accounts()
+            .filter_map(|a| s.term(&a.id).cloned())
+            .collect(),
         ..Default::default()
     };
     RegistrySnapshot::from_load(load, [0; 32], 0, 1)
@@ -1254,9 +1257,9 @@ fn reserved_read(seven_day: f64, at: i64) -> UtilizationSample {
 }
 
 /// `pins` on the state, `a` read through `reserved_read` at `RESERVED_AT` with its record holding a twentieth of the
-/// Fable week in the hour that just ended, and `b` at a tenth of its 5-hour window and its week, fitting every pin.
-/// Over the day to the reset that hour reads past a's Fable room of a half, so the factor of a half holds back a
-/// quarter of a's week.
+/// Fable week in the hour that just ended, and `b` at a tenth of its 5-hour window and its week, fitting each pin of a
+/// model with no week of its own. Over the day to the reset that hour reads past a's Fable room of a half, so the
+/// factor of a half holds back a quarter of a's week.
 fn reserving(seven_day: f64, pins: Vec<PinRow>) -> RoutingState {
     loaded_with_hours(
         vec![fable_hour("a", 99, 0.05)],
@@ -14996,8 +14999,8 @@ fn a_round_ranks_its_own_pin_never_renewed_with_usage_by_the_requests_body_and_p
         },
         burning("s0", "a", 2.0, true, T),
     ]);
-    // No reset, so the 5-hour horizon sits five hours out: 0.9 plus 0.06 an hour projects 1.2, an excess of 0.05 an hour
-    // over the ceiling, and the target is half the burn, 0.03, which s1 alone covers.
+    // No reset, so the 5-hour horizon sits five hours out: 0.9 plus 0.06 an hour projects 1.2, an excess of 0.05 an
+    // hour over the ceiling, and the target is half the burn, 0.03, which s1 alone covers.
     st.record_sample("a", sample(0.9, 0.1, T - 500), 0);
     st.record_sample("b", sample(0.1, 0.1, T - 500), 0);
     past_the_wait(&mut st, &s, "p", "a", T);
@@ -33692,34 +33695,6 @@ fn written_sums(d: &Decided) -> Vec<&BTreeMap<String, ThinkingSum>> {
         .collect()
 }
 
-/// `key_recreated` with each account's subscription term kept, so a tiered pool still prices its accounts.
-fn key_recreated_with_terms(s: &RegistrySnapshot, created_at: i64) -> RegistrySnapshot {
-    let load = RegistryLoad {
-        accounts: s.accounts().cloned().collect(),
-        credential_generations: Vec::new(),
-        keys: s
-            .keys()
-            .cloned()
-            .map(|mut k| {
-                if k.id == "k" {
-                    k.created_at = created_at;
-                }
-                k
-            })
-            .collect(),
-        members: s.pools().flat_map(|p| s.members(&p.id).to_vec()).collect(),
-        pools: s.pools().cloned().collect(),
-        retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
-        terms: s
-            .accounts()
-            .filter_map(|a| s.term(&a.id).cloned())
-            .collect(),
-        ..Default::default()
-    };
-    RegistrySnapshot::from_load(load, [0; 32], 0, 1)
-}
-
 /// `s1`'s pin as `lapsing` holds it, with a sum of 4,000 thinking tokens for `a`, and that sum.
 fn lapsing_with_sums() -> (PinRow, BTreeMap<String, ThinkingSum>) {
     let sums = BTreeMap::from([(
@@ -33861,7 +33836,7 @@ fn a_record_feeds_no_session_of_a_key_created_again_under_its_id() {
     let mut st = beside_warm(vec![pin], T);
     st.purge(&s, T);
     // The key was deleted and created again under its id after the purge kept s1's record under the old generation.
-    let recreated = key_recreated_with_terms(&s, 5);
+    let recreated = key_recreated(&s, 5);
     let returned = request(&recreated, Some("s1"), "claude-sonnet-5", true, &[], T);
     let d = decide(&mut st, &recreated, &returned, &mut rng());
     assert!(
