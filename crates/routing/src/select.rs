@@ -2021,7 +2021,7 @@ impl Recorder {
                 pin.verdict = "match";
             }
             pin.facts
-                .push(Fact::text(CREDIT_WORDS.fact, account_id).about(account_id));
+                .push(Fact::text("credit", account_id).about(account_id));
         }
     }
 
@@ -2037,8 +2037,8 @@ impl Recorder {
                 pin.facts.push(Fact::text("judged_model", &turn.model));
             }
             pin.facts.push(match account_id {
-                Some(account_id) => Fact::text(JUDGED_WORDS.fact, account_id).about(account_id),
-                None => Fact::text(JUDGED_WORDS.fact, "none"),
+                Some(account_id) => Fact::text("judged", account_id).about(account_id),
+                None => Fact::text("judged", "none"),
             });
             pin.facts
                 .extend(direction.map(|word| Fact::text("direction", word)));
@@ -2624,7 +2624,8 @@ fn run(
     // pin's account alone.
     let mut migrated = None;
     let mut shed_from = None;
-    // The row a move takes off its source, whose burn, last prompt and compaction mark the new row carries.
+    // The row a move takes off its source, whose burn, last prompt and compaction mark the new row carries, the mark
+    // under a request that does not read it.
     let mut moving: Option<PinRow> = None;
     let mut selection_set: Vec<&Candidate> = eligible.clone();
     // The fit reads whose runway breaks the strategy's tie: a move's from its rule's gate, a placement's from the
@@ -3261,7 +3262,7 @@ fn run(
         let moving = moving.as_ref().or(failed_over.map(|f| &f.row));
         // A live row released off its account, one idle past the TTL whose last use lies inside `LAPSED_AGENT_MS`, or
         // one left behind by its pool, is the session's too, so the thinking and the compaction mark it carries follow
-        // the session onto the new row.
+        // the session onto the new row, the mark under a request that does not read it.
         let replaced = moving
             .or(pin.as_ref().map(|(row, _)| row))
             .or(expired.as_ref().and_then(|key| state.pin(key)));
@@ -6952,11 +6953,14 @@ pub(crate) fn standing_move_read(
     }
 }
 
+/// The word a round the Fable reservation fired leaves a pin whose model draws a model week out under.
+const FABLE_MODEL_LEFT_OUT: &str = "fable_model";
+
 /// The words `left_out_as` answers, in the order it tests them, which a round's record lists its left-out pins in.
 const LEFT_OUT: [&str; 5] = [
     "fast_lane",
     "off_window",
-    "fable_model",
+    FABLE_MODEL_LEFT_OUT,
     "ended",
     "account_bound",
 ];
@@ -6993,7 +6997,7 @@ fn left_out_as(
     if matches!(trigger.source, TriggerSource::FableReservation { .. })
         && model_week(&pin.model).is_some()
     {
-        return Some("fable_model");
+        return Some(FABLE_MODEL_LEFT_OUT);
     }
     // The keep left a pin whose agent ended out of every figure, so the round lists it for its record and walks it
     // nowhere, its pin and cache kept for a respawn. A fast-lane pin, a pin off the window and the Fable pin of a
@@ -7287,7 +7291,7 @@ fn shed_round(
     // on the left.
     let fable_stays: Vec<Option<f64>> = left_out
         .iter()
-        .filter(|(p, word)| *word == "fable_model" && !p.ended)
+        .filter(|(p, word)| *word == FABLE_MODEL_LEFT_OUT && !p.ended)
         .map(|(p, _)| round_share(state, tier, trigger, average_ms, now, p))
         .collect();
     let unpriced_stays = ordered
@@ -7528,7 +7532,7 @@ fn shed_round(
             "no_runway",
             "sliver",
             "off_window",
-            "fable_model",
+            FABLE_MODEL_LEFT_OUT,
             "ended",
             "account_bound",
             "no_burn",
@@ -8144,31 +8148,23 @@ fn credit_candidate<'a>(
 }
 
 /// The words a placement directed ahead of the moves and the strategy writes: `reason` on the rungs, the pick and,
-/// where a live pin stands, the move rules, `fact` as the key of the pin step's fact naming an account, the credit's
-/// issuer or the judged turn's.
+/// where a live pin stands, the move rules.
 #[derive(Clone, Copy)]
 struct DirectedWords {
     reason: &'static str,
-    fact: &'static str,
 }
 
-/// The placement of a request that its session's lapsed pin binds, on the account that the pin stood on. Its `pin` step
-/// takes no fact for it, so `fact` repeats the key under which the pick names the account.
+/// The placement of a request that its session's lapsed pin binds, on the account that the pin stood on.
 const BOUND_WORDS: DirectedWords = DirectedWords {
     reason: "account_bound",
-    fact: "account_id",
 };
 
 /// The fallback credit token's placement, on the account that issued the token.
-const CREDIT_WORDS: DirectedWords = DirectedWords {
-    reason: "credit",
-    fact: "credit",
-};
+const CREDIT_WORDS: DirectedWords = DirectedWords { reason: "credit" };
 
 /// The classifier call's placement on the account its judged turn ended on or the one that turn's pin stands on.
 const JUDGED_WORDS: DirectedWords = DirectedWords {
     reason: "classifier",
-    fact: "judged",
 };
 
 /// The `direction` of a classifier call neither of `judged_candidate`'s accounts took, placed by the rungs and the
@@ -9619,7 +9615,7 @@ fn finish(
     let (moved_word, moved_from) = moved.unzip();
     // The loop reads this name rather than the outcome's member, which a held decision leaves empty, so a rule's source
     // keeps `source` where its landing held, since its standing word would read as a member that can serve.
-    let left = source.or(moved_from);
+    let from_account = source.or(moved_from);
     let mut outcome = Outcome {
         kind: "placed",
         account_id: None,
@@ -9652,7 +9648,7 @@ fn finish(
                 "placed"
             };
             outcome.account_id = Some(selection.account.id.clone());
-            outcome.from_account_id = left.clone();
+            outcome.from_account_id = from_account.clone();
             outcome.upstream_model = Some(selection.upstream_model.clone());
             outcome.tier = selection.trace.tier;
             outcome.strategy = selection.trace.strategy;
@@ -9720,7 +9716,7 @@ fn finish(
                 "held" => "held_on",
                 _ => "chosen",
             }
-        } else if left.as_deref() == Some(id) {
+        } else if from_account.as_deref() == Some(id) {
             "source"
         } else if destinations.iter().any(|d| d == id) {
             "destination"
