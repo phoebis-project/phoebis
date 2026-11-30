@@ -379,7 +379,7 @@ pub(crate) struct AttemptResponse {
 
 /// The blocks an answer dropped under one key of `input_transformations`.
 // Declared for the document alone, since the attempt answers the ledger's own type.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InputTransformationView {

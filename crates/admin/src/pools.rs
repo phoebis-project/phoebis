@@ -276,7 +276,7 @@ pub(crate) struct PoolFeatureAccountsInput {
 
 /// The keepalive policy's four fields, each optional.
 // Declared for the document alone, since the handler reads the request by hand.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeepalivePolicyInput {
@@ -293,7 +293,7 @@ pub(crate) struct KeepalivePolicyInput {
 
 /// The cache TTL policy's two flags and two rule sets, each optional.
 // Declared for the document alone, since the handler reads the request by hand.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CacheTtlPolicyInput {
@@ -307,7 +307,7 @@ pub(crate) struct CacheTtlPolicyInput {
 
 /// One rule set's overrides.
 // Declared for the document alone, since the handler reads the request by hand.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TtlRulesInput {
@@ -322,7 +322,7 @@ pub(crate) struct TtlRulesInput {
 }
 
 // Declared for the document alone, since the handler reads the request by hand.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelTtlInput {

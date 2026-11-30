@@ -199,7 +199,8 @@ impl Modify for QueryRefusals {
 /// The schema of a query parameter that takes one word of a `text_enum!` type: a string whose `enum` is the type's
 /// `WORDS`.
 // A member names its marker as `value_type = Option<...>` with `inline`, since `schema_with` drops the member's doc
-// comment from the parameter, and the `Option` keeps the parameter optional.
+// comment from the parameter, and the `Option` keeps the parameter optional, and `inline` writes the schema into the
+// parameter, since no component holds a marker.
 macro_rules! word_schemas {
     ($($marker:ident => $words:ty),* $(,)?) => {$(
         pub(crate) struct $marker;
@@ -252,21 +253,21 @@ pub(crate) use patterns_refusal;
 
 /// `500 storage failure`: the store failed the read or the write, or a create lost the race for its id.
 // Declared for the document alone, since the handler builds the answer by hand.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToResponse)]
 #[response(example = json!({"error": "storage failure"}))]
 pub(crate) struct StorageFailure(ErrorBody);
 
 /// `500 ledger failure`: the ledger could not answer the read.
 // Declared for the document alone, since the handler builds the answer by hand.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToResponse)]
 #[response(example = json!({"error": "ledger failure"}))]
 pub(crate) struct LedgerFailure(ErrorBody);
 
 /// `503 the router is not available`: the routing task is gone, so nothing can be published or read from it.
 // Declared for the document alone, since the handler builds the answer by hand.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToResponse)]
 #[response(example = json!({"error": "the router is not available"}))]
 pub(crate) struct RouterUnavailable(ErrorBody);
@@ -276,7 +277,7 @@ pub(crate) struct RouterUnavailable(ErrorBody);
 /// authenticates and routes by the old registry. `the router is not available`, with no header: the routing task is
 /// gone, so nothing can be published.
 // Declared for the document alone, since the handler builds the answer by hand.
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(ToResponse)]
 #[response(
     example = json!({"error": "the registry was written but could not be reloaded, and the next successful reload publishes it"}),

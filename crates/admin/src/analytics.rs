@@ -729,7 +729,7 @@ pub(crate) struct RollupHour {
     pub utilization_5h_max: Option<f64>,
     /// The 7-day window's peak, read with the `seven_day` samples.
     pub utilization_7d_max: Option<f64>,
-    /// The Fable week's peak, read with the samples of `seven_day_fable` and of `seven_day_overage_included`.
+    /// The Fable week's peak, read with the samples of each window name that stands for the Fable week.
     pub utilization_7d_oi_max: Option<f64>,
     pub overage_seconds: u64,
     pub cooldown_seconds: u64,
