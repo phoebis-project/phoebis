@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use phoebis_ledger::{
-    hour_of, member_spends, read_rollups, BudgetedMember, PriceRevisions, RollupSelect,
+    hour_of, member_spends, read_rollups, BudgetedMember, PriceRevisions, Record, RollupSelect,
 };
 use phoebis_relay::Accounting;
 use phoebis_routing::{
@@ -12,7 +12,7 @@ use phoebis_routing::{
 };
 use phoebis_session_engine::{KeepalivePolicy, KeepaliveTiming, Reason, RecipeState, LEASE_MS};
 use phoebis_store::{
-    AccountState, BudgetPeriod, Cancellation, CooldownRow, CooldownScope, MemberWrite,
+    AccountKind, AccountState, BudgetPeriod, Cancellation, CooldownRow, CooldownScope, MemberWrite,
     OveragePolicy, StateCause,
 };
 use serde_json::json;
@@ -416,7 +416,7 @@ async fn a_usage_based_member_under_prefer_plan_holds_under_its_budget_and_never
             .any(|row| row.account_id == "a")
     })
     .await;
-    plant_and_report_spend(&r, "over-budget", 5.01).await;
+    plant_usage_based_spend(&r, "over-budget", 5.01).await;
     settled(&r, |r| async move {
         r.h.router
             .member_spends()
@@ -608,11 +608,35 @@ async fn after_the_named_reset_passes_the_probe_is_no_longer_held_for_overage_an
     );
 }
 
-/// Lands a second real request straight through the store, without the channel `plant_spend` uses, then reads
-/// `a`'s current-period spend the way the ledger's own background refresh would (the same query, the same rows)
-/// and relays it to the router at once: neither step waits, so a caller racing this against the scheduler
-/// controls exactly when the router sees it, with a real sum a later background round can only confirm, never
-/// contradict.
+/// Lands a usage-based seat's priced request for `a` through the ledger's channel and waits until the router's view of
+/// `a`'s spend holds it, as `plant_spend` does for an api_key account. The ledger sums an oauth member's metered rows
+/// alone, so the attempt carries the kind and the class that production stamps on a usage-based seat's answer.
+async fn plant_usage_based_spend(r: &Rig, id: &str, usd: f64) {
+    let (request, mut attempt) = spend_of(id, r.now(), usd);
+    attempt.account_kind = AccountKind::Oauth;
+    attempt.usage_based = true;
+    r.ledger
+        .record_request(Record::Request {
+            request,
+            attempts: vec![attempt],
+            bodies: None,
+        })
+        .await;
+    settled(r, |r| async move {
+        r.h.router
+            .member_spends()
+            .await
+            .unwrap()
+            .iter()
+            .any(|row| row.account_id == "a" && row.spent_usd >= usd - 0.01)
+    })
+    .await;
+}
+
+/// Lands a second real request straight through the store, without the channel `plant_spend` uses, and reads `a`'s
+/// current-period spend the way the ledger's own refresh would, the same query over the same rows. Reports the
+/// member's spend to the router at once, with nothing awaited, so that the report queues ahead of the selection that
+/// the tick spawned. A round of the ledger's own that read the file before the insert can still land behind it.
 async fn plant_and_report_spend(r: &Rig, id: &str, usd: f64) {
     let (request, attempt) = spend_of(id, r.now(), usd);
     r.db.insert_request(&request, &[attempt], None).unwrap();
