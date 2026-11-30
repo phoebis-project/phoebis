@@ -3140,6 +3140,36 @@ fn a_portable_auxiliary_request_on_a_bound_pin_reads_no_credit_of_another_accoun
 }
 
 #[test]
+fn a_portable_probe_on_its_pin_reads_no_credit_of_another_account() {
+    let (s, _) = credit_pool();
+    let mut st = loaded(vec![seeded_pin("s-probe-credit", "a", T)]);
+    st.record_sample("a", sample(0.1, 0.1, T - 500), 0);
+    st.record_sample("b", sample(0.5, 0.5, T - 500), 0);
+    let probe = SelectRequest {
+        probe: answered_on("a", 1),
+        ..main_turn(&s, "s-probe-credit", T + 1_000)
+    };
+    let d = decide(&mut st, &s, &credited(probe, "b", 1), &mut rng());
+    let SelectResult::Selected(sel) = &d.result else {
+        panic!("expected a selection, got {:?}", d.result)
+    };
+    assert_eq!(
+        (
+            sel.account.id.as_str(),
+            sel.trace.renewed,
+            sel.credit_unread
+        ),
+        ("a", true, true),
+        "the probe warms the pin it was sent for and hands the relay a credit it never read"
+    );
+    assert!(
+        no_fact(line(&d.record, "pin"), "credit"),
+        "the record names no account the probe never reached: {:?}",
+        line(&d.record, "pin").facts
+    );
+}
+
+#[test]
 fn a_round_with_no_fitting_destination_marks_nothing_and_records_no_runway() {
     let s = tiered(Pool {
         members: vec![("a", 0), ("b", 1)],
@@ -27637,6 +27667,45 @@ fn a_non_portable_count_on_a_slowed_account_writes_no_slow_down_entry() {
         ("a".into(), None)
     );
     assert_eq!(slowed_since(&st), Some(at));
+}
+
+#[test]
+fn a_non_portable_probe_on_a_slowed_account_writes_no_slow_down_entry() {
+    let (_, on) = held_pools(120);
+    let mut st = slowed_s1(0.80);
+    let probe = SelectRequest {
+        probe: answered_on("a", 1),
+        portability: Portability::Hold,
+        ..main_turn(&on, "s1", T + 20 * SECOND)
+    };
+    let d = decide(&mut st, &on, &probe, &mut rng());
+    assert!(
+        st.slow_down_state("p", "a").is_none(),
+        "the probe writes no slow-down entry"
+    );
+    assert_eq!(landed(d.result), ("a".into(), None));
+}
+
+#[test]
+fn a_non_portable_auxiliary_request_on_a_bound_pin_of_a_slowed_account_writes_no_slow_down_entry() {
+    let (_, on) = held_pools(120);
+    // `slowed_s1` with the pin's session holding account state.
+    let mut st = rounding(vec![PinRow {
+        account_bound: true,
+        ..burning("s1", "a", 15.0, true, T)
+    }]);
+    reading(&mut st, "a", 0.80, 2 * HOUR, T);
+    reading(&mut st, "b", 0.1, 2 * HOUR, T);
+    let follows = SelectRequest {
+        portability: Portability::Hold,
+        ..auxiliary(&on, "s1", T + 20 * SECOND)
+    };
+    let d = decide(&mut st, &on, &follows, &mut rng());
+    assert!(
+        st.slow_down_state("p", "a").is_none(),
+        "the request follows the bound pin and writes no slow-down entry"
+    );
+    assert_eq!(landed(d.result), ("a".into(), None));
 }
 
 #[test]
