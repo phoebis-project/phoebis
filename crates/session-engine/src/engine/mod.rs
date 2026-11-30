@@ -1184,26 +1184,6 @@ impl Engine {
         }
     }
 
-    /// The recipes one session holds, for the suites that ask by ids. Compiled only under the `debug-hooks` feature,
-    /// which the crate's own dev-dependency turns on, since no view calls it.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    pub fn recipes_for(&self, key_id: &str, session_id: &str) -> Vec<String> {
-        let inner = self.lock();
-        let key = (key_id.to_string(), session_id.to_string());
-        inner
-            .sessions
-            .entries
-            .get(&key)
-            .map(|s| {
-                s.agents
-                    .iter()
-                    .filter(|(agent_id, _)| inner.warming.held(&key, agent_id).current.is_some())
-                    .map(|(_, a)| a.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     pub fn spawn_scheduler(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let engine = self.clone();
         tokio::spawn(async move {

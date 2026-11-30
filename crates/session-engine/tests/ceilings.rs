@@ -167,9 +167,10 @@ async fn tick(r: &mut Rig, at: i64, attended: bool) {
     }
 }
 
+/// Whether the agent's recipe line reads held, paused or retained. A paused line reads so whether or not its prompt is
+/// kept, so a case reads the retained bytes there.
 fn retained(r: &Rig, agent: &str) -> bool {
-    r.engine
-        .recipes_for("desktop", "session")
+    recipe_agents(&r.engine, "desktop", "session")
         .iter()
         .any(|id| id == agent)
 }
@@ -691,7 +692,7 @@ async fn a_paused_recipe_held_under_horizon_settles_its_probes_there_and_keeps_i
         (
             r.saved("main").await["paused"].clone(),
             held.cause,
-            retained(&r, "main")
+            r.engine.stats().warming.retained_bytes > 0
         ),
         (serde_json::json!(true), Reason::InvalidProbeUsage, true),
         "the pause keeps its reason and the warm entry its prompt: {held:?}"
@@ -704,9 +705,9 @@ async fn a_paused_recipe_held_under_horizon_settles_its_probes_there_and_keeps_i
     assert_eq!(
         (
             r.saved("main").await["paused"].clone(),
-            retained(&r, "main")
+            r.engine.stats().warming.retained_bytes
         ),
-        (serde_json::json!(true), false),
+        (serde_json::json!(true), 0),
         "the cold entry takes the prompt and leaves the pause"
     );
 }
