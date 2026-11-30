@@ -1046,6 +1046,21 @@ function dropSource(drop: EventSeed, window: string, utilization: number, events
   return (drop.detail as DropDetail).pair_changed ? 'plan_changed' : 'claim';
 }
 
+/** The router's bound on how far two sources' instants of one reset part (`RESET_SLACK_MS`). */
+const RESET_SLACK_MS = 60_000;
+
+/** One window's rows in the route's order: the weeks newest first, a week being the rows of one reset by the router's
+ *  test (`same_reset`), and a week's rows by their observation, newest first. */
+function weekOrder(rows: readonly AllowanceReset[]): AllowanceReset[] {
+  const weeks: AllowanceReset[][] = [];
+  for (const row of [...rows].sort((x, y) => Date.parse(y.resetAt) - Date.parse(x.resetAt))) {
+    const week = weeks.at(-1);
+    if (week && Date.parse(week[0].resetAt) - Date.parse(row.resetAt) <= RESET_SLACK_MS) week.push(row);
+    else weeks.push([row]);
+  }
+  return weeks.flatMap((week) => week.sort((x, y) => Date.parse(y.observedAt) - Date.parse(x.observedAt)));
+}
+
 /**
  * The weekly resets in range per subscription account as the route answers them, from the story's `window_reset` rows
  * with the pair each event carries, a `claim` or a `plan_changed` row for each `window_dropped` row in range that
@@ -1109,7 +1124,7 @@ export function unusedAllowanceOf(events: EventSeed[], accounts: Account[], hist
       const windows = [...byWindow]
         .sort(([x], [y]) => byteOrder(x, y))
         .map(([window, listedResets]) => {
-          const ordered = [...listedResets].sort((x, y) => Date.parse(y.resetAt) - Date.parse(x.resetAt) || Date.parse(y.observedAt) - Date.parse(x.observedAt));
+          const ordered = weekOrder(listedResets);
           const { claims, resets } = partAllowanceRows(ordered);
           return { claims, resets, totalShareLeft: ordered.reduce((sum, r) => sum + r.shareLeft, 0), window };
         });
