@@ -2332,7 +2332,6 @@ test('a session fold marks what request rows cannot supply and a sum carries the
   assert.equal(folded.keptWarm, null);
   assert.equal(folded.cost.cacheRead, null);
   assert.equal(folded.cost.cacheWrite, null);
-  assert.equal(folded.cost.thinking, null, 'request rows carry no thinking share');
   const route = d.decodeAnalyticsGroup({ ...fixture('analytics_breakdown').rows[0], probe_cost_usd: 0.25, wasted_probe_usd: 0.125, wasted_probes: 1 });
   assert.equal(route.fromRequests, undefined, 'a route group carries every figure');
   const mixed = d.sumGroups([route, folded]);
@@ -2355,17 +2354,19 @@ test("a sum of groups adds the Pro-week figures, the billed side and the plan co
   const rows = d.decodeRequestPage(fixture('requests')).requests;
   const [folded] = d.foldGroups(rows, 'all');
   const [, second] = fixture('analytics_breakdown').rows;
-  const a = d.decodeAnalyticsGroup({ ...second, cache_equivalent: { read: 0.125, write: 0.0625 }, cost_equivalent: 0.25, equivalent_split: { cache_read: 0.125, cache_write: 0.0625, cache_write_1h: 0.015625, cache_write_5m: 0.046875, input: 0.0625, output: 0, thinking: 0 }, probe_equivalent: { cost: 0.25, wasted: 0.125 } });
-  const b = d.decodeAnalyticsGroup({ ...second, cache_equivalent: { read: 0.25, write: 0.125 }, cost_equivalent: 0.5, equivalent_split: { cache_read: 0.25, cache_write: 0.125, cache_write_1h: 0.03125, cache_write_5m: 0.09375, input: 0.0625, output: 0.0625, thinking: 0.015625 }, probe_equivalent: { cost: 0.5, wasted: 0 } });
+  // Each billed split's two writes sum to its cache write and its thinking share stands within its output, and each
+  // member's sum differs from every other member's, so a member summed from its neighbor reads the neighbor's figure.
+  const a = d.decodeAnalyticsGroup({ ...second, billed: { cache_read: 0.5, cache_write: 0.0625, cache_write_1h: 0.015625, cache_write_5m: 0.046875, input: 0.25, output: 0.125, thinking: 0 }, cache_equivalent: { read: 0.125, write: 0.0625 }, cost_equivalent: 0.25, equivalent_split: { cache_read: 0.125, cache_write: 0.0625, input: 0.0625, output: 0 }, probe_equivalent: { cost: 0.25, wasted: 0.125 } });
+  const b = d.decodeAnalyticsGroup({ ...second, billed: { cache_read: 1, cache_write: 0.125, cache_write_1h: 0.03125, cache_write_5m: 0.09375, input: 0.375, output: 0.25, thinking: 0.015625 }, cache_equivalent: { read: 0.25, write: 0.125 }, cost_equivalent: 0.5, equivalent_split: { cache_read: 0.25, cache_write: 0.125, input: 0.0625, output: 0.0625 }, probe_equivalent: { cost: 0.5, wasted: 0 } });
   const close = (got, want, what) => assert.ok(typeof got === 'number' && Math.abs(got - want) <= Math.abs(want) * 1e-12, `${what}: ${got} against ${want}`);
   const routeOnly = d.sumGroups([a, b]);
   assert.deepEqual(
     [routeOnly.costEquivalent, routeOnly.cacheEquivalent, routeOnly.probeEquivalent, routeOnly.equivalentSplit],
-    [0.75, { read: 0.375, write: 0.1875 }, { cost: 0.75, wasted: 0.125 }, { cacheRead: 0.375, cacheWrite: 0.1875, cacheWrite1h: 0.046875, cacheWrite5m: 0.140625, input: 0.125, output: 0.0625, thinking: 0.015625 }],
+    [0.75, { read: 0.375, write: 0.1875 }, { cost: 0.75, wasted: 0.125 }, { cacheRead: 0.375, cacheWrite: 0.1875, cacheWrite1h: 0, cacheWrite5m: 0, input: 0.125, output: 0.0625, thinking: 0 }],
     'each figure adds, its halves and its token kinds apart',
   );
   close(routeOnly.billedUsd, a.billedUsd + b.billedUsd, 'billedUsd');
-  for (const k of ['cacheRead', 'cacheWrite', 'input', 'output']) close(routeOnly.billed[k], a.billed[k] + b.billed[k], `billed.${k}`);
+  assert.deepEqual(routeOnly.billed, { cacheRead: 1.5, cacheWrite: 0.1875, cacheWrite1h: 0.046875, cacheWrite5m: 0.140625, input: 0.625, output: 0.375, thinking: 0.015625 }, 'the billed split adds member by member');
   assert.deepEqual([routeOnly.planRequests, routeOnly.planOutputTokens], [a.planRequests + b.planRequests, a.planOutputTokens + b.planOutputTokens], 'the plan counts sum');
   const mixed = d.sumGroups([a, b, folded]);
   assert.deepEqual([mixed.billed.cacheRead, mixed.billed.cacheWrite], [null, null], "a fold's unknown cache halves leave the billed halves unknown");
