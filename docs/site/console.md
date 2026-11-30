@@ -1936,10 +1936,11 @@ placed ahead of the pin's renewal and the moves, under the credit rule of [Routi
 call's pin step draws no pin and names the turn the call judges, that turn's account and where the call went, under the
 classifier rule there. A keepalive probe's walk carries a Probe station. It reads the pinned member's `obstacle` where
 one stands, in the words `already tried`, `budget`, `budget unknown`, `credits unavailable`, `in cooldown`,
-`in overage`, `not available`, `spend cap reached` or `subscription ended`, or `no pin` where the probe found no live
-pin, and `tried yes` or `tried no` for whether the probe had tried that member. Where the probe is answered on that
-standing, the Outcome's Answer row reads `status 429` for an obstacle a wait clears, a budget, a cooldown, missing
-credits, overage or a spend cap, and `status 503` for any other.
+`in overage`, `not available`, `pin moved`, `spend cap reached` or `subscription ended`, or `no pin` where the probe
+found no live pin, and `tried yes` or `tried no` for whether the probe had tried that member. A station under `no pin`
+or `pin moved` reads no `tried`. Where the probe is answered on that standing, the Outcome's Answer row reads
+`status 429` for an obstacle a wait clears, a budget, a cooldown, missing credits, overage or a spend cap, and
+`status 503` for any other.
 
 "Candidates, by rank" lists every pool member with the chosen or held-on member tinted: Account with its plan beneath
 (the plan the router resolved from the organization type and the tier, "Free" among its words, or the tier word of a
