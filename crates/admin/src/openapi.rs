@@ -1158,11 +1158,12 @@ pub(crate) fn document(text: Bytes) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::{ModelTtlView, OverrideView, TypeOverrideView};
+    use crate::analytics::BurnGroupBy;
     use indexmap::IndexMap;
-    use phoebis_ledger::{Override, TypeOverride};
+    use phoebis_ledger::{Direction, FundingFilter, GroupBy, Override, RequestOrder, TypeOverride};
     use phoebis_relay::{CacheTtl, ModelTtl};
     use utoipa::PartialSchema;
 
@@ -1233,6 +1234,67 @@ mod tests {
             super::build_value("0123abc4567def"),
             "0123abc4567def",
             "a build every header carries is its own value"
+        );
+    }
+
+    /// The words of each parameter of the served document whose schema lists words, under its operation and its name.
+    fn served_word_parameters() -> BTreeMap<(String, String), Vec<String>> {
+        let document = serde_json::to_value(crate::routes::parts().1).unwrap();
+        let mut served = BTreeMap::new();
+        for (path, item) in document["paths"].as_object().unwrap() {
+            for (method, operation) in item.as_object().unwrap() {
+                for parameter in operation["parameters"].as_array().into_iter().flatten() {
+                    if let Some(words) = parameter["schema"]["enum"].as_array() {
+                        served.insert(
+                            (
+                                format!("{} {path}", method.to_uppercase()),
+                                parameter["name"].as_str().unwrap().to_string(),
+                            ),
+                            words
+                                .iter()
+                                .map(|word| word.as_str().unwrap().to_string())
+                                .collect(),
+                        );
+                    }
+                }
+            }
+        }
+        served
+    }
+
+    // The types come from each route's query struct, the types its extractor parses, while the document lists the
+    // words of the marker that the field's attribute names. A copied attribute line parts the two.
+    #[test]
+    fn each_word_parameter_lists_the_words_of_its_declared_type() {
+        let declared = |operation: &str, name: &str, words: &[&str]| {
+            (
+                (operation.to_string(), name.to_string()),
+                words
+                    .iter()
+                    .map(|word| word.to_string())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            served_word_parameters(),
+            BTreeMap::from([
+                declared(
+                    "GET /admin/analytics/breakdown",
+                    "funding",
+                    FundingFilter::WORDS
+                ),
+                declared("GET /admin/analytics/breakdown", "group_by", GroupBy::WORDS),
+                declared("GET /admin/analytics/burn", "group_by", BurnGroupBy::WORDS),
+                declared(
+                    "GET /admin/analytics/series",
+                    "funding",
+                    FundingFilter::WORDS
+                ),
+                declared("GET /admin/analytics/series", "group_by", GroupBy::WORDS),
+                declared("GET /admin/requests", "dir", Direction::WORDS),
+                declared("GET /admin/requests", "order", RequestOrder::WORDS),
+                declared("GET /admin/routing-log", "dir", Direction::WORDS),
+            ])
         );
     }
 }
