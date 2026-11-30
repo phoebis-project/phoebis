@@ -355,6 +355,47 @@ async fn the_client_refuses_a_leaf_that_names_another_host() {
     running.stop().await;
 }
 
+/// The URL names `localhost` and the leaf names `127.0.0.1` alone, the address that the call dials, so the admin CA
+/// vouches for the chain and a check against the dialed address would admit the leaf: the check of the URL's host alone
+/// can refuse it. The call is made under the lock: it builds its connector through `SslConnector::builder`, which reads
+/// `SSL_CERT_FILE` through C `getenv`, so a test that sets the variable meanwhile would change the roots the call reads.
+/// Each test runs on its own current-thread runtime, so no task of this test waits on the lock it holds.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn the_client_verifies_the_urls_host_and_not_the_dialed_address() {
+    let pair = generate_pair(&["127.0.0.1"]);
+    let running = start(Some(&pair), "TEST_CLIENT_URL_HOST").await;
+    let admin_ca = running
+        .admin_ca
+        .clone()
+        .expect("the router was started with an admin pair");
+    let mut common = flags(
+        Some(format!("https://localhost:{}", running.admin)),
+        Some("TEST_CLIENT_URL_HOST"),
+    );
+    common.ca = Some(admin_ca);
+    let client = client_with(
+        &common,
+        &running.config,
+        "TEST_CLIENT_URL_HOST",
+        ADMIN_SECRET,
+    )
+    .unwrap();
+    let env = env_lock();
+    let error = refused(client.expect(Method::GET, "/admin/system", None).await);
+    drop(env);
+    let line = error.to_string();
+    assert!(matches!(error, ClientError::Transport { .. }), "{line}");
+    assert!(
+        line.starts_with(&format!(
+            "the admin listener did not answer on https://localhost:{}: ",
+            running.admin
+        )) && line.contains("verif"),
+        "{line}"
+    );
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn a_refused_secret_is_one_line_with_no_secret_in_it() {
     const WRONG: &str = "not-the-admin-secret-42";
