@@ -470,7 +470,8 @@ pub struct Purged {
     /// The same entries whole, with why each left, for the expiry events.
     pub affinity_entries: Vec<PurgedEntry>,
     pub cooldowns: Vec<(String, CooldownScope)>,
-    /// The records this purge wrote, one for each pin it took as `expired`.
+    /// The records this purge wrote, one for each pin it took as `expired`, where a pin last used more than
+    /// `LAPSED_AGENT_MS` back writes no record.
     pub lapsed: Vec<LapsedAgentRow>,
     /// The keys of the records this purge ended, none of them a key that `lapsed` holds.
     pub lapsed_ended: Vec<PinKey>,
@@ -4466,8 +4467,9 @@ impl RoutingState {
     /// the snapshot's holder carries the incarnation it names. A pin names its key's creation time too, and one
     /// whose key or account was replaced reads `deleted`: its holder is gone, whatever took the id. A `deleted` pin
     /// that `trace_stands` holds leaves as a trace in `traced` in place of `pins`. A pin taken as `expired` leaves its
-    /// agent's record in `lapsed`, and a record whose pin's last use lies more than `LAPSED_AGENT_MS` back, or whose
-    /// key the snapshot no longer holds under its generation, ends in `lapsed_ended`.
+    /// agent's record in `lapsed`, where a pin last used more than `LAPSED_AGENT_MS` back writes no record. A record
+    /// whose pin's last use lies more than `LAPSED_AGENT_MS` back, or whose key the snapshot no longer holds under its
+    /// generation, ends in `lapsed_ended`.
     pub fn purge(&mut self, snapshot: &RegistrySnapshot, now: i64) -> Purged {
         let gone =
             |account_id: &str, incarnation: u64| snapshot.holder(account_id, incarnation).is_none();
