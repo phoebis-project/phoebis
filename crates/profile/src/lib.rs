@@ -1,5 +1,5 @@
 //! Pinned wire constants of Claude Code 2.1.310 on Linux x64 and the fixture files measured from it. One capture
-//! of that build recorded every fixture: the inference plane, the count path and the control plane.
+//! of that build recorded each fixture but the three count heads, which a capture of build 2.1.332 recorded.
 
 pub mod catalog;
 #[cfg(any(test, feature = "test-support"))]

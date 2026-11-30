@@ -4,14 +4,15 @@ Pinned wire constants of Claude Code 2.1.310 on Linux x64, and the fixture files
 
 ## Fixtures
 
-The 23 files under `fixtures/` belong to one capture of 2026-10-27 of the pinned 2.1.310 binary running against
-loopback receivers with dummy credentials: the inference plane and the count path from print-mode runs, and the control
-plane from a scripted `/login`, `/status` and `/usage` session in a pseudo-terminal and a print-mode run started on an
-expired token, every control call tunneled through `HTTPS_PROXY` to a receiver that answered with canned responses.
-`scripts/build-fixtures.py` wrote the 19 captured fixtures from that capture, and nothing else writes one. The four
-files under `responses/` are the canned answers the control receiver read during the capture, kept by hand.
-[The pinned client build](../../docs/site/development.md#the-pinned-client-build) records the binary, the capture and
-the manifest.
+The files under `fixtures/` but the three count heads belong to one capture of 2026-10-27 of the pinned 2.1.310 binary
+running against loopback receivers with dummy credentials: the inference plane and the count body from print-mode runs,
+and the control plane from a scripted `/login`, `/status` and `/usage` session in a pseudo-terminal and a print-mode run
+started on an expired token, every control call tunneled through `HTTPS_PROXY` to a receiver that answered with canned
+responses. The three count heads come from a second capture, the count runs of build 2.1.332 on 2026-11-30.
+`scripts/build-fixtures.py` wrote the 19 captured fixtures from the two captures, and nothing else writes one. The four
+files under `responses/` are the canned answers the control receiver read during the first capture, kept by hand. [The
+pinned client build](../../docs/site/development.md#the-pinned-client-build) records the binary, the captures and the
+manifest.
 
 - `body_apikey.json`, `body_fp.json`, `body_fp_again.json`, `body_oauth.json`: the four captured `/v1/messages`
   request bodies, one per inference run (an API key, an OAuth token with the first-party override, the override a
@@ -20,7 +21,8 @@ the manifest.
   `control_usage.http`: the request heads of the profile read, the roles read, the refresh grant, the code grant and
   the usage read, with their captured bodies.
 - `count.json`, `count_apikey.http`, `count_oauth.http`, `count_oauth_fp.http`: the one `/v1/messages/count_tokens`
-  body of the Read tool's pre-turn count, which the three credential modes send byte for byte, and the three heads.
+  body of the Read tool's pre-turn count, which the three credential modes send byte for byte, and the three heads as
+  build 2.1.332 sends them.
 - `hello.http`: the `HEAD /api/hello` request head.
 - `hello_control.hex`, `hello_inference.hex`: the raw ClientHello bytes of the control and inference TLS connections,
   the 5-byte TLS record header included.
@@ -46,9 +48,9 @@ value and the manifest a re-pin changes are on [Re-pinning](../../docs/site/deve
 
 ## Redaction
 
-The 19 captured fixtures are what `scripts/build-fixtures.py` wrote from the capture and are never edited by hand. The
-builder puts a placeholder in for the device id, the session id (one value in the session header and in
+The 19 captured fixtures are what `scripts/build-fixtures.py` wrote from the two captures and are never edited by hand.
+The builder puts a placeholder in for the device id, the session id (one value in the session header and in
 `metadata.user_id`), the prompt id (one value in the prompt id header and in the billing line's `cc_prompt_id`), the
-request id header, the tokens and the code grant's `code`, `code_verifier` and `state`, empties `account_uuid`,
-rewrites the receiver's loopback `Host` to `api.anthropic.com`, and re-signs the `cch` of each body that carries one
-over the redacted bytes. Everything else is the client's bytes.
+request id header, the tokens and the code grant's `code`, `code_verifier` and `state`, empties `account_uuid`, rewrites
+the receiver's loopback `Host` to `api.anthropic.com`, and re-signs the `cch` of each body that carries one over the
+redacted bytes. Everything else is the client's bytes.

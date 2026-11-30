@@ -161,9 +161,10 @@ the committed file differs from the engine's table. After a capture, `npm run sy
 fixtures into `web/src/mock/generated/` as one module, so every mock row starts from a real answer and a test tells a
 stale copy from a fresh one byte for byte.
 
-The profile fixtures under `crates/profile/fixtures/` are the pinned client build's wire shape.
-`scripts/build-fixtures.py` writes them from a capture, as [Re-pinning](#re-pinning) describes, and nothing else does.
-The exception is the four files under `responses/`, the control receiver's canned answers, kept by hand.
+The profile fixtures under `crates/profile/fixtures/` are the pinned client build's wire shape, but for the three count
+heads, which hold the wire shape of build 2.1.332. `scripts/build-fixtures.py` writes them from a capture, as
+[Re-pinning](#re-pinning) describes, and nothing else does. The exception is the four files under `responses/`, the
+control receiver's canned answers, kept by hand.
 
 ## The pinned client build
 
@@ -180,18 +181,21 @@ own copy of BoringSSL under `deps/boringssl/` rather than linking a system build
 revision id of the BoringSSL project: no commit file exists anywhere under it. `include/openssl/base.h` in it declares
 `BORINGSSL_API_VERSION 41`, the only revision marker the vendored source carries.
 
-Every fixture under `crates/profile/fixtures/` belongs to one capture of 2026-10-27 of the pinned 2.1.310 binary running
-against loopback receivers with dummy credentials, never against `api.anthropic.com`: `scripts/build-fixtures.py` wrote
-the 19 captured fixtures from it, the count fixtures included, and the four files under `responses/` are the canned
-answers the control receiver read during the capture, kept by hand. The inference plane (the TLS ClientHello, the
-`HEAD /api/hello` probe and the `/v1/messages` request head and body) came from `-p` print-mode runs pointed at
-loopback receivers over `ANTHROPIC_BASE_URL`, once per credential mode: an API key, an OAuth token, and an OAuth token
-with the first-party override. The count path (the `/v1/messages/count_tokens` head of each mode and the one body the
-three send) came from three more print-mode runs past a receiver that answers with a canned tool call. The control
-plane (the OAuth code and refresh grants and the profile, roles and usage reads) came from a scripted `/login`,
-`/status` and `/usage` session driven in a pseudo-terminal and a print-mode run started on an expired token, every
-control call tunneled through `HTTPS_PROXY` to a TLS-terminating receiver that answered with canned responses while
-recording what it received.
+Every fixture under `crates/profile/fixtures/` but the three count heads belongs to one capture of 2026-10-27 of the
+pinned 2.1.310 binary running against loopback receivers with dummy credentials, never against `api.anthropic.com`:
+`scripts/build-fixtures.py` wrote the 16 captured fixtures of that capture, the count body included, and the four files
+under `responses/` are the canned answers the control receiver read during the capture, kept by hand. The inference
+plane (the TLS ClientHello, the `HEAD /api/hello` probe and the `/v1/messages` request head and body) came from `-p`
+print-mode runs pointed at loopback receivers over `ANTHROPIC_BASE_URL`, once per credential mode: an API key, an OAuth
+token, and an OAuth token with the first-party override. The count body (the one `/v1/messages/count_tokens` body that
+the three modes send) came from three more print-mode runs past a receiver that answers with a canned tool call. The
+three count heads come from a second capture, three runs of the same kind with build 2.1.332 on 2026-11-30, again
+against loopback receivers with dummy credentials, and the body of those runs equals the committed one byte for byte.
+The count heads are ahead of the pinned build so that the relay's count cases grade the router against a count as a
+later build sends it. The control plane (the OAuth code and refresh grants and the profile, roles and usage reads) came
+from a scripted `/login`, `/status` and `/usage` session driven in a pseudo-terminal and a print-mode run started on an
+expired token, every control call tunneled through `HTTPS_PROXY` to a TLS-terminating receiver that answered with canned
+responses while recording what it received.
 
 `scripts/capture-baseline.sh` reproduces the inference-plane half of this recipe in one command. It re-executes itself
 under `unshare -rnm`, so the client runs with loopback as its only route and looks names up in the hosts file alone. A
@@ -280,9 +284,9 @@ cd crates/profile/fixtures && find . -type f | sort | sed 's#^\./##' | xargs sha
 | `control_token_code.http` | `6b925cc82048bd4743ebaa82e3b9b2698002bd84d312f11e19be1c490bfc6a8c` |
 | `control_usage.http` | `9fef06d79ab932613248946901a0dfdac614d6aa033b640398ebe993ab8a1000` |
 | `count.json` | `171d74dd208d02a3a50dd278e9e3c1d475abddd6399fc5a0a8cf8f472dae3308` |
-| `count_apikey.http` | `807dd8b22def999de3f3041eeb918ab1324db1e372d60d9c11308b6b3fce5903` |
-| `count_oauth.http` | `8c5bfbaa894c84635d529c9c9333031cf1da7d2c4529df75e537e5a568784f50` |
-| `count_oauth_fp.http` | `4103cd085c375c17bdde59ebaad370622519362c0c17a72f47625b55bc25f59e` |
+| `count_apikey.http` | `76dd8e32eea272b775be4482f8c9195886e69ba1406de2d91187cb3fdfc9808e` |
+| `count_oauth.http` | `0b4ac60fe54cb50f1b134cc66ea546dc5a87b2139d04ca60a1c734b331d91435` |
+| `count_oauth_fp.http` | `f1fffbb7a002b68fe32b577efd79e16439603fa1516e6647014d499d732d5672` |
 | `hello.http` | `6b61af42d21e09f7335e0e261e1aa07188c629f81a0495536ad0537a968842ed` |
 | `hello_control.hex` | `4e5a40ed1ab57eeb0a042ca58a5d7d0f0e38faa426d09203adf27334e2728d9e` |
 | `hello_inference.hex` | `84023a66ef29a0c1cfac63d4d47a93dfba67bca2f5f8b3729e54469f855e69d1` |

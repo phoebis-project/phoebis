@@ -2,12 +2,12 @@
 
 use crate::Plane;
 
-/// The request heads `inference_head` answers. The count heads come from the same capture as the inference heads,
-/// so a difference between the two belongs to the count path. Every count head carries no `X-Stainless-Timeout`
-/// and none of the `advanced-tool-use-2025-11-20`, `extended-cache-ttl-2025-04-11`,
-/// `prompt-caching-scope-2026-01-05` and `thinking-token-count-2026-05-13` betas, the first-party one also none of
-/// `cache-diagnosis-2026-04-07` and `thinking-binding-controls-2026-08-01`, and all three append
-/// `token-counting-2024-11-01`.
+/// The request heads `inference_head` answers. The count heads come from a capture of build 2.1.332 and the inference
+/// heads from the pinned build's capture, so a difference between the two belongs to the count path or to the later
+/// build. Every count head carries no `X-Stainless-Timeout` and none of the `advanced-tool-use-2025-11-20`,
+/// `extended-cache-ttl-2025-04-11`, `prompt-caching-scope-2026-01-05` and `thinking-token-count-2026-05-13` betas, the
+/// first-party one also none of `cache-diagnosis-2026-04-07` and `thinking-binding-controls-2026-08-01`, and all three
+/// append `token-counting-2024-11-01`.
 pub enum FixtureKind {
     OauthNonFirstParty,
     OauthFirstParty,
