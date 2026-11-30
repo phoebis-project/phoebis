@@ -2084,238 +2084,31 @@ fn run(
     let affinity_handle = state.affinity();
     let affinity = affinity_handle.read().expect("affinity lock poisoned");
 
-    // Step 1: the pin, expired when idle past the TTL or when its account can no longer serve the model here. A
-    // non-portable request keeps a pin whose account left the pool, because no other account holds the state the
-    // request refers to: step 3 answers with that account's own obstacle for the hold class, and hands the row on for
-    // a request bound by web search results alone.
-    let mut pin = None;
-    let mut previous_account: Option<String> = None;
-    let mut expired: Option<PinKey> = None;
-    // The key of a row idle past `LAPSED_AGENT_MS`, which the placement takes off the state as it takes an expired
-    // row's, and whose sums, mark and figures it reads none of, as after a purge that took the row and wrote no record.
-    let mut outlived: Option<PinKey> = None;
-    // The key step 1 reads under, whose row the placement's own fit and Pace score leave out of the account's burn.
-    let mut own_key: Option<PinKey> = None;
-    // The account of the row step 1 read, with what it hands on, whatever its `found`: a turn after an idle expiry that
-    // lands back on the account reads its cache against that size.
-    let mut row_size: Option<(String, PreviousRow)> = None;
-    let mut row_warmth: Option<(Warmth, WarmthCause)> = None;
-    // The session of the row, or of the lapsed agent's record where no row stands, holds account state and this request
-    // carries no conversation, so the request follows the pin as a token count does: it reads no credit, no move rule
-    // runs for it, and where the pin's account cannot serve it, it is placed for itself and writes no pin. Read off the
-    // row whatever `found` names it, so a row whose account left the pool binds as a live one does, and off a row that
-    // idled out or a record while the snapshot carries the account that holds the state and the pin's last use lies
-    // inside `LAPSED_AGENT_MS`, since with that holder gone or past that age nothing is left to keep the row or the
-    // record for.
-    let mut follows_bound = false;
-    // The row's account stands among the request's candidates, which step 3 reads for a request bound by web search
-    // results alone.
-    let mut serves = false;
-    // The account and the incarnation that hold the session's state once its pin expired for idleness or a client
-    // error released it, while the snapshot carries them and the pin's last use lies inside `LAPSED_AGENT_MS`: the
-    // row's that idled out, else the lapsed agent's record's, to which the bind ahead of step 4 holds a request of the
-    // hold class.
-    let mut lapsed_holder: Option<Holder> = None;
-    // What a placement of a returning agent reads in place of a fresh session's figures while the pin's last use lies
-    // inside `LAPSED_AGENT_MS`: the record that the purge or a release at a client error left under the request's key,
-    // or the one a row idle past the TTL stands in for, since the same selection writes the pin that carries the
-    // figures. An owned copy, since the booking and the pin's write borrow the state mutably. A token count, a probe
-    // and a request that follows a bound row or record place no pin, so they read neither. The second member says the
-    // state holds it as a record, which the pin's write takes.
-    let mut lapsed: Option<(LapsedAgentRow, bool)> = None;
-    let reads_lapsed = !(request.count || request.probe.is_some());
-    if let Some(session) = session {
-        let key = request.pin_key();
-        // A slot wait ends at the admission, the request's dispatch, which the relay names as the cap hold's end, so
-        // the wait never lands in the pin's next gap.
-        if let Some(until) = request
-            .holds
-            .iter()
-            .filter(|hold| hold.reason == HoldReason::Cap)
-            .filter_map(|hold| hold.until)
-            .max()
-        {
-            state.pace_held_until(&key, until);
-        }
-        let own_row = state.pin(&key).cloned();
-        // A turn after one on another of the session's models follows that turn's landing, which the own key's row
-        // does not know. An auxiliary call keeps the own key's read, and the reader leaves out the pins only such
-        // calls use, so an auxiliary call on another model is never a turn's previous landing. A failover's landing
-        // finds no own row, since the failover took it, so the row it took stands in for it: an older row of another
-        // model must not hide the failover's source.
-        if !placed_auxiliary_only(request) {
-            let own = own_row
-                .as_ref()
-                .or(request.failed_over.as_ref().map(|f| &f.row))
-                .map(|p| (p.last_used_at, p.created_at));
-            previous_account = state
-                .session_latest_pin(
-                    &request.key_id,
-                    session,
-                    &request.agent_id,
-                    &request.canonical_model,
-                )
-                .filter(|latest| {
-                    own.is_none_or(|stamp| (latest.last_used_at, latest.created_at) > stamp)
-                })
-                .map(|latest| latest.account_id.clone());
-        }
-        if let Some(mut current) = own_row {
-            // Whatever `found` names the row, it says where the session's previous request landed, which the
-            // placement compares against, unless a turn on another of the session's models landed since.
-            previous_account.get_or_insert_with(|| current.account_id.clone());
-            serves = request
-                .candidates
-                .iter()
-                .any(|c| c.account_id == current.account_id);
-            let idle = request.now - current.last_used_at > ttl_ms;
-            // Past this age the purge would hold no record of the row, so the selection reads none either and places
-            // the session fresh.
-            let keeps_record = within_ttl(LAPSED_AGENT_MS, current.last_used_at, request.now);
-            let held = keeps_record
-                && snapshot
-                    .holder(&current.account_id, current.incarnation)
-                    .is_some();
-            follows_bound =
-                current.account_bound && !carries_conversation(request) && (!idle || held);
-            let found = if idle {
-                "expired_idle"
-            } else if !serves && request.portability.is_portable() {
-                "left_pool"
-            } else {
-                "live"
-            };
-            let mut marked = found == "live" && state.shed_marked(&key);
-            // A live marked pin loses its mark here, ahead of the move rules, so the record's pin block and the
-            // renewal below read the cleared row: released when its pool turned the shedding off, which no projection
-            // can undo, so the switch is read before the heal check, else healed when its trigger reads gone.
-            if marked {
-                let cleared_as = if !load_shedding(pool) {
-                    Some(("released", None))
-                } else {
-                    healed(state, snapshot, pool, &current, request.now)
-                        .map(|heal| ("healed", Some(heal)))
-                };
-                if let Some((reason, heal)) = cleared_as {
-                    if let Some(cleared) = state.clear_mark(&key) {
-                        rec.mark_cleared = current
-                            .mark
-                            .as_ref()
-                            .map(|mark| mark_cleared_of(mark, reason, heal.as_ref()));
-                        writes.push(StateWrite::UpsertPin(cleared.clone()));
-                        current = cleared;
-                        marked = false;
-                    }
-                }
-            }
-            // Judged for every row, though only a live pin's verdict reaches the record and the rules below: a row that
-            // idled out or left its pool never gets one.
-            let judged = warmth_of(&current, request, &affinity);
-            row_warmth = Some(judged);
-            row_size = handed_row(&current, request, judged.1, request.now)
-                .map(|handed| (current.account_id.clone(), handed));
-            // The row's own key, never `key`: the pace and the head mark read a key as the row spells it.
-            let current_key = current.key();
-            // A turn of a held class folds its arrival into the pin's cycle under the live row's key, which a move
-            // and a failover's landing write their row under again. A request carrying a hold, whatever held it, is
-            // a second selection whose arrival the first folded, and its gap of zero would drag the cycle toward zero.
-            if found == "live"
-                && slowable(
-                    request,
-                    snapshot.account(&current.account_id).map(|a| a.kind),
-                )
-                && request.holds.is_empty()
-            {
-                state.fold_pace(&current_key, request.received_at, burn_average_ms(pool));
-            } else if found == "live"
-                && request
-                    .holds
-                    .last()
-                    .is_some_and(|hold| hold.reason == HoldReason::Rewrite)
-            {
-                // The head released the wait where it came, not at the bound, so the dispatch is this selection's
-                // instant and the pin's next gap is measured from it.
-                state.pace_held_until(&current_key, request.now);
-            }
-            rec.pin = Some(pin_facts(
-                found,
-                Some(&current),
-                marked,
-                request.now,
-                state.pin_pace(&current_key),
-            ));
-            if found == "expired_idle" {
-                if held {
-                    lapsed_holder = Some(Holder {
-                        account_id: current.account_id.clone(),
-                        incarnation: current.incarnation,
-                    });
-                }
-                if keeps_record && reads_lapsed && !follows_bound {
-                    let speed = state.slow_down_speed(pool, &current.account_id, request.now);
-                    lapsed = Some((lapsed_of(&current, speed), false));
-                }
-            }
-            if found == "live" {
-                pin = Some((current, current_key));
-            } else if found == "expired_idle" && !keeps_record {
-                outlived = Some(key.clone());
-            } else {
-                // The row stands until the placement replaces it: that placement may be held for a slot first, and
-                // the selection after the wait reads the account the session left from this row.
-                expired = Some(key.clone());
-            }
-        } else {
-            rec.pin = Some(pin_facts(
-                "none",
-                None,
-                false,
-                request.now,
-                state.pin_pace(&key),
-            ));
-            let record = lapsed_record(state, &key, request.key_generation, request.now);
-            if let Some(kept) = record {
-                let held = snapshot
-                    .holder(&kept.account_id, kept.incarnation)
-                    .is_some();
-                follows_bound = kept.account_bound && !carries_conversation(request) && held;
-                if held {
-                    lapsed_holder = Some(Holder {
-                        account_id: kept.account_id.clone(),
-                        incarnation: kept.incarnation,
-                    });
-                }
-            }
-            if reads_lapsed && !follows_bound {
-                lapsed = record.map(|kept| (kept.clone(), true));
-            }
-        }
-        own_key = Some(key);
-    }
-
-    // The fast answer names the pinned account's credits reason first, whatever becomes of the pin below.
-    let pinned_account = pin.as_ref().map(|(p, _)| p.account_id.clone());
-
-    // What the request says about the pin's cache, judged once on the row step 1 read: every rule below that reads
-    // warmth reads this, so a compacted or restarted request is cold on the request that carries the fact.
-    // Kept for a live pin alone, so the arms below that hold the pin hold its warmth too.
-    let warmth = pin.as_ref().and(row_warmth);
-    let verdict = warmth.map_or(Warmth::Untouched, |(verdict, _)| verdict);
-    match rec.pin.as_mut() {
-        Some(facts) => {
-            if let Some((verdict, cause)) = warmth {
-                facts.warmth = Some(verdict.as_str());
-                facts.warmth_cause = Some(cause.as_str());
-            }
-            let line = pin_line(facts);
-            rec.step("pin", if pin.is_some() { "match" } else { "none" }, line);
-        }
-        None => {
-            // Only a request filtered off pinning reaches here, so the reason was set above.
-            let reason = rec.pin_reason.unwrap_or("pinning_off");
-            rec.step("pin", "none", vec![Fact::text("reason", reason)]);
-        }
-    }
+    let PinStep {
+        mut expired,
+        follows_bound,
+        lapsed,
+        lapsed_holder,
+        mut outlived,
+        own_key,
+        mut pin,
+        pinned_account,
+        previous_account,
+        row_size,
+        serves,
+        verdict,
+        warmth,
+    } = read_pin(
+        state,
+        snapshot,
+        &affinity,
+        pool,
+        request,
+        rec,
+        &mut writes,
+        session,
+        ttl_ms,
+    );
 
     let window = window_for(&request.canonical_model);
 
@@ -3375,6 +3168,284 @@ fn run(
         }),
         writes,
     )
+}
+
+/// What step 1 of a selection read of the session's pin.
+struct PinStep {
+    expired: Option<PinKey>,
+    follows_bound: bool,
+    lapsed: Option<(LapsedAgentRow, bool)>,
+    lapsed_holder: Option<Holder>,
+    outlived: Option<PinKey>,
+    own_key: Option<PinKey>,
+    pin: Option<(PinRow, PinKey)>,
+    pinned_account: Option<String>,
+    previous_account: Option<String>,
+    row_size: Option<(String, PreviousRow)>,
+    serves: bool,
+    verdict: Warmth,
+    warmth: Option<(Warmth, WarmthCause)>,
+}
+
+/// Step 1: the pin, expired when idle past the TTL or when its account can no longer serve the model here. A
+/// non-portable request keeps a pin whose account left the pool, because no other account holds the state the
+/// request refers to: step 3 answers with that account's own obstacle for the hold class, and hands the row on for
+/// a request bound by web search results alone.
+#[allow(clippy::too_many_arguments)]
+fn read_pin(
+    state: &mut RoutingState,
+    snapshot: &RegistrySnapshot,
+    affinity: &AffinityMap,
+    pool: &PoolRow,
+    request: &SelectRequest,
+    rec: &mut Recorder,
+    writes: &mut Vec<StateWrite>,
+    session: Option<&str>,
+    ttl_ms: i64,
+) -> PinStep {
+    let mut pin = None;
+    let mut previous_account: Option<String> = None;
+    let mut expired: Option<PinKey> = None;
+    // The key of a row idle past `LAPSED_AGENT_MS`, which the placement takes off the state as it takes an expired
+    // row's, and whose sums, mark and figures it reads none of, as after a purge that took the row and wrote no record.
+    let mut outlived: Option<PinKey> = None;
+    // The key step 1 reads under, whose row the placement's own fit and Pace score leave out of the account's burn.
+    let mut own_key: Option<PinKey> = None;
+    // The account of the row step 1 read, with what it hands on, whatever its `found`: a turn after an idle expiry that
+    // lands back on the account reads its cache against that size.
+    let mut row_size: Option<(String, PreviousRow)> = None;
+    let mut row_warmth: Option<(Warmth, WarmthCause)> = None;
+    // The session of the row, or of the lapsed agent's record where no row stands, holds account state and this request
+    // carries no conversation, so the request follows the pin as a token count does: it reads no credit, no move rule
+    // runs for it, and where the pin's account cannot serve it, it is placed for itself and writes no pin. Read off the
+    // row whatever `found` names it, so a row whose account left the pool binds as a live one does, and off a row that
+    // idled out or a record while the snapshot carries the account that holds the state and the pin's last use lies
+    // inside `LAPSED_AGENT_MS`, since with that holder gone or past that age nothing is left to keep the row or the
+    // record for.
+    let mut follows_bound = false;
+    // The row's account stands among the request's candidates, which step 3 reads for a request bound by web search
+    // results alone.
+    let mut serves = false;
+    // The account and the incarnation that hold the session's state once its pin expired for idleness or a client
+    // error released it, while the snapshot carries them and the pin's last use lies inside `LAPSED_AGENT_MS`: the
+    // row's that idled out, else the lapsed agent's record's, to which the bind ahead of step 4 holds a request of the
+    // hold class.
+    let mut lapsed_holder: Option<Holder> = None;
+    // What a placement of a returning agent reads in place of a fresh session's figures while the pin's last use lies
+    // inside `LAPSED_AGENT_MS`: the record that the purge or a release at a client error left under the request's key,
+    // or the one a row idle past the TTL stands in for, since the same selection writes the pin that carries the
+    // figures. An owned copy, since the booking and the pin's write borrow the state mutably. A token count, a probe
+    // and a request that follows a bound row or record place no pin, so they read neither. The second member says the
+    // state holds it as a record, which the pin's write takes.
+    let mut lapsed: Option<(LapsedAgentRow, bool)> = None;
+    let reads_lapsed = !(request.count || request.probe.is_some());
+    if let Some(session) = session {
+        let key = request.pin_key();
+        // A slot wait ends at the admission, the request's dispatch, which the relay names as the cap hold's end, so
+        // the wait never lands in the pin's next gap.
+        if let Some(until) = request
+            .holds
+            .iter()
+            .filter(|hold| hold.reason == HoldReason::Cap)
+            .filter_map(|hold| hold.until)
+            .max()
+        {
+            state.pace_held_until(&key, until);
+        }
+        let own_row = state.pin(&key).cloned();
+        // A turn after one on another of the session's models follows that turn's landing, which the own key's row
+        // does not know. An auxiliary call keeps the own key's read, and the reader leaves out the pins only such
+        // calls use, so an auxiliary call on another model is never a turn's previous landing. A failover's landing
+        // finds no own row, since the failover took it, so the row it took stands in for it: an older row of another
+        // model must not hide the failover's source.
+        if !placed_auxiliary_only(request) {
+            let own = own_row
+                .as_ref()
+                .or(request.failed_over.as_ref().map(|f| &f.row))
+                .map(|p| (p.last_used_at, p.created_at));
+            previous_account = state
+                .session_latest_pin(
+                    &request.key_id,
+                    session,
+                    &request.agent_id,
+                    &request.canonical_model,
+                )
+                .filter(|latest| {
+                    own.is_none_or(|stamp| (latest.last_used_at, latest.created_at) > stamp)
+                })
+                .map(|latest| latest.account_id.clone());
+        }
+        if let Some(mut current) = own_row {
+            // Whatever `found` names the row, it says where the session's previous request landed, which the
+            // placement compares against, unless a turn on another of the session's models landed since.
+            previous_account.get_or_insert_with(|| current.account_id.clone());
+            serves = request
+                .candidates
+                .iter()
+                .any(|c| c.account_id == current.account_id);
+            let idle = request.now - current.last_used_at > ttl_ms;
+            // Past this age the purge would hold no record of the row, so the selection reads none either and places
+            // the session fresh.
+            let keeps_record = within_ttl(LAPSED_AGENT_MS, current.last_used_at, request.now);
+            let held = keeps_record
+                && snapshot
+                    .holder(&current.account_id, current.incarnation)
+                    .is_some();
+            follows_bound =
+                current.account_bound && !carries_conversation(request) && (!idle || held);
+            let found = if idle {
+                "expired_idle"
+            } else if !serves && request.portability.is_portable() {
+                "left_pool"
+            } else {
+                "live"
+            };
+            let mut marked = found == "live" && state.shed_marked(&key);
+            // A live marked pin loses its mark here, ahead of the move rules, so the record's pin block and the
+            // renewal below read the cleared row: released when its pool turned the shedding off, which no projection
+            // can undo, so the switch is read before the heal check, else healed when its trigger reads gone.
+            if marked {
+                let cleared_as = if !load_shedding(pool) {
+                    Some(("released", None))
+                } else {
+                    healed(state, snapshot, pool, &current, request.now)
+                        .map(|heal| ("healed", Some(heal)))
+                };
+                if let Some((reason, heal)) = cleared_as {
+                    if let Some(cleared) = state.clear_mark(&key) {
+                        rec.mark_cleared = current
+                            .mark
+                            .as_ref()
+                            .map(|mark| mark_cleared_of(mark, reason, heal.as_ref()));
+                        writes.push(StateWrite::UpsertPin(cleared.clone()));
+                        current = cleared;
+                        marked = false;
+                    }
+                }
+            }
+            // Judged for every row, though only a live pin's verdict reaches the record and the rules below: a row that
+            // idled out or left its pool never gets one.
+            let judged = warmth_of(&current, request, affinity);
+            row_warmth = Some(judged);
+            row_size = handed_row(&current, request, judged.1, request.now)
+                .map(|handed| (current.account_id.clone(), handed));
+            // The row's own key, never `key`: the pace and the head mark read a key as the row spells it.
+            let current_key = current.key();
+            // A turn of a held class folds its arrival into the pin's cycle under the live row's key, which a move
+            // and a failover's landing write their row under again. A request carrying a hold, whatever held it, is
+            // a second selection whose arrival the first folded, and its gap of zero would drag the cycle toward zero.
+            if found == "live"
+                && slowable(
+                    request,
+                    snapshot.account(&current.account_id).map(|a| a.kind),
+                )
+                && request.holds.is_empty()
+            {
+                state.fold_pace(&current_key, request.received_at, burn_average_ms(pool));
+            } else if found == "live"
+                && request
+                    .holds
+                    .last()
+                    .is_some_and(|hold| hold.reason == HoldReason::Rewrite)
+            {
+                // The head released the wait where it came, not at the bound, so the dispatch is this selection's
+                // instant and the pin's next gap is measured from it.
+                state.pace_held_until(&current_key, request.now);
+            }
+            rec.pin = Some(pin_facts(
+                found,
+                Some(&current),
+                marked,
+                request.now,
+                state.pin_pace(&current_key),
+            ));
+            if found == "expired_idle" {
+                if held {
+                    lapsed_holder = Some(Holder {
+                        account_id: current.account_id.clone(),
+                        incarnation: current.incarnation,
+                    });
+                }
+                if keeps_record && reads_lapsed && !follows_bound {
+                    let speed = state.slow_down_speed(pool, &current.account_id, request.now);
+                    lapsed = Some((lapsed_of(&current, speed), false));
+                }
+            }
+            if found == "live" {
+                pin = Some((current, current_key));
+            } else if found == "expired_idle" && !keeps_record {
+                outlived = Some(key.clone());
+            } else {
+                // The row stands until the placement replaces it: that placement may be held for a slot first, and
+                // the selection after the wait reads the account the session left from this row.
+                expired = Some(key.clone());
+            }
+        } else {
+            rec.pin = Some(pin_facts(
+                "none",
+                None,
+                false,
+                request.now,
+                state.pin_pace(&key),
+            ));
+            let record = lapsed_record(state, &key, request.key_generation, request.now);
+            if let Some(kept) = record {
+                let held = snapshot
+                    .holder(&kept.account_id, kept.incarnation)
+                    .is_some();
+                follows_bound = kept.account_bound && !carries_conversation(request) && held;
+                if held {
+                    lapsed_holder = Some(Holder {
+                        account_id: kept.account_id.clone(),
+                        incarnation: kept.incarnation,
+                    });
+                }
+            }
+            if reads_lapsed && !follows_bound {
+                lapsed = record.map(|kept| (kept.clone(), true));
+            }
+        }
+        own_key = Some(key);
+    }
+
+    // The fast answer names the pinned account's credits reason first, whatever becomes of the pin below.
+    let pinned_account = pin.as_ref().map(|(p, _)| p.account_id.clone());
+
+    // What the request says about the pin's cache, judged once on the row step 1 read: every rule below that reads
+    // warmth reads this, so a compacted or restarted request is cold on the request that carries the fact.
+    // Kept for a live pin alone, so the arms below that hold the pin hold its warmth too.
+    let warmth = pin.as_ref().and(row_warmth);
+    let verdict = warmth.map_or(Warmth::Untouched, |(verdict, _)| verdict);
+    match rec.pin.as_mut() {
+        Some(facts) => {
+            if let Some((verdict, cause)) = warmth {
+                facts.warmth = Some(verdict.as_str());
+                facts.warmth_cause = Some(cause.as_str());
+            }
+            let line = pin_line(facts);
+            rec.step("pin", if pin.is_some() { "match" } else { "none" }, line);
+        }
+        None => {
+            // Only a request filtered off pinning reaches here, so the reason was set above.
+            let reason = rec.pin_reason.unwrap_or("pinning_off");
+            rec.step("pin", "none", vec![Fact::text("reason", reason)]);
+        }
+    }
+    PinStep {
+        expired,
+        follows_bound,
+        lapsed,
+        lapsed_holder,
+        outlived,
+        own_key,
+        pin,
+        pinned_account,
+        previous_account,
+        row_size,
+        serves,
+        verdict,
+        warmth,
+    }
 }
 
 /// The size a selection that lands on the account of the pin row step 1 read hands on: the row's
