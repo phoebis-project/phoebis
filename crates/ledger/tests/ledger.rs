@@ -4968,37 +4968,41 @@ async fn a_contract_refusal_round_trips_its_item() {
     up.shutdown().await;
 }
 
-/// A decision whose every column reads a value of its own: a probe's move from `a` to `b` under session `s1`.
-/// Built over a refusal's record, since the columns come off the request and outcome blocks alone.
-fn decision(
+/// The row of the record the router writes for a request refused under a key that its snapshot does not hold: kind
+/// `refused` under key `desktop` and model `claude-sonnet-5`, with no account and no pool.
+fn refused(
     request_id: &str,
     seq: u32,
     attempt: u32,
-) -> (
-    phoebis_routing::DecisionSummary,
-    phoebis_routing::DecisionRecord,
-) {
+    at: i64,
+    session: &str,
+    agent: &str,
+    probe: bool,
+) -> DecisionRow {
     let snapshot = phoebis_routing::RegistrySnapshot::from_load(
         phoebis_store::RegistryLoad::default(),
         [0; 32],
         0,
         1,
     );
-    let (mut record, mut summary) = phoebis_routing::DecisionRecord::refused(
+    let (record, summary) = phoebis_routing::DecisionRecord::refused(
         &phoebis_routing::RefusedRequest {
             request_id: request_id.into(),
             attempt,
             seq,
-            at: NOW,
+            at,
             key_id: "desktop".into(),
             key_generation: 0,
-            agent_id: "main".into(),
+            agent_id: agent.into(),
             parent_agent_id: None,
-            session_id: Some("s1".into()),
+            session_id: Some(session.into()),
             request_class: None,
             canonical_model: "claude-sonnet-5".into(),
             lane: Default::default(),
-            flags: Default::default(),
+            flags: phoebis_routing::RequestFlags {
+                probe,
+                ..Default::default()
+            },
             chain: Default::default(),
             attempted: Vec::new(),
             holds: Vec::new(),
@@ -5012,75 +5016,318 @@ fn decision(
             reason: "the key is unknown".into(),
         },
     );
-    record.request.pool_id = "main".into();
-    record.request.flags.probe = true;
-    record.outcome.kind = "moved";
-    record.outcome.account_id = Some("b".into());
-    record.outcome.from_account_id = Some("a".into());
-    summary.kind = "moved";
-    summary.probe = true;
-    (summary, record)
+    DecisionRow::of(summary, record, at)
+}
+
+/// What a case asks the harness's router: the decision's identity and instant, the session and the agent that the pin
+/// is keyed on, the accounts that the request attempted already, the account of the pin that a probe warms, and the
+/// boundaries of the request's message chain.
+struct Ask<'a> {
+    request_id: &'a str,
+    seq: u32,
+    attempt: u32,
+    at: i64,
+    session: &'a str,
+    agent: &'a str,
+    attempted: &'a [&'a str],
+    probe: Option<&'a str>,
+    boundaries: &'a [&'a str],
+}
+
+/// A selection of `request_id` for the main agent of `session` that attempted no account, warms no pin and carries no
+/// message chain.
+fn ask<'a>(request_id: &'a str, seq: u32, attempt: u32, at: i64, session: &'a str) -> Ask<'a> {
+    Ask {
+        request_id,
+        seq,
+        attempt,
+        at,
+        session,
+        agent: "main",
+        attempted: &[],
+        probe: None,
+        boundaries: &[],
+    }
+}
+
+/// The row of the decision that the harness's router makes for `ask` under key `desktop` and model `claude-sonnet-5`,
+/// built from the event that the router publishes. The ledger's event mirror lands the same row on the harness's
+/// ledger.
+async fn selected(h: &Harness, ask: Ask<'_>) -> DecisionRow {
+    let snapshot = h.router.snapshot();
+    let key = snapshot
+        .key("desktop")
+        .expect("the harness key is in the snapshot")
+        .clone();
+    let model = "claude-sonnet-5";
+    let strings = |items: &[&str]| {
+        items
+            .iter()
+            .map(|item| item.to_string())
+            .collect::<Vec<_>>()
+    };
+    // Taken ahead of the call, so the decision's event cannot pass before the receiver stands.
+    let mut events = h.router.subscribe_events();
+    h.router
+        .select(phoebis_routing::SelectRequest {
+            request_id: ask.request_id.into(),
+            attempt: ask.attempt,
+            seq: ask.seq,
+            key_id: key.id.clone(),
+            key_generation: key.created_at,
+            agent_id: ask.agent.into(),
+            session_id: ask.session.into(),
+            canonical_model: model.into(),
+            folded_model: model.into(),
+            candidates: phoebis_routing::resolve(&snapshot, &key, model, model)
+                .expect("the pool's model rules allow the model"),
+            portability: phoebis_routing::Portability::Portable,
+            credit_account: None,
+            attempted: strings(ask.attempted),
+            now: ask.at,
+            received_at: ask.at,
+            fallback_ms: 60_000,
+            revision: snapshot.revision,
+            probe: ask.probe.map(|account| phoebis_routing::Holder {
+                account_id: account.into(),
+                incarnation: snapshot
+                    .incarnation(account)
+                    .expect("the probe's account is in the snapshot"),
+            }),
+            count: false,
+            request_class: None,
+            context_compacted: false,
+            boundaries: strings(ask.boundaries).into(),
+            client: phoebis_routing::ClientClass::ClaudeCode,
+            entrypoint: None,
+            static_boundaries: Arc::from([]),
+            marker: true,
+            parent_agent_id: None,
+            holds: Vec::new(),
+            failed_over: None,
+            pin_ended: false,
+            dialed: false,
+            held_out: false,
+            lane: phoebis_routing::lane_key(model, "standard", "none", "-"),
+            fast: false,
+            classifier: false,
+            body_tokens: 0,
+            effort: None,
+        })
+        .await
+        .expect("the router answers the selection");
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("the selection's decision arrives")
+            .expect("not lagged");
+        if let phoebis_routing::RouterEvent::Decision {
+            summary,
+            record,
+            at,
+        } = event
+        {
+            if record.request.request_id == ask.request_id && record.request.seq == ask.seq {
+                return DecisionRow::of(
+                    Arc::unwrap_or_clone(summary),
+                    Arc::unwrap_or_clone(record),
+                    at,
+                );
+            }
+        }
+    }
+}
+
+/// Tickets that fill `account`'s in-flight cap in the harness's pool, taken at `at`, so the router holds a fresh
+/// session for a slot until they drop.
+fn at_cap(h: &Harness, account: &str, at: i64) -> Vec<phoebis_routing::AccountTicket> {
+    let cap = h
+        .router
+        .snapshot()
+        .pool("main")
+        .expect("the harness pool is in the snapshot")
+        .failover
+        .in_flight_cap;
+    (0..cap)
+        .map(|_| h.router.in_flight().dispatched(account, at))
+        .collect()
+}
+
+/// Reports an earlier answer of `session` on `account` that wrote a five-minute message cache of `tokens` tokens at
+/// each of `boundaries` at `at`, so a fresh selection whose chain holds them lands on the content rung.
+async fn warm(
+    h: &Harness,
+    account: &str,
+    session: &str,
+    boundaries: &[&str],
+    tokens: u64,
+    at: i64,
+) {
+    let snapshot = h.router.snapshot();
+    let key = snapshot
+        .key("desktop")
+        .expect("the harness key is in the snapshot");
+    let model = "claude-sonnet-5";
+    h.router
+        .report(phoebis_routing::Report::Affinity(
+            phoebis_routing::AffinityReport {
+                account_id: account.into(),
+                incarnation: snapshot
+                    .incarnation(account)
+                    .expect("the account is in the snapshot"),
+                key_id: key.id.clone(),
+                key_generation: key.created_at,
+                canonical_model: model.into(),
+                lane: phoebis_routing::lane_key(model, "standard", "none", "-"),
+                root: session.into(),
+                static_boundaries: Arc::from([]),
+                message_boundaries: boundaries
+                    .iter()
+                    .map(|boundary| boundary.to_string())
+                    .collect::<Vec<_>>()
+                    .into(),
+                static_sizes: Vec::new(),
+                static_marked: None,
+                static_hold_ttls: Vec::new(),
+                static_ttl_ms: None,
+                message_ttl_ms: Some(phoebis_routing::FIVE_MINUTES_MS),
+                cache_touched: true,
+                prefix_tokens: tokens,
+                now: at,
+                cache_write_5m_tokens: None,
+                cache_write_1h_tokens: None,
+                uniform_ttl_ms: None,
+                request_id: format!("{session}-earlier"),
+                seq: 1,
+                attempt: 1,
+                message_id: None,
+            },
+        ))
+        .await;
 }
 
 #[tokio::test]
 async fn a_decision_lands_as_a_row_whose_frame_decodes_to_the_record() {
     let up = FakeUpstream::start(vec![]).await;
-    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
-    let (summary, record) = decision("r1", 2, 2);
-    let row = DecisionRow::of(summary.clone(), record.clone(), NOW);
-    h.ledger.record(Record::Decision(Box::new(row.clone())));
-    let one = phoebis_ledger::RoutingLogFilter {
-        request: Some("r1".into()),
-        ..log_filter()
-    };
-    let listed = wait_for(Duration::from_secs(5), || {
-        let page = h
-            .db
-            .read_blocking(|c| phoebis_ledger::list_routing_log(c, &one, Direction::Desc, None, 25))
-            .unwrap();
-        match page.rows.as_slice() {
-            [phoebis_ledger::RoutingLogRow::Decision(row)] => Some(row.clone()),
-            _ => None,
-        }
-    })
+    let h = harness(
+        &up,
+        &[oauth("a", A, 0), oauth("b", B, 1)],
+        (0, None),
+        LedgerConfig::default(),
+    )
     .await;
+    // A probe never leaves its pin's account, so two records give each column a value of its own: a probe's renewal
+    // of the pin that `r0` placed on `a`, then a landing on `b` with `a` as its source, both of subagent `agent-7` in
+    // session `s1`. The landing is the second selection of `r2` on its first attempt, the failover of a credential
+    // failure. Its first selection, a renewal on `a`, is not asked, so that a seq read off the attempt shows on the
+    // landing's own row and not as a collision with that selection's row.
+    selected(
+        &h,
+        Ask {
+            agent: "agent-7",
+            ..ask("r0", 1, 1, NOW - 2_000, "s1")
+        },
+    )
+    .await;
+    selected(
+        &h,
+        Ask {
+            agent: "agent-7",
+            probe: Some("a"),
+            ..ask("r1", 1, 1, NOW - 1_000, "s1")
+        },
+    )
+    .await;
+    let row = selected(
+        &h,
+        Ask {
+            agent: "agent-7",
+            attempted: &["a"],
+            ..ask("r2", 2, 1, NOW, "s1")
+        },
+    )
+    .await;
+    // The event mirror lands each row on the harness's ledger.
+    let listed = |request: &str| {
+        let one = phoebis_ledger::RoutingLogFilter {
+            request: Some(request.into()),
+            ..log_filter()
+        };
+        let db = h.db.clone();
+        wait_for(Duration::from_secs(5), move || {
+            let page = db
+                .read_blocking(|c| {
+                    phoebis_ledger::list_routing_log(c, &one, Direction::Desc, None, 25)
+                })
+                .unwrap();
+            match page.rows.as_slice() {
+                [phoebis_ledger::RoutingLogRow::Decision(row)] => Some(row.clone()),
+                _ => None,
+            }
+        })
+    };
+    let probe = listed("r1").await;
+    let landing = listed("r2").await;
     let some = |value: &str| Some(value.to_string());
-    assert_eq!(
+    let columns = |listed: &phoebis_ledger::DecisionListRow| {
         (
+            listed.seq,
             listed.attempt,
             listed.at,
-            listed.kind,
+            listed.kind.clone(),
             listed.probe,
-            listed.key_id,
-            listed.pool_id,
-            listed.account_id,
-            listed.from_account_id,
-            listed.session_id,
-            listed.agent_id,
-            listed.model
+            listed.key_id.clone(),
+            listed.pool_id.clone(),
+            listed.account_id.clone(),
+            listed.from_account_id.clone(),
+            listed.session_id.clone(),
+            listed.agent_id.clone(),
+            listed.model.clone(),
+        )
+    };
+    assert_eq!(
+        columns(&probe),
+        (
+            1,
+            1,
+            NOW - 1_000,
+            "renewed".to_string(),
+            true,
+            some("desktop"),
+            some("main"),
+            some("a"),
+            None,
+            some("s1"),
+            some("agent-7"),
+            some("claude-sonnet-5")
         ),
+        "the columns are the probe's request and outcome facts"
+    );
+    assert_eq!(
+        columns(&landing),
         (
             2,
+            1,
             NOW,
-            "moved".to_string(),
-            true,
+            "placed".to_string(),
+            false,
             some("desktop"),
             some("main"),
             some("b"),
             some("a"),
             some("s1"),
-            some("main"),
+            some("agent-7"),
             some("claude-sonnet-5")
         ),
-        "the columns are the record's request and outcome facts"
+        "the columns are the landing's request and outcome facts"
     );
     assert_eq!(
-        listed.summary,
-        serde_json::to_value(&summary).unwrap(),
+        landing.summary,
+        serde_json::to_value(&row.summary).unwrap(),
         "the summary is stored as its JSON"
     );
     let mut read =
-        h.db.read_blocking(|c| phoebis_ledger::decision_record(c, "r1", 2))
+        h.db.read_blocking(|c| phoebis_ledger::decision_record(c, "r2", 2))
             .unwrap()
             .expect("the decision is stored");
     // The read composes the completion from the request's own rows, so only the rest of it comes from the frame.
@@ -5089,10 +5336,10 @@ async fn a_decision_lands_as_a_row_whose_frame_decodes_to_the_record() {
         .expect("the record has an outcome")
         .remove("completion");
     let mut answer = serde_json::Map::new();
-    answer.insert("request_id".into(), "r1".into());
+    answer.insert("request_id".into(), "r2".into());
     answer.insert("seq".into(), 2.into());
     answer.extend(
-        serde_json::to_value(&record)
+        serde_json::to_value(&row.record)
             .unwrap()
             .as_object()
             .unwrap()
@@ -5104,7 +5351,7 @@ async fn a_decision_lands_as_a_row_whose_frame_decodes_to_the_record() {
     let frame_of = |db: &LedgerDb| {
         db.read_blocking(|c| {
             Ok(c.query_row(
-                "SELECT record FROM decisions WHERE request_id = 'r1' AND seq = 2",
+                "SELECT record FROM decisions WHERE request_id = 'r2' AND seq = 2",
                 [],
                 |r| r.get::<_, Vec<u8>>(0),
             )?)
@@ -5135,9 +5382,7 @@ async fn a_decision_lands_as_a_row_whose_frame_decodes_to_the_record() {
 #[test]
 fn a_decision_whose_pool_is_empty_reads_back_with_no_pool() {
     let (db, _dir) = common::temp_ledger();
-    let (summary, mut record) = decision("r1", 1, 1);
-    record.request.pool_id = String::new();
-    put_decision(&db, &DecisionRow::of(summary, record, NOW));
+    put_decision(&db, &refused("r1", 1, 1, NOW, "s1", "main", false));
     let listed = |pools: Vec<String>| {
         let filter = phoebis_ledger::RoutingLogFilter {
             pools,
@@ -5163,13 +5408,39 @@ fn a_decision_whose_pool_is_empty_reads_back_with_no_pool() {
 #[tokio::test]
 async fn a_cache_map_write_lands_on_the_decision_its_seq_names_and_a_stray_one_counts() {
     let up = FakeUpstream::start(vec![]).await;
-    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
-    for (seq, attempt) in [(1, 1), (2, 2)] {
-        let (summary, record) = decision("r1", seq, attempt);
-        h.ledger.record(Record::Decision(Box::new(DecisionRow::of(
-            summary, record, NOW,
-        ))));
-    }
+    let h = harness(
+        &up,
+        &[oauth("a", A, 0), oauth("b", B, 1)],
+        (0, None),
+        LedgerConfig::default(),
+    )
+    .await;
+    // Both legs dispatch, so the first leg's empty map reads where the write landed and not its kind: a placement on
+    // `a`, then the failover's landing on `b` at the next attempt.
+    selected(&h, ask("r1", 1, 1, NOW, "s1")).await;
+    selected(
+        &h,
+        Ask {
+            attempted: &["a"],
+            ..ask("r1", 2, 2, NOW, "s1")
+        },
+    )
+    .await;
+    // The writes below go to the writer behind the two rows that the event mirror lands, so the write of `r1` meets
+    // both.
+    let request = phoebis_ledger::RoutingLogFilter {
+        request: Some("r1".into()),
+        ..log_filter()
+    };
+    wait_for(Duration::from_secs(5), || {
+        let page =
+            h.db.read_blocking(|c| {
+                phoebis_ledger::list_routing_log(c, &request, Direction::Desc, None, 25)
+            })
+            .unwrap();
+        (page.rows.len() == 2).then_some(())
+    })
+    .await;
     let entries = vec![phoebis_routing::CacheMapEntry {
         tier: "message",
         depth: 2,
@@ -9308,20 +9579,6 @@ async fn a_restart_over_a_ledger_holding_the_period_s_crossing_writes_no_second_
     up.shutdown().await;
 }
 
-/// A routing log row as the writer stores it, on the request `request_id` at `at`: a decision of `kind` on account
-/// `a` under session `s1`, no probe and no move. A case edits the columns it filters on.
-fn logged(request_id: &str, seq: u32, attempt: u32, at: i64, kind: &'static str) -> DecisionRow {
-    let (mut summary, mut record) = decision(request_id, seq, attempt);
-    record.request.at = at;
-    record.request.flags.probe = false;
-    record.outcome.kind = kind;
-    record.outcome.account_id = Some("a".into());
-    record.outcome.from_account_id = None;
-    summary.kind = kind;
-    summary.probe = false;
-    DecisionRow::of(summary, record, at)
-}
-
 /// The writer's own encoding: the summary's JSON and the record's one-shot zstd frame, the content size in its header.
 fn put_decision(db: &LedgerDb, row: &DecisionRow) {
     let summary = serde_json::to_string(&row.summary).unwrap();
@@ -9434,10 +9691,10 @@ fn log_id(row: &phoebis_ledger::RoutingLogRow) -> String {
 #[test]
 fn the_routing_log_lists_newest_first_with_decisions_before_events_at_one_instant() {
     let (db, _dir) = common::temp_ledger();
-    put_decision(&db, &logged("r1", 1, 1, 100, "placed"));
+    put_decision(&db, &refused("r1", 1, 1, 100, "s1", "main", false));
     db.insert_event(&logged_event(200, "cooldown_set")).unwrap();
-    put_decision(&db, &logged("r2", 1, 1, 200, "held"));
-    put_decision(&db, &logged("r2", 2, 1, 200, "placed"));
+    put_decision(&db, &refused("r2", 1, 1, 200, "s1", "main", false));
+    put_decision(&db, &refused("r2", 2, 1, 200, "s1", "main", false));
     db.insert_event(&logged_event(300, "cooldown_cleared"))
         .unwrap();
     db.insert_event(&logged_event(100, "overage_started"))
@@ -9475,9 +9732,9 @@ fn the_routing_log_lists_newest_first_with_decisions_before_events_at_one_instan
 #[test]
 fn the_routing_log_answers_a_cursor_only_past_a_full_page() {
     let (db, _dir) = common::temp_ledger();
-    put_decision(&db, &logged("r1", 1, 1, 100, "held"));
-    put_decision(&db, &logged("r1", 2, 1, 100, "placed"));
-    put_decision(&db, &logged("r2", 1, 1, 100, "placed"));
+    put_decision(&db, &refused("r1", 1, 1, 100, "s1", "main", false));
+    put_decision(&db, &refused("r1", 2, 1, 100, "s1", "main", false));
+    put_decision(&db, &refused("r2", 1, 1, 100, "s1", "main", false));
     db.insert_event(&logged_event(100, "cooldown_set")).unwrap();
     db.insert_event(&logged_event(100, "cooldown_cleared"))
         .unwrap();
@@ -9551,10 +9808,8 @@ fn the_routing_log_answers_a_cursor_only_past_a_full_page() {
 #[test]
 fn an_absent_kinds_lists_every_kind_and_kinds_names_exactly_its_set() {
     let (db, _dir) = common::temp_ledger();
-    put_decision(&db, &logged("r1", 1, 1, 100, "placed"));
-    let mut probe = logged("r2", 1, 1, 200, "renewed");
-    probe.probe = true;
-    put_decision(&db, &probe);
+    put_decision(&db, &refused("r1", 1, 1, 100, "s1", "main", false));
+    put_decision(&db, &refused("r2", 1, 1, 200, "s1", "main", true));
     db.insert_event(&logged_event(300, "warm_prefix_expired"))
         .unwrap();
     db.insert_event(&logged_event(400, "cooldown_set")).unwrap();
@@ -9581,12 +9836,12 @@ fn an_absent_kinds_lists_every_kind_and_kinds_names_exactly_its_set() {
         "`probe` lists the probes alone, of any kind"
     );
     assert_eq!(
-        log_ids(&db, &kinds(&["renewed"])),
-        Vec::<String>::new(),
+        log_ids(&db, &kinds(&["refused"])),
+        ["d:r1/1"],
         "a decision kind names the decisions that are not probes"
     );
     assert_eq!(
-        log_ids(&db, &kinds(&["placed", "probe"])),
+        log_ids(&db, &kinds(&["refused", "probe"])),
         ["d:r2/1", "d:r1/1"]
     );
     assert_eq!(
@@ -9667,9 +9922,9 @@ fn a_guardrails_refusal_reads_back_through_the_routing_log_with_its_kind_and_cod
 #[test]
 fn counts_answer_under_a_request_filter_alone() {
     let (db, _dir) = common::temp_ledger();
-    put_decision(&db, &logged("r1", 1, 1, 100, "held"));
-    put_decision(&db, &logged("r1", 2, 1, 100, "placed"));
-    put_decision(&db, &logged("r2", 1, 1, 200, "placed"));
+    put_decision(&db, &refused("r1", 1, 1, 100, "s1", "main", false));
+    put_decision(&db, &refused("r1", 2, 1, 100, "s1", "main", false));
+    put_decision(&db, &refused("r2", 1, 1, 200, "s1", "main", false));
     for (at, request) in [(150, Some("r1")), (250, Some("r2")), (300, None)] {
         db.insert_event(&EventRecord {
             request_id: request.map(String::from),
@@ -9708,9 +9963,10 @@ fn counts_answer_under_a_request_filter_alone() {
 fn a_session_prefix_matches() {
     let (db, _dir) = common::temp_ledger();
     for (n, session) in [(1, "abc-1"), (2, "abd-2")] {
-        let mut row = logged(&format!("r{n}"), 1, 1, 100 * n as i64, "placed");
-        row.session_id = Some(session.into());
-        put_decision(&db, &row);
+        put_decision(
+            &db,
+            &refused(&format!("r{n}"), 1, 1, 100 * n, session, "main", false),
+        );
     }
     db.insert_event(&EventRecord {
         session_id: Some("abc-x".into()),
@@ -9732,9 +9988,10 @@ fn a_session_prefix_matches() {
 fn an_agent_id_keeps_the_agents_decisions_and_events_and_leaves_a_session_level_event_out() {
     let (db, _dir) = common::temp_ledger();
     for (n, agent) in [(1, "agent-7"), (2, "main")] {
-        let mut row = logged(&format!("r{n}"), 1, 1, 100 * n as i64, "placed");
-        row.agent_id = Some(agent.into());
-        put_decision(&db, &row);
+        put_decision(
+            &db,
+            &refused(&format!("r{n}"), 1, 1, 100 * n, "s1", agent, false),
+        );
     }
     db.insert_event(&EventRecord {
         session_id: Some("s1".into()),
@@ -9774,9 +10031,10 @@ fn an_agent_id_keeps_the_agents_decisions_and_events_and_leaves_a_session_level_
 fn a_session_prefix_with_like_metacharacters_matches_literally() {
     let (db, _dir) = common::temp_ledger();
     for (n, session) in [(1, "s_1"), (2, "sx1"), (3, "100%a"), (4, "1000b")] {
-        let mut row = logged(&format!("r{n}"), 1, 1, 100 * n as i64, "placed");
-        row.session_id = Some(session.into());
-        put_decision(&db, &row);
+        put_decision(
+            &db,
+            &refused(&format!("r{n}"), 1, 1, 100 * n, session, "main", false),
+        );
     }
     let session = |s: &str| phoebis_ledger::RoutingLogFilter {
         session: Some(s.into()),
@@ -9794,16 +10052,38 @@ fn a_session_prefix_with_like_metacharacters_matches_literally() {
     );
 }
 
-#[test]
-fn accounts_match_a_move_s_source() {
+#[tokio::test]
+async fn accounts_match_the_source_of_a_failover_s_landing() {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(
+        &up,
+        &[
+            oauth("a", A, 0),
+            oauth("b", B, 1),
+            oauth("c", "sk-ant-oat01-CCCC", 2),
+        ],
+        (0, None),
+        LedgerConfig::default(),
+    )
+    .await;
     let (db, _dir) = common::temp_ledger();
-    let mut moved = logged("r1", 1, 1, 100, "moved");
-    moved.account_id = Some("b".into());
-    moved.from_account_id = Some("a".into());
-    put_decision(&db, &moved);
-    let mut placed = logged("r2", 1, 1, 200, "placed");
-    placed.account_id = Some("c".into());
-    put_decision(&db, &placed);
+    // A session placed on `a` fails over at its next attempt and lands on `b`, which names `a` as its source.
+    put_decision(&db, &selected(&h, ask("r1", 1, 1, 100, "s1")).await);
+    put_decision(
+        &db,
+        &selected(
+            &h,
+            Ask {
+                attempted: &["a"],
+                ..ask("r1", 2, 2, 100, "s1")
+            },
+        )
+        .await,
+    );
+    // A fresh session while `a` and `b` stand at their cap lands on `c` and names no source.
+    let busy = [at_cap(&h, "a", 200), at_cap(&h, "b", 200)];
+    put_decision(&db, &selected(&h, ask("r2", 1, 1, 200, "s2")).await);
+    drop(busy);
     db.insert_event(&EventRecord {
         account_id: Some("a".into()),
         ..logged_event(300, "cooldown_set")
@@ -9815,11 +10095,12 @@ fn accounts_match_a_move_s_source() {
     };
     assert_eq!(
         log_ids(&db, &accounts("a")),
-        ["e:cooldown_set@300", "d:r1/1"],
-        "a move is listed under the account it left"
+        ["e:cooldown_set@300", "d:r1/2", "d:r1/1"],
+        "a landing is listed under the account its session left"
     );
-    assert_eq!(log_ids(&db, &accounts("b")), ["d:r1/1"]);
+    assert_eq!(log_ids(&db, &accounts("b")), ["d:r1/2"]);
     assert_eq!(log_ids(&db, &accounts("c")), ["d:r2/1"]);
+    up.shutdown().await;
 }
 
 #[test]
@@ -10033,21 +10314,25 @@ type CompletionFacts = (
     Option<phoebis_ledger::CacheFacts>,
 );
 
-#[test]
-fn a_decision_s_completion_is_the_attempt_that_answered_after_a_retry_in_place() {
+#[tokio::test]
+async fn a_decision_s_completion_is_the_attempt_that_answered_after_a_retry_in_place() {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
     let (db, _dir) = common::temp_ledger();
-    let content = |mut row: DecisionRow| {
-        let rung = phoebis_routing::Placement {
-            rung: "content",
-            depth: 2,
-            prefix_tokens: 500,
-        };
-        row.summary.rung = Some(rung.clone());
-        row.record.outcome.rung = Some(rung);
-        row
-    };
-    // A retry in place: one decision, two wire attempts, the second the one that answered.
-    put_decision(&db, &content(logged("r1", 1, 1, 100, "placed")));
+    // A retry in place: one decision, two wire attempts, the second the one that answered. The decision lands on the
+    // content rung of the message cache that an earlier answer wrote on `a`, which promises that cache's tokens.
+    warm(&h, "a", "s1", &["0a", "0b"], 500, 100).await;
+    put_decision(
+        &db,
+        &selected(
+            &h,
+            Ask {
+                boundaries: &["0a", "0b"],
+                ..ask("r1", 1, 1, 100, "s1")
+            },
+        )
+        .await,
+    );
     put_request(
         &db,
         "r1",
@@ -10057,13 +10342,16 @@ fn a_decision_s_completion_is_the_attempt_that_answered_after_a_retry_in_place()
         ],
         None,
     );
-    // A hold and its placement share one attempt.
-    put_decision(&db, &logged("r2", 1, 1, 200, "held"));
-    put_decision(&db, &logged("r2", 2, 1, 200, "placed"));
+    // A hold and its placement share one attempt: the hold waits for a slot while `a` stands at its cap.
+    let busy = at_cap(&h, "a", 200);
+    put_decision(&db, &selected(&h, ask("r2", 1, 1, 200, "s2")).await);
+    drop(busy);
+    put_decision(&db, &selected(&h, ask("r2", 2, 1, 200, "s2")).await);
     put_request(&db, "r2", &[logged_attempt("r2", 1, 200, Some(0))], None);
-    // A failover: the next dispatching decision bounds the first's attempts.
-    put_decision(&db, &logged("r3", 1, 1, 300, "placed"));
-    put_decision(&db, &logged("r3", 2, 2, 300, "placed"));
+    // The next dispatching decision bounds the first's attempts. It renews the pin on `a` at attempt 2, so the bound
+    // and not the account keeps the first decision off the second attempt's answer.
+    put_decision(&db, &selected(&h, ask("r3", 1, 1, 300, "s3")).await);
+    put_decision(&db, &selected(&h, ask("r3", 2, 2, 300, "s3")).await);
     put_request(
         &db,
         "r3",
@@ -10118,27 +10406,41 @@ fn a_decision_s_completion_is_the_attempt_that_answered_after_a_retry_in_place()
         "a decision reads the newest attempt it dispatched before the next decision's, a hold reads none, and the \
          retry's row keeps the decision's own attempt"
     );
+    up.shutdown().await;
 }
 
 /// A decision row's identity, its account, and the answering attempt's status and cache read.
 type AnsweredFacts = (String, Option<String>, Option<u16>, Option<u64>);
 
-#[test]
-fn a_decision_reads_only_its_own_account_s_answer_before_the_request_s_next_decision() {
+#[tokio::test]
+async fn a_decision_reads_only_its_own_account_s_answer_before_the_request_s_next_decision() {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(
+        &up,
+        &[oauth("a", A, 0), oauth("b", B, 1)],
+        (0, None),
+        LedgerConfig::default(),
+    )
+    .await;
     let (db, _dir) = common::temp_ledger();
-    let on = |mut row: DecisionRow, account: &str| {
-        row.account_id = Some(account.into());
-        row.record.outcome.account_id = Some(account.into());
-        row
-    };
     let attempt_on = |account: &str, attempt: AttemptRecord| AttemptRecord {
         account_id: account.into(),
         ..attempt
     };
     // A credential failure on `a` fails over before the wire counter advances, so `b` is selected on the same
     // attempt and is the one that answers.
-    put_decision(&db, &on(logged("r1", 1, 1, 100, "placed"), "a"));
-    put_decision(&db, &on(logged("r1", 2, 1, 100, "placed"), "b"));
+    put_decision(&db, &selected(&h, ask("r1", 1, 1, 100, "s1")).await);
+    put_decision(
+        &db,
+        &selected(
+            &h,
+            Ask {
+                attempted: &["a"],
+                ..ask("r1", 2, 1, 100, "s1")
+            },
+        )
+        .await,
+    );
     put_request(
         &db,
         "r1",
@@ -10146,7 +10448,7 @@ fn a_decision_reads_only_its_own_account_s_answer_before_the_request_s_next_deci
         None,
     );
     // The decision for `b` never reached the ledger: `a`'s interval runs on, and `b`'s answer is still not `a`'s.
-    put_decision(&db, &on(logged("r2", 1, 1, 200, "placed"), "a"));
+    put_decision(&db, &selected(&h, ask("r2", 1, 1, 200, "s2")).await);
     put_request(
         &db,
         "r2",
@@ -10207,19 +10509,24 @@ fn a_decision_reads_only_its_own_account_s_answer_before_the_request_s_next_deci
         completion("r2", 1),
         (serde_json::json!(429), serde_json::Value::Null)
     );
+    up.shutdown().await;
 }
 
-#[test]
-fn a_record_read_decodes_the_frame_and_composes_the_completion() {
+#[tokio::test]
+async fn a_record_read_decodes_the_frame_and_composes_the_completion() {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
     let (db, _dir) = common::temp_ledger();
-    let mut placed = logged("r1", 1, 1, 100, "placed");
-    let rung = phoebis_routing::Placement {
-        rung: "content",
-        depth: 2,
-        prefix_tokens: 500,
-    };
-    placed.summary.rung = Some(rung.clone());
-    placed.record.outcome.rung = Some(rung);
+    // The placement lands on the content rung of the message cache that an earlier answer wrote on `a`.
+    warm(&h, "a", "s1", &["0a", "0b"], 500, 100).await;
+    let placed = selected(
+        &h,
+        Ask {
+            boundaries: &["0a", "0b"],
+            ..ask("r1", 1, 1, 100, "s1")
+        },
+    )
+    .await;
     put_decision(&db, &placed);
     let entries = serde_json::json!([
         {"tier": "message", "depth": 2, "prefix_tokens": 500, "ttl_ms": 300_000, "account_id": "a"}
@@ -10245,7 +10552,10 @@ fn a_record_read_decodes_the_frame_and_composes_the_completion() {
         ],
         Some(r#"{"waited_on":["a"],"cohort":null,"held_ms":1250}"#),
     );
-    put_decision(&db, &logged("r2", 1, 1, 200, "held"));
+    // A fresh session while `a` stands at its cap is held.
+    let busy = at_cap(&h, "a", 200);
+    put_decision(&db, &selected(&h, ask("r2", 1, 1, 200, "s2")).await);
+    drop(busy);
     let read = |request: &str, seq: u32| {
         db.read_blocking(|c| phoebis_ledger::decision_record(c, request, seq))
             .unwrap()
@@ -10281,18 +10591,34 @@ fn a_record_read_decodes_the_frame_and_composes_the_completion() {
     );
     assert_eq!(read("r1", 9), None, "a seq the request never reached");
     assert_eq!(read("r9", 1), None, "a request never written");
+    up.shutdown().await;
 }
 
 /// The second decision names attempt 2 on `b`, which closes the first decision's interval after attempt 1, so the
 /// first record reads attempt 1's map and none of attempt 2's.
-#[test]
-fn a_decision_record_reads_the_map_of_the_attempt_it_completed() {
+#[tokio::test]
+async fn a_decision_record_reads_the_map_of_the_attempt_it_completed() {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(
+        &up,
+        &[oauth("a", A, 0), oauth("b", B, 1)],
+        (0, None),
+        LedgerConfig::default(),
+    )
+    .await;
     let (db, _dir) = common::temp_ledger();
-    let mut failover = logged("r1", 2, 2, 100, "placed");
-    failover.account_id = Some("b".into());
-    failover.record.outcome.account_id = Some("b".into());
-    put_decision(&db, &logged("r1", 1, 1, 100, "placed"));
-    put_decision(&db, &failover);
+    put_decision(&db, &selected(&h, ask("r1", 1, 1, 100, "s1")).await);
+    put_decision(
+        &db,
+        &selected(
+            &h,
+            Ask {
+                attempted: &["a"],
+                ..ask("r1", 2, 2, 100, "s1")
+            },
+        )
+        .await,
+    );
     put_request(
         &db,
         "r1",
@@ -10332,12 +10658,13 @@ fn a_decision_record_reads_the_map_of_the_attempt_it_completed() {
         }),
         "the first attempt's map alone, none of the second's"
     );
+    up.shutdown().await;
 }
 
 #[test]
 fn a_record_frame_naming_a_size_past_the_reader_s_bound_is_refused_unread() {
     let (db, _dir) = common::temp_ledger();
-    put_decision(&db, &logged("r1", 1, 1, 100, "placed"));
+    put_decision(&db, &refused("r1", 1, 1, 100, "s1", "main", false));
     // A record of one long string folds to a few kilobytes, so a small frame names a size no record reaches. It is
     // valid JSON, so only the bound refuses it.
     let record = format!(r#"{{"version":1,"pad":"{}"}}"#, "a".repeat(64 << 20));
