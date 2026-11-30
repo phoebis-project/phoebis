@@ -407,6 +407,10 @@ EOF
   [[ "$(tr -s ' ' < "$tmp/hosts.bound")" == "$(cat "$tmp/hosts.expected")" ]] \
     || fail "the private hosts file kept a feature name or lost another line: $(cat "$tmp/hosts.bound")"
 else
+  # The Documentation workflow sets LAUNCH_SCRIPT_REQUIRE_NAMESPACE=1 behind the step that lifts the runner's
+  # restriction, so a runner that withholds the namespace again fails the job where a skip would pass it.
+  [[ "${LAUNCH_SCRIPT_REQUIRE_NAMESPACE:-}" != 1 ]] \
+    || fail "the case of the private file's lines did not run though LAUNCH_SCRIPT_REQUIRE_NAMESPACE=1 requires it: no user namespace on this host"
   echo "launch-script: no user namespace on this host, the case of the private file's lines did not run"
 fi
 

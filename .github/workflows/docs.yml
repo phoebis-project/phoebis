@@ -17,7 +17,13 @@ jobs:
         with:
           python-version: "3.x"
       - run: scripts/tests/check-docs.sh
+      # The launch script's harness binds a hosts file of its own inside a user namespace, for its case of the private
+      # file's lines. The runner restricts unprivileged user namespaces, so without this step the case could not run
+      # here.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: scripts/tests/launch-script.sh
+        env:
+          LAUNCH_SCRIPT_REQUIRE_NAMESPACE: "1"
       - run: python3 scripts/check-docs.py check-config
       - run: python3 scripts/check-docs.py client
       - run: python3 scripts/check-docs.py codes

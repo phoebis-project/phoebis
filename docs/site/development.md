@@ -502,7 +502,9 @@ input, that the private hosts file holds the machine's lines less the two featur
 outside that road reads no file, and that no variable of the calling shell makes the second run remove a file. The case
 of the other peer, and the sides of the notice's case where IPv6 reaches the router, need `::1` on the loopback
 interface, and the case of the private file needs a user namespace that the host grants to a user without privileges. On
-a host that lacks what it needs, each of the three prints one line and does not run.
+a host that lacks what it needs, each of the three prints one line and does not run. With
+`LAUNCH_SCRIPT_REQUIRE_NAMESPACE=1` in its environment, as the `Documentation` workflow sets it, the test fails where
+the case of the private file did not run.
 
 ### Links to another product
 
