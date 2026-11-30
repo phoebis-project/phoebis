@@ -22,7 +22,7 @@ import { FilterBar } from '@/components/FilterBar';
 import { GroupBy as GroupByControl, GroupsButton } from '@/components/GroupBy';
 import { SectionBar, sectionPanel } from '@/components/SectionBar';
 import { SortControl } from '@/components/SortControl';
-import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, type AnalyticsAddress, type SortDir } from '@/lib/address';
+import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, tokenWord, type AnalyticsAddress, type SortDir } from '@/lib/address';
 import { NO_RESET_IN_RANGE, allowanceRows, fleetFigures, rangeAllowanceSpan, resetInstant, weeklyKeys, weeklyResetsKey, type AllowanceFigure, type AllowanceRow, type FleetFigure } from '@/lib/allowance';
 import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedCovers, sentences, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
 import { ignoredNote, type AnalyticsControl } from '@/lib/analyticsControls';
@@ -80,11 +80,13 @@ const AGENT_NEEDS_SESSION = "An agent narrows one session's view, so pick a sess
 const NATIVE_SPLIT_NOTE = `By token kind, ${NATIVE_SUBSET}`;
 const UNAVAILABLE_NOTE = 'not in the request log';
 const WARMING_UNAVAILABLE = 'Cache warming figures are not available for a session view.';
-const COST_PARTS: { key: keyof CostSplit; label: string; slot: number }[] = [
-  { key: 'input', label: 'Input', slot: 0 },
-  { key: 'cacheRead', label: 'Cache read', slot: 2 },
-  { key: 'cacheWrite', label: 'Cache write', slot: 3 },
-  { key: 'output', label: 'Output', slot: 6 },
+const COST_PARTS: { key: string; label: string; slot: number; value: (c: CostSplit) => number }[] = [
+  { key: 'input', label: 'Input', slot: 0, value: (c) => c.input },
+  { key: 'cacheRead', label: 'Cache read', slot: 2, value: (c) => c.cacheRead },
+  { key: 'cacheWrite5m', label: tokenWord('cacheWrite5m'), slot: 3, value: (c) => c.cacheWrite5m },
+  { key: 'cacheWrite1h', label: tokenWord('cacheWrite1h'), slot: 1, value: (c) => c.cacheWrite1h },
+  { key: 'thinking', label: tokenWord('thinking'), slot: 5, value: (c) => c.thinking },
+  { key: 'plainOutput', label: 'Output', slot: 6, value: plainOutputOf },
 ];
 const LATENCY_METRICS: { format: (v: number | null) => string; key: keyof LatencyHistograms; label: string; unit: string }[] = [
   { key: 'ttfbMs', label: 'Time to first byte', unit: 'ms', format: fmtMs },
@@ -127,7 +129,10 @@ const usdAxis = (values: Iterable<number>) => {
   return { tickFormatter: (v: number) => fmtUsdTick(v, digits), width: Math.max(56, Math.ceil(label) + 8) };
 };
 /** The split as the donut draws it, or null for a group folded from request rows, which carry one total. */
-const knownSplit = (c: AnalyticsGroup['cost']): CostSplit | null => (c.cacheRead === null || c.cacheWrite === null ? null : { ...c, cacheRead: c.cacheRead, cacheWrite: c.cacheWrite });
+const knownSplit = (c: AnalyticsGroup['cost']): CostSplit | null =>
+  c.cacheRead === null || c.cacheWrite === null || c.cacheWrite1h === null || c.cacheWrite5m === null || c.thinking === null
+    ? null
+    : { ...c, cacheRead: c.cacheRead, cacheWrite: c.cacheWrite, cacheWrite1h: c.cacheWrite1h, cacheWrite5m: c.cacheWrite5m, thinking: c.thinking };
 
 type NativeRatio = { figures: CostFigure[]; note: string };
 /**
@@ -1110,11 +1115,12 @@ export function AnalyticsPage() {
                   // $0.00 would read as a cost of nothing, so a ratio with a zero count to divide by draws the dash.
                   const perRequest = per(g.costUsd, g.requests, 1);
                   const perThousand = per(g.costUsd, g.tokens.output, 1000);
+                  const output = g.cost.thinking === null ? null : plainOutputOf({ output: g.cost.output, thinking: g.cost.thinking });
                   return {
                     key: g.key,
                     label: g.label,
-                    cells: [fmtInt(g.requests), fmtUsd(g.costUsd), fmtUsd(g.cost.input), usdOrDash(g.cost.cacheRead), usdOrDash(g.cost.cacheWrite), fmtUsd(g.cost.output), usdOrDash(perRequest), usdOrDash(perThousand)],
-                    figures: { cache_read: g.cost.cacheRead, cache_write: g.cost.cacheWrite, cost: g.costUsd, input: g.cost.input, output: g.cost.output, per_1k_output: perThousand, per_request: perRequest, requests: g.requests },
+                    cells: [fmtInt(g.requests), fmtUsd(g.costUsd), fmtUsd(g.cost.input), usdOrDash(g.cost.cacheRead), usdOrDash(g.cost.cacheWrite5m), usdOrDash(g.cost.cacheWrite1h), usdOrDash(g.cost.thinking), usdOrDash(output), usdOrDash(perRequest), usdOrDash(perThousand)],
+                    figures: { cache_read: g.cost.cacheRead, cache_write_1h: g.cost.cacheWrite1h, cache_write_5m: g.cost.cacheWrite5m, cost: g.costUsd, input: g.cost.input, output, per_1k_output: perThousand, per_request: perRequest, requests: g.requests, thinking: g.cost.thinking },
                   };
                 })}
               />
@@ -2059,10 +2065,10 @@ function KeepaliveByPool({ failure, funded, groups, loading, reading, unit }: { 
 function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost' }: { center?: (v: number) => string; cost: CostSplit; figureTitle?: (v: number) => string; format?: (v: number) => string; label?: string }) {
   const ink = useChartInk();
   const [hover, setHover] = useState<string | null>(null);
-  const total = COST_PARTS.reduce((s, p) => s + cost[p.key], 0);
+  const total = COST_PARTS.reduce((s, p) => s + p.value(cost), 0);
   return (
     <div className="split-row">
-      <Donut slices={COST_PARTS.map((p) => ({ id: p.key, label: p.label, value: cost[p.key], color: ink.series[p.slot] }))} total={total} centerLabel={label} centerValue={(center ?? format)(total)} onHover={setHover} />
+      <Donut slices={COST_PARTS.map((p) => ({ id: p.key, label: p.label, value: p.value(cost), color: ink.series[p.slot] }))} total={total} centerLabel={label} centerValue={(center ?? format)(total)} onHover={setHover} />
       <DonutLegend
         hover={hover}
         items={COST_PARTS.map((p) => ({
@@ -2071,10 +2077,10 @@ function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost' 
           label: <span>{p.label}</span>,
           value: (
             <>
-              {format(cost[p.key])} <span className="muted">{fmtPct(total ? cost[p.key] / total : 0)}</span>
+              {format(p.value(cost))} <span className="muted">{fmtPct(total ? p.value(cost) / total : 0)}</span>
             </>
           ),
-          valueTitle: figureTitle?.(cost[p.key]),
+          valueTitle: figureTitle?.(p.value(cost)),
         }))}
       />
     </div>
@@ -2091,7 +2097,18 @@ function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost' 
 function NativeSplit({ totals, week, weekFactor }: { totals: AnalyticsGroup; week: WeekPosition; weekFactor: number }) {
   const sides = sidesOf(totals);
   const split = sides.equivalent === undefined || sides.equivalent === null ? null : totals.equivalentSplit;
-  const subscription = split === null ? null : { cacheRead: split.cacheRead * weekFactor, cacheWrite: split.cacheWrite * weekFactor, input: split.input * weekFactor, output: split.output * weekFactor };
+  const subscription =
+    split === null
+      ? null
+      : {
+          cacheRead: split.cacheRead * weekFactor,
+          cacheWrite: split.cacheWrite * weekFactor,
+          cacheWrite1h: split.cacheWrite1h * weekFactor,
+          cacheWrite5m: split.cacheWrite5m * weekFactor,
+          input: split.input * weekFactor,
+          output: split.output * weekFactor,
+          thinking: split.thinking * weekFactor,
+        };
   const billed = sides.billed === undefined ? null : knownSplit(totals.billed);
   const rings = [
     ...(subscription === null ? [] : [<CostDonut key="subscription" cost={subscription} center={(v) => fmtShare(v)} figureTitle={(v) => fmtWeek(v, week)} format={(v) => weekShort(v, week)} label="subscription" />]),

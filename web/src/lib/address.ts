@@ -1,6 +1,7 @@
 import { iso } from '@/api/decode';
 import type { Account, BurnGroup, KeyStatus, RequestKind, RequestOrder, RequestOutcome, SortDir } from '@/api/types';
 import { REQUEST_KIND_VALUES, REQUEST_OUTCOME_VALUES } from '@/api/types';
+import { TOKEN_SERIES } from '@/components/charts/theme';
 import { CACHE_MISS_REASONS, missShort } from './cache';
 import { clock } from './clock';
 import { lookup } from './counts';
@@ -358,6 +359,8 @@ const GROUP_BY_KEYS = { account: true, classifier: true, client: true, effort: t
 const GROUP_BYS = Object.keys(GROUP_BY_KEYS) as BurnGroup[];
 
 const NAME_KEY = { defaultDir: 'asc', id: 'name', label: 'Name' } as const satisfies SortKey;
+/** The Tokens chart's word for a kind, which the Cost split's parts and the dollar columns name the kind by too. */
+export const tokenWord = (key: (typeof TOKEN_SERIES)[number]['key']): string => TOKEN_SERIES.find((s) => s.key === key)?.label ?? key;
 /** Every group table column holds a count, a rate, a cost or a duration, so each key starts descending. */
 const column = (id: string, label: string): SortKey => ({ defaultDir: 'desc', id, label });
 /** The known reasons alone, since the address's keys are fixed: a reason the console does not know draws its column
@@ -372,7 +375,9 @@ const ANALYTICS_SORT_KEYS: Readonly<Record<'cache' | 'cost_dollars' | 'cost_nati
     column('cost', 'Cost'),
     column('input', 'Input'),
     column('cache_read', 'Cache read'),
-    column('cache_write', 'Cache write'),
+    column('cache_write_5m', tokenWord('cacheWrite5m')),
+    column('cache_write_1h', tokenWord('cacheWrite1h')),
+    column('thinking', tokenWord('thinking')),
     column('output', 'Output'),
     column('per_request', 'Per request'),
     column('per_1k_output', 'Per 1k output'),

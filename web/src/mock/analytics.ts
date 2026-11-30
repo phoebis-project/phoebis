@@ -222,9 +222,11 @@ function costSharesOf(plan: HourlyRollup[]): Record<string, number> {
  *  together the read the requests paid instead. */
 const keptUsageOf = (r: HourlyRollup): Usage => ({ cacheRead: keptWarmTokens(r.keptWarm), cacheWrite1h: r.keptWarm.tokens1h, cacheWrite5m: r.keptWarm.tokens5m, input: 0, output: 0 });
 
-const TOKEN_KINDS: Record<keyof CostSplit, (u: Usage) => Usage> = {
+const TOKEN_KINDS: Record<Exclude<keyof CostSplit, 'thinking'>, (u: Usage) => Usage> = {
   cacheRead: (u) => ({ cacheRead: u.cacheRead, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0 }),
   cacheWrite: (u) => ({ cacheRead: 0, cacheWrite1h: u.cacheWrite1h, cacheWrite5m: u.cacheWrite5m, input: 0, output: 0 }),
+  cacheWrite1h: (u) => ({ cacheRead: 0, cacheWrite1h: u.cacheWrite1h, cacheWrite5m: 0, input: 0, output: 0 }),
+  cacheWrite5m: (u) => ({ cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: u.cacheWrite5m, input: 0, output: 0 }),
   input: (u) => ({ cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: u.input, output: 0 }),
   output: (u) => ({ cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: u.output }),
 };
@@ -236,13 +238,14 @@ const fiveHourRows = new WeakMap<HourlyRollup, number | null>();
 const tierRows = new WeakMap<HourlyRollup, Record<'equivalent' | 'fable' | 'fiveHour', Record<string, number | null>>>();
 
 /**
- * A row's Pro-week figures at the row's hour, under the regime its client label names: its four token kinds, and the
- * kept-warm credit's cache read and cache writes. The band is read once where the model has a 7-day weight, and a
- * figure is null where the weight or the band's reading is missing. A row of freed classifier calls reads zero on each
- * figure, as the route answers it.
+ * A row's Pro-week figures at the row's hour, under the regime its client label names: the split's members, the
+ * thinking share from the hour's own thinking count at the output weight, since a pricing usage holds no thinking
+ * count, and the kept-warm credit's cache read and cache writes. The band is read once where the model has a 7-day
+ * weight, and a figure is null where the weight or the band's reading is missing. A row of freed classifier calls
+ * reads zero on each figure, as the route answers it.
  */
 function figuresOf(r: HourlyRollup): Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null> {
-  if (freedPart(r)) return { cacheRead: 0, cacheWrite: 0, input: 0, keptRead: 0, keptWrite: 0, output: 0 };
+  if (freedPart(r)) return { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, keptRead: 0, keptWrite: 0, output: 0, thinking: 0 };
   const known = pricedRows.get(r);
   if (known) return known;
   const inside = bandAt(r.model, Date.parse(r.hour));
@@ -253,10 +256,13 @@ function figuresOf(r: HourlyRollup): Record<keyof CostSplit | 'keptRead' | 'kept
   const figures = {
     cacheRead: figure(TOKEN_KINDS.cacheRead(usage)),
     cacheWrite: figure(TOKEN_KINDS.cacheWrite(usage)),
+    cacheWrite1h: figure(TOKEN_KINDS.cacheWrite1h(usage)),
+    cacheWrite5m: figure(TOKEN_KINDS.cacheWrite5m(usage)),
     input: figure(TOKEN_KINDS.input(usage)),
     keptRead: figure(TOKEN_KINDS.cacheRead(kept)),
     keptWrite: figure(TOKEN_KINDS.cacheWrite(kept)),
     output: figure(TOKEN_KINDS.output(usage)),
+    thinking: figure({ cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: r.tokens.thinking }),
   };
   pricedRows.set(r, figures);
   return figures;
@@ -275,14 +281,14 @@ function equivalentsOfGroup(countedPlan: HourlyRollup[], probePlan: HourlyRollup
   let read: number | null = 0;
   let write: number | null = 0;
   let saving: number | null = 0;
-  const split: CostSplit = { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 };
+  const split: CostSplit = { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 };
   for (const r of countedPlan) {
     if (tokensIn(r) > 0) {
       cost = plus(cost, r.equivalent);
       const figures = figuresOf(r);
       read = plus(read, figures.cacheRead);
       write = plus(write, figures.cacheWrite);
-      for (const kind of Object.keys(TOKEN_KINDS) as (keyof CostSplit)[]) split[kind] += figures[kind] ?? 0;
+      for (const kind of Object.keys(split) as (keyof CostSplit)[]) split[kind] += figures[kind] ?? 0;
     }
     if (keptWarmTokens(r.keptWarm) > 0) {
       const { keptRead, keptWrite } = figuresOf(r);

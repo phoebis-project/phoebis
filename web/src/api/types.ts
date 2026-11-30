@@ -1800,7 +1800,8 @@ export interface MemberBudget {
 /** One group of one bucket or of the whole range, as the analytics routes sum it. */
 export interface AnalyticsGroup {
   attempts: number;
-  /** The dollars of the billed rows alone by token kind, the cache halves null on a fold as `cost`'s are. */
+  /** The dollars of the billed rows alone by token kind, the cache costs and the thinking share null on a fold as
+   *  `cost`'s are. */
   billed: AnalyticsGroup['cost'];
   billedUsd: number;
   /** The plan rows' cache reads and writes in the Pro-week figure, null as `costEquivalent` is and on a fold, whose
@@ -1818,8 +1819,14 @@ export interface AnalyticsGroup {
   /** The requests a client left before their answer ended, counted in `requests` and in neither `failed` nor `errors`,
    *  since a client that hangs up is no fault of the route. */
   clientCanceled: number;
-  /** The cache read and write costs are null on a group folded from request rows, which carry one total. */
-  cost: Omit<CostSplit, 'cacheRead' | 'cacheWrite'> & { cacheRead: number | null; cacheWrite: number | null };
+  /** The cache costs and the thinking share are null on a group folded from request rows, which carry one total. */
+  cost: Omit<CostSplit, 'cacheRead' | 'cacheWrite' | 'cacheWrite1h' | 'cacheWrite5m' | 'thinking'> & {
+    cacheRead: number | null;
+    cacheWrite: number | null;
+    cacheWrite1h: number | null;
+    cacheWrite5m: number | null;
+    thinking: number | null;
+  };
   /**
    * The plan rows as the Pro-week figure, whatever tier served them, under every grouping: null where a plan-funded
    * row with tokens priced nothing, a model without a weight, and 0 for a group with no plan-funded row.
@@ -1835,8 +1842,9 @@ export interface AnalyticsGroup {
    */
   costShares: Record<string, number | null> | null;
   costUsd: number;
-  /** The plan rows' Pro-week figure by token kind, summing to `costEquivalent`, null where a row priced nothing and on
-   *  a fold, which carries one total. */
+  /** The plan rows' Pro-week figure by token kind, null where a row priced nothing and on a fold, which carries one
+   *  total. The input, the cache read, the cache write and the output sum to `costEquivalent`, and the two writes and
+   *  the thinking share are parts of the cache write and of the output. */
   equivalentSplit: CostSplit | null;
   errors: Record<string, number>;
   exhausted: number;
@@ -1925,9 +1933,15 @@ export interface AnalyticsPoint {
 
 export interface CostSplit {
   cacheRead: number;
+  /** The sum of the two writes below. */
   cacheWrite: number;
+  cacheWrite1h: number;
+  cacheWrite5m: number;
   input: number;
+  /** The whole output, its thinking share among it. */
   output: number;
+  /** The share of `output` that the thinking tokens cost. */
+  thinking: number;
 }
 
 /** Counts per bucket, one for each of the 84 log-spaced buckets src/lib/histogram.ts defines. */

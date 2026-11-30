@@ -55,7 +55,7 @@ const nullableNumberMap = (v: unknown): Record<string, number | null> => Object.
 /** Dollars or Pro-week figures by token kind, as the routes split a group's figure. */
 const costSplit = (v: unknown): CostSplit => {
   const c = rec(v);
-  return { cacheRead: num(c.cache_read), cacheWrite: num(c.cache_write), input: num(c.input), output: num(c.output) };
+  return { cacheRead: num(c.cache_read), cacheWrite: num(c.cache_write), cacheWrite1h: num(c.cache_write_1h), cacheWrite5m: num(c.cache_write_5m), input: num(c.input), output: num(c.output), thinking: num(c.thinking) };
 };
 
 /** The wire carries Unix milliseconds; every page formats ISO strings. */

@@ -290,8 +290,10 @@ six pills 28 px at one top, the group against the split Refresh button on height
 the Custom pill's width recorded), the speed chip, and the cache miss reason, effort and request class chips (each
 against the turn origin chip at 26 px, on an address that holds them), the Cost split's rings under native (each center
 figure inside its ring, the billed ring alone in the mock pass, whose range prices its plan rows nothing), the native
-Cost by table (its width recorded, every column inside its wrap at 1280 by 800), the filter bar of every list view at
-1280 by 800 and 1440 by 900, at rest, with the view's chips, on a ranged view with a span across midnight, on Requests
+Cost by table (its width recorded, every column inside its wrap at 1280 by 800), the dollar Cost by table under a
+dollar unit, All in dollars and Billed dollars (each width recorded, every column of the ten inside its wrap at 1280 by
+800), the filter bar of every list view at 1280 by 800 and 1440 by 900, at rest, with the view's chips, on a ranged
+view with a span across midnight, on Requests
 under "Sort: Output tokens" and on Sessions under "Sort: Cost" with a search that keeps one row (the row 32 px on one
 line with every control 32 px at one top and a segmented's pills 28 px, the bar 32 px at rest and 66 px with a chip
 line, 49 and 83 px as the Analytics sticky bar, the Requests row under the mock on two lines at 1280 by 800 in every
@@ -541,9 +543,10 @@ draws are seeded, so two runs write the same screenshots byte for byte, which `d
 Beside the views' shots it writes the open catalog popup's as `<theme>/accounts-catalog.png`, the pool dialog open on
 its claude.ai features group as `<theme>/pools-features.png`, the open cost reference's three tabs as
 `<theme>/cost-reference-tiers.png`, `cost-reference-plan-rates.png` and `cost-reference-api-prices.png`, the Analytics
-page's Burn tab, its plan card drawing its lines, as `<theme>/analytics-burn.png`, the Quota view's reset dialog on its
-two pages as `<theme>/quota-reset-pick.png` and `<theme>/quota-reset-confirm.png`, and the written session's open row on
-the Sessions view as `<theme>/sessions-open.png` and again at 375 by 800 as `<theme>/sessions-phone.png`. Its views
+page's Burn tab, its plan card drawing its lines, as `<theme>/analytics-burn.png`, its Cost tab under a dollar unit as
+`<theme>/analytics-cost.png`, the Quota view's reset dialog on its two pages as `<theme>/quota-reset-pick.png` and
+`<theme>/quota-reset-confirm.png`, and the written session's open row on the Sessions view as
+`<theme>/sessions-open.png` and again at 375 by 800 as `<theme>/sessions-phone.png`. Its views
 include the Analytics page's Cache warming tab as `<theme>/analytics-cache-warming.png`, the Quota page's Quota windows
 section as `<theme>/quota-windows.png` and the Requests view's Feature calls section as
 `<theme>/requests-feature-calls.png`. The mock pass writes each of these shots under both palettes, `<theme>/` for the

@@ -148,6 +148,9 @@ the first release, 0.1.0.
   sent.
 - The session view's count of expiries between turns takes a short read past the entry's lifetime unless its reason
   names a change, as the routes' count does.
+- The Analytics view's Cost split draws six token kinds, and its Cost by table splits Cache write by lifetime, gains
+  Thinking and leaves the thinking share out of its Output column. What an operator has to do: a saved link sorted by
+  Cache write names one of the two new columns.
 
 ## 0.1.0
 

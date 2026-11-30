@@ -22,7 +22,7 @@ export const emptyProbes = (): AnalyticsGroup['probes'] => ({ failed: 0, held: 0
  */
 const empty = (key: string, label = key): AnalyticsGroup => ({
   attempts: 0,
-  billed: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
+  billed: { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 },
   billedUsd: 0,
   cacheEquivalent: { read: 0, write: 0 },
   cacheHits: 0,
@@ -30,11 +30,11 @@ const empty = (key: string, label = key): AnalyticsGroup => ({
   cacheMissReasonHits: emptyCounts(),
   cacheMissReasons: emptyCacheMissReasons(),
   clientCanceled: 0,
-  cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
+  cost: { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 },
   costEquivalent: 0,
   costShares: null,
   costUsd: 0,
-  equivalentSplit: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
+  equivalentSplit: { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 },
   errors: emptyCounts(),
   exhausted: 0,
   expiredBetweenTurns: 0,
@@ -80,9 +80,9 @@ const empty = (key: string, label = key): AnalyticsGroup => ({
  */
 const emptyFolded = (key: string, label = key): AnalyticsGroup => ({
   ...empty(key, label),
-  billed: { cacheRead: null, cacheWrite: null, input: 0, output: 0 },
+  billed: { cacheRead: null, cacheWrite: null, cacheWrite1h: null, cacheWrite5m: null, input: 0, output: 0, thinking: null },
   cacheEquivalent: null,
-  cost: { cacheRead: null, cacheWrite: null, input: 0, output: 0 },
+  cost: { cacheRead: null, cacheWrite: null, cacheWrite1h: null, cacheWrite5m: null, input: 0, output: 0, thinking: null },
   equivalentSplit: null,
   fromRequests: true,
   keptWarm: null,
@@ -446,7 +446,15 @@ export async function loadSessionRequests(load: (cursor: string | undefined) => 
 export const plus = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : a + b);
 /** A count a fold may lack: it stays unknown only while no group carries one. */
 const plusKnown = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b);
-const plusSplit = (a: AnalyticsGroup['cost'], b: AnalyticsGroup['cost']): AnalyticsGroup['cost'] => ({ cacheRead: plus(a.cacheRead, b.cacheRead), cacheWrite: plus(a.cacheWrite, b.cacheWrite), input: a.input + b.input, output: a.output + b.output });
+const plusSplit = (a: AnalyticsGroup['cost'], b: AnalyticsGroup['cost']): AnalyticsGroup['cost'] => ({
+  cacheRead: plus(a.cacheRead, b.cacheRead),
+  cacheWrite: plus(a.cacheWrite, b.cacheWrite),
+  cacheWrite1h: plus(a.cacheWrite1h, b.cacheWrite1h),
+  cacheWrite5m: plus(a.cacheWrite5m, b.cacheWrite5m),
+  input: a.input + b.input,
+  output: a.output + b.output,
+  thinking: plus(a.thinking, b.thinking),
+});
 /** Two figures of one shape summed member by member, null where either side is. */
 const plusBoth = <K extends string>(a: Record<K, number> | null, b: Record<K, number> | null): Record<K, number> | null =>
   a === null || b === null ? null : (Object.fromEntries((Object.keys(a) as K[]).map((k) => [k, a[k] + b[k]])) as Record<K, number>);

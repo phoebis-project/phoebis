@@ -8405,6 +8405,45 @@ async function nativeCostTable(theme) {
   }
 }
 
+/**
+ * The dollar Cost by table at the pass's 1280 by 800, read on the Cost tab under All in dollars and Billed dollars, the
+ * positions `recentDollarCosts` reads, whose figures part and so whose widths do: each column's width recorded, and
+ * every column of the ten inside its wrap, so no figure sits behind the wrap's scroll. The mock pass takes the page
+ * under All in dollars as its Cost tab's shot. The view returns to native and to Traffic afterwards.
+ */
+async function dollarCostTable(theme) {
+  const unit = page.locator('.topbar select[aria-label="Unit"]');
+  try {
+    if (!(await tabTo(theme, 'Cost'))) return;
+    for (const position of ['all', 'usd']) {
+      await unit.selectOption(position);
+      await settle();
+      const read = await page.evaluate(() => {
+        const card = [...document.querySelectorAll('#cost .card--table')].find((c) => /^Cost by /.test(c.querySelector('.card__title')?.textContent?.trim() ?? ''));
+        const table = card?.querySelector('table');
+        const wrap = table?.closest('.table-wrap');
+        if (!table || !wrap) return null;
+        return { columns: [...table.querySelectorAll('thead th')].map((th) => [th.textContent?.trim() ?? '', Math.round(th.getBoundingClientRect().width)]), needs: wrap.scrollWidth, wrap: wrap.clientWidth };
+      });
+      measurements.push(`${theme} /analytics dollar cost table under ${position} ${read === null ? 'not drawn' : `${read.needs} of ${read.wrap}px ${JSON.stringify(read.columns)}`}`);
+      if (read === null) failures.push(`${theme} /analytics: the dollar Cost by table is not drawn under ${position}`);
+      else if (read.needs > read.wrap) failures.push(`${theme} /analytics: the dollar Cost by table needs ${read.needs}px of its wrap's ${read.wrap}px under ${position}`);
+      if (mock && position === 'all') {
+        await atRest();
+        // As the Burn tab's shot does, from the top of the page.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const offset = await page.evaluate(() => window.scrollY);
+        if (offset !== 0) failures.push(`${theme} /analytics cost: the shot was taken ${offset} px down the page`);
+        await page.screenshot({ fullPage: true, path: join(shots, theme, 'analytics-cost.png') });
+      }
+    }
+  } finally {
+    await unit.selectOption('native');
+    await settle();
+    await tabTo(theme, 'Traffic');
+  }
+}
+
 /** The Analytics tab strip in the 720 px strip and at 400 px: every tab stays within the viewport's width. */
 async function analyticsTabs(theme) {
   for (const width of [720, 400]) {
@@ -14746,6 +14785,7 @@ try {
         await errorsSubtitle(theme);
         await costSplitRings(theme);
         await nativeCostTable(theme);
+        await dollarCostTable(theme);
         await analyticsTabs(theme);
         await stickyStrip(theme);
         await unitControl(theme);

@@ -270,12 +270,17 @@ function usageFor(model: string, kind: RequestKind): Usage {
  *  the threshold, else the standard cells. A model the entry lacks prices at nothing. */
 export function costSplitOf(model: string, u: Usage, fast: boolean, at: string | number): CostSplit {
   const p = cellsFor(model, u, fast, at);
-  if (p === null) return { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 };
+  if (p === null) return { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 };
+  const cacheWrite5m = (u.cacheWrite5m * p.cacheWrite5mPerM) / 1_000_000;
+  const cacheWrite1h = (u.cacheWrite1h * p.cacheWrite1hPerM) / 1_000_000;
   return {
     cacheRead: (u.cacheRead * p.cacheReadPerM) / 1_000_000,
-    cacheWrite: (u.cacheWrite5m * p.cacheWrite5mPerM + u.cacheWrite1h * p.cacheWrite1hPerM) / 1_000_000,
+    cacheWrite: cacheWrite5m + cacheWrite1h,
+    cacheWrite1h,
+    cacheWrite5m,
     input: (u.input * p.inputPerM) / 1_000_000,
     output: (u.output * p.outputPerM) / 1_000_000,
+    thinking: (u.thinking * p.outputPerM) / 1_000_000,
   };
 }
 
@@ -304,7 +309,7 @@ function savingUsdOf(model: string, kept: { tokens1h: number; tokens5m: number }
 /** A kept request's read under the TTL its own write took, five minutes for a request that wrote none. */
 const keptOf = (r: RequestLog) => (r.usage.cacheWrite1h > 0 ? { tokens1h: r.usage.cacheRead, tokens5m: 0 } : { tokens1h: 0, tokens5m: r.usage.cacheRead });
 
-export const sumSplit = (parts: CostSplit[]): CostSplit => sumEach(parts, { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 });
+export const sumSplit = (parts: CostSplit[]): CostSplit => sumEach(parts, { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 });
 
 // Its own stream, so these draws leave the fixtures the main stream feeds alone.
 const missRng = createRng(1_517);

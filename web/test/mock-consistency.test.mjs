@@ -262,13 +262,13 @@ test("a billed probe's dollars count with probes off", async () => {
   const template = d.ALL_ROLLUPS.find((r) => r.kind === 'probe');
   const outcomes = (ok) => ({ client_gone: 0, incomplete: 0, ok, overloaded: 0, rate_limited: 0, router_shutdown: 0, undecodable: 0, upstream_error: 0 });
   const probes = (ok) => ({ failed: 0, held: 0, ok, skipped: 0 });
-  const seat = { ...template, cost: { cacheRead: 0.38, cacheWrite: 0, input: 0, output: 0.02 }, costUsd: 0.4, funding: 'usage_based', probes: probes(2), requests: outcomes(2) };
-  const plan = { ...template, cost: { cacheRead: 0.28, cacheWrite: 0, input: 0, output: 0.02 }, costUsd: 0.3, funding: 'plan', probes: probes(3), requests: outcomes(3) };
+  const seat = { ...template, cost: { cacheRead: 0.38, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0 }, costUsd: 0.4, funding: 'usage_based', probes: probes(2), requests: outcomes(2) };
+  const plan = { ...template, cost: { cacheRead: 0.28, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0 }, costUsd: 0.3, funding: 'plan', probes: probes(3), requests: outcomes(3) };
   const query = { from: template.hour, groupBy: 'all', includeProbes: false, to: iso(Date.parse(template.hour) + HOUR) };
   const [all] = d.breakdownOf([seat, plan], query);
   // The seat's dollars and their split under both sums, as the route adds a billed probe whatever the flag, and no
   // request of either row.
-  const split = { cacheRead: 0.38, cacheWrite: 0, input: 0, output: 0.02 };
+  const split = { cacheRead: 0.38, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0 };
   assert.deepEqual(all && [all.costUsd, all.cost, all.billedUsd, all.billed, all.requests], [0.4, split, 0.4, split, 0]);
   // A group of plan probes alone leaves the answer, as the route drops one from a read that does not count probes.
   assert.deepEqual(d.breakdownOf([plan], query), []);
@@ -3588,7 +3588,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
     // The router answers a zero split for a free call, so the rollup part that files the two prices nothing either.
     const parts = s.allRollups.filter((r) => r.classifier === 'client');
-    assert.deepEqual(parts.map((r) => r.cost), [{ cacheRead: 0, cacheWrite: 0, input: 0, output: 0 }], 'the one rollup part of the client classifier calls');
+    assert.deepEqual(parts.map((r) => r.cost), [{ cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 }], 'the one rollup part of the client classifier calls');
     assert.deepEqual(s.requests.filter((r) => r.shareReason !== null).map((r) => r.id).sort(), calls.map((r) => r.id).sort(), 'the reason stands on the classifier calls alone');
     // A classifier selection books nothing, as a fast one does, so its walk ends at a reserve station that booked none.
     const records = (await decisionsOf(s)).filter((rec) => calls.some((r) => r.id === rec.requestId));
