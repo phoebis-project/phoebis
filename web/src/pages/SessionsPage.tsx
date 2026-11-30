@@ -146,7 +146,10 @@ interface Row {
   pool: Pool | null;
   /** The pool of the session's key, null where the key list does not hold the key. */
   poolId: string | null;
-  /** The state the route's summary reads, null where no recipe keeps the session's prompt. */
+  /**
+   * The recipe of the agent that the route's summary names, null where it names none or the recipes read lists no line
+   * for that agent yet.
+   */
   recipe: KeepaliveRecipe | null;
   session: Session;
   split: ReturnType<typeof lifecycleSplit>;
@@ -270,7 +273,7 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
       noRecipe: recipeless ? causes : null,
       pool,
       poolId: key?.poolId ?? null,
-      recipe: recipeless ? null : rowRecipe(agents),
+      recipe: recipeless ? null : rowRecipe(agents, session.keepalive.agentId),
       session,
       split: lifecycleSplit(lines),
       status: statusOf(session, finished),
@@ -318,14 +321,11 @@ function daySummary(rows: readonly Row[]): { agents: number; billed: number; bus
 }
 
 /**
- * The recipe the row's Cache cell reads: main's where one stands, else the one with the newest last request, a recipe
- * without one last and ties by agent id.
+ * The recipe the row's Cache cell reads: the line of the agent that the route's summary names, null where the summary
+ * names none or the recipes route lists no line for that agent yet.
  */
-function rowRecipe(agents: readonly KeepaliveRecipe[]): KeepaliveRecipe | null {
-  const main = agents.find((a) => a.agentId === MAIN_AGENT);
-  if (main !== undefined) return main;
-  const at = (a: KeepaliveRecipe) => (a.lastRequestAt === null ? Number.NEGATIVE_INFINITY : Date.parse(a.lastRequestAt));
-  return [...agents].sort((a, b) => at(b) - at(a) || a.agentId.localeCompare(b.agentId))[0] ?? null;
+function rowRecipe(agents: readonly KeepaliveRecipe[], agentId: string | null): KeepaliveRecipe | null {
+  return agentId === null ? null : (agents.find((a) => a.agentId === agentId) ?? null);
 }
 
 /**
@@ -1029,6 +1029,13 @@ function SessionRows({
           <td className="col-fit">
             {session.warm === null ? (
               <span className="muted">no pin</span>
+            ) : recipe === null && session.keepalive.agentId !== null ? (
+              <>
+                {/* The summary's state is the agent's lifecycle word and its next probe the session's earliest, so
+                    the cell claims no recipe state until the recipes read lists the named agent's line. */}
+                <CacheBadge title={cacheTitle(session.warm, null, session.keepalive.cause === null ? null : CAUSE_HINT[session.keepalive.cause])} warm={session.warm} />
+                <span className="sub muted">-</span>
+              </>
             ) : (
               <>
                 <CacheBadge title={cacheTitle(session.warm, recipe, NO_RECIPE_HINT)} warm={session.warm} />

@@ -2374,6 +2374,9 @@ export interface Session extends BurnFigures, MoveFigures {
    */
   historical: boolean;
   keepalive: {
+    /** The agent whose recipe stands for the session, null where no agent holds one and where the session's own
+     *  option holds the cache warming off. */
+    agentId: string | null;
     /**
      * The cause of the agent whose recipe stands for the session, main's where main holds one and else the newest
      * other agent's. `session_opted_out` for a session whose own option holds the cache warming off, and null where no

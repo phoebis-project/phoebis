@@ -26170,6 +26170,50 @@ await forView('/sessions', async () => {
   });
 });
 await forView('/sessions', async () => {
+  // The laptop session `c64358b5` (`sessionSpec[7]` in `web/src/mock/operations.ts`) lists main under
+  // `unsupported_shape`, which keeps no prompt, beside its subagent e90b held under `affinity_too_short`, which keeps
+  // one, so the route's summary names e90b, and a cell that reads main wherever the recipes list main reads `not
+  // retained`.
+  const ROW_ID = 'c64358b5-b04f-4047-baf2-5e86716ea490';
+  const AFFINITY = "The pool's session affinity ends before this recipe's probe is due (the cache TTL less the lead), so the session could move away from the account the probe would warm.";
+  const row = (await api.listSessions()).find((s) => !s.historical && s.sessionId === ROW_ID);
+  const lines = (await api.listKeepaliveRecipes()).filter((r) => r.sessionId === ROW_ID).map((r) => `${r.agentId} ${r.state}`);
+  const page = await mount('/sessions');
+  const td = sessionCell(page, row === undefined ? null : page.container.querySelector(`[id="${sessionRowId(row)}"]`), 'Cache');
+  const word = td?.querySelector('.sub')?.textContent?.trim() ?? null;
+  const hover = td?.querySelector('.badge')?.getAttribute('title') ?? null;
+  page.unmount();
+  results.push({
+    name: "/sessions a row whose main holds no recipe beside a subagent that holds one reads the subagent's state in its Cache cell",
+    ok: word === 'held' && hover !== null && hover.includes(AFFINITY),
+    missing: [word ?? 'no Cache cell word on the c64358b5 row', hover ?? 'no Cache badge hover on the c64358b5 row', ...lines],
+  });
+});
+await forView('/sessions', async () => {
+  // The sessions route and the recipes route are two reads, so the recipes answer can lack the line of the agent that
+  // the summary names for one poll. This answer drops e90b's line off the laptop session `c64358b5` (`sessionSpec[7]`
+  // in `web/src/mock/operations.ts`), whose summary names e90b, and keeps main's line under `unsupported_shape`, so a
+  // cell that falls back to another listed line reads `not retained` in place of the dash.
+  const ROW_ID = 'c64358b5-b04f-4047-baf2-5e86716ea490';
+  const NO_RECIPE = 'Nothing probes this session, so its prompt cache expires on its own schedule.';
+  const { listKeepaliveRecipes } = api;
+  api.listKeepaliveRecipes = async (...args) => (await listKeepaliveRecipes.apply(api, args)).filter((r) => !(r.sessionId === ROW_ID && r.agentId === 'e90b'));
+  const row = (await api.listSessions()).find((s) => !s.historical && s.sessionId === ROW_ID);
+  const page = await mount('/sessions');
+  const td = sessionCell(page, row === undefined ? null : page.container.querySelector(`[id="${sessionRowId(row)}"]`), 'Cache');
+  const sub = td?.querySelector('.sub');
+  const word = sub?.textContent?.trim() ?? null;
+  const muted = sub?.classList.contains('muted') === true;
+  const hover = td?.querySelector('.badge')?.getAttribute('title') ?? null;
+  page.unmount();
+  api.listKeepaliveRecipes = listKeepaliveRecipes;
+  results.push({
+    name: '/sessions a row whose summary names an agent that the recipes answer lacks claims neither a recipe state nor no recipe',
+    ok: row?.keepalive.agentId === 'e90b' && word === '-' && muted && hover !== null && !hover.includes(NO_RECIPE) && !hover.includes('Next probe at'),
+    missing: [`summary agent ${row?.keepalive.agentId ?? 'none'}`, `${word ?? 'no Cache cell word on the c64358b5 row'}${muted ? ' muted' : ''}`, hover ?? 'no Cache badge hover on the c64358b5 row'],
+  });
+});
+await forView('/sessions', async () => {
   // The story's registered session (the row that `web/src/mock/operations.ts` pushes behind `sessionSpec`) holds no
   // line, and no request of the seed carries its id, so its row reads no last request, no spend and no agent's requests.
   const REGISTERED_ID = '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43';
@@ -29880,12 +29924,13 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     missing: [JSON.stringify(heads().slice(0, 2)), ...rows().slice(0, 3).map((r) => r.lastElementChild?.innerHTML ?? 'no cell')],
   });
   {
-    // The 27 rows the default filters keep at the story's instant, fifteen of them warmed by no recipe: eleven pinned
+    // The 27 rows the default filters keep at the story's instant, sixteen of them warmed by no recipe: twelve pinned
     // rows read `no recipe` under their Cache badge, the written fleet session no mod reports, the workshop session,
     // whose pool keeps no cache warm, the silent row past its idle limit, laptop's c52dbc8e, whose session no mod
-    // reports, and 0d588de5, whose own option holds the warming off (its `sessionSpec` row in mock/operations.ts),
-    // among them, and four with no pin read `no pin`, the registration-only row and laptop's 4ef130f1 among them. The
-    // written auxiliary-only session, whose main holds none, reads its subagent's recipe.
+    // reports, 0d588de5, whose own option holds the warming off, and the tax-rules worktree, whose one agent's recipe
+    // ended under `expired`, so its summary names no agent (their `sessionSpec` rows in mock/operations.ts), among
+    // them, and four with no pin read `no pin`, the registration-only row and laptop's 4ef130f1 among them. The written
+    // auxiliary-only session, whose main holds none, reads its subagent's recipe.
     const pinned = await mount('/sessions', { now: CLOCK_ORIGIN });
     const drawn = [...pinned.container.querySelectorAll('tbody tr.srow')];
     const words = drawn.map((tr) => {
@@ -29894,7 +29939,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     });
     pinned.unmount();
     const count = (word) => words.filter((w) => w === word).length;
-    results.push({ name: '/sessions lists every session the default filters keep, not only warmed ones', ok: drawn.length === 27 && count('no recipe') === 11 && count('no pin') === 4, missing: [`${drawn.length} rows, ${count('no recipe')} with no recipe, ${count('no pin')} with no pin`] });
+    results.push({ name: '/sessions lists every session the default filters keep, not only warmed ones', ok: drawn.length === 27 && count('no recipe') === 12 && count('no pin') === 4, missing: [`${drawn.length} rows, ${count('no recipe')} with no recipe, ${count('no pin')} with no pin`] });
   }
   // The sessions the mod released whole are finished, so these read with the finished sessions shown.
   await m.navigate('/sessions?finished=1');

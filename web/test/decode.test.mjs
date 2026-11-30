@@ -805,6 +805,13 @@ test('a session decodes its runway and whether it is bounded', () => {
   assert.deepEqual(read(bare), [null, null], 'a row without the members reads no projection');
 });
 
+test("a session's summary decodes the agent that the capture holds", () => {
+  const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
+  assert.equal(d.decodeSession(row).keepalive.agentId, 'main', "as the route answers it, the seed's request of main on s1 arming main's recipe");
+  // The captured summary names the row's own agent, so this copy names another one, and a read of the row's key fails.
+  assert.equal(d.decodeSession({ ...row, keepalive: { ...row.keepalive, agent_id: 'worker-1' } }).keepalive.agentId, 'worker-1', 'a summary that names a subagent');
+});
+
 test("every record version decodes its settings, a version 1 record's three removed ones under legacy", () => {
   const body = fixture('decision');
   const v3 = d.decodeDecisionRecord(body);

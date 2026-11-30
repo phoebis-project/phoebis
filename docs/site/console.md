@@ -1614,29 +1614,28 @@ the session's last activity, the instant the sort, the Active within filter and 
 request that is neither a keepalive probe nor a token count, so a session kept warm reads the age of its last turn, or
 its last use, the newest use across its conversation pins, main's and its agents', where the ledger holds no such
 request yet. A session with no pin reads the receipt of its last request in place of that use, which can be a token
-count's.
-On a session no mod reports, `expires in {span}` stands under it and counts to the instant the router stops
+count's. On a session no mod reports, `expires in {span}` stands under it and counts to the instant the router stops
 listing the session, the lesser of the non-companion timeout and the session expiry after the latest of its last use,
 its last request and, where its companion ended the session, that end, with "The router stops listing this session at
 {time}" on hover. A companion session reads no such line. Cache reads main's pin `warm` within its cache TTL of the
 pin's last refresh, the last turn that rewrote its prefix, or `cold` past it, a pin with no refresh on record reading
 `cold` until the next turn or probe that refreshes it, with the recipe's state word under it (main's recipe, or the
-newest other agent's where main holds none) or `no recipe`, and `no pin` on a row with no pin, the pin's, the state's
-and the cause's sentences and the next probe on hover. Of the optional columns, Companion reads the mod's state,
-`reporting` with `seen {ago}` under it, `silent` with how long it has been silent, or `none`. Context reads main's
-context in tokens, `184K`, with a dash for a session with no pin or no figure, and Effort the effort of its pin's last
-turn, `high`, with a dash for none, both from main's conversation pin (or, where main holds none, the newest
-conversation pin of another agent). Created reads the session's first request as an age with the instant on hover, and
-Key links to the key's row in the Keys view, with `deleted holder` under an earlier holder's. Last request reads the
-last request's instant, or `none`. Next probe reads the instant, "pending" or "not scheduled". Runway reads the time
-until the projection of the pin's account reaches the ceiling of the window that binds, among those the pin's model
-draws: a span such as `6 h 55 min`, `none` where the runway is gone, `unbounded` where nothing burns or where the runway
-would reach the window's next reset or the account's end, and a dash for an unpinned row or a pinned row with no
-projection. On a pinned row whose pin carries a cycle its hover reads `cycle 20 s`, the gap between the session's
-requests the slow-down's hold is sized from. Before the first session the card reads "No live sessions" with "A session
-appears here on its first request, or as soon as the companion mod registers it, and leaves when the router stops
-listing it." While the filters hide every row the router lists, the card reads "No sessions kept by the filters" with
-`{h} sessions hidden by the filters.`
+newest other agent's where main holds none) or `no recipe`, or a dash while the recipes read does not list that agent
+yet, and `no pin` on a row with no pin, the pin's, the state's and the cause's sentences and the next probe on hover. Of
+the optional columns, Companion reads the mod's state, `reporting` with `seen {ago}` under it, `silent` with how long it
+has been silent, or `none`. Context reads main's context in tokens, `184K`, with a dash for a session with no pin or no
+figure, and Effort the effort of its pin's last turn, `high`, with a dash for none, both from main's conversation pin
+(or, where main holds none, the newest conversation pin of another agent). Created reads the session's first request as
+an age with the instant on hover, and Key links to the key's row in the Keys view, with `deleted holder` under an
+earlier holder's. Last request reads the last request's instant, or `none`. Next probe reads the instant, "pending" or
+"not scheduled". Runway reads the time until the projection of the pin's account reaches the ceiling of the window that
+binds, among those the pin's model draws: a span such as `6 h 55 min`, `none` where the runway is gone, `unbounded`
+where nothing burns or where the runway would reach the window's next reset or the account's end, and a dash for an
+unpinned row or a pinned row with no projection. On a pinned row whose pin carries a cycle its hover reads `cycle 20 s`,
+the gap between the session's requests the slow-down's hold is sized from. Before the first session the card reads "No
+live sessions" with "A session appears here on its first request, or as soon as the companion mod registers it, and
+leaves when the router stops listing it." While the filters hide every row the router lists, the card reads "No sessions
+kept by the filters" with `{h} sessions hidden by the filters.`
 
 A row's menu offers "View in analytics" and "View in requests" once the session has a ledgered request, each disabled
 with "No ledgered request yet" on hover before it, and "View in routing log", which opens the log on that session's
