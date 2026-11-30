@@ -1,7 +1,7 @@
 import type { AccountPatch, Api, CreateGuardrailInput, CreateKeyInput, CreatePoolInput, KeyInput, PoolInput } from './client';
 import type { GuardrailPatch, GuardrailRange, GuardrailTestInput, OverviewRange } from './client';
 import * as d from './decode';
-import type { Account, AccountCatalog, AccountInput, AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, AnalyticsQuery, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, FeatureCallQuery, PairingConfirmed, PairingInput, PairingPreview, PairingStart, RequestDetail, RequestQuery, RoutingLogQuery, SessionInfo } from './types';
+import type { Account, AccountCatalog, AccountInput, AnalyticsGroup, AnalyticsGroupBy, AnalyticsQuery, AnalyticsSeries, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, FeatureCallQuery, PairingConfirmed, PairingInput, PairingPreview, PairingStart, RequestDetail, RequestQuery, RoutingLogQuery, SessionInfo } from './types';
 import { clock } from '@/lib/clock';
 import { messageOf } from '@/lib/format';
 
@@ -253,7 +253,7 @@ export class HttpApi implements Api {
   getAnalyticsRefusalCategories = async (query: AnalyticsQuery) => d.decodeRefusalCategories(await call('GET', `/admin/analytics/refusal_categories${analytics(query)}`));
   getAnalyticsRewrites = async (r: Pick<AnalyticsQuery, 'from' | 'to'>, filters: Pick<AnalyticsQuery, 'accountIds' | 'poolIds'> = {}) =>
     d.decodeRewrites(await call('GET', `/admin/analytics/rewrites${analytics({ accountIds: filters.accountIds, from: r.from, poolIds: filters.poolIds, to: r.to })}`));
-  getAnalyticsSeries = async (q: AnalyticsQuery): Promise<AnalyticsPoint[]> => (await call<{ points: unknown[] }>('GET', `/admin/analytics/series${analytics(q)}`)).points.map(d.decodeAnalyticsPoint);
+  getAnalyticsSeries = async (q: AnalyticsQuery): Promise<AnalyticsSeries> => d.decodeAnalyticsSeries(await call('GET', `/admin/analytics/series${analytics(q)}`));
   getAnalyticsUnusedAllowance = async (span: Pick<AnalyticsQuery, 'from' | 'to'>, filters: Pick<AnalyticsQuery, 'accountIds'> = {}) =>
     d.decodeUnusedAllowance(await call('GET', `/admin/analytics/unused_allowance${analytics({ accountIds: filters.accountIds, from: span.from, to: span.to })}`));
   getAttention = async () => (await call<{ items: unknown[] }>('GET', '/admin/attention', undefined, { report: 'quiet' })).items.map(d.decodeAttention);

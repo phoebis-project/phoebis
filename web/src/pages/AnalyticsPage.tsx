@@ -565,11 +565,15 @@ export function AnalyticsPage() {
   // rows alone would label an earlier key holder as the live key.
   const kept = useMemo(() => keptRows(rows, patternOptions), [rows, patternOptions]);
   const latest = useMemo(() => latestGenerations(rows), [rows]);
-  const points = useMemo(() => (stale ? [] : sessionId === null ? (series.data ?? []) : foldRequests(kept, rangeBucketMs, fromIso, toIso, groupBy, foldOptions, latest)), [stale, sessionId, series.data, kept, rangeBucketMs, fromIso, toIso, groupBy, foldOptions, latest]);
+  const points = useMemo(() => (stale ? [] : sessionId === null ? (series.data?.points ?? []) : foldRequests(kept, rangeBucketMs, fromIso, toIso, groupBy, foldOptions, latest)), [stale, sessionId, series.data, kept, rangeBucketMs, fromIso, toIso, groupBy, foldOptions, latest]);
   const buckets = useMemo(() => bucketsOf(points), [points]);
   // The Dropped thinking blocks card's totals come from the breakdown, and whether its base covers the range from the
-  // series answer's buckets.
-  const reportedCovered = useMemo(() => tab === 'cache' && reportedCovers(points), [points, tab]);
+  // instant that the series answers, or under a session view from the buckets of the fold.
+  const seriesAnswer = sessionId === null ? series.data : null;
+  const reportedCovered = useMemo(
+    () => tab === 'cache' && reportedCovers(points, seriesAnswer === null ? undefined : { fromMs: span.fromMs, reportedFrom: seriesAnswer.inputTransformationsReportedFrom }),
+    [points, seriesAnswer, span.fromMs, tab],
+  );
   // The route chooses the bucket width; reading it back off two points keeps the ticks honest when that
   // choice differs from what the range rule would have picked.
   const bucketMs = buckets.length > 1 ? buckets[1].at - buckets[0].at : rangeBucketMs;
@@ -598,10 +602,10 @@ export function AnalyticsPage() {
   const requestGroups = useMemo(() => groups.filter(countsRequest), [groups]);
   const byPoolAnswer = byPool.current;
   const poolGroups = useMemo(() => (sessionId === null ? (byPoolAnswer ?? []) : tab === 'cache-warming' ? foldGroups(kept, 'pool', warmingFoldOptions, latest) : []), [sessionId, byPoolAnswer, tab, kept, warmingFoldOptions, latest]);
-  const bySpeedAnswer = bySpeed.current?.answer;
+  const bySpeedPoints = bySpeed.current?.answer.points;
   const speedPoints = useMemo(
-    () => (sessionId === null ? (bySpeedAnswer ?? []) : tab === 'traffic' || tab === 'cost' ? foldRequests(kept, rangeBucketMs, fromIso, toIso, 'speed', foldOptions, latest) : []),
-    [sessionId, bySpeedAnswer, tab, kept, rangeBucketMs, fromIso, toIso, foldOptions, latest],
+    () => (sessionId === null ? (bySpeedPoints ?? []) : tab === 'traffic' || tab === 'cost' ? foldRequests(kept, rangeBucketMs, fromIso, toIso, 'speed', foldOptions, latest) : []),
+    [sessionId, bySpeedPoints, tab, kept, rangeBucketMs, fromIso, toIso, foldOptions, latest],
   );
   const byEffortAnswer = byEffort.current;
   const effortGroups = useMemo(() => (sessionId === null ? (byEffortAnswer ?? []) : tab === 'traffic' ? foldGroups(kept, 'effort', foldOptions, latest) : []), [sessionId, byEffortAnswer, tab, kept, foldOptions, latest]);
@@ -613,11 +617,11 @@ export function AnalyticsPage() {
   const probesUnmeasured = warmingTotals.fromRequests === true;
   // The cost-bearing sections' rows under the position: the funded query's under a dollar side, the page's own under
   // the whole, and in a session view the rows folded by who paid for them.
-  const costSeriesAnswer = costSeries.current?.answer;
+  const costSeriesPoints = costSeries.current?.answer.points;
   const costPoints = useMemo(() => {
     if (sessionId !== null) return funding === undefined ? points : stale || !fundedTab ? [] : foldRequests(kept, rangeBucketMs, fromIso, toIso, groupBy, { ...foldOptions, funding }, latest);
-    return funded ? (costSeriesAnswer ?? []) : points;
-  }, [sessionId, funding, funded, points, stale, fundedTab, kept, rangeBucketMs, fromIso, toIso, groupBy, foldOptions, latest, costSeriesAnswer]);
+    return funded ? (costSeriesPoints ?? []) : points;
+  }, [sessionId, funding, funded, points, stale, fundedTab, kept, rangeBucketMs, fromIso, toIso, groupBy, foldOptions, latest, costSeriesPoints]);
   const costBreakdownAnswer = costBreakdown.current;
   const costGroups = useMemo(() => {
     if (sessionId !== null) return funding === undefined ? groups : stale || !fundedTab ? [] : foldGroups(kept, groupBy, { ...foldOptions, funding }, latest);
@@ -695,22 +699,22 @@ export function AnalyticsPage() {
   const probeTile = warmingTile(`${fmtInt(upstreamProbes(costTotals))} probes sent`, probeSidesOf(costTotals, billedTotals, 'cost'), costTotals.probeCostUsd);
   const savingTile = warmingTile(keptWarmRequests(costTotals), savingSidesOf(costTotals, billedTotals, 'gross'), costTotals.savingUsd);
   const netTile = warmingTile('less the probe cost', savingSidesOf(costTotals, billedTotals, 'net'), netSaving(costTotals.savingUsd, costTotals.probeCostUsd));
-  const warmingPoints = warmingSeries.current ?? NO_POINTS;
+  const warmingPoints = warmingSeries.current?.points ?? NO_POINTS;
   const warmingBuckets = useMemo(() => bucketsOf(warmingPoints), [warmingPoints]);
-  const billedWarmingPoints = nativeWarming ? billedWarmingSeries.current : null;
+  const billedWarmingPoints = nativeWarming ? (billedWarmingSeries.current?.points ?? null) : null;
   const warmingLoading = warmingSeries.current === null || (nativeWarming && billedWarmingSeries.current === null);
   // Under the whole the chart's legend reads the tab's breakdown, and under a dollar side it sums the chart's own
   // buckets. A session view draws the page's fold of the log.
   const fundedProbes = includeProbes ? series : probeSeries;
-  const probeAnswer = (funded ? fundedProbes : warmingSeries).current;
+  const probePoints = (funded ? fundedProbes : warmingSeries).current?.points ?? null;
   const { probeBuckets, probeTotals } = useMemo(() => {
-    const raw = sessionId !== null ? buckets : funded ? bucketsOf(probeAnswer ?? NO_POINTS) : warmingBuckets;
+    const raw = sessionId !== null ? buckets : funded ? bucketsOf(probePoints ?? NO_POINTS) : warmingBuckets;
     // The counters are whole numbers, so the buckets sum to the answer's whole.
     const summed = emptyProbes();
     if (funded) for (const b of raw) for (const k of PROBE_COUNTERS) summed[k] += b.probes[k];
     return { probeBuckets: raw, probeTotals: sessionId !== null ? warmingTotals.probes : funded ? summed : costTotals.probes };
-  }, [sessionId, funded, probeAnswer, warmingBuckets, buckets, warmingTotals.probes, costTotals.probes]);
-  const probeLoading = sessionId === null ? probeAnswer === null || (!funded && costBreakdown.current === null) : loading;
+  }, [sessionId, funded, probePoints, warmingBuckets, buckets, warmingTotals.probes, costTotals.probes]);
+  const probeLoading = sessionId === null ? probePoints === null || (!funded && costBreakdown.current === null) : loading;
   const probeFailure = sessionId === null ? failed(funded ? fundedProbes.error : (warmingSeries.error ?? costBreakdown.error)) : null;
   const byModelFundedAnswer = byModelFunded.current;
   const fundedModels = useMemo(() => new Map((byModelFundedAnswer ?? []).map((g) => [g.key, g])), [byModelFundedAnswer]);
@@ -835,7 +839,7 @@ export function AnalyticsPage() {
 
               <RewritesCard answer={rewrites.current?.answer ?? null} error={rewrites.error} axis={axis} partial={stampedPartial(rewrites.current, (answer) => answer.points)} inForce={inForce} />
 
-              <SpeedCard points={speedPoints} error={speedError} loading={speedLoading} axis={axis} partial={sessionId === null ? stampedPartial(bySpeed.current, (points) => points) : partial} />
+              <SpeedCard points={speedPoints} error={speedError} loading={speedLoading} axis={axis} partial={sessionId === null ? stampedPartial(bySpeed.current, (answer) => answer.points) : partial} />
 
               <Card title="Effort levels" subtitle="Requests per effort level in range">
                 {sessionId === null && byEffort.error !== null ? (
@@ -1070,7 +1074,7 @@ export function AnalyticsPage() {
               <Tile label="Fast mode spend" value={speedError !== null ? '-' : speedLoading ? null : fmtUsd(fastSpend)} note="usage credits, at the fast cells" />
             </div>
             <div className="grid-2">
-              <CostByGroup points={costPoints} groupBy={groupBy} groupSlot={groupSlot} loading={figureLoading} failure={figureFailure} axis={axis} partial={funded ? stampedPartial(costSeries.current, (points) => points) : partial} reading={reading} unit={unit} />
+              <CostByGroup points={costPoints} groupBy={groupBy} groupSlot={groupSlot} loading={figureLoading} failure={figureFailure} axis={axis} partial={funded ? stampedPartial(costSeries.current, (answer) => answer.points) : partial} reading={reading} unit={unit} />
               {/* Native draws a ring per funding, each in its own unit. */}
               <Card title="Cost split" subtitle={unit === 'native' ? NATIVE_SPLIT_NOTE : `By token kind, in dollars at the API price list, ${UNIT_SPLIT[dollars]}`}>
                 {/* The request summary carries one total and no split, so a session view has nothing to draw here. */}
@@ -1634,8 +1638,9 @@ const DROPPED_THINKING_BLURB = 'From the thinking-binding beta: requests whose a
 /**
  * One bar per key of the blocks the answers dropped, largest first, a key under an account reason in the fault ink,
  * then the moved requests and the requests with nothing dropped as plain lines, since the Requests filter lists keys
- * alone. A share reads of the answers that reported their blocks, and only where `covered` holds, since a bucket with
- * keys and no reported count leaves its requests out of that base.
+ * alone. A share reads of the answers that reported their blocks, and only where `covered` holds: the instant that the
+ * series answers decides it for a range of the route, since the requests of an earlier hour stand outside that base,
+ * and the buckets decide it under a session view.
  */
 function DroppedThinkingBars({ covered, link, plainLinks, totals }: { covered: boolean; link: ReasonLink; plainLinks: boolean; totals: AnalyticsGroup }) {
   const ink = useChartInk();

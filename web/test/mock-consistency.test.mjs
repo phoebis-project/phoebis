@@ -540,7 +540,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const logged = new Set(s.requests.map((r) => startOfHour(Date.parse(r.at))));
     const spans = [];
     for (let from = startOfHour(s.now - 31 * DAY); from <= s.now; from += 2 * DAY) spans.push(from);
-    const points = (await Promise.all(spans.map((from) => s.api.getAnalyticsSeries({ from: iso(from), groupBy: 'account', includeProbes: true, to: iso(from + 2 * DAY) })))).flat();
+    const points = (await Promise.all(spans.map((from) => s.api.getAnalyticsSeries({ from: iso(from), groupBy: 'account', includeProbes: true, to: iso(from + 2 * DAY) })))).flatMap((answer) => answer.points);
     const counted = new Set(points.flatMap((p) => (logged.has(Date.parse(p.at)) ? [] : p.groups.filter((g) => g.attempts > 0).map((g) => `${g.key} ${Date.parse(p.at)}`))));
     const headed = (k, w) => counted.has(k) && (holds.get(k.split(' ')[0]) ?? []).includes(w) && !sampledWindows.has(`${k} ${w}`);
     const read = facts.flatMap((r) => {

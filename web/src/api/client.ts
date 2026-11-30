@@ -4,8 +4,8 @@ import type {
   AccountInput,
   AccountRollup,
   AnalyticsGroup,
-  AnalyticsPoint,
   AnalyticsQuery,
+  AnalyticsSeries,
   ApiKey,
   AttentionItem,
   BurnGroup,
@@ -258,7 +258,7 @@ export interface Api {
    */
   getAnalyticsRewrites(range: Pick<AnalyticsQuery, 'from' | 'to'>, filters?: Pick<AnalyticsQuery, 'accountIds' | 'poolIds'>): Promise<RewritesAnswer>;
   /** `funding` keeps the billed or the plan-funded rows. Under the account grouping each point's subscription groups carry their shares. */
-  getAnalyticsSeries(query: AnalyticsQuery): Promise<AnalyticsPoint[]>;
+  getAnalyticsSeries(query: AnalyticsQuery): Promise<AnalyticsSeries>;
   /** The weekly resets of the span per subscription account, the Accounts filter alone narrowing it. */
   getAnalyticsUnusedAllowance(span: Pick<AnalyticsQuery, 'from' | 'to'>, filters?: Pick<AnalyticsQuery, 'accountIds'>): Promise<UnusedAllowanceAnswer>;
   /** The conditions that hold now, worst first and the oldest first within a kind: the route's order is the ranking. */

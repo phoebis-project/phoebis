@@ -337,16 +337,19 @@ export const hitRatioText = (g: Pick<AnalyticsGroup, 'cacheHits' | 'cacheMisses'
   return ratio === null ? '-' : fmtPct(ratio);
 };
 /**
- * Whether the reported count covers the range: no bucket holds a dropped-block count (a key, the moved count or the
- * count of answers with nothing dropped) beside a reported count of zero. An hour whose requests the ledger no longer
- * held when the router first kept the count holds its keys and no count, and a range that reaches one mostly holds
- * newer hours too, so the range's sum cannot tell.
+ * Whether the reported count covers the range. A range of the series route is covered where it starts at or behind
+ * `reportedFrom`, the instant from which each hour's reported count is whole, and never while the ledger holds no
+ * such hour. A fold of request rows names no instant, so with no `range` no bucket may hold a dropped-block count (a
+ * key, the moved count or the count of answers with nothing dropped) beside a reported count of zero. A fold of
+ * request rows counts each answer's report with its keys, so its buckets are whole and the test over them holds.
  */
-export const reportedCovers = (points: AnalyticsPoint[]): boolean =>
-  points.every((p) => {
-    const dropped = p.groups.some((g) => g.inputTransformationsMoved > 0 || g.inputTransformationsNone > 0 || Object.values(g.inputTransformations).some((n) => n > 0));
-    return !dropped || p.groups.some((g) => g.inputTransformationsReported > 0);
-  });
+export const reportedCovers = (points: AnalyticsPoint[], range?: { fromMs: number; reportedFrom: string | null }): boolean =>
+  range !== undefined
+    ? range.reportedFrom !== null && range.fromMs >= Date.parse(range.reportedFrom)
+    : points.every((p) => {
+        const dropped = p.groups.some((g) => g.inputTransformationsMoved > 0 || g.inputTransformationsNone > 0 || Object.values(g.inputTransformations).some((n) => n > 0));
+        return !dropped || p.groups.some((g) => g.inputTransformationsReported > 0);
+      });
 /**
  * The probes that reached the upstream: the answered and the failed ones less the failed ones that the router refused
  * with no attempt. A side's probe cost latches on this count and the Cache warming notes print it as the probes sent.

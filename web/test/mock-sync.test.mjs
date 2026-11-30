@@ -35,6 +35,7 @@ const admin = async () => {
 const factValue = (f) => ({ ...f, value: typeof f.value === 'number' || typeof f.value === 'string' ? 'number or string' : f.value });
 /** The merged page split by row type, so each of the two shapes meets the fixture's own rows of that type. */
 const byType = (page) => ({ decisions: page.rows.filter((r) => r.type === 'decision').map((r) => ({ ...r, fact: r.fact.map(factValue) })), events: page.rows.filter((r) => r.type === 'event') });
+const groupedPoints = (series) => ({ ...series, points: series.points.filter((p) => p.groups.length) });
 const recordShape = (r) => r && { ...r, candidates: r.candidates.map((c) => ({ ...c, burn: Object.values(c.burn), windows: Object.values(c.windows) })), walk: r.walk.map((w) => ({ ...w, facts: w.facts.map((f) => ({ ...f, value: 'any' })) })) };
 
 /**
@@ -65,8 +66,8 @@ const SYNC = {
   // Its moves by reason and fit are a map of maps keyed by data on both levels, which the mock's consistency test holds
   // to the moves.
   analytics_rewrites: { decode: (b) => d.decodeRewrites(b), mock: (api) => api.getAnalyticsRewrites(query), opaque: (path) => (path === '.movesByReasonAndFit' ? ['object'] : false) },
-  analytics_series: { decode: (b) => b.points.filter((p) => p.groups.length).map(d.decodeAnalyticsPoint), mock: async (api) => (await api.getAnalyticsSeries(query)).filter((p) => p.groups.length) },
-  analytics_series_accounts: { decode: (b) => b.points.filter((p) => p.groups.length).map(d.decodeAnalyticsPoint), mock: async (api) => (await api.getAnalyticsSeries({ ...query, groupBy: 'account' })).filter((p) => p.groups.length) },
+  analytics_series: { decode: (b) => groupedPoints(d.decodeAnalyticsSeries(b)), mock: async (api) => groupedPoints(await api.getAnalyticsSeries(query)) },
+  analytics_series_accounts: { decode: (b) => groupedPoints(d.decodeAnalyticsSeries(b)), mock: async (api) => groupedPoints(await api.getAnalyticsSeries({ ...query, groupBy: 'account' })) },
   analytics_unused_allowance: { decode: (b) => d.decodeUnusedAllowance(b), mock: (api) => api.getAnalyticsUnusedAllowance(d.allowanceSpan(Date.now())) },
   attention: { decode: (b) => b.items.map(d.decodeAttention), mock: (api) => api.getAttention() },
   // The route answers a null refusal code on a day with no refusal, so a null there is the wire's own.

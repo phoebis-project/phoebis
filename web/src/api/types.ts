@@ -1931,6 +1931,14 @@ export interface AnalyticsPoint {
   groups: AnalyticsGroup[];
 }
 
+/** The series route's answer. */
+export interface AnalyticsSeries {
+  /** The instant from which each hour's reported count of dropped thinking blocks is whole, null while the ledger
+   *  holds no hour with a reported count. */
+  inputTransformationsReportedFrom: string | null;
+  points: AnalyticsPoint[];
+}
+
 export interface CostSplit {
   cacheRead: number;
   /** The sum of the two writes below. */

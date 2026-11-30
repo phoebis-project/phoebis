@@ -500,6 +500,17 @@ export function seriesOf(rows: HourlyRollup[], q: AnalyticsQuery): AnalyticsPoin
   return starts.map((at, i) => ({ at: iso(at), groups: groupsOf(byBucket[i], q) }));
 }
 
+/**
+ * The instant from which each hour's reported count is whole, as the ledger names it: the start of the hour after the
+ * first hour whose rows hold a reported count, and null where no row holds one, as on a fresh installation. The ledger
+ * names it once for all its hours, so no filter of a read changes it.
+ */
+export function reportedFromOf(rows: HourlyRollup[]): string | null {
+  let first = Number.POSITIVE_INFINITY;
+  for (const r of rows) if (r.inputTransformationsReported > 0) first = Math.min(first, Date.parse(r.hour));
+  return first === Number.POSITIVE_INFINITY ? null : iso(first + HOUR);
+}
+
 type Range = Pick<AnalyticsQuery, 'from' | 'to'>;
 
 /**

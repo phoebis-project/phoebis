@@ -373,10 +373,10 @@ test('listRequests passes the request and the session as they are', async () => 
 });
 
 test('the analytics reads encode the range, the dimension, and every id list', async () => {
-  const calls = stub((url) => answer(200, url.startsWith('/admin/analytics/series') ? { points: [] } : { rows: [] }));
+  const calls = stub((url) => answer(200, url.startsWith('/admin/analytics/series') ? { input_transformations_reported_from: null, points: [] } : { rows: [] }));
   const api = new HttpApi();
   const q = { accountIds: ['business', 'direct'], clients: ['a', 'b'], from: '1970-01-01T00:00:00.000Z', funding: 'plan', groupBy: 'key', includeProbes: true, keyIds: ['desktop'], models: ['claude-sonnet-5'], poolIds: ['all'], to: '1970-01-02T00:00:00.000Z', userAgentGroups: ['a', 'b'] };
-  assert.deepEqual(await api.getAnalyticsSeries(q), []);
+  assert.deepEqual(await api.getAnalyticsSeries(q), { inputTransformationsReportedFrom: null, points: [] });
   const series = new URL(calls[0].url, 'http://x');
   assert.equal(series.pathname, '/admin/analytics/series');
   assert.equal(series.searchParams.get('range'), '0,86400000');

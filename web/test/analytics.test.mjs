@@ -442,6 +442,17 @@ test('the reported count covers no range whose bucket holds answers with nothing
   );
 });
 
+test("a range that starts ahead of the reported count's first whole hour is not covered, whatever its buckets hold", () => {
+  const group = (over) => ({ inputTransformations: {}, inputTransformationsMoved: 0, inputTransformationsNone: 0, inputTransformationsReported: 0, ...over });
+  const mixed = [{ groups: [group({ inputTransformations: { 'thinking_dropped.prefix_binding_mismatch': 1 } }), group({ inputTransformationsReported: 1 })] }];
+  const reportedFrom = new Date(2 * HOUR).toISOString();
+  assert.deepEqual(
+    [d.reportedCovers(mixed, { fromMs: HOUR, reportedFrom }), d.reportedCovers(mixed, { fromMs: 2 * HOUR, reportedFrom }), d.reportedCovers(mixed, { fromMs: 2 * HOUR, reportedFrom: null })],
+    [false, true, false],
+    'a range one hour ahead of the instant, a range that starts on it, and a range under no instant',
+  );
+});
+
 test("the mock files its hourly rows under the speed each hour's answers reported, one key's Opus hours fast", () => {
   const groups = d.breakdownOf(d.ALL_ROLLUPS, { from: d.ALL_ROLLUPS[0].hour, groupBy: 'speed', to: new Date(Date.parse(d.ALL_ROLLUPS.at(-1).hour) + HOUR).toISOString() });
   assert.deepEqual(groups.map((g) => g.key), ['fast', 'standard']);

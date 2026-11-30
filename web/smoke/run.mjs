@@ -22717,18 +22717,21 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const unpricedKey = 'unpriced-key';
       let template;
       api.getAnalyticsSeries = async (q) => {
-        const points = await seriesOf.call(api, q);
-        if (q.groupBy !== 'key' || q.funding !== undefined) return points;
+        const answer = await seriesOf.call(api, q);
+        if (q.groupBy !== 'key' || q.funding !== undefined) return answer;
         const planned = (g) => g.planRequests > 0 && g.planOutputTokens > 0 && typeof g.costEquivalent === 'number' && g.costEquivalent > 0;
-        const withPlan = points.filter((p) => p.groups.some(planned));
-        if (withPlan.length < 2) return points;
+        const withPlan = answer.points.filter((p) => p.groups.some(planned));
+        if (withPlan.length < 2) return answer;
         template = withPlan[0].groups.find(planned);
         const unpriced = (key, label = key) => ({ ...template, cacheEquivalent: null, costEquivalent: null, equivalentSplit: null, key, label });
         // The route labels a group alike in every bucket, and an earlier holder of a key is labeled apart from its key.
-        return [
-          { at: withPlan[0].at, groups: [template, unpriced(unpricedKey)] },
-          { at: withPlan[1].at, groups: [unpriced(template.key, template.label), unpriced(unpricedKey)] },
-        ];
+        return {
+          ...answer,
+          points: [
+            { at: withPlan[0].at, groups: [template, unpriced(unpricedKey)] },
+            { at: withPlan[1].at, groups: [unpriced(template.key, template.label), unpriced(unpricedKey)] },
+          ],
+        };
       };
       const chartPage = await mount('/analytics#cost', { now: CLOCK_ORIGIN });
       const chartCard = [...chartPage.container.querySelectorAll('#cost .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cost by key');
@@ -22814,7 +22817,10 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         return { ...g, cacheEquivalent: { read: cost * 0.2, write: cost * 0.3 }, costEquivalent: cost, equivalentSplit: { cacheRead: cost * 0.2, cacheWrite: cost * 0.3, cacheWrite1h: cost * 0.1, cacheWrite5m: cost * 0.2, input: cost * 0.1, output: cost * 0.4, thinking: cost * 0.1 }, probeEquivalent: { cost: probes, wasted: probes * 0.25 }, savingEquivalent: kept };
       };
       api.getAnalyticsBreakdown = async (q) => (await breakdownRead.call(api, q)).map(pricedGroup);
-      api.getAnalyticsSeries = async (q) => (await seriesRead.call(api, q)).map((p) => ({ ...p, groups: p.groups.map(pricedGroup) }));
+      api.getAnalyticsSeries = async (q) => {
+        const answer = await seriesRead.call(api, q);
+        return { ...answer, points: answer.points.map((p) => ({ ...p, groups: p.groups.map(pricedGroup) })) };
+      };
       const asked = countCalls('getAnalyticsBreakdown');
       const native = await mount('/analytics?range=7d#cache', { now: CLOCK_ORIGIN });
       // The last of the page's reads that matches, read again from the mock as the page read it.
@@ -23037,7 +23043,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const paid = template === undefined ? null : { ...template, cacheEquivalent: null, costEquivalent: null, keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 }, planOutputTokens: 0, planRequests: 0, probeCostUsd: 0, probeEquivalent: null, probes: none, savingEquivalent: null, savingUsd: 0, wastedProbeUsd: 0, wastedProbes: 0 };
       const at = new Date(Math.floor((CLOCK_ORIGIN - 2 * 3_600_000) / 3_600_000) * 3_600_000).toISOString();
       api.getAnalyticsBreakdown = async (q) => (whole === null ? [] : [q.funding === 'billed' ? paid : whole]);
-      api.getAnalyticsSeries = async (q) => (whole === null ? [] : [{ at, groups: [q.funding === 'billed' ? paid : whole] }]);
+      api.getAnalyticsSeries = async (q) => ({ inputTransformationsReportedFrom: new Date(0).toISOString(), points: whole === null ? [] : [{ at, groups: [q.funding === 'billed' ? paid : whole] }] });
       localStorage.removeItem('phoebis.unit');
       const page = await mount('/analytics#cache-warming', { now: CLOCK_ORIGIN });
       await page.settle();
@@ -23369,7 +23375,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         const first = [{ ...template, keptWarm: real ? { requests: 2, tokens1h: 0, tokens5m: 1_000 } : zero, probeCostUsd: probed ? 0.5 : 0, probes: probesOf(probed ? 5 : 0), requests: (real ? 10 : 0) + (probed && q.includeProbes ? 5 : 0), savingUsd: real ? 0.2 : 0 }];
         const billedProbes = probed ? [{ ...template, key: 'warmer', keptWarm: zero, label: 'warmer', probeCostUsd: 0.3, probes: probesOf(3), requests: q.includeProbes ? 3 : 0, savingUsd: 0 }] : [];
         const planProbes = q.funding !== 'billed' && q.includeProbes ? [{ ...template, key: 'idler', keptWarm: zero, label: 'idler', probeCostUsd: 0.1, probes: probesOf(2), requests: 2, savingUsd: 0 }] : [];
-        return [{ at: hours[0], groups: first }, { at: hours[1], groups: [...billedProbes, ...planProbes] }];
+        return { inputTransformationsReportedFrom: new Date(0).toISOString(), points: [{ at: hours[0], groups: first }, { at: hours[1], groups: [...billedProbes, ...planProbes] }] };
       };
       const legendUnder = async (unit) => {
         localStorage.removeItem('phoebis.unit');
@@ -25715,7 +25721,10 @@ await forView('/analytics', async () => {
       ? groups
       : [...groups.filter((g) => STORY[by].includes(g.key)), { ...nothing(groups[0], 'refused-only'), refusals: { client_not_allowed: 4 }, refused: 4 }, { ...nothing(groups[0], 'failed-only'), attempts: 1, errors: { api_error: 1 }, failed: 1, requests: 1 }, billedProbe(groups[0])];
   api.getAnalyticsBreakdown = async (q) => cut(q.groupBy, await breakdownRead.call(api, q));
-  api.getAnalyticsSeries = async (q) => (await seriesRead.call(api, q)).map((p) => ({ ...p, groups: cut(q.groupBy, p.groups) }));
+  api.getAnalyticsSeries = async (q) => {
+    const answer = await seriesRead.call(api, q);
+    return { ...answer, points: answer.points.map((p) => ({ ...p, groups: cut(q.groupBy, p.groups) })) };
+  };
   const page = await mount('/analytics', { now: CLOCK_ORIGIN });
   const tableOf = (title) => [...page.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === title);
   // A table's state row holds one cell, so a group's row is one with more.
@@ -25815,17 +25824,18 @@ await forView('/analytics', async () => {
   const FUTURE = 'thinking.future_reason';
   const hourAt = (back) => new Date((Math.floor(CLOCK_ORIGIN / 3_600_000) - back) * 3_600_000).toISOString();
   // The cards read their totals off the breakdown and the range's buckets off the series, so both answer the stub's
-  // groups, the series in the buckets that `points` names.
-  const stubbed = (groups, points) => {
+  // groups, the series in the buckets that `points` names. The series names the instant from which the reported count
+  // is whole, by default one ahead of every range, so the card reads its base covered.
+  const stubbed = (groups, points, reportedFrom = new Date(0).toISOString()) => {
     const shaped = async (q, list) => {
       const [template] = await breakdownRead.call(api, q);
       return template === undefined ? [] : list.map((c, i) => ({ ...template, key: `group-${i}`, label: `group-${i}`, ...c }));
     };
     api.getAnalyticsBreakdown = (q) => shaped(q, groups);
-    api.getAnalyticsSeries = (q) => Promise.all(points.map(async (p) => ({ at: p.at, groups: await shaped(q, p.groups) })));
+    api.getAnalyticsSeries = async (q) => ({ inputTransformationsReportedFrom: reportedFrom, points: await Promise.all(points.map(async (p) => ({ at: p.at, groups: await shaped(q, p.groups) }))) });
   };
-  const cardWith = async (classes, points = [{ at: hourAt(1), groups: classes }]) => {
-    stubbed(classes, points);
+  const cardWith = async (classes, points = [{ at: hourAt(1), groups: classes }], reportedFrom) => {
+    stubbed(classes, points, reportedFrom);
     const page = await mount('/analytics#cache', { now: CLOCK_ORIGIN });
     const card = [...page.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Dropped thinking blocks');
     const table = [...page.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Dropped thinking blocks by key');
@@ -25861,14 +25871,19 @@ await forView('/analytics', async () => {
   // while each bucket of the range carries that count, and Misses by reason by the sum of its reasons. Each stub holds
   // more requests than the card's base, so a share of the requests in range reads lower.
   const reported = await cardWith([{ inputTransformations: { [PREFIX]: 2 }, inputTransformationsMoved: 0, inputTransformationsNone: 2, inputTransformationsReported: 4, requests: 10 }]);
-  // The older bucket stands for an hour whose requests the ledger no longer held when the router first kept the count:
-  // its keys stand beside no reported count, so the range's count leaves out some of the requests under the keys.
+  // The older bucket stands for the hour in which the router first kept the count, which it kept for part of that hour
+  // alone: one of the hour's three requests reported. The count is whole from the next hour, `hourAt(1)`, and the range
+  // starts ahead of it, so the range's count leaves out some of the requests under the keys. The breakdown sums the
+  // buckets: the prefix key 2 + 3 = 5, nothing dropped 1 + 3 = 4, reported 1 + 6 = 7, requests 3 + 7 = 10. Each bucket
+  // holds a reported count beside its keys, so a page that handed the cover no range would draw the prefix key's 5 of 7
+  // as 71.4% and nothing dropped's 4 of 7 as 57.1%.
   const unreported = await cardWith(
-    [{ inputTransformations: { [PREFIX]: 5 }, inputTransformationsMoved: 0, inputTransformationsNone: 4, inputTransformationsReported: 6, requests: 10 }],
+    [{ inputTransformations: { [PREFIX]: 5 }, inputTransformationsMoved: 0, inputTransformationsNone: 4, inputTransformationsReported: 7, requests: 10 }],
     [
-      { at: hourAt(2), groups: [{ inputTransformations: { [PREFIX]: 2 }, inputTransformationsMoved: 0, inputTransformationsNone: 1, inputTransformationsReported: 0, requests: 3 }] },
+      { at: hourAt(2), groups: [{ inputTransformations: { [PREFIX]: 2 }, inputTransformationsMoved: 0, inputTransformationsNone: 1, inputTransformationsReported: 1, requests: 3 }] },
       { at: hourAt(1), groups: [{ inputTransformations: { [PREFIX]: 3 }, inputTransformationsMoved: 0, inputTransformationsNone: 3, inputTransformationsReported: 6, requests: 7 }] },
     ],
+    hourAt(1),
   );
   const missGroup = { cacheMissReasonHits: {}, cacheMissReasons: { messages_changed: 2, none: 1, system_changed: 1 }, requests: 10 };
   stubbed([missGroup], [{ at: hourAt(1), groups: [missGroup] }]);
@@ -25937,7 +25952,7 @@ await forView('/analytics', async () => {
   };
   const unreportedGot = { bars: unreported.bars, lines: unreported.lines };
   results.push({
-    name: '/analytics the dropped blocks card draws no share over a bucket with no reported count',
+    name: '/analytics the dropped blocks card draws no share over a range that reaches back past the hour from which the count is whole',
     ok: JSON.stringify(unreportedGot) === JSON.stringify(unreportedWant),
     missing: [JSON.stringify(unreportedGot)],
   });

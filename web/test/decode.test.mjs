@@ -1684,6 +1684,9 @@ test('analytics groups and points keep the histograms and reasons whole', () => 
   assert.equal(d.decodeAnalyticsGroup({ ...row, cost: { ...row.cost, cache_write_1h: 0.25 } }).cost.cacheWrite1h, 0.25, 'a group reads its one-hour write off the route');
   const points = fixture('analytics_series').points.map(d.decodeAnalyticsPoint);
   assert.ok(points.length >= 24 && isIso(points[0].at));
+  // The capture's first reported answer lands at 12:16:40Z on Oct 11, 2026, so the count is whole from the next hour.
+  assert.equal(d.decodeAnalyticsSeries(fixture('analytics_series')).inputTransformationsReportedFrom, '2026-10-11T13:00:00.000Z', 'the series reads the instant off the route');
+  assert.equal(d.decodeAnalyticsSeries({ ...fixture('analytics_series'), input_transformations_reported_from: null }).inputTransformationsReportedFrom, null, 'a ledger with no reported hour names no instant');
   // The Pro-week figures, the billed side and the plan counts read under the key grouping, where no share does.
   const wire = fixture('analytics_breakdown').rows.find((r) => r.key === 'desktop');
   const split = (c) => ({ cacheRead: c.cache_read, cacheWrite: c.cache_write, cacheWrite1h: c.cache_write_1h, cacheWrite5m: c.cache_write_5m, input: c.input, output: c.output, thinking: c.thinking });

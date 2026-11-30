@@ -24,7 +24,7 @@ import { compareOrderKeys, compareRequests, orderKeyOf, requestOrder, type Order
 import { movedFrom } from '@/lib/routingLog';
 import { WINDOW_HOURS, WINDOW_KEY } from '@/lib/windows';
 import { ACCOUNTS, NO_CREDENTIAL, QUOTA_HISTORY, USAGE_HOLD_SENTENCE, USAGE_RATE_LIMITED_IDS, accountById, blankAccountRow, cleanPollAt, featureGrantsOf, lastReadingOf, usageOf } from './accounts';
-import { RECONCILIATIONS, breakdownOf, burnOf, placementsOf, reconciliationsOf, refusalCategoriesOf, rewritesOf, selectsKey, seriesOf, unusedAllowanceOf, wholeHoursOf } from './analytics';
+import { RECONCILIATIONS, breakdownOf, burnOf, placementsOf, reconciliationsOf, refusalCategoriesOf, reportedFromOf, rewritesOf, selectsKey, seriesOf, unusedAllowanceOf, wholeHoursOf } from './analytics';
 import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpiringOf } from './attention';
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, repeatedId, sameConditions, withAttachments } from './guardrails';
@@ -1255,7 +1255,8 @@ export class MockApi implements Api {
   }
 
   getAnalyticsSeries(query: AnalyticsQuery) {
-    return latency(seriesOf(ledger().rollups, query));
+    const { rollups } = ledger();
+    return latency({ inputTransformationsReportedFrom: reportedFromOf(rollups), points: seriesOf(rollups, query) });
   }
 
   /**

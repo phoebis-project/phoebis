@@ -160,6 +160,8 @@ the first release, 0.1.0.
 - The Cache cell of a Sessions row reads the agent that the router's summary names. A row none of whose agents holds
   a recipe reads `no recipe`.
 - In the Cache warming details of a Sessions row, a recipe's line with no measured cache lifetime reads a dash in TTL.
+- The Dropped thinking blocks card of the Analytics view draws its uncovered state for a range that reaches back past
+  the first whole hour of the reported count.
 
 ## 0.1.0
 
