@@ -331,8 +331,8 @@ async fn a_lapsed_lease_marks_the_session_unattended_and_a_same_instance_start_r
         CompanionState::Silent,
         "the lapse leaves the session unattended, and the mod re-registers"
     );
-    // A silent companion says nothing about the recipe: the lapse is counted, and the views keep reading the
-    // reason the recipe's own last probe left.
+    // A silent companion says nothing about the recipe: the views keep reading the reason the recipe's own last
+    // probe left.
     assert_eq!(r.view("main").cause, reason);
     assert_eq!(r.engine.recipes(), armed);
     assert_eq!(
@@ -345,13 +345,6 @@ async fn a_lapsed_lease_marks_the_session_unattended_and_a_same_instance_start_r
         r.engine.sessions()[0].companion,
         CompanionState::Reporting,
         "the same instance re-adopted the session"
-    );
-    let counts = r.engine.reasons();
-    assert_eq!(
-        counts
-            .get(&phoebis_session_engine::Reason::LeaseExpired)
-            .copied(),
-        Some(1)
     );
 }
 

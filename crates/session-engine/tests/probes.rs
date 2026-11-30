@@ -1368,12 +1368,14 @@ async fn a_probe_exhaustion_pauses_the_recipe_and_a_gate_hold_leaves_it_armed() 
         (true, None, Reason::ProbeRetryLimit),
         "{status:?}"
     );
+    // The real request and the probe that met the 429.
+    assert_eq!(r.up.requests().len(), 2);
     // Past the accounts' reset the next real request selects one again.
     r.advance(5_000_000);
     r.step().await;
     assert_eq!(
-        r.engine.reasons().get(&Reason::ProbeRetryLimit).copied(),
-        Some(1),
+        r.up.requests().len(),
+        2,
         "no probe ran again after the ladder's pause"
     );
     r.observe("main").await;

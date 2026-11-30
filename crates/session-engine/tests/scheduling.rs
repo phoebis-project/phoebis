@@ -1546,13 +1546,7 @@ async fn the_session_expiry_discards_recipes_and_the_scheduler_ticks() {
         r.engine.sessions().is_empty(),
         "600 s past the last real request the session is gone"
     );
-    assert_eq!(
-        (
-            r.engine.stats().warming.retained_bytes,
-            r.engine.reasons().get(&Reason::SessionExpired).copied()
-        ),
-        (0, Some(1))
-    );
+    assert_eq!(r.engine.stats().warming.retained_bytes, 0);
     assert_eq!(r.engine.stats().sessions.entries, 0);
     let r = rig(RigSpec::default()).await;
     let scheduler = r.engine.spawn_scheduler();

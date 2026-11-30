@@ -482,8 +482,8 @@ async fn an_ended_session_and_an_expired_recipe_are_dropped_at_the_load_under_ex
     second.load_persisted().await;
 
     assert_eq!(
-        second.reasons().get(&Reason::ExpiredAtRestart).copied(),
-        Some(1)
+        view_of(&second, "session", "main").map(|main| main.cause),
+        Some(Reason::ExpiredAtRestart)
     );
     assert!(second.recipes_for("desktop", "session").is_empty());
     assert_eq!(
@@ -798,8 +798,8 @@ async fn the_anchor_pair_round_trips_in_the_last_prefix_and_the_open_windows_anc
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        second.reasons().get(&Reason::ExpiredAtRestart).copied(),
-        Some(1),
+        saved_field(&r, "session", "main", "reason"),
+        "expired_at_restart",
         "the load saved main's row again"
     );
     assert_eq!(
@@ -834,8 +834,8 @@ async fn the_previous_prompt_round_trips() {
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        second.reasons().get(&Reason::ExpiredAtRestart).copied(),
-        Some(1),
+        saved_field(&r, "session", "main", "reason"),
+        "expired_at_restart",
         "the load saved main's row again"
     );
     assert_eq!(
@@ -883,8 +883,8 @@ async fn a_row_saved_with_the_static_hash_and_tail_pair_loads_with_no_boundary_b
         (1, 1)
     );
     assert_eq!(
-        second.reasons().get(&Reason::ExpiredAtRestart).copied(),
-        Some(1),
+        saved_field(&r, "session", "main", "reason"),
+        "expired_at_restart",
         "the load saved main's row again"
     );
     for (field, saved) in [
@@ -1084,8 +1084,8 @@ async fn a_flush_after_the_recipe_ends_clears_its_sealed_body() {
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        second.reasons().get(&Reason::ExpiredAtRestart).copied(),
-        Some(1)
+        view_of(&second, "session", "main").map(|main| main.cause),
+        Some(Reason::ExpiredAtRestart)
     );
     assert_eq!(
         stored_body(&r, "main"),
@@ -1823,11 +1823,6 @@ async fn a_restart_under_smaller_limits_restores_the_newest_rows_and_disposes_th
             "{limits:?}"
         );
         assert_eq!(
-            second.reasons().get(&Reason::Evicted).copied(),
-            Some(1),
-            "{limits:?}"
-        );
-        assert_eq!(
             wasted(&r, 1).await,
             BTreeMap::from([("evicted".to_string(), 1)]),
             "the disposed recipe's probe is wasted under the eviction: {limits:?}"
@@ -1862,7 +1857,10 @@ async fn a_restart_under_smaller_limits_restores_the_newest_rows_and_disposes_th
         ),
         (2, 3, newer)
     );
-    assert_eq!(second.reasons().get(&Reason::Evicted).copied(), Some(1));
+    assert_eq!(
+        view_of(&second, "session", "main").map(|main| main.cause),
+        Some(Reason::Evicted)
+    );
     assert_eq!(
         wasted(&r, 1).await,
         BTreeMap::from([("evicted".to_string(), 1)])
@@ -2060,7 +2058,6 @@ async fn a_subagent_past_the_agent_limit_is_disposed_alone_and_its_unanswered_pr
         (1, 1, main_bytes),
         "the session and its main agent load"
     );
-    assert_eq!(second.reasons().get(&Reason::Evicted).copied(), Some(1));
     assert_eq!(
         wasted(&r, 1).await,
         BTreeMap::from([("evicted".to_string(), 1)]),
@@ -4363,8 +4360,8 @@ async fn a_loads_settlement_waits_out_a_failed_save_and_goes_out_with_the_save_t
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        second.reasons().get(&Reason::ExpiredAtRestart).copied(),
-        Some(1)
+        view_of(&second, "session", "main").map(|main| main.cause),
+        Some(Reason::ExpiredAtRestart)
     );
     settle_ledger(&r, &mut marks).await;
     assert_eq!(

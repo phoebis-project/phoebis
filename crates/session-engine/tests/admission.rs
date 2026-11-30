@@ -124,11 +124,6 @@ async fn admission_needs_the_pool_toggle_and_no_key_opt_out() {
         (r.view("main").cause, r.view("main").next_probe_at),
         (Reason::KeepaliveOff, None)
     );
-    assert_eq!(
-        r.engine.reasons().get(&Reason::KeepaliveOff).copied(),
-        Some(1),
-        "the refusal is counted once, at the arrival"
-    );
     let mut pool = r.h.store.pool("main").unwrap().unwrap();
     pool.keepalive_json = serde_json::to_string(&RigSpec::default().policy).unwrap();
     r.h.store
@@ -433,10 +428,7 @@ async fn a_replaced_registration_and_a_foreign_instance_header_are_not_retained(
         ),
         (Some(Lifecycle::Registered), None)
     );
-    assert_eq!(
-        r.engine.reasons().get(&Reason::InstanceMismatch).copied(),
-        Some(1)
-    );
+    assert_eq!(r.engine.stats().warming.instance_mismatches, 1);
     r.observe("main").await;
     assert_eq!(
         r.view("main").cause,
@@ -478,8 +470,8 @@ async fn a_replaced_registration_and_a_foreign_instance_header_are_not_retained(
         (armed.cause, armed.next_probe_at, retained)
     );
     assert_eq!(
-        r.engine.reasons().get(&Reason::InstanceMismatch).copied(),
-        Some(2),
+        r.engine.stats().warming.instance_mismatches,
+        2,
         "once more than the earlier mismatch"
     );
 }
@@ -529,8 +521,8 @@ async fn a_sessions_first_instance_mismatch_logs_one_warning_naming_the_session_
         "the line names no instance id: {text}"
     );
     assert_eq!(
-        r.engine.reasons().get(&Reason::InstanceMismatch).copied(),
-        Some(3),
+        r.engine.stats().warming.instance_mismatches,
+        3,
         "the global count takes every mismatch"
     );
     let refused = r
@@ -561,8 +553,8 @@ async fn a_request_naming_another_instance_after_the_holders_lease_lapsed_arms_i
         "the request arms its recipe as the holder's would"
     );
     assert_eq!(
-        r.engine.reasons().get(&Reason::InstanceMismatch).copied(),
-        None,
+        r.engine.stats().warming.instance_mismatches,
+        0,
         "a request past the lease counts no mismatch"
     );
     // The holder's next registration renews its lease and binds the session to the holder's instance, so the other
@@ -570,10 +562,7 @@ async fn a_request_naming_another_instance_after_the_holders_lease_lapsed_arms_i
     r.reregister().await;
     r.engine
         .observe(from_instance(&r, "r-second", "session", "second"));
-    assert_eq!(
-        r.engine.reasons().get(&Reason::InstanceMismatch).copied(),
-        Some(1)
-    );
+    assert_eq!(r.engine.stats().warming.instance_mismatches, 1);
 }
 
 #[tokio::test]
@@ -598,10 +587,7 @@ async fn a_request_naming_another_instance_within_a_restored_sessions_window_cha
         (after.0.cause, after.0.next_probe_at, after.1),
         (before.0.cause, before.0.next_probe_at, before.1)
     );
-    assert_eq!(
-        r.engine.reasons().get(&Reason::InstanceMismatch).copied(),
-        Some(1)
-    );
+    assert_eq!(r.engine.stats().warming.instance_mismatches, 1);
 }
 
 #[tokio::test]
@@ -1307,31 +1293,16 @@ async fn a_burst_of_feature_calls_raises_no_gap_in_the_engine() {
 }
 
 #[tokio::test]
-async fn reason_counters_measure_the_gates_and_survive_close() {
+async fn an_oversized_request_reads_too_large_the_next_schedules_and_close_drops_every_agent() {
     let mut r = rig(RigSpec::default()).await;
     // Past the relay's 32 MiB body bound, the largest body a recipe may retain.
     let oversized = format!(r#"{{"pad":"{}"}}"#, "x".repeat(32 << 20));
     r.engine
         .observe(r.observed("oversized", "main", &oversized));
-    assert_eq!(
-        r.engine.reasons().get(&Reason::RequestTooLarge).copied(),
-        Some(1)
-    );
+    assert_eq!(r.view("main").cause, Reason::RequestTooLarge);
     r.observe("main").await;
-    assert!(
-        r.engine
-            .reasons()
-            .get(&Reason::Scheduled)
-            .copied()
-            .unwrap_or(0)
-            > 0
-    );
+    assert_eq!(r.view("main").cause, Reason::Scheduled);
     r.engine.close();
-    assert_eq!(
-        r.engine.reasons().get(&Reason::RequestTooLarge).copied(),
-        Some(1),
-        "close keeps the counters"
-    );
     assert_eq!(r.engine.stats().warming.retained_bytes, 0);
     assert_eq!(r.engine.stats().sessions.agents, 0);
 }
