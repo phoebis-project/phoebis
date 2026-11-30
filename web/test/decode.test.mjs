@@ -70,22 +70,33 @@ test('an account decodes with its windows, plan, pool, and models', () => {
 });
 
 test("an account decodes its slow-down and each window's demand, and an api_key account reads null", () => {
+  const accounts = fixture('accounts').accounts;
+  const slowedRow = accounts.find((a) => a.id === 'slowed-plan');
+  const captured = d.decodeAccount(slowedRow);
+  assert.deepEqual(
+    captured.slowDown,
+    { factor: 0.4430979057915315, holdMs: 60_000, ramp: 0.6666666666666666, since: '2026-10-11T11:56:40.000Z', speed: 1, stretchMs: 4_677_978, stretchProjection: 1.1143452326566519, thresholdMs: 600_000 },
+    'the captured entry of the slowed account',
+  );
+  assert.deepEqual(captured.windows.map((w) => [w.id, w.demand]), [['5h', 0.07448779556871143]], 'the demand on the slowed account\'s one window');
+  assert.equal(d.decodeAccount({ ...slowedRow, slow_down: { ...slowedRow.slow_down, since: null } }).slowDown.since, null, 'an entry outside a span names no start');
+  // The captured entry runs at a speed of 1, the figure a missing member decodes to, and its one window reads one
+  // figure as its burn and its demand, with no Fable window beside it. So this entry holds a speed apart from 1, and
+  // its account's windows a demand apart from the burn and a Fable window.
   const body = fixture('account');
-  const since = 1_791_717_520_000;
   const five = body.windows.find((w) => w.id === 'five_hour');
   const wire = {
     ...body,
-    slow_down: { factor: 0.5, hold_ms: 120_000, since, speed: 0.6, stretch_ms: 2_520_000, stretch_projection: 0.93, threshold_ms: 1_800_000 },
+    slow_down: { factor: 0.5, hold_ms: 120_000, since: 1_791_717_520_000, speed: 0.6, stretch_ms: 2_520_000, stretch_projection: 0.93, threshold_ms: 1_800_000 },
     windows: body.windows.map((w) => (w === five ? { ...five, burn: 0.085, demand: 0.17, horizon: five.resets_at, projection: 0.81 } : w)),
   };
   const slowed = d.decodeAccount(wire);
-  assert.deepEqual(slowed.slowDown, { factor: 0.5, holdMs: 120_000, ramp: null, since: new Date(since).toISOString(), speed: 0.6, stretchMs: 2_520_000, stretchProjection: 0.93, thresholdMs: 1_800_000 });
+  assert.equal(slowed.slowDown.speed, 0.6, 'the speed the entry sends');
   assert.deepEqual(slowed.windows.map((w) => [w.id, w.demand]), [['5h', 0.17], ['7d', null], ['seven_day_opus', null]], 'the demand where the route projects one');
   assert.equal(slowed.fableWindow.demand, 0);
-  assert.equal(d.decodeAccount({ ...wire, slow_down: { ...wire.slow_down, since: null } }).slowDown.since, null, 'an entry outside a span names no start');
-  const captured = d.decodeAccount(body);
-  assert.deepEqual([captured.slowDown, captured.windows.map((w) => w.demand)], [null, [null, null, null]], 'the captured account is read by no pinned selection');
-  const keyed = fixture('accounts').accounts.find((a) => a.kind === 'api_key');
+  const unslowed = d.decodeAccount(accounts.find((a) => a.id === 'business'));
+  assert.deepEqual([unslowed.slowDown, unslowed.windows.map((w) => w.demand)], [null, [null, null, null]], 'an account that no pool slows is read by no pinned selection');
+  const keyed = accounts.find((a) => a.kind === 'api_key');
   assert.equal(d.decodeAccount(keyed).slowDown, null, 'an api_key account has no slow-down');
   const { slow_down: _s, ...bare } = body;
   const { demand: _d, ...unprojected } = five;
@@ -733,14 +744,16 @@ test('a session sent with no last use reads its last request as its last use', (
 });
 
 test("a session reads its pin's open mark and the instant its pin was written on its account", () => {
-  // No other check reads the mark's keys and `pinned_at`: the captured rows carry no mark, `mock-sync` takes any mock
-  // value against a decoded null, and the mock's rows reach the pages without the decoder.
-  const row = fixture('sessions').sessions[0];
-  assert.equal(d.decodeSession(row).mark, null, 'as the route answers it');
-  const s = d.decodeSession({ ...row, mark: { at: 1_791_720_000_000, on: 'studio', window: 'five_hour' }, pinned_at: 1_791_719_100_000 });
+  // No other check reads the mark's keys and a row's `pinned_at`: the shape check of `mock-sync` reads the first
+  // captured row, whose mark is null, and takes any mock value against a decoded null, and the mock's rows reach the
+  // pages without the decoder.
+  const rows = fixture('sessions').sessions;
+  assert.equal(d.decodeSession(rows[0]).mark, null, 'as the route answers it');
+  const s = d.decodeSession(rows.find((r) => r.session_id === 's-marked' && r.agent_id === 'main'));
   assert.deepEqual(
     { mark: s.mark, pinnedAt: s.pinnedAt },
-    { mark: { at: '2026-10-11T12:00:00.000Z', on: 'studio', window: 'five_hour' }, pinnedAt: '2026-10-11T11:45:00.000Z' },
+    { mark: { at: '2026-10-10T10:20:40.000Z', on: 'business', window: 'seven_day_fable' }, pinnedAt: '2026-10-10T10:16:42.000Z' },
+    'the marked row as the route answers it',
   );
 });
 
@@ -2467,13 +2480,23 @@ test("a session row reads main's effort and every agent line with all its member
 
 test("a session row and its line decode the round's three facts", () => {
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
-  // Each figure differs from every other, so a member read under its neighbor's wire name reads another's figure.
-  const { burn_at: _b, ...sent } = agentLine('7b2e', 'claude-haiku-4-5', { fast: true, move_cost: 0.0004, move_drop_cost: 0.0003, move_drop_size: 2_000, move_size: 14_000 });
-  const s = d.decodeSession({ ...row, agent_contexts: [sent], ended: true, fast: true, move_cost: 0.0021, move_drop_cost: 0.0011, move_drop_size: 8_000, move_size: 31_000 });
+  // The built row and its line carry the end, which no captured row reads true, and a move's cost and size, each figure
+  // apart from every other, so a member read under its neighbor's wire name reads another's figure. The captured rows
+  // carry the fast flag where it reads true, since a flag missing from the wire reads null on a row and false on a
+  // line, and the drop's two figures.
+  const { burn_at: _b, ...sent } = agentLine('7b2e', 'claude-haiku-4-5', { move_cost: 0.0004, move_size: 14_000 });
+  const s = d.decodeSession({ ...row, agent_contexts: [sent], ended: true, move_cost: 0.0021, move_size: 31_000 });
   const [line] = s.agentContexts;
+  assert.deepEqual([s.ended, s.moveCost, s.moveSize, line.moveCost, line.moveSize], [true, 0.0021, 31_000, 0.0004, 14_000]);
+  const sessions = fixture('sessions').sessions.map(d.decodeSession);
+  const rowOf = (session) => sessions.find((r) => r.sessionId === session && r.agentId === 'main');
+  const mainLine = (r) => r.agentContexts.find((c) => c.agentId === 'main');
+  const fast = rowOf('s-fast');
+  const dropped = rowOf('s-dropped');
   assert.deepEqual(
-    [s.ended, s.fast, s.moveCost, s.moveDropCost, s.moveDropSize, s.moveSize, line.fast, line.moveCost, line.moveDropCost, line.moveDropSize, line.moveSize],
-    [true, true, 0.0021, 0.0011, 8_000, 31_000, true, 0.0004, 0.0003, 2_000, 14_000],
+    [fast.fast, mainLine(fast).fast, dropped.moveDropCost, dropped.moveDropSize, mainLine(dropped).moveDropCost, mainLine(dropped).moveDropSize],
+    [true, true, 0.01, 36_000, 0.01, 36_000],
+    'the fast and the dropped rows and their lines as the route answers them',
   );
 });
 
@@ -2494,12 +2517,18 @@ test('an agent line reads null for each nullable member the route sends as null,
 });
 
 test("a pool's pin decodes each nullable member as the capture holds it", () => {
-  // A member read under another wire name decodes null, which the sync table's shape check passes, so each member is
-  // held to the first captured row that holds a value for it.
+  // A member read under another wire name decodes null, and a flag false, which the sync table's shape check passes,
+  // so each member is held to a captured row that holds a value for it, and each flag to a pin where it reads true.
   const pins = fixture('pool_pins').pins.map(d.decodePoolPin);
   assert.deepEqual(
     { burn: pins[3].burn, burnAt: pins[9].burnAt, burnUnit: pins[3].burnUnit, burnWindow: pins[3].burnWindow, moveCost: pins[9].moveCost, moveSize: pins[9].moveSize, warmUntil: pins[3].warmUntil },
     { burn: 0, burnAt: '2026-10-11T12:16:40.000Z', burnUnit: 'window_share', burnWindow: 'five_hour', moveCost: 0.0010833333333333333, moveSize: 52_000, warmUntil: '2026-10-11T12:21:40.000Z' },
+  );
+  const pin = (session) => pins.find((p) => p.sessionId === session && p.agentId === 'main');
+  assert.deepEqual(
+    { accountBound: pin('s-bound').accountBound, fast: pin('s-fast').fast, mark: pin('s-marked').mark, moveDropCost: pin('s-dropped').moveDropCost, moveDropSize: pin('s-dropped').moveDropSize },
+    { accountBound: true, fast: true, mark: { at: '2026-10-10T10:20:40.000Z', on: 'business', window: 'seven_day_fable' }, moveDropCost: 0.01, moveDropSize: 36_000 },
+    'the bound, the fast, the marked and the dropped pins as the route answers them',
   );
 });
 
@@ -2722,6 +2751,8 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   // The stem's flag reads false, which a read under another wire name decodes as null.
   assert.equal(sessions.find((s) => s.sessionId === 's-fixture').accountBound, false, 'the pinned row reads the flag the stem holds');
   assert.equal(sessions.find((s) => s.sessionId === 's-fixture').agentContexts.find((c) => c.agentId === 'main').accountBound, false, 'the main line reads the flag the stem holds');
+  // A line's flag reads false where the wire lacks it, so the bound line's true is the read that a renamed flag fails.
+  assert.equal(sessions.find((s) => s.sessionId === 's-bound' && s.agentId === 'main').agentContexts.find((c) => c.agentId === 'main').accountBound, true, 'the bound line reads the flag the stem holds');
   assert.equal(sessions.find((s) => s.sessionId === 's0').historical, true, 'the row of an earlier holder of the same key id reads historical');
   assert.equal(s1.keyGeneration, fixture('sessions').sessions.find((s) => s.session_id === 's1').key_generation, 'the live holder names the generation its key row carries');
   assert.equal(s1.companion, 'reporting');
