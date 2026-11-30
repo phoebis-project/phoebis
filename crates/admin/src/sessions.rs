@@ -113,8 +113,10 @@ pub(crate) struct Session {
     pub warm: Option<bool>,
     /// The context of the row's pin, the main agent's conversation pin where it holds one: its last turn's prompt in
     /// tokens, cache reads and writes included. A pin that carries the compaction mark keeps its compaction call's
-    /// prompt until the agent's next turn, and a pin that a move or a failover placed holds its source pin's last
-    /// prompt until its own first turn. Any other pin reads 0 before its first turn.
+    /// prompt until the agent's next turn. A pin that a move rule or a failover placed holds its source pin's last
+    /// prompt until its own first turn, as does one that follows a deleted account's pin and one that a fallback credit
+    /// token took off a live pin's account, unless that account is past its subscription end. Any other pin reads 0
+    /// before its first turn.
     pub last_input_tokens: Option<u64>,
     /// The effective effort of the last turn on the row's pin, the word as the client sent it, null where it named none
     /// and on a row with no pin. A token count and an auxiliary call leave it.
@@ -246,8 +248,10 @@ pub(crate) struct AgentContext {
     /// The pin's effort, as the row's `effort` reads it.
     pub effort: Option<String>,
     /// The pin's last turn's prompt in tokens, cache reads and writes included. A pin that carries the compaction mark
-    /// keeps its compaction call's prompt until the agent's next turn, and a pin that a move or a failover placed holds
-    /// its source pin's last prompt until its own first turn. Any other pin reads 0 before its first turn.
+    /// keeps its compaction call's prompt until the agent's next turn. A pin that a move rule or a failover placed
+    /// holds its source pin's last prompt until its own first turn, as does one that follows a deleted account's pin
+    /// and one that a fallback credit token took off a live pin's account, unless that account is past its subscription
+    /// end. Any other pin reads 0 before its first turn.
     pub last_input_tokens: u64,
     /// The cache TTL in force at the pin's last refresh.
     pub cache_ttl_ms: i64,

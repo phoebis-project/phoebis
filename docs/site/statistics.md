@@ -84,10 +84,11 @@ carried one. The attempt also carries the prompt size of the session's previous 
 halves, where the selection landed on that request's account in a turn the router read as none of `compacted`,
 `lane_changed` and `static_restart`, other than the turn that confirms a compaction. The size is the last prompt of the
 pin the selection read: a pin that carries the compaction mark keeps its compaction call's prompt until the agent's next
-turn, and a pin that a move or a failover placed holds its source pin's last prompt until its own first turn. No dollar
-is stored: every price is computed when it is read, from these counts, at the price revision in force when the request
-arrived, in the hourly sums too while the request's row is kept. An hour whose request rows the purge took prices whole
-at the revision in force at the end of the hour.
+turn. A pin that a move rule or a failover placed holds its source pin's last prompt until its own first turn, as does
+one that follows a deleted account's pin and one that a fallback credit token took off a live pin's account, unless that
+account is past its subscription end. No dollar is stored: every price is computed when it is read, from these counts,
+at the price revision in force when the request arrived, in the hourly sums too while the request's row is kept. An hour
+whose request rows the purge took prices whole at the revision in force at the end of the hour.
 
 The hourly rollup counts a request once under each kind its serving attempt lists, with three counts of their own: the
 moved requests whose answer listed a block under an account reason (`end_user_binding_mismatch` or

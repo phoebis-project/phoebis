@@ -290,10 +290,12 @@ pub(crate) struct Attempt {
     pub cache_miss_reason: Option<String>,
     /// The prompt size of the session's previous request, the pin's `last_input_tokens` as the selection handed it on,
     /// which the expiry count halves. A pin that carries the compaction mark keeps its compaction call's prompt until
-    /// the agent's next turn, and a pin that a move or a failover placed holds its source pin's last prompt until its
-    /// own first turn. Null where the selection landed off the account of the pin it read, for a turn read as
-    /// compacted, on another cache lane or restarted, for the turn that confirms a compaction without the header, for
-    /// any other pin with no usage report yet, and for an attempt recorded before the router kept it.
+    /// the agent's next turn. A pin that a move rule or a failover placed holds its source pin's last prompt until its
+    /// own first turn, as does one that follows a deleted account's pin and one that a fallback credit token took off a
+    /// live pin's account, unless that account is past its subscription end. Null where the selection landed off the
+    /// account of the pin it read, for a turn read as compacted, on another cache lane or restarted, for the turn that
+    /// confirms a compaction without the header, for any other pin with no usage report yet, and for an attempt
+    /// recorded before the router kept it.
     pub previous_input_tokens: Option<u64>,
     /// Whether the pin's cache entry was past its lifetime when the selection read it, before the request's own
     /// refresh. Null where the selection handed no size on and for an attempt recorded before the router kept it.
