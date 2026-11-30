@@ -2894,7 +2894,7 @@ function expiries(): EventSeed[] {
     {
       accountId: written.accountId,
       at: iso(at + written.ttlMs),
-      detail: { cause: 'ttl', deepest: { depth: written.depth, prefix_tokens: written.prefixTokens, tier: written.tier, ttl_ms: written.ttlMs, written_at: at }, entries: 1, lane: laneOf(r), root: r.sessionId },
+      detail: { cause: 'ttl', deepest: { account_id: written.accountId, depth: written.depth, prefix_tokens: written.prefixTokens, tier: written.tier, ttl_ms: written.ttlMs, written_at: at }, entries: 1, lane: laneOf(r), root: r.sessionId },
       keyId: r.keyId,
       kind: 'warm_prefix_expired',
       model: r.canonicalModel,
