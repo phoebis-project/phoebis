@@ -745,17 +745,21 @@ test('a session sent with no last use reads its last request as its last use', (
 });
 
 test("a session reads its pin's open mark and the instant its pin was written on its account", () => {
-  // No other check reads the mark's keys and a row's `pinned_at`: the shape check of `mock-sync` reads the first
+  // No other check reads a session row's mark and its `pinned_at`: the shape check of `mock-sync` reads the first
   // captured row, whose mark is null, and takes any mock value against a decoded null, and the mock's rows reach the
   // pages without the decoder.
   const rows = fixture('sessions').sessions;
   assert.equal(d.decodeSession(rows[0]).mark, null, 'as the route answers it');
-  const s = d.decodeSession(rows.find((r) => r.session_id === 's-marked' && r.agent_id === 'main'));
+  const marked = rows.find((r) => r.session_id === 's-marked' && r.agent_id === 'main');
+  const s = d.decodeSession(marked);
   assert.deepEqual(
     { mark: s.mark, pinnedAt: s.pinnedAt },
     { mark: { at: '2026-10-10T10:20:40.000Z', on: 'business', window: 'seven_day_fable' }, pinnedAt: '2026-10-10T10:16:42.000Z' },
     'the marked row as the route answers it',
   );
+  // The captured row's `pinned_at` and `last_refresh_at` are one instant, so the captured read cannot part them, and
+  // this copy sets the pin's instant apart from each other instant of the row.
+  assert.equal(d.decodeSession({ ...marked, pinned_at: 1_791_627_340_000 }).pinnedAt, '2026-10-10T10:15:40.000Z', 'a pin written apart from its last refresh');
 });
 
 test('a session spend part reads the dollars each serving account billed', () => {
@@ -2756,6 +2760,8 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   // The stem's flag reads false, which a read under another wire name decodes as null.
   assert.equal(sessions.find((s) => s.sessionId === 's-fixture').accountBound, false, 'the pinned row reads the flag the stem holds');
   assert.equal(sessions.find((s) => s.sessionId === 's-fixture').agentContexts.find((c) => c.agentId === 'main').accountBound, false, 'the main line reads the flag the stem holds');
+  // The bound row's `ended` and `fast` read false, so its true fails a read under either sibling's wire name.
+  assert.equal(sessions.find((s) => s.sessionId === 's-bound' && s.agentId === 'main').accountBound, true, 'the bound row reads the flag the stem holds');
   // A line's flag reads false where the wire lacks it, so the bound line's true is the read that a renamed flag fails.
   assert.equal(sessions.find((s) => s.sessionId === 's-bound' && s.agentId === 'main').agentContexts.find((c) => c.agentId === 'main').accountBound, true, 'the bound line reads the flag the stem holds');
   assert.equal(sessions.find((s) => s.sessionId === 's0').historical, true, 'the row of an earlier holder of the same key id reads historical');
