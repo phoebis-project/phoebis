@@ -43,7 +43,8 @@ impl Lifecycle {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct RecipeView {
-    /// The account the agent is pinned to.
+    /// The account the agent is pinned to. Under `pin_moved` it still names the account the recipe was last answered
+    /// on, whatever the pin names now, and it is null for a record restored from before agents carried an incarnation.
     pub account_id: Option<String>,
     pub agent_id: String,
     /// The agent's lifecycle word, `registered` for a record busy awaiting a real request since it registered or

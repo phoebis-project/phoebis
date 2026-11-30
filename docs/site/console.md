@@ -1968,41 +1968,41 @@ over a table with a row per scored account. On a request of a model without a we
 carries the one chip that decided it (`429 on 5h until 14:55`, `model 404 until 15:24 for claude-opus-5`, `budget $1.10
 of $5.00`, `5h spent until 15:42`, `spend cap reached until 00:00`), whose hover says why the member was passed over, on
 a spent member with the reset it waits for (`its 5h window spent until 15:42`, `at its spend cap until 00:00`), and
-beside it a badge for a destination the gate read that did not fit, `rewrite only` or `least bad` in the warning tone
-and `ending` neutral, or `window spent` in the Pools card's tone for a placement's member that has no allowance left. A
-cooldown chip names the scope its words leave out after the reset, the model a cooldown holds. On the walk's exhausted
-line a chip reads its member's row words and hover where the member's own obstacle carries the chip's name, such as `429
-on 5h until 15:42`, a chip whose member's obstacle is another reads the partition's word where its name is a
-partition's, such as `window spent` where a plan window or a model's week passed the member over, and the obstacle's
-label otherwise, and an operator chip reads its member's state words whatever the row's obstacle is. Three folds,
-"Request facts", "Pin and warmth" (a record that pins nothing reads why: classifier, not looked up or pinning off, and a
-pin that carries them reads Cycle and Slowed until) and `Settings in force since {time}` (which a guardrail's attach to
-or detach from the pool moves too, since the fence re-reads the pool's settings), stay closed until opened. In Pin and
-warmth, a stamped pin's Shed mark names the account it left, `shed from` after a shedding round and `failed over from`
-after a failover's landing, with the instant. The settings fold lists the pool's twenty-six settings in the card's order
-with Load shedding and Slow-down reading `on` or `off`, Stretch and Hold as spans, Return to plan as its word and Return
-dwell as a span or `at once` at 0, or "The key and its pool had left the registry". A refused record, which no pool
-setting entered, draws no settings fold, a guardrail block's among them, whose Admission line and Answer row carry
-`guardrail blocked` and the guardrail's name as a second chip. A record written before a setting existed reads `not
-recorded` for it, Load shedding, 5-hour ceiling and Weekly ceiling on a version 1 record and the five slow-down and
-return-to-plan settings on an older version 2 record. A record written before the router recorded Shed on the Fable
-reservation draws no row for that setting, so it lists twenty-five. A version 1 record lists after its twenty-five, each
-marked `(then)`, the three settings it carried that a later record does not. A record that carries the one ceiling a
-pool held before its 5-hour and weekly ceilings split reads that fraction on both the 5-hour ceiling and the Weekly
-ceiling rows. "Outcome" lists the pin written, the reservation (the account, the share per window and the expiry), the
-cache-map entries the answer wrote (`pending` until it ends), the cache read with the TTL tier of its deepest entry,
-over the promised prefix where the rung promised one and over the whole prompt, the read, the write and the input, where
-it promised none, the hold, reading `for the reset at {time}` where the request waited for a reset, or `for the
-slow-down until {time}` with the chips `speed 0.5x`, `stretch 42 min of 30 min`, `bound 2 min` and `cycle 20 s` where
-the slow-down held it, or `for the rewrite in flight of {request} until {time}` with `bound 2 min` where it waited for a
-moved pin's first head, a Cause on a failover's landing or a move with a cause (`429 on 5h` or `fast lane 429` for a
-cooldown, `re-auth required by credential refused` for a mark), the answer an exhaustion or a refusal gave, and the
-spend against a budget. With four entries or more, the cache-map row draws one chip per tier with its count and depth
-range, such as `message ×11 depth 1 to 11`, then its three deepest message depths, and its control "All {n} entries"
-lists every entry until "Latest 3" folds them again. The foot offers the three widenings after "Widen to", this minute,
-this session and this account, names the record's version as `Record v{n}`, and "Copy as JSON" copies the record route's
-answer whole. A record the retention purged reads "The record left with the retention", and one still loading "Loading
-the record".
+beside it a badge for a member whose fit fell short, on a placement's own member and on a move's destination alike,
+`rewrite only` or `least bad` in the warning tone and `ending` neutral, or `window spent` in the Pools card's tone for a
+placement's member that has no allowance left. A cooldown chip names the scope its words leave out after the reset, the
+model a cooldown holds. On the walk's exhausted line a chip reads its member's row words and hover where the member's
+own obstacle carries the chip's name, such as `429 on 5h until 15:42`, a chip whose member's obstacle is another reads
+the partition's word where its name is a partition's, such as `window spent` where a plan window or a model's week
+passed the member over, and the obstacle's label otherwise, and an operator chip reads its member's state words whatever
+the row's obstacle is. Three folds, "Request facts", "Pin and warmth" (a record that pins nothing reads why: classifier,
+not looked up or pinning off, and a pin that carries them reads Cycle and Slowed until) and `Settings in force since
+{time}` (which a guardrail's attach to or detach from the pool moves too, since the fence re-reads the pool's settings),
+stay closed until opened. In Pin and warmth, a stamped pin's Shed mark names the account it left, `shed from` after a
+shedding round and `failed over from` after a failover's landing, with the instant. The settings fold lists the pool's
+twenty-six settings in the card's order with Load shedding and Slow-down reading `on` or `off`, Stretch and Hold as
+spans, Return to plan as its word and Return dwell as a span or `at once` at 0, or "The key and its pool had left the
+registry". A refused record, which no pool setting entered, draws no settings fold, a guardrail block's among them,
+whose Admission line and Answer row carry `guardrail blocked` and the guardrail's name as a second chip. A record
+written before a setting existed reads `not recorded` for it, Load shedding, 5-hour ceiling and Weekly ceiling on a
+version 1 record and the five slow-down and return-to-plan settings on an older version 2 record. A record written
+before the router recorded Shed on the Fable reservation draws no row for that setting, so it lists twenty-five. A
+version 1 record lists after its twenty-five, each marked `(then)`, the three settings it carried that a later record
+does not. A record that carries the one ceiling a pool held before its 5-hour and weekly ceilings split reads that
+fraction on both the 5-hour ceiling and the Weekly ceiling rows. "Outcome" lists the pin written, the reservation (the
+account, the share per window and the expiry), the cache-map entries the answer wrote (`pending` until it ends), the
+cache read with the TTL tier of its deepest entry, over the promised prefix where the rung promised one and over the
+whole prompt, the read, the write and the input, where it promised none, the hold, reading `for the reset at {time}`
+where the request waited for a reset, or `for the slow-down until {time}` with the chips `speed 0.5x`, `stretch 42 min
+of 30 min`, `bound 2 min` and `cycle 20 s` where the slow-down held it, or `for the rewrite in flight of {request} until
+{time}` with `bound 2 min` where it waited for a moved pin's first head, a Cause on a failover's landing or a move with
+a cause (`429 on 5h` or `fast lane 429` for a cooldown, `re-auth required by credential refused` for a mark), the answer
+an exhaustion or a refusal gave, and the spend against a budget. With four entries or more, the cache-map row draws one
+chip per tier with its count and depth range, such as `message ×11 depth 1 to 11`, then its three deepest message
+depths, and its control "All {n} entries" lists every entry until "Latest 3" folds them again. The foot offers the three
+widenings after "Widen to", this minute, this session and this account, names the record's version as `Record v{n}`, and
+"Copy as JSON" copies the record route's answer whole. A record the retention purged reads "The record left with the
+retention", and one still loading "Loading the record".
 
 An event row opens to a panel of pairs: When to the second, the account and the pool as links, then the kind's own
 pairs. An event that names a request ends with "Source request", which opens the log on that request a quarter hour
@@ -2027,23 +2027,24 @@ Warmth, Burn, Last prompt, Thinking dropped as the thinking the pin's move would
 weighed at the output's weight beside the rewrite, with a dash for a pin that states none and no column on a round
 stored before the figure, Rewrite as the share of the chosen week the pin's rewrite takes, `0.111% Ultra week`, with
 `compared on the 7-day window` on hover naming the window the pick compared on, or on an earlier build's round, which
-names no unit, the figure as stored under its old label, Destination, Mark), Skipped (one chip per pin, its session and
-its reason, `off window` for a pin whose model does not draw the window that fired, `Fable model` for a Fable pin of a
-round the reservation fired, which the round leaves where it is, `ended` for a pin whose agent ended before the round
-read it, `no burn` for a pin with no priced burn on the fired window, and `sliver` for a pin the round left warm under
-its Mark share), Planned destinations, Outcome (`marked 2`, `nothing to mark: no runway`, `nothing to mark: sliver`, or,
-for a round that walked no pin, the word of the pin it left out, such as `nothing to mark: off window`), Next round
-after, Dwell and Survive a restart. A mark cleared panel reads the pin, Reason (`healed: the 5h projection read 91%
-under the wall` where the heal's horizon was the window's reset or the account's end and at the five-hour bound on a
-window whose ceiling is the wall, and `under the ceiling` at the five-hour bound on a window whose ceiling stands under
-it, `healed: the stretch read 24 min under the threshold 30 min` for a mark the stretch made, `moved` or `released`),
-Marked (when, on which account) and Standing for, and a reservation expired panel reads Request, Attempt, Cause,
-Reserved (`5h 10.4%`, `7d 1.2%`), Held for and the Effect `the booked share left the account's prediction`. A slow-down
-started panel reads Speed (`0.5x`), Stretch (`42 min of 30 min`, the threshold after `of`), Demand (`12.0 %/h`), Reset
-and the Effect `requests of the account's sessions wait their cycle times the slow-down up to the hold`, and a slow-down
-ended panel Lasted, Slowest (`0.35x`), Held (the waits of the span's holds summed, with the count of the holds beside
-it, labeled "holds") and the Effect `requests of the account's sessions pass unheld again`. Held can pass Lasted, since
-the span's holds can overlap and one hold can outlast the factor's return. The kinds and what each row records:
+names no rewrite unit, the figure as stored under its old label, Destination, Mark), Skipped (one chip per pin, its
+session and its reason, `off window` for a pin whose model does not draw the window that fired, `Fable model` for a
+Fable pin of a round the reservation fired, which the round leaves where it is, `ended` for a pin whose agent ended
+before the round read it, `no burn` for a pin with no priced burn on the fired window, and `sliver` for a pin the round
+left warm under its Mark share), Planned destinations, Outcome (`marked 2`, `nothing to mark: no runway`, `nothing to
+mark: sliver`, or, for a round that walked no pin, the word of the pin it left out, such as `nothing to mark: off
+window`), Next round after, Dwell and Survive a restart. A mark cleared panel reads the pin, Reason (`healed: the 5h
+projection read 91% under the wall` where the heal's horizon was the window's reset or the account's end and at the
+five-hour bound on a window whose ceiling is the wall, and `under the ceiling` at the five-hour bound on a window whose
+ceiling stands under it, `healed: the stretch read 24 min under the threshold 30 min` for a mark the stretch made,
+`moved` or `released`), Marked (when, on which account) and Standing for, and a reservation expired panel reads Request,
+Attempt, Cause, Reserved (`5h 10.4%`, `7d 1.2%`), Held for and the Effect `the booked share left the account's
+prediction`. A slow-down started panel reads Speed (`0.5x`), Stretch (`42 min of 30 min`, the threshold after `of`),
+Demand (`12.0 %/h`), Reset and the Effect `requests of the account's sessions wait their cycle times the slow-down up to
+the hold`, and a slow-down ended panel Lasted, Slowest (`0.35x`), Held (the waits of the span's holds summed, with the
+count of the holds beside it, labeled "holds") and the Effect `requests of the account's sessions pass unheld again`.
+Held can pass Lasted, since the span's holds can overlap and one hold can outlast the factor's return. The kinds and
+what each row records:
 
 | Event | What it records |
 | --- | --- |
