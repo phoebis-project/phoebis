@@ -7284,7 +7284,7 @@ async fn a_bound_pin_reads_account_bound_and_no_move_cost_beside_its_move_size()
 }
 
 #[tokio::test]
-async fn a_pin_whose_only_sibling_holds_no_allowance_reads_no_move_cost_beside_its_move_size() {
+async fn a_pin_whose_only_sibling_fits_least_bad_reads_no_move_cost_beside_its_move_size() {
     use common::{get, json, login};
     let now = common::NOW;
     let tables = phoebis_ledger::PlanTables {
@@ -8449,7 +8449,8 @@ async fn a_slowed_account_answers_its_slow_down_on_the_account_route_and_its_fac
             &serde_json::json!(600_000),
             &serde_json::json!(60_000)
         ),
-        "no pin has a cycle yet, so none is held, and the span opened at the read with no time for its ramp: {slow_down}"
+        "no pin has a cycle yet, so none is held, \
+         and the span opened at the read with no time for its ramp: {slow_down}"
     );
     assert!(
         slow_down["stretch_ms"]
