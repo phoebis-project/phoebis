@@ -169,17 +169,10 @@ pub(crate) struct SummaryFact {
 
 /// A fact's value in its bare JSON form: a boolean, a number, a word or a list of words.
 // Declared for the document, since the route answers a decision row as a JSON value.
-#[expect(dead_code)]
-pub(crate) enum FactValue {
-    Bool(bool),
-    Int(i64),
-    Number(f64),
-    Text(String),
-    List(Vec<String>),
-}
+pub(crate) struct FactValue;
 
-// JSON Schema counts a whole value as a number, so the derive's separate `integer` and `number` members would both
-// match it and fail `oneOf`. `Int` and `Number` share the one `number` member here.
+// JSON Schema counts a whole value as a number, so separate `integer` and `number` members would both match it and
+// fail `oneOf`, and one `number` member takes both.
 impl utoipa::PartialSchema for FactValue {
     fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
         use utoipa::openapi::schema::{ArrayBuilder, ObjectBuilder, OneOfBuilder, Schema, Type};

@@ -438,12 +438,9 @@ pub(crate) async fn rows(state: &AdminState) -> Result<Vec<Session>, Response> {
         Some(session_key(&p.key_id, *live.get(&p.key_id)?, &p.session_id))
     };
     let now = (state.clock)();
-    let cutoff = now - phoebis_routing::saturating_ms(state.session_expiry);
-    let idle_bound = now
-        - state
-            .non_companion_idle
-            .min(state.session_expiry)
-            .as_millis() as i64;
+    let cutoff = crate::routes::session_cutoff(state, now);
+    let idle_bound =
+        now - phoebis_routing::saturating_ms(state.non_companion_idle.min(state.session_expiry));
     let views: std::collections::BTreeMap<SessionSpendKey, phoebis_session_engine::SessionView> =
         state
             .engine

@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use phoebis_routing::{saturating_ms, RegistrySnapshot};
+use phoebis_routing::RegistrySnapshot;
 use phoebis_store::{
     stamp_token, ApiKeyRow, AttachmentSubject, CompanionPermission, CompanionPermissions, Feature,
     FeatureOverride, KeyFeatureAccounts, StoreError, ROTATION_GRACE_MS,
@@ -26,7 +26,8 @@ use crate::openapi::{
 };
 use crate::routes::{
     api_key, double_option, failure, feature_account_refusal, fence_token, parse_object, pool,
-    present, reload_or_no_content, reload_or_refuse, stale_edit, store_failure, CreatedId,
+    present, reload_or_no_content, reload_or_refuse, session_cutoff, stale_edit, store_failure,
+    CreatedId,
 };
 use crate::rules::{parse_mode, parse_rules, RuleInput};
 use crate::AdminState;
@@ -207,7 +208,9 @@ pub(crate) struct KeyLifetime {
 }
 
 /// The key's fields and `secret`, the one answer that carries the secret.
-#[derive(serde::Serialize, ToSchema)]
+// Declared for the document alone, since `with_secret` answers a `Key` with the secret appended.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeyCreated {
     pub id: String,
@@ -428,7 +431,7 @@ async fn recent_activity(
     if !rows.iter().any(|row| in_rotation_grace(row, now)) {
         return Vec::new();
     }
-    let cutoff = now - saturating_ms(state.session_expiry);
+    let cutoff = session_cutoff(state, now);
     match state
         .ledger
         .db()

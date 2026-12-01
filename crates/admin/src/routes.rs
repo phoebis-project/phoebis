@@ -2451,6 +2451,12 @@ pub(crate) async fn reported_samples(state: &AdminState) -> BTreeMap<String, Uti
         .collect()
 }
 
+/// The start of the console's session window at `now`, from which the keys and the sessions routes read the session
+/// activity.
+pub(crate) fn session_cutoff(state: &AdminState, now: i64) -> i64 {
+    now - phoebis_routing::saturating_ms(state.session_expiry)
+}
+
 /// One `projections` ask per pool with members, each account keeping its own pool's answer: the registry holds an
 /// account in one pool, and every figure reads that pool's settings.
 async fn projections_by_account(

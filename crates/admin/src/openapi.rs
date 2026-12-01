@@ -127,7 +127,9 @@ impl Modify for Bearer {
 }
 
 /// Every refusal's body.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the handler builds the answer by hand.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ErrorBody {
     /// The message, as the refusal spells it.
@@ -285,7 +287,9 @@ pub(crate) struct RouterUnavailable(ErrorBody);
 )]
 pub(crate) struct RegistryUnavailable(ErrorBody);
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the session engine's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AgentCountsView {
     pub busy: u64,
@@ -294,7 +298,9 @@ pub(crate) struct AgentCountsView {
 }
 
 /// The probe counts by outcome.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProbeCountsView {
     pub failed: u64,
@@ -310,7 +316,9 @@ pub(crate) struct ProbeCountsView {
 
 /// An agent's recipe. `probes_today` and `credited_today` count from midnight UTC and read 0 on a day that has
 /// neither yet.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the session engine's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecipeViewSchema {
     /// The pinned account. Under `pin_moved` it still names the account the recipe was last answered on, whatever the
@@ -354,7 +362,9 @@ pub(crate) struct RecipeViewSchema {
 
 /// One entry of a model rule list: the pattern, checked as the routing page's model rules say, and whether it
 /// denies the models it matches.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the store's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelRuleView {
     pub pattern: String,
@@ -472,7 +482,9 @@ impl From<&Condition> for ConditionView {
     }
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the session engine's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeepalivePolicyView {
     pub enabled: bool,
@@ -486,7 +498,9 @@ pub(crate) struct KeepalivePolicyView {
     pub scheduled_horizon_seconds: Option<u64>,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the session engine's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResolvedCeilingsView {
     pub break_even_seconds: RangeView,
@@ -496,14 +510,18 @@ pub(crate) struct ResolvedCeilingsView {
     pub parked_seconds: RangeView,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the session engine's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RangeView {
     pub min: f64,
     pub max: f64,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the relay's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CacheTtlPolicyView {
     pub enabled: bool,
@@ -515,7 +533,9 @@ pub(crate) struct CacheTtlPolicyView {
 }
 
 /// One rule set: the TTL by branch, with per-model overrides.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the relay's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TtlRulesView {
     /// `5m` or `1h`.
@@ -528,7 +548,9 @@ pub(crate) struct TtlRulesView {
     pub subagent: String,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the relay's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelTtlView {
     /// `5m` or `1h`.
@@ -541,7 +563,9 @@ pub(crate) struct ModelTtlView {
 }
 
 /// One bucket of a pool's traffic.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TrafficBucketView {
     pub at: i64,
@@ -559,7 +583,9 @@ pub(crate) struct TrafficBucketView {
 }
 
 /// One model's list prices, each cell per million tokens.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelRowView {
     pub input: f64,
@@ -577,7 +603,9 @@ pub(crate) struct ModelRowView {
     pub long_context: Option<LongContextView>,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelPriceView {
     pub input: f64,
@@ -587,7 +615,9 @@ pub(crate) struct ModelPriceView {
     pub output: f64,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LongContextView {
     /// The prompt length in tokens past which the five cells apply.
@@ -600,7 +630,9 @@ pub(crate) struct LongContextView {
 }
 
 /// Every key of the subscription cost model but `unit`, which the envelope carries once.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubscriptionCostsView {
     /// The revision's `effective` as its file wrote it, a date `YYYY-MM-DD` or an instant `YYYY-MM-DDTHH:MM:SSZ`.
@@ -623,21 +655,27 @@ pub(crate) struct SubscriptionCostsView {
     pub regimes: BTreeMap<String, RegimeView>,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnitView {
     pub tier: String,
     pub window: String,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CapacityView {
     pub five_hour: Option<f64>,
     pub seven_day: Option<f64>,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PeakView {
     pub capacity_factor: PerWindowView,
@@ -648,14 +686,18 @@ pub(crate) struct PeakView {
 }
 
 /// The peak's factor on each shared window, both always set.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PerWindowView {
     pub five_hour: f64,
     pub seven_day: f64,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TypeMultiplierView {
     pub cache_read: f64,
@@ -665,7 +707,9 @@ pub(crate) struct TypeMultiplierView {
     pub output: f64,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelWindowView {
     pub capacity_factor: f64,
@@ -674,7 +718,9 @@ pub(crate) struct ModelWindowView {
 
 /// A regime: the entrypoints it prices, and the capacity rows and band factor it sets in place of the base ones. A
 /// tier it leaves out prices at the base row.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegimeView {
     pub entrypoints: Vec<String>,
@@ -684,13 +730,17 @@ pub(crate) struct RegimeView {
 }
 
 /// The band factor a regime sets on each shared window, read inside the base band's hours.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegimePeakView {
     pub capacity_factor: PerWindowView,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OverrideView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -701,7 +751,9 @@ pub(crate) struct OverrideView {
     pub weight_by_window: Option<BTreeMap<String, f64>>,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TypeOverrideView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -722,7 +774,9 @@ pub(crate) struct TypeOverrideView {
 }
 
 /// One group of the breakdown.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BreakdownRow {
     /// Under `group_by=key` the key's id for the key that holds it now and `<id>@<generation>` for rows an earlier
@@ -849,7 +903,9 @@ pub(crate) struct BreakdownRow {
     pub equivalent_split: Option<BTreeMap<String, f64>>,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TokenSplitView {
     pub cache_read: u64,
@@ -865,7 +921,9 @@ pub(crate) struct TokenSplitView {
     pub web_search: u64,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CostSplitView {
     pub cache_read: f64,
@@ -880,7 +938,9 @@ pub(crate) struct CostSplitView {
     pub thinking: f64,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HistogramsView {
     pub duration_ms: Vec<u64>,
@@ -889,7 +949,9 @@ pub(crate) struct HistogramsView {
     pub ttft_ms: Vec<u64>,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QuartetView {
     pub p50: Option<f64>,
@@ -898,7 +960,9 @@ pub(crate) struct QuartetView {
     pub p99: Option<f64>,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PercentilesView {
     pub duration_ms: QuartetView,
@@ -907,7 +971,9 @@ pub(crate) struct PercentilesView {
     pub ttft_ms: QuartetView,
 }
 
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeptWarmView {
     pub requests: u64,
@@ -925,7 +991,9 @@ pub(crate) struct KeptWarmView {
 }
 
 /// The read and write halves of a group's cache in the Pro-week figure.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CacheEquivalentView {
     pub read: f64,
@@ -933,7 +1001,9 @@ pub(crate) struct CacheEquivalentView {
 }
 
 /// The probe rows in the Pro-week figure and the wasted probes' own counts priced in it, 0 where none was wasted.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProbeEquivalentView {
     pub cost: f64,
@@ -941,7 +1011,9 @@ pub(crate) struct ProbeEquivalentView {
 }
 
 /// One bucket of the series: the groups of the bucket, each a breakdown row.
-#[derive(Serialize, ToSchema)]
+// Declared for the document alone, since the route answers the ledger's own type.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SeriesPointView {
     pub at: i64,
