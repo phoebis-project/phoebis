@@ -8453,6 +8453,44 @@ async fn a_turn_that_finishes_late_leaves_the_lifetime_of_the_turn_that_stamped_
 }
 
 #[tokio::test]
+async fn a_probes_renewal_stores_the_probes_lifetime() {
+    let now = Arc::new(AtomicI64::new(AT - 1_000));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    let main_at = |at: i64| classed_turn(&handle, "main", false, at);
+    let placed = selected_pin(handle.select(main_at(AT - 1_000)).await.unwrap());
+    handle
+        .report(renewed_under(placed, AT - 1_000, 300_000))
+        .await;
+    let probe = selected_pin(
+        handle
+            .select(SelectRequest {
+                probe: Some(Holder {
+                    account_id: "a".into(),
+                    incarnation: 1,
+                }),
+                ..main_at(AT)
+            })
+            .await
+            .unwrap(),
+    );
+    handle
+        .report(renewal(
+            probe,
+            AT + 1_000,
+            PinUsage::default(),
+            true,
+            3_600_000,
+        ))
+        .await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_601_000),
+        "the probe's selection stamped nothing and its renewal stamps the refresh, so the row trades its five minutes \
+         for the probe's hour"
+    );
+}
+
+#[tokio::test]
 async fn a_late_fast_429_from_the_lane_the_session_left_never_deletes_its_standard_pin() {
     let store = seeded(&["a", "b"]);
     let now = Arc::new(AtomicI64::new(1_000));
