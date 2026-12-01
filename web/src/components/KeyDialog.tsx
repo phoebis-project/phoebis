@@ -503,7 +503,9 @@ function EffectiveList({ processed }: { processed: Loaded<KeyModels | null> }) {
     <div className="field">
       <span className="field__label">Effective list</span>
       <p className="field__hint">What the saved key is judged by, top to bottom, with the level each entry comes from.</p>
-      {processed.error ? (
+      {/* A standing error stays until the read that Try again started answers, so the notice gives way while that read
+          is out and the skeleton shows it, as a first load's does. */}
+      {processed.error && !processed.loading ? (
         <ReadNotice className="muted" name="effective list" error={processed.error} retry={processed.reload} />
       ) : !rules ? (
         <Skeleton height={28} />

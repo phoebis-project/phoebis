@@ -12268,6 +12268,39 @@ await forView('/keys', async () => {
     missing: [failed ? 'the failure drawn' : 'no failure drawn', read ? 'read again' : 'the notice stands or no entry landed', `${rows} entries drawn, ${answered} answered`],
   });
 });
+// The read that Try again starts, held back: while it is out the field draws no notice and no Try again, so the
+// operator sees the read and cannot stack a second one. The mock's laptop, as in the case above.
+await forView('/keys', async () => {
+  const page = await mount('/keys', { now: CLOCK_ORIGIN });
+  let held = null;
+  let drawn;
+  try {
+    failNextCall('getKeyModels', '/admin/keys/laptop/models', 'the rule store is busy', { quiet: true });
+    [...page.container.querySelectorAll('.card--table tbody tr')].find((r) => r.children[0]?.querySelector('b')?.textContent?.trim() === 'laptop')?.querySelector('.menu__trigger')?.click();
+    await page.settle(120);
+    [...page.container.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === 'Edit')?.click();
+    await page.settle(400);
+    const dlg = openDialogs(page).pop() ?? null;
+    const field = () => [...(group(dlg, 'Models')?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === 'Effective list');
+    const notice = () => [...(field()?.querySelectorAll('p') ?? [])].find((e) => (e.textContent ?? '').startsWith('Could not load the effective list:')) ?? null;
+    const failed = notice() !== null;
+    held = deferNextCall('getKeyModels');
+    buttonIn(notice(), 'Try again')?.click();
+    const out = await until(page, () => held.calls.length === 1);
+    await page.settle(100);
+    drawn = { failed, notice: notice() !== null, out, retry: buttonIn(field(), 'Try again') !== undefined };
+    held.release();
+    drawn.landed = await until(page, () => (field()?.querySelectorAll('.effective-rules li').length ?? 0) > 0);
+  } finally {
+    held?.restore();
+    page.unmount();
+  }
+  results.push({
+    name: "/keys the key dialog's effective list draws no notice and no Try again while its read again is out",
+    ok: drawn?.failed === true && drawn.out && !drawn.notice && !drawn.retry && drawn.landed,
+    missing: [JSON.stringify(drawn ?? null)],
+  });
+});
 // A failed read of the key dialog's account list draws its error state above the selects, so a stored account and the
 // inherited one read their ids alone. The mock's laptop, which names contract for Artifacts and inherits reserve from
 // the pool all for Connectors, and whose edit is canceled.
