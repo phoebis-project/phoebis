@@ -19719,7 +19719,9 @@ fn answered_listing(pin: PinRef, now: i64, keys: &[&str]) -> Report {
 #[tokio::test]
 async fn an_answer_that_names_both_account_reasons_learns_the_end_users() {
     // s1's move from a to b is answered at AT with a block dropped under the organization's reason, and s2's move over
-    // the same pair at AT + 1 with one block under each reason. Each answer replaces the pair's stored fact.
+    // the same pair at AT + 1 with one block under each reason. Each answer replaces the pair's stored fact. The second
+    // answer's organization key names another type, so it sorts ahead of the end user's key, and the end user's reason
+    // has to win over the key listed first.
     let store = thinking_store(&["a", "b"], &[]);
     let now = Arc::new(AtomicI64::new(AT));
     let pins = [
@@ -19765,7 +19767,7 @@ async fn an_answer_that_names_both_account_reasons_learns_the_end_users() {
         .report(answered_listing(
             session_pin(&handle, "s2").await,
             AT + 1,
-            &[DROPPED_FOR_ORGANIZATION, DROPPED_FOR_ACCOUNT],
+            &["other.organization_binding_mismatch", DROPPED_FOR_ACCOUNT],
         ))
         .await;
     let second = wait_for(WRITTEN, || stored(AT + 1)).await;
