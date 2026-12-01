@@ -27,12 +27,13 @@ use crate::record::{
 };
 use crate::resolve::pool_candidates;
 use crate::state::{
-    all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling, keeps_off,
-    load_shedding, mark_holds, plan_windows, reservation_shedding, return_to_plan_dwell_ms,
-    round_in_dwell, shed_cap, shed_dwell_ms, slow_down, slow_down_hold_ms, slow_down_stretch_ms,
-    standing_mark, warm, within_ttl, BandSegment, BurnUnit, MemberSpend, PinPace, PinRef, PinUsage,
-    Reservation, RoutingState, StateWrite, Tier, WindowReading, FAST_INPUT, FAST_OUTPUT, FIVE_HOUR,
-    HOUR_MS, IN_FLIGHT_RECLAIM_MS, LAPSED_AGENT_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WEEK_MS,
+    all_plan_windows, booked_rewrite, budget_reached, burn_average_ms, burn_decayed, ceiling,
+    keeps_off, load_shedding, mark_holds, plan_windows, reservation_shedding,
+    return_to_plan_dwell_ms, round_in_dwell, shed_cap, shed_dwell_ms, slow_down, slow_down_hold_ms,
+    slow_down_stretch_ms, standing_mark, warm, within_ttl, BandSegment, BurnUnit, MemberSpend,
+    PinPace, PinRef, PinUsage, Reservation, RoutingState, StateWrite, Tier, WindowReading,
+    FAST_INPUT, FAST_OUTPUT, FIVE_HOUR, HOUR_MS, IN_FLIGHT_RECLAIM_MS, LAPSED_AGENT_MS, SEVEN_DAY,
+    SEVEN_DAY_FABLE, WEEK_MS,
 };
 use crate::windows::{model_week, window_for, window_length_ms, MODEL_WINDOWS};
 use crate::{paid_source, term, Candidate, KeyRefusal, RegistrySnapshot, ResolveError};
@@ -1055,25 +1056,12 @@ fn prompt_size(
 ) -> u64 {
     // A helper call carries its own static chain and lane, not the conversation's, so the pin's boundary and lane name
     // the prefix that its move leaves out.
-    let held = if carries_conversation(request) {
-        held_prefix(
-            ctx,
-            request,
-            &request.static_boundaries,
-            &request.lane,
-            destination,
-            now,
-        )
+    let (chain, lane): (&[String], &str) = if carries_conversation(request) {
+        (&*request.static_boundaries, request.lane.as_str())
     } else {
-        held_prefix(
-            ctx,
-            request,
-            pin.static_hash.as_slice(),
-            &pin.lane,
-            destination,
-            now,
-        )
+        (pin.static_hash.as_slice(), pin.lane.as_str())
     };
+    let held = held_prefix(ctx, request, chain, lane, destination, now);
     if pin.last_input_tokens == 0 {
         return request.body_tokens.saturating_sub(held);
     }
@@ -1509,13 +1497,7 @@ fn spent_fence(
     if goes_on {
         return None;
     }
-    let spent =
-        spent_until(state, snapshot, account_id, window, request.now).map(|(until, name)| {
-            Obstacle::Spent {
-                until,
-                window: name.to_string(),
-            }
-        });
+    let spent = spent_obstacle(state, snapshot, account_id, window, request.now);
     Some(fenced(request, account_id, spent, rec))
 }
 
@@ -1588,6 +1570,21 @@ fn spent_until<'a>(
         .into_iter()
         .filter_map(|(reset, name)| reset.map(|reset| (reset, name)))
         .max_by_key(|(reset, _)| *reset)
+}
+
+/// The spent obstacle `spent_until` dates, which step 6's partition keeps for an account it passes over and
+/// `spent_fence` answers for a bound request, so the two name one deadline and one window.
+fn spent_obstacle(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    account_id: &str,
+    window: &str,
+    now: i64,
+) -> Option<Obstacle> {
+    spent_until(state, snapshot, account_id, window, now).map(|(until, name)| Obstacle::Spent {
+        until,
+        window: name.to_string(),
+    })
 }
 
 /// The moment the account can serve the request again once every spent window has reset, with the key of the window
@@ -1944,9 +1941,9 @@ struct Recorder {
     /// Where the client's classifier call went (`judged_candidate`'s word, else `PLACED_DIRECTION`), for its Pin step.
     /// `None` for a call a fallback credit directed, whose `credit` fact says where it went.
     direction: Option<&'static str>,
-    /// The words of the placement the bind of a lapsed pin, the fallback credit or the judged turn directed ahead of
+    /// The reason of the placement the bind of a lapsed pin, the fallback credit or the judged turn directed ahead of
     /// the strategy, for the summary's pick.
-    directed: Option<DirectedWords>,
+    directed: Option<&'static str>,
 }
 
 /// The pin a renewal kept, as the summary's renewal fact reads it: whether it was cold on this request, the cause
@@ -2092,11 +2089,9 @@ fn run(
         mut outlived,
         own_key,
         mut pin,
-        pinned_account,
         previous_account,
         row_size,
         serves,
-        verdict,
         warmth,
     } = read_pin(
         state,
@@ -2107,8 +2102,10 @@ fn run(
         rec,
         &mut writes,
         session,
-        ttl_ms,
     );
+    // The fast answer names the pinned account's credits reason first, whatever becomes of the pin below.
+    let pinned_account = pin.as_ref().map(|(p, _)| p.account_id.clone());
+    let verdict = warmth.map_or(Warmth::Untouched, |(verdict, _)| verdict);
 
     let window = window_for(&request.canonical_model);
 
@@ -2200,10 +2197,10 @@ fn run(
     );
     let judged = judged_candidate(state, snapshot, request, turn, &eligible, window);
     let directed = bound_to
-        .map(|c| (c, BOUND_WORDS))
-        .or(credit.map(|c| (c, CREDIT_WORDS)))
-        .or(judged.map(|(c, _)| (c, JUDGED_WORDS)));
-    rec.directed = directed.map(|(_, words)| words);
+        .map(|c| (c, BOUND_REASON))
+        .or(credit.map(|c| (c, CREDIT_REASON)))
+        .or(judged.map(|(c, _)| (c, JUDGED_REASON)));
+    rec.directed = directed.map(|(_, reason)| reason);
     if let Some(c) = credit {
         rec.directed_placed(&c.account_id, request.classifier);
     }
@@ -2434,13 +2431,9 @@ fn run(
             for rule in MigrateReason::ORDER {
                 rec.step(rule.step(), "not_run", vec![Fact::text("reason", reason)]);
             }
-        } else if let Some((candidate, words)) = directed {
+        } else if let Some((candidate, reason)) = directed {
             for rule in MigrateReason::ORDER {
-                rec.step(
-                    rule.step(),
-                    "not_run",
-                    vec![Fact::text("reason", words.reason)],
-                );
+                rec.step(rule.step(), "not_run", vec![Fact::text("reason", reason)]);
             }
             if candidate.account_id == current.account_id {
                 // The pin renews in place at step 5, which reads the account's pace as a pinned turn does.
@@ -2629,16 +2622,9 @@ fn run(
                 left.push(c);
                 continue;
             }
-            if let Some((until, spent)) =
-                spent_until(state, snapshot, &c.account_id, window, request.now)
+            if let Some(spent) = spent_obstacle(state, snapshot, &c.account_id, window, request.now)
             {
-                spent_deadlines.push((
-                    c.account_id.clone(),
-                    Obstacle::Spent {
-                        until,
-                        window: spent.to_string(),
-                    },
-                ));
+                spent_deadlines.push((c.account_id.clone(), spent));
             }
             if overage_funds(state, snapshot, pool, &c.account_id, request.now) {
                 spent_model.push(c.account_id.clone());
@@ -2731,12 +2717,7 @@ fn run(
         (None, None, None) if replaces_row => Figures::Replaced(&prior),
         (None, None, None) => Figures::Fresh(&prior),
     };
-    let ctx = ReadContext {
-        affinity: &affinity,
-        memo: None,
-        snapshot,
-        state,
-    };
+    let ctx = ReadContext::new(state, snapshot, &affinity);
     let fitting: Vec<&Candidate> = if moving.is_some() {
         selection_set.clone()
     } else {
@@ -2864,18 +2845,18 @@ fn run(
             rec,
         ),
     };
-    let (chosen, tier, placement) = if let Some((candidate, words)) = directed {
+    let (chosen, tier, placement) = if let Some((candidate, reason)) = directed {
         // Every station the console draws is recorded, the rungs and the pick naming the bind, the credit or the judged
         // turn as their reason.
         for rung in ["rung:content", "rung:with_main", "rung:static"] {
-            rec.step(rung, "none", vec![Fact::text("reason", words.reason)]);
+            rec.step(rung, "none", vec![Fact::text("reason", reason)]);
         }
         rec.step(
             "pick",
             "chosen",
             vec![
                 account_fact(&candidate.account_id),
-                Fact::text("reason", words.reason),
+                Fact::text("reason", reason),
             ],
         );
         (candidate, None, None)
@@ -2943,12 +2924,7 @@ fn run(
                     }),
                 )
             } else {
-                let ctx = ReadContext {
-                    affinity: &affinity,
-                    memo: None,
-                    snapshot,
-                    state,
-                };
+                let ctx = ReadContext::new(state, snapshot, &affinity);
                 let cohort = subagent_cohort(ctx, pool, request, &allowed, window, rec);
                 let hold = HoldFacts {
                     cohort: cohort.map(|c| c.account_id.clone()),
@@ -2999,12 +2975,7 @@ fn run(
     state.release_reservation(&request.request_id);
     if !(request.count || request.fast || request.classifier) {
         if let Some(tier) = snapshot.priced_tier(&chosen.account_id) {
-            let ctx = ReadContext {
-                affinity: &affinity,
-                memo: None,
-                snapshot,
-                state,
-            };
+            let ctx = ReadContext::new(state, snapshot, &affinity);
             let (rewrite, burn, regime) = pin_figures(
                 ctx,
                 pool,
@@ -3179,11 +3150,9 @@ struct PinStep {
     outlived: Option<PinKey>,
     own_key: Option<PinKey>,
     pin: Option<(PinRow, PinKey)>,
-    pinned_account: Option<String>,
     previous_account: Option<String>,
     row_size: Option<(String, PreviousRow)>,
     serves: bool,
-    verdict: Warmth,
     warmth: Option<(Warmth, WarmthCause)>,
 }
 
@@ -3201,8 +3170,8 @@ fn read_pin(
     rec: &mut Recorder,
     writes: &mut Vec<StateWrite>,
     session: Option<&str>,
-    ttl_ms: i64,
 ) -> PinStep {
+    let ttl_ms = affinity_ttl_ms(pool);
     let mut pin = None;
     let mut previous_account: Option<String> = None;
     let mut expired: Option<PinKey> = None;
@@ -3283,7 +3252,7 @@ fn read_pin(
                 .candidates
                 .iter()
                 .any(|c| c.account_id == current.account_id);
-            let idle = request.now - current.last_used_at > ttl_ms;
+            let idle = !within_ttl(ttl_ms, current.last_used_at, request.now);
             // Past this age the purge would hold no record of the row, so the selection reads none either and places
             // the session fresh.
             let keeps_record = within_ttl(LAPSED_AGENT_MS, current.last_used_at, request.now);
@@ -3327,7 +3296,7 @@ fn read_pin(
             // idled out or left its pool never gets one.
             let judged = warmth_of(&current, request, affinity);
             row_warmth = Some(judged);
-            row_size = handed_row(&current, request, judged.1, request.now)
+            row_size = handed_row(&current, request, judged.1)
                 .map(|handed| (current.account_id.clone(), handed));
             // The row's own key, never `key`: the pace and the head mark read a key as the row spells it.
             let current_key = current.key();
@@ -3407,14 +3376,10 @@ fn read_pin(
         own_key = Some(key);
     }
 
-    // The fast answer names the pinned account's credits reason first, whatever becomes of the pin below.
-    let pinned_account = pin.as_ref().map(|(p, _)| p.account_id.clone());
-
     // What the request says about the pin's cache, judged once on the row step 1 read: every rule below that reads
     // warmth reads this, so a compacted or restarted request is cold on the request that carries the fact.
     // Kept for a live pin alone, so the arms below that hold the pin hold its warmth too.
     let warmth = pin.as_ref().and(row_warmth);
-    let verdict = warmth.map_or(Warmth::Untouched, |(verdict, _)| verdict);
     match rec.pin.as_mut() {
         Some(facts) => {
             if let Some((verdict, cause)) = warmth {
@@ -3438,11 +3403,9 @@ fn read_pin(
         outlived,
         own_key,
         pin,
-        pinned_account,
         previous_account,
         row_size,
         serves,
-        verdict,
         warmth,
     }
 }
@@ -3458,15 +3421,10 @@ fn handed_size(last_input_tokens: u64, cause: WarmthCause) -> Option<u64> {
 }
 
 /// What a selection that lands on the account of the pin row step 1 read hands on to the expiry count: the size as
-/// `handed_size` answers it, whether the row's entry was past its lifetime at `now`, and whether the row carried
-/// `ended`, which the request's `pin_ended` tells. `None` wherever the size is, and for the turn whose body confirms
-/// the row's compaction, whose prompt the size says nothing about.
-fn handed_row(
-    row: &PinRow,
-    request: &SelectRequest,
-    cause: WarmthCause,
-    now: i64,
-) -> Option<PreviousRow> {
+/// `handed_size` answers it, whether the row's entry was past its lifetime at the request's instant, and whether the
+/// row carried `ended`, which the request's `pin_ended` tells. `None` wherever the size is, and for the turn whose body
+/// confirms the row's compaction, whose prompt the size says nothing about.
+fn handed_row(row: &PinRow, request: &SelectRequest, cause: WarmthCause) -> Option<PreviousRow> {
     // `warmth_of` reads a token count ahead of the header, so a count under the header confirms no compaction and
     // hands on the row's size.
     if !request.count && zeroes_sums(Some(row), request) {
@@ -3474,7 +3432,7 @@ fn handed_row(
     }
     handed_size(row.last_input_tokens, cause).map(|input_tokens| PreviousRow {
         agent_released: request.pin_ended,
-        entry_expired: !warm(row, now),
+        entry_expired: !warm(row, request.now),
         input_tokens,
     })
 }
@@ -3726,6 +3684,22 @@ pub(crate) struct ReadContext<'a> {
     pub memo: Option<&'a ProjectionMemo>,
     pub snapshot: &'a RegistrySnapshot,
     pub state: &'a RoutingState,
+}
+
+impl<'a> ReadContext<'a> {
+    /// A context with no memo, so each read projects its accounts afresh.
+    fn new(
+        state: &'a RoutingState,
+        snapshot: &'a RegistrySnapshot,
+        affinity: &'a AffinityMap,
+    ) -> Self {
+        ReadContext {
+            affinity,
+            memo: None,
+            snapshot,
+            state,
+        }
+    }
 }
 
 /// The pins the account's pool keeps: a pin under a key of a pool the account left is retained until it ends and
@@ -4734,10 +4708,8 @@ pub(crate) fn fresh_fit(
         effort: None,
     };
     let ctx = ReadContext {
-        affinity,
         memo: Some(memo),
-        snapshot,
-        state,
+        ..ReadContext::new(state, snapshot, affinity)
     };
     fit_read(
         ctx,
@@ -5115,17 +5087,11 @@ fn move_of<'a>(
     let slow_down_facts = slow_down_facts(state, pool, &current.account_id, slowed);
     let prefer_plan = pool.overage_policy == OveragePolicy::PreferPlan;
     let kind = |id: &str| snapshot.account(id).map(|a| a.kind);
-    let plan_funded = |state: &RoutingState, c: &Candidate| {
+    let ctx = ReadContext::new(state, snapshot, affinity);
+    let plan_funded = |c: &Candidate| {
         kind(&c.account_id) == Some(AccountKind::Oauth)
             && !paid_source(snapshot, &c.account_id)
-            && !state.in_overage(&c.account_id, now, fallback_ms)
-            && holds_allowance(state, snapshot, &c.account_id, window, now)
-    };
-    let ctx = ReadContext {
-        affinity,
-        memo: None,
-        snapshot,
-        state,
+            && !ctx.state.in_overage(&c.account_id, now, fallback_ms)
     };
 
     // A spent window is not a hover: the pinned account cannot serve the request until the window resets, so
@@ -5219,8 +5185,7 @@ fn move_of<'a>(
             eligible,
             window,
             &|c| {
-                holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
-                    && allowance_known(ctx.state, ctx.snapshot, &c.account_id, window, now)
+                allowance_known(ctx.state, ctx.snapshot, &c.account_id, window, now)
                     && !(prefer_plan && ctx.state.in_overage(&c.account_id, now, fallback_ms))
             },
             false,
@@ -5287,7 +5252,7 @@ fn move_of<'a>(
                     current,
                     eligible,
                     window,
-                    &|c| plan_funded(ctx.state, c),
+                    &plan_funded,
                     false,
                     rec,
                 );
@@ -5354,7 +5319,7 @@ fn move_of<'a>(
                 current,
                 eligible,
                 window,
-                &|c| plan_funded(ctx.state, c),
+                &plan_funded,
                 false,
                 rec,
             );
@@ -5517,11 +5482,8 @@ fn move_of<'a>(
             let unit = burn_unit(state, snapshot, source, now, fallback_ms);
             let current_key = current.key();
             let average_ms = burn_average_ms(pool);
-            let walked: Vec<&PinRow> = state
-                .pins_on(source, &in_pool(snapshot, pool))
-                .into_iter()
-                .filter(|p| left_out_as(p, trigger, unit, &current_key, fast).is_none())
-                .collect();
+            let mut walked = state.pins_on(source, &in_pool(snapshot, pool));
+            walked.retain(|p| left_out_as(p, trigger, unit, &current_key, fast).is_none());
             if walked.is_empty() {
                 Some("no_other_model")
             } else if walked.iter().all(|p| {
@@ -5590,12 +5552,7 @@ fn move_of<'a>(
             .last_shed(&pool.id, source)
             .is_none_or(|at| !round_in_dwell(pool, at, now))
         {
-            let ctx = ReadContext {
-                affinity,
-                memo: None,
-                snapshot,
-                state,
-            };
+            let ctx = ReadContext::new(state, snapshot, affinity);
             let round = shed_round(
                 ctx,
                 pool,
@@ -5677,16 +5634,8 @@ fn move_of<'a>(
     // A mark of a reservation's round also keeps the pin off a sibling whose own room reads short of its reservation,
     // as the round's plan did. With nothing fitting the pin renews in place and its mark stands, rather than landing
     // on an account the next round would shed it from again.
-    let reserved_mark = state
-        .pin(key)
-        .and_then(standing_mark)
-        .is_some_and(|mark| mark.source == Some(MarkSource::FableReservation));
-    let ctx = ReadContext {
-        affinity,
-        memo: None,
-        snapshot,
-        state,
-    };
+    let reserved_mark = state.pin(key).is_some_and(reservation_marked);
+    let ctx = ReadContext::new(state, snapshot, affinity);
     let gate = gate(
         ctx,
         pool,
@@ -6214,7 +6163,7 @@ pub(crate) struct Mark {
 /// What a round made of one pin: its skip word, or the figures it read on the destination it planned.
 #[derive(Clone, Default)]
 struct PinRead {
-    skip: Option<&'static str>,
+    skip: Option<RoundSkip>,
     /// The move at the destination `plan_of` found for the pin, or with none where it found none.
     moved: Option<MoveRead>,
     rewrite: Option<f64>,
@@ -6455,11 +6404,7 @@ fn short_of_reservation(
     planned: &[Reservation],
     now: i64,
 ) -> bool {
-    let booked: f64 = planned
-        .iter()
-        .filter(|r| r.account_id == account_id)
-        .filter_map(|r| r.rewrite.get(SEVEN_DAY))
-        .sum();
+    let booked = booked_rewrite(planned, account_id, SEVEN_DAY);
     reservation_read(state, snapshot, pool, account_id, now).is_some_and(|read| {
         ReservationRead {
             room: read.room - booked,
@@ -6467,6 +6412,30 @@ fn short_of_reservation(
         }
         .over()
     })
+}
+
+/// The siblings of `eligible` that `short_of_reservation` passes with `planned`, in their order: the destinations a
+/// reservation's round, its plan and a standing read of a pin it marked keep, so the three refuse the same siblings.
+fn unreserved<'a>(
+    ctx: ReadContext<'_>,
+    pool: &PoolRow,
+    eligible: &[&'a Candidate],
+    planned: &[Reservation],
+    now: i64,
+) -> Vec<&'a Candidate> {
+    eligible
+        .iter()
+        .copied()
+        .filter(|c| {
+            !short_of_reservation(ctx.state, ctx.snapshot, pool, &c.account_id, planned, now)
+        })
+        .collect()
+}
+
+/// Whether `pin` stands under a mark of a reservation's round, which keeps its move off a sibling short of its
+/// reservation: the one test of the mark that the pin's own move and its standing read make.
+fn reservation_marked(pin: &PinRow) -> bool {
+    standing_mark(pin).is_some_and(|mark| mark.source == Some(MarkSource::FableReservation))
 }
 
 /// What the Fable reservation's test fires once every window's test fired nothing: a round on `seven_day` once the
@@ -6606,11 +6575,13 @@ pub(crate) fn mark_cleared_of(
     }
 }
 
-/// The request `fit_of` and `pin_figures` read a pin of the round by. The request's own pin reads the request as it
-/// is. Another pin reads the request's shape with its own model and lane, which name the windows it draws and its
-/// speed, no class, so its compaction mark reads as stored, and no body estimate, since a pin never renewed with usage
-/// has no prompt to rewrite. Its static chain is the one boundary its row names, so the read matches a destination that
-/// holds the pin's whole static prefix and no shorter one. It keeps the request's candidates, resolved for the
+/// The request `fit_of`, `pin_figures` and the placement's rungs read a pin of the round by. The request's own pin
+/// reads the request as it is. Another pin reads the request's shape with its own key, generation, session and agent,
+/// its own model and lane, which name the windows it draws and its speed, no class, so its compaction mark reads as
+/// stored, and no body estimate, since a pin never renewed with usage has no prompt to rewrite. Its static chain is the
+/// one boundary its row names, so the read matches a destination that holds the pin's whole static prefix and no
+/// shorter one. Its message chain is the row's `tail_hash` alone, its parent is `main` and it passes the cache gate,
+/// since the row keeps neither the parent nor the marker. It keeps the request's candidates, resolved for the
 /// request's model: a pin of another model is planned among them because the plan is advisory, the pin's own next
 /// request runs the gate over its own candidates, and the cost of the shortcut is a wrong `no_runway` skip or a wrong
 /// planned destination, never a wrong move.
@@ -6619,25 +6590,32 @@ fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRe
         return request.clone();
     }
     SelectRequest {
+        key_id: pin.key_id.clone(),
+        key_generation: pin.key_generation,
+        session_id: pin.session_id.clone(),
+        agent_id: pin.agent_id.clone(),
+        parent_agent_id: None,
         canonical_model: pin.model.clone(),
         folded_model: pin.model.clone(),
         lane: pin.lane.clone(),
         fast: lane_is_fast(&pin.lane),
         entrypoint: pin.entrypoint.clone(),
+        boundaries: pin.tail_hash.iter().cloned().collect(),
         static_boundaries: pin.static_hash.iter().cloned().collect(),
+        marker: true,
         body_tokens: 0,
         request_class: None,
         ..request.clone()
     }
 }
 
-/// The request a standing pin is read by outside a round, shaped from the pin's own facts: its key and generation, its
-/// agent and session, its model, its lane with the lane's speed, its entrypoint and the one static boundary its row
-/// names, so the read matches a destination that holds the pin's whole static prefix and no shorter one. `pin_request`
-/// takes the same model, lane, entrypoint and boundary for another pin of a round and keeps the round request's key,
-/// generation, agent and session. No request stands behind a standing, so it holds no body estimate and no candidates,
-/// and every other member reads empty.
-fn standing_request(pin: &PinRow) -> SelectRequest {
+/// The request a standing pin is read by outside a round at `now`, shaped from the pin's own facts as `pin_request`
+/// shapes another pin of a round: its key and generation, its agent and session, its model, its lane with the lane's
+/// speed, its entrypoint, the one static boundary its row names and its `tail_hash` as the message chain, with the
+/// parent `main` and the cache gate passed. It carries the read's instant, at which the rungs read an entry's
+/// liveness, since at an instant of 0 every entry would read live. No request stands behind a standing, so it holds no
+/// body estimate and no candidates, and every other member reads empty.
+fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
     // Every member is written out, so a member the type gains states its value for a standing too.
     SelectRequest {
         request_id: String::new(),
@@ -6653,7 +6631,7 @@ fn standing_request(pin: &PinRow) -> SelectRequest {
         portability: Portability::Hold,
         credit_account: None,
         attempted: Vec::new(),
-        now: 0,
+        now,
         received_at: 0,
         fallback_ms: 0,
         revision: 0,
@@ -6661,11 +6639,11 @@ fn standing_request(pin: &PinRow) -> SelectRequest {
         count: false,
         request_class: None,
         context_compacted: false,
-        boundaries: Arc::from([]),
+        boundaries: pin.tail_hash.iter().cloned().collect(),
         client: ClientClass::Other,
         entrypoint: pin.entrypoint.clone(),
         static_boundaries: pin.static_hash.iter().cloned().collect(),
-        marker: false,
+        marker: true,
         parent_agent_id: None,
         holds: Vec::new(),
         failed_over: None,
@@ -6775,7 +6753,7 @@ pub(crate) fn move_read(
 /// placement's rungs name (`rung_destination`), else the strategy's first with the longest runway breaking its tie, as
 /// `rank` reads them. So the plan names the account the pin's own move lands on when nothing changes before its next
 /// request, save a tie the runway leaves under Pace or Priority, where the plan names the first tied candidate and the
-/// move draws one of them at random. `current` marks the request's own pin, whose rungs read the request itself.
+/// move draws one of them at random. `request` is the request `pin_request` or `standing_request` shaped for the pin.
 /// `planned` holds the reservations the round planned for its earlier marks, which the fit counts on their
 /// destinations. `None` when nothing fits.
 #[allow(clippy::too_many_arguments)]
@@ -6785,7 +6763,6 @@ fn destination_of(
     request: &SelectRequest,
     eligible: &[&Candidate],
     pin: &PinRow,
-    current: bool,
     planned: &[Reservation],
     now: i64,
     fallback_ms: i64,
@@ -6804,7 +6781,7 @@ fn destination_of(
         .map(|c| {
             (
                 c.account_id.clone(),
-                fit_read(
+                fit_of(
                     ctx,
                     pool,
                     request,
@@ -6814,7 +6791,6 @@ fn destination_of(
                     now,
                     Judge::Move,
                     None,
-                    false,
                 ),
             )
         })
@@ -6823,79 +6799,44 @@ fn destination_of(
         .into_iter()
         .map(|(c, _)| c)
         .collect();
-    if let Some(placed) = rung_destination(
-        ctx.state,
-        ctx.snapshot,
-        ctx.affinity,
-        pool,
-        request,
-        pin,
-        current,
-        &fits,
-        now,
-    ) {
-        return reads.into_iter().find(|(id, _)| *id == placed.account_id);
-    }
-    let ranked = rank(
-        ctx.state,
-        ctx.snapshot,
-        pool,
-        window,
-        &fits,
-        &reads,
-        &[],
-        now,
-        fallback_ms,
-        None,
-    )?;
-    let chosen = ranked.planned.account_id.clone();
-    reads.into_iter().find(|(id, _)| *id == chosen)
+    let chosen = match rung_destination(ctx, pool, request, pin, &fits) {
+        Some(placed) => placed,
+        None => {
+            rank(
+                ctx.state,
+                ctx.snapshot,
+                pool,
+                window,
+                &fits,
+                &reads,
+                &[],
+                now,
+                fallback_ms,
+                None,
+            )?
+            .planned
+        }
+    };
+    reads.into_iter().find(|(id, _)| *id == chosen.account_id)
 }
 
 /// The sibling among `fits` that the placement's rungs name for `pin`, as the pin's own move runs them ahead of the
-/// strategy: `placement_of` over `fits`, on the request itself for the request's own pin and, for any other pin, on a
-/// request shaped from its row, whose message chain is the row's `tail_hash` alone, whose parent is `main` and which
-/// passes the cache gate, since the row keeps neither the parent nor the marker. `None` where no rung answers. Its
-/// steps go to a recorder of its own, so the decision's record gains none.
-#[allow(clippy::too_many_arguments)]
+/// strategy: `placement_of` over `fits` on `req`, the request `pin_request` or `standing_request` shaped for the pin.
+/// `None` where no rung answers. Its steps go to a recorder of its own, so the decision's record gains none.
 fn rung_destination<'a>(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    affinity: &AffinityMap,
+    ctx: ReadContext<'_>,
     pool: &PoolRow,
     req: &SelectRequest,
     pin: &PinRow,
-    current: bool,
     fits: &[&'a Candidate],
-    now: i64,
 ) -> Option<&'a Candidate> {
-    // The rungs read an entry's liveness at the round's instant, since a standing request carries an instant of 0, at
-    // which every entry would read live.
-    let shaped = if current {
-        SelectRequest { now, ..req.clone() }
-    } else {
-        SelectRequest {
-            key_id: pin.key_id.clone(),
-            key_generation: pin.key_generation,
-            session_id: pin.session_id.clone(),
-            agent_id: pin.agent_id.clone(),
-            parent_agent_id: None,
-            boundaries: pin.tail_hash.iter().cloned().collect(),
-            marker: true,
-            now,
-            ..req.clone()
-        }
-    };
-    let ctx = ReadContext {
-        affinity,
-        memo: None,
-        snapshot,
-        state,
-    };
+    if fits.is_empty() {
+        return None;
+    }
     placement_of(
         ctx,
         pool,
-        &shaped,
+        req,
         Figures::Pin(pin),
         fits,
         window_for(&pin.model),
@@ -6915,22 +6856,11 @@ fn move_at(
     req: &SelectRequest,
     eligible: &[&Candidate],
     pin: &PinRow,
-    current: bool,
     planned: &[Reservation],
     now: i64,
     fallback_ms: i64,
 ) -> (Option<(String, FitRead)>, MoveRead) {
-    let found = destination_of(
-        ctx,
-        pool,
-        req,
-        eligible,
-        pin,
-        current,
-        planned,
-        now,
-        fallback_ms,
-    );
+    let found = destination_of(ctx, pool, req, eligible, pin, planned, now, fallback_ms);
     let read = move_read(
         ctx,
         req,
@@ -6991,43 +6921,22 @@ pub(crate) fn standing_move_read(
     fallback_ms: i64,
     memo: &ProjectionMemo,
 ) -> MoveRead {
-    let request = standing_request(pin);
+    let request = standing_request(pin, now);
     let ctx = ReadContext {
-        affinity,
         memo: Some(memo),
-        snapshot,
-        state,
+        ..ReadContext::new(state, snapshot, affinity)
     };
     let (destination, read) = match pool {
         Some(pool) => {
-            let reserved_mark = standing_mark(pin)
-                .is_some_and(|mark| mark.source == Some(MarkSource::FableReservation));
+            let reserved_mark = reservation_marked(pin);
             // The pin's own move refuses a sibling short of its reservation, so the read names no destination there.
-            let eligible: Vec<&Candidate> = eligible
-                .iter()
-                .filter(|c| {
-                    !(reserved_mark
-                        && short_of_reservation(
-                            ctx.state,
-                            ctx.snapshot,
-                            pool,
-                            &c.account_id,
-                            &[],
-                            now,
-                        ))
-                })
-                .collect();
-            move_at(
-                ctx,
-                pool,
-                &request,
-                &eligible,
-                pin,
-                false,
-                &[],
-                now,
-                fallback_ms,
-            )
+            let eligible: Vec<&Candidate> = eligible.iter().collect();
+            let eligible = if reserved_mark {
+                unreserved(ctx, pool, &eligible, &[], now)
+            } else {
+                eligible
+            };
+            move_at(ctx, pool, &request, &eligible, pin, &[], now, fallback_ms)
         }
         // A pin whose pool left the registry has no siblings to plan a move among.
         None => (None, move_read(ctx, &request, pin, now, None)),
@@ -7039,20 +6948,46 @@ pub(crate) fn standing_move_read(
     }
 }
 
-/// The word a round the Fable reservation fired leaves a pin whose model draws a model week out under.
-const FABLE_MODEL_LEFT_OUT: &str = "fable_model";
+/// The word a round leaves a pin out of its walk under or skips a walked pin with, its record's spelling through
+/// `as_str`. The variants stand in the order a round that marked nothing reads its reason in: the least skip it holds,
+/// `fast_lane` aside, since that word names no class. The words `left_out_as` answers stand in the order it tests
+/// them, which a round's record lists its left-out pins in.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum RoundSkip {
+    NoRunway,
+    Sliver,
+    FastLane,
+    OffWindow,
+    /// The word a round the Fable reservation fired leaves a pin whose model draws a model week out under.
+    FableModel,
+    Ended,
+    AccountBound,
+    NoBurn,
+    Unpriced,
+    LastPin,
+    Standing,
+}
 
-/// The words `left_out_as` answers, in the order it tests them, which a round's record lists its left-out pins in.
-const LEFT_OUT: [&str; 5] = [
-    "fast_lane",
-    "off_window",
-    FABLE_MODEL_LEFT_OUT,
-    "ended",
-    "account_bound",
-];
+impl RoundSkip {
+    fn as_str(self) -> &'static str {
+        match self {
+            RoundSkip::NoRunway => "no_runway",
+            RoundSkip::Sliver => "sliver",
+            RoundSkip::FastLane => "fast_lane",
+            RoundSkip::OffWindow => "off_window",
+            RoundSkip::FableModel => "fable_model",
+            RoundSkip::Ended => "ended",
+            RoundSkip::AccountBound => "account_bound",
+            RoundSkip::NoBurn => "no_burn",
+            RoundSkip::Unpriced => "unpriced",
+            RoundSkip::LastPin => "last_pin",
+            RoundSkip::Standing => "standing",
+        }
+    }
+}
 
 /// The word a round on `trigger` in `unit` leaves `pin` out of its walk under, `None` for a pin it walks. A pin takes
-/// the first word whose cause holds, in `LEFT_OUT`'s order. `current` is the request's pin key, whose lane speed
+/// the first word whose cause holds, in `RoundSkip`'s order. `current` is the request's pin key, whose lane speed
 /// `current_fast` names and whose own row the request frees of `account_bound`, every other pin read off its row. The
 /// shed rule asks it of the account's pins ahead of a reservation's round, so the test and the round cannot part.
 fn left_out_as(
@@ -7061,7 +6996,7 @@ fn left_out_as(
     unit: BurnUnit,
     current: &PinKey,
     current_fast: bool,
-) -> Option<&'static str> {
+) -> Option<RoundSkip> {
     let is_current = pin.key_parts() == current.parts();
     let on_fast_lane = if is_current {
         current_fast
@@ -7069,34 +7004,34 @@ fn left_out_as(
         lane_is_fast(&pin.lane)
     };
     if unit == BurnUnit::WindowShare && on_fast_lane {
-        return Some("fast_lane");
+        return Some(RoundSkip::FastLane);
     }
     // A pin whose model does not draw the trigger's window burns nothing there whatever the pricer answers, since
     // the projection that fired summed the burn of the drawing models alone: it has no share to shed and none the burn
     // guard counts as left unmarked, so it leaves before the order under both units. A fast-lane pin leaves first,
     // since it has no plan share at all.
     if !plan_windows(&pin.model).any(|window| window == trigger.window) {
-        return Some("off_window");
+        return Some(RoundSkip::OffWindow);
     }
     // A round the Fable reservation fired sheds the 7-day room that the account's Fable use is expected to need, so a
     // pin whose model draws a model week is that use and stays, though it draws the 7-day window too.
     if matches!(trigger.source, TriggerSource::FableReservation { .. })
         && model_week(&pin.model).is_some()
     {
-        return Some(FABLE_MODEL_LEFT_OUT);
+        return Some(RoundSkip::FableModel);
     }
     // The keep left a pin whose agent ended out of every figure, so the round lists it for its record and walks it
     // nowhere, its pin and cache kept for a respawn. A fast-lane pin, a pin off the window and the Fable pin of a
     // reservation's round keep their words whatever their agent did.
     if pin.ended {
-        return Some("ended");
+        return Some(RoundSkip::Ended);
     }
     // A pin whose session holds account state stays on its account until a portable turn of the conversation, or until
     // a request bound by web search results alone leaves it because its account cannot serve in time, so no round
     // plans its move. The request's own pin is free behind this selection: a request that follows a bound pin runs no
     // round, so its own row carries no flag, or the request is the portable turn that clears it or a request that
     // leaves the pin itself.
-    (!is_current && pin.account_bound).then_some("account_bound")
+    (!is_current && pin.account_bound).then_some(RoundSkip::AccountBound)
 }
 
 /// `pin`'s burn on the trigger's window in share per second, as a round's walk prices it: `None` for a pin whose
@@ -7217,7 +7152,7 @@ fn shed_round(
         }
     };
     // The only place a left-out pin's skip word is written, so the record and the strip read one spelling.
-    let mut left_out: Vec<(PinRow, &'static str)> = Vec::new();
+    let mut left_out: Vec<(PinRow, RoundSkip)> = Vec::new();
     let mut walked = Vec::new();
     for (p, burn) in pins {
         match left_out_as(&p, trigger, unit, &current_key, current_fast) {
@@ -7227,7 +7162,7 @@ fn shed_round(
     }
     let pins = walked;
     // A stable sort, so each cause keeps the pins' own order inside it.
-    left_out.sort_by_key(|(_, word)| LEFT_OUT.iter().position(|w| w == word));
+    left_out.sort_by_key(|(_, word)| *word);
 
     // The walk's figures: each pin's burn on the trigger's window in share per second through `round_share`, `None`
     // for a pin the pricer does not weight, the one case left once the partition above took the pins whose model does
@@ -7263,22 +7198,16 @@ fn shed_round(
     let (burnless, pins): (Vec<_>, Vec<_>) = pins
         .into_iter()
         .partition(|(_, _, share)| share.is_some_and(|share| share == 0.0));
-    left_out.extend(burnless.into_iter().map(|(p, _, _)| (p, "no_burn")));
+    left_out.extend(burnless.into_iter().map(|(p, _, _)| (p, RoundSkip::NoBurn)));
     // A reservation's round sheds the room the account's Fable use is expected to need, so a sibling whose own room
     // reads short of its reservation is no destination, since the move would spend that room in turn. The filter runs
     // once, ahead of the order, and the plan reads each later mark's sibling again with the rewrites that the earlier
     // marks booked there.
     let reserving = matches!(trigger.source, TriggerSource::FableReservation { .. });
-    let unreserved: Vec<&Candidate>;
+    let unreserved_set: Vec<&Candidate>;
     let eligible = if reserving {
-        unreserved = eligible
-            .iter()
-            .copied()
-            .filter(|c| {
-                !short_of_reservation(ctx.state, ctx.snapshot, pool, &c.account_id, &[], now)
-            })
-            .collect();
-        unreserved.as_slice()
+        unreserved_set = unreserved(ctx, pool, eligible, &[], now);
+        unreserved_set.as_slice()
     } else {
         eligible
     };
@@ -7299,17 +7228,7 @@ fn shed_round(
                 p
             };
             let req = pin_request(request, &row, current_row);
-            let (found, read) = move_at(
-                ctx,
-                pool,
-                &req,
-                eligible,
-                &row,
-                current_row,
-                &[],
-                now,
-                fallback_ms,
-            );
+            let (found, read) = move_at(ctx, pool, &req, eligible, &row, &[], now, fallback_ms);
             RoundPin {
                 row,
                 burn,
@@ -7375,7 +7294,7 @@ fn shed_round(
     // on the left.
     let fable_stays: Vec<Option<f64>> = left_out
         .iter()
-        .filter(|(p, word)| *word == FABLE_MODEL_LEFT_OUT && !p.ended)
+        .filter(|(p, word)| *word == RoundSkip::FableModel && !p.ended)
         .map(|(p, _)| round_share(ctx.state, tier, trigger, average_ms, now, p))
         .collect();
     let unpriced_stays = ordered
@@ -7424,37 +7343,14 @@ fn shed_round(
         let (found, moved) = if planned.is_empty() {
             (walked.destination.clone(), walked.read)
         } else {
-            let unreserved: Vec<&Candidate>;
+            let unreserved_set: Vec<&Candidate>;
             let eligible = if reserving {
-                unreserved = eligible
-                    .iter()
-                    .copied()
-                    .filter(|c| {
-                        !short_of_reservation(
-                            ctx.state,
-                            ctx.snapshot,
-                            pool,
-                            &c.account_id,
-                            planned,
-                            now,
-                        )
-                    })
-                    .collect();
-                unreserved.as_slice()
+                unreserved_set = unreserved(ctx, pool, eligible, planned, now);
+                unreserved_set.as_slice()
             } else {
                 eligible
             };
-            let (found, moved) = move_at(
-                ctx,
-                pool,
-                &req,
-                eligible,
-                p,
-                current,
-                planned,
-                now,
-                fallback_ms,
-            );
+            let (found, moved) = move_at(ctx, pool, &req, eligible, p, planned, now, fallback_ms);
             (
                 found.map(|(destination, fit)| (destination, fit.runway_ms)),
                 moved,
@@ -7465,7 +7361,7 @@ fn shed_round(
             ..PinRead::default()
         };
         let Some((destination, runway_ms)) = found else {
-            read.skip = Some("no_runway");
+            read.skip = Some(RoundSkip::NoRunway);
             return (read, None);
         };
         let destination_tier = ctx.snapshot.priced_tier(&destination).unwrap_or_default();
@@ -7527,7 +7423,7 @@ fn shed_round(
         // A covering pin the pick read at an earlier position keeps what the pick's loop found there.
         let mut read = std::mem::take(&mut reads[index]);
         if mark_holds(p) {
-            read.skip = Some("standing");
+            read.skip = Some(RoundSkip::Standing);
         } else if met || removed >= target || past_the_cold(index) {
             // The target is met, or `never` stops after the cold pins: the rest of the order is left as it is.
         } else if let Some(burn) = walked.share {
@@ -7549,7 +7445,7 @@ fn shed_round(
                 // `no_runway`, the word the attention list's shed condition reads.
                 if leaves_too_little(index + offset, &marks) {
                     reads[index + offset] = PinRead {
-                        skip: Some("last_pin"),
+                        skip: Some(RoundSkip::LastPin),
                         ..PinRead::default()
                     };
                     continue;
@@ -7574,9 +7470,9 @@ fn shed_round(
             } else if burn < SHED_MARK_SHARE * rest {
                 // A pin under the floor relieves too little of the rest to be worth its move, warm or cold, so it
                 // stays.
-                read.skip = Some("sliver");
+                read.skip = Some(RoundSkip::Sliver);
             } else if burn < rest && leaves_too_little(index, &marks) {
-                read.skip = Some("last_pin");
+                read.skip = Some(RoundSkip::LastPin);
             } else if burn < rest {
                 // No covering pin has a destination, so the order marks this pin where its own gate finds one. A
                 // covering pin here already reads what the pick's loop found, the guard's `last_pin` or its gate's
@@ -7593,7 +7489,7 @@ fn shed_round(
         } else {
             // An unpriced burn moves the removed sum nowhere, so marking the pin would shed a session on a guess: it
             // stays, and while it stands unmarked the burn guard refuses no mark.
-            read.skip = Some("unpriced");
+            read.skip = Some(RoundSkip::Unpriced);
         }
         reads[index] = read;
     }
@@ -7602,33 +7498,23 @@ fn shed_round(
         // `no_burn`, `unpriced`, `last_pin`, `standing`: a walked pin's skip, or where no pin was walked a left-out
         // pin's own word. `unpriced` where neither names a class, since no priced burn was there to remove.
         // `no_runway` leads, the word the attention list's shed condition reads.
-        let mut skips: Vec<&'static str> = reads.iter().filter_map(|read| read.skip).collect();
+        let mut skips: Vec<RoundSkip> = reads.iter().filter_map(|read| read.skip).collect();
         if ordered.is_empty() {
-            // `fast_lane` names no class of the list.
             skips.extend(left_out.iter().map(|(_, word)| *word));
         }
-        let reason = [
-            "no_runway",
-            "sliver",
-            "off_window",
-            FABLE_MODEL_LEFT_OUT,
-            "ended",
-            "account_bound",
-            "no_burn",
-            "unpriced",
-            "last_pin",
-            "standing",
-        ]
-        .into_iter()
-        .find(|word| skips.contains(word))
-        .unwrap_or("unpriced");
-        ("nothing_to_mark".to_string(), Some(reason))
+        let reason = skips
+            .into_iter()
+            // `fast_lane` names no class of the list.
+            .filter(|word| *word != RoundSkip::FastLane)
+            .min()
+            .unwrap_or(RoundSkip::Unpriced);
+        ("nothing_to_mark".to_string(), Some(reason.as_str()))
     } else {
         (format!("marked {}", marks.len()), None)
     };
     // A left-out pin's row (`fast_lane`, `off_window`, `fable_model`, `ended`, `account_bound` or `no_burn`) carries no
     // share and no read, so its figures follow the partition's word and never what the pricer answers for it.
-    let pin_facts = |p: &PinRow, walked: Option<(usize, &RoundPin)>, left: Option<&'static str>| {
+    let pin_facts = |p: &PinRow, walked: Option<(usize, &RoundPin)>, left: Option<RoundSkip>| {
         let position = walked.map(|(i, _)| i);
         let read = position.map(|i| &reads[i]);
         let burn = walked.and_then(|(_, w)| w.share).map(per_hour);
@@ -7655,7 +7541,9 @@ fn shed_round(
             rewrite_window: read.and_then(|read| read.rewrite_window),
             planned: destination.cloned(),
             runway_ms: read.and_then(|read| read.runway_ms),
-            skip: left.or_else(|| read.and_then(|read| read.skip)),
+            skip: left
+                .or_else(|| read.and_then(|read| read.skip))
+                .map(RoundSkip::as_str),
             note: if position.is_some_and(|i| cheapest == Some(i)) {
                 Some("cheapest")
             } else {
@@ -7930,6 +7818,7 @@ fn renew(
 ) -> Selection {
     let (now, fallback_ms) = (request.now, request.fallback_ms);
     let chained = request.static_hash().is_some() || !request.boundaries.is_empty();
+    let refresh_stamped = verdict != Warmth::Untouched;
     // The stored row is `current` itself: a move and a credit placed elsewhere take it off the state, and neither
     // reaches a renewal.
     let renewed = state
@@ -7939,23 +7828,14 @@ fn renew(
     if carries_conversation(request) {
         renewed.account_bound = !request.portability.is_portable();
     }
-    match verdict {
-        Warmth::Refresh => {
-            renewed.last_refresh_at = now;
+    if refresh_stamped {
+        // The cold turn rewrites the prefix, so the entry is alive from it on. The request's own record reads the row
+        // as step 1 found it.
+        renewed.last_refresh_at = now;
+        // A helper call that reads cold still leaves the conversation to the pin's first turn.
+        if verdict == Warmth::Refresh || carries_conversation(request) {
             renewed.auxiliary_only = false;
         }
-        Warmth::Cold => {
-            // The cold turn rewrites the prefix, so the entry is alive from it on. The request's own record reads the
-            // row as step 1 found it.
-            renewed.last_refresh_at = now;
-            // A helper call that reads cold still leaves the conversation to the pin's first turn.
-            if carries_conversation(request) {
-                renewed.auxiliary_only = false;
-            }
-        }
-        Warmth::Untouched => {}
-    }
-    if verdict != Warmth::Untouched {
         renewed.lane.clone_from(&request.lane);
         renewed.effort.clone_from(&request.effort);
         if chained {
@@ -7972,7 +7852,6 @@ fn renew(
         renewed.compacted = false;
     }
     let renewed = renewed.clone();
-    let refresh_stamped = verdict != Warmth::Untouched;
     let hashes_stamped = refresh_stamped && chained;
     let handed = pin_ref(&renewed, refresh_stamped.then_some(now));
     rec.renewal = Some(Renewal {
@@ -8004,7 +7883,7 @@ fn renew(
     if rec.trigger_windows.is_empty() {
         rec.trigger_windows = trigger_windows(state, snapshot, pool, &current.account_id);
     }
-    let row_handed = handed_row(current, request, cause, now);
+    let row_handed = handed_row(current, request, cause);
     Selection {
         account: selected_row(snapshot, &current.account_id),
         upstream_model: candidate.upstream_model.clone(),
@@ -8221,25 +8100,14 @@ fn credit_candidate<'a>(
     (renews || under_cap(state, pool, &candidate.account_id)).then_some(candidate)
 }
 
-/// The words a placement directed ahead of the moves and the strategy writes: `reason` on the rungs, the pick and,
-/// where a live pin stands, the move rules.
-#[derive(Clone, Copy)]
-struct DirectedWords {
-    reason: &'static str,
-}
-
 /// The placement of a request that its session's lapsed pin binds, on the account that the pin stood on.
-const BOUND_WORDS: DirectedWords = DirectedWords {
-    reason: "account_bound",
-};
+const BOUND_REASON: &str = "account_bound";
 
 /// The fallback credit token's placement, on the account that issued the token.
-const CREDIT_WORDS: DirectedWords = DirectedWords { reason: "credit" };
+const CREDIT_REASON: &str = "credit";
 
 /// The classifier call's placement on the account its judged turn ended on or the one that turn's pin stands on.
-const JUDGED_WORDS: DirectedWords = DirectedWords {
-    reason: "classifier",
-};
+const JUDGED_REASON: &str = "classifier";
 
 /// The `direction` of a classifier call neither of `judged_candidate`'s accounts took, placed by the rungs and the
 /// strategy as a request without a pin is. A call a fallback credit directs reads no direction, since its `credit`
@@ -9872,7 +9740,7 @@ struct Readings<'r> {
     renewal: Option<&'r Renewal>,
     hold_place: Option<&'static str>,
     pick: Option<&'r Pick>,
-    directed: Option<DirectedWords>,
+    directed: Option<&'static str>,
     trigger_windows: &'r [&'static str],
     horizon_bounds: &'r [BTreeMap<&'static str, f64>],
 }
@@ -10105,8 +9973,8 @@ impl Readings<'_> {
         let text =
             |key: &'static str, value: String| summary_fact(key, FactValue::Text(value), "text");
         // The bind, the credit or the judged turn placed the request ahead of the strategy, which ranked no candidate.
-        if let Some(words) = self.directed {
-            return vec![text("pick", words.reason.into())];
+        if let Some(reason) = self.directed {
+            return vec![text("pick", reason.into())];
         }
         // Read off the accounts tried rather than the wire attempt: a retry in place advances the attempt on one
         // account, and a credential failure moves on to the next without advancing it.

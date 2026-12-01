@@ -1104,6 +1104,20 @@ pub struct Reservation {
     pub expires_at: i64,
 }
 
+/// The rewrite that `bookings` book on `account_id`'s `window`, summed: the live bookings for `RoutingState::reserved`
+/// and a round's planned ones for its reservation test, so both count a booking alike.
+pub(crate) fn booked_rewrite<'r>(
+    bookings: impl IntoIterator<Item = &'r Reservation>,
+    account_id: &str,
+    window: &str,
+) -> f64 {
+    bookings
+        .into_iter()
+        .filter(|reservation| reservation.account_id == account_id)
+        .filter_map(|reservation| reservation.rewrite.get(window))
+        .fold(0.0, |sum, share| sum + share)
+}
+
 /// An account's slow-down on one pool's pins, as the last pinned selection on the account read it, and the span the
 /// factor has read under 1 for.
 #[derive(Clone, Debug, PartialEq)]
@@ -3223,11 +3237,7 @@ impl RoutingState {
 
     /// The live reservations' rewrite on the account and window summed, what `predicted` adds.
     pub fn reserved(&self, account_id: &str, window: &str) -> f64 {
-        self.reservations
-            .values()
-            .filter(|reservation| reservation.account_id == account_id)
-            .filter_map(|reservation| reservation.rewrite.get(window))
-            .fold(0.0, |sum, share| sum + share)
+        booked_rewrite(self.reservations.values(), account_id, window)
     }
 
     /// The account's slow-down entry on the pool as written, whatever the pool's switch or the window's reset reads
