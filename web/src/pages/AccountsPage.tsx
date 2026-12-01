@@ -96,24 +96,24 @@ export function AccountsPage() {
 
   const selected = accounts.data?.find((a) => a.id === accountId) ?? null;
   const listedIds = useMemo(() => new Set((accounts.data ?? []).map((a) => a.id)), [accounts.data]);
-  // The row a confirm awaits a reading for, until a loaded list holds it.
-  const [unlisted, setUnlisted] = useState<string | null>(null);
-  if (unlisted !== null && listedIds.has(unlisted)) setUnlisted(null);
   // The account whose first usage poll a confirm started, whether the pairing created its row or filled a slot, until
-  // the list's row for it carries a window or the list no longer holds it. It stands apart from `unlisted`, which the
-  // first list that holds the row ends before the reading lands, and a row that no loaded list holds yet counts as held
-  // while `unlisted` names it, so a failed read behind the confirm keeps the page reading the list.
-  const [awaiting, setAwaiting] = useState<string | null>(null);
-  if (awaiting !== null && accounts.data !== null && unlisted !== awaiting) {
-    const row = accounts.data.find((a) => a.id === awaiting);
+  // the list's row for it carries a window or the list no longer holds it. Until a loaded list holds the row, `listed`
+  // is false and the row counts as held, so a failed read behind the confirm keeps the page reading the list.
+  const [awaiting, setAwaiting] = useState<{ id: string; listed: boolean } | null>(null);
+  if (awaiting !== null && !awaiting.listed) {
+    if (listedIds.has(awaiting.id)) setAwaiting({ ...awaiting, listed: true });
+  } else if (awaiting !== null && accounts.data !== null) {
+    const row = accounts.data.find((a) => a.id === awaiting.id);
     if (row === undefined || readWindows(row).length > 0) setAwaiting(null);
   }
+  // The effect below keys on the id alone, so the flip of `listed` does not restart its span.
+  const awaitingId = awaiting?.id ?? null;
   // With auto reload off nothing else reads the row again, so the page reads the list on its own while the reading is in
   // flight. A read that falls due under a dialog, an editor or a menu is skipped, as the auto reload holds there, and the
   // timer reads the pause and the reload through a ref, so a pause neither restarts the span nor shifts the cadence.
   const reread = useLatest({ paused: pauseCause !== null, reload: accounts.reload });
   useEffect(() => {
-    if (awaiting === null || intervalMs !== 0) return;
+    if (awaitingId === null || intervalMs !== 0) return;
     const from = clock.now();
     let timer = 0;
     const step = () => {
@@ -122,7 +122,7 @@ export function AccountsPage() {
     };
     timer = clock.setTimeout(step, FIRST_READING_EVERY_MS);
     return () => clock.clearTimeout(timer);
-  }, [awaiting, intervalMs, reread]);
+  }, [awaitingId, intervalMs, reread]);
   // The row this page's delete removed, until a loaded list no longer holds it, since a failed read behind the delete
   // keeps the list from before it.
   const [deleted, setDeleted] = useState<string | null>(null);
@@ -132,9 +132,8 @@ export function AccountsPage() {
   // failed read behind the delete keeps the list that holds it. Each id the list lacks keeps its URL for the note.
   const first = accounts.data?.find((a) => a.id !== deleted && list.includes(a)) ?? accounts.data?.find((a) => a.id !== deleted);
   useEffect(() => {
-    if (!accounts.data || selected || first === undefined) return;
-    if (accountId === undefined) navigate(accountAt(location, first.id), { replace: true });
-  }, [accounts.data, accountId, first, location, navigate, selected]);
+    if (accountId === undefined && first !== undefined) navigate(accountAt(location, first.id), { replace: true });
+  }, [accountId, first, location, navigate]);
 
   return (
     <PopoverHost.Provider value={host}>
@@ -199,7 +198,7 @@ export function AccountsPage() {
             <Descriptions>
               {/* Keyed by the account, so a save still running when the operator moves on answers into its own
                   unmounted detail and never moves the token of an editor another account opened. */}
-              <AccountDetail key={selected.id} account={selected} awaitingReading={awaiting === selected.id} generation={generation} now={now} onToast={notify} onPair={(repair) => setPairing({ start: { accountId: selected.id }, label: selected.label, repair })} onChanged={accounts.reload} onDeleted={setDeleted} settings={settings} />
+              <AccountDetail key={selected.id} account={selected} awaitingReading={awaiting?.id === selected.id} generation={generation} now={now} onToast={notify} onPair={(repair) => setPairing({ start: { accountId: selected.id }, label: selected.label, repair })} onChanged={accounts.reload} onDeleted={setDeleted} settings={settings} />
             </Descriptions>
           ) : accounts.data === null ? (
             <Skeleton height={400} />
@@ -234,10 +233,7 @@ export function AccountsPage() {
             const start = pairing?.start ?? null;
             setPairing(null);
             notify(`Paired ${preview.email}`);
-            if (confirmed.firstPollInFlight) {
-              setAwaiting(confirmed.accountId);
-              setUnlisted(confirmed.accountId);
-            }
+            if (confirmed.firstPollInFlight) setAwaiting({ id: confirmed.accountId, listed: false });
             await accounts.reload();
             if (start !== null && 'id' in start) navigate(accountAt(location, start.id));
           }}

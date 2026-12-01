@@ -35,8 +35,8 @@ import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
 import { defaultRegime, regimeNames, regimeOf, regimeOptions, shownRegime } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
-import { fmtCompact, fmtDuration, fmtHours, fmtInt, fmtPct, fmtPeriodEnd, fmtShortTime, fmtUsd, messageOf, noun, plural, shortModel } from '@/lib/format';
-import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, accountListState, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
+import { fmtCompact, fmtDuration, fmtHours, fmtInt, fmtPct, fmtPeriodEnd, fmtShortTime, fmtUsd, messageOf, noun, plural, shortModel, upperFirst } from '@/lib/format';
+import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, accountListState, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, unlistedWords, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
 import { failedFirst, refreshAttention, useAsync, useAttention, useLatest, useNow, useQueryFilters, useWeekReading, type Loaded } from '@/lib/hooks';
 import { POOL_CREATE_MARKS, POOL_RAIL } from '@/lib/poolRail';
 import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf, shedPreview, shedPreviewLine, slowDownPreview, slowDownPreviewLine, type FailoverPreset, type SheddingPreset } from '@/lib/presets';
@@ -243,7 +243,7 @@ export function PoolsPage() {
   const { unit, week } = useAppSettings();
   // The cost model whose capacities scale the day's figures to the chosen week. The Pro week reads without it.
   const { reading, settings } = useWeekReading(week);
-  const regimeOrder = useMemo(() => (settings.data === null ? [] : regimeNames(settings.data.subscriptionCosts)), [settings.data]);
+  const regimeOrder = settings.data === null ? [] : regimeNames(settings.data.subscriptionCosts);
   // The dialog's one-shot `edit` and `group` wait in the address until the lists load, so a pick written before then
   // carries them through.
   const { address, filters, update } = useQueryFilters(POOLS_CODEC, { keep: EDIT_PARAMS });
@@ -1268,8 +1268,6 @@ export function PoolDialog({
   // The Members group names a read that never answered in place of the table.
   const accountsFailed = failedFirst(accountsRead) ? accountsRead.error : null;
   const accountsState = accountListState(accountsFailed, accountsRead.data);
-  // Until the read answers or fails, no stored member is refused or marked unlisted.
-  const accountsLoaded = accountsRead.data !== null || accountsRead.error !== null;
   const onRetryAccounts = accountsRead.reload;
   const now = useNow(undefined, open);
   const [form, setForm] = useState<PoolForm>(blankForm);
@@ -1438,7 +1436,7 @@ export function PoolDialog({
   };
   const listed = new Set(accounts.map((a) => a.id));
   // Until the list answers every stored member stands, so nothing is refused for an id the list may yet hold.
-  const refusals = poolRefusals(input, accountsFailed !== null ? null : accountsLoaded ? listed : new Set(Object.keys(form.members)), {
+  const refusals = poolRefusals(input, accountsState === 'failed' ? null : accountsState === 'landed' ? listed : new Set(Object.keys(form.members)), {
     capture: { maxHours: captureMaxHours, on: form.capture },
     identity: { isNew: pool === null, poolIds: new Set(pools.map((p) => p.id)) },
   });
@@ -1529,6 +1527,7 @@ export function PoolDialog({
     const orderedAccounts = [...accounts].sort((a, b) => (orderIndex.get(a.id) ?? accounts.length) - (orderIndex.get(b.id) ?? accounts.length) || a.label.localeCompare(b.label));
     // A stored member the list does not hold gets a row of its own, the only place it can be unticked.
     const unlisted = accountsFailed === null ? Object.keys(form.members).filter((id) => !listed.has(id)).sort() : [];
+    const unlistedWord = unlistedWords(accountsState);
     const sheddingPill: SheddingPreset = form.sheddingCustom ? 'custom' : sheddingPresetOf(input);
     const failoverPill: FailoverPreset = form.failoverCustom ? 'custom' : failoverPresetOf(input);
     const budgetRefusal = refusals.find((r) => r.member?.column === 'budget_daily' || r.member?.column === 'budget_monthly');
@@ -1703,8 +1702,8 @@ export function PoolDialog({
                           <input
                             type="checkbox"
                             checked
-                            disabled={!accountsLoaded}
-                            title={accountsLoaded ? undefined : 'Waiting for the account list'}
+                            disabled={accountsState === 'waiting'}
+                            title={accountsState === 'waiting' && unlistedWord !== null ? upperFirst(unlistedWord) : undefined}
                             onChange={() => {
                               const next = { ...form.members };
                               delete next[id];
@@ -1713,7 +1712,7 @@ export function PoolDialog({
                             aria-invalid={invalid(memberField('member', id))}
                           />
                           <span className="members-table__name ellipsis">{id}</span>
-                          {accountsLoaded && <Badge tone="neutral">not listed</Badge>}
+                          {accountsState === 'landed' && <Badge tone="neutral">{unlistedWord}</Badge>}
                         </label>
                       </td>
                       <td className="right col-fit">
@@ -1855,7 +1854,7 @@ export function PoolDialog({
               <Field key={feature} label={FEATURE_LABEL[feature]} hint={account && featureStandingLine(account, now)}>
                 <Select
                   value={chosen === null ? 'none' : featureAccountValue(chosen)}
-                  disabled={accountsRead.data === null}
+                  disabled={accountsState !== 'landed'}
                   onChange={(e) => {
                     const next = featureAccountOf(e.target.value);
                     setForm((f) => ({ ...f, featureAccounts: { ...f.featureAccounts, [feature]: next } }));
