@@ -26,22 +26,22 @@ use crate::record::{
     MoveCause, PinEventFacts, RefusalFacts, RefusedRequest, ShedRoundFacts,
 };
 use crate::select::{
-    account_end, budget_exhausted, budget_facts, burn_unit, decide, fresh_fit, fresh_prior,
-    keyed_in, lane_is_fast, lapsed_record, mark_cleared_of, obstacle_on, pace_of, projection_of,
-    projections_of, runway, slow_down_ramp, spend_spent, standing_eligible, standing_move_read,
-    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Judged,
-    JudgedCharge, MoveRead, Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult,
-    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
+    account_end, budget_facts, burn_unit, decide, fresh_fit, fresh_prior, keyed_in, lane_is_fast,
+    lapsed_record, mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of, runway,
+    slow_down_ramp, spend_spent, standing_eligible, standing_move_read, zeroes_lapsed_sums,
+    zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Judged, JudgedCharge, MoveRead,
+    Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult, RATE_LIMIT_REASON,
+    RETRY_AFTER_WINDOW,
 };
 use crate::state::{
-    all_plan_windows, burn_average_ms, burn_decayed, ceiling, default_burn_average_ms, fold_usage,
-    is_plan_window, is_weekly_window, latest_full_reset, mark_holds, oldest_kept_hour,
-    plan_windows, round_in_dwell, shed_dwell_ms, slow_down_hold_ms, spend_reset_estimate,
-    standing_mark, trace_stands, wait_until, AccountTicket, BurnUnit, CreditsState, DroppedBlocks,
-    EvidenceSource, InFlight, MemberSpend, Observation, OverageEvidence, PinRef, PinUsage,
-    RateTable, Recorded, RoutingState, SharePricer, SlowDownEdge, SpendWindow, StateWrite,
-    UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY,
-    SEVEN_DAY_FABLE,
+    all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling,
+    default_burn_average_ms, fold_usage, is_plan_window, is_weekly_window, latest_full_reset,
+    mark_holds, oldest_kept_hour, plan_windows, round_in_dwell, shed_dwell_ms, slow_down_hold_ms,
+    spend_reset_estimate, standing_mark, trace_stands, wait_until, AccountTicket, BurnUnit,
+    CreditsState, DroppedBlocks, EvidenceSource, InFlight, MemberSpend, Observation,
+    OverageEvidence, PinRef, PinUsage, RateTable, Recorded, RoutingState, SharePricer,
+    SlowDownEdge, SpendWindow, StateWrite, UtilizationSample, WindowReading, WindowSource,
+    FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use crate::windows::MODEL_WINDOWS;
 use crate::{model_week, resolve, term, window_length_ms, Candidate, Presented, RegistrySnapshot};
@@ -4048,15 +4048,11 @@ impl Task {
                 let fallback_ms = saturating_ms(self.config.cooldown_fallback);
                 let mut holds = ProbeHolds::default();
                 for member in snapshot.budgeted_members() {
-                    if budget_exhausted(
-                        &self.state,
-                        &snapshot,
-                        &member.pool_id,
-                        &member.account_id,
-                        now,
-                    )
-                    .is_some()
-                    {
+                    let spends: Vec<&MemberSpend> = self
+                        .state
+                        .member_spends_of(&member.pool_id, &member.account_id)
+                        .collect();
+                    if budget_reached(member, &spends, now).is_some() {
                         holds
                             .budgets
                             .push((member.pool_id.clone(), member.account_id.clone()));
