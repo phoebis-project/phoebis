@@ -878,6 +878,32 @@ test('an edited stretch threshold below the stored one whose instant has come re
   assert.deepEqual({ held: p.held, hot: p.hot, sessions: p.sessions, unknown: p.unknown }, { held: [], hot: [], sessions: 0, unknown: [] });
 });
 
+/**
+ * `stretched`'s member with the stored stretch figure `stretch` and its 7-day window at 97 % five hours out, beside
+ * `cool`, under the form's stretch threshold of 45 minutes, above the stored 30: the burn its marks cover, the members
+ * over their lines with the window that fired, its sessions and the members not known.
+ */
+const raisedOver = (stretch) => {
+  const base = stretched('slow', 0.97, stretch);
+  const slow = { ...base, windows: [base.windows[0], { ...base.windows[1], projection: 0.97 }] };
+  const calm = { ...cool, slowDown: null };
+  const p = d.shedPreview(pool([slow, calm], { slowDown: true, slowDownStretchSeconds: 2_700 }), [slow, calm], [pin('slow', 'a', 0.03, false), pin('slow', 't', 0.02, false)], NOW);
+  return { covered: p.covered.toFixed(3), hot: p.hot.map((h) => [h.label, h.window]), sessions: p.sessions, unknown: p.unknown };
+};
+
+test('a raised stretch threshold over a stored figure at the 5-hour ceiling reads the member on its 7-day window', () => {
+  // The reset three hours out puts the horizon less the form's 45 minutes 2 h 15 min ahead, and the 5-hour window opened
+  // two hours ago, past the hold of an hour. The stored figure of 90 % stands at the 5-hour ceiling of 90, and the
+  // earlier instant reads no more than it, so no 5-hour round fires. The 7-day window's 97 % five hours out, seven points
+  // over the weekly ceiling of 90, asks 1.4 points an hour, which a's 3 covers, leaving t's 2 over the guard's tenth.
+  assert.deepEqual(raisedOver(0.9), { covered: '0.014', hot: [['slow', '7d']], sessions: 1, unknown: [] });
+});
+
+test('a raised stretch threshold over a stored figure past the 5-hour ceiling names the member as not known', () => {
+  // The stored figure of 91 % stands a point over the 5-hour ceiling, so the earlier instant can read it on either side.
+  assert.deepEqual(raisedOver(0.91), { covered: '0.000', hot: [], sessions: 0, unknown: ['slow'] });
+});
+
 test('a member under the hold reads its 7-day window under an edited stretch threshold and names no round the hold took', () => {
   // young's 5-hour window opened ten minutes ago, under the hold of an hour, so its round reads the 7-day window under
   // any threshold: 97 % five hours out, seven points over the weekly ceiling of 90, asks 1.4 points an hour, which a's

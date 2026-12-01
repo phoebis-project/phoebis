@@ -732,13 +732,14 @@ where its 5-hour projection reads over the ceiling, the line names the round the
 `{label}'s 5-hour window is {age} old, under the hold of {hold}, so its round reads the next window.` Where the Stretch
 (s) field holds a value other than the stored one and a member's 5-hour window has that value or less left to its
 horizon, the member reads no 5-hour round. A member whose 5-hour window is under the hold reads its next window under an
-edited value too, and the line then names no round that the hold took away. Under each other edited value the preview
-cannot replay a member's stretch round from the served figures: it lists the member with `{label}'s stretch round under
-the edited threshold cannot be read from the served figures, so the preview marks nothing for it.` and marks nothing
-there. `{p}` is a whole percent with a space before the sign (`99 %`), `{horizon}` `at` a clock time on the 5-hour
-window and `in` a span on a weekly one (`in 5h`), `{window}` the window's label (`5h`, `7d` or `7-day Fable`),
-`{excess}` a percent an hour with one decimal (`9.5 %/h`), `{list}` the members in the Members group's order, and
-`{age}` and `{hold}` spans to the minute (`45 min`, `1 h`).
+edited value too, and the line then names no round that the hold took away. A value above the stored one reads no 5-hour
+round either for a member whose stored stretch figure stands at or under the 5-hour ceiling, and the member is read on
+its next window. Under each other edited value the preview cannot replay a member's stretch round from the served
+figures: it lists the member with `{label}'s stretch round under the edited threshold cannot be read from the served
+figures, so the preview marks nothing for it.` and marks nothing there. `{p}` is a whole percent with a space before the
+sign (`99 %`), `{horizon}` `at` a clock time on the 5-hour window and `in` a span on a weekly one (`in 5h`), `{window}`
+the window's label (`5h`, `7d` or `7-day Fable`), `{excess}` a percent an hour with one decimal (`9.5 %/h`), `{list}`
+the members in the Members group's order, and `{age}` and `{hold}` spans to the minute (`45 min`, `1 h`).
 
 Slow-down, in the expert view, opens on "The slow-down holds each request of a session before it is forwarded, so an
 account whose sessions would pass the ceiling before the reset reaches it under the ceiling instead. A session waits its
