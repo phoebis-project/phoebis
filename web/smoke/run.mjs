@@ -2896,6 +2896,8 @@ const cardTone = (label, window) => cardToneOf.get(label)?.[['5h', '7d', 'fable'
 await quotaSection(m, 'Quota windows');
 {
   const panel = m.container.querySelector('#quota-windows');
+  // Only the shown section's panel is mounted, so an unselected tab has no panel to name.
+  const unselected = [...m.container.querySelectorAll('.section-bar [role="tab"][aria-selected="false"]')].map((t) => [t.textContent?.trim(), t.getAttribute('aria-controls')]);
   results.push({
     name: '/quota a click on Quota windows writes its hash, hides the cards and shows the timeline',
     ok:
@@ -2903,9 +2905,10 @@ await quotaSection(m, 'Quota windows');
       m.location().pathname === '/quota' &&
       panel?.getAttribute('role') === 'tabpanel' &&
       panelTabFault(panel) === null &&
+      JSON.stringify(unselected) === JSON.stringify([['Accounts', null]]) &&
       panel.querySelector('.timeline') !== null &&
       m.container.querySelector('.qcard') === null,
-    missing: [JSON.stringify(m.location()), panelTabFault(panel), m.container.querySelector('.qcard') ? 'a card is drawn' : 'no card', panel?.querySelector('.timeline') ? 'a timeline' : 'no timeline'],
+    missing: [JSON.stringify(m.location()), panelTabFault(panel), `unselected tabs ${JSON.stringify(unselected)}`, m.container.querySelector('.qcard') ? 'a card is drawn' : 'no card', panel?.querySelector('.timeline') ? 'a timeline' : 'no timeline'],
   });
 }
 expect('/quota#quota-windows', m.text(), ['Quota windows', 'Account', '5-hour limit', '7-day limit', 'Fable 7-day limit', 'left ·', 'Weekly', '5-hour', 'Today', 'current window', 'used', 'past window', 'plan ends']);
