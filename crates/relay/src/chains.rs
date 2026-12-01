@@ -721,6 +721,14 @@ mod tests {
     }
 
     #[test]
+    fn a_system_marker_key_spelled_twice_leaves_each_marked_boundary_on_five_minutes() {
+        // The parse keeps the key's last spelling and the raw walk reads both, so the walk counts one system marker
+        // more than the parse, and its first marker at one hour stands at the place of the block's one parsed marker.
+        let body = br#"{"tools":[{"name":"t","cache_control":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"},"cache_control":{"type":"ephemeral"}}],"messages":[]}"#;
+        assert_eq!(hold_ttls(body), [(0, 300_000), (1, 300_000)]);
+    }
+
+    #[test]
     fn the_static_sizes_grow_with_the_blocks_and_the_empty_tools_boundary_is_zero() {
         let no_tools = read(json!({"system": [{"type": "text", "text": "be helpful"}]}));
         assert_eq!(
