@@ -37,8 +37,8 @@ pub struct AffinityEntry {
 }
 
 /// An entry the purge removed, with why: `ttl` for one past its key's idle TTL or whose key no pool serves,
-/// `incarnation` for one whose account is gone or held under another incarnation. The lapse pass answers an entry
-/// whose own lifetime ended in the same form, with `ttl`, while the entry stays in the map.
+/// `incarnation` for one whose account is gone or held under another incarnation. The purge answers the lapse of an
+/// entry whose own lifetime ended in the same form, with `ttl`, whether the entry stays in the map or leaves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PurgedEntry {
     pub model: String,
@@ -184,7 +184,7 @@ pub trait ConversationLookup {
     fn predecessor(&self, query: &PredecessorQuery<'_>) -> Option<String>;
 }
 
-/// The lapse of a warm entry whose own lifetime ended by `now` and whose event is not written yet, as the pass
+/// The lapse of a warm entry whose own lifetime ended by `now` and whose event is not written yet, as the purge
 /// answers it, `None` for any other entry.
 fn unfired_lapse(model: &str, hash: &str, entry: &AffinityEntry, now: i64) -> Option<PurgedEntry> {
     (entry.lifetime_ended(now) && !entry.lapse_fired).then(|| PurgedEntry {
@@ -249,8 +249,8 @@ pub struct AffinityMap {
     /// The boundaries refreshed in place since the last drain, not yet persisted, keyed as `entries` is, so a refresh
     /// of a boundary already dirty allocates nothing.
     dirty: HashMap<String, HashSet<String>>,
-    /// The unfired lapses that a report met ahead of the pass, each as the entry stood: the report's refresh or replace
-    /// would hide the lapse from the pass's own walk, so the next `lapsed` answers them.
+    /// The unfired lapses that a report met ahead of the purge, each as the entry stood: the report's refresh or
+    /// replace would hide the lapse from the purge's own walk, so the next purge answers them.
     lapses: Vec<PurgedEntry>,
     /// A folded spelling to the dated id it resolved to, as `RoutingState::canonical` keeps it, so a report or
     /// a lookup keys on the dated id once it is known, whichever spelling the caller names. An entry already
@@ -292,21 +292,6 @@ impl AffinityMap {
                 entry.lapse_fired = true;
             }
         }
-    }
-
-    /// The warm entries whose own lifetime ended and whose lapse wrote no event yet, each answered once with the
-    /// cause `ttl`. The walk marks each entry that it finds as fired, and the entries stay in the map until the purge.
-    pub fn lapsed(&mut self, now: i64) -> Vec<PurgedEntry> {
-        let mut lapsed = std::mem::take(&mut self.lapses);
-        for (model, hashes) in &mut self.entries {
-            for (hash, entry) in hashes {
-                if let Some(lapse) = unfired_lapse(model, hash, entry, now) {
-                    lapsed.push(lapse);
-                    entry.lapse_fired = true;
-                }
-            }
-        }
-        lapsed
     }
 
     /// The name the map keys a model's rows on: the dated id `model` resolved to, else `model` itself, as
@@ -535,16 +520,25 @@ impl AffinityMap {
     /// Entries past `ttl_of(key_id)` (an idle TTL in ms, or `None` for an unserved key), or whose account is gone
     /// or under another incarnation, leave. Answers each with its cause, the account's before the TTL's, since a
     /// replaced holder's entry would have left whatever its age. A static hold leaves past its own lifetime or under
-    /// another incarnation, and the answer names none.
+    /// another incarnation, and the answer names none. Beside the removed entries it answers the lapses: those a report
+    /// met, then each warm entry whose own lifetime ended and whose lapse wrote no event yet, once with the cause
+    /// `ttl`. The walk marks each such entry as fired, whether it stays or leaves.
     pub fn purge(
         &mut self,
         now: i64,
         ttl_of: impl Fn(&str) -> Option<i64>,
         incarnation_of: impl Fn(&str) -> Option<u64>,
-    ) -> Vec<PurgedEntry> {
+    ) -> (Vec<PurgedEntry>, Vec<PurgedEntry>) {
         let mut gone = Vec::new();
+        let mut lapses = std::mem::take(&mut self.lapses);
         for (model, hashes) in &mut self.entries {
             hashes.retain(|hash, entry| {
+                // Ahead of the removal test, so an entry whose lifetime ended and that the purge removes on this tick
+                // writes the lapse's event and leaves marked.
+                if let Some(lapse) = unfired_lapse(model, hash, entry, now) {
+                    lapses.push(lapse);
+                    entry.lapse_fired = true;
+                }
                 let replaced = !entry.held(&incarnation_of);
                 let expired = match ttl_of(&entry.key_id) {
                     None => true,
@@ -583,7 +577,7 @@ impl AffinityMap {
             });
             !accounts.is_empty()
         });
-        gone
+        (gone, lapses)
     }
 
     /// The refreshed rows not yet persisted, cleared.
@@ -634,17 +628,20 @@ impl AffinityMap {
             .entries
             .get_mut(model)
             .and_then(|hashes| hashes.get_mut(hash));
+        // A refresh rewrites the entry's lifetime and a replace drops the entry, so a lapse that no tick has read yet
+        // goes to the purge as the entry stood.
+        if let Some(lapse) = existing
+            .as_deref()
+            .and_then(|entry| unfired_lapse(model, hash, entry, report.now))
+        {
+            self.lapses.push(lapse);
+        }
         let inherited_root = match existing {
             Some(entry)
                 if entry.account_id == report.account_id
                     && entry.key_id == report.key_id
                     && entry.key_generation == report.key_generation =>
             {
-                // Each arm below rewrites the lifetime, so a lapse that no tick has read yet goes to the pass as the
-                // entry stood.
-                if let Some(lapse) = unfired_lapse(model, hash, entry, report.now) {
-                    self.lapses.push(lapse);
-                }
                 if let Some((ttl_ms, prefix_tokens)) = warmth {
                     entry.written_at = report.now;
                     entry.ttl_ms = ttl_ms;
@@ -690,14 +687,9 @@ impl AffinityMap {
             // A writer of the same key and generation keeps the root the boundary was first recorded under, even
             // from another account (a fork placed elsewhere, a migrated base): only another key or generation, a
             // different tenant, replaces it.
-            Some(entry) => {
-                // The replace below drops the entry, so a lapse that no tick has read yet goes to the pass first.
-                if let Some(lapse) = unfired_lapse(model, hash, entry, report.now) {
-                    self.lapses.push(lapse);
-                }
-                (entry.key_id == report.key_id && entry.key_generation == report.key_generation)
-                    .then(|| entry.root.clone())
-            }
+            Some(entry) => (entry.key_id == report.key_id
+                && entry.key_generation == report.key_generation)
+                .then(|| entry.root.clone()),
             None => None,
         };
         let entry_root = inherited_root.unwrap_or_else(|| root.to_string());
@@ -1040,7 +1032,7 @@ mod tests {
             _ => None,
         };
         let now = 5_000;
-        let gone = map.purge(now, ttl_of, incarnation_of);
+        let (gone, _) = map.purge(now, ttl_of, incarnation_of);
         assert_eq!(gone.len(), 3);
         assert!(
             map.entry("m", "kept").is_some(),
@@ -1107,7 +1099,7 @@ mod tests {
         );
         let ttl_of = |_: &str| Some(1_000);
         let incarnation_of = |_: &str| Some(1);
-        let gone = map.purge(10_000, ttl_of, incarnation_of);
+        let (gone, _) = map.purge(10_000, ttl_of, incarnation_of);
         assert_eq!(
             gone.len(),
             2,

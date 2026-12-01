@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use phoebis_oauth::{Clock, LandedMark, UsageSnapshot};
 use phoebis_store::{
-    AccountState, Cancellation, CooldownRow, CooldownScope, LapsedAgentRow, PinBurn, PinKey,
-    PinRow, PoolRow, RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow, StateCause,
-    Store, StoreError, ThinkingSum,
+    AccountState, BindingReason, Cancellation, CooldownRow, CooldownScope, LapsedAgentRow, PinBurn,
+    PinKey, PinRow, PoolRow, RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow,
+    StateCause, Store, StoreError, ThinkingSum,
 };
 use tokio::sync::{broadcast, mpsc, oneshot, Notify};
 use tokio::time::Instant;
@@ -26,22 +26,22 @@ use crate::record::{
     MoveCause, PinEventFacts, RefusalFacts, RefusedRequest, ShedRoundFacts,
 };
 use crate::select::{
-    account_end, budget_facts, burn_unit, decide, fresh_fit, fresh_prior, keyed_in, lane_is_fast,
-    lapsed_record, mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of, runway,
-    slow_down_ramp, spend_spent, standing_eligible, standing_move_read, zeroes_lapsed_sums,
-    zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Judged, JudgedCharge, MoveRead,
-    Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult, RATE_LIMIT_REASON,
-    RETRY_AFTER_WINDOW,
+    account_end, budget_exhausted, budget_facts, burn_unit, decide, fresh_fit, fresh_prior,
+    keyed_in, lane_is_fast, lapsed_record, mark_cleared_of, obstacle_on, pace_of, projection_of,
+    projections_of, runway, slow_down_ramp, spend_spent, standing_eligible, standing_move_read,
+    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Judged,
+    JudgedCharge, MoveRead, Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult,
+    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
-    all_plan_windows, budget_deadline, burn_average_ms, burn_decayed, ceiling,
-    default_burn_average_ms, fold_usage, is_plan_window, is_weekly_window, lapsed_of,
-    latest_full_reset, mark_holds, oldest_kept_hour, plan_windows, round_in_dwell, shed_dwell_ms,
-    slow_down_hold_ms, spend_reset_estimate, standing_mark, trace_stands, wait_until,
-    AccountTicket, BurnUnit, CreditsState, DroppedBlocks, EvidenceSource, InFlight, MemberSpend,
-    Observation, OverageEvidence, PinRef, PinUsage, RateTable, Recorded, RoutingState, SharePricer,
-    SlowDownEdge, SpendWindow, StateWrite, UtilizationSample, WindowReading, WindowSource,
-    FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
+    all_plan_windows, burn_average_ms, burn_decayed, ceiling, default_burn_average_ms, fold_usage,
+    is_plan_window, is_weekly_window, latest_full_reset, mark_holds, oldest_kept_hour,
+    plan_windows, round_in_dwell, shed_dwell_ms, slow_down_hold_ms, spend_reset_estimate,
+    standing_mark, trace_stands, wait_until, AccountTicket, BurnUnit, CreditsState, DroppedBlocks,
+    EvidenceSource, InFlight, MemberSpend, Observation, OverageEvidence, PinRef, PinUsage,
+    RateTable, Recorded, RoutingState, SharePricer, SlowDownEdge, SpendWindow, StateWrite,
+    UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY,
+    SEVEN_DAY_FABLE,
 };
 use crate::windows::MODEL_WINDOWS;
 use crate::{model_week, resolve, term, window_length_ms, Candidate, Presented, RegistrySnapshot};
@@ -159,15 +159,20 @@ enum Stood<'a> {
     Lapsed(&'a LapsedAgentRow),
 }
 
-/// Whether a dropped-blocks key names one of the two account reasons, read off the key's suffix: a word of the key can
-/// hold a dot, so a split at a dot could cut the type or the reason.
+/// The account reason that a dropped-blocks key names, read off the key's suffix: a word of the key can hold a dot, so
+/// a split at a dot could cut the type or the reason.
+pub(crate) fn account_reason(key: &str) -> Option<BindingReason> {
+    [BindingReason::EndUser, BindingReason::Organization]
+        .into_iter()
+        .find(|reason| {
+            key.strip_suffix(reason.as_str())
+                .is_some_and(|rest| rest.ends_with('.'))
+        })
+}
+
+/// Whether a dropped-blocks key names one of the two account reasons.
 pub fn under_account_reason(key: &str) -> bool {
-    [
-        ".end_user_binding_mismatch",
-        ".organization_binding_mismatch",
-    ]
-    .iter()
-    .any(|reason| key.ends_with(reason))
+    account_reason(key).is_some()
 }
 
 /// How far apart two readings' resets may lie and still name one reset: a head names its resets in whole seconds and
@@ -208,6 +213,8 @@ pub const WINDOW_DROP_POINTS: i64 = 5;
 /// as it stands. Half the span over which the ledger joins a drop to a claim, so a drop that is written at the
 /// wait's end still joins a claim used ahead of the fall.
 pub const DROP_WAIT_MS: i64 = HOUR_MS / 2;
+// A fall's first reading has waited 0 ms and holds no answer yet, so a positive wait keeps it from writing at once.
+const _: () = assert!(DROP_WAIT_MS > 0);
 
 /// A utilization in whole points. Two figures rounded to the hundredth and then subtracted as floats can read 0.55 to
 /// 0.50 as more than 0.05.
@@ -4041,12 +4048,15 @@ impl Task {
                 let fallback_ms = saturating_ms(self.config.cooldown_fallback);
                 let mut holds = ProbeHolds::default();
                 for member in snapshot.budgeted_members() {
-                    let spends = self.state.member_spends_live(
+                    if budget_exhausted(
+                        &self.state,
                         &snapshot,
                         &member.pool_id,
                         &member.account_id,
-                    );
-                    if budget_deadline(member, &spends, now).is_some() {
+                        now,
+                    )
+                    .is_some()
+                    {
                         holds
                             .budgets
                             .push((member.pool_id.clone(), member.account_id.clone()));
@@ -4163,7 +4173,7 @@ impl Task {
                 let slot = (key_id.clone(), presented);
                 let due = match self.touched_at.get(&slot) {
                     Some((_, stamped_rotation)) if *stamped_rotation != rotated_at => true,
-                    Some((at, _)) => now - at >= self.config.touch_interval.as_millis() as i64,
+                    Some((at, _)) => now - at >= saturating_ms(self.config.touch_interval),
                     None => true,
                 };
                 if due {
@@ -4595,13 +4605,9 @@ impl Task {
                 self.state.remove_pin(&key);
                 let now = (self.clock)();
                 let snapshot = self.snapshot();
-                let pool_id = key_pool_id(&snapshot, &key.key_id);
-                let record = snapshot.key_pool(&key.key_id).map(|pool| {
-                    lapsed_of(
-                        &current,
-                        self.state.slow_down_speed(pool, &current.account_id, now),
-                    )
-                });
+                let pool = snapshot.key_pool(&key.key_id);
+                let pool_id = pool.map(|pool| pool.id.clone());
+                let record = pool.map(|pool| self.state.lapsed_record_of(pool, &current, now));
                 self.emit(RouterEvent::pin_expired(
                     &key,
                     &current.account_id,
@@ -4754,13 +4760,12 @@ impl Task {
                         let learned = usage.filter(|_| !keepalive).and_then(|usage| {
                             let prompt = usage.prompt_tokens();
                             let observation = self.state.take_observation(&key)?;
-                            let (bound, reason) =
+                            let binding =
                                 observation.binding(prompt, input_transformations.as_ref())?;
                             Some((
                                 (observation.left, observation.left_incarnation),
                                 (row.account_id.clone(), row.incarnation),
-                                bound,
-                                reason,
+                                binding,
                             ))
                         });
                         self.state.mark_renewed(&key);
@@ -4772,16 +4777,14 @@ impl Task {
                         if let Some((
                             (left, left_incarnation),
                             (served, served_incarnation),
-                            bound,
-                            reason,
+                            binding,
                         )) = learned
                         {
                             let fact = self.state.learn_binding(
                                 &key.model,
                                 (&left, left_incarnation),
                                 (&served, served_incarnation),
-                                bound,
-                                reason,
+                                binding,
                                 now,
                             );
                             self.write(vec![StateWrite::ReplaceThinkingBinding(fact)]);
@@ -5433,14 +5436,6 @@ impl Task {
                 at: now,
             });
         }
-        // Ahead of the purge, so an entry whose lifetime ended and that the purge removes on this tick writes the
-        // lapse's event and leaves marked.
-        let lapses = self
-            .state
-            .affinity()
-            .write()
-            .expect("affinity lock poisoned")
-            .lapsed(now);
         let purged = self.state.purge(&snapshot, now);
         self.slow_down_edges(now);
         tracing::debug!(
@@ -5509,7 +5504,7 @@ impl Task {
         let restored = !std::mem::replace(&mut self.purged, true);
         self.clock_resets(now, restored);
         self.wind_downs(&snapshot, now, restored);
-        self.expiries(&snapshot, &lapses, now);
+        self.expiries(&snapshot, &purged.affinity_lapses, now);
         // An entry whose lapse wrote its event leaves without a second one, and an entry that the cache never
         // confirmed held no warm prefix.
         let left_warm: Vec<PurgedEntry> = purged
@@ -5744,12 +5739,12 @@ impl Task {
             .pending_drops
             .remove(&key)
             .filter(|pending| stands_under(pending.reset, reading));
-        let (before, first) = match pending {
+        let before = match pending {
             Some(pending) if !poll => {
                 self.pending_drops.insert(key, pending);
                 return false;
             }
-            Some(pending) => (pending, false),
+            Some(pending) => pending,
             None => {
                 let Some((stored, reset)) = stored.and_then(|stored| {
                     let reset = stored.reset.filter(|reset| stands_under(*reset, reading))?;
@@ -5757,15 +5752,14 @@ impl Task {
                 }) else {
                     return false;
                 };
-                let before = PendingDrop {
+                PendingDrop {
                     utilization_before: stored.utilization,
                     reset,
                     plan: stored.plan.clone(),
                     tier: stored.tier.clone(),
                     first_seen_at: now,
                     answered: false,
-                };
-                (before, true)
+                }
             }
         };
         if whole_points(before.utilization_before) - whole_points(reading.utilization)
@@ -5775,8 +5769,7 @@ impl Task {
         }
         // The event says whether the pair changed, so it waits for the one read that can know, and no longer than the
         // span over which a drop still joins its claim.
-        let due =
-            !first && (before.answered || now.saturating_sub(before.first_seen_at) >= DROP_WAIT_MS);
+        let due = before.answered || now.saturating_sub(before.first_seen_at) >= DROP_WAIT_MS;
         if !due {
             self.pending_drops.insert(key, before);
             return true;

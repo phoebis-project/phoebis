@@ -27,7 +27,7 @@ use crate::record::{
 };
 use crate::resolve::pool_candidates;
 use crate::state::{
-    all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling, keeps_off, lapsed_of,
+    all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling, keeps_off,
     load_shedding, mark_holds, plan_windows, reservation_shedding, return_to_plan_dwell_ms,
     round_in_dwell, shed_cap, shed_dwell_ms, slow_down, slow_down_hold_ms, slow_down_stretch_ms,
     standing_mark, warm, within_ttl, BandSegment, BurnUnit, MemberSpend, PinPace, PinRef, PinUsage,
@@ -972,7 +972,7 @@ impl Obstacle {
 /// The member's spend at or above either of its budgets, still inside the bounds the ledger reported it for:
 /// answers the budget reached whose period ends last, with that end. A row of a period the member carries no
 /// budget for, or whose bounds do not hold `now`, is no obstacle, and neither is a member with no budget configured.
-fn budget_exhausted(
+pub(crate) fn budget_exhausted(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     pool_id: &str,
@@ -3367,8 +3367,7 @@ fn read_pin(
                     });
                 }
                 if keeps_record && reads_lapsed && !follows_bound {
-                    let speed = state.slow_down_speed(pool, &current.account_id, request.now);
-                    lapsed = Some((lapsed_of(&current, speed), false));
+                    lapsed = Some((state.lapsed_record_of(pool, &current, request.now), false));
                 }
             }
             if found == "live" {

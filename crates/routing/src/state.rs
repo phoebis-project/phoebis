@@ -24,7 +24,7 @@ use crate::select::{
     affinity_ttl_ms, lane_with_model, resolved, seconds_ms, Banded, SlowDownRead,
     RATE_LIMIT_REASON, RETRY_AFTER_WINDOW, SLOW_DOWN_WAIT_MS,
 };
-use crate::task::{under_account_reason, BurnRates};
+use crate::task::{account_reason, BurnRates};
 use crate::windows::{model_week, window_for, MODEL_WINDOWS};
 use crate::RegistrySnapshot;
 
@@ -469,6 +469,9 @@ pub struct Purged {
     pub affinity: Vec<(String, String)>,
     /// The same entries whole, with why each left, for the expiry events.
     pub affinity_entries: Vec<PurgedEntry>,
+    /// The lapses that reports met since the last purge, then those the same walk found, for their own expiry events.
+    /// The walk marks each entry it found lapsed as fired, so a removed one in `affinity_entries` carries the mark.
+    pub affinity_lapses: Vec<PurgedEntry>,
     pub cooldowns: Vec<(String, CooldownScope)>,
     /// The records this purge wrote, one for each pin it took as `expired`, where a pin last used more than
     /// `LAPSED_AGENT_MS` back writes no record.
@@ -1528,7 +1531,7 @@ pub(crate) fn standing_mark(pin: &PinRow) -> Option<&PinMark> {
 pub(crate) const LAPSED_AGENT_MS: i64 = WEEK_MS;
 
 /// The record `pin` leaves as its agent's, with `speed` the slow-down speed in force on its account.
-pub(crate) fn lapsed_of(pin: &PinRow, speed: f64) -> LapsedAgentRow {
+fn lapsed_of(pin: &PinRow, speed: f64) -> LapsedAgentRow {
     LapsedAgentRow {
         key_id: pin.key_id.clone(),
         session_id: pin.session_id.clone(),
@@ -1718,18 +1721,41 @@ struct WeekHours {
     hours: BTreeMap<i64, f64>,
 }
 
-/// A pair's learned fact, true where the pair is bound, with the incarnations of the pair's two holders in the pair's
-/// order: an id is reusable, so the fact holds for those holders alone.
+/// What a move showed of a pair's thinking blocks: kept, or bound where the account moved to dropped the blocks the
+/// other produced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Binding {
+    Kept,
+    /// With the account reason that the answer named, which tells a pair inside one organization whether the drop
+    /// happened below the organization.
+    Bound(Option<BindingReason>),
+}
+
+/// A pair's learned fact with the incarnations of the pair's two holders in the pair's order: an id is reusable, so
+/// the fact holds for those holders alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PairFact {
-    bound: bool,
+    binding: Binding,
     incarnation_a: u64,
     incarnation_b: u64,
     /// When the answer that taught the fact came, which a resolution's merge of two facts for one pair compares.
     observed_at: i64,
-    /// The account reason that the answer named, which tells a pair inside one organization whether the drop happened
-    /// below the organization.
-    reason: Option<BindingReason>,
+}
+
+/// The fact a stored row holds: a reason stands beside a bound fact alone, as `Observation::binding` learns one.
+impl From<&ThinkingBindingRow> for PairFact {
+    fn from(row: &ThinkingBindingRow) -> PairFact {
+        PairFact {
+            binding: if row.bound {
+                Binding::Bound(row.reason)
+            } else {
+                Binding::Kept
+            },
+            incarnation_a: row.incarnation_a,
+            incarnation_b: row.incarnation_b,
+            observed_at: row.observed_at,
+        }
+    }
 }
 
 /// Two accounts as the facts key their unordered pair: the smaller id first.
@@ -1774,7 +1800,7 @@ impl Observation {
         &self,
         prompt: u64,
         dropped: Option<&BTreeMap<String, DroppedBlocks>>,
-    ) -> Option<(bool, Option<BindingReason>)> {
+    ) -> Option<Binding> {
         match dropped {
             Some(dropped) => {
                 // A block dropped for the end user shows a drop below the organization, so it names the fact's reason
@@ -1784,11 +1810,11 @@ impl Observation {
                     .find(|reason| {
                         dropped
                             .keys()
-                            .any(|key| under_account_reason(key) && key.ends_with(reason.as_str()))
+                            .any(|key| account_reason(key) == Some(*reason))
                     });
-                Some((reason.is_some(), reason))
+                Some(reason.map_or(Binding::Kept, |reason| Binding::Bound(Some(reason))))
             }
-            None => (prompt < self.last_prompt).then_some((true, None)),
+            None => (prompt < self.last_prompt).then_some(Binding::Bound(None)),
         }
     }
 }
@@ -1845,16 +1871,11 @@ impl RoutingState {
         let mut thinking_bindings: HashMap<String, BTreeMap<(String, String), PairFact>> =
             HashMap::new();
         for row in load.thinking_bindings {
-            thinking_bindings.entry(row.model).or_default().insert(
-                (row.account_a, row.account_b),
-                PairFact {
-                    bound: row.bound,
-                    incarnation_a: row.incarnation_a,
-                    incarnation_b: row.incarnation_b,
-                    observed_at: row.observed_at,
-                    reason: row.reason,
-                },
-            );
+            let fact = PairFact::from(&row);
+            thinking_bindings
+                .entry(row.model)
+                .or_default()
+                .insert((row.account_a, row.account_b), fact);
         }
         RoutingState {
             accounting_degraded: false,
@@ -1993,6 +2014,17 @@ impl RoutingState {
     /// Keeps `record` under its pin's key in place of the record the key held, as the purge keeps an expired pin's.
     pub(crate) fn keep_lapsed_agent(&mut self, record: LapsedAgentRow) {
         self.lapsed_agents.insert(record.key(), record);
+    }
+
+    /// The record `pin` leaves as its agent's under its key's `pool`, with the slow-down speed in force on its account
+    /// at `now`.
+    pub(crate) fn lapsed_record_of(
+        &self,
+        pool: &PoolRow,
+        pin: &PinRow,
+        now: i64,
+    ) -> LapsedAgentRow {
+        lapsed_of(pin, self.slow_down_speed(pool, &pin.account_id, now))
     }
 
     /// The held pin to change in place, found as `pin` finds it: a change that keeps the epoch, as a renewal's.
@@ -2539,7 +2571,7 @@ impl RoutingState {
     ) -> bool {
         let pairs = self.thinking_bindings.get(model);
         if let Some(fact) = pairs.and_then(|pairs| pairs.get(&pair(account, other))) {
-            return fact.bound;
+            return matches!(fact.binding, Binding::Bound(_));
         }
         let facts = || pairs.into_iter().flat_map(|pairs| pairs.values());
         match (snapshot.organization(account), snapshot.organization(other)) {
@@ -2549,15 +2581,16 @@ impl RoutingState {
             (Some(organization), Some(other_organization))
                 if organization != other_organization =>
             {
-                binds_thinking(model) || facts().any(|fact| fact.bound)
+                binds_thinking(model)
+                    || facts().any(|fact| matches!(fact.binding, Binding::Bound(_)))
             }
             // Only a drop below the organization reaches a pair inside one.
             (Some(_), Some(_)) => {
-                facts().any(|fact| fact.bound && fact.reason == Some(BindingReason::EndUser))
+                facts().any(|fact| fact.binding == Binding::Bound(Some(BindingReason::EndUser)))
             }
             // An unknown organization can be either, so the pair keeps the reading that spreads one drop to every
             // pair.
-            _ => facts().any(|fact| fact.bound),
+            _ => facts().any(|fact| matches!(fact.binding, Binding::Bound(_))),
         }
     }
 
@@ -2569,8 +2602,7 @@ impl RoutingState {
         model: &str,
         left: (&str, u64),
         served: (&str, u64),
-        bound: bool,
-        reason: Option<BindingReason>,
+        binding: Binding,
         at: i64,
     ) -> ThinkingBindingRow {
         let ((account_a, incarnation_a), (account_b, incarnation_b)) = if left.0 <= served.0 {
@@ -2578,30 +2610,28 @@ impl RoutingState {
         } else {
             (served, left)
         };
-        let (account_a, account_b) = (account_a.to_string(), account_b.to_string());
-        self.thinking_bindings
-            .entry(model.to_string())
-            .or_default()
-            .insert(
-                (account_a.clone(), account_b.clone()),
-                PairFact {
-                    bound,
-                    incarnation_a,
-                    incarnation_b,
-                    observed_at: at,
-                    reason,
-                },
-            );
-        ThinkingBindingRow {
+        let (bound, reason) = match binding {
+            Binding::Kept => (false, None),
+            Binding::Bound(reason) => (true, reason),
+        };
+        let row = ThinkingBindingRow {
             model: model.to_string(),
-            account_a,
+            account_a: account_a.to_string(),
             incarnation_a,
-            account_b,
+            account_b: account_b.to_string(),
             incarnation_b,
             bound,
             observed_at: at,
             reason,
-        }
+        };
+        self.thinking_bindings
+            .entry(row.model.clone())
+            .or_default()
+            .insert(
+                (row.account_a.clone(), row.account_b.clone()),
+                PairFact::from(&row),
+            );
+        row
     }
 
     /// Every live cooldown row of one account, whatever its scope, in no particular order. `cooldown` answers
@@ -4320,8 +4350,7 @@ impl RoutingState {
                         dated_id,
                         (&pair.0, fact.incarnation_a),
                         (&pair.1, fact.incarnation_b),
-                        fact.bound,
-                        fact.reason,
+                        fact.binding,
                         fact.observed_at,
                     ));
                 }
@@ -4523,11 +4552,7 @@ impl RoutingState {
                 *reason == "expired" && within_ttl(LAPSED_AGENT_MS, row.last_used_at, now)
             })
             .filter_map(|(row, _)| {
-                let pool = snapshot.key_pool(&row.key_id)?;
-                Some(lapsed_of(
-                    row,
-                    self.slow_down_speed(pool, &row.account_id, now),
-                ))
+                Some(self.lapsed_record_of(snapshot.key_pool(&row.key_id)?, row, now))
             })
             .collect();
         let ended: Vec<PinKey> = self
@@ -4541,7 +4566,7 @@ impl RoutingState {
             .map(|(key, _)| key)
             .collect();
         for record in &lapsed {
-            self.lapsed_agents.insert(record.key(), record.clone());
+            self.keep_lapsed_agent(record.clone());
         }
         // The ended keys left the map ahead of the writes, so an ended key the map holds is one a record written this
         // pass replaced, and the key leaves the ended ones.
@@ -4621,7 +4646,7 @@ impl RoutingState {
                 .pool(pool_id)
                 .is_some_and(|pool| round_in_dwell(pool, *at, now))
         });
-        let affinity_entries = self
+        let (affinity_entries, affinity_lapses) = self
             .affinity
             .write()
             .expect("affinity lock poisoned")
@@ -4637,6 +4662,7 @@ impl RoutingState {
         Purged {
             affinity,
             affinity_entries,
+            affinity_lapses,
             cooldowns,
             lapsed,
             lapsed_ended,
@@ -5360,8 +5386,7 @@ mod tests {
             "m",
             ("a", 1),
             ("b", 2),
-            true,
-            Some(BindingReason::EndUser),
+            Binding::Bound(Some(BindingReason::EndUser)),
             10,
         );
         let (write, _) = state.rekey("m", "m-20260101", 20);
@@ -5405,7 +5430,7 @@ mod tests {
             }],
             ..RoutingLoad::default()
         });
-        state.learn_binding("m", ("a", 1), ("b", 1), true, None, spelled_at);
+        state.learn_binding("m", ("a", 1), ("b", 1), Binding::Bound(None), spelled_at);
         let (write, _) = state.rekey("m", "m-20260101", 30);
         (
             state.bound(&no_pools(), "m-20260101", "a", "b"),
@@ -5447,7 +5472,7 @@ mod tests {
     #[test]
     fn a_second_resolution_leaves_the_first_dated_ids_facts_and_writes_none() {
         let mut state = RoutingState::from_load(RoutingLoad::default());
-        state.learn_binding("m", ("a", 1), ("b", 1), true, None, 10);
+        state.learn_binding("m", ("a", 1), ("b", 1), Binding::Bound(None), 10);
         state.rekey("m", "m-20260101", 20);
         let (second, _) = state.rekey("m", "m-20260201", 30);
         assert_eq!(

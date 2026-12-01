@@ -281,7 +281,7 @@ fn purge_answers_each_removed_entry_with_its_cause() {
         "replaced" => Some(2),
         _ => Some(1),
     };
-    let mut gone: Vec<PurgedEntry> = map.purge(5_000, ttl_of, incarnation_of);
+    let mut gone: Vec<PurgedEntry> = map.purge(5_000, ttl_of, incarnation_of).0;
     gone.sort_by(|a, b| a.hash.cmp(&b.hash));
     assert_eq!(
         gone.iter()
