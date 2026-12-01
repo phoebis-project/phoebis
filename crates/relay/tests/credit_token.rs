@@ -707,6 +707,28 @@ async fn a_token_that_no_refusal_issued_is_cut_toward_an_account_of_a_known_orga
 }
 
 #[tokio::test]
+async fn a_credit_member_with_a_number_value_is_cut_toward_an_account_of_a_known_organization() {
+    let up = FakeUpstream::start(Vec::new()).await;
+    up.add_credential_rule(A, MESSAGES, json_200());
+    let h = harness(&up, &accounts(), pool()).await;
+    set_organization(&h, "a", "org-one").await;
+    assert_eq!(
+        served(
+            &h,
+            bound_turn(&bound_body(r#""fallback_credit_token":42,"#))
+        )
+        .await
+        .0,
+        "a"
+    );
+    assert!(
+        !holds(&last_message(&up), "fallback_credit_token"),
+        "a member whose value is no string leaves the body as a string token does"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_credit_member_that_the_cut_cannot_take_out_refuses_the_request() {
     let up = upstream(refusal_stream(TOKEN)).await;
     let h = harness(&up, &accounts(), pool()).await;

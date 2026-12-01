@@ -180,11 +180,11 @@ impl BodyMember {
         match self {
             BodyMember::BillingLine | BodyMember::BillingStamp => BILLING_LINE_PATH,
             BodyMember::CacheControl => "cache_control",
-            BodyMember::CreditToken => "fallback_credit_token",
+            BodyMember::CreditToken => RepeatedMember::CreditToken.path(),
             BodyMember::MetadataUserId => "metadata.user_id",
             BodyMember::Model => "model",
             BodyMember::Repeated(member) => member.path(),
-            BodyMember::Safeguards => "safeguards",
+            BodyMember::Safeguards => RepeatedMember::Safeguards.path(),
         }
     }
 
@@ -245,31 +245,10 @@ pub fn edit_body(body: &mut Vec<u8>, edit: &NativeEdit<'_>) -> Result<BodyEdits,
         "a drifted stamp reached a leg"
     );
     if edit.safeguards == SafeguardsEdit::Drop {
-        // A second spelling would reach the upstream after the first is cut and a last-wins parser would act
-        // on it, and an escaped spelling is one the raw walk never finds. Both refuse rather than send a body
-        // the operator asked to have stripped.
-        match phoebis_cch::cut_sole_top_level_member(body, "safeguards")? {
-            Cut::Absent | Cut::Removed => {}
-            Cut::Repeated => {
-                return Err(RelayError::BodyShape(BodyMember::Repeated(
-                    RepeatedMember::Safeguards,
-                )));
-            }
-            Cut::Unreachable => return Err(RelayError::BodyShape(BodyMember::Safeguards)),
-        }
+        cut_sole(body, RepeatedMember::Safeguards, BodyMember::Safeguards)?;
     }
     if edit.cut_credit_token {
-        // A second spelling would reach the other organization behind the cut, and an escaped one is out of the raw
-        // walk's reach. Both refuse rather than send a token that the rule takes out.
-        match phoebis_cch::cut_sole_top_level_member(body, "fallback_credit_token")? {
-            Cut::Absent | Cut::Removed => {}
-            Cut::Repeated => {
-                return Err(RelayError::BodyShape(BodyMember::Repeated(
-                    RepeatedMember::CreditToken,
-                )));
-            }
-            Cut::Unreachable => return Err(RelayError::BodyShape(BodyMember::CreditToken)),
-        }
+        cut_sole(body, RepeatedMember::CreditToken, BodyMember::CreditToken)?;
     }
     match edit.account_uuid {
         AccountUuidEdit::Keep => {}
@@ -332,6 +311,21 @@ pub fn edit_body(body: &mut Vec<u8>, edit: &NativeEdit<'_>) -> Result<BodyEdits,
         cache_ttl_marked,
         diagnostics_detached,
     })
+}
+
+/// Cuts the top-level `member` with one comma where the body carries it once. A second spelling would reach the
+/// upstream behind the cut, where a last-wins parser acts on it, and an escaped one is out of the raw walk's reach,
+/// so both refuse rather than send a member that the edit takes out.
+fn cut_sole(
+    body: &mut Vec<u8>,
+    member: RepeatedMember,
+    unreachable: BodyMember,
+) -> Result<(), RelayError> {
+    match phoebis_cch::cut_sole_top_level_member(body, member.path())? {
+        Cut::Absent | Cut::Removed => Ok(()),
+        Cut::Repeated => Err(RelayError::BodyShape(BodyMember::Repeated(member))),
+        Cut::Unreachable => Err(RelayError::BodyShape(unreachable)),
+    }
 }
 
 /// The rewrite with its fail-closed guard. The walk reads the client's own spelling of `cache_control` and a

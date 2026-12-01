@@ -7,7 +7,7 @@ use axum::body::Body;
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::Response;
 use phoebis_bus::Outcome;
-use phoebis_routing::{exhaustion_status, Exhaustion, KeyRefusal, Obstacle};
+use phoebis_routing::{exhaustion_status, Exhaustion, Obstacle};
 use phoebis_store::Feature;
 
 use crate::auth::AuthError;
@@ -551,23 +551,6 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
     }
 }
 
-/// Every refused key is the same 401 the static table answered: telling the caller which of the ways it
-/// failed would help an attacker enumerate, so the variant reaches the log line only.
-pub(crate) fn key_refusal(_: &KeyRefusal) -> Failure {
-    Failure {
-        status: StatusCode::UNAUTHORIZED,
-        error_type: "authentication_error",
-        code: AUTH_UNKNOWN,
-        message: Cow::Borrowed("the presented key is not valid"),
-        retry_after: None,
-        // No registry refusal heals between resends, and the client's query loop stops at the first refusal it is
-        // told not to resend.
-        no_retry: true,
-        // Conclusive whether it is caught at admission or at the reselect after an attempt.
-        class: FailureClass::Rejected,
-    }
-}
-
 /// Sets `Cache-Control: no-store`, which every answer of a side route behind a key carries, its refusals included.
 pub fn no_store(mut response: Response) -> Response {
     response
@@ -654,6 +637,21 @@ pub(crate) fn feature_account_unset(feature: Feature) -> Failure {
         ..FEATURE_NOT_ALLOWED
     }
 }
+
+/// Every refused key is the same 401 the static table answered: telling the caller which of the ways it
+/// failed would help an attacker enumerate, so the variant reaches the log line only.
+pub(crate) const KEY_REFUSED: Failure = Failure {
+    status: StatusCode::UNAUTHORIZED,
+    error_type: "authentication_error",
+    code: AUTH_UNKNOWN,
+    message: Cow::Borrowed("the presented key is not valid"),
+    retry_after: None,
+    // No registry refusal heals between resends, and the client's query loop stops at the first refusal it is
+    // told not to resend.
+    no_retry: true,
+    // Conclusive whether it is caught at admission or at the reselect after an attempt.
+    class: FailureClass::Rejected,
+};
 
 pub(crate) const METHOD_NOT_ALLOWED: Failure = Failure {
     status: StatusCode::METHOD_NOT_ALLOWED,
@@ -1027,7 +1025,7 @@ mod tests {
             auth_failure(&AuthError::Ambiguous),
             auth_failure(&AuthError::Malformed),
             auth_failure(&AuthError::Missing),
-            key_refusal(&KeyRefusal::Unknown),
+            KEY_REFUSED,
         ] {
             assert!(credential.no_retry, "{}", credential.code);
             let refused = credential.response("r-1");

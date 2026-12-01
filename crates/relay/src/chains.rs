@@ -36,18 +36,13 @@ pub struct Chains {
     /// boundary, the canonical bytes the chain hashed over four; 0 at the empty-tools boundary of a request
     /// without tools.
     pub static_sizes: Vec<u64>,
-    /// The index in `static_boundaries` of the deepest boundary that a cache marker on the last tool or on a system
-    /// block covers, the tools boundary for the last tool's: the upstream writes a cache entry at a marker alone, so a
-    /// boundary past it names a prefix that no cache holds, and a marker on another tool caches a part of the array
-    /// that no boundary names. `None` where neither the last tool nor a system block carries a marker, so a body whose
-    /// one marker is top-level names none, since that marker's entry ends inside `messages`.
-    pub static_marked: Option<usize>,
     /// Each boundary of `static_boundaries` that carries a marker where the upstream reads one, ascending: the tools
-    /// boundary where the last tool carries one, and a system block's own. `static_marked` is the last of them.
-    pub static_marks: Vec<usize>,
-    /// For each marked system boundary of `static_marks`, in its order, the place of its marker among the markers of
-    /// the `system` array as the body holds them, a marker on the attribution line among them.
-    pub system_marker_places: Vec<usize>,
+    /// boundary where the last tool carries one, and a system block's own. Each index goes with the place of its
+    /// marker among the markers of the `system` array as the body holds them, a marker on the attribution line among
+    /// them, and `None` for the tools boundary. The last index is the deepest boundary that a cache entry covers, since
+    /// the upstream writes an entry at a marker alone. A body whose one marker is top-level marks none, as that
+    /// marker's entry ends inside `messages`.
+    pub static_marks: Vec<(usize, Option<usize>)>,
     /// How many entries of the `system` array carry a marker, the attribution line among them.
     pub system_markers: usize,
 }
@@ -66,7 +61,6 @@ impl Chains {
         let mut scratch = Vec::new();
         let mut previous = Sha256::digest(STATIC_SEED);
         let mut static_marks = Vec::new();
-        let mut system_marker_places = Vec::new();
         let (system, system_markers) = system_blocks(root.get("system"));
         let units = std::iter::once((tools, None)).chain(
             system
@@ -78,8 +72,7 @@ impl Chains {
             previous = next;
             running_bytes += len;
             if carries_marker(unit) {
-                static_marks.push(static_boundaries.len());
-                system_marker_places.extend(place);
+                static_marks.push((static_boundaries.len(), place));
             }
             static_boundaries.push(format!("{previous:x}"));
             static_sizes.push(running_bytes / 4);
@@ -104,9 +97,7 @@ impl Chains {
             message_boundaries: message_boundaries.into(),
             marked: marked.into(),
             static_sizes,
-            static_marked: static_marks.last().copied(),
             static_marks,
-            system_marker_places,
             system_markers,
         })
     }
@@ -115,29 +106,28 @@ impl Chains {
     /// boundary takes `ttls.tools`, a marked system boundary the lifetime at its marker's place among `ttls.system`.
     /// Where the two reads count the markers apart, each marked boundary takes five minutes.
     pub(crate) fn static_hold_ttls(&self, ttls: &MarkerTtls) -> Vec<(usize, i64)> {
+        let read = (ttls.system.len() == self.system_markers)
+            .then(|| {
+                self.static_marks
+                    .iter()
+                    .map(|&(at, place)| {
+                        let ttl = match place {
+                            None => ttls.tools,
+                            Some(place) => ttls.system.get(place).copied(),
+                        };
+                        ttl.map(|ttl| (at, ttl))
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten();
         // The chain parses the client's body, and the lifetimes come from a walk of the raw spans of the body as sent.
         // The rewrite between them sets lifetimes alone, yet the two reads count apart for a key spelled twice or with
         // an escape. Where they disagree no marker can be matched to its boundary and the walk can miss one, so each
         // marked boundary takes five minutes, the shortest lifetime that the upstream gives an entry.
-        let tools_disagree = self.static_marks.first() == Some(&0) && ttls.tools.is_none();
-        if ttls.system.len() != self.system_markers || tools_disagree {
+        read.unwrap_or_else(|| {
             let ttl = CacheTtl::FiveMinutes.ms();
-            return self.static_marks.iter().map(|&at| (at, ttl)).collect();
-        }
-        let mut places = self.system_marker_places.iter();
-        self.static_marks
-            .iter()
-            .filter_map(|&at| {
-                let ttl = if at == 0 {
-                    ttls.tools
-                } else {
-                    places
-                        .next()
-                        .and_then(|&place| ttls.system.get(place).copied())
-                };
-                ttl.map(|ttl| (at, ttl))
-            })
-            .collect()
+            self.static_marks.iter().map(|&(at, _)| (at, ttl)).collect()
+        })
     }
 
     pub fn static_hash(&self) -> Option<&str> {
@@ -337,9 +327,7 @@ mod tests {
         }));
         // The members that read where the markers stand.
         let marked = Chains {
-            static_marked: None,
             static_marks: Vec::new(),
-            system_marker_places: Vec::new(),
             system_markers: 0,
             ..marked
         };
@@ -666,11 +654,11 @@ mod tests {
         }));
         assert_eq!(
             (
-                on_tool.static_marked,
-                on_first.static_marked,
-                on_second.static_marked,
-                on_both.static_marked,
-                top_level.static_marked
+                on_tool.static_marks.last().map(|&(at, _)| at),
+                on_first.static_marks.last().map(|&(at, _)| at),
+                on_second.static_marks.last().map(|&(at, _)| at),
+                on_both.static_marks.last().map(|&(at, _)| at),
+                top_level.static_marks.last().map(|&(at, _)| at)
             ),
             (Some(0), Some(1), Some(2), Some(2), None),
             "the tools boundary stands at 0 ahead of the two system blocks"
@@ -686,7 +674,10 @@ mod tests {
             "tools": [{"name": "a", "cache_control": {"type": "ephemeral"}}, {"name": "b"}],
         }));
         assert_eq!(
-            (on_last.static_marked, on_earlier.static_marked),
+            (
+                on_last.static_marks.last().map(|&(at, _)| at),
+                on_earlier.static_marks.last().map(|&(at, _)| at)
+            ),
             (Some(0), None),
             "an earlier tool's entry ends inside the array, at no boundary"
         );

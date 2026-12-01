@@ -29,11 +29,12 @@ use phoebis_cch::Stamp;
 use phoebis_guardrails::{evaluate_all, Evaluation, HeaderLookup, Lookup, RequestFacts};
 use phoebis_oauth::{AccessToken, AcquireError, Clock, CredentialManager};
 use phoebis_routing::{
-    cohort_hold, latest_full_reset, resolve, AccountTicket, ChainFacts, ClientClass, CohortHold,
-    ConversationLookup, CreditAccount, EvidenceSource, Exhaustion, HoldFacts, HoldReason, Holder,
-    JudgedCharge, KeyPermit, LaneFacts, OverageEvidence, PinRef, PinnedObstacle, Portability,
-    PredecessorQuery, Presented, Refusal, RefusalFacts, RefusedRequest, Report, RequestFlags,
-    ResolveError, RouterHandle, SelectRequest, SelectResult, Selection, BUDGET_WINDOW, MAIN_AGENT,
+    cohort_hold, latest_full_reset, resolve, AccountTicket, AffinityReport, ChainFacts,
+    ClientClass, CohortHold, ConversationLookup, CreditAccount, EvidenceSource, Exhaustion,
+    HoldFacts, HoldReason, Holder, JudgedCharge, KeyPermit, LaneFacts, OverageEvidence, PinRef,
+    PinnedObstacle, Portability, PredecessorQuery, Presented, Refusal, RefusalFacts,
+    RefusedRequest, Report, RequestFlags, ResolveError, RouterHandle, SelectRequest, SelectResult,
+    Selection, BUDGET_WINDOW, MAIN_AGENT,
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, CooldownRow, CooldownScope, MemoryStore,
@@ -64,8 +65,8 @@ use crate::credit::{hex_of, CreditDigest, CreditStore};
 use crate::dispatch::{self, until_canceled, AttemptFailure, Sent};
 use crate::errors::{
     accounts_at_cap, body_budget_exhausted, body_over_budget, drift_words, key_body_reads,
-    key_refusal, no_store_answer, relay_failure, Failure, FailureClass, ACCOUNT_CANCELED,
-    CLIENT_GONE_CODE, GUARDRAIL_BLOCKED, METHOD_NOT_ALLOWED, MODEL_NOT_ALLOWED, NOT_FOUND,
+    no_store_answer, relay_failure, Failure, FailureClass, ACCOUNT_CANCELED, CLIENT_GONE_CODE,
+    GUARDRAIL_BLOCKED, KEY_REFUSED, METHOD_NOT_ALLOWED, MODEL_NOT_ALLOWED, NOT_FOUND,
     ROUTER_SHUTDOWN_CODE, ROUTER_UNAVAILABLE, UPSTREAM_UNREACHABLE,
 };
 use crate::exhaustion::{exhaustion_failure, exhaustion_response, pool_moved_failure};
@@ -1465,7 +1466,7 @@ impl Relay {
                 .map(|key| (key.clone(), Presented::Live))
                 .map_err(|refusal| {
                     tracing::debug!(%refusal, key = %probe.key_id, "a probe's key was refused");
-                    key_refusal(&refusal)
+                    KEY_REFUSED
                 }),
             None => resolve_key(&snapshot, &parts.headers, received_at)
                 .map(|(key, presented)| (key.clone(), presented)),
@@ -1645,6 +1646,11 @@ impl Relay {
         let members = phoebis_cch::TopLevelMembers::read(&raw);
         // The tree lives to the guardrail step and no further: it is dropped before the observation waits on the bus.
         let (facts, tree) = BodyFacts::read_with_tree(&members);
+        // The member's presence under any value, where `credit_digest` reads a string alone, so a token of another
+        // type still meets the leg's cut. A body the parse cannot read meets the cut as well.
+        let credit_token_member = tree
+            .as_ref()
+            .is_none_or(|root| root.get(RepeatedMember::CreditToken.path()).is_some());
         let tree = (tree, tree_budget);
         let auto_mode_server = snapshot.auto_mode_server(&key);
         let auto_mode = facts.shape.safeguards.then_some(if auto_mode_server {
@@ -2088,6 +2094,7 @@ impl Relay {
             client_gzip,
             client_hash,
             client_version,
+            credit_token_member,
             deadline,
             diagnostics,
             fallback_ms,
@@ -2252,9 +2259,7 @@ impl Relay {
                 SelectResult::Refused(Refusal::Key(refusal)) => {
                     tracing::debug!(%refusal, key = %key.id, "a request's key was refused after admission");
                     ending(&mut end_guard, REFUSED);
-                    return self
-                        .refused_admitted(&admitted, attempt, key_refusal(&refusal))
-                        .await;
+                    return self.refused_admitted(&admitted, attempt, KEY_REFUSED).await;
                 }
                 // The registry moved after admission and no longer admits this request; the answer is the one the
                 // current registry would have given at admission.
@@ -2598,7 +2603,7 @@ impl Relay {
         // own account, so the token leaves the body unless both organizations are known and equal. An issuer that was
         // replaced under its id has no known organization: the id names another account now. Both reads take one
         // snapshot, so a reload between them cannot pair two registries.
-        let cut_credit_token = selection.credit_unread && {
+        let cut_credit_token = admitted.credit_token_member && selection.credit_unread && {
             let snapshot = self.router.snapshot();
             let same_organization = credit
                 .filter(|issuer| {
@@ -3257,6 +3262,7 @@ impl Relay {
             ctx.account.lifecycle_generation,
             ctx.credential_generation,
         );
+        let refused_share = reading.unified.as_ref().and_then(|u| u.overage_utilization);
         // A mark this head forms carries the upstream's own words for it to the log's row.
         let marked = |(state, cause): (AccountState, StateCause)| {
             (state, cause, text.and_then(error_message))
@@ -3499,7 +3505,7 @@ impl Relay {
                                     &account_id,
                                     &canonical_model,
                                     cooldown,
-                                    reading.unified.as_ref().and_then(|u| u.overage_utilization),
+                                    refused_share,
                                     mark.map(|(state, cause)| (state, cause, None)),
                                     pin,
                                     &request_id,
@@ -3577,7 +3583,7 @@ impl Relay {
             &ctx.account.id,
             &ctx.admitted.identity.canonical_model,
             cooldown,
-            reading.unified.as_ref().and_then(|u| u.overage_utilization),
+            refused_share,
             mark.map(marked),
             hands_pin.then(|| ctx.selection.pin.clone()).flatten(),
             &ctx.admitted.trace.request_id,
@@ -3762,47 +3768,56 @@ impl Relay {
         // static boundaries still land, a cache of their own the next probe of the same shape reads.
         let auxiliary = ctx.admitted.auxiliary;
         let ttls = marker_ttls(ctx.body);
+        let static_hold_ttls = ctx
+            .admitted
+            .chains
+            .map(|c| c.static_hold_ttls(&ttls))
+            .unwrap_or_default();
         Some(AffinityFacts {
             router: self.router.clone(),
             pending: self.pending_reports.clone(),
-            account_id: ctx.account.id.clone(),
-            incarnation: ctx.account.incarnation,
-            key_id: ctx.admitted.key.id.clone(),
-            key_generation: ctx.admitted.key.created_at,
-            canonical_model: ctx.admitted.identity.canonical_model.clone(),
             entrypoint: ctx.admitted.identity.entrypoint.clone(),
             judged: ctx.selection.judged.clone(),
-            lane: ctx.admitted.lane.clone(),
-            root,
-            static_boundaries: ctx
-                .admitted
-                .chains
-                .map(|c| c.static_boundaries.clone())
-                .unwrap_or_default(),
-            static_sizes: ctx
-                .admitted
-                .chains
-                .map(|c| c.static_sizes.clone())
-                .unwrap_or_default(),
-            static_marked: ctx.admitted.chains.and_then(|c| c.static_marked),
-            static_hold_ttls: ctx
-                .admitted
-                .chains
-                .map(|c| c.static_hold_ttls(&ttls))
-                .unwrap_or_default(),
-            message_boundaries: ctx
-                .admitted
-                .chains
-                .filter(|_| !auxiliary)
-                .map(|c| c.message_boundaries.clone())
-                .unwrap_or_default(),
-            static_ttl_ms: ttls.tiers.0,
-            message_ttl_ms: ttls.tiers.1,
-            uniform_ttl_ms: ttls.uniform,
-            request_id: ctx.admitted.trace.request_id.clone(),
-            seq: ctx.seq,
-            attempt: u32::from(ctx.attempt),
             remembers: ctx.diagnostics.is_some() && ctx.admitted.trace.kind != Kind::Probe,
+            report: AffinityReport {
+                account_id: ctx.account.id.clone(),
+                incarnation: ctx.account.incarnation,
+                key_id: ctx.admitted.key.id.clone(),
+                key_generation: ctx.admitted.key.created_at,
+                canonical_model: ctx.admitted.identity.canonical_model.clone(),
+                lane: ctx.admitted.lane.clone(),
+                root,
+                static_boundaries: ctx
+                    .admitted
+                    .chains
+                    .map(|c| c.static_boundaries.clone())
+                    .unwrap_or_default(),
+                message_boundaries: ctx
+                    .admitted
+                    .chains
+                    .filter(|_| !auxiliary)
+                    .map(|c| c.message_boundaries.clone())
+                    .unwrap_or_default(),
+                static_sizes: ctx
+                    .admitted
+                    .chains
+                    .map(|c| c.static_sizes.clone())
+                    .unwrap_or_default(),
+                static_marked: static_hold_ttls.last().map(|&(at, _)| at),
+                static_hold_ttls,
+                static_ttl_ms: ttls.tiers.0,
+                message_ttl_ms: ttls.tiers.1,
+                cache_touched: false,
+                prefix_tokens: 0,
+                now: 0,
+                cache_write_5m_tokens: None,
+                cache_write_1h_tokens: None,
+                uniform_ttl_ms: ttls.uniform,
+                request_id: ctx.admitted.trace.request_id.clone(),
+                seq: ctx.seq,
+                attempt: u32::from(ctx.attempt),
+                message_id: None,
+            },
         })
     }
 
@@ -5111,6 +5126,9 @@ struct Admitted<'a> {
     /// The client stamped a hash the drift check verified, which every leg re-signs (`NativeEdit::client_hash`).
     client_hash: bool,
     client_version: Option<String>,
+    /// The client's body carries a top-level `fallback_credit_token`, or the parse could not read it. The leg's cut
+    /// walks the body only then, so a body without the member skips the cut's walks and the snapshot it reads.
+    credit_token_member: bool,
     /// The relay's clock past which the attempt loop answers the exhaustion rather than selecting again, and at
     /// which a wait on an account's backoff ends: admission plus `head_timeout` less `ATTEMPT_DEADLINE_MARGIN`.
     /// `None` when `head_timeout` is no longer than the margin.

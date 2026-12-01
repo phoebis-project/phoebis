@@ -2,10 +2,10 @@
 
 use axum::http::{header, HeaderMap};
 use axum::response::Response;
-use phoebis_routing::{KeyRefusal, Presented, RegistrySnapshot};
+use phoebis_routing::{Presented, RegistrySnapshot};
 use phoebis_store::ApiKeyRow;
 
-use crate::errors::{auth_failure, key_refusal, Failure};
+use crate::errors::{auth_failure, Failure, KEY_REFUSED};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -72,7 +72,7 @@ pub fn authenticated_key<'a>(
 /// The 401 that `authenticated_key` answers for a secret that the registry does not hold, for a side route that finds
 /// the presented key replaced only once it holds its own lock. Same status, headers and body but for the request's id.
 pub fn refused_key(request_id: &str) -> Response {
-    key_refusal(&KeyRefusal::Replaced).response(request_id)
+    KEY_REFUSED.response(request_id)
 }
 
 /// The one resolution `/v1/messages` and the side routes share, so a key is admitted and refused alike on both.
@@ -90,7 +90,7 @@ pub(crate) fn resolve_key<'a>(
             key_id = refused.key_id.as_deref(),
             "a presented key was refused"
         );
-        key_refusal(&refused.refusal)
+        KEY_REFUSED
     })
 }
 

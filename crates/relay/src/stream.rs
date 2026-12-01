@@ -313,11 +313,6 @@ pub(crate) struct AffinityFacts {
     pub router: RouterHandle,
     /// Where the report's sequence is filed for the conversation's next turn to wait on.
     pub pending: Arc<PendingReports>,
-    pub account_id: String,
-    pub incarnation: u64,
-    pub key_id: String,
-    pub key_generation: i64,
-    pub canonical_model: String,
     /// The request's entrypoint as the identity read it, what the usage report's charge prices under: `None` for a
     /// client that is not Claude Code.
     pub entrypoint: Option<String>,
@@ -326,29 +321,11 @@ pub(crate) struct AffinityFacts {
     /// `Off` it charges as any call. The usage folds into the judged pin's classifier copy where the call ran on that
     /// pin's account.
     pub judged: Option<Judged>,
-    pub lane: String,
-    /// The identity's session id, which the contract guarantees.
-    pub root: String,
-    pub static_boundaries: Arc<[String]>,
-    pub static_sizes: Vec<u64>,
-    /// `Chains::static_marked` of the request's body.
-    pub static_marked: Option<usize>,
-    /// `Chains::static_hold_ttls` of the request's chain over the `MarkerTtls` of the body as this pass sent it.
-    pub static_hold_ttls: Vec<(usize, i64)>,
-    pub message_boundaries: Arc<[String]>,
-    /// `MarkerTtls::tiers` of the body as this pass sent it upstream.
-    pub static_ttl_ms: Option<i64>,
-    pub message_ttl_ms: Option<i64>,
-    /// `MarkerTtls::uniform` of the same body.
-    pub uniform_ttl_ms: Option<i64>,
-    /// The request, the decision that selected the account and the wire attempt that answered, so the rows the
-    /// report writes reach the selecting decision's row.
-    pub request_id: String,
-    pub seq: u32,
-    pub attempt: u32,
     /// Whether the answer's id is remembered: the leg carried or received the member and is not a probe, whose
     /// answer belongs to the turn it replayed.
     pub remembers: bool,
+    /// The report with the facts of the answer at rest, which `send` fills once the answer has ended.
+    pub report: AffinityReport,
 }
 
 impl AffinityFacts {
@@ -358,7 +335,7 @@ impl AffinityFacts {
     /// committed answer only (`status == 200`), since a rejection continues no conversation and consumes no window.
     /// Answers whether the usage went out, which is what releases the request's booking.
     pub(crate) fn send(
-        self,
+        mut self,
         now: i64,
         status: u16,
         usage: Option<&Usage>,
@@ -375,15 +352,15 @@ impl AffinityFacts {
             waiting.send(
                 &self.router,
                 Report::Usage {
-                    account_id: self.account_id.clone(),
+                    account_id: self.report.account_id.clone(),
                     at: now,
-                    canonical_model: self.canonical_model.clone(),
-                    incarnation: self.incarnation,
+                    canonical_model: self.report.canonical_model.clone(),
+                    incarnation: self.report.incarnation,
                     usage: pin_usage(counted),
                     fast: response.speed.as_deref() == Some("fast"),
                     judged: self.judged,
-                    request_id: self.request_id.clone(),
-                    attempt: self.attempt,
+                    request_id: self.report.request_id.clone(),
+                    attempt: self.report.attempt,
                     entrypoint: self.entrypoint,
                 },
             );
@@ -393,40 +370,20 @@ impl AffinityFacts {
         let prefix_tokens = cached(|u| u.cache_read_tokens)
             + cached(|u| u.cache_write_5m_tokens)
             + cached(|u| u.cache_write_1h_tokens);
+        self.report.cache_touched = prefix_tokens > 0;
+        self.report.prefix_tokens = prefix_tokens;
+        self.report.now = now;
+        self.report.cache_write_5m_tokens = usage.and_then(|u| u.cache_write_5m_tokens);
+        self.report.cache_write_1h_tokens = usage.and_then(|u| u.cache_write_1h_tokens);
+        self.report.message_id = message_id.filter(|_| self.remembers);
         // The identifier the next turn's wait reads this conversation by.
-        let session_id = self.root.clone();
+        let session_id = self.report.root.clone();
         let (router, pending, key_id, key_generation) = (
             self.router,
             self.pending,
-            self.key_id.clone(),
-            self.key_generation,
+            self.report.key_id.clone(),
+            self.report.key_generation,
         );
-        let report = AffinityReport {
-            account_id: self.account_id,
-            incarnation: self.incarnation,
-            key_id: self.key_id,
-            key_generation: self.key_generation,
-            canonical_model: self.canonical_model,
-            lane: self.lane,
-            root: self.root,
-            static_boundaries: self.static_boundaries,
-            message_boundaries: self.message_boundaries,
-            static_sizes: self.static_sizes,
-            static_marked: self.static_marked,
-            static_hold_ttls: self.static_hold_ttls,
-            static_ttl_ms: self.static_ttl_ms,
-            message_ttl_ms: self.message_ttl_ms,
-            cache_touched: prefix_tokens > 0,
-            prefix_tokens,
-            now,
-            cache_write_5m_tokens: usage.and_then(|u| u.cache_write_5m_tokens),
-            cache_write_1h_tokens: usage.and_then(|u| u.cache_write_1h_tokens),
-            uniform_ttl_ms: self.uniform_ttl_ms,
-            request_id: self.request_id,
-            seq: self.seq,
-            attempt: self.attempt,
-            message_id: message_id.filter(|_| self.remembers),
-        };
         let file = move |router: &RouterHandle, seq: Option<u64>| {
             if let Some(seq) = seq {
                 pending.record(
@@ -438,7 +395,7 @@ impl AffinityFacts {
                 );
             }
         };
-        match waiting.try_now(&router, Report::Affinity(report)) {
+        match waiting.try_now(&router, Report::Affinity(self.report)) {
             Ok(seq) => file(&router, seq),
             Err(report) => waiting.wait(async move {
                 let seq = router.report(*report).await;
