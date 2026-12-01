@@ -6232,11 +6232,15 @@ await forView('/accounts', async () => {
   });
 });
 // A delete of the router's first row whose list read fails: that read keeps the list from before the delete, which
-// still names the row first, so the redirect from the bare /accounts passes the row by. A stand-in lists the case's own
-// account ahead of the story's rows, and the mock's registry goes back as the story holds it.
+// still names the row first, so the page leaves the row out of the sidebar, of the selection and of the redirect from
+// the bare /accounts. An account created again under the id answers another revision, so the next list that holds it
+// lists it. A stand-in lists the case's own account ahead of the story's rows, and the mock's registry goes back as the
+// story holds it.
 await forView('/accounts', async () => {
   const { listAccounts } = api;
   let drawn;
+  let reopened;
+  let successor;
   try {
     await api.createAccount({ id: 'foremost', kind: 'oauth', label: 'Foremost', secret: null });
     api.listAccounts = async () => {
@@ -6244,13 +6248,26 @@ await forView('/accounts', async () => {
       return [...rows.filter((a) => a.id === 'foremost'), ...rows.filter((a) => a.id !== 'foremost')];
     };
     const page = await mount('/accounts/foremost', { now: CLOCK_ORIGIN });
+    const names = () => [...page.container.querySelectorAll('.account-row__name')].map((n) => n.textContent?.trim() ?? '');
     [...(page.container.querySelector('.detail__head')?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Delete account')?.click();
     const ready = await until(page, () => buttonIn(openDialogs(page).pop(), 'Delete')?.disabled === false);
     failNextCall('listAccounts', '/admin/accounts', 'the registry is unavailable', { quiet: true });
     buttonIn(openDialogs(page).pop(), 'Delete')?.click();
     const left = await until(page, () => /^\/accounts\/./.test(page.location().pathname) && page.location().pathname !== '/accounts/foremost');
     await page.settle(200);
-    drawn = { left, path: page.location().pathname, ready };
+    drawn = { left, names: names(), path: page.location().pathname, ready };
+    await page.navigate('/accounts/foremost');
+    const detail = page.container.querySelector('.accounts__detail');
+    reopened = {
+      deleteButton: [...(detail?.querySelectorAll('button') ?? [])].some((b) => b.textContent?.trim() === 'Delete account'),
+      path: page.location().pathname,
+      text: detail?.textContent ?? '',
+      title: detail?.querySelector('.detail__title')?.textContent?.trim() ?? null,
+    };
+    await api.createAccount({ id: 'foremost', kind: 'oauth', label: 'Foremost', secret: null });
+    page.container.querySelector('.refresh-control__body[aria-label="Refresh"]')?.click();
+    const relisted = await until(page, () => names().includes('Foremost'));
+    successor = { names: names(), relisted };
     page.unmount();
   } finally {
     api.listAccounts = listAccounts;
@@ -6261,8 +6278,49 @@ await forView('/accounts', async () => {
   const ids = new Set((await api.listAccounts()).map((a) => a.id));
   const landed = drawn?.path.startsWith('/accounts/') ? decodeURIComponent(drawn.path.slice('/accounts/'.length)) : null;
   results.push({
-    name: '/accounts a delete of the first row whose list read fails leaves for another account',
-    ok: drawn?.ready === true && drawn.left && landed !== null && landed !== 'foremost' && ids.has(landed),
+    name: '/accounts a delete of the first row whose list read fails leaves for another account and lists the row no more',
+    ok: drawn?.ready === true && drawn.left && landed !== null && landed !== 'foremost' && ids.has(landed) && drawn.names.length > 0 && !drawn.names.includes('Foremost'),
+    missing: [JSON.stringify(drawn ?? null)],
+  });
+  results.push({
+    name: '/accounts the address of a row deleted behind a failed list read draws the missing-account note once the move has left it',
+    ok: reopened?.path === '/accounts/foremost' && reopened.text.includes('No account holds the id foremost') && !reopened.deleteButton && reopened.title === null,
+    missing: [JSON.stringify(reopened ?? null)],
+  });
+  results.push({
+    name: '/accounts an account created again under the id of a row deleted behind a failed list read is listed by the next read',
+    ok: successor?.relisted === true && successor.names.filter((n) => n === 'Foremost').length === 1,
+    missing: [JSON.stringify(successor ?? null)],
+  });
+});
+// A delete of the router's last account whose list read fails: the list from before the delete still holds the row,
+// and the page leaves it out, so the detail draws the words of an empty registry at the bare address. A stand-in lists
+// the case's own account alone, and the mock's rows go back as the story holds them.
+await forView('/accounts', async () => {
+  const { listAccounts } = api;
+  let drawn;
+  try {
+    await api.createAccount({ id: 'last-stool', kind: 'oauth', label: 'Last stool', secret: null });
+    api.listAccounts = async (...args) => (await listAccounts.apply(api, args)).filter((a) => a.id === 'last-stool');
+    const page = await mount('/accounts/last-stool', { now: CLOCK_ORIGIN });
+    const opened = page.container.querySelector('.detail__title')?.textContent?.trim() === 'Last stool';
+    [...(page.container.querySelector('.detail__head')?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Delete account')?.click();
+    const ready = await until(page, () => buttonIn(openDialogs(page).pop(), 'Delete')?.disabled === false);
+    failNextCall('listAccounts', '/admin/accounts', 'the registry is unavailable', { quiet: true });
+    buttonIn(openDialogs(page).pop(), 'Delete')?.click();
+    const moved = await until(page, () => page.location().pathname === '/accounts');
+    await page.settle(200);
+    drawn = { moved, opened, path: page.location().pathname, ready, text: page.container.querySelector('.accounts__detail')?.textContent ?? '' };
+    page.unmount();
+  } finally {
+    api.listAccounts = listAccounts;
+    await api.deleteAccount('last-stool').catch((e) => {
+      if (e?.status !== 404) throw e;
+    });
+  }
+  results.push({
+    name: '/accounts a delete of the last account whose list read fails draws the words of an empty registry',
+    ok: drawn?.opened === true && drawn.ready && drawn.moved && drawn.path === '/accounts' && drawn.text.includes('No account to show'),
     missing: [JSON.stringify(drawn ?? null)],
   });
 });

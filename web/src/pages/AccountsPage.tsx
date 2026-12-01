@@ -76,10 +76,19 @@ export function AccountsPage() {
     accounts.reload();
   };
 
+  // The row that this page's delete removed, by its id and its revision, and whether the address has left that id. A
+  // failed read behind the delete keeps the list from before it, so the page leaves that row out until a loaded list
+  // no longer holds it. An account created again under the id answers another revision, so the pair hides the deleted
+  // row and never its successor. The read that drops the row lands a render ahead of the move to /accounts, so the
+  // guard clears only once the address has left the id.
+  const [deleted, setDeleted] = useState<{ id: string; left: boolean; revision: number } | null>(null);
+  if (deleted !== null && !deleted.left && accountId !== deleted.id) setDeleted({ ...deleted, left: true });
+  else if (deleted !== null && deleted.left && accounts.data !== null && !accounts.data.some((a) => a.id === deleted.id && a.revision === deleted.revision)) setDeleted(null);
+  const loaded = useMemo(() => (accounts.data === null || deleted === null ? accounts.data : accounts.data.filter((a) => a.id !== deleted.id || a.revision !== deleted.revision)), [accounts.data, deleted]);
   const dir = sortDirOf(ACCOUNT_SORT_KEYS, filters);
   const list = useMemo(() => {
     const { search, sort, status } = filters;
-    const rows = (accounts.data ?? []).filter((a) => {
+    const rows = (loaded ?? []).filter((a) => {
       if (status !== 'all' && a.status !== status) return false;
       const q = search.trim().toLowerCase();
       return !q || a.label.toLowerCase().includes(q) || (a.email ?? '').toLowerCase().includes(q) || (a.plan ?? '').toLowerCase().includes(q);
@@ -92,9 +101,9 @@ export function AccountsPage() {
       return sort === 'usage' ? largestShare(a.windows) : sort === 'status' ? a.status : a.label;
     };
     return orderRows(rows, keyOf, dir, (a) => a.label);
-  }, [accounts.data, dir, filters, now]);
+  }, [loaded, dir, filters, now]);
 
-  const selected = accounts.data?.find((a) => a.id === accountId) ?? null;
+  const selected = loaded?.find((a) => a.id === accountId) ?? null;
   const listedIds = useMemo(() => new Set((accounts.data ?? []).map((a) => a.id)), [accounts.data]);
   // The account whose first usage poll a confirm started, whether the pairing created its row or filled a slot, until
   // the list's row for it carries a window or the list no longer holds it. Until a loaded list holds the row, `listed`
@@ -123,15 +132,10 @@ export function AccountsPage() {
     timer = clock.setTimeout(step, FIRST_READING_EVERY_MS);
     return () => clock.clearTimeout(timer);
   }, [awaitingId, intervalMs, reread]);
-  // The row this page's delete removed, until a loaded list no longer holds it and the address names another id or
-  // none. A failed read behind the delete keeps the list from before it, and the read that drops the row lands a
-  // render ahead of the move to /accounts.
-  const [deleted, setDeleted] = useState<string | null>(null);
-  if (deleted !== null && accounts.data !== null && !listedIds.has(deleted) && accountId !== deleted) setDeleted(null);
   // A bare /accounts leads to the router's first account the list shows, so the detail never opens on a row the filters
-  // hide. Where they hide every row it is the router's first. A row that this page just deleted is passed by, since a
-  // failed read behind the delete keeps the list that holds it. Any other id the list lacks keeps its URL for the note.
-  const first = accounts.data?.find((a) => a.id !== deleted && list.includes(a)) ?? accounts.data?.find((a) => a.id !== deleted);
+  // hide. Where they hide every row it is the router's first. The list leaves out a row that this page just deleted, and
+  // any other id the list lacks keeps its URL for the note.
+  const first = loaded?.find((a) => list.includes(a)) ?? loaded?.[0];
   useEffect(() => {
     if (accountId === undefined && first !== undefined) navigate(accountAt(location, first.id), { replace: true });
   }, [accountId, first, location, navigate]);
@@ -156,7 +160,7 @@ export function AccountsPage() {
         </FilterBar>
         <aside className="accounts__list">
           <ul className="plain-list account-rows">
-            {!accounts.data
+            {!loaded
               ? accounts.error
                 ? (
                     <li>
@@ -169,7 +173,7 @@ export function AccountsPage() {
                       <Skeleton height={4} />
                     </li>
                   ))
-              : accounts.data.length === 0
+              : loaded.length === 0
                 ? (
                     <li>
                       <EmptyState
@@ -184,7 +188,7 @@ export function AccountsPage() {
                     </li>
                   )
                 : list.map((a) => <AccountRow key={a.id} account={a} active={a.id === accountId} now={now} />)}
-            {accounts.data && accounts.data.length > 0 && list.length === 0 && (
+            {loaded && loaded.length > 0 && list.length === 0 && (
               <li>
                 <EmptyState title="No accounts match" body="Clear the search or the status filter." />
               </li>
@@ -195,22 +199,23 @@ export function AccountsPage() {
           {/* The selected account's detail, a skeleton until the list loads, the note for an id the loaded list does
               not hold, and the words of an empty registry. A bare /accounts draws no note while the redirect above
               moves it, and neither does the address of the row this page just deleted until the move leaves it: each
-              draws nothing, or the words of an empty registry where the list holds no row. */}
+              draws nothing, or the words of an empty registry where the list holds no other row. Once the address
+              has left the deleted row's id, a return to it draws the note. */}
           {selected ? (
             <Descriptions>
               {/* Keyed by the account, so a save still running when the operator moves on answers into its own
                   unmounted detail and never moves the token of an editor another account opened. */}
-              <AccountDetail key={selected.id} account={selected} awaitingReading={awaiting?.id === selected.id} generation={generation} now={now} onToast={notify} onPair={(repair) => setPairing({ start: { accountId: selected.id }, label: selected.label, repair })} onChanged={accounts.reload} onDeleted={setDeleted} settings={settings} />
+              <AccountDetail key={selected.id} account={selected} awaitingReading={awaiting?.id === selected.id} generation={generation} now={now} onToast={notify} onPair={(repair) => setPairing({ start: { accountId: selected.id }, label: selected.label, repair })} onChanged={accounts.reload} onDeleted={() => setDeleted({ id: selected.id, left: false, revision: selected.revision })} settings={settings} />
             </Descriptions>
-          ) : accounts.data === null ? (
+          ) : loaded === null ? (
             <Skeleton height={400} />
-          ) : accountId !== undefined && accountId !== deleted ? (
+          ) : accountId !== undefined && (deleted === null || deleted.left || accountId !== deleted.id) ? (
             <EmptyState
               title={`No account holds the id ${accountId}`}
               body="The ledger keeps its requests."
               action={<Link to={requestsHref({ ...REQUESTS_CODEC.defaults, accounts: [accountId] })}>Open its requests</Link>}
             />
-          ) : accounts.data.length === 0 ? (
+          ) : loaded.length === 0 ? (
             <EmptyState title="No account to show" body="Add an account to see its detail here." />
           ) : null}
         </section>
@@ -273,7 +278,7 @@ function AccountRow({ account, active, now }: { account: Account; active: boolea
   );
 }
 
-function AccountDetail({ account, awaitingReading, generation, now, onToast, onPair, onChanged, onDeleted, settings }: { account: Account; awaitingReading: boolean; generation: number; now: number; onChanged: () => Promise<void>; onDeleted: (id: string) => void; onPair: (repair: boolean) => void; onToast: (m: string) => void; settings: Loaded<Settings> }) {
+function AccountDetail({ account, awaitingReading, generation, now, onToast, onPair, onChanged, onDeleted, settings }: { account: Account; awaitingReading: boolean; generation: number; now: number; onChanged: () => Promise<void>; onDeleted: () => void; onPair: (repair: boolean) => void; onToast: (m: string) => void; settings: Loaded<Settings> }) {
   const navigate = useNavigate();
   const { week } = useAppSettings();
   // An API-key account and a usage-based seat report no plan window, so neither draws the allowance block or the trend,
@@ -783,7 +788,7 @@ function AccountDetail({ account, awaitingReading, generation, now, onToast, onP
           void run(
             async () => {
               await api.deleteAccount(account.id);
-              onDeleted(account.id);
+              onDeleted();
             },
             'Deleted',
             undefined,

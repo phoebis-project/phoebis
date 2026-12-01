@@ -169,6 +169,7 @@ the first release, 0.1.0.
 - In the routing log, a mark cleared panel reads `healed: the reset came nearer than the threshold 30 min` for a mark
   that healed because its window's reset, or its account's end where it comes first, came nearer than the pool's stretch
   threshold.
+- Behind a failed list read after a delete, the Accounts view no longer lists the deleted account or opens its detail.
 
 ## 0.1.0
 
