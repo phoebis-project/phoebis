@@ -596,8 +596,6 @@ impl Engine {
             // Counted on each build: the WARN line fires once per session, so the count is what says how often it
             // happens.
             inner.warming.instance_mismatches += 1;
-            #[cfg(any(test, feature = "debug-hooks"))]
-            inner.warming.count(Reason::InstanceMismatch);
             return;
         }
         let Some(arriving) =
