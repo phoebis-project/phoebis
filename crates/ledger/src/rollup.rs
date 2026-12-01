@@ -4828,6 +4828,7 @@ mod tests {
         r.wasted_probe_reasons = BTreeMap::from([("idle_limit".to_string(), 40)]);
         r.probes_skipped = 41;
         r.probes_held = 49;
+        r.probe_unsent = 62;
         r.slow_down_held_ms = 55;
         r.slow_down_held = 56;
         r.ttfb_hist.record(42.0);
