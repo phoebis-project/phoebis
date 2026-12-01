@@ -26211,10 +26211,14 @@ await forView('/sessions', async () => {
   // The sessions route and the recipes route are two reads, so the recipes answer can lack the line of the agent that
   // the summary names for one poll. This answer drops e90b's line off the laptop session `c64358b5` (`sessionSpec[7]`
   // in `web/src/mock/operations.ts`), whose summary names e90b, and keeps main's line under `unsupported_shape`, so a
-  // cell that falls back to another listed line reads `not retained` in place of the dash.
+  // cell that falls back to another listed line reads `not retained` in place of the dash. The summary's next probe is
+  // the session's earliest and not the named agent's, so the sessions answer gives the row one, which the hover must
+  // not read.
   const ROW_ID = 'c64358b5-b04f-4047-baf2-5e86716ea490';
-  const NO_RECIPE = 'Nothing probes this session, so its prompt cache expires on its own schedule.';
-  const { listKeepaliveRecipes } = api;
+  const PIN = { cold: "The pin's prompt cache is past its TTL or has no refresh on record, and the next request pays a cold read.", warm: "The pin's prompt cache is within its TTL of the last refresh." };
+  const AFFINITY = "The pool's session affinity ends before this recipe's probe is due (the cache TTL less the lead), so the session could move away from the account the probe would warm.";
+  const { listKeepaliveRecipes, listSessions } = api;
+  api.listSessions = async (...args) => (await listSessions.apply(api, args)).map((s) => (s.sessionId === ROW_ID ? { ...s, keepalive: { ...s.keepalive, nextProbeAt: isoAt(CLOCK_ORIGIN + 4 * 60_000) } } : s));
   api.listKeepaliveRecipes = async (...args) => (await listKeepaliveRecipes.apply(api, args)).filter((r) => !(r.sessionId === ROW_ID && r.agentId === 'e90b'));
   const row = (await api.listSessions()).find((s) => !s.historical && s.sessionId === ROW_ID);
   const page = await mount('/sessions');
@@ -26224,10 +26228,11 @@ await forView('/sessions', async () => {
   const muted = sub?.classList.contains('muted') === true;
   const hover = td?.querySelector('.badge')?.getAttribute('title') ?? null;
   page.unmount();
+  api.listSessions = listSessions;
   api.listKeepaliveRecipes = listKeepaliveRecipes;
   results.push({
     name: '/sessions a row whose summary names an agent that the recipes answer lacks claims neither a recipe state nor no recipe',
-    ok: row?.keepalive.agentId === 'e90b' && word === '-' && muted && hover !== null && !hover.includes(NO_RECIPE) && !hover.includes('Next probe at'),
+    ok: row?.keepalive.agentId === 'e90b' && word === '-' && muted && hover === `${PIN[row.warm ? 'warm' : 'cold']} ${AFFINITY}`,
     missing: [`summary agent ${row?.keepalive.agentId ?? 'none'}`, `${word ?? 'no Cache cell word on the c64358b5 row'}${muted ? ' muted' : ''}`, hover ?? 'no Cache badge hover on the c64358b5 row'],
   });
 });
