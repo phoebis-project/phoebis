@@ -736,6 +736,29 @@ test("a re-pair of a held account clears the row's limit resets and moves the re
   }
 });
 
+test("the first poll behind a rate-limited account's confirm lands a run of one 429 and a hold of two minutes from its attempt", async () => {
+  // The case holds the clock the mock reads at a fixed instant and steps it past the first poll's few seconds, so the
+  // list read that lands the poll attempts it at 12:00:02.200. Secondary's usage endpoint answers it 429, and the
+  // usage service's hold after a first 429 is two minutes.
+  const wall = Date.now;
+  let now = Date.parse('2026-10-14T12:00:00.000Z');
+  Date.now = () => now;
+  try {
+    const api = await signedIn();
+    const started = await api.startPairing({ accountId: 'secondary' });
+    await api.completePairing(started.id, { code: 'code', state: started.state });
+    await api.confirmPairing(started.id);
+    now += 2_200;
+    const { usage } = await storyAccount(api, 'secondary');
+    assert.deepEqual(
+      [usage.heldUntil, usage.poll?.nextAttemptAt, usage.poll?.rateLimitedInARow, usage.poll?.lastOutcome],
+      ['2026-10-14T12:02:02.200Z', '2026-10-14T12:02:02.200Z', 1, 'rate_limited'],
+    );
+  } finally {
+    Date.now = wall;
+  }
+});
+
 test("a re-pair's confirm clears the held row's flag, so spare, routed with no cooldown, reads ready and legacy, whose routing is off, reads paused", async () => {
   const api = await signedIn();
   const repair = async (accountId) => {
