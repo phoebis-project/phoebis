@@ -20,6 +20,13 @@ jobs:
       # before the last one links. Cargo's `test` profile inherits `dev`, so this one variable covers the test build.
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
+      # The capture tooling's receivers bind the fixed ports of scripts/capture/lib.sh on the runner's own loopback, and
+      # those ports lie in the kernel's ephemeral range, where any loopback connection of an earlier step can draw one
+      # as its local port and hold it past the step in TIME_WAIT. The write replaces the kernel's whole list, so the
+      # step carries over what the image reserved.
+      - run: |
+          reserved=$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports="${reserved:+$reserved,}48442-48444"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # clang, cmake, libclang-dev and pkg-config build BoringSSL and its bindings.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang cmake libclang-dev pkg-config

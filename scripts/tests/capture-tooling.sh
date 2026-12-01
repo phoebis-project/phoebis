@@ -11,11 +11,12 @@
 # stub refuses a proxy off loopback. capture-control.sh seeds each login's config directory past the client's
 # first-start screens, records the stub's login and refresh phases in both of its variants, with the refresh run
 # starting from the credentials the login wrote and its inference post reaching the inference receiver past the proxy,
-# moves on past a login the driver gives up on, stops in a phase whose control receiver cannot bind its port, and
-# refuses a real token. lib.sh's runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never
-# from the caller's environment, and its start_receiver runs the receiver isolated. capture-feature-hellos.sh stops
-# ahead of its hosts file's bind where no namespace of its own stands. Every case runs against a throwaway tree, never
-# /tmp/cc-capture or ~/.claude, and reaches no host off loopback.
+# moves on past a login the driver gives up on, stops in a phase whose control receiver cannot bind its port, stops
+# where its inference receiver cannot bind its own, and refuses a real token. lib.sh's runcli takes KEEP_CONFIG and
+# ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's environment, and its start_receiver runs
+# the receiver isolated. capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own
+# stands. Every case runs against a throwaway tree, never /tmp/cc-capture or ~/.claude, and reaches no host off
+# loopback.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -591,6 +592,33 @@ with socket.socket() as s:
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(("127.0.0.1", 48442))
 PY
+
+# An inference receiver that cannot bind its port, here held by a listener the test opens first, exits at once, and the
+# capture stops rather than exiting 0 with a refresh post that reached no receiver.
+python3 -I - "$tmp/inference-holder-ready" <<'PY' &
+import pathlib, socket, sys
+
+with socket.socket() as s:
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", 48442))
+    s.listen(8)
+    pathlib.Path(sys.argv[1]).touch()
+    while True:
+        conn, _ = s.accept()
+        conn.close()
+PY
+receiver_pid=$!
+for ((step = 0; step < 100; step++)); do
+  [[ -e "$tmp/inference-holder-ready" ]] && break
+  sleep 0.1
+done
+[[ -e "$tmp/inference-holder-ready" ]] || fail "the listener meant to hold port 48442 did not start"
+status=0
+out=$(capture_control "$stub" "$tmp/held-inference" 2>&1) || status=$?
+stop_receiver
+[[ "$status" -ne 0 ]] || fail "capture-control.sh with the inference receiver's port held exited 0: $out"
+grep -qxE "capture-control.sh: inference receiver exited [1-9][0-9]*" <<<"$out" \
+  || fail "capture-control.sh with the inference receiver's port held named no failed receiver: $out"
 
 # --- lib.sh ---
 

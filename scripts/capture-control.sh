@@ -32,7 +32,8 @@
 #      with a note when login-claude left no expiresAt.
 # A login whose driver gives up (exit 2, on a screen it does not know, a code the client refuses, or a client that
 # exited) is logged with its screen file and the next phase runs. Any other failure of the driver stops the capture,
-# and so does a control receiver that fails to start or exits with an error.
+# and so does a control receiver that fails to start or exits with an error, or an inference receiver that fails to
+# start.
 #
 # With CAPTURE_BASELINE naming a capture directory of scripts/capture-baseline.sh (one holding clean_modes.json), the
 # script ends with `python3 -I scripts/build-fixtures.py --check --control <variant-dir> "$CAPTURE_BASELINE"` for each
@@ -153,13 +154,22 @@ PY
 }
 
 capture_variant() { # $1=variant dir name $2=1 to leave the non-essential-traffic flag out
-  local dir="$OUT/$1" allow=$2
+  local dir="$OUT/$1" allow=$2 status=0
   echo "--- $1 ---"
   mkdir -p "$dir"
   # A re-run into the same directory writes no phase file for a phase it skips or whose receiver fails to start, and
   # the builder would grade the earlier run's file in its place.
   rm -f "$dir/login-claude.json" "$dir/login-console.json" "$dir/refresh.json"
   start_receiver http_raw.py "$HTTP_PORT" "$dir/inference" "$CLEAN_DURATION"
+  # The inference receiver serves the whole variant, so one gone after start_receiver's one-second wait failed to start,
+  # as on a port another loopback socket holds. The refresh run's post would then find no listener and the capture would
+  # still exit 0 with no inference recording.
+  if ! kill -0 "$RECEIVER_PID" 2>/dev/null; then
+    wait "$RECEIVER_PID" || status=$?
+    RECEIVER_PID=
+    echo "$SCRIPT_NAME: inference receiver exited $status" >&2
+    exit 1
+  fi
   login_phase "$dir" "$allow" claude
   login_phase "$dir" "$allow" console
   refresh_phase "$dir" "$allow"
