@@ -2211,6 +2211,54 @@ async fn the_overview_counts_the_plan_funded_answered_probes_apart_from_the_bill
     );
 }
 
+/// Two probes that ended on a 429, one refused before any account was asked and one whose one attempt drew the 429.
+#[tokio::test]
+async fn the_overview_counts_a_failed_probe_as_unsent_only_where_it_made_no_attempt() {
+    let parts = common::admin_parts_full().await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let now = common::NOW;
+    let probe = |id: &str, attempts: u32| phoebis_ledger::RequestRecord {
+        id: id.into(),
+        received_at: now,
+        finished_at: Some(now + 500),
+        key_id: Some("desktop".into()),
+        pool_id: Some("main".into()),
+        canonical_model: "claude-sonnet-5".into(),
+        kind: "probe".into(),
+        origin: "keepalive".into(),
+        outcome: "exhausted".into(),
+        status: Some(429),
+        attempts,
+        ..Default::default()
+    };
+    let drew_a_429 = phoebis_ledger::AttemptRecord {
+        request_id: "probe-attempted".into(),
+        attempt: 1,
+        account_id: "direct".into(),
+        account_kind: AccountKind::ApiKey,
+        started_at: now,
+        finished_at: Some(now + 500),
+        upstream_status: Some(429),
+        outcome: "rate_limited".into(),
+        ..Default::default()
+    };
+    for (request, attempts) in [
+        (probe("probe-refused", 0), vec![]),
+        (probe("probe-attempted", 1), vec![drew_a_429]),
+    ] {
+        parts.db.insert_request(&request, &attempts, None).unwrap();
+    }
+    let overview = json(get(&parts.app, "/admin/keepalive/overview", Some(&cookie)).await).await;
+    assert_eq!(
+        (
+            overview["probes_24h"]["failed"].as_u64(),
+            overview["probes_24h"]["unsent_failed"].as_u64()
+        ),
+        (Some(2), Some(1)),
+        "both probes failed, the one with no attempt unsent: {overview}"
+    );
+}
+
 /// Two requests of a second instance on a held session count twice, where the log names the session once. The case
 /// stands in this suite since its build leaves the engine's test feature off, so a count compiled for tests alone
 /// reads 0 here.
