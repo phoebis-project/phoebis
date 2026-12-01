@@ -1476,9 +1476,9 @@ fn overage_funds(
 /// `overage_funds` does not take the request: the spent obstacle of step 6's partition, dated by `spent_until`, or no
 /// obstacle where no spent window names a reset, which answers untimed as step 6 answers a pool of that one account.
 /// `None` for a request that goes on to the account: one outside the hold class, one judged in `seven_day`, whose
-/// allowance step 6 tests for no account either, and a token count or a probe. A count books nothing against the
-/// allowance, and a probe answered here would read as exhausted while a sibling serves, so both keep their pin's
-/// account.
+/// allowance step 6 tests for no account either, a token count, a probe and a request sent fast. A count books nothing
+/// against the allowance, a probe answered here would read as exhausted while a sibling serves, and a fast request
+/// draws usage credits and no plan window, so each keeps its pin's account.
 fn spent_fence(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1491,6 +1491,7 @@ fn spent_fence(
     let goes_on = request.portability != Portability::Hold
         || request.count
         || request.probe.is_some()
+        || request.fast
         || window == SEVEN_DAY
         || holds_allowance(state, snapshot, account_id, window, request.now)
         || overage_funds(state, snapshot, pool, account_id, request.now);

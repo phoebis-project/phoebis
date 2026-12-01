@@ -34382,6 +34382,24 @@ fn a_live_pin_of_the_hold_class_on_a_spent_model_week_is_answered_spent_under_ne
 }
 
 #[test]
+fn a_live_pin_of_the_hold_class_on_a_spent_model_week_renews_on_its_account_for_a_turn_sent_fast() {
+    let s = bind_pool_under(OveragePolicy::Never);
+    let row = PinRow {
+        model: "claude-fable-5-1".into(),
+        lane: lane_key("claude-fable-5-1", "standard", "none", "-"),
+        ..seeded_pin("s1", "a", T)
+    };
+    let mut st = loaded(vec![row]);
+    st.record_sample(
+        "a",
+        with_fable(sample(0.2, 0.1, T - 500), 1.0, Some(T + 9 * HOUR)),
+        0,
+    );
+    let turn = fast(request(&s, Some("s1"), "claude-fable-5-1", false, &[], T));
+    assert_eq!(picked(&select(&mut st, &s, &turn, &mut rng()).0), "a");
+}
+
+#[test]
 fn a_row_idle_past_the_ttl_stands_through_a_cap_hold_and_the_landing_after_the_wait_names_the_account_it_left(
 ) {
     let s = snapshot(Pool {
