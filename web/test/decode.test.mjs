@@ -832,13 +832,14 @@ test('a session row decodes each member that the capture holds with a value of i
   // No captured row holds `fast` apart from every other flag, so it stands on a pinned row, where a read off `pinned`
   // reads true.
   const fixtureRow = row('s-fixture');
+  const s3 = row('s3');
   assert.deepEqual(
     {
-      accountId: s1.accountId, cacheTtlMs: s1.cacheTtlMs, cycleMs: dropped.cycleMs, effort: s1.effort, factor: slowed.factor, fast: fixtureRow.fast,firstRequestAt: s1.firstRequestAt, keyId: s1.keyId,
+      accountId: s1.accountId, cacheTtlMs: s1.cacheTtlMs, cycleMs: dropped.cycleMs, effort: s1.effort, factor: slowed.factor, fast: fixtureRow.fast, firstRequestAt: s1.firstRequestAt, keyGeneration: s3.keyGeneration, keyId: s1.keyId,
       lastInputTokens: dropped.lastInputTokens, lastRefreshAt: dropped.lastRefreshAt, lastUsedAt: fast.lastUsedAt, lifecycle: s1.lifecycle, model: s1.model, pinned: s1.pinned, shed: moved.shed, userAgent: s1.userAgent,
     },
     {
-      accountId: 'business', cacheTtlMs: 300_000, cycleMs: 180_000, effort: 'high', factor: 0.4430979057915315, fast: false, firstRequestAt: '2026-10-11T11:16:40.000Z', keyId: 'desktop',
+      accountId: 'business', cacheTtlMs: 300_000, cycleMs: 180_000, effort: 'high', factor: 0.4430979057915315, fast: false, firstRequestAt: '2026-10-11T11:16:40.000Z', keyGeneration: 1_791_721_000_000, keyId: 'desktop',
       lastInputTokens: 46_000, lastRefreshAt: '2026-10-10T10:20:40.000Z', lastUsedAt: '2026-10-11T12:15:40.000Z', lifecycle: 'busy', model: 'claude-sonnet-5-5', pinned: true,
       shed: { at: '2026-10-10T11:16:41.000Z', from: 'direct', reason: 'cooldown' }, userAgent: 'claude-cli/2.1.310 (external, cli)',
     },
