@@ -493,10 +493,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   test(`an account whose window set lacks the 5-hour window reads no cooldown in its account facts, at ${at}`, async () => {
     const s = await story;
     const facts = await s.api.listAccountRollups(iso(s.now - 31 * DAY), iso(s.now));
-    // The drawn cooldowns key off the hour's highest 5-hour sample where one stands, else the 5-hour walk, and an account
-    // without the window keys neither. The answer withholds the windows of a row whose state reads none, so such a row's
-    // window set reads off the windows of its quota history, which the ledger keeps. An account with no window set takes
-    // its cooldowns from the routing log's events, which no window keys.
+    // The drawn cooldowns key off the hour's highest 5-hour sample where one stands, else the 5-hour walk, and an
+    // account without the window keys neither. The answer withholds the windows of a row whose state reads none, so
+    // such a row's window set reads off the windows of its quota history, which the ledger keeps. An account with no
+    // window set takes its cooldowns from the routing log's events, which no window keys.
     const sets = await Promise.all(s.accounts.map(async (a) => [a.id, answerWithholdsWindows(a) ? (await s.api.getQuotaHistory(a.id)).map((h) => h.windowId) : a.windows.map((w) => w.id)]));
     const has5h = new Map(sets.filter(([, ids]) => ids.length > 0).map(([id, ids]) => [id, ids.includes('5h')]));
     const without = facts.filter((r) => has5h.get(r.accountId) === false);

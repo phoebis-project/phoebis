@@ -6157,8 +6157,8 @@ await forView('/accounts', async () => {
   });
 });
 // The delete moves to a bare /accounts once the list has been read again, and the redirect there reads the router's
-// first row of that list. A stand-in lists the case's own account ahead of the story's rows, which makes it the router's
-// first, and the mock's registry goes back as the story holds it.
+// first row of that list. A stand-in lists the case's own account ahead of the story's rows, which makes it the
+// router's first, and the mock's registry goes back as the story holds it.
 await forView('/accounts', async () => {
   const { listAccounts } = api;
   let drawn;
@@ -6231,9 +6231,9 @@ await forView('/accounts', async () => {
     missing: [JSON.stringify(drawn ?? null)],
   });
 });
-// A delete of the router's first row whose list read fails: that read keeps the list from before the delete, which still
-// names the row first, so the redirect from the bare /accounts passes the row by. A stand-in lists the case's own account
-// ahead of the story's rows, and the mock's registry goes back as the story holds it.
+// A delete of the router's first row whose list read fails: that read keeps the list from before the delete, which
+// still names the row first, so the redirect from the bare /accounts passes the row by. A stand-in lists the case's own
+// account ahead of the story's rows, and the mock's registry goes back as the story holds it.
 await forView('/accounts', async () => {
   const { listAccounts } = api;
   let drawn;
@@ -26242,7 +26242,8 @@ await forView('/sessions', async () => {
 });
 await forView('/sessions', async () => {
   // The story's registered session (the row that `web/src/mock/operations.ts` pushes behind `sessionSpec`) holds no
-  // line, and no request of the seed carries its id, so its row reads no last request, no spend and no agent's requests.
+  // line, and no request of the seed carries its id, so its row reads no last request, no spend and no agent's
+  // requests.
   const REGISTERED_ID = '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43';
   const registered = (await api.listSessions()).find((s) => !s.historical && s.sessionId === REGISTERED_ID);
   const page = await mount('/sessions');

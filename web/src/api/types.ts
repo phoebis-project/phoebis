@@ -2077,7 +2077,8 @@ export interface RewritesAnswer {
   held: HeldPoint[];
   moves: Record<string, number>;
   /**
-   * Each reason's moves by the fit of the destination they landed on (`fits`, `rewrite_only`, `least_bad`, `unknown`).
+   * Each reason's moves by the fit of the destination they landed on (`fits`, `rewrite_only`, `least_bad`, `ending`,
+   * `spent`, `unknown`).
    */
   movesByReasonAndFit: Record<string, Record<string, number>>;
   points: RewritePoint[];

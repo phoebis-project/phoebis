@@ -1406,10 +1406,10 @@ function CacheBadge({ title, warm }: { title: string; warm: boolean }) {
 const lineLastRequestAt = ({ pin, recipe }: SessionLine): string | null => (recipe !== null ? recipe.lastRequestAt : (pin?.lastUsedAt ?? null));
 
 /**
- * One line of the Cache warming details. A recipe's line reads its TTL, probes and state as the mod reports them, and a
- * dash in TTL for a lifetime of 0, which the router sends while the engine holds no measured TTL for the agent. A pin
- * no recipe stands on reads its TTL as the time left on its cache, its last use as its last request, a dash in each
- * probe cell and a warm or cold state, with no lifecycle line under it.
+ * One line of the Cache warming details. A recipe's line reads its TTL as the engine measures it, its probes and state
+ * as the mod reports them, and a dash in TTL for a lifetime of 0, which the router sends while the engine holds no
+ * measured TTL for the agent. A pin no recipe stands on reads its TTL as the time left on its cache, its last use as
+ * its last request, a dash in each probe cell and a warm or cold state, with no lifecycle line under it.
  */
 function AgentLine({ line, now, requestsTo }: { line: SessionLine; now: number; requestsTo: string | null }) {
   const { pin, recipe: a } = line;

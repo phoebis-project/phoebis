@@ -75,7 +75,9 @@ export const inFlight = (): number => pending;
 
 /** How long a confirm's first usage poll takes to land, on the mock's clock: the few seconds its answer names. */
 const FIRST_POLL_MS = 2_000;
-/** The usage service's hold after the first 429 in a row with no `Retry-After`, the first step of its backoff ladder. */
+/**
+ * The usage service's hold after the first 429 in a row with no `Retry-After`, the first step of its backoff ladder.
+ */
 const FIRST_BACKOFF_MS = 120_000;
 /**
  * The windows a paired account's first poll reads: the shape the story gives primary's plan windows, each stamped at

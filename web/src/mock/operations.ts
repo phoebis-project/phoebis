@@ -428,10 +428,10 @@ const hasDestination = (accountId: string, keyId: string): boolean => {
  * each written to the cache at the pin's TTL `ttlMs` as its lane's write and priced as the Pro share of the week the
  * pin's model draws, the Fable week for a Fable pin. The size reads null where the pin holds no prompt size and the
  * drop where it drops nothing, each with its cost, and a cost reads null for a model without a weight on that week. A
- * prompt of 0 tokens is no size, as the route answers null where nothing is priced above zero, so a pin with a drop
- * and no size pays the drop's cost alone. A pin that no round can move reads no cost and keeps its other figures: one
- * that holds state on its account, whose flag the figures carry, and one whose pool holds no destination for it by
- * `hasDestination`.
+ * prompt of 0 tokens is no size, as the router prices a move at 0 where the cost model prices it at nothing and reads a
+ * pin with no prompt size as one that holds no rewrite to price, so a pin with a drop and no size pays the drop's cost
+ * alone. A pin that no round can move reads no cost and keeps its other figures: one that holds state on its account,
+ * whose flag the figures carry, and one whose pool holds no destination for it by `hasDestination`.
  */
 const moveFiguresOf = (pin: Parameters<typeof droppedThinkingOf>[0], tokens: number | null, ttlMs: number): Pick<AgentContext, 'accountBound' | 'moveCost' | 'moveDropCost' | 'moveDropSize' | 'moveSize'> => {
   const accountBound = accountBoundAt(pinKeyFor(pin.keyId, pin.sessionId, pin.agentId, pin.model), NOW);

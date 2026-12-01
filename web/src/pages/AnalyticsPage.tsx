@@ -698,7 +698,7 @@ export function AnalyticsPage() {
   const billedWarmingPoints = nativeWarming ? (billedWarmingSeries.current?.points ?? null) : null;
   const warmingLoading = warmingSeries.current === null || (nativeWarming && billedWarmingSeries.current === null);
   // Under the whole the chart's legend reads the tab's breakdown, and under a dollar side it sums the chart's own
-  // buckets. A session view draws the page's fold of the log.
+  // buckets. In a session view the bars draw the page's fold of the log and the legend reads the tab's totals.
   const fundedProbes = includeProbes ? series : probeSeries;
   const probePoints = (funded ? fundedProbes : warmingSeries).current?.points ?? null;
   const { probeBuckets, probeTotals } = useMemo(() => {
@@ -3031,8 +3031,8 @@ function AccountsSection({
   // unsampled dash.
   const fableless = useMemo(() => new Set((registry ?? []).filter((a) => a.fableWindow === null).map((a) => a.id)), [registry]);
   // An account of the rollups with no 5-hour peak in the range draws no line, so the legend, the tooltip and the lines
-  // list the accounts with one, as a window card's list those that its own answer draws. The list is cut by the range,
-  // so a hovered bucket without an account's peak reads a dash in its row.
+  // list the accounts with one, as each window card lists those that its own answer draws. The list is cut by the
+  // range, so a hovered bucket without an account's peak reads a dash in its row.
   const peak = useMemo(() => peakLines(rollups ?? [], accounts, span, bucketMs), [rollups, accounts, span, bucketMs]);
   const [window, setWindow] = useState('five_hour');
   const usage = useMemo(() => windowLines(rollups ?? [], window, 'usage', span, bucketMs), [rollups, window, span, bucketMs]);
