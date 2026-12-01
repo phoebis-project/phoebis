@@ -272,7 +272,8 @@ export interface ShedPreview {
   reservation: { idle: string[]; labels: string[]; quiet: ShedCause | 'warm' | null; sessions: number; unburned: string[]; warm: number };
   sessions: number;
   /** The members whose stretch round the served figures cannot predict under the form's edited threshold, in the
-   *  members' order. The preview reads no window and no reservation for them and marks nothing. */
+   *  members' order: the 5-hour horizon less that threshold lies ahead, and the 5-hour window is not under the hold.
+   *  The preview reads no window and no reservation for them and marks nothing. */
   unknown: string[];
   warm: number;
 }
@@ -303,14 +304,17 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * its round: the wall, 1, where the window's served reset ahead of `now` or the account's end set the horizon, else the
  * window's own ceiling, 5-hour or weekly. On a pool with the slow-down on, the 5-hour window reads the router's stretch
  * test in its place: the `stretchProjection` of the account's slow-down entry against the 5-hour ceiling, at the
- * window's served horizon less the entry's threshold, and no 5-hour window for an account with no entry or no figure,
- * or where that instant lies at or before `now`, as the router fires nothing there. The form's threshold reads as the
- * entry's where the two are equal, and as no 5-hour window where it lies above the entry's and the horizon less it has
- * come. Under each other value the served figure cannot tell the round, so the member stands in `unknown`. The stretch
+ * window's served horizon less the form's threshold. An account with no entry reads no 5-hour window, and neither does
+ * one where that instant lies at or before `now`, whichever side of the entry's threshold the form's lies on, as the
+ * router fires nothing there. Where the form's threshold equals the entry's, an entry with no figure reads no 5-hour
+ * window either. Under each other value of the form's threshold the served figure cannot tell the round, so the member
+ * stands in `unknown`, an entry with no figure among them, unless its 5-hour window is under the hold. The stretch
  * round reads each pin's burn over the entry's realized speed where it is above 0, as the router's demand does, and
  * each other round the served burn. The excess runs from the line to the horizon. A 5-hour window younger than twice
- * the pool's burn average fires under neither test, and the member reads its next window, as the router holds the
- * round. With no member over its line, the closest window is the one with the least room to its own ceiling.
+ * the pool's burn average fires under neither test, under any threshold of the form, and the member reads its next
+ * window, as the router holds the round. With the slow-down on, such a member stands in `held` only where the form's
+ * threshold equals the entry's, since its stretch figure stands at the entry's instant. With no member over its line,
+ * the closest window is the one with the least room to its own ceiling.
  *
  * The round walks the pins the pool's pins route answers on the member, a pin the Sessions list hides among them, since
  * the router's round walks each pin under the pool's keys. A pin stands under a mark where its own mark names its
@@ -518,17 +522,18 @@ export function shedPreview(
     const kept = onAccount.filter((p) => !p.ended);
     const five = windowOf(account, '5h');
     const entry = account.slowDown;
-    // The form's threshold decides the stretch round alone where it equals the entry's, and where it lies above it with
-    // the horizon less it come, since the router's test fires nothing then. Each other value needs a figure at another
-    // instant, which the route does not serve.
-    if (pool.slowDown && entry !== null && five !== null && five.horizon !== null && thresholdMs !== entry.thresholdMs && !(thresholdMs > entry.thresholdMs && Date.parse(five.horizon) - thresholdMs <= now)) {
-      unknown.push(account.label);
-      continue;
-    }
     const start = five === null ? null : windowStart(five, now);
     // A start at or after `now`, from a reset more than five hours ahead, is no reading of a fresh window, so it holds
     // nothing, as the router reads it.
     const heldNow = start !== null && start < now && now - start < 2 * windowMs;
+    const thresholdEdited = pool.slowDown && entry !== null && thresholdMs !== entry.thresholdMs;
+    // The form's threshold decides the stretch round where it equals the entry's. Under another threshold the router's
+    // test fires nothing once the horizon less it has come, on either side of the entry's, and a window under the hold
+    // fires under neither. Each other value needs a figure at another instant, which the route does not serve.
+    if (thresholdEdited && !heldNow && five !== null && five.horizon !== null && Date.parse(five.horizon) - thresholdMs > now) {
+      unknown.push(account.label);
+      continue;
+    }
     const lineAt = (id: ShedWindow, w: RateLimitWindow, horizon: number) => lineOf(pool, id, w.resetsAt === null ? null : Date.parse(w.resetsAt), end, horizon, now);
     const readOf = (id: ShedWindow): WindowRead | null => {
       const w = windowOf(account, id);
@@ -536,7 +541,8 @@ export function shedPreview(
       const horizon = Date.parse(w.horizon);
       if (id === '5h' && pool.slowDown) {
         // The route serves the figure the last selection stored, and the router's test reads none once the horizon less
-        // the threshold has come. A form's threshold that reads here equals the entry's or has its instant come.
+        // the threshold has come. A form's threshold that differs from the entry's reaches this read only once its
+        // instant has come, or for a member under the hold, whose read neither the trigger nor `held` takes.
         if (entry === null || entry.stretchProjection === null || horizon - thresholdMs <= now) return null;
         // The router divides by the realized speed only where it is above 0, so a speed of 0 reads the served burn.
         return { burn: w.burn, horizon: horizon - thresholdMs, id, line: pool.fiveHourCeiling, projection: entry.stretchProjection, speed: entry.speed > 0 ? entry.speed : 1 };
@@ -553,8 +559,9 @@ export function shedPreview(
       .map((id) => (id === '5h' ? (heldNow ? null : fiveRead) : readOf(id)))
       .filter((r): r is WindowRead => r !== null);
     // A young 5-hour window under its line changes nothing in the round, so only one over it names its member: that
-    // is the round the hold took away.
-    if (heldNow && fiveRead !== null && fiveRead.projection > fiveRead.line) held.push({ ageMs: now - start, holdMs: 2 * windowMs, id: account.id, label: account.label });
+    // is the round the hold took away. Under an edited threshold the stretch figure stands at another instant, so it
+    // names no round.
+    if (heldNow && !thresholdEdited && fiveRead !== null && fiveRead.projection > fiveRead.line) held.push({ ageMs: now - start, holdMs: 2 * windowMs, id: account.id, label: account.label });
     const fired = read.find((w) => w.projection > w.line);
     if (fired === undefined) {
       // The room to each window's own ceiling ranks them, since the two kinds of window read different ceilings.

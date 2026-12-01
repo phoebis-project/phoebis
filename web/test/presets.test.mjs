@@ -867,6 +867,32 @@ test('an edited stretch threshold below the stored one names the member as not k
   assert.match(line, /\bslow\b/);
 });
 
+test('an edited stretch threshold below the stored one whose instant has come reads no 5-hour window and leaves the member known', () => {
+  // The reset 15 minutes out puts the horizon less the form's 15 minutes at now, so the router's test reads no 5-hour
+  // window, as it reads none under the stored 30 minutes, whose instant lies behind now. The stretch figure of 93 %
+  // over the 5-hour ceiling of 90 marks nothing, the 7-day window's 40 % fires nothing, and the 5-hour window opened
+  // 4 h 45 min ago, past the hold of an hour.
+  const slow = stretched('slow', 0.97, 0.93, 15 * MINUTE);
+  const calm = { ...cool, slowDown: null };
+  const p = d.shedPreview(pool([slow, calm], { slowDown: true, slowDownStretchSeconds: 900 }), [slow, calm], [pin('slow', 'a', 0.03, false), pin('slow', 't', 0.02, false)], NOW);
+  assert.deepEqual({ held: p.held, hot: p.hot, sessions: p.sessions, unknown: p.unknown }, { held: [], hot: [], sessions: 0, unknown: [] });
+});
+
+test('a member under the hold reads its 7-day window under an edited stretch threshold and names no round the hold took', () => {
+  // young's 5-hour window opened ten minutes ago, under the hold of an hour, so its round reads the 7-day window under
+  // any threshold: 97 % five hours out, seven points over the weekly ceiling of 90, asks 1.4 points an hour, which a's
+  // 3 covers, leaving t's 2 over the guard's tenth. Its stretch figure of 93 % over the 5-hour ceiling stands at the
+  // stored 30 minutes, so under the form's 15 it tells no round that the hold took away.
+  const base = stretched('young', 0.97, 0.93, 4 * HOUR + 50 * MINUTE);
+  const young = { ...base, windows: [base.windows[0], { ...base.windows[1], projection: 0.97 }] };
+  const calm = { ...cool, slowDown: null };
+  const p = d.shedPreview(pool([young, calm], { slowDown: true, slowDownStretchSeconds: 900 }), [young, calm], [pin('young', 'a', 0.03, false), pin('young', 't', 0.02, false)], NOW);
+  assert.deepEqual(
+    { covered: p.covered.toFixed(3), held: p.held, hot: p.hot.map((h) => [h.label, h.window]), sessions: p.sessions, unknown: p.unknown },
+    { covered: '0.014', held: [], hot: [['young', '7d']], sessions: 1, unknown: [] },
+  );
+});
+
 test('a walk whose pins each hold state on their account marks none and answers account_bound', () => {
   // Without the flag, a's 3 points an hour would cover the target of 2.5, the cap's half of the 5, and leave b's 2.
   const pins = [pin('hot', 'a', 0.03, false, { accountBound: true }), pin('hot', 'b', 0.02, false, { accountBound: true })];
