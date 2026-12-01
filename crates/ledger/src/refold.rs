@@ -23,8 +23,8 @@
 //! wide edge set) changes what a request adds to its hour, so the first start of a build that holds a rule folds again
 //! each retained request that landed before the rule's mark: its deltas under the rules it was folded under come out
 //! and its deltas under every rule go in, at the thresholds its rows stand under. That pass runs before the band
-//! re-fold and resumes from a cursor of its own, and behind it the start derives the instant from which the reported
-//! count is whole where none stands, as ledger step 8 does.
+//! re-fold and resumes from a cursor of its own, and a pass that folds in the reported count derives behind its last
+//! page the instant from which that count is whole where none stands, as ledger step 8 does.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -82,11 +82,12 @@ pub fn mark_fold_rules(db: &LedgerDb) -> Result<(), LedgerError> {
     })
 }
 
-/// Re-folds the retained requests that were folded without a rule whose pass is not done, and behind both passes
-/// derives the instant from which the reported count is whole where none stands. Answers how many moved. A start that
-/// finds the cursor of a pass that stopped finishes that pass for the cursor's rules first, so a rule marked since then
-/// gets a pass of its own over every request. Each request folds at the thresholds its rows stand under (`Bands::of`),
-/// and the band re-fold moves the rows after this pass. The walk is `refold_bands`'s, bounded by the same retentions.
+/// Re-folds the retained requests that were folded without a rule whose pass is not done, and the pass that folds in
+/// the reported count derives behind its last page the instant from which that count is whole where none stands.
+/// Answers how many moved. A start that finds the cursor of a pass that stopped finishes that pass for the cursor's
+/// rules first, so a rule marked since then gets a pass of its own over every request. Each request folds at the
+/// thresholds its rows stand under (`Bands::of`), and the band re-fold moves the rows after this pass. The walk is
+/// `refold_bands`'s, bounded by the same retentions.
 pub fn refold_rules(
     db: &LedgerDb,
     retention_days: u32,
@@ -110,15 +111,6 @@ pub fn refold_rules(
         moved += rules_pass(db, &walk, Some(cursor))?;
     }
     moved += rules_pass(db, &walk, None)?;
-    db.write(|c| {
-        if phoebis_store::migrations::meta_value(c, TRANSFORMATIONS_REPORTED_FROM)?.is_none() {
-            c.execute(
-                TRANSFORMATIONS_REPORTED_FROM_DERIVED,
-                params![TRANSFORMATIONS_REPORTED_FROM],
-            )?;
-        }
-        Ok(())
-    })?;
     Ok(moved)
 }
 
@@ -260,6 +252,17 @@ fn rules_pass(
                             done: true,
                             ..rule.mark
                         },
+                    )?;
+                }
+                // Step 8 and each landing write the key themselves, so only this rule's pass can leave a reported hour
+                // without one, and the instant commits with the rule's done mark.
+                if rules.contains(&FoldRule::TransformationsReported)
+                    && phoebis_store::migrations::meta_value(tx, TRANSFORMATIONS_REPORTED_FROM)?
+                        .is_none()
+                {
+                    tx.execute(
+                        TRANSFORMATIONS_REPORTED_FROM_DERIVED,
+                        params![TRANSFORMATIONS_REPORTED_FROM],
                     )?;
                 }
                 Ok(())

@@ -835,8 +835,10 @@ pub(crate) fn deltas_under(
         }
         // The outcome `exhausted` is filed whatever the attempt count, so the attempts alone say that no account was
         // asked. The count is read, never the attempt rows, which a trail that lost a selection leaves short of it.
-        let failed = d.failed + d.rate_limited + d.exhausted + d.rejected + d.incomplete;
-        if request.kind == Kind::Probe.as_str() && request.attempts == 0 && failed > 0 {
+        if request.kind == Kind::Probe.as_str()
+            && request.attempts == 0
+            && d.probe_view().failures() > 0
+        {
             d.probe_unsent = 1;
         }
     }
@@ -2773,8 +2775,7 @@ static EXPIRED_UNRELEASED: LazyLock<String> = LazyLock::new(|| {
     format!(
         "CASE WHEN NOT json_valid(cache_miss_reasons_json) THEN 0 \
          WHEN json_type(cache_miss_reasons_json, {path}) = 'integer' \
-         AND json_extract(cache_miss_reasons_json, {path}) >= 0 \
-         THEN json_extract(cache_miss_reasons_json, {path}) ELSE 0 END"
+         THEN MAX(json_extract(cache_miss_reasons_json, {path}), 0) ELSE 0 END"
     )
 });
 
@@ -2845,27 +2846,23 @@ pub fn read_expired_between_turns(
 ) -> Result<Vec<ExpiredBetweenTurns>, LedgerError> {
     static STATEMENT: LazyLock<String> = LazyLock::new(|| {
         format!(
-            "SELECT pool_id, key_id, {} FROM rollups_hourly WHERE hour >= ?1 AND hour < ?2",
+            "SELECT pool_id, key_id, SUM({}) AS expired FROM rollups_hourly \
+             WHERE hour >= ?1 AND hour < ?2 \
+             GROUP BY pool_id, key_id HAVING expired > 0 ORDER BY pool_id, key_id",
             *EXPIRED_UNRELEASED
         )
     });
     let mut stmt = conn.prepare_cached(&STATEMENT)?;
-    let mut rows = stmt.query(params![from_hour, to_hour])?;
-    let mut by_pair: BTreeMap<(String, String), u64> = BTreeMap::new();
-    while let Some(r) = rows.next()? {
-        let expired = r.get::<_, i64>(2)? as u64;
-        if expired > 0 {
-            *by_pair.entry((r.get(0)?, r.get(1)?)).or_default() += expired;
-        }
-    }
-    Ok(by_pair
-        .into_iter()
-        .map(|((pool_id, key_id), expired)| ExpiredBetweenTurns {
-            pool_id,
-            key_id,
-            expired,
-        })
-        .collect())
+    let pairs = stmt
+        .query_map(params![from_hour, to_hour], |r| {
+            Ok(ExpiredBetweenTurns {
+                pool_id: r.get(0)?,
+                key_id: r.get(1)?,
+                expired: r.get::<_, i64>(2)? as u64,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(pairs)
 }
 
 /// One page of one key's rows at generation 0, the unstamped rows the startup stamp moves onto a live key:

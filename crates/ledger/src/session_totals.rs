@@ -1819,7 +1819,7 @@ impl Accrued {
             })
             .collect();
         SessionFigures {
-            last_request_at: own.last_request.as_ref().map(|l| l.at),
+            last_request_at: own.instant(Pick::LastRequest),
             last_inference_at: own.last_inference_at,
             user_agent: own.served.as_ref().map(|s| s.user_agent.clone()),
             spend: self.spend,

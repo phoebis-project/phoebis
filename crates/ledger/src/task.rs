@@ -2004,20 +2004,18 @@ async fn fill_sessions(
 ) {
     loop {
         let prices = pricing.revisions();
-        match blocking(db, move |db| crate::session_totals::fill_step(db, &prices)).await {
-            Ok(true) => {}
-            Ok(false) => {
-                tick.tick().await;
-                return;
-            }
-            Err(error) => {
+        let more = blocking(db, move |db| crate::session_totals::fill_step(db, &prices))
+            .await
+            .unwrap_or_else(|error| {
                 tracing::warn!(
                     %error,
                     "a session's totals could not be filled, so the fill goes on behind the next pass"
                 );
-                tick.tick().await;
-                return;
-            }
+                false
+            });
+        if !more {
+            tick.tick().await;
+            return;
         }
         if tick_due(tick).await {
             return;

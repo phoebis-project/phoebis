@@ -2201,12 +2201,19 @@ pub struct ProbeView {
     pub succeeded: u64,
 }
 
+impl ProbeView {
+    /// The failed outcomes summed. `ProbeCounts::failed` counts them, and the fold sets `probe_unsent` on the same sum,
+    /// so `unsent_failed` stays a part of `failed`.
+    pub fn failures(&self) -> u64 {
+        self.failed + self.rate_limited + self.exhausted + self.rejected + self.incomplete
+    }
+}
+
 impl ProbeCounts {
     /// Folds in the counts of one probe row: a probe's own request row carries its outcome, and the engine's deltas
     /// carry what never ran. `plan_ok` reads the row's funding, which a sum of rows would no longer key.
     pub fn add_row(&mut self, row: ProbeView) {
-        self.failed +=
-            row.failed + row.rate_limited + row.exhausted + row.rejected + row.incomplete;
+        self.failed += row.failures();
         self.held += row.probes_held;
         self.ok += row.succeeded;
         if row.funding == Funding::Plan {
