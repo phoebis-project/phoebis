@@ -4612,6 +4612,63 @@ async fn a_held_probes_write_off_reaches_the_ledger_behind_the_save() {
     waits_for_the_save_that_lands(&r, &conn, "horizon").await;
 }
 
+/// A paused recipe keeps its own reason under the horizon, so the tick that holds it writes its saved probe off with no
+/// change of reason, and the save that lands drops the probe from main's row. The probe at 270 s reads 1,000 of the
+/// 2,000 prompt tokens, which pauses the recipe, and the tick at 290 s falls past the idle window of 280 s and before
+/// the request's entry ends at 300 s.
+#[tokio::test]
+async fn a_paused_recipes_write_off_under_the_horizon_leaves_no_probe_for_a_restart_to_settle() {
+    let mut r = rig(RigSpec {
+        policy: KeepalivePolicy {
+            max_idle_seconds: 280,
+            scheduled_horizon_seconds: Some(3_600),
+            ..RigSpec::default().policy
+        },
+        ..on_disk()
+    })
+    .await;
+    r.observe("main").await;
+    let wake = r.now() + 72 * 60 * MINUTE;
+    r.report(json!({
+        "event": "state",
+        "agent_id": "main",
+        "state": "parked",
+        "park_kind": "scheduled",
+        "wake_at": wake
+    }))
+    .await
+    .unwrap();
+    r.up.push_credential_rule(A, "/v1/messages", probe_answer(1_000, 0));
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    assert_eq!(saved_unanswered(&r, "session", "main"), 1);
+    r.advance_attended(20_000).await;
+    r.step().await;
+    assert_eq!(
+        r.view("main").cause,
+        Reason::PartialCacheCoverage,
+        "the paused recipe keeps its reason"
+    );
+    r.engine.flush_persisted().await;
+    assert_eq!(
+        wasted(&r, 1).await,
+        BTreeMap::from([("horizon".to_string(), 1)])
+    );
+    // The router is down past the probe's entry, so a load that found the probe would settle it as expired.
+    r.advance(400_000);
+    let second = r.restart().await;
+    second.load_persisted().await;
+    second.flush_persisted().await;
+    let mut marks = 0;
+    settle_ledger(&r, &mut marks).await;
+    assert_eq!(
+        wasted_now(&r),
+        BTreeMap::from([("horizon".to_string(), 1)]),
+        "the probe is settled once"
+    );
+}
+
 /// The registry refuses the shutdown's save, so main's row still holds the released probe and the next start settles
 /// it. A flush behind the close sends nothing to the ledger, so the probe counts once.
 #[tokio::test]
