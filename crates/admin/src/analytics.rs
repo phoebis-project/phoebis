@@ -218,6 +218,27 @@ phoebis_store::text_enum! {
     }
 }
 
+impl BurnGroupBy {
+    /// The rollups' grouping that this word reads, `None` for `session`. The match names every word, so a word added
+    /// to this enum alone fails the build, where a wildcard arm would read it as the session grouping.
+    fn rollup(self) -> Option<GroupBy> {
+        match self {
+            BurnGroupBy::Account => Some(GroupBy::Account),
+            BurnGroupBy::Classifier => Some(GroupBy::Classifier),
+            BurnGroupBy::Client => Some(GroupBy::Client),
+            BurnGroupBy::Effort => Some(GroupBy::Effort),
+            BurnGroupBy::Key => Some(GroupBy::Key),
+            BurnGroupBy::Kind => Some(GroupBy::Kind),
+            BurnGroupBy::Model => Some(GroupBy::Model),
+            BurnGroupBy::Pool => Some(GroupBy::Pool),
+            BurnGroupBy::RequestClass => Some(GroupBy::RequestClass),
+            BurnGroupBy::Session => None,
+            BurnGroupBy::Speed => Some(GroupBy::Speed),
+            BurnGroupBy::UserAgent => Some(GroupBy::UserAgent),
+        }
+    }
+}
+
 /// `GET /admin/analytics/burn`'s query.
 #[derive(serde::Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -1015,10 +1036,7 @@ pub(crate) async fn burn(
     let group_by = q.group_by.unwrap_or(BurnGroupBy::Account);
     // `session` beside the page's group-by dimensions: only the burn answers it, from the attempts, since the hourly
     // rollups carry no session. `None` names it.
-    let by = match group_by {
-        BurnGroupBy::Session => None,
-        other => GroupBy::parse(other.as_str()),
-    };
+    let by = group_by.rollup();
     let agent_groups = match agent_list(q.user_agent_groups.as_deref()) {
         Ok(groups) => groups,
         Err(refusal) => return refusal,
@@ -1689,30 +1707,4 @@ pub(crate) async fn guardrails(
             .collect(),
     })
     .into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use phoebis_ledger::GroupBy;
-
-    use super::BurnGroupBy;
-
-    // The burn route reads each word but `session` through `GroupBy::parse`, which answers `None`, the session
-    // grouping, for a word that the rollups do not group by.
-    #[test]
-    fn the_burn_words_but_session_are_the_rollup_words_but_all() {
-        let burn: BTreeSet<&str> = BurnGroupBy::WORDS
-            .iter()
-            .copied()
-            .filter(|word| *word != "session")
-            .collect();
-        let rollup: BTreeSet<&str> = GroupBy::WORDS
-            .iter()
-            .copied()
-            .filter(|word| *word != "all")
-            .collect();
-        assert_eq!(burn, rollup);
-    }
 }
