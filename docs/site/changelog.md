@@ -175,6 +175,8 @@ the first release, 0.1.0.
   still out.
 - The pool dialog's shedding preview no longer reads an account that the form adds as a destination while that account
   is paused or flagged.
+- A session view of the Analytics view with no request in its range reads its cache warming figures as not available,
+  where it read zeros.
 
 ## 0.1.0
 

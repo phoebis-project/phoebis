@@ -23516,6 +23516,26 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       });
     }
     {
+      // A session view whose request log answers no row in its range folds no group, and its Cache warming figures still
+      // read as not in the request log, where the sum of the empty fold would read zero.
+      const sessionId = requests.find((r) => r.sessionId !== null)?.sessionId ?? null;
+      const listRequests = api.listRequests;
+      api.listRequests = async () => ({ nextCursor: null, requests: [] });
+      localStorage.removeItem('phoebis.unit');
+      const page = await mount(`/analytics?session=${encodeURIComponent(sessionId ?? '')}#cache-warming`, { now: CLOCK_ORIGIN });
+      await page.settle(900);
+      const keptWarm = [...page.container.querySelectorAll('#cache-warming > .tiles-row > .stat')].find((x) => x.querySelector('.stat__label')?.textContent?.trim() === 'Kept warm')?.querySelector('.stat__value')?.textContent?.trim() ?? null;
+      const outcomes = [...page.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Probes by outcome');
+      const outcomeLegend = [...(outcomes?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
+      page.unmount();
+      api.listRequests = listRequests;
+      results.push({
+        name: "/analytics a session view with no request in its range reads the Kept warm tile and the Probes by outcome legend as not in the request log",
+        ok: sessionId !== null && keptWarm === '-' && JSON.stringify(outcomeLegend) === JSON.stringify([['OK', '-'], ['Held', '-'], ['Skipped', '-'], ['Failed', '-']]),
+        missing: [`session ${sessionId}`, `kept warm ${keptWarm}`, `probes by outcome ${JSON.stringify(outcomeLegend)}`],
+      });
+    }
+    {
       // One account whose real requests the plan paid for and whose probes ran in overage, a second whose rows in the
       // range are probes in overage alone and a third whose rows are probes the plan paid for alone, answered as the
       // route answers them: a dollar side keeps that side's rows alone, and a breakdown that does not count probes

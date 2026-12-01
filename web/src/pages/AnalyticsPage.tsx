@@ -606,9 +606,10 @@ export function AnalyticsPage() {
   const totals = useMemo(() => totalsOf(groups), [groups]);
   // A session view's Cache warming totals are its pools' sum, so they keep the probe rows that the toggle leaves out.
   const warmingTotals = useMemo(() => (sessionId === null ? totals : totalsOf(poolGroups)), [sessionId, totals, poolGroups]);
-  // A session fold has no warming facts, so those figures read unavailable rather than zero.
-  const { keptWarm } = warmingTotals;
-  const probesUnmeasured = warmingTotals.fromRequests === true;
+  // A session view folds request rows, which hold no warming facts, so those figures read unavailable rather than zero,
+  // also where the fold holds no group and its sum carries neither the null nor the request log's mark.
+  const keptWarm = sessionId === null ? warmingTotals.keptWarm : null;
+  const probesUnmeasured = sessionId !== null;
   // The cost-bearing sections' rows under the position: the funded query's under a dollar side, the page's own under
   // the whole, and in a session view the rows folded by who paid for them.
   const costSeriesPoints = costSeries.current?.answer.points;
