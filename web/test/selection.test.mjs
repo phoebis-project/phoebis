@@ -546,3 +546,11 @@ test("a pool's regimes read in the cost file's order", () => {
   const pool = { members: [{ ...member('first', 0), regimeFits: fits('b') }, { ...member('second', 1), regimeFits: fits('a', 'b') }] };
   assert.deepEqual(d.poolRegimes(pool, ['a', 'b']), ['a', 'b']);
 });
+
+test("a regime that the cost file's order lacks follows in the members' order", () => {
+  const fits = (...regimes) => regimes.map((regime) => ({ fit: 'fits', regime, runwayMs: null }));
+  const pool = { members: [{ ...member('first', 0), regimeFits: fits('c', 'a') }] };
+  assert.deepEqual(d.poolRegimes(pool, ['a']), ['a', 'c'], 'the cost file names a alone, so c follows it');
+  // The Pools view hands an empty order until its settings read lands.
+  assert.deepEqual(d.poolRegimes(pool, []), ['c', 'a'], "with no order each regime reads in the members' order");
+});
