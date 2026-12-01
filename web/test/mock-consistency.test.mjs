@@ -1625,6 +1625,38 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.equal(Date.parse(drops[0].at) - Date.parse(claims[0].at), 300_000, 'the drop stands one poll interval behind its claim');
   });
 
+  /**
+   * A fresh mock in which primary uses its Fable reset rg-primary-1 at the story's now and `leave` then takes the account
+   * away inside the poll interval: primary's claims and drops in the routing log one interval on, as the claims'
+   * outcomes and the drops' windows. The drops of that use stand behind the poll that no longer reads the account.
+   */
+  const afterLeaving = async (s, leave) => {
+    const api = new s.lib.MockApi();
+    await api.login('admin');
+    const wall = Date.now;
+    Date.now = () => s.now;
+    try {
+      await api.useLimitReset('primary', 'rg-primary-1');
+      await leave(api);
+      Date.now = () => s.now + 300_000;
+      const { rows } = await api.listRoutingLog({ from: iso(s.now - HOUR), kinds: ['limit_reset_claimed', 'window_dropped'], to: iso(s.now + 300_000) });
+      const primary = rows.filter((e) => e.accountId === 'primary');
+      return { claims: primary.filter((e) => e.kind === 'limit_reset_claimed').map((e) => e.detail.outcome), drops: primary.filter((e) => e.kind === 'window_dropped').map((e) => e.detail.window) };
+    } finally {
+      Date.now = wall;
+    }
+  };
+
+  test(`a reset used on an account that a delete takes away inside the poll interval drops no window, at ${at}`, async () => {
+    const s = await story;
+    assert.deepEqual(await afterLeaving(s, (api) => api.deleteAccount('primary')), { claims: ['used'], drops: [] });
+  });
+
+  test(`a reset used on an account that a disconnect takes away inside the poll interval drops no window, at ${at}`, async () => {
+    const s = await story;
+    assert.deepEqual(await afterLeaving(s, (api) => api.disconnectAccount('primary')), { claims: ['used'], drops: [] });
+  });
+
   test(`the allowance answer lists a used reset for the window it cleared alone, at ${at}`, async () => {
     const s = await story;
     // The span ends one poll interval past the story's now, where the drop of the use below stands.

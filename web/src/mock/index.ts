@@ -1131,6 +1131,9 @@ export class MockApi implements Api {
   async deleteAccount(accountId: string) {
     this.buried.set(accountId, Math.floor(this.account(accountId).revision / INCARNATION));
     this.accounts = this.accounts.filter((a) => a.id !== accountId);
+    // A drop is a reading of the poll, which reads no deleted account. The route takes the account's drops out here,
+    // since an account paired again under the id inside the interval would pass a test of the account at the landing.
+    this.waitingDrops = this.waitingDrops.filter((d) => d.accountId !== accountId);
     // Each selection of the account goes to none, a key's never to inherit, which would act under an account the
     // operator did not choose for it. A cleared row takes a new stamp, so a dialog read before the deletion cannot save
     // the old selection onto an account created again under the id.
@@ -1190,6 +1193,8 @@ export class MockApi implements Api {
     // the poll's standing goes too. The usage block keeps the instant of the last reading, which the answer of a row
     // needing re-auth already withholds, and the stored row holds no window, as the answer withholds them.
     this.putAccount(revised({ ...a, credential: NO_CREDENTIAL, fableWindow: null, featureGrants: featureGrantsOf({ credential: NO_CREDENTIAL, kind: a.kind }), status: 'unpaired', usage: usageOf({ ...a, ...lastReadingOf(a), status: 'unpaired' }), windows: [] }));
+    // The poll stops with the credential, so the drops it would have read leave with it.
+    this.waitingDrops = this.waitingDrops.filter((d) => d.accountId !== accountId);
     return latency(undefined, 250);
   }
 
