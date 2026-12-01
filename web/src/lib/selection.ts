@@ -14,6 +14,9 @@ export const GROUP_LABEL = ['plan', 'overage', 'metered'] as const;
 export const kindOrdered = (pool: Pool) => pool.preferSubscription;
 /** Whether the Fable reservation's rounds run on this pool: the option on, under Pace, with load shedding on. */
 export const reservationRoundsRun = (pool: Pick<Pool, 'fableReservationShedding' | 'loadShedding' | 'strategy'>): boolean => pool.fableReservationShedding && pool.strategy === 'pace' && pool.loadShedding;
+/** What each reason the router cancels a reservation round for finds missing, as the shed preview and the routing log
+ *  word it. */
+export const RESERVATION_SUBJECT = { no_other_model: 'no session of another model', no_priced_burn: 'no session with a priced burn' } as const;
 export const RULE_NOTE = 'A request for a Fable model is placed on the Fable window instead, which this card does not draw.';
 
 /** Why the router skips a member: its own verdict, as the pool view reports it. */

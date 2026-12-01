@@ -118,7 +118,7 @@ export const windowStateOf = (w: Pick<RateLimitWindow, 'resetsAt' | 'utilization
   w.utilization === null ? 'no_share' : w.resetsAt !== null ? null : w.utilization === 0 ? 'not_open' : 'no_reset';
 
 /** The word each state draws in the reset's place. */
-const STATE_WORD: Readonly<Record<WindowState, 'not open' | 'not reported'>> = {
+export const STATE_WORD: Readonly<Record<WindowState, 'not open' | 'not reported'>> = {
   no_reset: 'not reported',
   no_share: 'not reported',
   not_open: 'not open',

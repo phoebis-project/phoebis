@@ -1,6 +1,6 @@
 import type { Usage } from '@/api/types';
 import { TOKEN_SERIES } from '@/components/charts/theme';
-import { fmtInt, plural, tokensTotal } from '@/lib/format';
+import { fmtInt, joinPresent, plural, tokensTotal } from '@/lib/format';
 
 export interface TokenSegment {
   count: number;
@@ -10,12 +10,17 @@ export interface TokenSegment {
   slot: number;
 }
 
+const TOKEN_WORD = Object.fromEntries(TOKEN_SERIES.map((s) => [s.key, s.label])) as Record<TokenSegment['key'], string>;
+/** The Tokens chart's word for a kind, which the Cost split's parts and the dollar columns name the kind by too. */
+export const tokenWord = (key: TokenSegment['key']): string => TOKEN_WORD[key];
+
 /** The routes answer one output sum, so each view that splits it into thinking and plain output reads the rest here. */
 export const plainOutputOf = (t: { output: number; thinking: number }): number => Math.max(0, t.output - t.thinking);
 
-/** The sentence on what the legend's Output leaves out: the request's whole output count and its thinking share. */
-export const outputHover = (usage: Pick<Usage, 'output' | 'thinking'>): string =>
-  `Output is ${plural(usage.output, 'token')} in all, ${fmtInt(usage.thinking)} of them thinking.`;
+/** The sentence on what the legend's Output leaves out: the request's whole output count and its thinking share,
+ *  undefined for a request with no output. */
+export const outputHover = (usage: Pick<Usage, 'output' | 'thinking'>): string | undefined =>
+  usage.output > 0 ? `Output is ${plural(usage.output, 'token')} in all, ${fmtInt(usage.thinking)} of them thinking.` : undefined;
 
 /** The counts behind the Tokens chart's kinds: the plain output is the output less its thinking share. */
 const countsOf = (usage: Usage): Record<TokenSegment['key'], number> => ({
@@ -48,5 +53,5 @@ export function tokenBarLabel(usage: Usage): string {
   const kinds = `${fmtInt(total)} tokens: ${tokenSegments(usage)
     .map((s) => `${s.label} ${fmtInt(s.count)}`)
     .join(', ')}`;
-  return usage.output > 0 ? `${kinds}. ${outputHover(usage)}` : kinds;
+  return joinPresent([kinds, outputHover(usage)], '. ');
 }

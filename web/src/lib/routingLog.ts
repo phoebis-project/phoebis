@@ -10,7 +10,7 @@ import { fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtShare, fmtTime, fmtUsd, ins
 import { accountBound, transformationLabel, transformationOrder } from './inputTransformations';
 import { ALL_KINDS, DECISION_KIND_LABEL, EVENT_KIND_LABEL } from './kinds';
 import { isFastScope, MODEL_SCOPE_PREFIX, PLAN_WORD_LABEL, planLabel, POLL_OUTCOME_LABEL, scopeLabel, scopeModel, shareLeft } from './quota';
-import { INELIGIBLE_LABEL, LAST_RESORT_LABEL, speedWord } from './selection';
+import { INELIGIBLE_LABEL, LAST_RESORT_LABEL, RESERVATION_SUBJECT, speedWord } from './selection';
 import { ageWord, HOUR, MINUTE, span } from './time';
 import { knownWindowsFirst, storedFableKey, WINDOW_KEYS, WINDOW_LABEL, windowEntry, windowLabelOf, windowTag, windowTagOf } from './windows';
 
@@ -1073,7 +1073,7 @@ const SELF_NAMED = new Set(['score', 'standing']);
 const WARMTH_CAUSE_WORD: Record<string, string> = { chainless: 'no chain', class_auxiliary: 'auxiliary class', class_refreshes: 'refreshing class', continues_pin: 'continues the pin', count: 'token count' };
 const WARMTH_WORD: Record<string, string> = { refresh: 'warm' };
 /** Why the reservation's test fired no round, in the console's words. */
-const RESERVATION_WORD: Record<string, string> = { no_other_model: 'no session of another model to move', no_priced_burn: 'no session with a priced burn to move' };
+const RESERVATION_WORD: Record<string, string> = Object.fromEntries(Object.entries(RESERVATION_SUBJECT).map(([reason, subject]) => [reason, `${subject} to move`]));
 const SNAKE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 const unitOf = (unit: string | null): FactUnit | null => FACT_UNIT_VALUES.find((u) => u === unit) ?? null;
 
@@ -1548,7 +1548,7 @@ function rowObstacleChip(c: RecordCandidate, obstacle: NonNullable<RecordCandida
  * only and least bad warn, an ending account is neutral, and a member with no allowance left reads in the tone the
  * Pools card gives the word.
  */
-const FIT_CHIP: Record<string, { tone: VerdictTone; word: string }> = { ending: { tone: 'neutral', word: 'ending' }, least_bad: { tone: 'warning', word: 'least bad' }, rewrite_only: { tone: 'warning', word: 'rewrite only' }, spent: { tone: 'serious', word: LAST_RESORT_LABEL.spent } };
+const FIT_CHIP: Record<string, { tone: VerdictTone; word: string }> = { ending: { tone: 'neutral', word: 'ending' }, least_bad: { tone: 'warning', word: LAST_RESORT_LABEL.least_bad }, rewrite_only: { tone: 'warning', word: LAST_RESORT_LABEL.rewrite_only }, spent: { tone: 'serious', word: LAST_RESORT_LABEL.spent } };
 
 /** The verdict cell's one chip, and the tone it carries where it names the destination's fit. */
 function verdictChipOf(c: RecordCandidate, now: number): { chip: Chip | null; tone: VerdictTone | null } {
@@ -1992,7 +1992,7 @@ const lineWords = (limit: number): string => (limit >= 1 ? 'the wall' : `the cei
  * A move's destination fit: the gate's word, or `spent` from the landing's row where a failover or a replaced pin lands
  * on a member with no allowance left.
  */
-const FIT_WORD: Record<string, string> = { fits: 'fits', least_bad: 'least bad', rewrite_only: 'rewrite only', spent: LAST_RESORT_LABEL.spent };
+const FIT_WORD: Record<string, string> = { fits: 'fits', ...Object.fromEntries(Object.entries(FIT_CHIP).map(([fit, chip]) => [fit, chip.word])) };
 /**
  * A pin's Rewrite cell. A round that names its `rewrite_unit` stored the Pro-week figure, which reads in the chosen
  * week titled with the window the pick compared on, untitled where the pick compared on none, and a dash while the

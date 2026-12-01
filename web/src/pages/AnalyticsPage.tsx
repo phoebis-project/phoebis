@@ -22,9 +22,9 @@ import { FilterBar } from '@/components/FilterBar';
 import { GroupBy as GroupByControl, GroupsButton } from '@/components/GroupBy';
 import { SectionBar, sectionPanel } from '@/components/SectionBar';
 import { SortControl } from '@/components/SortControl';
-import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, tokenWord, type AnalyticsAddress, type SortDir } from '@/lib/address';
+import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, type AnalyticsAddress, type SortDir } from '@/lib/address';
 import { NO_RESET_IN_RANGE, allowanceRows, fleetFigures, rangeAllowanceSpan, resetInstant, weeklyKeys, weeklyResetsKey, type AllowanceFigure, type AllowanceRow, type FleetFigure } from '@/lib/allowance';
-import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedCovers, sentences, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
+import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, bucketsCover, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedFromCovers, sentences, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
 import { ignoredNote, type AnalyticsControl } from '@/lib/analyticsControls';
 import { bucketSizeFor } from '@/lib/buckets';
 import { CACHE_MISS_REASONS, WASTED_PROBE_LABEL, WASTED_PROBE_REASONS, missLabel, missReasonOrder, missShort } from '@/lib/cache';
@@ -43,7 +43,7 @@ import { CLIENT_PATTERNS_PLAIN, linkedKeyIds, refusalLink, requestsLink, type Re
 import { words } from '@/lib/routingLog';
 import { orderRows, type SortFigure } from '@/lib/sort';
 import { HOUR } from '@/lib/time';
-import { plainOutputOf } from '@/lib/tokenBar';
+import { plainOutputOf, tokenWord } from '@/lib/tokenBar';
 import { UNIT_FUNDING, UNIT_POSITIONS, WEEK_SHORT, type UnitPosition, type WeekPosition } from '@/lib/unit';
 import { WINDOW_KEYS, windowLabelOf, windowWord } from '@/lib/windows';
 
@@ -571,7 +571,7 @@ export function AnalyticsPage() {
   // instant that the series answers, or under a session view from the buckets of the fold.
   const seriesAnswer = sessionId === null ? series.data : null;
   const reportedCovered = useMemo(
-    () => tab === 'cache' && reportedCovers(points, seriesAnswer === null ? undefined : { fromMs: span.fromMs, reportedFrom: seriesAnswer.inputTransformationsReportedFrom }),
+    () => tab === 'cache' && (seriesAnswer === null ? bucketsCover(points) : reportedFromCovers(span.fromMs, seriesAnswer.inputTransformationsReportedFrom)),
     [points, seriesAnswer, span.fromMs, tab],
   );
   // The route chooses the bucket width; reading it back off two points keeps the ticks honest when that

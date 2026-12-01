@@ -436,18 +436,16 @@ test("the placements table's hit share formats", () => {
 test('the reported count covers no range whose bucket holds answers with nothing dropped or a moved count beside a reported count of 0', () => {
   const bucket = (group) => ({ groups: [{ inputTransformations: {}, inputTransformationsMoved: 0, inputTransformationsNone: 0, inputTransformationsReported: 0, ...group }] });
   assert.deepEqual(
-    [d.reportedCovers([bucket({ inputTransformationsNone: 2 })]), d.reportedCovers([bucket({ inputTransformationsMoved: 2 })]), d.reportedCovers([bucket({ inputTransformationsNone: 2, inputTransformationsReported: 2 })])],
+    [d.bucketsCover([bucket({ inputTransformationsNone: 2 })]), d.bucketsCover([bucket({ inputTransformationsMoved: 2 })]), d.bucketsCover([bucket({ inputTransformationsNone: 2, inputTransformationsReported: 2 })])],
     [false, false, true],
     'nothing dropped alone, a moved count alone, and nothing dropped beside its reported count',
   );
 });
 
 test("a range that starts ahead of the reported count's first whole hour is not covered, whatever its buckets hold", () => {
-  const group = (over) => ({ inputTransformations: {}, inputTransformationsMoved: 0, inputTransformationsNone: 0, inputTransformationsReported: 0, ...over });
-  const mixed = [{ groups: [group({ inputTransformations: { 'thinking_dropped.prefix_binding_mismatch': 1 } }), group({ inputTransformationsReported: 1 })] }];
   const reportedFrom = new Date(2 * HOUR).toISOString();
   assert.deepEqual(
-    [d.reportedCovers(mixed, { fromMs: HOUR, reportedFrom }), d.reportedCovers(mixed, { fromMs: 2 * HOUR, reportedFrom }), d.reportedCovers(mixed, { fromMs: 2 * HOUR, reportedFrom: null })],
+    [d.reportedFromCovers(HOUR, reportedFrom), d.reportedFromCovers(2 * HOUR, reportedFrom), d.reportedFromCovers(2 * HOUR, null)],
     [false, true, false],
     'a range one hour ahead of the instant, a range that starts on it, and a range under no instant',
   );

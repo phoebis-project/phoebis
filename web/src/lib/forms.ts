@@ -5,7 +5,7 @@ import type { Account, ApiKey, FeatureWord, GuardrailRef, KeyFeatureAccount, Mod
 import { AFFINITY_MODE_VALUES, COMPANION_PERMISSION_VALUES, RETURN_TO_PLAN_VALUES, SESSION_PLACEMENT_VALUES, SUBAGENT_PLACEMENT_VALUES, WARM_SESSIONS_VALUES } from '@/api/types';
 import { byteOrder, fmtInt, toLocalInput, viewingZone } from './format';
 import { checkPattern } from './patterns';
-import { canceledEndOf, isSubscription } from './quota';
+import { canceledEndOf, endOf, isSubscription } from './quota';
 import { reservationRoundsRun } from './selection';
 import { DAY } from './time';
 
@@ -403,9 +403,9 @@ export function featureObstacleOf(account: Account, now: number): FeatureObstacl
 
 /** Whether the router reads the account's term as over: canceled with its saved end passed, or flagged plan ended. */
 export function termEnded(account: Pick<Account, 'canceled' | 'planEndedAt' | 'subscription'>, now: number): boolean {
+  const end = endOf(account, now);
   // As the routing crate's `term::ended` reads it, an end at the instant of now has passed.
-  const passed = (at: string | null) => at !== null && Date.parse(at) <= now;
-  return passed(canceledEndOf(account)) || passed(account.planEndedAt);
+  return end !== null && end <= now;
 }
 
 /** What refuses a feature call under the OAuth `account` at `now`, as the words behind its label, null for one that

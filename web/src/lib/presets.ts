@@ -3,7 +3,7 @@ import { groupInto } from './counts';
 import { byteOrder, fmtDuration, instant, noun, percentText, plural } from './format';
 import { openMark, pinTtlMs } from './keepalive';
 import { endOf, isPaidSource, largestShare, minuteSpan, remainingOf, windowOf } from './quota';
-import { reservationRoundsRun, speedWord, windingDown } from './selection';
+import { RESERVATION_SUBJECT, reservationRoundsRun, speedWord, windingDown } from './selection';
 import { compareFigures } from './sort';
 import { HOUR } from './time';
 import { WINDOW_SHORT, windowKeyId } from './windows';
@@ -109,7 +109,7 @@ function shedMarks(
   // By position, as the router keeps them: a later position's pick reads a covering pin again.
   const words: (ShedCause | null)[] = ordered.map(() => null);
   // With no mark the rest stays what it was, so a covering pin with no runway reads one word at every position.
-  const unrouted = new Map<number, Pin>();
+  const unrouted = new Set<number>();
   let met = false;
   for (const [index, pin] of ordered.entries()) {
     if (pin.standing) {
@@ -129,7 +129,7 @@ function shedMarks(
     for (const [k, q] of ordered.entries()) {
       if (k < index || q.burn === null || q.burn < rest || q.standing || q.pastCold) continue;
       if (!q.runway) {
-        unrouted.set(k, q);
+        unrouted.add(k);
         continue;
       }
       words[k] = refusedOf(q) ? 'last_pin' : null;
@@ -155,7 +155,7 @@ function shedMarks(
     }
   }
   if (marks.length > 0) return { marks, quiet: null };
-  for (const [k, q] of unrouted) words[k] = refusedOf(q) ? 'last_pin' : 'no_runway';
+  for (const k of unrouted) words[k] = refusedOf(ordered[k]) ? 'last_pin' : 'no_runway';
   return { marks, quiet: firstCause(words) };
 }
 
@@ -349,10 +349,16 @@ export function shedPreview(
   now: number,
 ): ShedPreview {
   const byId = new Map(accounts.map((a) => [a.id, a]));
+  const shortOfReservation = (account: Account, reservation: number | null) => {
+    const week = windowOf(account, '7d');
+    // A reset at `now` has passed, as the router's prediction reads `reset <= now`.
+    const passed = week !== null && week.resetsAt !== null && Date.parse(week.resetsAt) <= now;
+    return reservation !== null && (week === null || passed ? 1 : (remainingOf(week) ?? 1)) < reservation;
+  };
   const listed = pool.members
     .flatMap((m) => {
       const account = byId.get(m.accountId);
-      return account === undefined ? [] : [{ account, eligible: (m.eligible ?? 'eligible') === 'eligible', priority: m.priority, reservation: m.fableReservation }];
+      return account === undefined ? [] : [{ account, eligible: (m.eligible ?? 'eligible') === 'eligible', end: endOf(account, now), priority: m.priority, short: shortOfReservation(account, m.fableReservation) }];
     })
     .sort((a, b) => a.priority - b.priority || a.account.label.localeCompare(b.account.label));
   // The preview's reading of the gate: a sibling has runway for a pin while its served projection sits under the
@@ -366,19 +372,13 @@ export function shedPreview(
   // window serves no share, or that serves no such window, reads a room of 1, as the router reads a window it holds no
   // reading of. A sibling whose 7-day reset has passed reads a room of 1 as well, since the route serves the reading
   // from before the reset and the router reads its own use since, which the console cannot see.
-  const shortOfReservation = (account: Account, reservation: number | null) => {
-    const week = windowOf(account, '7d');
-    // A reset at `now` has passed, as the router's prediction reads `reset <= now`.
-    const passed = week !== null && week.resetsAt !== null && Date.parse(week.resetsAt) <= now;
-    return reservation !== null && (week === null || passed ? 1 : (remainingOf(week) ?? 1)) < reservation;
-  };
   const hasRunway = (source: string, model: string | null, reservationRound: boolean) =>
     listed.some(
-      ({ account, eligible, reservation }) =>
+      ({ account, eligible, end, short }) =>
         account.id !== source &&
         eligible &&
-        !(reservationRound && shortOfReservation(account, reservation)) &&
-        !windingDown(pool, endOf(account, now), now) &&
+        !(reservationRound && short) &&
+        !windingDown(pool, end, now) &&
         (isPaidSource(account)
           ? bucketRoom(account, now)
           : windowsOf(model)
@@ -406,11 +406,9 @@ export function shedPreview(
   const unknown: string[] = [];
   let closest: ShedPreview['closest'] = null;
   let covered = 0;
-  let marked = 0;
-  let warmMarked = 0;
   // Only Pace holds a reservation back, and the option adds a test to the round the switch runs.
   const reserving = reservationRoundsRun(pool);
-  const reserved: ShedPreview['reservation'] = { idle: [], labels: [], quiet: null, sessions: 0, unburned: [], warm: 0 };
+  const reserved: Pick<ShedPreview['reservation'], 'idle' | 'labels' | 'unburned'> = { idle: [], labels: [], unburned: [] };
   const byAccount = groupInto(
     pins.map((p): RoundPin => ({ ...p, standing: openMark(p) !== null, warm: p.warmUntil === null ? p.warm : pinTtlMs(p, now) !== null })),
     (p) => p.accountId,
@@ -436,8 +434,6 @@ export function shedPreview(
     // The Fable pins a reservation round leaves out stay on the account, a pin under a standing mark among them, and
     // an ended agent's Fable pin counts nothing there, though it leaves under `fable_model` ahead of `ended`.
     const stays: (number | null)[] = [];
-    // Each burn of a pin that the predicates keep, one that burns nothing among them, for a reservation's test.
-    const burns: (number | null)[] = [];
     const walked = onAccount.flatMap((p) => {
       const word = leftOutAs(p, fired);
       if (word !== null) {
@@ -446,7 +442,6 @@ export function shedPreview(
         return [];
       }
       const { burn, served } = burnOf(p);
-      burns.push(burn);
       // A pin that burns nothing on the fired window has nothing to shed, so it leaves before the order and the guard's
       // sum, as the router's partition takes it.
       if (burn === 0) {
@@ -492,22 +487,27 @@ export function shedPreview(
       { burn: stays.reduce((sum: number, burn) => sum + (burn ?? 0), 0), unpriced: stays.some((burn) => burn === null) },
     );
     const marks = new Set(walk.marks);
-    return { burns, left, quiet: walk.quiet, taken: walked.filter((p) => marks.has(p.id)), walked };
+    return { left, quiet: walk.quiet, taken: walked.filter((p) => marks.has(p.id)), walked };
   };
   type Round = ReturnType<typeof walkOn>;
   /**
-   * Why `rounds` mark nothing, read as one round, as `ShedPreview.quiet` states the rule: the router runs a round per
-   * member, each with its own word, and the preview draws one sentence for each kind of round.
+   * What `rounds` mark, and why they mark nothing, read as one round, as `ShedPreview.quiet` states the rule: the
+   * router runs a round per member, each with its own word, and the preview draws one sentence for each kind of round.
+   * The word is null where no round ran or one marked a session.
    */
-  const quietOf = (rounds: Round[]): ShedCause | 'warm' => {
+  const outcomeOf = (rounds: Round[]): { quiet: ShedCause | 'warm' | null; sessions: number; warm: number } => {
+    const taken = rounds.flatMap((round) => round.taken);
+    const warm = taken.filter((p) => p.warm).length;
+    if (rounds.length === 0 || taken.length > 0) return { quiet: null, sessions: taken.length, warm };
     const burns = rounds.flatMap((round) => round.walked.filter((p) => p.burn !== null));
     // The router reads a left-out pin's word only where its round walked no pin, and the fast lane names none.
     const leftOut = rounds.flatMap((round) => (round.walked.length === 0 ? round.left.flatMap((word) => (word === 'fast_lane' ? [] : [word])) : []));
-    return firstCause(rounds.map((round) => round.quiet)) ?? (burns.length > 0 && burns.every((p) => pool.warmSessions === 'never' && p.warm) ? 'warm' : (firstCause(leftOut) ?? 'unpriced'));
+    const quiet = firstCause(rounds.map((round) => round.quiet)) ?? (burns.length > 0 && burns.every((p) => pool.warmSessions === 'never' && p.warm) ? 'warm' : (firstCause(leftOut) ?? 'unpriced'));
+    return { quiet, sessions: 0, warm: 0 };
   };
   const windowRounds: Round[] = [];
   const reservationRounds: Round[] = [];
-  for (const { account, reservation } of listed) {
+  for (const { account, end, short } of listed) {
     if (account.kind === 'api_key') continue;
     const onAccount = [...(byAccount.get(account.id) ?? [])]
       // The router walks an account's pins in key, session, agent and model order as bytes, which settles ties in the
@@ -529,7 +529,6 @@ export function shedPreview(
     // A start at or after `now`, from a reset more than five hours ahead, is no reading of a fresh window, so it holds
     // nothing, as the router reads it.
     const heldNow = start !== null && start < now && now - start < 2 * windowMs;
-    const end = endOf(account, now);
     const lineAt = (id: ShedWindow, w: RateLimitWindow, horizon: number) => lineOf(pool, id, w.resetsAt === null ? null : Date.parse(w.resetsAt), end, horizon, now);
     const readOf = (id: ShedWindow): WindowRead | null => {
       const w = windowOf(account, id);
@@ -563,7 +562,7 @@ export function shedPreview(
       // The reservation's test runs once no window fired, as the router's does, and on a 7-day window with a share
       // alone, since the router's needs the projection of a window it holds a reading of.
       const week = windowOf(account, '7d');
-      if (!reserving || week === null || week.utilization === null || week.projection === null || !shortOfReservation(account, reservation)) continue;
+      if (!reserving || week === null || week.utilization === null || week.projection === null || !short) continue;
       // Only the Fable week's use is reserved, so the round would leave out each Fable pin. Where its predicates leave
       // out each pin the pool keeps on the account, the router cancels the round, whatever those pins burn.
       const round7d = { burn: week.burn, id: '7d' as const, reservation: true, speed: 1 };
@@ -574,14 +573,12 @@ export function shedPreview(
       const round = walkOn(account, onAccount, round7d, (total) => pool.shedCap * total);
       // The router's test also cancels the round where each pin that it would walk burns nothing or is unpriced, since
       // the round marks a pin for its priced burn alone.
-      if (round.burns.every((burn) => burn === null || burn === 0)) {
+      if (round.walked.every((p) => p.burn === null)) {
         reserved.unburned.push(account.label);
         continue;
       }
       reservationRounds.push(round);
       reserved.labels.push(account.label);
-      reserved.sessions += round.taken.length;
-      reserved.warm += round.taken.filter((p) => p.warm).length;
       continue;
     }
     // The router floors the time to the horizon at one second, so a horizon at or behind `now` keeps the excess finite.
@@ -590,23 +587,21 @@ export function shedPreview(
     if (!pool.loadShedding) continue;
     const round = walkOn(account, onAccount, { burn: fired.burn, id: fired.id, reservation: false, speed: fired.speed }, (total) => Math.min(excess, pool.shedCap * total));
     covered += Math.min(round.taken.reduce((sum, p) => sum + (p.burn ?? 0), 0), excess);
-    marked += round.taken.length;
-    warmMarked += round.taken.filter((p) => p.warm).length;
     windowRounds.push(round);
   }
-  const quiet = !pool.loadShedding || hot.length === 0 || marked > 0 ? null : quietOf(windowRounds);
-  reserved.quiet = reserved.labels.length === 0 || reserved.sessions > 0 ? null : quietOf(reservationRounds);
+  const windows = outcomeOf(windowRounds);
+  const reservations = outcomeOf(reservationRounds);
   return {
     closest: hot.length === 0 ? closest : null,
     covered,
     held,
     hot,
     off: !pool.loadShedding,
-    quiet,
-    reservation: reserved,
-    sessions: marked,
+    quiet: windows.quiet,
+    reservation: { ...reserved, ...reservations },
+    sessions: windows.sessions,
     unknown,
-    warm: warmMarked,
+    warm: windows.warm,
   };
 }
 
@@ -629,6 +624,11 @@ const QUIET_REASON: Record<Exclude<NonNullable<ShedPreview['quiet']>, 'no_runway
 const STRETCH_UNKNOWN = (label: string): string =>
   `${label}'s stretch round under the edited threshold cannot be read from the served figures, so the preview marks nothing for it.`;
 
+/** A kind of round's sentence: that no sibling has runway, why a round would mark no `noun`, or `marks` where its
+ *  rounds mark a session. */
+const roundLine = (quiet: ShedPreview['quiet'], noun: string, marks: string): string =>
+  quiet === 'no_runway' ? 'No sibling has runway for them, so nothing would be marked.' : quiet !== null ? `A round there would mark no ${noun}: ${QUIET_REASON[quiet]}` : marks;
+
 /**
  * The shedding group's dry run in up to five sentences, plus one per idle, one per unburned, one per held and one per
  * unknown member: the switch when it is off, the members whose projection crosses the ceiling or the one closest to it,
@@ -644,19 +644,16 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
   const { closest, hot } = preview;
   const held = preview.held.map((h) => `${h.label}'s 5-hour window is ${minuteSpan(h.ageMs)} old, under the hold of ${minuteSpan(h.holdMs)}, so its round reads the next window.`);
   const { idle, labels, quiet, sessions, unburned, warm } = preview.reservation;
+  const noMove = (members: readonly string[], subject: string): string[] => members.map((label) => `${label} is under its Fable reservation, and ${subject} is there to move.`);
   const reserved = [
     ...(labels.length === 0
       ? []
       : [
           `${plural(labels.length, 'member')} ${noun(labels.length, 'holds', 'hold')} less 7-day room than ${noun(labels.length, 'its', 'their')} Fable reservation: ${labels.join(', ')}.`,
-          quiet === null
-            ? `A round there would mark ${plural(sessions, 'non-Fable session')} (${warm} warm), to move to a sibling with runway.`
-            : quiet === 'no_runway'
-              ? 'No sibling has runway for them, so nothing would be marked.'
-              : `A round there would mark no non-Fable session: ${QUIET_REASON[quiet]}`,
+          roundLine(quiet, 'non-Fable session', `A round there would mark ${plural(sessions, 'non-Fable session')} (${warm} warm), to move to a sibling with runway.`),
         ]),
-    ...idle.map((label) => `${label} is under its Fable reservation, and no session of another model is there to move.`),
-    ...unburned.map((label) => `${label} is under its Fable reservation, and no session with a priced burn is there to move.`),
+    ...noMove(idle, RESERVATION_SUBJECT.no_other_model),
+    ...noMove(unburned, RESERVATION_SUBJECT.no_priced_burn),
   ];
   const unknown = preview.unknown.map(STRETCH_UNKNOWN);
   if (hot.length === 0) {
@@ -667,12 +664,7 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
   const over = `${plural(hot.length, 'member')} ${noun(hot.length, 'projects', 'project')} over the ceiling: ${hot.map((h) => h.label).join(', ')}.`;
   if (preview.off) return [...off, over, ...held, ...unknown].join(' ');
   const count = plural(preview.sessions, 'session');
-  const round =
-    preview.quiet === 'no_runway'
-      ? 'No sibling has runway for them, so nothing would be marked.'
-      : preview.quiet !== null
-        ? `A round there would mark no session: ${QUIET_REASON[preview.quiet]}`
-        : `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`;
+  const round = roundLine(preview.quiet, 'session', `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`);
   return [over, round, ...reserved, ...held, ...unknown].join(' ');
 }
 
