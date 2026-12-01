@@ -14552,6 +14552,28 @@ async fn a_link_only_report_between_the_lapse_and_the_tick_keeps_the_entrys_even
 }
 
 #[tokio::test]
+async fn a_link_only_report_at_the_deadlines_own_instant_keeps_the_entrys_event() {
+    let now = Arc::new(AtomicI64::new(0));
+    let handle = spawn(half_hour_affinity(&["a"]), clock(&now), ticking()).unwrap();
+    let mut events = handle.subscribe_events();
+    handle
+        .report(Report::Affinity(warm_report(&handle, "a", 0)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    // The five minutes from 0 end at 300,000, where the entry still reads warm and the refresh leaves it no lifetime.
+    handle
+        .report(Report::Affinity(affinity_report(&handle, "a", 300_000)))
+        .await;
+    next_cache_map_write(&mut events).await;
+    now.store(300_000, Ordering::SeqCst);
+    assert_eq!(
+        next_warm_prefix_expiry(&mut events).await,
+        ("a".to_string(), "s".to_string(), 1, "ttl")
+    );
+    no_further_event(&mut events).await;
+}
+
+#[tokio::test]
 async fn an_entry_warmed_again_behind_its_lapse_writes_the_event_of_its_next_lapse() {
     let now = Arc::new(AtomicI64::new(0));
     let handle = spawn(half_hour_affinity(&["a"]), clock(&now), ticking()).unwrap();

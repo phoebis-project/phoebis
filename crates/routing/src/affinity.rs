@@ -649,7 +649,19 @@ impl AffinityMap {
                 } else {
                     // Keeps the old warm deadline (written_at + ttl_ms) fixed: a link-only refresh must not revive
                     // a lapsed boundary by moving written_at forward while leaving the old full ttl_ms in place.
-                    entry.ttl_ms = (entry.written_at + entry.ttl_ms - report.now).max(0);
+                    let left = (entry.written_at + entry.ttl_ms - report.now).max(0);
+                    // At the deadline's own instant the entry still reads warm, so the read above handed the purge
+                    // nothing, and a lifetime of 0 reads as never warm, so no later purge writes the lapse's event.
+                    if left == 0 && entry.live(report.now) && !entry.lapse_fired {
+                        self.lapses.push(PurgedEntry {
+                            model: model.to_string(),
+                            hash: hash.to_string(),
+                            entry: entry.clone(),
+                            cause: "ttl",
+                        });
+                        entry.lapse_fired = true;
+                    }
+                    entry.ttl_ms = left;
                     entry.written_at = report.now;
                 }
                 // An answer of the account's earlier incarnation is no answer of the holder the lookup selects, so
