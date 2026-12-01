@@ -8407,9 +8407,10 @@ async function nativeCostTable(theme) {
 
 /**
  * The dollar Cost by table at the pass's 1280 by 800, read on the Cost tab under All in dollars and Billed dollars, the
- * positions `recentDollarCosts` reads, whose figures part and so whose widths do: each column's width recorded, and
- * every column of the ten inside its wrap, so no figure sits behind the wrap's scroll. The mock pass takes the page
- * under All in dollars as its Cost tab's shot. The view returns to native and to Traffic afterwards.
+ * positions `recentDollarCosts` reads, whose figures part and so whose widths do: each column's width and the count of
+ * the table's group rows recorded, at least one group row drawn, so the widths are read off its figures, and every
+ * column of the ten inside its wrap, so no figure sits behind the wrap's scroll. The mock pass takes the page under All
+ * in dollars as its Cost tab's shot. The view returns to native and to Traffic afterwards.
  */
 async function dollarCostTable(theme) {
   const unit = page.locator('.topbar select[aria-label="Unit"]');
@@ -8418,16 +8419,22 @@ async function dollarCostTable(theme) {
     for (const position of ['all', 'usd']) {
       await unit.selectOption(position);
       await settle();
+      // Billed dollars starts a funded read, which the mock answers on the page's clock, so the measure waits until it
+      // lands. All in dollars starts none, and the mock pass takes the Cost tab's shot there.
+      if (position === 'usd') await advance(2 * CLOCK_STEP_MS);
       const read = await page.evaluate(() => {
         const card = [...document.querySelectorAll('#cost .card--table')].find((c) => /^Cost by /.test(c.querySelector('.card__title')?.textContent?.trim() ?? ''));
         const table = card?.querySelector('table');
         const wrap = table?.closest('.table-wrap');
         if (!table || !wrap) return null;
-        return { columns: [...table.querySelectorAll('thead th')].map((th) => [th.textContent?.trim() ?? '', Math.round(th.getBoundingClientRect().width)]), needs: wrap.scrollWidth, wrap: wrap.clientWidth };
+        return { columns: [...table.querySelectorAll('thead th')].map((th) => [th.textContent?.trim() ?? '', Math.round(th.getBoundingClientRect().width)]), needs: wrap.scrollWidth, rows: table.querySelectorAll('tbody td.col-fill.mono').length, wrap: wrap.clientWidth };
       });
-      measurements.push(`${theme} /analytics dollar cost table under ${position} ${read === null ? 'not drawn' : `${read.needs} of ${read.wrap}px ${JSON.stringify(read.columns)}`}`);
+      measurements.push(`${theme} /analytics dollar cost table under ${position} ${read === null ? 'not drawn' : `${read.needs} of ${read.wrap}px, ${read.rows} group rows ${JSON.stringify(read.columns)}`}`);
       if (read === null) failures.push(`${theme} /analytics: the dollar Cost by table is not drawn under ${position}`);
-      else if (read.needs > read.wrap) failures.push(`${theme} /analytics: the dollar Cost by table needs ${read.needs}px of its wrap's ${read.wrap}px under ${position}`);
+      else {
+        if (read.rows === 0) failures.push(`${theme} /analytics: the dollar Cost by table draws no group row under ${position}`);
+        if (read.needs > read.wrap) failures.push(`${theme} /analytics: the dollar Cost by table needs ${read.needs}px of its wrap's ${read.wrap}px under ${position}`);
+      }
       if (mock && position === 'all') {
         await atRest();
         // As the Burn tab's shot does, from the top of the page.

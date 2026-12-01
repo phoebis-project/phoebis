@@ -290,212 +290,213 @@ height and the search field on height and top, the Custom pill's width recorded)
 reason, effort and request class chips (each against the turn origin chip at 26 px, on an address that holds them), the
 Cost split's rings under native (each center figure inside its ring, the billed ring alone in the mock pass, whose range
 prices its plan rows nothing), the native Cost by table (its width recorded, every column inside its wrap at 1280 by
-800), the dollar Cost by table under a dollar unit, All in dollars and Billed dollars (each width recorded, every column
-of the ten inside its wrap at 1280 by 800), the filter bar of every list view at 1280 by 800 and 1440 by 900, at rest,
-with the view's chips, on a ranged view with a span across midnight, on Requests under "Sort: Output tokens" and on
-Sessions under "Sort: Cost" with a search that keeps one row (the row 32 px on one line with every control 32 px at one
-top and a segmented's pills 28 px, the bar 32 px at rest and 66 px with a chip line, 49 and 83 px as the Analytics
-sticky bar, the Requests row under the mock on two lines at 1280 by 800 in every case, since a hidden sizer with the
-widest count of a freshly read page holds the count's slot at that width whatever the count reads (the slots 1283 px in
-the 992 px row, so the edge wraps alone onto the second line, the row 72 px, the bar 72 px at rest, across midnight and
-under the sort and 106 px with its chips), and at 1440 by 900 on one line at rest, with its chips and under the sort
-(the slots 1152 px in the 1152 px row) and on two across midnight (the Custom pill's span taking the slots to 1443 px in
-the 1152 px row, the row and the bar 72 px), the Sessions row under the mock on two lines at 1280 by 800 in every case
-too, since a hidden sizer with three digits in each figure of its count holds the count's slot at that width whatever
-the count and the Sort button read (the slots 1278 px in the 992 px row, so the edge wraps alone onto the second line,
-the row and the bar 72 px at rest and under the sort), and at 1440 by 900 on one line at rest and under the sort (the
-slots 1152 px in the 1152 px row), under another story on two lines where its slots run past the row and on one line
-otherwise, the Sort button reading its pick under the sort and, in the mock pass, the Sessions count reading `1 session
-· 2 agents` there, each chip 26 px with its word in `--ink-2` and its values in `--ink`, the chip line on one line, the
-first card's head below the bar, on a card view the next element and the tiles below it, on Analytics the Group by
-select against Add filter, and on the routing log and Analytics the width of the row's slots and gaps at rest under the
-view's bound, and at 950 by 800 on Analytics and Requests the bar's scroll width at most its client width with the count
-inside the window, the trailing slots wrapped, and at 400 by 800 on every view with a bar, at rest, the bar and the row
-no wider than their boxes with the count where the view draws one and the Refresh button inside the window), the Kinds
-list through Add filter on the routing log (Select all, the eight presets and the 46 kinds, its popover 8 px inside the
-window at 1280 by 800), the split Refresh button on the request log (one width at Off, at 5 s and paused under the
-drawer, so the count beside it never moves), a late row on the request log (in the mock pass, after the view's shot, the
-story's late request landing below the first of the rows a page of 100 shows on the first auto reload at 5 s, every cell
-of it in the fill a top row's cells take under the same tint, apart from the fill of an untinted row of its own stripe
-and in the box of the untinted row above it, recorded as skipped in the router pass), the fresh tint on both logs (in
-the mock pass, after the view's shot, the row the story lands a few seconds after the load, the request log's late
-request on a page of 100 and the routing log's late event, drawn on the first auto reload at 5 s with every cell in
-`--accent-soft` over the surface, apart from the row's resting fill and in its box, the one row in the tint, recorded as
-skipped in the router pass), the traffic cards (Errors by code against Requests by outcome, the Refusals by category
-card against Refusals by code, Failovers beside Migration rewrites and Effort levels beside Requests by speed, and each
-Analytics check opens the tab it reads and returns to Traffic), the widest count axis tick (8.88M in the place and type
-of a Requests by outcome tick on Traffic at 1280 by 800, at most 1 px wider than its room from the left edge of the svg
-that clips it to the tick's right edge, with both recorded), the Refusals by category card under a client pattern (mock
-pass, on loads of its own: under `claude-code/cli` the first row's count against the next row's in font size, weight and
-right edge with its link carrying the pattern as `client`, and under `claude-code/sdk*` a count below the bare page's,
-each read recorded beside the bare page's), the Client filter's typed field and a picked value's chip (mock pass, on an
-address with the Account filter: the field under the list's rows in their left edge and width with its top below the
-last row's bottom, and the picked `claude-code/cli` chip against the account chip in height, top edge and its values'
-font family, its text recorded), the Analytics bars at 375 by 800 (mock pass, on loads of its own: under a custom range
-of 14 days each drawn bar of Requests by outcome at least 2 px wide with no outline, a figure that rests on the plot of
-the 375 px viewport, where a bucket's share draws 3 px and a gap in pixels leaves the bar the floor's 1 px, under 24
-hours each of its bars outlined, and on the Cache tab under 30 days each drawn bar of Write cost vs read cost at least 1
-px wide, each read's count of bars, narrowest and widest width and strokes recorded beside the same read of Requests by
-outcome at 1280 by 800), the tab strip docked under the filter bar at the end of the Latency tab (the bar 49 px at rest
-and 83 px with a chip line, read on an address of its own), the unit legend's lines in the top bar's popover at 1280 by
-800 (one line per position in the select's order and the closing paragraph after them, Native's and Billed dollars'
-sentences naming the four billed fundings, each in the face, size and ink of the line after it, its label at that
-label's weight), the Unit select and the legend's button in the top bar (inside the bar, clear of the week control, Log
-out and the theme switch, inside the viewport at 1280 and 400 px with nothing scrolling the bar sideways, every short
-label whole and no legend button at 400 px, the long labels whole at 1280 px, and the legend's popover over the filter
-bar uncovered at 1280 px), the top bar on every view at 1440, 1280, 900, 400 and 360 px (no sideways scroll, its last
-control inside its padding, the title whole on one line, and Log out a text button at 1280 px and its icon alone at 400
-px), every view at 360 by 800 (the document as wide as the window, the widest element recorded), the reload banner under
-the mock's build switch `phoebis.mockBuildMismatch` (mock pass, on loads of its own at 1280 by 800 and 400 by 800,
-scrolled 600 px down the Analytics view: the banner's top edge at the window's top, where the bar's sits with the switch
-off, the bar's top edge on the banner's bottom, the banner's paint opaque under its tint, the block's paint transparent
-with the switch off and opaque with it on, the sticky filter bar on the block's bottom and the section bar on the filter
-bar's bottom, and at 1280 by 800 the Accounts list 20 px under the block, each edge within 1 px), the Dropped thinking
-blocks card on the Cache tab (mock pass, on a load of its own, whose story holds the account key and the prefix key at
-the pass's origin: the bar of `thinking_dropped.end_user_binding_mismatch` in the fault ink and the bar of
-`thinking_dropped.prefix_binding_mismatch` in the muted ink, each ink read off a probe, each bar's label, count and fill
-recorded), the anchored pool card and key row under the reload banner (mock pass, on loads of its own under the mock's
-build switch, the Pools view at 1280 by 800 and the Keys view at 1280 by 400: the first card's or row's top edge 16 px
-under the sticky block's bottom once the view moves to its hash, within 0.5 px), the fast lane, the request drawer,
-which opens once the request list's shot is taken (its compact table with Time the fill as wide as its card at 1280 by
-800 and 1440 by 900 with every id whole in the mock pass, and at 375 by 800 under the list scrolling inside its card,
-its chips in the status badge's type, and the Estimated cost row's figure chip and muted equivalent on one line each
-inside the cell and its hint's chips on a row of their own under it, each on one line inside that row's one cell across
-the table, at 1280 by 800 and 1440 by 900, the story's Fable request reading its figure in the Ultra week alone on the
-cost row, then its plan, and a 5-hour, a 7-day and a Fable week share in that order, and scrolled up to 600 px at 1280
-by 800 the drawer's top at or under the section bar's bottom, the scroll recorded in both passes, where a page that does
-not scroll fails the mock pass alone and the router pass's two requests can leave it too short to), the Accounts list at
-the page's end (scrolled to its end at 1280 by 800: the list's top at or under its dock, the dock, whether the list
-fills its greatest height, the list's height and greatest height, the scroll and the top recorded in both passes, where
-a list short of its greatest height or a page that does not scroll fails the mock pass alone), the Requests view's
-Feature calls section (mock pass, on its first page at 1280 by 800: the table as wide as its card with Time the one
-fill, every Path cell on one line with its whole path in its title, a cut path drawn at 48 characters with the ellipsis,
-the cut paths recorded, and its pager's three buttons 32 px square with the footer one control tall), a reasons panel
-link landing on a list whose first row's drawer reads the reason (mock pass, on a load of its own in the part behind the
-walks), the attempt count's hover card at the request log's bottom (mock pass, on the log read at 50 rows a page, where
-the story's last row of two or more attempts sits below the window's fold, the bare log loaded again after: that row
-scrolled to the viewport's bottom edge and its count hovered, the card inside the viewport and uncovered at its center
-with its last badge ending inside it, the card drawn again on the focused count and gone after a 60 px scroll, each read
-recorded), the find field of a captured body (after the wide dialog's Escape, the trimmed text of a line the copied body
-first holds past a third of the box typed into the Request block's field, the find row at the 400 px drawer inside its
-width with the field at least 8rem wide and the count and its buttons on one line, and Enter opening the wide dialog
-with that row the one drawn active inside the rows in view, the box scrolled off its top, the mark's fill apart from the
-row's tint and the focus in the dialog's field, in both passes and recorded as skipped where the body holds no such
-line), the wide body view's width floor (mock pass, on a load of its own in the part behind the walks: the page an edge
-answered an upstream 502 with, indented with tabs, opened wide, its block of rows no narrower than its widest row's
-text, which runs wider than the scroll box), the routing log's newest renewal of the hour in the mock pass and its first
-decision row in the router pass, opened before the log's shot (Time the card less the other columns with the row's panel
-open), the routing log's decision card, which opens once the log's shot is taken (the strip and the candidate table
-inside the card at 1280 by 800 and 1440 by 900 with nothing scrolling sideways, the table 958 then 1118 px, the strip's
-drawing as wide as the strip at each width, every station badge in the kind badge's box, the station labels clear of the
-leaf rows and the brackets, every station's and way out's dot, the gap to its words and its word taking the pointer for
-its own button and the line on either side of the dot and a station's side of the line away from its label not taking it
-(in the mock pass on the shed move's card too, and there at the strip's 640 px floor for the dots and the line, and on
-the story's eight cards of the gate and the reservation, the spent move held for the reset ending in the fourth way out,
-Held for the reset), the strip's height from its rows, a moved row's badge the Move station's color, the shed move's
-seventeen stations, the chosen row's Prefix chips on the first rung placement the log lists, and a station's popover
-inside the card and the card's part on screen less 8 px either side at both viewports and at 700 by 800 (the Move list,
-the widest, among them), visible with no transition once placed, its width bound the least of 720 px, the window less
-16, the card less 16 and the card's part on screen less 16, its table's heads on at most two lines, its figures on one
-line outside the Fit table, which wraps them to fit, and nothing in it scrolling sideways (the shed move's Fit table
-among them, its nine columns the projection, the rewrite and the reserved share on the 5-hour and the 7-day window, then
-the runway, the window that binds and the verdict, a Fable pin adding its Fable columns and an ending account its end),
-and the Fit and Pick tables' rows striped as the candidate table's are, every station's and way out's word at the card's
-muted contrast or better on the open row's tint in both themes with an idle way out among them, the strip's station
-count the record's steps and placeholders at both viewports, and in the mock pass the fresh placement's Pick station
-opened by Enter and by Space with the focus inside its popover and closed by Escape with the focus back on the station),
-the tie's pick line (in the mock pass, on a load of its own once the log's shot is taken: the story's failover that tied
-primary and nightly on Pace before nightly's overage, its Pick station's rows reading "tied primary", "tied nightly",
-"by runway primary" and "drawn no", each in the type, line height and left edge of the strategy row above it), the
-candidate table of a placement whose candidate projects three windows (in the mock pass, on a load of its own once the
-log's shot is taken: the story's subagent placement on primary two minutes before the pass's instant, a Projection cell
-of its card holding a line for each of the three windows, the table inside its wrap at 1280 by 800 with nothing
-scrolling sideways, each column's width recorded), the subscription end editor (its checkbox label reading Canceled in
-the type of the Ends label beside it), the hint a confirmed pairing draws in the Usage card while the first reading is
-in flight (in the mock pass, after the view's shot, read whole with its closing period against the note of the story's
-API-key account annex in type, ink, line height, margin and place), the catalog popup and its columns (Model and Name
-the fills), the Keys table's columns (Name, Models and Status the fills) and the badges of its fill cells (each ending
-inside its cell and cutting its own label with the ellipsis), the key dialog's Access selects, the key dialog's
-claude.ai features group (mock pass: on the story's `laptop`, the Artifacts and Connectors selects against the Expiry
-select in box and type, reading `contract (contract)` and `Inherit (reserve)`), the Keys bar's pool chip against its
-status chip (26 px, on an address that holds both), the lifetime cost card on the story (mock pass, on a load of its
-own: each key whose requests priced nothing reads a dash beside its billed dollars under the unpriced title, the first
-one's figure in the type and ink of a neighbor's that reads a number and its track as wide), the Sessions lead and its
-disclosure at 1280 by 800 and 1440 by 900 (the head under the bar's bottom, its height closed and open, the button on
-the sentence's last line or flush left on the next, the opened paragraph 6 px under the lead and above the card's top,
-Cost reference one line at the head's top right), the stripes on every view with a table (the first four data rows
-plain, `--stripe`, plain, `--stripe`, a `table--plain` table plain, `--stripe` a tone of its own apart from no fill, the
-surface, `--surface-2` and `--accent-soft`, an expanded Sessions row's detail and the Routing log's open panel on their
-parent's tone, the open row itself on `--surface-3`, in the mock pass the written session's Agents table opened under a
-plain and under a striped session row (its first four rows showing the table's own `--surface`, then `--stripe`,
-`--surface` and `--stripe` behind every cell, its eleven heads closing on the menu's, and a type with a hyphen breaking
-after it in the table's narrowest layout), a striped Requests row on `--surface-2` under the pointer and on
-`--accent-soft` once selected on every cell, the grouped Sessions table under `?by=repository` (its header rows out of
-the count and plain, its first four session rows plain, `--stripe`, plain and `--stripe`, its first row's detail plain
-once opened, each group's name at the left of a session row's chevron, the card's 12 px edge, and every value the
-grouped view cuts, a group's name and a session row's label among them, cut with the ellipsis, the whole grouped read
-recorded as skipped in the router pass where the seed draws fewer than four session rows), and the pool dialog's form
-tables plain), the scroll lock behind a modal dialog (in the mock pass, on the Pools page in a browser that shows
-scrollbars: a wheel over the page moves it, a wheel over the open dialog's backdrop leaves the page's scroll and its
-content box where they stood, and the close returns the page to the scroll it had), the Dashboard's bottom row under a
-drawn scrollbar (in the mock pass, in the browser that shows scrollbars, at 1510 by 800: the scrollbar's width and the
-content's recorded, and the recent requests table inside its card), the cost reference, its headline words (mock pass,
-at 1280 by 800: the tabs reading Tiers and peak band, Plan rates and API prices, the Windows by tier group rows reading
-the Interactive title, then the Headless title, the first one's cell in the type size of the table's first head and
-heavier, both weights recorded, the Peak band card's subtitle reading the shipped band sentence after "This week.", Plan
-rates' pressed Regime option reading Interactive and its Tier chooser's first option reading Pro, pressed and in the
-Regime control's first option's height, top edge and type, the caption recorded), the session table's fit (the nine
-default columns and the menu's inside the card at 1280 by 800 and 1440 by 900 with a slowed session's speed chip inside
-its Account cell, at 1440 by 900 every column the Columns control lists turned on, the head reading each of them in the
-control's order with Context among them and the menu's last and the page as wide as the window, the table's and the
-wrap's widths recorded, and after a load that draws the defaults again, at 375 by 800 scrolling inside its wrap with
-Session at its 74 px floor and the page as wide as the window) and its columns (each fit column as wide as its content,
-the Model and Cost cells' badges wrapping under their figure and the Account cell's chips under the account's name, the
-Session column the fill), the session id's width, the session row menu, the agent lines of the Cache warming details
-(each opened on every row Expand all opens, at 1280 by 800 and 1440 by 900: the head's, main's and the widest agent
-label's cells on one left edge per column within 1 px on the session whose grid holds that label, seven columns closing
-on State, every Agent cell reading on one line the label the Agents table of its row gives that agent, with the agent's
-id on its title, the widest label as wide as the Agent track at its shown width, a cut label counted at its bound, each
-state badge inside its grid's scroll width at 1280 px and inside its visible box at 1440 px, where no grid scrolls, the
-widest grid's scroll and client widths recorded, the expanded table inside its wrap at both widths, the wrap's scroll
-and client widths recorded, and the first text line of the Model, Requests and Last used cells of the first row whose
-Status reads unreported on its session id's line, its top and its height), the Agents tables (on every row Expand all
-opens at 1280 by 800, each earlier agents line opened: each table inside its detail panel's client width with its eleven
-heads closing on the menu's, its head cells in the type size, weight and ink of the session table's, the table whose
-narrowest layout is widest recorded with that width, and every value the expanded view cuts, the session rows' labels
-and the Agent labels of its tables and of its agent lines among them, cut with the ellipsis), the agent menu (mock pass,
-at 1280 by 800 on the open row of a session whose Agents table lists main alone: the open list's last item takes the
-pointer at its center, so the table's wrap clips none of the list), the open row's facts (the written session's row in
-the mock pass and the first row in the router's: the Session and Routing grids on one row of tops at 1280 by 800, and
-one above the other on one left edge at 599 by 800), the open row at a phone's 375 by 800 (ending on a load of the bare
-view: its panel as wide as the session table's wrap and at the wrap's left edge before and after the wrap scrolls 200
-px, the Session facts above the Routing facts, and the Agents table scrolling in a wrap of its own under a sideways
-wheel that leaves the session table's wrap where it stood), the Sessions bar's sort control and its order (on loads of
-its own that end on the bare view: the Sort button in the height, top edge, type size and weight of the bar's Columns
-control, reading "Sort: Created" on the bare address and "Sort: Last activity" under `?sort=activity`, the first five
-rows' session ids recorded under each), the Sessions fold line (on a load of its own under `?model=claude-sonnet-5` that
-ends on the bare view: every row Expand all opens listing the lines on that model alone, a row whose other agents the
-filter hides reading the fold line's count, its toggle in the type size, weight and ink of the Cache warming line's, and
-the model chip's `(any agent)` suffix in the type size and ink of the chip's word), the fork badge's face (under the
-session id, in the face of the Status badges), the fork badges (inside their cell and whole), the row's badges (on the
-first row whose Status and Cache cells both draw one and whose Status cell draws its presence line, else the first with
-both, the two in one face and height, and the Agents, Requests, Cost and Cache cells' sub lines in the type of the
-Status cell's), the bound badge's cost (mock pass, at 1280 by 800: the Account and the Session columns' widths as drawn,
-without the bound row's badge and without the `leaving` badges), the badges' tones (on the bare view `busy` accent,
-`idle` and `warm` good, `parked`, `registered`, `cold`, `+$` and "+N" neutral, the `silent` sub line in `--warning-ink`,
-the `unreported` and `no pin` words in the ink of the bar's muted count, and the fork badge carrying `.srow__fork`), the
-session row's chevron (14 px square at the icon's 1.75 stroke), the Sessions read error (mock pass, on loads of its own
-under the mock's sessions failure switch: the notice 12 px under the bar naming the sessions with the read's message,
-and the card's error state, whose Try again the notice's matches in height, type size and weight), a finished session's
-line, found by its Status, the first line of its open detail, its words against the detail's type (mock pass, on a load
-of its own under the finished filter once the session list's shot is taken), the fork link, which is followed once the
-session list's shot is taken, the copy fallback (Copied on the Settings snippet with the clipboard API removed, on the
-Settings view's own load, and on a Key created dialog's secret in the mock pass, on a load of its own), the login
-screen's palette and its Stay logged in row (on every login, the first one's and each one's after a Log out: the root's
-`data-palette` against the stored palette, since the theme script alone sets it on that screen, then the secret field's,
-the row's, its box's, its label's and its hint's edges inside the card recorded, asserting nothing)). A check that opens
-an editor, a dialog or a row closes it again before the view's shot, and one that turns a column on turns it off again.
-The script exits non-zero with the list of failures when any of that does not hold.
+800), the dollar Cost by table under a dollar unit, All in dollars and Billed dollars (each width and its count of group
+rows recorded, at least one group row drawn, every column of the ten inside its wrap at 1280 by 800), the filter bar of
+every list view at 1280 by 800 and 1440 by 900, at rest, with the view's chips, on a ranged view with a span across
+midnight, on Requests under "Sort: Output tokens" and on Sessions under "Sort: Cost" with a search that keeps one row
+(the row 32 px on one line with every control 32 px at one top and a segmented's pills 28 px, the bar 32 px at rest and
+66 px with a chip line, 49 and 83 px as the Analytics sticky bar, the Requests row under the mock on two lines at 1280
+by 800 in every case, since a hidden sizer with the widest count of a freshly read page holds the count's slot at that
+width whatever the count reads (the slots 1283 px in the 992 px row, so the edge wraps alone onto the second line, the
+row 72 px, the bar 72 px at rest, across midnight and under the sort and 106 px with its chips), and at 1440 by 900 on
+one line at rest, with its chips and under the sort (the slots 1152 px in the 1152 px row) and on two across midnight
+(the Custom pill's span taking the slots to 1443 px in the 1152 px row, the row and the bar 72 px), the Sessions row
+under the mock on two lines at 1280 by 800 in every case too, since a hidden sizer with three digits in each figure of
+its count holds the count's slot at that width whatever the count and the Sort button read (the slots 1278 px in the 992
+px row, so the edge wraps alone onto the second line, the row and the bar 72 px at rest and under the sort), and at 1440
+by 900 on one line at rest and under the sort (the slots 1152 px in the 1152 px row), under another story on two lines
+where its slots run past the row and on one line otherwise, the Sort button reading its pick under the sort and, in the
+mock pass, the Sessions count reading `1 session · 2 agents` there, each chip 26 px with its word in `--ink-2` and its
+values in `--ink`, the chip line on one line, the first card's head below the bar, on a card view the next element and
+the tiles below it, on Analytics the Group by select against Add filter, and on the routing log and Analytics the width
+of the row's slots and gaps at rest under the view's bound, and at 950 by 800 on Analytics and Requests the bar's scroll
+width at most its client width with the count inside the window, the trailing slots wrapped, and at 400 by 800 on every
+view with a bar, at rest, the bar and the row no wider than their boxes with the count where the view draws one and the
+Refresh button inside the window), the Kinds list through Add filter on the routing log (Select all, the eight presets
+and the 46 kinds, its popover 8 px inside the window at 1280 by 800), the split Refresh button on the request log (one
+width at Off, at 5 s and paused under the drawer, so the count beside it never moves), a late row on the request log (in
+the mock pass, after the view's shot, the story's late request landing below the first of the rows a page of 100 shows
+on the first auto reload at 5 s, every cell of it in the fill a top row's cells take under the same tint, apart from the
+fill of an untinted row of its own stripe and in the box of the untinted row above it, recorded as skipped in the router
+pass), the fresh tint on both logs (in the mock pass, after the view's shot, the row the story lands a few seconds after
+the load, the request log's late request on a page of 100 and the routing log's late event, drawn on the first auto
+reload at 5 s with every cell in `--accent-soft` over the surface, apart from the row's resting fill and in its box, the
+one row in the tint, recorded as skipped in the router pass), the traffic cards (Errors by code against Requests by
+outcome, the Refusals by category card against Refusals by code, Failovers beside Migration rewrites and Effort levels
+beside Requests by speed, and each Analytics check opens the tab it reads and returns to Traffic), the widest count axis
+tick (8.88M in the place and type of a Requests by outcome tick on Traffic at 1280 by 800, at most 1 px wider than its
+room from the left edge of the svg that clips it to the tick's right edge, with both recorded), the Refusals by category
+card under a client pattern (mock pass, on loads of its own: under `claude-code/cli` the first row's count against the
+next row's in font size, weight and right edge with its link carrying the pattern as `client`, and under
+`claude-code/sdk*` a count below the bare page's, each read recorded beside the bare page's), the Client filter's typed
+field and a picked value's chip (mock pass, on an address with the Account filter: the field under the list's rows in
+their left edge and width with its top below the last row's bottom, and the picked `claude-code/cli` chip against the
+account chip in height, top edge and its values' font family, its text recorded), the Analytics bars at 375 by 800 (mock
+pass, on loads of its own: under a custom range of 14 days each drawn bar of Requests by outcome at least 2 px wide with
+no outline, a figure that rests on the plot of the 375 px viewport, where a bucket's share draws 3 px and a gap in
+pixels leaves the bar the floor's 1 px, under 24 hours each of its bars outlined, and on the Cache tab under 30 days
+each drawn bar of Write cost vs read cost at least 1 px wide, each read's count of bars, narrowest and widest width and
+strokes recorded beside the same read of Requests by outcome at 1280 by 800), the tab strip docked under the filter bar
+at the end of the Latency tab (the bar 49 px at rest and 83 px with a chip line, read on an address of its own), the
+unit legend's lines in the top bar's popover at 1280 by 800 (one line per position in the select's order and the closing
+paragraph after them, Native's and Billed dollars' sentences naming the four billed fundings, each in the face, size and
+ink of the line after it, its label at that label's weight), the Unit select and the legend's button in the top bar
+(inside the bar, clear of the week control, Log out and the theme switch, inside the viewport at 1280 and 400 px with
+nothing scrolling the bar sideways, every short label whole and no legend button at 400 px, the long labels whole at
+1280 px, and the legend's popover over the filter bar uncovered at 1280 px), the top bar on every view at 1440, 1280,
+900, 400 and 360 px (no sideways scroll, its last control inside its padding, the title whole on one line, and Log out a
+text button at 1280 px and its icon alone at 400 px), every view at 360 by 800 (the document as wide as the window, the
+widest element recorded), the reload banner under the mock's build switch `phoebis.mockBuildMismatch` (mock pass, on
+loads of its own at 1280 by 800 and 400 by 800, scrolled 600 px down the Analytics view: the banner's top edge at the
+window's top, where the bar's sits with the switch off, the bar's top edge on the banner's bottom, the banner's paint
+opaque under its tint, the block's paint transparent with the switch off and opaque with it on, the sticky filter bar on
+the block's bottom and the section bar on the filter bar's bottom, and at 1280 by 800 the Accounts list 20 px under the
+block, each edge within 1 px), the Dropped thinking blocks card on the Cache tab (mock pass, on a load of its own, whose
+story holds the account key and the prefix key at the pass's origin: the bar of
+`thinking_dropped.end_user_binding_mismatch` in the fault ink and the bar of `thinking_dropped.prefix_binding_mismatch`
+in the muted ink, each ink read off a probe, each bar's label, count and fill recorded), the anchored pool card and key
+row under the reload banner (mock pass, on loads of its own under the mock's build switch, the Pools view at 1280 by 800
+and the Keys view at 1280 by 400: the first card's or row's top edge 16 px under the sticky block's bottom once the view
+moves to its hash, within 0.5 px), the fast lane, the request drawer, which opens once the request list's shot is taken
+(its compact table with Time the fill as wide as its card at 1280 by 800 and 1440 by 900 with every id whole in the mock
+pass, and at 375 by 800 under the list scrolling inside its card, its chips in the status badge's type, and the
+Estimated cost row's figure chip and muted equivalent on one line each inside the cell and its hint's chips on a row of
+their own under it, each on one line inside that row's one cell across the table, at 1280 by 800 and 1440 by 900, the
+story's Fable request reading its figure in the Ultra week alone on the cost row, then its plan, and a 5-hour, a 7-day
+and a Fable week share in that order, and scrolled up to 600 px at 1280 by 800 the drawer's top at or under the section
+bar's bottom, the scroll recorded in both passes, where a page that does not scroll fails the mock pass alone and the
+router pass's two requests can leave it too short to), the Accounts list at the page's end (scrolled to its end at 1280
+by 800: the list's top at or under its dock, the dock, whether the list fills its greatest height, the list's height and
+greatest height, the scroll and the top recorded in both passes, where a list short of its greatest height or a page
+that does not scroll fails the mock pass alone), the Requests view's Feature calls section (mock pass, on its first page
+at 1280 by 800: the table as wide as its card with Time the one fill, every Path cell on one line with its whole path in
+its title, a cut path drawn at 48 characters with the ellipsis, the cut paths recorded, and its pager's three buttons 32
+px square with the footer one control tall), a reasons panel link landing on a list whose first row's drawer reads the
+reason (mock pass, on a load of its own in the part behind the walks), the attempt count's hover card at the request
+log's bottom (mock pass, on the log read at 50 rows a page, where the story's last row of two or more attempts sits
+below the window's fold, the bare log loaded again after: that row scrolled to the viewport's bottom edge and its count
+hovered, the card inside the viewport and uncovered at its center with its last badge ending inside it, the card drawn
+again on the focused count and gone after a 60 px scroll, each read recorded), the find field of a captured body (after
+the wide dialog's Escape, the trimmed text of a line the copied body first holds past a third of the box typed into the
+Request block's field, the find row at the 400 px drawer inside its width with the field at least 8rem wide and the
+count and its buttons on one line, and Enter opening the wide dialog with that row the one drawn active inside the rows
+in view, the box scrolled off its top, the mark's fill apart from the row's tint and the focus in the dialog's field, in
+both passes and recorded as skipped where the body holds no such line), the wide body view's width floor (mock pass, on
+a load of its own in the part behind the walks: the page an edge answered an upstream 502 with, indented with tabs,
+opened wide, its block of rows no narrower than its widest row's text, which runs wider than the scroll box), the
+routing log's newest renewal of the hour in the mock pass and its first decision row in the router pass, opened before
+the log's shot (Time the card less the other columns with the row's panel open), the routing log's decision card, which
+opens once the log's shot is taken (the strip and the candidate table inside the card at 1280 by 800 and 1440 by 900
+with nothing scrolling sideways, the table 958 then 1118 px, the strip's drawing as wide as the strip at each width,
+every station badge in the kind badge's box, the station labels clear of the leaf rows and the brackets, every station's
+and way out's dot, the gap to its words and its word taking the pointer for its own button and the line on either side
+of the dot and a station's side of the line away from its label not taking it (in the mock pass on the shed move's card
+too, and there at the strip's 640 px floor for the dots and the line, and on the story's eight cards of the gate and the
+reservation, the spent move held for the reset ending in the fourth way out, Held for the reset), the strip's height
+from its rows, a moved row's badge the Move station's color, the shed move's seventeen stations, the chosen row's Prefix
+chips on the first rung placement the log lists, and a station's popover inside the card and the card's part on screen
+less 8 px either side at both viewports and at 700 by 800 (the Move list, the widest, among them), visible with no
+transition once placed, its width bound the least of 720 px, the window less 16, the card less 16 and the card's part on
+screen less 16, its table's heads on at most two lines, its figures on one line outside the Fit table, which wraps them
+to fit, and nothing in it scrolling sideways (the shed move's Fit table among them, its nine columns the projection, the
+rewrite and the reserved share on the 5-hour and the 7-day window, then the runway, the window that binds and the
+verdict, a Fable pin adding its Fable columns and an ending account its end), and the Fit and Pick tables' rows striped
+as the candidate table's are, every station's and way out's word at the card's muted contrast or better on the open
+row's tint in both themes with an idle way out among them, the strip's station count the record's steps and placeholders
+at both viewports, and in the mock pass the fresh placement's Pick station opened by Enter and by Space with the focus
+inside its popover and closed by Escape with the focus back on the station), the tie's pick line (in the mock pass, on a
+load of its own once the log's shot is taken: the story's failover that tied primary and nightly on Pace before
+nightly's overage, its Pick station's rows reading "tied primary", "tied nightly", "by runway primary" and "drawn no",
+each in the type, line height and left edge of the strategy row above it), the candidate table of a placement whose
+candidate projects three windows (in the mock pass, on a load of its own once the log's shot is taken: the story's
+subagent placement on primary two minutes before the pass's instant, a Projection cell of its card holding a line for
+each of the three windows, the table inside its wrap at 1280 by 800 with nothing scrolling sideways, each column's width
+recorded), the subscription end editor (its checkbox label reading Canceled in the type of the Ends label beside it),
+the hint a confirmed pairing draws in the Usage card while the first reading is in flight (in the mock pass, after the
+view's shot, read whole with its closing period against the note of the story's API-key account annex in type, ink, line
+height, margin and place), the catalog popup and its columns (Model and Name the fills), the Keys table's columns (Name,
+Models and Status the fills) and the badges of its fill cells (each ending inside its cell and cutting its own label
+with the ellipsis), the key dialog's Access selects, the key dialog's claude.ai features group (mock pass: on the
+story's `laptop`, the Artifacts and Connectors selects against the Expiry select in box and type, reading `contract
+(contract)` and `Inherit (reserve)`), the Keys bar's pool chip against its status chip (26 px, on an address that holds
+both), the lifetime cost card on the story (mock pass, on a load of its own: each key whose requests priced nothing
+reads a dash beside its billed dollars under the unpriced title, the first one's figure in the type and ink of a
+neighbor's that reads a number and its track as wide), the Sessions lead and its disclosure at 1280 by 800 and 1440 by
+900 (the head under the bar's bottom, its height closed and open, the button on the sentence's last line or flush left
+on the next, the opened paragraph 6 px under the lead and above the card's top, Cost reference one line at the head's
+top right), the stripes on every view with a table (the first four data rows plain, `--stripe`, plain, `--stripe`, a
+`table--plain` table plain, `--stripe` a tone of its own apart from no fill, the surface, `--surface-2` and
+`--accent-soft`, an expanded Sessions row's detail and the Routing log's open panel on their parent's tone, the open row
+itself on `--surface-3`, in the mock pass the written session's Agents table opened under a plain and under a striped
+session row (its first four rows showing the table's own `--surface`, then `--stripe`, `--surface` and `--stripe` behind
+every cell, its eleven heads closing on the menu's, and a type with a hyphen breaking after it in the table's narrowest
+layout), a striped Requests row on `--surface-2` under the pointer and on `--accent-soft` once selected on every cell,
+the grouped Sessions table under `?by=repository` (its header rows out of the count and plain, its first four session
+rows plain, `--stripe`, plain and `--stripe`, its first row's detail plain once opened, each group's name at the left of
+a session row's chevron, the card's 12 px edge, and every value the grouped view cuts, a group's name and a session
+row's label among them, cut with the ellipsis, the whole grouped read recorded as skipped in the router pass where the
+seed draws fewer than four session rows), and the pool dialog's form tables plain), the scroll lock behind a modal
+dialog (in the mock pass, on the Pools page in a browser that shows scrollbars: a wheel over the page moves it, a wheel
+over the open dialog's backdrop leaves the page's scroll and its content box where they stood, and the close returns the
+page to the scroll it had), the Dashboard's bottom row under a drawn scrollbar (in the mock pass, in the browser that
+shows scrollbars, at 1510 by 800: the scrollbar's width and the content's recorded, and the recent requests table inside
+its card), the cost reference, its headline words (mock pass, at 1280 by 800: the tabs reading Tiers and peak band, Plan
+rates and API prices, the Windows by tier group rows reading the Interactive title, then the Headless title, the first
+one's cell in the type size of the table's first head and heavier, both weights recorded, the Peak band card's subtitle
+reading the shipped band sentence after "This week.", Plan rates' pressed Regime option reading Interactive and its Tier
+chooser's first option reading Pro, pressed and in the Regime control's first option's height, top edge and type, the
+caption recorded), the session table's fit (the nine default columns and the menu's inside the card at 1280 by 800 and
+1440 by 900 with a slowed session's speed chip inside its Account cell, at 1440 by 900 every column the Columns control
+lists turned on, the head reading each of them in the control's order with Context among them and the menu's last and
+the page as wide as the window, the table's and the wrap's widths recorded, and after a load that draws the defaults
+again, at 375 by 800 scrolling inside its wrap with Session at its 74 px floor and the page as wide as the window) and
+its columns (each fit column as wide as its content, the Model and Cost cells' badges wrapping under their figure and
+the Account cell's chips under the account's name, the Session column the fill), the session id's width, the session row
+menu, the agent lines of the Cache warming details (each opened on every row Expand all opens, at 1280 by 800 and 1440
+by 900: the head's, main's and the widest agent label's cells on one left edge per column within 1 px on the session
+whose grid holds that label, seven columns closing on State, every Agent cell reading on one line the label the Agents
+table of its row gives that agent, with the agent's id on its title, the widest label as wide as the Agent track at its
+shown width, a cut label counted at its bound, each state badge inside its grid's scroll width at 1280 px and inside its
+visible box at 1440 px, where no grid scrolls, the widest grid's scroll and client widths recorded, the expanded table
+inside its wrap at both widths, the wrap's scroll and client widths recorded, and the first text line of the Model,
+Requests and Last used cells of the first row whose Status reads unreported on its session id's line, its top and its
+height), the Agents tables (on every row Expand all opens at 1280 by 800, each earlier agents line opened: each table
+inside its detail panel's client width with its eleven heads closing on the menu's, its head cells in the type size,
+weight and ink of the session table's, the table whose narrowest layout is widest recorded with that width, and every
+value the expanded view cuts, the session rows' labels and the Agent labels of its tables and of its agent lines among
+them, cut with the ellipsis), the agent menu (mock pass, at 1280 by 800 on the open row of a session whose Agents table
+lists main alone: the open list's last item takes the pointer at its center, so the table's wrap clips none of the
+list), the open row's facts (the written session's row in the mock pass and the first row in the router's: the Session
+and Routing grids on one row of tops at 1280 by 800, and one above the other on one left edge at 599 by 800), the open
+row at a phone's 375 by 800 (ending on a load of the bare view: its panel as wide as the session table's wrap and at the
+wrap's left edge before and after the wrap scrolls 200 px, the Session facts above the Routing facts, and the Agents
+table scrolling in a wrap of its own under a sideways wheel that leaves the session table's wrap where it stood), the
+Sessions bar's sort control and its order (on loads of its own that end on the bare view: the Sort button in the height,
+top edge, type size and weight of the bar's Columns control, reading "Sort: Created" on the bare address and "Sort: Last
+activity" under `?sort=activity`, the first five rows' session ids recorded under each), the Sessions fold line (on a
+load of its own under `?model=claude-sonnet-5` that ends on the bare view: every row Expand all opens listing the lines
+on that model alone, a row whose other agents the filter hides reading the fold line's count, its toggle in the type
+size, weight and ink of the Cache warming line's, and the model chip's `(any agent)` suffix in the type size and ink of
+the chip's word), the fork badge's face (under the session id, in the face of the Status badges), the fork badges
+(inside their cell and whole), the row's badges (on the first row whose Status and Cache cells both draw one and whose
+Status cell draws its presence line, else the first with both, the two in one face and height, and the Agents, Requests,
+Cost and Cache cells' sub lines in the type of the Status cell's), the bound badge's cost (mock pass, at 1280 by 800:
+the Account and the Session columns' widths as drawn, without the bound row's badge and without the `leaving` badges),
+the badges' tones (on the bare view `busy` accent, `idle` and `warm` good, `parked`, `registered`, `cold`, `+$` and "+N"
+neutral, the `silent` sub line in `--warning-ink`, the `unreported` and `no pin` words in the ink of the bar's muted
+count, and the fork badge carrying `.srow__fork`), the session row's chevron (14 px square at the icon's 1.75 stroke),
+the Sessions read error (mock pass, on loads of its own under the mock's sessions failure switch: the notice 12 px under
+the bar naming the sessions with the read's message, and the card's error state, whose Try again the notice's matches in
+height, type size and weight), a finished session's line, found by its Status, the first line of its open detail, its
+words against the detail's type (mock pass, on a load of its own under the finished filter once the session list's shot
+is taken), the fork link, which is followed once the session list's shot is taken, the copy fallback (Copied on the
+Settings snippet with the clipboard API removed, on the Settings view's own load, and on a Key created dialog's secret
+in the mock pass, on a load of its own), the login screen's palette and its Stay logged in row (on every login, the
+first one's and each one's after a Log out: the root's `data-palette` against the stored palette, since the theme script
+alone sets it on that screen, then the secret field's, the row's, its box's, its label's and its hint's edges inside the
+card recorded, asserting nothing)). A check that opens an editor, a dialog or a row closes it again before the view's
+shot, and one that turns a column on turns it off again. The script exits non-zero with the list of failures when any of
+that does not hold.
 
 The screenshot directory has to lie outside the repository, which the script enforces against every worktree `git
 worktree list` reports, and against the tree holding the nearest `Cargo.toml` when git cannot answer.
