@@ -420,10 +420,9 @@ impl CredentialManager {
         if bundle.expires_at - now > refresh_margin(&bundle) {
             return Ok(access_token(account, &bundle));
         }
-        // A failure that names another sign-in than the row's is no answer for the row, so the call goes around once
-        // more, where the finished refresh has left the in-flight map. One refresh runs per account id and names the
-        // row that it read, so a second failure of another sign-in means that the caller's row is no longer the stored
-        // one.
+        // A token or a failure that names another sign-in than the row's is no answer for the row, so the call goes
+        // around once more, where the finished refresh has left the in-flight map. One refresh runs per account id and
+        // names the row that it read, so a second such answer means that the caller's row is no longer the stored one.
         let own = account.sign_in();
         let mut replaced = false;
         let joined = loop {
@@ -433,7 +432,7 @@ impl CredentialManager {
             {
                 // The refusal of a forced refresh that a call of another sign-in started says nothing of this row.
                 Err((AcquireError::Stale, _)) => {}
-                Err((_, Some(named))) if named != own => {
+                Ok(AccessToken { sign_in: named, .. }) | Err((_, Some(named))) if named != own => {
                     if replaced {
                         return Err(AcquireError::Stale);
                     }

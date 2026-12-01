@@ -1539,6 +1539,45 @@ async fn an_acquisition_whose_row_was_replaced_under_it_answers_stale_and_record
 }
 
 #[tokio::test]
+async fn an_acquisition_whose_row_was_replaced_under_it_takes_no_token_of_the_replacing_sign_in() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![refusing_until_released()], now).await;
+    up.set_rule_after(1, "/v1/oauth/token", token_answer());
+    store
+        .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
+        .unwrap();
+    let mgr = Arc::new(mgr);
+    let first = tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.acquire("a").await }
+    });
+    fake_upstream::wait_for(std::time::Duration::from_secs(5), || {
+        (token_posts(&up) == 1).then_some(())
+    })
+    .await;
+    // Gone for the reason the case above gives: its record would land on the third sign-in's credential.
+    first.abort();
+    let second = sign_in_again(&store, "rt2");
+    let mut replaced = tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.acquire_for(&second, None).await }
+    });
+    settled().await;
+    sign_in_again(&store, "rt3");
+    up.release();
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), &mut replaced).await;
+    replaced.abort();
+    let answer = answer.expect("the call ended inside its bound").unwrap();
+    assert!(matches!(answer, Err(AcquireError::Stale)), "{answer:?}");
+    assert_eq!(
+        store.credential_metadata("a").unwrap().unwrap().last_error,
+        None,
+        "a token of another sign-in is no failure of this row"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_reauth_verdict_from_a_previous_incarnation_is_dropped() {
     let now = Arc::new(AtomicI64::new(1_000_000));
     let rule = Rule {
