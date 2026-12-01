@@ -173,6 +173,8 @@ the first release, 0.1.0.
 - Behind a failed list read after a delete, the Accounts view no longer lists the deleted account or opens its detail.
 - With auto reload off, the Accounts view's own reads for a paired account's first reading wait for a list read that is
   still out.
+- The pool dialog's shedding preview no longer reads an account that the form adds as a destination while that account
+  is paused or flagged.
 
 ## 0.1.0
 

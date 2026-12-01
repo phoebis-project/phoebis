@@ -641,6 +641,27 @@ test('a member over its ceiling whose one sibling is a usage-based seat reads a 
   assert.deepEqual([preview.sessions, preview.quiet], [1, null]);
 });
 
+/**
+ * The case above with the seat's member added in the form, so it carries no stored verdict, and the seat's row reading
+ * `row`'s routing and status: the sessions the round marks and its word.
+ */
+const addedSeat = (row) => {
+  const seat = { fableWindow: null, id: 'seat', kind: 'oauth', label: 'seat', planEndedAt: null, usageBased: true, windows: [], ...row };
+  const members = [member('hot'), { accountId: 'seat', fableReservation: null, priority: 0 }];
+  const preview = d.shedPreview({ ...pool([hot, seat]), members }, [hot, seat], [pin('hot', 'a', 0.03, false), second], NOW);
+  return [preview.sessions, preview.quiet];
+};
+
+test('a paused usage-based seat that the form adds is no destination', () => {
+  // The router leaves a paused account out ahead of each fit, so neither a nor t has a sibling to move to.
+  assert.deepEqual(addedSeat({ routingEnabled: false, status: 'paused' }), [0, 'no_runway']);
+});
+
+test('a usage-based seat that the form adds with its routing on and no flag is a destination', () => {
+  // a's 3 points an hour cover the target of 2.5, the cap's half of the 5, and its mark leaves t's 2 on hot.
+  assert.deepEqual(addedSeat({ routingEnabled: true, status: 'ready' }), [1, null]);
+});
+
 test('a member whose one Fable pin rides the fast lane still reads its Fable week', () => {
   // fable-hot projects 99 % five hours out on its 7-day Fable window, over the weekly ceiling of 90, and its shared
   // windows sit under it. Its one Fable pin rides the fast lane and leaves the round, but its model's week still counts

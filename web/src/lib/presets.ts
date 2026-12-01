@@ -2,7 +2,7 @@ import type { Account, MemberEligibility, Pool, PoolPin, RateLimitWindow } from 
 import { groupInto } from './counts';
 import { byteOrder, fmtDuration, instant, noun, percentText, plural } from './format';
 import { openMark, pinTtlMs } from './keepalive';
-import { endOf, isPaidSource, largestShare, minuteSpan, remainingOf, windowOf } from './quota';
+import { endOf, flagOf, isPaidSource, largestShare, minuteSpan, remainingOf, windowOf } from './quota';
 import { RESERVATION_SUBJECT, reservationRoundsRun, speedWord, windingDown } from './selection';
 import { compareFigures } from './sort';
 import { HOUR } from './time';
@@ -328,8 +328,10 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * nothing by burn and then those that drop thinking by burn over the weighted drop, then warm ones by burn over the
  * move's size, all by burn over the size under `always`, and walks them by `shedMarks` toward the excess under
  * `shedCap`. A move costs the pin's served move cost where the pin is warm or the mode reads `always`, and a cold pin
- * the share of the thinking its move drops. A member without `eligible` counts as eligible, as a member of a pool not
- * saved yet does.
+ * the share of the thinking its move drops. A member without `eligible`, as one that the form adds carries none, counts
+ * as eligible where its account's routing is on and its status carries no flag. Such a member in a cooldown still
+ * counts as eligible, since the row's cooldowns are scoped by model and lane and the verdict's rule over them is the
+ * router's.
  *
  * With the pool's Fable reservation option on, under Pace and with load shedding on, a member no window fired on runs a
  * round of its own where its 7-day room, 1 less its served 7-day utilization floored at 0, stands under its
@@ -365,7 +367,11 @@ export function shedPreview(
   const listed = pool.members
     .flatMap((m) => {
       const account = byId.get(m.accountId);
-      return account === undefined ? [] : [{ account, eligible: (m.eligible ?? 'eligible') === 'eligible', end: endOf(account, now), priority: m.priority, short: shortOfReservation(account, m.fableReservation) }];
+      if (account === undefined) return [];
+      // A member the form adds holds no stored verdict, so its account's own row stands in for the router's obstacles,
+      // which leave a paused or a flagged account out ahead of each fit.
+      const eligible = m.eligible === undefined ? account.routingEnabled && flagOf(account.status) === null : m.eligible === 'eligible';
+      return [{ account, eligible, end: endOf(account, now), priority: m.priority, short: shortOfReservation(account, m.fableReservation) }];
     })
     .sort((a, b) => a.priority - b.priority || a.account.label.localeCompare(b.account.label));
   // The preview's reading of the gate: a sibling has runway for a pin while its served projection sits under the
