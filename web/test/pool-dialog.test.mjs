@@ -252,6 +252,15 @@ test('a stored feature account reads its id alone when the account list failed',
   assert.equal(option?.textContent ?? null, 'studio');
 });
 
+test('a list held across a failed refresh reads a stored feature account it lacks as not listed, with no error state', async () => {
+  const pool = { ...pools[0], featureAccounts: { artifacts: 'retired', connectors: null } };
+  const { container, draw } = mount();
+  await draw(poolDialog({ accounts: { data: accounts, error: 'HTTP 503', reload() {} }, pool }));
+  const option = [...(fieldIn(container, 'Artifacts')?.querySelector('select')?.options ?? [])].find((o) => o.value === 'account:retired');
+  assert.equal(option?.textContent ?? null, 'retired (not listed)');
+  assert.equal(container.querySelector('dialog[open] section.dialog-group[aria-label="Members"] .empty--error'), null, 'the members table stands in place of the error state');
+});
+
 test("the key override is unbounded with the floor's sentence until the page hands the limit down as a prop", async () => {
   const key = (await mock.listKeys()).find((k) => k.id === 'desktop');
   assert.ok(key, 'the mock holds the desktop key');
