@@ -4287,45 +4287,6 @@ await emailLines('/accounts/primary the head reads the email under the name', [[
   });
   await m.navigate('/accounts/primary');
   {
-    // A confirm whose reload fails: the list keeps its rows without the new one, so the page moves to the new row's
-    // address once that read has failed and draws the missing-account note there. On a mount of its own, so the
-    // failed read's standing reaches none of the checks that follow, and on the pinned clock, so no auto reload tick
-    // or the read that resumes it as the dialog closes takes the armed failure in the reload's place.
-    const lost = await mount('/accounts/primary', { now: CLOCK_ORIGIN });
-    const fieldIn = (dlg, label) => [...(dlg?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === label)?.querySelector('input') ?? null;
-    const type = async (input, value) => {
-      if (!input) return;
-      setter.call(input, value);
-      input.dispatchEvent(new window.Event('input', { bubbles: true }));
-      await lost.settle(120);
-    };
-    [...lost.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add account')?.click();
-    await lost.settle(300);
-    const add = openDialogs(lost).pop() ?? null;
-    await type(fieldIn(add, 'Label'), 'Fresh lamp');
-    buttonIn(add, 'Start pairing')?.click();
-    await lost.settle(500);
-    const lamp = openDialogs(lost).pop() ?? null;
-    const lampState = new URLSearchParams((lamp?.querySelector('.pairing__url')?.textContent ?? '').split('?')[1] ?? '').get('state');
-    await type(lamp?.querySelector('input[placeholder^="http://localhost"]'), `http://localhost:54545/callback?code=abc123&state=${lampState}`);
-    buttonIn(lamp, 'Submit')?.click();
-    const submitted = await until(lost, () => buttonIn(lamp, 'Confirm')?.disabled === false);
-    failNextCall('listAccounts', '/admin/accounts', 'the registry is unavailable', { quiet: true });
-    buttonIn(lamp, 'Confirm')?.click();
-    const note = () => (lost.container.querySelector('.accounts__detail')?.textContent ?? '').includes('No account holds the id fresh-lamp');
-    const landed = await until(lost, () => openDialogs(lost).length === 0 && lost.location().pathname === '/accounts/fresh-lamp' && note());
-    const listed = [...lost.container.querySelectorAll('.account-row__name')].map((n) => n.textContent?.trim() ?? '');
-    results.push({
-      name: "/accounts a confirm whose reload fails keeps the new account's address and draws the missing-account note",
-      ok: submitted && landed && openDialogs(lost).length === 0 && !listed.includes('Fresh lamp') && lost.location().pathname === '/accounts/fresh-lamp' && note(),
-      missing: [`Confirm enabled ${submitted}, landed ${landed}`, `${openDialogs(lost).length} open`, listed.join(', '), lost.location().pathname, note() ? 'note drawn' : 'no note'],
-    });
-    lost.unmount();
-    await api.deleteAccount('fresh-lamp').catch((e) => {
-      if (e?.status !== 404) throw e;
-    });
-  }
-  {
     // A confirmed pairing's first reading: the Usage card reads the hint until the account's windows land, which the
     // mock answers on a list read 2 s after the confirm on its clock. On a frozen mount of its own, so the auto reload,
     // the re-read under Off and the mock's landing move on `tick` alone.

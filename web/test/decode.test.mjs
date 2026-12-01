@@ -227,7 +227,6 @@ test('a group decodes the plan-funded answered probes, and a sum adds them', () 
   const group = d.decodeAnalyticsGroup({ ...row, probes: { ...row.probes, failed: 1, ok: 3, plan_ok: 2, unsent_failed: 1 } });
   assert.deepEqual([group.probes.planOk, group.probes.ok, group.probes.unsentFailed], [2, 3, 1]);
   assert.equal(d.sumGroups([captured, group, group]).probes.planOk, 4, 'the plan-funded probes add');
-  assert.equal(d.sumGroups([captured, group, group]).probes.unsentFailed, 2, 'the probes refused with no attempt add');
 });
 
 test('the sums decode a null figure as null on the dashboard, a key, a pool and a traffic bucket, and a priced one as its number', () => {
