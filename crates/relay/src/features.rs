@@ -362,27 +362,17 @@ fn refused_line(code: &str, call: &Call, key: &str) {
 }
 
 /// Whether an entry of the table's routine refusals names the request: the host and the method as `matched` compares
-/// them, and the path as the client sent it without its query, byte for byte, equal to an entry's whole path or going
-/// on behind its prefix by one byte or more. A decoded or folded spelling of a routine path is no routine call, since
-/// the client sends none, so its refusal stays in the default log as the refusal of a path the table does not know
-/// does. Behind a prefix the path has to be plain and its own last form too, so a path that an upstream could fold into
-/// another one, by an escape, a dot segment, an empty segment, a backslash or a semicolon, is none either.
+/// them, and the path as the client sent it without its query, byte for byte, equal to an entry's whole path. A decoded
+/// or folded spelling of a routine path is no routine call, since the client sends none, so its refusal stays in the
+/// default log as the refusal of a path the table does not know does.
 fn routine(table: &FeatureTable, method: &str, host: Option<&str>, path: &str) -> bool {
     let Some(host) = host else {
         return false;
     };
-    table.routine_refusals.iter().any(|entry| {
-        entry.host == host
-            && entry.methods.contains(&method)
-            && match entry.path {
-                PathRule::Under(prefix) => {
-                    path.len() > prefix.len()
-                        && path.starts_with(prefix)
-                        && plain_path(path).is_some_and(|form| form == path.as_bytes())
-                }
-                PathRule::Whole(whole) => path == whole,
-            }
-    })
+    table
+        .routine_refusals
+        .iter()
+        .any(|entry| entry.host == host && entry.methods.contains(&method) && path == entry.path)
 }
 
 /// A domain check under the cap and its one deadline from `arrived`, which bounds the wait for a place, the send and

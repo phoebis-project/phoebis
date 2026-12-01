@@ -87,7 +87,7 @@ pub struct KeylessRow {
 pub struct RoutineRefusal {
     pub host: &'static str,
     pub methods: &'static [&'static str],
-    pub path: PathRule,
+    pub path: &'static str,
 }
 
 /// One socket of a claude.ai feature: a `GET` that upgrades to a WebSocket on a whole path.
@@ -133,6 +133,15 @@ pub struct Profile {
     pub tls: TlsProfiles,
 }
 
+/// The client's event report, which the artifacts row leaves out and a routine refusal names as that exception.
+const FRAME_TRACK: &str = "/api/frame/track";
+
+/// The profile read that the control plane sends itself, which the routine refusal of the client's own read names.
+const PROFILE_READ: ControlEndpoint = ControlEndpoint {
+    host: "api.anthropic.com",
+    target: "/api/oauth/profile",
+};
+
 static PROFILE_2_1_310: Profile = Profile {
     name: "claude-code-2.1.310-linux-x64",
     user_agent_cli: "claude-cli/2.1.310 (external, cli)",
@@ -146,10 +155,7 @@ static PROFILE_2_1_310: Profile = Profile {
             host: "api.anthropic.com",
             target: "/api/oauth/usage?cedar_ember=1&skip_spend=1",
         },
-        profile: ControlEndpoint {
-            host: "api.anthropic.com",
-            target: "/api/oauth/profile",
-        },
+        profile: PROFILE_READ,
         roles: ControlEndpoint {
             host: "api.anthropic.com",
             target: "/api/oauth/claude_cli/roles",
@@ -186,7 +192,7 @@ static PROFILE_2_1_310: Profile = Profile {
                 plane: Plane::Inference,
             },
             FeatureRow {
-                except: &[("POST", "/api/frame/track")],
+                except: &[("POST", FRAME_TRACK)],
                 host: "api.anthropic.com",
                 methods: &["DELETE", "GET", "PATCH", "POST"],
                 path: PathRule::Under("/api/frame/"),
@@ -223,37 +229,37 @@ static PROFILE_2_1_310: Profile = Profile {
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["GET"],
-                path: PathRule::Whole("/api/claude_cli/bootstrap"),
+                path: "/api/claude_cli/bootstrap",
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["GET"],
-                path: PathRule::Whole("/api/claude_code/policy_limits"),
+                path: "/api/claude_code/policy_limits",
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["GET"],
-                path: PathRule::Whole("/api/claude_code_grove"),
+                path: "/api/claude_code_grove",
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["POST"],
-                path: PathRule::Whole("/api/frame/track"),
+                path: FRAME_TRACK,
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["GET"],
-                path: PathRule::Whole("/api/oauth/account/settings"),
+                path: "/api/oauth/account/settings",
             },
             RoutineRefusal {
-                host: "api.anthropic.com",
+                host: PROFILE_READ.host,
                 methods: &["GET"],
-                path: PathRule::Whole("/api/oauth/profile"),
+                path: PROFILE_READ.target,
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["POST"],
-                path: PathRule::Whole("/v1/design/mcp"),
+                path: "/v1/design/mcp",
             },
         ],
         // A capture of the client's socket hello equals the inference connector's, so the socket leaves on that plane,
