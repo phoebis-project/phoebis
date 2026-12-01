@@ -173,6 +173,14 @@ test('a stored feature account the list lacks stays shown and marked', async () 
   assert.ok(option?.textContent?.includes('not listed'), `the option reads ${JSON.stringify(option?.textContent ?? null)}`);
 });
 
+test('a stored feature account reads as not listed once an empty account list has landed', async () => {
+  const pool = { ...pools[0], featureAccounts: { artifacts: 'studio', connectors: null } };
+  const { container, draw } = mount();
+  await draw(poolDialog({ accounts: accountsRead([]), pool }));
+  const option = [...(fieldIn(container, 'Artifacts')?.querySelector('select')?.options ?? [])].find((o) => o.value === 'account:studio');
+  assert.equal(option?.textContent ?? null, 'studio (not listed)');
+});
+
 test("a key's named feature account the list lacks stays shown and marked", async () => {
   const desktop = (await mock.listKeys()).find((k) => k.id === 'desktop');
   assert.ok(desktop, 'the mock holds the desktop key');
