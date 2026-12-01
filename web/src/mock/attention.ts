@@ -94,12 +94,13 @@ const keyOrder = (x: string | null, y: string | null): number => (x === y ? 0 : 
 export const featureAccountUnavailableOf = (
   registry: { accounts: readonly Account[]; keys: readonly Pick<ApiKey, 'featureAccounts' | 'id' | 'poolId' | 'status'>[]; pools: readonly Pick<Pool, 'featureAccounts' | 'id'>[] },
   at: number,
-): AttentionItem[] =>
-  registry.accounts
+): AttentionItem[] => {
+  const serving = registry.keys.filter((k) => k.status !== 'revoked');
+  return registry.accounts
     .flatMap((a) => {
       const named: FeatureSelection[] = [
         ...registry.pools.flatMap((p) => poolFeaturesNaming(p, a.id).map((feature) => ({ feature, key: null, pool: p.id }))),
-        ...registry.keys.filter((k) => k.status !== 'revoked').flatMap((k) => keyFeaturesNaming(k, a.id).map((feature) => ({ feature, key: k.id, pool: k.poolId }))),
+        ...serving.flatMap((k) => keyFeaturesNaming(k, a.id).map((feature) => ({ feature, key: k.id, pool: k.poolId }))),
       ].sort((x, y) => byteOrder(x.pool, y.pool) || keyOrder(x.key, y.key) || byteOrder(x.feature, y.feature));
       if (named.length === 0) return [];
       const obstacle = a.kind === 'oauth' ? featureObstacleOf(a, at) : null;
@@ -116,6 +117,7 @@ export const featureAccountUnavailableOf = (
       ];
     })
     .sort(bySinceThenSubject);
+};
 
 /**
  * A pool's exhaustion as the reader dates it from the rows: the first exhausted answer after the pool's last success,

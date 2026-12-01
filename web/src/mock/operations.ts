@@ -712,12 +712,8 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
         : spec.companion === 'silent'
           ? ago(rng.int(12, 150) * MINUTE)
           : null,
-    keepalive: {
-      // Filled in from the recipes below, so a row and its agents cannot disagree.
-      agentId: null,
-      cause: null,
-      nextProbeAt: null,
-    },
+    // Filled in from the recipes below, so a row and its agents cannot disagree.
+    keepalive: noRecipe(),
     // Set from the row's index rather than drawn, so the rows after this one keep their rolls: a reporting mod saw the
     // person seconds ago, a silent one when it last reported, and a session no mod registered has no presence.
     presenceAgeSeconds: spec.companion === 'reporting' ? 4 + ((i * 17) % 50) : spec.companion === 'silent' ? 900 + i * 60 : null,
@@ -856,9 +852,10 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
     const drawnLast = rolled ?? ago(3 * MINUTE + 30_000);
     const lastRequestAt = seeded !== undefined && Date.parse(seeded) > Date.parse(drawnLast) ? seeded : drawnLast;
     const accountId = j === 0 ? pin.accountId : sub?.accountId ?? pin.accountId;
+    const unarmed = cause === 'awaiting_cache_evidence' || cause === 'session_opted_out';
     // The engine holds no measured TTL from an agent's first request, or from a selection on another account, to the
     // next answer with cache evidence, and none at all for a recipe that never armed. The router sends 0 for each.
-    const ttlSeconds = cause === 'awaiting_cache_evidence' || cause === 'session_opted_out' ? 0 : model.includes('haiku') ? 300 : 3_600;
+    const ttlSeconds = unarmed ? 0 : model.includes('haiku') ? 300 : 3_600;
     // Main reads its session's lifecycle word, a subagent whose park ran out is still parked, and the others are busy.
     const agentState: Lifecycle = j === 0 ? mainState : cause === 'parked_limit' ? 'parked' : 'busy';
     // The two parked mains: one on a background command with its deadline, one on a wakeup three days out. Neither
@@ -870,7 +867,7 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
     // session holds the cache warming off. A probe in flight was dispatched at its due time, which the engine records
     // as the last probe. The rest were probed minutes ago.
     const writtenProbe = fixedAgents?.[j].lastProbeMinutes;
-    const lastProbeAt = writtenProbe !== undefined ? ago(writtenProbe * MINUTE) : cause === 'awaiting_cache_evidence' || cause === 'session_opted_out' ? null : cause === 'probing' ? ago(PROBE_IN_FLIGHT_MS) : ago((((i * 3 + j) % 4) + 1) * MINUTE);
+    const lastProbeAt = writtenProbe !== undefined ? ago(writtenProbe * MINUTE) : unarmed ? null : cause === 'probing' ? ago(PROBE_IN_FLIGHT_MS) : ago((((i * 3 + j) % 4) + 1) * MINUTE);
     const probesToday = lastProbeAt === null ? 0 : ((i * 7 + j * 3) % 9) + 1;
     // A line held for its probe's 429 was scheduled before that probe, so its draw is taken and set aside, and the rows
     // after it keep their rolls. A line held for its pool's answer takes none, since the stream takes no draw at its
@@ -975,11 +972,11 @@ const KEPT_STATES: ReadonlySet<RecipeState> = new Set<RecipeState>(['held', 'pau
  */
 const summaryOf = (sessionId: string): Session['keepalive'] => {
   const own = RECIPES.filter((r) => r.sessionId === sessionId);
-  const scheduled = own.flatMap((r) => (r.nextProbeAt === null ? [] : [r.nextProbeAt])).sort();
+  const nextProbeAt = own.flatMap((r) => (r.nextProbeAt === null ? [] : [r.nextProbeAt])).sort()[0] ?? null;
+  if (own.some((r) => r.cause === 'session_opted_out')) return { agentId: null, cause: 'session_opted_out', nextProbeAt };
   const kept = own.filter((r) => KEPT_STATES.has(r.state));
   const standing = kept.find((r) => r.agentId === 'main') ?? kept.reduce<KeepaliveRecipe | undefined>((newest, r) => (newest === undefined || (r.lastRequestAt ?? '') > (newest.lastRequestAt ?? '') ? r : newest), undefined);
-  const optedOut = own.some((r) => r.cause === 'session_opted_out');
-  return { agentId: optedOut ? null : (standing?.agentId ?? null), cause: optedOut ? 'session_opted_out' : (standing?.cause ?? null), nextProbeAt: scheduled[0] ?? null };
+  return { agentId: standing?.agentId ?? null, cause: standing?.cause ?? null, nextProbeAt };
 };
 
 for (const pin of SESSIONS) {

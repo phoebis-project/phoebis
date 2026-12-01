@@ -340,7 +340,7 @@ const aheadOf = (at: string | null | undefined, now: number): number | null => {
 
 /** The span inside which two resets read as one reset, the router's `RESET_SLACK_MS` (crates/routing/src/task.rs),
  *  inclusive at the bound. */
-const RESET_SLACK_MS = MINUTE;
+export const RESET_SLACK_MS = MINUTE;
 
 /** The soonest future reset over the rows the card draws, its three windows and a seat's spend window, with every row
  *  whose reset lies within `RESET_SLACK_MS` after it, in the card's order, so the card marks each. A model week the

@@ -1,6 +1,6 @@
 import type { AccountPatch, Api, CreateGuardrailInput, CreateKeyInput, CreatePoolInput, KeyInput, PoolInput } from '@/api/client';
 import type { GuardrailInput, GuardrailPatch, GuardrailRange, GuardrailTestInput, OverviewRange } from '@/api/client';
-import { decodeLimitResets, decodeResetUse, decodeSettings, keyStatusOf, perFeature } from '@/api/decode';
+import { decodeLimitResets, decodeResetUse, decodeSettings, keyStatusOf, perFeature, strOrNull } from '@/api/decode';
 import { decodeStreamCut } from '@/api/decode';
 import { clientLeft } from '@/api/fold';
 import { ApiError, catalogUnion, noteBuild, slug } from '@/api/http';
@@ -15,7 +15,7 @@ import { keyFeaturesNaming, poolFeaturesNaming } from '@/lib/accountUses';
 import { type Clock, wallClock } from '@/lib/clock';
 import { has, lookup } from '@/lib/counts';
 import { foldClassifier, foldEffort, foldRequestClass, foldSpeed, servedMissReason, servingResponse } from '@/lib/dimensions';
-import { tokensTotal } from '@/lib/format';
+import { keyGenerationOf, tokensTotal } from '@/lib/format';
 import { modelRulesRefusal, poolWarnings, type NumericKeepaliveKey } from '@/lib/forms';
 import { matchesPattern } from '@/lib/pattern';
 import { matchesPattern as matchesModelPattern, processRules } from '@/lib/patterns';
@@ -23,8 +23,8 @@ import { MODEL_SCOPE_PREFIX, accountStatusOf, flagOf, readWindows, withholdsWind
 import { compareOrderKeys, compareRequests, orderKeyOf, requestOrder, type OrderKey } from '@/lib/requests';
 import { movedFrom } from '@/lib/routingLog';
 import { WINDOW_HOURS, WINDOW_KEY } from '@/lib/windows';
-import { ACCOUNTS, NO_CREDENTIAL, QUOTA_HISTORY, USAGE_HOLD_SENTENCE, USAGE_RATE_LIMITED_IDS, accountById, blankAccountRow, cleanPollAt, featureGrantsOf, lastReadingOf, usageOf } from './accounts';
-import { RECONCILIATIONS, breakdownOf, burnOf, placementsOf, reconciliationsOf, refusalCategoriesOf, reportedFromOf, rewritesOf, selectsKey, seriesOf, unusedAllowanceOf, wholeHoursOf } from './analytics';
+import { ACCOUNTS, NO_CREDENTIAL, QUOTA_HISTORY, USAGE_RATE_LIMITED_IDS, accountById, blankAccountRow, cleanPollAt, featureGrantsOf, lastReadingOf, rateLimitedPoll, usageOf } from './accounts';
+import { RECONCILIATIONS, breakdownOf, burnOf, passesRequestMembers, placementsOf, reconciliationsOf, refusalCategoriesOf, reportedFromOf, rewritesOf, seriesOf, unusedAllowanceOf, wholeHoursOf } from './analytics';
 import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpiringOf } from './attention';
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, repeatedId, sameConditions, withAttachments } from './guardrails';
@@ -92,6 +92,7 @@ const PAIRING_NOT_FOUND = 'pairing session not found';
 const POLL_UNREAD = 'the poll has not read this account yet';
 const POOL_STALE = 'the pool changed while it was being edited, so reload and try again';
 const POOL_TAKEN = 'a pool with this id exists';
+const STORE_BUSY = 'store busy';
 
 /** Strictly later than the stamp it replaces, as the route's fence stamps, so a save inside one millisecond still
  * moves it and an edit read before it cannot pass. */
@@ -349,13 +350,14 @@ function accountHours(): AccountRollup[] {
       fold(movedFrom(e), at, { migratedOut: 1 });
     }
     // The router reads an announcement that names no scope as the account's own cooldown.
-    if (e.kind === 'cooldown_set' && folds(e.accountId) && typeof e.detail.until === 'number') spans.set(e.accountId, [...(spans.get(e.accountId) ?? []), { scope: typeof e.detail.scope === 'string' ? e.detail.scope : 'account', setAt: at, until: e.detail.until }]);
+    if (e.kind === 'cooldown_set' && folds(e.accountId) && typeof e.detail.until === 'number') spans.set(e.accountId, [...(spans.get(e.accountId) ?? []), { scope: strOrNull(e.detail.scope) ?? 'account', setAt: at, until: e.detail.until }]);
   }
   // The ledger stores no account hour that holds nothing.
   for (const [accountId, rows] of spans) for (const [hour, seconds] of cooldownSecondsByHour(rows)) if (seconds > 0) fold(accountId, hour, { cooldownSeconds: seconds });
   return [...hours.values()];
 }
 const ACCOUNT_HOURS = accountHours();
+const REPORTED_FROM = reportedFromOf(ALL_ROLLUPS);
 
 const NO_REQUESTS = new Map<string, RequestLog>();
 /**
@@ -377,6 +379,7 @@ const ledger = () => {
     quotaHistory: empty ? [] : QUOTA_HISTORY,
     reconciliations: empty ? [] : RECONCILIATIONS,
     recipes: empty ? [] : RECIPES,
+    reportedFrom: empty ? null : REPORTED_FROM,
     requestById: empty ? NO_REQUESTS : requestById,
     requests: empty ? [] : REQUESTS,
     rollups: empty ? [] : ALL_ROLLUPS,
@@ -458,14 +461,7 @@ const keyIdsOf = (keys: readonly Pick<ApiKey, 'id' | 'poolId'>[], poolId: string
 const poolPins = (p: Pick<Pool, 'id'>, keys: readonly Pick<ApiKey, 'id' | 'poolId'>[]): number => pinsUnderPool(keyIdsOf(keys, p.id));
 
 function matchesQuery(r: RequestLog, q: RequestQuery, live: Map<string, number>): boolean {
-  // A request the router never attributed to a key matches the reserved id alone.
-  if (q.keyIds?.length && !q.keyIds.some((k) => selectsKey(k, { keyGeneration: r.keyGeneration, keyId: r.keyId ?? '-' }, live))) return false;
-  // The route reaches a request filed under no pool through the `-` selector, as the rollups file it.
-  if (q.poolIds?.length && !q.poolIds.includes(r.poolId ?? '-')) return false;
-  // The route files a request no attempt served under the unattributed id, as the rollups do.
-  if (q.accountIds?.length && !q.accountIds.includes(r.accountId ?? '-')) return false;
-  // The route compares the lowercased selection against the canonical id, never the client's spelling.
-  if (q.models?.length && !q.models.some((m) => m.toLowerCase() === r.canonicalModel)) return false;
+  if (!passesRequestMembers(r, q, live)) return false;
   if (q.statuses?.length && (r.status === null || !q.statuses.includes(r.status))) return false;
   if (q.outcomes?.length && !q.outcomes.includes(r.outcome)) return false;
   if (q.kind && r.kind !== q.kind) return false;
@@ -652,9 +648,12 @@ export class MockApi implements Api {
    * harness runs it apart from the wall clock that the routing log's default range ends at.
    */
   private landDrops() {
+    if (this.waitingDrops.length === 0) return;
     const at = mockClock.now();
-    const due = this.waitingDrops.filter((d) => d.at <= at);
-    this.waitingDrops = this.waitingDrops.filter((d) => d.at > at);
+    const due: typeof this.waitingDrops = [];
+    const kept: typeof this.waitingDrops = [];
+    for (const d of this.waitingDrops) (d.at <= at ? due : kept).push(d);
+    this.waitingDrops = kept;
     for (const d of due) this.writeEvent('window_dropped', d.accountId, null, d.at, d.detail);
   }
 
@@ -862,8 +861,7 @@ export class MockApi implements Api {
       const read = iso(at);
       if (USAGE_RATE_LIMITED_IDS.has(id)) {
         const hold = iso(at + FIRST_BACKOFF_MS);
-        const poll = { backoffSince: read, lastAttemptAt: read, lastCleanAt: null, lastError: USAGE_HOLD_SENTENCE, lastOutcome: 'rate_limited' as const, nextAttemptAt: hold, rateLimitedInARow: 1 };
-        this.putAccount({ ...a, usage: a.usage && { ...a.usage, heldUntil: hold, poll } });
+        this.putAccount({ ...a, usage: a.usage && { ...a.usage, ...rateLimitedPoll({ backoffSince: read, inARow: 1, lastAttemptAt: read, lastCleanAt: null, nextAttemptAt: hold }) } });
         continue;
       }
       const usage = a.usage && { ...a.usage, error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) };
@@ -1256,8 +1254,8 @@ export class MockApi implements Api {
   }
 
   getAnalyticsSeries(query: AnalyticsQuery) {
-    const { rollups } = ledger();
-    return latency({ inputTransformationsReportedFrom: reportedFromOf(rollups), points: seriesOf(rollups, query) });
+    const { reportedFrom, rollups } = ledger();
+    return latency({ inputTransformationsReportedFrom: reportedFrom, points: seriesOf(rollups, query) });
   }
 
   /**
@@ -1439,7 +1437,7 @@ export class MockApi implements Api {
   }
 
   getSettings() {
-    if (settingsFail()) return Promise.reject(new ApiError(503, 'store busy', null));
+    if (settingsFail()) return Promise.reject(new ApiError(503, STORE_BUSY, null));
     return latency(this.settings);
   }
 
@@ -1526,7 +1524,7 @@ export class MockApi implements Api {
     const dir = query.dir ?? 'desc';
     const cursor = query.cursor === undefined ? undefined : cursorKeyOf(query.cursor, order);
     if (cursor === null) return Promise.reject(new ApiError(400, 'cursor is <value>:<id>', null));
-    const live = new Map(this.registry().keys.map((k) => [k.id, Date.parse(k.createdAt)]));
+    const live = new Map(this.registry().keys.map((k) => [k.id, keyGenerationOf(k)]));
     // The newest stamp is over the rows the query's filters admit, its `to` included, with its `landedAfter` as the
     // floor and capped at its `to` unless the query marks a fixed end, as the route reads it.
     const now = mockClock.now();
@@ -1552,7 +1550,7 @@ export class MockApi implements Api {
   }
 
   listSessions() {
-    if (sessionsFail()) return Promise.reject(new ApiError(503, 'store busy', null));
+    if (sessionsFail()) return Promise.reject(new ApiError(503, STORE_BUSY, null));
     return latency(sessionsListedAt(NOW, this.registry().sessions, this.settings.sessions.nonCompanionIdleSeconds, writtenBy(mockClock.now()), ledger().routingEvents));
   }
 

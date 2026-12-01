@@ -10,10 +10,10 @@ import { WASTED_PROBE_REASONS, emptyCacheMissReasons, emptyWastedProbeReasons } 
 import { anchorTier, equivalentIn, modelWeeks, pricedWindow, shareIn, tableAt, tierCapacity, type CostWindow, type Usage } from '@/lib/costs';
 import { addCounts, emptyCounts, groupInto } from '@/lib/counts';
 import { foldRequestClass, servingResponse } from '@/lib/dimensions';
-import { byteOrder, earlierHolderLabel, keyLifetime, placementHit } from '@/lib/format';
+import { byteOrder, earlierHolderLabel, keyGenerationOf, keyLifetime, placementHit } from '@/lib/format';
 import { mergeHistograms, quartet } from '@/lib/histogram';
 import { matchesPattern } from '@/lib/pattern';
-import { endOf } from '@/lib/quota';
+import { RESET_SLACK_MS, endOf } from '@/lib/quota';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
 import { keyById } from './pools';
@@ -127,6 +127,9 @@ export interface HourlyRollup {
   wastedProbeUsd: number;
 }
 
+/** The story's standing keys by id with each one's generation, which a bare selector and the key grouping read. */
+const LIVE_KEYS: ReadonlyMap<string, number> = new Map([...keyById.values()].map((k) => [k.id, keyGenerationOf(k)]));
+
 const GROUP_KEY: Record<AnalyticsGroupBy, (r: HourlyRollup) => string> = {
   account: (r) => r.accountId,
   all: () => 'all',
@@ -136,8 +139,7 @@ const GROUP_KEY: Record<AnalyticsGroupBy, (r: HourlyRollup) => string> = {
   key: (r) => {
     // What the router never attributed is one group whatever the generation column says.
     if (r.keyId === '-') return r.keyId;
-    const live = keyById.get(r.keyId);
-    return live && Date.parse(live.createdAt) === r.keyGeneration ? r.keyId : keyLifetime(r.keyId, r.keyGeneration);
+    return LIVE_KEYS.get(r.keyId) === r.keyGeneration ? r.keyId : keyLifetime(r.keyId, r.keyGeneration);
   },
   kind: (r) => r.kind,
   model: (r) => r.model,
@@ -148,19 +150,17 @@ const GROUP_KEY: Record<AnalyticsGroupBy, (r: HourlyRollup) => string> = {
 };
 
 /**
- * The route's `keys=` rule over a row whose missing key reads `-`: `<id>@<generation>` names one lifetime, a bare id
+ * The route's `keys=` rule over a row, a missing key reading as `-`: `<id>@<generation>` names one lifetime, a bare id
  * the live key's, and `-` the rows that the router never attributed. The reserved id has no generation, so
  * `-@<generation>` names no row, as the router's filter answers. `live` holds each standing key's generation.
  */
-export function selectsKey(selector: string, r: Pick<HourlyRollup, 'keyGeneration' | 'keyId'>, live: ReadonlyMap<string, number>): boolean {
-  if (selector === '-') return r.keyId === '-';
-  if (r.keyId === '-') return false;
-  if (selector.includes('@')) return keyLifetime(r.keyId, r.keyGeneration) === selector;
-  return r.keyId === selector && live.get(selector) === r.keyGeneration;
+function selectsKey(selector: string, r: { keyGeneration: number; keyId: string | null }, live: ReadonlyMap<string, number>): boolean {
+  const keyId = r.keyId ?? '-';
+  if (selector === '-') return keyId === '-';
+  if (keyId === '-') return false;
+  if (selector.includes('@')) return keyLifetime(keyId, r.keyGeneration) === selector;
+  return keyId === selector && live.get(selector) === r.keyGeneration;
 }
-
-/** The story's standing keys by id with each one's generation, which a bare selector reads. */
-const LIVE_KEYS: ReadonlyMap<string, number> = new Map([...keyById.values()].map((k) => [k.id, Date.parse(k.createdAt)]));
 
 /**
  * Whether a row falls on the side the funding filter keeps, as the route reads it off the row's own funding: `plan` is
@@ -222,18 +222,29 @@ function costSharesOf(plan: HourlyRollup[]): Record<string, number> {
  *  together the read the requests paid instead. */
 const keptUsageOf = (r: HourlyRollup): Usage => ({ cacheRead: keptWarmTokens(r.keptWarm), cacheWrite1h: r.keptWarm.tokens1h, cacheWrite5m: r.keptWarm.tokens5m, input: 0, output: 0 });
 
+const NO_USAGE: Usage = { cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0 };
+
+/** The usage of the listed kinds of `u` alone, every other kind at zero. */
+const partOf = (u: Usage, ...kinds: (keyof Usage)[]): Usage => {
+  const part = { ...NO_USAGE };
+  for (const k of kinds) part[k] = u[k];
+  return part;
+};
+
 const TOKEN_KINDS: Record<Exclude<keyof CostSplit, 'thinking'>, (u: Usage) => Usage> = {
-  cacheRead: (u) => ({ cacheRead: u.cacheRead, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0 }),
-  cacheWrite: (u) => ({ cacheRead: 0, cacheWrite1h: u.cacheWrite1h, cacheWrite5m: u.cacheWrite5m, input: 0, output: 0 }),
-  cacheWrite1h: (u) => ({ cacheRead: 0, cacheWrite1h: u.cacheWrite1h, cacheWrite5m: 0, input: 0, output: 0 }),
-  cacheWrite5m: (u) => ({ cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: u.cacheWrite5m, input: 0, output: 0 }),
-  input: (u) => ({ cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: u.input, output: 0 }),
-  output: (u) => ({ cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: u.output }),
+  cacheRead: (u) => partOf(u, 'cacheRead'),
+  cacheWrite: (u) => partOf(u, 'cacheWrite1h', 'cacheWrite5m'),
+  cacheWrite1h: (u) => partOf(u, 'cacheWrite1h'),
+  cacheWrite5m: (u) => partOf(u, 'cacheWrite5m'),
+  input: (u) => partOf(u, 'input'),
+  output: (u) => partOf(u, 'output'),
 };
 
 /** The rows' figures, priced once: neither a row nor the cost model changes after load, and a hand-built row is a key
  *  of its own. */
 const pricedRows = new WeakMap<HourlyRollup, Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null>>();
+/** The figures each row of freed classifier calls shares, frozen since the callers only read a row's record. */
+const FREED_FIGURES: Readonly<Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null>> = Object.freeze({ ...emptySplit(), keptRead: 0, keptWrite: 0 });
 const fiveHourRows = new WeakMap<HourlyRollup, number | null>();
 const tierRows = new WeakMap<HourlyRollup, Record<'equivalent' | 'fable' | 'fiveHour', Record<string, number | null>>>();
 
@@ -245,7 +256,7 @@ const tierRows = new WeakMap<HourlyRollup, Record<'equivalent' | 'fable' | 'five
  * reads zero on each figure, as the route answers it.
  */
 function figuresOf(r: HourlyRollup): Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null> {
-  if (freedPart(r)) return { ...emptySplit(), keptRead: 0, keptWrite: 0 };
+  if (freedPart(r)) return FREED_FIGURES;
   const known = pricedRows.get(r);
   if (known) return known;
   const inside = bandAt(r.model, Date.parse(r.hour));
@@ -262,7 +273,7 @@ function figuresOf(r: HourlyRollup): Record<keyof CostSplit | 'keptRead' | 'kept
     keptRead: figure(TOKEN_KINDS.cacheRead(kept)),
     keptWrite: figure(TOKEN_KINDS.cacheWrite(kept)),
     output: figure(TOKEN_KINDS.output(usage)),
-    thinking: figure({ cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: r.tokens.thinking }),
+    thinking: figure({ ...NO_USAGE, output: r.tokens.thinking }),
   };
   pricedRows.set(r, figures);
   return figures;
@@ -282,13 +293,14 @@ function equivalentsOfGroup(countedPlan: HourlyRollup[], probePlan: HourlyRollup
   let write: number | null = 0;
   let saving: number | null = 0;
   const split: CostSplit = emptySplit();
+  const kinds = Object.keys(split) as (keyof CostSplit)[];
   for (const r of countedPlan) {
     if (tokensIn(r) > 0) {
       cost = plus(cost, r.equivalent);
       const figures = figuresOf(r);
       read = plus(read, figures.cacheRead);
       write = plus(write, figures.cacheWrite);
-      for (const kind of Object.keys(split) as (keyof CostSplit)[]) split[kind] += figures[kind] ?? 0;
+      for (const kind of kinds) split[kind] += figures[kind] ?? 0;
     }
     if (keptWarmTokens(r.keptWarm) > 0) {
       const { keptRead, keptWrite } = figuresOf(r);
@@ -841,6 +853,22 @@ export function rewritesOf(rollups: AccountRollup[], requests: RequestLog[], eve
 }
 
 /**
+ * Whether a request row passes the account, key, pool and model filters as both request routes match a row, an empty or
+ * missing list passing every row. `live` holds each standing key's generation.
+ */
+export function passesRequestMembers(r: RequestLog, q: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'models' | 'poolIds'>, live: ReadonlyMap<string, number>): boolean {
+  // The route files a request no attempt served under the unattributed id, as the rollups do.
+  if (q.accountIds?.length && !q.accountIds.includes(r.accountId ?? '-')) return false;
+  // A request the router never attributed to a key matches the reserved id alone.
+  if (q.keyIds?.length && !q.keyIds.some((selector) => selectsKey(selector, r, live))) return false;
+  // The route reaches a request filed under no pool through the `-` selector, as the rollups file it.
+  if (q.poolIds?.length && !q.poolIds.includes(r.poolId ?? '-')) return false;
+  // The route compares the lowercased selection against the canonical id, never the client's spelling.
+  if (q.models?.length && !q.models.some((m) => m.toLowerCase() === r.canonicalModel)) return false;
+  return true;
+}
+
+/**
  * Whether a request row passes the account, key, pool, model and pattern filters as the request routes match a row:
  * the serving attempt's account, with a request no attempt served under the unattributed id as the request log files
  * it, the key by the selector rule, the pool with a request filed under none under `-`, the canonical model, and a
@@ -848,10 +876,7 @@ export function rewritesOf(rollups: AccountRollup[], requests: RequestLog[], eve
  * agent folded to its first product token, each `-` where the request named none.
  */
 function passesRequestFilters(r: RequestLog, q: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'keyIds' | 'models' | 'poolIds' | 'userAgents'>): boolean {
-  if (q.accountIds?.length && !q.accountIds.includes(r.accountId ?? '-')) return false;
-  if (q.keyIds?.length && !q.keyIds.some((selector) => selectsKey(selector, { keyGeneration: r.keyGeneration, keyId: r.keyId ?? '-' }, LIVE_KEYS))) return false;
-  if (q.poolIds?.length && !q.poolIds.includes(r.poolId ?? '-')) return false;
-  if (q.models?.length && !q.models.some((m) => m.toLowerCase() === r.canonicalModel)) return false;
+  if (!passesRequestMembers(r, q, LIVE_KEYS)) return false;
   if (q.userAgents?.length && !q.userAgents.some((p) => matchesPattern(p, agentTokenOf(r.userAgent)))) return false;
   if (q.clients?.length && !q.clients.some((p) => matchesPattern(p, foldRequestClass(r.client)))) return false;
   return true;
@@ -1061,9 +1086,6 @@ function dropSource(drop: EventSeed, window: string, utilization: number, events
   if (wholePoints(utilization) >= wholePoints(WINDOW_DROP_MARGIN)) return null;
   return (drop.detail as DropDetail).pair_changed ? 'plan_changed' : 'claim';
 }
-
-/** The router's bound on how far two sources' instants of one reset part (`RESET_SLACK_MS`). */
-const RESET_SLACK_MS = 60_000;
 
 /** One window's rows in the route's order: the weeks newest first, a week being the rows of one reset by the router's
  *  test (`same_reset`), and a week's rows by their observation, newest first. */

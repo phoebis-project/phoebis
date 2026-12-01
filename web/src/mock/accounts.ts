@@ -86,7 +86,7 @@ export const SUNSET_FLAGGED_AGO = 4 * HOUR;
 export const SUNSET_WEEK_RESETS_IN = 4 * DAY - SUNSET_END_AGO;
 
 /** The router's hold sentence for a 429 of the usage endpoint, which names the endpoint alone. */
-export const USAGE_HOLD_SENTENCE = 'the usage endpoint rate-limited the account';
+const USAGE_HOLD_SENTENCE = 'the usage endpoint rate-limited the account';
 
 /**
  * The poll snapshots the story writes by hand for its paired rows, by account id, each a function of the row. Above the
@@ -101,19 +101,13 @@ const SNAPSHOT_OF: Readonly<Record<string, (a: Pick<Account, 'id'>) => QuotaSnap
   // while the windows of the last clean read still answer.
   reserve: (a) => failedSinceClean(a.id, RESERVE_CLEAN_AGO, ago(RESERVE_POLLED_AGO), 'usage request rejected with status 503'),
   // Past thirty minutes of 429s, so the poll_backoff condition holds for this one.
-  secondary: (a) => {
-    // The deadline rides the snapshot as the poll's next attempt.
-    const nextAttemptAt = ahead(4 * MINUTE);
-    const lastError = USAGE_HOLD_SENTENCE;
-    return {
-      ...QUOTA_SNAPSHOT_SAMPLE,
-      accountId: a.id,
-      error: null,
-      fetchedAt: ago(47 * MINUTE),
-      heldUntil: nextAttemptAt,
-      poll: { backoffSince: ago(42 * MINUTE), lastAttemptAt: ago(11 * MINUTE), lastCleanAt: ago(47 * MINUTE), lastError, lastOutcome: 'rate_limited', nextAttemptAt, rateLimitedInARow: 6 },
-    };
-  },
+  secondary: (a) => ({
+    ...QUOTA_SNAPSHOT_SAMPLE,
+    accountId: a.id,
+    error: null,
+    fetchedAt: ago(47 * MINUTE),
+    ...rateLimitedPoll({ backoffSince: ago(42 * MINUTE), inARow: 6, lastAttemptAt: ago(11 * MINUTE), lastCleanAt: ago(47 * MINUTE), nextAttemptAt: ahead(4 * MINUTE) }),
+  }),
   // The poll sends an account whose plan ended no usage request, so it has asked sunset nothing since the flag: the
   // read that set it stands as the last attempt, under the words the usage service records for the pause, while the
   // snapshot keeps the reading of the last clean poll before the end.
@@ -127,11 +121,10 @@ const SNAPSHOT_OF: Readonly<Record<string, (a: Pick<Account, 'id'>) => QuotaSnap
 const SPEND_RESET_ESTIMATE = endOfMonth(NOW);
 
 /**
- * A story account as written: the account view's shape, its subscription's plan word left to the final map, the scopes
- * of its stored sign-in where they are not the login's, which no route answers and the grants read, and whether its
- * usage endpoint rate-limits it, which no route answers either and the first poll behind a confirm reads.
+ * A story account as written: the account view's shape, its subscription's plan word left to the final map, and the
+ * scopes of its stored sign-in where they are not the login's, which no route answers and the grants read.
  */
-type Seed = Omit<Account, 'subscription'> & { scopes?: readonly string[]; subscription: Omit<Subscription, 'plan'> | null; usageRateLimited?: true };
+type Seed = Omit<Account, 'subscription'> & { scopes?: readonly string[]; subscription: Omit<Subscription, 'plan'> | null };
 
 /** The credential of a row that holds no token. */
 export const NO_CREDENTIAL: Account['credential'] = { accessTokenExpiresAt: null, lastError: null, lastRefreshAt: null, quarantined: false, refreshTokenExpiresAt: null };
@@ -181,6 +174,7 @@ const CONTRACT_SUBSCRIPTION: Omit<Subscription, 'plan'> = { billingType: 'stripe
 const STRETCH_DEMAND = 0.1286;
 const STRETCH_RESET = clock(15, 29);
 const STRETCH_SINCE = clock(13, 48);
+const STRETCH_SPEED = 0.5;
 const STRETCH_THRESHOLD_MS = 1_800_000;
 
 // Each plan label derives from the entry's subscription by the decoder's own rule, so the mock and the served
@@ -260,8 +254,6 @@ const SEEDS = [
       refreshTokenExpiresAt: ahead(31 * DAY),
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_pro', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: ago(30 * DAY), trialEndsAt: ahead(8 * DAY), endsAt: ahead(5 * DAY) },
-    // The 429s of its poll's snapshot go on past a confirm, so the first poll behind one meets a 429 too.
-    usageRateLimited: true,
     requests: { last24h: 0, last7d: 0, lifetime: 1_140 },
     cooldowns: [
       {
@@ -323,7 +315,7 @@ const SEEDS = [
     email: 'operator+studio@example.com',
     status: 'ready',
     routingEnabled: true,
-    windows: [{ ...win('5h', 0.887, 59 * MINUTE, 40_000, 0.0643), demand: STRETCH_DEMAND }, win('7d', 0.27, 4 * DAY + 9 * HOUR + 20 * MINUTE)],
+    windows: [{ ...win('5h', 0.887, STRETCH_RESET - NOW, 40_000, STRETCH_DEMAND * STRETCH_SPEED), demand: STRETCH_DEMAND }, win('7d', 0.27, 4 * DAY + 9 * HOUR + 20 * MINUTE)],
     fableWindow: win('7d_fable', 0.19, 4 * DAY + 9 * HOUR + 20 * MINUTE),
     extraUsage: null,
     fastLane: null,
@@ -342,7 +334,7 @@ const SEEDS = [
       holdMs: 120_000,
       ramp: 1,
       since: iso(STRETCH_SINCE),
-      speed: 0.5,
+      speed: STRETCH_SPEED,
       stretchMs: 2_520_000,
       // The read of 14:05 above: 0.86 plus 54 minutes of the demand to 14:59, the reset less the threshold.
       stretchProjection: 0.86 + (STRETCH_DEMAND * (STRETCH_RESET - STRETCH_THRESHOLD_MS - clock(14, 5))) / HOUR,
@@ -701,7 +693,7 @@ function resolvedPlan(a: Pick<Seed, 'subscription' | 'usageBased'>): PlanWord | 
 /** Each row's last reading as the final map builds it, ahead of the state's withholding. */
 const READINGS = new Map<string, Pick<Account, 'fableWindow' | 'windows'>>();
 
-export const ACCOUNTS: Account[] = SEEDS.map(({ scopes, usageRateLimited, ...a }: Seed) => {
+export const ACCOUNTS: Account[] = SEEDS.map(({ scopes, ...a }: Seed) => {
   const subscription: Subscription | null = a.subscription && { ...a.subscription, plan: resolvedPlan(a) };
   // Standing in for the router, which answers each window's lead toward the earlier of its reset and the account's end,
   // and none for a window with no share.
@@ -730,8 +722,12 @@ export const lastReadingOf = (a: Account): Pick<Account, 'fableWindow' | 'window
 export const SAMPLED_WINDOWS: ReadonlyMap<string, RateLimitWindow[]> = new Map(SEEDS.map((s) => [s.id, readWindows(s)]));
 
 export const accountById = new Map(ACCOUNTS.map((a) => [a.id, a]));
-/** The ids of the story's accounts whose usage endpoint rate-limits them. */
-export const USAGE_RATE_LIMITED_IDS: ReadonlySet<string> = new Set(SEEDS.filter((s: Seed) => s.usageRateLimited === true).map((s) => s.id));
+/**
+ * The ids of the story's accounts whose usage endpoint rate-limits them, read off the rows as they load, since a
+ * confirm clears the live row's poll. The 429s of such a snapshot go on past a confirm, so the first poll behind one
+ * meets a 429 too.
+ */
+export const USAGE_RATE_LIMITED_IDS: ReadonlySet<string> = new Set(ACCOUNTS.filter((a) => a.usage?.poll?.lastOutcome === 'rate_limited').map((a) => a.id));
 /**
  * The unit a pin's burn reads on the account it sits on: dollars on an API key or a usage-based seat, which has no plan
  * window, else a share of the account's own window, and none on an account the registry lacks.
@@ -797,6 +793,15 @@ export function usageOf(a: Pick<Account, 'id' | 'kind' | 'status' | 'windows'>):
  */
 export function cleanPollAt(at: string): QuotaSnapshot['poll'] {
   return { backoffSince: null, lastAttemptAt: at, lastCleanAt: at, lastError: null, lastOutcome: 'clean', nextAttemptAt: null, rateLimitedInARow: 0 };
+}
+
+/**
+ * The hold and the poll standing a run of `inARow` 429s of the usage endpoint leaves: the hold's deadline rides the
+ * snapshot as the poll's next attempt. A declaration, since the account list above reads the snapshots while the module
+ * loads.
+ */
+export function rateLimitedPoll({ backoffSince, inARow, lastAttemptAt, lastCleanAt, nextAttemptAt }: { backoffSince: string; inARow: number; lastAttemptAt: string; lastCleanAt: string | null; nextAttemptAt: string }): Pick<QuotaSnapshot, 'heldUntil' | 'poll'> {
+  return { heldUntil: nextAttemptAt, poll: { backoffSince, lastAttemptAt, lastCleanAt, lastError: USAGE_HOLD_SENTENCE, lastOutcome: 'rate_limited', nextAttemptAt, rateLimitedInARow: inARow } };
 }
 
 const SAMPLE_STEP = 5 * MINUTE;
