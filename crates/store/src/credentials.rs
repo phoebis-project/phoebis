@@ -1082,13 +1082,13 @@ impl Store {
     /// Reads the account's row and its credential bundle and opens the refresh attempt under their lineage, in one
     /// transaction. `reads_bundle` says whether the row lets the refresh go on to its bundle: where it declines, the
     /// method answers the row with no bundle and `Declined` and reads no credential, so a bundle that cannot be read
-    /// hides no refusal that the row alone decides. `open` says whether the row and the bundle let the refresh go on.
-    /// Both run under the store's lock, so they read no store.
+    /// hides no refusal that the row alone decides. `open` says whether the bundle lets the refresh go on. Both run
+    /// under the store's lock, so they read no store.
     pub fn read_for_refresh(
         &self,
         account_id: &str,
         reads_bundle: impl FnOnce(&AccountRow) -> bool,
-        open: impl FnOnce(&AccountRow, &CredentialBundle) -> bool,
+        open: impl FnOnce(&CredentialBundle) -> bool,
     ) -> Result<Option<RefreshRead>, StoreError> {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -1103,7 +1103,7 @@ impl Store {
             }));
         }
         let bundle = credentials_in(&tx, &self.key, account_id)?;
-        let attempt = match bundle.as_ref().filter(|&bundle| open(&account, bundle)) {
+        let attempt = match bundle.as_ref().filter(|&bundle| open(bundle)) {
             Some(bundle) => open_attempt_in(&tx, &account, bundle, self.now_ms())?,
             None => RefreshAttempt::Declined,
         };

@@ -276,6 +276,25 @@ impl Read {
             Read::Inline => Ok(op(store)),
         }
     }
+
+    /// Runs `op` as `run` does. A panic of the read resumes on the caller, which it unwinds as a read on the caller's
+    /// own task would, so the one join error left is a hop that the runtime cannot run.
+    async fn run_resuming<T, F>(
+        self,
+        store: &Arc<Store>,
+        op: F,
+    ) -> Result<T, tokio::task::JoinError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Store) -> T + Send + 'static,
+    {
+        self.run(store, op).await.map_err(|error| {
+            if error.is_panic() {
+                std::panic::resume_unwind(error.into_panic())
+            }
+            error
+        })
+    }
 }
 
 /// A bundle the manager read or committed, under its lineage.
@@ -441,17 +460,12 @@ impl CredentialManager {
                 // The record reads and writes the store, so it runs where `read` says. The span is entered inside the
                 // closure, so the warning keeps the caller's span on a blocking thread too.
                 let span = tracing::Span::current();
-                let recorded = read
-                    .run(&self.inner.store, move |store| {
+                let _ = read
+                    .run_resuming(&self.inner.store, move |store| {
                         let _entered = span.enter();
                         record_failure(store, &id, incarnation, &message);
                     })
                     .await;
-                if let Err(error) = recorded {
-                    if error.is_panic() {
-                        std::panic::resume_unwind(error.into_panic());
-                    }
-                }
                 Err(failure)
             }
         }
@@ -524,13 +538,10 @@ impl CredentialManager {
         // sign-in's too. The next round reads the row again: it refuses a call of an earlier sign-in, and a call of the
         // current one joins or starts anew, since the finished refresh has left the in-flight map by then.
         let token = loop {
-            let id = account.id.clone();
             // On a blocking thread, as the acquisition's read: a leg's worker serves other requests rather than wait
             // on the store's connection.
-            let (stored, bundle) = forced_refresh_read(&self.inner.store, move |store| {
-                ready_account(store, &id, held)
-            })
-            .await?;
+            let (stored, bundle) =
+                forced_refresh_read(&self.inner.store, &account.id, held, ready_account).await?;
             if bundle.generation > rejected_generation {
                 break access_token(&stored, &bundle);
             }
@@ -544,11 +555,7 @@ impl CredentialManager {
                 Err((error, _)) => return Err(error),
             }
         };
-        let id = account.id.clone();
-        forced_refresh_read(&self.inner.store, move |store| {
-            still_signed_in(store, &id, held)
-        })
-        .await?;
+        forced_refresh_read(&self.inner.store, &account.id, held, still_signed_in).await?;
         if token.generation <= rejected_generation {
             return Err(AcquireError::NotRefreshed);
         }
@@ -915,10 +922,7 @@ impl Inner {
         let read = self.store.read_for_refresh(
             account_id,
             |account| row_refusal(account, held).is_none(),
-            |account, bundle| {
-                row_refusal(account, held).is_none()
-                    && bundle_stop(bundle, held, observed_generation, backoff.as_ref()).is_none()
-            },
+            |bundle| bundle_stop(bundle, held, observed_generation).is_none() && backoff.is_none(),
         );
         // A failure names the sign-in of the row that the job read, as its token does, so a joined caller of another
         // sign-in can tell that the refresh was not its own.
@@ -930,7 +934,7 @@ impl Inner {
                 sign_in: held,
             })?;
         let sign_in = Some(read.account.sign_in());
-        self.refresh_row(account_id, read, epoch, observed_generation, held, backoff)
+        self.refresh_row(read, epoch, observed_generation, held, backoff)
             .await
             .map_err(|failure| Failed { failure, sign_in })
     }
@@ -939,7 +943,6 @@ impl Inner {
     /// ending.
     async fn refresh_row(
         &self,
-        account_id: &str,
         read: RefreshRead,
         epoch: u64,
         observed_generation: u64,
@@ -955,16 +958,16 @@ impl Inner {
             return Err(failure);
         }
         let bundle = bundle.ok_or(RefreshFailure::Unpaired)?;
-        match bundle_stop(&bundle, held, observed_generation, backoff.as_ref()) {
+        match bundle_stop(&bundle, held, observed_generation) {
             Some(BundleStop::Stale) => return Err(RefreshFailure::Stale),
             // Someone else finished a refresh between the caller's read and this job winning the slot, so the
             // stored bundle is already the answer. Rotating again would spend a refresh token that has just been
             // replaced. It replaces the entry the caller read too, or every later call would come back here.
             Some(BundleStop::Moved) => return self.publish(&account, bundle, epoch),
-            Some(BundleStop::HoldingOff(failure)) => {
-                return self.stored_or(&account, &bundle, failure)
-            }
             None => {}
+        }
+        if let Some(failure) = backoff {
+            return self.stored_or(&account, &bundle, failure);
         }
 
         let attempt = match attempt {
@@ -1013,7 +1016,7 @@ impl Inner {
                     account.incarnation,
                     RefreshCause::Transport.failed(Some(&error)),
                 );
-                self.arm_backoff(account_id, TRANSIENT_BACKOFF_MS, Armed::Refused);
+                self.arm_backoff(&account.id, TRANSIENT_BACKOFF_MS, Armed::Refused);
                 return self.stored_or(
                     &account,
                     &bundle,
@@ -1059,7 +1062,7 @@ impl Inner {
             self.resolve(attempt, account.incarnation, cause.failed(None));
             let asked = retry_after_ms(&head, (self.clock)(), MAX_NOT_BEFORE_MS);
             self.arm_backoff(
-                account_id,
+                &account.id,
                 match head.status {
                     500..=599 => asked.unwrap_or(0).max(SERVER_ERROR_BACKOFF_MS),
                     _ => asked.unwrap_or(TRANSIENT_BACKOFF_MS),
@@ -1101,7 +1104,7 @@ impl Inner {
         let now = (self.clock)();
         let fresh = token.into_bundle(now, &bundle.scopes);
         match self.store.commit_credentials(
-            account_id,
+            &account.id,
             account.incarnation,
             account.lifecycle_generation,
             Some(bundle.generation),
@@ -1305,8 +1308,6 @@ fn store_failure(error: StoreError) -> RefreshFailure {
 
 /// What a refresh's bundle decides where it does not let the refresh go on to its token request.
 enum BundleStop {
-    /// The backoff read ahead of the store holds, with the failure it answers.
-    HoldingOff(RefreshFailure),
     /// Another refresh committed since the caller read the bundle's generation.
     Moved,
     /// The bundle is of another lifecycle than the held sign-in's.
@@ -1327,14 +1328,12 @@ fn row_refusal(account: &AccountRow, held: Option<(u64, u64)>) -> Option<Refresh
     }
 }
 
-/// What the bundle decides for a refresh whose row lets it go on, in the job's order, or `None` where the refresh goes
-/// on to its token request. `backoff` is the answer of the backoff read ahead of the store. It reads nothing but its
-/// arguments, for the reason `row_refusal` gives.
+/// What the bundle decides for a refresh whose row lets it go on, in the job's order, or `None` where the bundle lets
+/// it go on. It reads nothing but its arguments, for the reason `row_refusal` gives.
 fn bundle_stop(
     bundle: &CredentialBundle,
     held: Option<(u64, u64)>,
     observed_generation: u64,
-    backoff: Option<&RefreshFailure>,
 ) -> Option<BundleStop> {
     // A bundle of another lifecycle than the held pair's beside a row of that pair is a credential that outlived its
     // row's sign-in, and its refresh token is not the call's to spend.
@@ -1344,7 +1343,7 @@ fn bundle_stop(
     if bundle.generation != observed_generation {
         return Some(BundleStop::Moved);
     }
-    backoff.cloned().map(BundleStop::HoldingOff)
+    None
 }
 
 /// The states that hand out no credential, refused before any bundle is read. A refresh answers its own failure
@@ -1404,25 +1403,29 @@ fn transport_before_write(error: &TransportError) -> bool {
     )
 }
 
-/// Runs a store read of a forced refresh on a blocking thread. A panic of the read resumes on the caller, which it
-/// unwinds as a read on the caller's own task would. A hop that the runtime cannot run, as at its shutdown, answers
-/// `Unavailable`.
-async fn forced_refresh_read<T, F>(store: &Arc<Store>, op: F) -> Result<T, AcquireError>
+/// A store read of a forced refresh, of the account id under the held sign-in.
+type ForcedRead<T> = fn(&Store, &str, (u64, u64)) -> Result<T, AcquireError>;
+
+/// Runs a store read of a forced refresh on a blocking thread. A hop that the runtime cannot run, as at its shutdown,
+/// answers `Unavailable`.
+async fn forced_refresh_read<T>(
+    store: &Arc<Store>,
+    account_id: &str,
+    held: (u64, u64),
+    read: ForcedRead<T>,
+) -> Result<T, AcquireError>
 where
     T: Send + 'static,
-    F: FnOnce(&Store) -> Result<T, AcquireError> + Send + 'static,
 {
-    match Read::Blocking.run(store, op).await {
-        Ok(read) => read,
-        Err(error) => {
-            if error.is_panic() {
-                std::panic::resume_unwind(error.into_panic());
-            }
+    let id = account_id.to_owned();
+    Read::Blocking
+        .run_resuming(store, move |store| read(store, &id, held))
+        .await
+        .unwrap_or_else(|error| {
             Err(AcquireError::Unavailable(format!(
                 "the account read failed: {error}"
             )))
-        }
-    }
+        })
 }
 
 fn stored_account(store: &Store, account_id: &str) -> Result<AccountRow, AcquireError> {

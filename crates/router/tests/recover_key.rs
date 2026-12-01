@@ -223,7 +223,7 @@ fn seed(registry: &Path, key: &StorageKey) -> Vec<AccountRow> {
 
 /// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
 fn open_attempt(store: &Store, account_id: &str) -> u64 {
-    let read = store.read_for_refresh(account_id, |_| true, |_, _| true);
+    let read = store.read_for_refresh(account_id, |_| true, |_| true);
     match read
         .expect("the store reads the account")
         .map(|read| read.attempt)
