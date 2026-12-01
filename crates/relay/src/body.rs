@@ -518,6 +518,8 @@ pub(crate) struct MarkerTtls {
     pub uniform: Option<i64>,
     /// The lifetime of the last marker inside `tools[]`, `None` for a tools array without one.
     pub tools: Option<i64>,
+    /// How many markers the walk read inside `tools[]`.
+    pub tool_markers: usize,
     /// The lifetime of each marker inside `system[]`, in the order of their offsets.
     pub system: Vec<i64>,
 }
@@ -546,11 +548,13 @@ pub(crate) fn marker_ttls(body: &[u8]) -> MarkerTtls {
     let mut static_marker: Option<((u8, usize), i64)> = None;
     let mut message_marker: Option<(usize, i64)> = None;
     let mut tools_ttl = None;
+    let mut tool_markers = 0;
     let mut system_ttls = Vec::new();
     for (&(start, _), &ttl) in spans.iter().zip(&ttls) {
         let is_message = within(messages, start);
         let static_rank = if within(tools, start) {
             tools_ttl = Some(ttl);
+            tool_markers += 1;
             Some(0)
         } else if within(system, start) {
             system_ttls.push(ttl);
@@ -577,6 +581,7 @@ pub(crate) fn marker_ttls(body: &[u8]) -> MarkerTtls {
         ),
         uniform,
         tools: tools_ttl,
+        tool_markers,
         system: system_ttls,
     }
 }

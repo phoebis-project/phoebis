@@ -45,6 +45,8 @@ pub struct Chains {
     pub static_marks: Vec<(usize, Option<usize>)>,
     /// How many entries of the `system` array carry a marker, the attribution line among them.
     pub system_markers: usize,
+    /// How many entries of the `tools` array carry a marker of their own.
+    pub(crate) tool_markers: usize,
 }
 
 impl Chains {
@@ -62,6 +64,13 @@ impl Chains {
         let mut previous = Sha256::digest(STATIC_SEED);
         let mut static_marks = Vec::new();
         let (system, system_markers) = system_blocks(root.get("system"));
+        let tool_markers = match tools {
+            Value::Array(tools) => tools
+                .iter()
+                .filter(|tool| tool.get("cache_control").is_some())
+                .count(),
+            _ => 0,
+        };
         let units = std::iter::once((tools, None)).chain(
             system
                 .into_iter()
@@ -99,6 +108,7 @@ impl Chains {
             static_sizes,
             static_marks,
             system_markers,
+            tool_markers,
         })
     }
 
@@ -106,7 +116,8 @@ impl Chains {
     /// boundary takes `ttls.tools`, a marked system boundary the lifetime at its marker's place among `ttls.system`.
     /// Where the two reads count the markers apart, each marked boundary takes five minutes.
     pub(crate) fn static_hold_ttls(&self, ttls: &MarkerTtls) -> Vec<(usize, i64)> {
-        let read = (ttls.system.len() == self.system_markers)
+        let read = (ttls.system.len() == self.system_markers
+            && ttls.tool_markers == self.tool_markers)
             .then(|| {
                 self.static_marks
                     .iter()
@@ -699,6 +710,12 @@ mod tests {
     #[test]
     fn the_tools_boundary_takes_the_lifetime_of_the_last_tools_marker() {
         let body = br#"{"tools":[{"name":"a","cache_control":{"type":"ephemeral","ttl":"1h"}},{"name":"b","cache_control":{"type":"ephemeral"}}],"messages":[]}"#;
+        assert_eq!(hold_ttls(body), [(0, 300_000)]);
+    }
+
+    #[test]
+    fn the_tools_boundary_takes_five_minutes_where_the_walk_misses_the_last_tools_escaped_marker() {
+        let body = br#"{"tools":[{"name":"a","cache_control":{"type":"ephemeral","ttl":"1h"}},{"name":"b","cache_contr\u006fl":{"type":"ephemeral"}}],"messages":[]}"#;
         assert_eq!(hold_ttls(body), [(0, 300_000)]);
     }
 
