@@ -1755,7 +1755,7 @@ test('analytics groups and points keep the histograms and reasons whole', () => 
   const row = fixture('analytics_breakdown').rows[0];
   assert.equal(d.decodeAnalyticsGroup({ ...row, probes: { ...row.probes, held: 3 } }).probes.held, 3, 'a group reads its held probes off the route');
   assert.equal(d.decodeAnalyticsGroup({ ...row, cost: { ...row.cost, cache_write_1h: 0.25 } }).cost.cacheWrite1h, 0.25, 'a group reads its one-hour write off the route');
-  const points = fixture('analytics_series').points.map(d.decodeAnalyticsPoint);
+  const points = d.decodeAnalyticsSeries(fixture('analytics_series')).points;
   assert.ok(points.length >= 24 && isIso(points[0].at));
   // The capture's first reported answer lands at 12:16:40Z on Oct 11, 2026, so the count is whole from the next hour.
   assert.equal(d.decodeAnalyticsSeries(fixture('analytics_series')).inputTransformationsReportedFrom, '2026-10-11T13:00:00.000Z', 'the series reads the instant off the route');
