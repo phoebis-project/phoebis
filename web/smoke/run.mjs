@@ -26473,6 +26473,36 @@ await forView('/sessions', async () => {
   });
 });
 await forView('/sessions', async () => {
+  // The recipes answer of the case above with each line of the laptop session `c64358b5` dropped, while its summary
+  // still names e90b. The router's summary names an agent only where one of the session's agents holds a recipe, so
+  // the open row gives no reason for a missing recipe, and its Cache warming line reads the dash.
+  const ROW_ID = 'c64358b5-b04f-4047-baf2-5e86716ea490';
+  const { listKeepaliveRecipes } = api;
+  api.listKeepaliveRecipes = async (...args) => (await listKeepaliveRecipes.apply(api, args)).filter((r) => r.sessionId !== ROW_ID);
+  const row = (await api.listSessions()).find((s) => !s.historical && s.sessionId === ROW_ID);
+  const page = await mount('/sessions');
+  const tr = row === undefined ? null : page.container.querySelector(`[id="${sessionRowId(row)}"]`);
+  tr?.click();
+  await page.settle(150);
+  const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+  const warming = detail?.querySelector('.srow__warming') ?? null;
+  warming?.querySelector('.disclosure button')?.click();
+  await page.settle(150);
+  const read = {
+    badge: [...(warming?.querySelectorAll('.badge') ?? [])].some((b) => b.textContent?.trim() === 'no recipe'),
+    hint: warming?.querySelector('.disclosure__hint')?.textContent?.trim() ?? null,
+    open: warming?.querySelector('.disclosure button')?.getAttribute('aria-expanded') ?? null,
+    sentence: (warming?.textContent ?? '').includes('Nothing is scheduled'),
+  };
+  page.unmount();
+  api.listKeepaliveRecipes = listKeepaliveRecipes;
+  results.push({
+    name: '/sessions an open row whose summary names an agent that the recipes answer lacks gives no reason for a missing recipe',
+    ok: row?.keepalive.agentId === 'e90b' && read.open === 'true' && !read.badge && !read.sentence && read.hint === '-',
+    missing: [`summary agent ${row?.keepalive.agentId ?? 'none'}`, detail === null ? 'no detail row' : JSON.stringify(read)],
+  });
+});
+await forView('/sessions', async () => {
   // The story's registered session (the row that `web/src/mock/operations.ts` pushes behind `sessionSpec`) holds no
   // line, and no request of the seed carries its id, so its row reads no last request, no spend and no agent's
   // requests.

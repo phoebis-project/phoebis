@@ -1694,21 +1694,21 @@ dollars beside a plan figure and, on hover, each one's label with its id, `revie
 companion reported no name and no description. The line opens to one row per earlier agent in the table: its label, its
 type, the one its companion reported ahead of the ledger's, the model and account of its newest request, its requests
 and its cost, `no pin` in Status and dashes for a pin's figures, with the same menu. The Cache warming details end the
-open row, shut by default with the recipes' states on their line (`1 retained, 1 paused, 1 ended`) or `no recipe`. Open,
-they read one line per agent as Agent, TTL, Last request, Last probe, Next probe ("on first stream event" or "not
-scheduled"), Probes / credited and State, Agent reading the agent's label as the Agents table names it, with its id on
-hover. A pin no recipe stands on reads its TTL as the time left on its cache, counted from the pin's last refresh, its
-last use as Last request, dashes in the probe cells and a State of `warm` or `cold` by its cache TTL from that refresh,
-the word carrying its own sentence on hover. A recipe's line reads a dash in TTL while the engine holds no measured TTL
-for its agent: from the agent's first request until an answer with cache evidence arms the recipe, and again from a
-request's selection on another account, or on the same account created again under its id, until the next such answer.
-A line whose recipe never armed keeps the dash.
-On a recipe's line State reads the recipe's state word (`ended`, `held`,
-`not retained`, `paused` or `retained`) with the cause beside it, the state word and the cause each carrying the cause's
-sentence on hover, and the line under them reads the mod's lifecycle word for the agent with a parked agent's park kind
-and its deadline or wake time (`parked · background · deadline in 1h 12m`), then the state's sentence with the cause's.
-A finished session, listed under Finished sessions, keeps its lines in their ended state with the TTL, Last request,
-Last probe, Next probe and Probes / credited the engine last read, and its Status reads `finished`. A session without a
+open row, shut by default with the recipes' states on their line (`1 retained, 1 paused, 1 ended`), `no recipe`, or a
+dash while the recipes read does not list the agent that the row's summary names. Open, they read one line per agent as
+Agent, TTL, Last request, Last probe, Next probe ("on first stream event" or "not scheduled"), Probes / credited and
+State, Agent reading the agent's label as the Agents table names it, with its id on hover. A pin no recipe stands on
+reads its TTL as the time left on its cache, counted from the pin's last refresh, its last use as Last request, dashes
+in the probe cells and a State of `warm` or `cold` by its cache TTL from that refresh, the word carrying its own
+sentence on hover. A recipe's line reads a dash in TTL while the engine holds no measured TTL for its agent: from the
+agent's first request until an answer with cache evidence arms the recipe, and again from a request's selection on
+another account, or on the same account created again under its id, until the next such answer. A line whose recipe
+never armed keeps the dash. On a recipe's line State reads the recipe's state word (`ended`, `held`, `not retained`,
+`paused` or `retained`) with the cause beside it, the state word and the cause each carrying the cause's sentence on
+hover, and the line under them reads the mod's lifecycle word for the agent with a parked agent's park kind and its
+deadline or wake time (`parked · background · deadline in 1h 12m`), then the state's sentence with the cause's. A
+finished session, listed under Finished sessions, keeps its lines in their ended state with the TTL, Last request, Last
+probe, Next probe and Probes / credited the engine last read, and its Status reads `finished`. A session without a
 recipe reads "no recipe" and `Nothing is scheduled because {reason}.` inside the details, and so does a session whose
 companion mod holds cache warming off, whatever its lines read. The reason names a registered session that has sent no
 request yet, and a session that no companion mod registered while its pool warms caches and its key permits the warming.

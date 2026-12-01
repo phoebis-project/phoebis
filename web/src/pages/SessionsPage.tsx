@@ -131,8 +131,9 @@ interface Row {
   agents: KeepaliveRecipe[];
   /**
    * What the Cache cell reads: the recipe of the agent that the route's summary names, `unlisted` where the summary
-   * names an agent and the row holds no recipe for it, either one the recipes read lists no line for yet or a row that
-   * reads as having no recipe, and `none` where the summary names no agent.
+   * names an agent and the row holds no recipe for it, either one the recipes read lists no line for yet, a row whose
+   * listed lines each ended at the idle limit or a row that its own option holds off, and `none` where the summary
+   * names no agent.
    */
   cache: { kind: 'recipe'; recipe: KeepaliveRecipe } | { kind: 'unlisted' } | { kind: 'none' };
   /** When the route stops listing the session, from `expiryOf`. */
@@ -245,7 +246,10 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
     // The router answers this cause wherever the session's own option holds the warming off, and no agent of such a
     // session keeps a prompt, so it reads as having no recipe too, whatever its lines' causes say.
     const optedOut = session.keepalive.cause === 'session_opted_out';
-    const recipeless = agents.length === 0 || idleLimitOnly || optedOut;
+    // The router's summary names an agent only where one of the session's agents holds a recipe, and the recipes read can
+    // trail the sessions read by a poll. So a row whose summary names an agent reads as having no recipe by its own
+    // option alone, whatever the recipes read lists.
+    const recipeless = optedOut || (session.keepalive.agentId === null && (agents.length === 0 || idleLimitOnly));
     const causes: string[] = [];
     let idleLimit: Row['idleLimit'] = null;
     // The live key's pool and permissions say nothing about a session that no longer belongs to it, so an earlier
@@ -264,7 +268,8 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
     // whose lines the mod all released still holds records, so it is no session without a recipe.
     const lines = sessionLines(session, agents);
     const finished = isFinished(lines);
-    const named = recipeless ? null : rowRecipe(agents, session.keepalive.agentId);
+    // A line that ended at the idle limit keeps no prompt, so where each listed line did the cell names no recipe state.
+    const named = recipeless || idleLimitOnly ? null : rowRecipe(agents, session.keepalive.agentId);
     const cache: Row['cache'] = named !== null ? { kind: 'recipe', recipe: named } : session.keepalive.agentId !== null ? { kind: 'unlisted' } : { kind: 'none' };
     return {
       agentCount: agentCount(lines),
@@ -1250,7 +1255,8 @@ function SessionRows({
               <div className="srow__warming">
                 <Disclosure
                   controls={warmingId}
-                  hint={noRecipe !== null ? 'no recipe' : stateSummary(recipes) || 'no recipe'}
+                  // A row whose summary names an agent that the recipes read does not list claims no state, as its cell.
+                  hint={noRecipe !== null ? 'no recipe' : stateSummary(recipes) || (cache.kind === 'unlisted' ? '-' : 'no recipe')}
                   label="Cache warming"
                   onToggle={() => setWarmingOpen((v) => !v)}
                   open={warmingOpen}
