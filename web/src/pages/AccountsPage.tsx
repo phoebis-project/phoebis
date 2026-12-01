@@ -139,6 +139,12 @@ export function AccountsPage() {
   useEffect(() => {
     if (accountId === undefined && first !== undefined) navigate(accountAt(location, first.id), { replace: true });
   }, [accountId, first, location, navigate]);
+  // A delete's and a pairing's moves wait for the list read, so each reads where the operator stands once the read has
+  // answered: an account opened or a filter changed in between stands.
+  const here = useLatest({ accountId, location });
+  const leaveDeleted = (id: string) => {
+    if (here.current.accountId === id) navigate('/accounts');
+  };
 
   return (
     <PopoverHost.Provider value={host}>
@@ -205,7 +211,7 @@ export function AccountsPage() {
             <Descriptions>
               {/* Keyed by the account, so a save still running when the operator moves on answers into its own
                   unmounted detail and never moves the token of an editor another account opened. */}
-              <AccountDetail key={selected.id} account={selected} awaitingReading={awaiting?.id === selected.id} generation={generation} now={now} onToast={notify} onPair={(repair) => setPairing({ start: { accountId: selected.id }, label: selected.label, repair })} onChanged={accounts.reload} onDeleted={() => setDeleted({ id: selected.id, left: false, revision: selected.revision })} settings={settings} />
+              <AccountDetail key={selected.id} account={selected} awaitingReading={awaiting?.id === selected.id} generation={generation} now={now} onToast={notify} onPair={(repair) => setPairing({ start: { accountId: selected.id }, label: selected.label, repair })} onChanged={accounts.reload} onDeleted={() => setDeleted({ id: selected.id, left: false, revision: selected.revision })} afterDelete={() => leaveDeleted(selected.id)} settings={settings} />
             </Descriptions>
           ) : loaded === null ? (
             <Skeleton height={400} />
@@ -238,11 +244,14 @@ export function AccountsPage() {
           onClose={() => setPairing(null)}
           onPaired={async (preview, confirmed) => {
             const start = pairing?.start ?? null;
+            // The account open at the confirm. Behind the read the page moves only while the operator still stands there,
+            // or from the bare address of an empty registry.
+            const from = here.current.accountId;
             setPairing(null);
             notify(`Paired ${preview.email}`);
             if (confirmed.firstPollInFlight) setAwaiting({ id: confirmed.accountId, listed: false });
             await accounts.reload();
-            if (start !== null && 'id' in start) navigate(accountAt(location, start.id));
+            if (start !== null && 'id' in start && (from === undefined || here.current.accountId === from)) navigate(accountAt(here.current.location, start.id));
           }}
         />
       </div>
@@ -278,8 +287,7 @@ function AccountRow({ account, active, now }: { account: Account; active: boolea
   );
 }
 
-function AccountDetail({ account, awaitingReading, generation, now, onToast, onPair, onChanged, onDeleted, settings }: { account: Account; awaitingReading: boolean; generation: number; now: number; onChanged: () => Promise<void>; onDeleted: () => void; onPair: (repair: boolean) => void; onToast: (m: string) => void; settings: Loaded<Settings> }) {
-  const navigate = useNavigate();
+function AccountDetail({ account, afterDelete, awaitingReading, generation, now, onToast, onPair, onChanged, onDeleted, settings }: { account: Account; afterDelete: () => void; awaitingReading: boolean; generation: number; now: number; onChanged: () => Promise<void>; onDeleted: () => void; onPair: (repair: boolean) => void; onToast: (m: string) => void; settings: Loaded<Settings> }) {
   const { week } = useAppSettings();
   // An API-key account and a usage-based seat report no plan window, so neither draws the allowance block or the trend,
   // nor reads their routes.
@@ -792,7 +800,7 @@ function AccountDetail({ account, awaitingReading, generation, now, onToast, onP
             },
             'Deleted',
             undefined,
-            () => navigate('/accounts'),
+            afterDelete,
           )
         }
       />

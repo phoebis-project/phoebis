@@ -108,8 +108,9 @@ the first release, 0.1.0.
   analytics group row as never null, and a client generated from the document loses the null case of the four.
 - The log lines of the session engine's save and load name the session engine and its sessions and agents in place of
   "keepalive". A log filter or an alert that matches the old texts has to change.
-- After an account is created or deleted, the Accounts page moves on once the list has been read again, and a failed
-  read behind a new account shows the missing-account note at that account's address.
+- After an account is created or deleted, the Accounts page moves on once the list has been read again, where the
+  operator still stands at the address of the action, and a failed read behind a new account shows the missing-account
+  note at that account's address.
 - The key dialog's notice on a pool move draws the warning icon and is announced when a move is picked.
 - A failed read of the return rate, of the pool's pins or of a key's effective list offers Try again inside its dialog.
 - The serving table's `winding down` standing on a pool card and the pool dialog's shedding preview read the plan-ended

@@ -6324,6 +6324,38 @@ await forView('/accounts', async () => {
     missing: [JSON.stringify(drawn ?? null)],
   });
 });
+// A delete whose list read is still out while the operator opens another account: the move behind the read leaves only
+// the address of the deleted row, so the account opened in between stays. The case holds the read back and opens
+// nightly, which is not the router's first account, and the mock's registry goes back as the story holds it.
+await forView('/accounts', async () => {
+  let drawn;
+  let held = null;
+  try {
+    await api.createAccount({ id: 'parting-bench', kind: 'oauth', label: 'Parting bench', secret: null });
+    const page = await mount('/accounts/parting-bench', { now: CLOCK_ORIGIN });
+    [...(page.container.querySelector('.detail__head')?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Delete account')?.click();
+    const ready = await until(page, () => buttonIn(openDialogs(page).pop(), 'Delete')?.disabled === false);
+    held = deferNextCall('listAccounts');
+    buttonIn(openDialogs(page).pop(), 'Delete')?.click();
+    const out = await until(page, () => held.calls.length === 1);
+    await page.navigate('/accounts/nightly');
+    held.release();
+    await page.settle(400);
+    drawn = { out, path: page.location().pathname, ready, title: page.container.querySelector('.detail__title')?.textContent?.trim() ?? null };
+    page.unmount();
+  } finally {
+    held?.restore();
+    await api.deleteAccount('parting-bench').catch((e) => {
+      if (e?.status !== 404) throw e;
+    });
+  }
+  const nightly = (await api.listAccounts()).find((a) => a.id === 'nightly')?.label ?? null;
+  results.push({
+    name: '/accounts a delete whose list read is out while another account opens stays at that account once the read answers',
+    ok: drawn?.ready === true && drawn.out && drawn.path === '/accounts/nightly' && nightly !== null && drawn.title === nightly,
+    missing: [JSON.stringify(drawn ?? null)],
+  });
+});
 // A confirm on a router with no other account, whose reload fails: the page moves to the row's id once that read has
 // failed, and with no loaded list that holds the row it draws the missing-account note there. The id lets go once a
 // read lists the row. A stand-in lists the case's own row alone, so the registry reads empty ahead of the confirm, and
@@ -6386,6 +6418,74 @@ await forView('/accounts', async () => {
     name: '/accounts with auto reload off that pairing reads the list again 2 s on, where its row lands with its windows, and then reads no more',
     ok: drawn?.interval === 'Off' && JSON.stringify(drawn.reads) === JSON.stringify([1, 0, 0]) && drawn.windows && !drawn.hint,
     missing: [`interval ${drawn?.interval}`, `reads per 2 s ${JSON.stringify(drawn?.reads ?? null)}`, `windows ${drawn?.windows}, hint ${drawn?.hint}`],
+  });
+});
+// A confirmed pairing whose list read is still out while the operator moves: the move to the new account behind the
+// read leaves only the address of the confirm, and it builds the new account's address from the address at the move.
+// Each pairing holds the list read behind its confirm back, and the mock's registry goes back as the story holds it.
+await forView('/accounts', async () => {
+  const drawn = {};
+  const held = [];
+  try {
+    const page = await mount('/accounts/primary', { now: CLOCK_ORIGIN });
+    const fieldIn = (dlg, label) => [...(dlg?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === label)?.querySelector('input') ?? null;
+    const type = async (input, value) => {
+      if (!input) return;
+      setInput(input, value);
+      await page.settle(120);
+    };
+    /** Pairs a new account through Add account up to its confirm, with the list read behind the confirm held back. */
+    const confirmHeld = async (label) => {
+      [...page.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add account')?.click();
+      await page.settle(300);
+      const add = openDialogs(page).pop() ?? null;
+      await type(fieldIn(add, 'Label'), label);
+      buttonIn(add, 'Start pairing')?.click();
+      await page.settle(500);
+      const dlg = openDialogs(page).pop() ?? null;
+      const state = new URLSearchParams((dlg?.querySelector('.pairing__url')?.textContent ?? '').split('?')[1] ?? '').get('state');
+      await type(dlg?.querySelector('input[placeholder^="http://localhost"]'), `http://localhost:54545/callback?code=abc123&state=${state}`);
+      buttonIn(dlg, 'Submit')?.click();
+      const submitted = await until(page, () => buttonIn(dlg, 'Confirm')?.disabled === false);
+      const read = deferNextCall('listAccounts');
+      held.push(read);
+      buttonIn(dlg, 'Confirm')?.click();
+      const out = await until(page, () => openDialogs(page).length === 0 && read.calls.length === 1);
+      return { out, read, submitted };
+    };
+    const opened = await confirmHeld('Lantern desk');
+    await page.navigate('/accounts/nightly');
+    opened.read.release();
+    await page.settle(400);
+    drawn.opened = { out: opened.out, path: page.location().pathname, submitted: opened.submitted };
+    opened.read.restore();
+    await page.navigate('/accounts/primary');
+    const filtered = await confirmHeld('Lantern shelf');
+    await page.navigate('/accounts/primary?status=ready');
+    filtered.read.release();
+    const moved = await until(page, () => page.location().pathname === '/accounts/lantern-shelf');
+    drawn.filtered = { moved, out: filtered.out, path: page.location().pathname, search: page.location().search, submitted: filtered.submitted };
+    page.unmount();
+  } finally {
+    for (const read of held) {
+      read.release();
+      read.restore();
+    }
+    for (const id of ['lantern-desk', 'lantern-shelf']) {
+      await api.deleteAccount(id).catch((e) => {
+        if (e?.status !== 404) throw e;
+      });
+    }
+  }
+  results.push({
+    name: '/accounts a confirmed pairing whose list read is out while another account opens stays at that account once the read answers',
+    ok: drawn.opened?.submitted === true && drawn.opened.out && drawn.opened.path === '/accounts/nightly',
+    missing: [JSON.stringify(drawn.opened ?? null)],
+  });
+  results.push({
+    name: '/accounts a confirmed pairing whose list read is out while the status filter changes lands on the new account with the changed filter',
+    ok: drawn.filtered?.submitted === true && drawn.filtered.out && drawn.filtered.moved && new URLSearchParams(drawn.filtered.search).get('status') === 'ready',
+    missing: [JSON.stringify(drawn.filtered ?? null)],
   });
 });
 // A delete of the router's last account: the delete moves to a bare /accounts once the list has been read again, which
