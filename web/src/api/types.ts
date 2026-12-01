@@ -2211,9 +2211,10 @@ export interface BurnFigures {
 
 /** A pin's move figures: a row's for its display pin, a line's for its own. */
 export interface MoveFigures {
-  /** The cost a move of the pin pays as a warm pin, as a shedding round's pick compares it. Null where the cost model
-   *  sizes none, and for a pin that no round can move: one that holds state on its account and one with no
-   *  destination. */
+  /** The cost a move of the pin pays as a warm pin, as a shedding round's pick compares it: 0 for a move whose
+   *  destination holds the whole rewrite and that drops no priced thinking. Null where nothing prices the move, as on
+   *  a model with no weight or on a pin with no prompt size, and for a pin that no round can move: one that holds
+   *  state on its account and one with no destination. */
   moveCost: number | null;
   /** The share of the dropped thinking as output on the window moveCost reads, which a cold pin's move pays. Null
    *  where moveDropSize is. */
@@ -2328,10 +2329,11 @@ export interface SessionAgentFacts {
 }
 
 /**
- * On a row with no pin, `burnAt`, `moveCost` and `moveSize` read null, and a reader takes a null `moveCost` as 0.
- * `moveCost` reads null too on a pin that holds state on its account and on a pin with no destination, since no round
- * moves either. The row's `moveSize` is the rewrite at the pin's destination plus the dropped thinking at the output's
- * weight.
+ * On a row with no pin, `burnAt`, `moveCost` and `moveSize` read null. `moveCost` reads null too on a pin that holds
+ * state on its account and on a pin with no destination, since no round moves either, and on a move that nothing
+ * prices, as on a model with no weight or on a pin with no prompt size. A `moveCost` of 0 is a move whose destination
+ * holds the whole rewrite and that drops no priced thinking. The row's `moveSize` is the rewrite at the pin's
+ * destination plus the dropped thinking at the output's weight.
  */
 export interface Session extends BurnFigures, MoveFigures {
   /** Whether the pin holds state on its account, such as a file, a container or a skill, so that the router keeps it
