@@ -112,7 +112,8 @@ the first release, 0.1.0.
   read behind a new account shows the missing-account note at that account's address.
 - The key dialog's notice on a pool move draws the warning icon and is announced when a move is picked.
 - A failed read of the return rate, of the pool's pins or of a key's effective list offers Try again inside its dialog.
-- The Quota card's deadline and a window's lead read the plan-ended flag where it comes before the saved end.
+- The serving table's `winding down` standing on a pool card and the pool dialog's shedding preview read the plan-ended
+  flag where it comes before the saved end.
 - The pool dialog's shedding preview counts a slowed member's sessions at their unslowed burn, names the reason of a
   reservation round that would mark nothing, follows an edited stretch threshold, and reads a usage-based seat as a
   destination.
@@ -132,7 +133,8 @@ the first release, 0.1.0.
   note names its bound in rows of the request log.
 - The Peak 5-hour utilization card of the Analytics view lists in its tooltip the accounts that its legend lists.
 - The Analytics bars of moves by fit draw `ending` and `spent` at their place in the router's order, each in an ink of
-  its own, the Runway of a candidate inside its wind-down reads a dash, and the verdict `no fit` gains a hover.
+  its own. In the Routing log view's decision card the Runway of a candidate inside its wind-down reads a dash and the
+  verdict `no fit` gains a hover, and a pin moved panel draws no Runway for a landing on a member inside its wind-down.
 - On the Sessions view a recipe's line under the cause `evicted` says that the cache warming evicted the recipe to make
   room, and one under `storage limit` that its evictions could not make room.
 - The Sessions view's badge for a pin that holds state on its account reads `bound`, and its hover no longer says that
