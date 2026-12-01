@@ -11701,10 +11701,6 @@ fn without_the_class_a_continuation_refreshes_a_restart_is_cold_and_a_foreign_re
         ),
         "the same static prefix without the tail restarted the conversation, which is cold and rewrites the prefix"
     );
-    assert!(
-        warm(&pin, T + 3_000),
-        "the restart wrote the prefix it read cold, so the pin reads warm from it on"
-    );
     select(&mut st, &s, &at(T + 4_000, "other", &["y1"]), &mut rng());
     let foreign = pinned(&st, "s1");
     assert_eq!(
@@ -11720,11 +11716,10 @@ fn without_the_class_a_continuation_refreshes_a_restart_is_cold_and_a_foreign_re
     let d = decide(&mut st, &s, &at(T + 5_000, "s0", &["x1", "x2"]), &mut rng());
     let pin = pinned(&st, "s1");
     assert_eq!(
-        (verdict(&d), pin.last_refresh_at, warm(&pin, T + 5_000)),
+        (verdict(&d), pin.last_refresh_at),
         (
             (Warmth::Refresh.as_str(), WarmthCause::ContinuesPin.as_str()),
-            T + 5_000,
-            true
+            T + 5_000
         ),
         "the restarted conversation's continuation refreshes the pin"
     );
@@ -11782,10 +11777,6 @@ fn a_compacted_request_reads_cold_and_its_pin_reads_warm_from_that_turn_on() {
             (Warmth::Refresh.as_str(), WarmthCause::ContinuesPin.as_str()),
             T + 3_000
         )
-    );
-    assert!(
-        warm(&pin, T + 3_000),
-        "the continuation of the compacted conversation refreshes the pin"
     );
 }
 

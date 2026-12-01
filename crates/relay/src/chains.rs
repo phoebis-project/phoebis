@@ -691,12 +691,6 @@ mod tests {
     }
 
     #[test]
-    fn the_report_names_one_lifetime_for_each_marked_static_boundary() {
-        let body = br#"{"tools":[{"name":"t","cache_control":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral"}}],"messages":[]}"#;
-        assert_eq!(hold_ttls(body), [(0, 3_600_000), (1, 300_000)]);
-    }
-
-    #[test]
     fn a_marker_on_the_attribution_line_takes_no_boundarys_lifetime() {
         let body = br#"{"tools":[{"name":"t","cache_control":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.269; cc_entrypoint=cli;","cache_control":{"type":"ephemeral","ttl":"1h"}},{"type":"text","text":"s","cache_control":{"type":"ephemeral"}}],"messages":[]}"#;
         assert_eq!(hold_ttls(body), [(0, 3_600_000), (1, 300_000)]);

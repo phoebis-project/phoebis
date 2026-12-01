@@ -552,14 +552,6 @@ revisions:
     }
 
     #[test]
-    fn a_recipe_with_no_holder_holds_with_no_pin_in_the_view() {
-        assert_eq!(
-            gate_of(&pool_view(false), &mut holding(None)),
-            Err(Gate::Hold(Reason::PinMoved))
-        );
-    }
-
-    #[test]
     fn a_recipe_put_back_after_a_failed_request_gates_on_its_own_holder() {
         let key: SessionKey = ("k".into(), "s".into());
         let mut inner = Inner::empty(

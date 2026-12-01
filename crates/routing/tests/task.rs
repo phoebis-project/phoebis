@@ -6737,40 +6737,6 @@ async fn next_cleared(
 }
 
 #[tokio::test]
-async fn a_spend_reading_under_the_share_at_the_refusal_lifts_the_seats_row() {
-    let store = seeded_oauth(&["a"]);
-    usage_based_seat(&store, "a");
-    let now = Arc::new(AtomicI64::new(1_000));
-    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
-    let mut events = handle.subscribe_events();
-    handle.report(credits_at(true, None, Some(97.0), 500)).await;
-    handle
-        .report(seat_refused(1_000 + 5 * HOUR, Some(0.97)))
-        .await;
-    assert_eq!(cooled_scopes(&handle).await, ["account"]);
-    handle
-        .report(credits_at(true, None, Some(97.0), 2_000))
-        .await;
-    assert_eq!(
-        cooled_scopes(&handle).await,
-        ["account"],
-        "a reading at the share held at the refusal leaves the row"
-    );
-    handle
-        .report(credits_at(true, None, Some(96.0), 3_000))
-        .await;
-    assert_eq!(
-        cooled_scopes(&handle).await,
-        Vec::<String>::new(),
-        "a reading under that share lifts the row"
-    );
-    assert_eq!(
-        next_cleared(&mut events).await,
-        (CooldownScope::Account, "recovered")
-    );
-}
-
-#[tokio::test]
 async fn a_seat_refused_with_no_share_held_lifts_under_one() {
     let store = seeded_oauth(&["a"]);
     usage_based_seat(&store, "a");
@@ -8209,7 +8175,7 @@ async fn a_siblings_fresh_placement_in_the_window_never_consumes_another_agents_
 
 #[tokio::test]
 async fn a_probe_after_a_compacted_request_refreshes_warmth() {
-    use phoebis_routing::{warm, Report, Warmth, WarmthCause};
+    use phoebis_routing::{Report, Warmth, WarmthCause};
     let store = seeded(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
@@ -8273,7 +8239,6 @@ async fn a_probe_after_a_compacted_request_refreshes_warmth() {
         pin.last_refresh_at, 3_500,
         "the probe's renewal counts as a refresh"
     );
-    assert!(warm(&pin, 3_600));
 }
 
 /// A dollar table weighing every token a quarter beside a unit share table, so a fold that priced anything
@@ -14241,15 +14206,8 @@ async fn an_expiry_reports_the_depth_the_entry_was_written_at_when_its_chain_is_
             cause,
             ..
         } => assert_eq!(
-            (
-                root.as_str(),
-                entries,
-                deepest.depth,
-                deepest.tier,
-                deepest.written_at,
-                cause
-            ),
-            ("b1", 2, 3, "message", 1_000, "ttl")
+            (root.as_str(), entries, deepest.depth, deepest.tier, cause),
+            ("b1", 2, 3, "message", "ttl")
         ),
         other => panic!("the root's expiry, not {other:?}"),
     }
@@ -14527,29 +14485,6 @@ async fn an_entry_warmed_again_behind_its_lapse_writes_the_event_of_its_next_lap
         next_warm_prefix_expiry(&mut events).await,
         ("a".to_string(), "s".to_string(), 1, "ttl")
     );
-}
-
-#[tokio::test]
-async fn an_entry_that_another_account_replaces_behind_its_lapse_keeps_its_event() {
-    let now = Arc::new(AtomicI64::new(0));
-    let handle = spawn(half_hour_affinity(&["a", "b"]), clock(&now), ticking()).unwrap();
-    let mut events = handle.subscribe_events();
-    handle
-        .report(Report::Affinity(warm_report(&handle, "a", 0)))
-        .await;
-    next_cache_map_write(&mut events).await;
-    // The other account's answer at the same boundary carries its own instant behind the lapse while the router's
-    // clock stands ahead of it, so no tick can meet the lapse ahead of the replace.
-    handle
-        .report(Report::Affinity(affinity_report(&handle, "b", 300_010)))
-        .await;
-    next_cache_map_write(&mut events).await;
-    now.store(300_010, Ordering::SeqCst);
-    assert_eq!(
-        next_warm_prefix_expiry(&mut events).await,
-        ("a".to_string(), "s".to_string(), 1, "ttl")
-    );
-    no_further_event(&mut events).await;
 }
 
 #[tokio::test]

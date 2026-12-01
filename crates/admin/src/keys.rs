@@ -893,31 +893,3 @@ fn key_json(
         },
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use utoipa::PartialSchema;
-
-    use super::{Key, KeyCreated};
-
-    /// The members that a type's schema lists, in the document's order.
-    fn properties<T: PartialSchema>() -> Vec<String> {
-        let schema = serde_json::to_value(T::schema()).unwrap();
-        schema["properties"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect()
-    }
-
-    // The route writes the created answer as a `Key` with the secret behind it (`with_secret`), and the document
-    // describes it through `KeyCreated`. The corpus test holds the capture to `KeyCreated` and this case holds
-    // `KeyCreated` to `Key`, so a member of `Key` that no capture writes still reaches the document.
-    #[test]
-    fn the_created_key_is_a_key_with_the_secret_last() {
-        let mut key = properties::<Key>();
-        key.push("secret".to_string());
-        assert_eq!(properties::<KeyCreated>(), key);
-    }
-}

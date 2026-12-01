@@ -278,13 +278,8 @@ expect_status "a publish whose read of the version tag fails" 1
 expect_tags_unmoved "a publish whose read of the version tag fails" "$dir"
 
 # The release and its tag can change while the run builds, so the job reads both again directly ahead of the tags.
-# The first case has each answer as published, and each later case changes one answer, so that its own stop alone can
-# end it.
-dir=$(new_publish_case)
-run_tag_step "$dir"
-expect_status "a publish whose release and tag stand as published" 0
-expect_tags_written "a publish whose release and tag stand as published" "$dir"
-
+# The case "a publish with no version tag in the registry" above has each answer as published, and each case below
+# changes one answer, so that its own stop alone can end it.
 dir=$(new_publish_case)
 rm "$dir/github/release.json"
 run_tag_step "$dir"
