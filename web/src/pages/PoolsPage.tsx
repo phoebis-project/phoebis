@@ -33,10 +33,10 @@ import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
 import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, GroupedDialog, GroupLink, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS_CODEC, sortDirOf, type PoolsAddress } from '@/lib/address';
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
-import { defaultRegime, regimeNames, regimeOptions } from '@/lib/costs';
+import { defaultRegime, regimeNames, regimeOf, regimeOptions, shownRegime } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { fmtCompact, fmtDuration, fmtHours, fmtInt, fmtPct, fmtPeriodEnd, fmtShortTime, fmtUsd, messageOf, noun, plural, shortModel } from '@/lib/format';
-import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, type AccountListState, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
+import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, accountListState, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
 import { failedFirst, refreshAttention, useAsync, useAttention, useLatest, useNow, useQueryFilters, useWeekReading, type Loaded } from '@/lib/hooks';
 import { POOL_CREATE_MARKS, POOL_RAIL } from '@/lib/poolRail';
 import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf, shedPreview, shedPreviewLine, slowDownPreview, slowDownPreviewLine, type FailoverPreset, type SheddingPreset } from '@/lib/presets';
@@ -623,8 +623,8 @@ function PoolCard({
   const regimes = poolRegimes(pool, regimeOrder);
   // Null until the operator chooses, so the start value follows the lists as they arrive. '' is the base.
   const [chosen, setChosen] = useState<string | null>(null);
-  const regime = chosen !== null && (chosen === '' || regimes.includes(chosen)) ? chosen : defaultRegime(regimes);
-  const tiers = selectionOrder(pool, accounts ?? [], now, regime || null);
+  const regime = shownRegime(regimes, chosen, defaultRegime(regimes));
+  const tiers = selectionOrder(pool, accounts ?? [], now, regimeOf(regime));
   const grouped = kindOrdered(pool);
   const sentence = poolStatusSentence(pool, accounts, now, tiers);
   const features = FEATURES.filter((f) => f.on(pool));
@@ -1267,7 +1267,7 @@ export function PoolDialog({
   const accounts = accountsRead.data ?? [];
   // The Members group names a read that never answered in place of the table.
   const accountsFailed = failedFirst(accountsRead) ? accountsRead.error : null;
-  const accountsState: AccountListState = accountsFailed !== null ? 'failed' : accountsRead.data === null ? 'waiting' : 'landed';
+  const accountsState = accountListState(accountsFailed, accountsRead.data);
   // Until the read answers or fails, no stored member is refused or marked unlisted.
   const accountsLoaded = accountsRead.data !== null || accountsRead.error !== null;
   const onRetryAccounts = accountsRead.reload;

@@ -68,17 +68,6 @@ export function ResetDialog({
   const list = useRef<HTMLUListElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const open = opening !== null;
-  // A screen reader announces a change inside a status region it already holds, and the dialog's body mounts with each
-  // open, so the warning's region stands empty through the first frame of an open and takes its text after it.
-  const [regionKnown, setRegionKnown] = useState(false);
-  if (!open && regionKnown) setRegionKnown(false);
-  useEffect(() => {
-    if (!open) return;
-    // The dialog shows in the effects of the render that opens it, and a render that this effect asked for could land
-    // before the browser draws a frame, so the region would reach the accessibility tree with its text.
-    const frame = requestAnimationFrame(() => setRegionKnown(true));
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
   const out = claim === 'out';
   const answered = claim === null || claim === 'out' ? null : claim;
   // The answer's own member stands until a list read lands a fresh row.
@@ -236,7 +225,7 @@ export function ResetDialog({
       {stale}
       {refusal}
       {/* Mounted on the pick page too, so the region stands before a reset that clears nothing fills it. */}
-      <Warning when={regionKnown && clearsNothing !== null}>{clearsNothing}</Warning>
+      <Warning announceOnMount when={clearsNothing !== null}>{clearsNothing}</Warning>
       {pages}
     </Dialog>,
     document.body,

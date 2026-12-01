@@ -1920,11 +1920,11 @@
    in the console's fonts over the mock story and the seeded router: Kind the label "account state changed" (165.6
    px), Session the eight characters of an id (69.4 px), By "reservation expired" (151.6 px), Fact "state funding
    required" (188.8 px), Link "Details" with the row's edge (63.1 px) and Model "claude-haiku-4-5-20251001" (191.3 px),
-   and Account 178 px under 1420 px and 146 px from it, above the longest account id's 67.8 px, cutting a longer line.
-   Time, the row's identity, takes what the others leave, so a wide card gives its room to the request id under the
-   time. The table's minimum width holds Time at the dated form under the 12-hour setting, the widest it draws ("May
-   28 09:12:05 AM", 146.3 px), whose text breaks at a space in a narrower cell: with the chevron and Time at 147 px the
-   columns take 990 px, the 1280 by 800 card, and with Model 1150 px, the 1440 by 900 card, and a narrower card
+   and Account 178 px under a content of 1132 px and 146 px from it, above the longest account id's 67.8 px, cutting a
+   longer line. Time, the row's identity, takes what the others leave, so a wide card gives its room to the request id
+   under the time. The table's minimum width holds Time at the dated form under the 12-hour setting, the widest it draws
+   ("May 28 09:12:05 AM", 146.3 px), whose text breaks at a space in a narrower cell: with the chevron and Time at 147
+   px the columns take 990 px, the 1280 by 800 card, and with Model 1150 px, the 1440 by 900 card, and a narrower card
    scrolls inside `.table-wrap`. */
 .routing-log__table {
   table-layout: fixed;
@@ -3212,7 +3212,10 @@
 /* The Cache warming grid's five cards sit two to a row in `.grid-2`, which fits three 340 px columns and their two
    18 px gaps from a content of 1056 px. From there the grid fixes three columns, where auto-fit would hold four in a
    1920 px window, and below it auto-fit draws two at most. In either band the last card spans the row where it would
-   sit alone: an odd one in two columns, one past a full row in three. */
+   sit alone: an odd one in two columns, one past a full row in three.
+   The Burn grid's four cards sit two to a row. `.grid-2` fits three columns from a content of 1056 px, where each plan
+   card would draw narrower than it does at 1280 px, so the grid holds two from there, and below it auto-fit draws two
+   or one. */
 @container content (max-width: 1055.98px) {
   .warming-grid > .card:last-child:nth-child(odd) {
     grid-column: 1 / -1;
@@ -3225,12 +3228,6 @@
   .warming-grid > .card:last-child:nth-child(3n + 1) {
     grid-column: 1 / -1;
   }
-}
-
-/* The Burn grid's four cards sit two to a row. `.grid-2` fits three columns from a 1344 px viewport, where each plan
-   card would draw narrower than it does at 1280 px, so the grid holds two from there, and below it auto-fit draws two
-   or one. */
-@media (min-width: 1344px) {
   .burn-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

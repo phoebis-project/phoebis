@@ -335,6 +335,10 @@ export interface FeatureAccountOption {
 /** What a dialog knows of the account list: no read has landed, one landed, or the first read failed. */
 export type AccountListState = 'failed' | 'landed' | 'waiting';
 
+/** The state of a dialog's account read: `failed` the error of a first read that never answered, `list` the read's
+ *  accounts or null. */
+export const accountListState = (failed: string | null, list: readonly Account[] | null): AccountListState => (failed !== null ? 'failed' : list === null ? 'waiting' : 'landed');
+
 /**
  * The words behind a stored account's id where the options lack it. Null under a failed read, where the error state
  * above the selects says why the list is missing.

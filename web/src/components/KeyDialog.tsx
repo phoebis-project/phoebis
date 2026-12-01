@@ -10,7 +10,7 @@ import { IconPlus } from '@/components/ui/icons';
 import { Badge, Button, CopyButton, Dialog, ErrorState, Expert, Field, GroupedDialog, Input, NumberInput, PageLink, ReadNotice, Refusal, RowActions, Segmented, Select, Skeleton, StaleRefusal, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { clock } from '@/lib/clock';
 import { messageOf, plural } from '@/lib/format';
-import { FEATURE_LABEL, FEATURE_NONE, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailsChange, KEY_GROUPS, keyFeatureChoice, keyFeatureValue, keyFormOf, keyInputOf, keyRefusals, refusalsView, sameValues, saveStatus, unlistedWords, type AccountListState, type AutoModeOverride, type KeyForm, type KeyGroup } from '@/lib/forms';
+import { accountListState, FEATURE_LABEL, FEATURE_NONE, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailsChange, KEY_GROUPS, keyFeatureChoice, keyFeatureValue, keyFormOf, keyInputOf, keyRefusals, refusalsView, sameValues, saveStatus, unlistedWords, type AutoModeOverride, type KeyForm, type KeyGroup } from '@/lib/forms';
 import { MODE_TONE } from '@/lib/guardrails';
 import { failedFirst, useAsync, useNow, type Loaded } from '@/lib/hooks';
 
@@ -169,7 +169,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
   const accountsRead = useAsync(() => (open ? api.listAccounts() : Promise.resolve(null)), [open]);
   const accounts = accountsRead.current ?? [];
   const accountsFailed = failedFirst(accountsRead) ? accountsRead.error : null;
-  const accountsState: AccountListState = accountsFailed !== null ? 'failed' : accountsRead.current === null ? 'waiting' : 'landed';
+  const accountsState = accountListState(accountsFailed, accountsRead.current);
   const pool = pools.find((p) => p.id === poolId) ?? null;
   const poolName = pool?.name ?? poolId;
   const poolHours = pool?.bodyCaptureHours ?? 0;

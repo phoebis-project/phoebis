@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import type { ModelPrice, SubscriptionCosts } from '@/api/types';
 import { Input, Segmented } from '@/components/ui/primitives';
-import { anchorTier, bandNow, COST_WINDOWS, defaultRegime, MODEL_WEEK_TIERS, modelWeeks, regimeNames, regimeOptions, regimeTitle, shareIn, newestAndOlder, sizedTiers, tierGroups, unreachableBand, weightedWindows, weightOf, withRegime, type TokenType, type Usage } from '@/lib/costs';
+import { anchorTier, bandNow, BASE_REGIME, COST_WINDOWS, defaultRegime, MODEL_WEEK_TIERS, modelWeeks, regimeNames, regimeOf, regimeOptions, regimeTitle, shareIn, shownRegime, newestAndOlder, sizedTiers, tierGroups, unreachableBand, weightedWindows, weightOf, withRegime, type TokenType, type Usage } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
 import { figure, fmtShare, plural, undatedModel, upperFirst } from '@/lib/format';
 import { planLabel } from '@/lib/quota';
@@ -69,8 +69,8 @@ export function PlanRates({ costs, now, olderOpen, onToggleOlder, prices }: { co
   // runs. '' is the base, drawn as Headless.
   const [regime, setRegime] = useState(() => defaultRegime(regimes));
   // A revision without the chosen regime reads the base, so the control and the caption follow it.
-  const shownRegime = regimes.includes(regime) ? regime : '';
-  const priced = withRegime(costs, shownRegime || null);
+  const drawnRegime = shownRegime(regimes, regime, BASE_REGIME);
+  const priced = withRegime(costs, regimeOf(drawnRegime));
   const next = bandNow(priced, now);
   const unresolved = 'unresolved' in next ? next.unresolved : null;
   // With no state to read the viewer picks one, Inside first, so a share never reads below what the band may charge.
@@ -195,7 +195,7 @@ export function PlanRates({ costs, now, olderOpen, onToggleOlder, prices }: { co
         {regimes.length > 0 && (
           <span className="cost-ref__control">
             <span>Regime</span>
-            <Segmented ariaLabel="Regime" value={shownRegime} onChange={setRegime} options={regimeOptions(regimes)} />
+            <Segmented ariaLabel="Regime" value={drawnRegime} onChange={setRegime} options={regimeOptions(regimes)} />
           </span>
         )}
         <BandSwitch inside={chosen} onChange={setInside} unreachable={unreachable} />
@@ -228,7 +228,7 @@ export function PlanRates({ costs, now, olderOpen, onToggleOlder, prices }: { co
       </div>
       <div className="cost-ref__caption">
         <b>
-          Share of a {tierName} window per {fmtTokens(tokens)} tokens under {regimeTitle(costs, shownRegime || null)}
+          Share of a {tierName} window per {fmtTokens(tokens)} tokens under {regimeTitle(costs, regimeOf(drawnRegime))}
           {chosen ? ', a request completing inside the peak band' : ''}
         </b>
         <span className="muted">A shaded cell is more than one full window.</span>

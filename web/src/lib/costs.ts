@@ -62,13 +62,22 @@ const BASE_CLIENTS = 'Claude Code CLI headless mode, the Agent SDK, Claude in Sl
 /** The headline word of a regime, the raw key for one the map lacks, and "Headless" for the base (null). */
 export const regimeWord = (name: string | null): string => (name === null ? BASE_WORD : (lookup(REGIME_WORD, name) ?? name));
 
+/** A regime control's value for the base, which the rest of the regime API takes as null. */
+export const BASE_REGIME = '';
+
 /** The regime a control starts on: `interactive` where the list names it, since the interactive client is the
  *  traffic an operator runs, else the base (''). */
-export const defaultRegime = (regimes: readonly string[]): string => (regimes.includes('interactive') ? 'interactive' : '');
+export const defaultRegime = (regimes: readonly string[]): string => (regimes.includes('interactive') ? 'interactive' : BASE_REGIME);
 
 /** A regime control's options: each regime in the list's order under its word, and the base last. */
 export const regimeOptions = (regimes: readonly string[]): { label: string; value: string }[] =>
-  [...regimes.map((r) => ({ label: regimeWord(r), value: r })), { label: regimeWord(null), value: '' }];
+  [...regimes.map((r) => ({ label: regimeWord(r), value: r })), { label: regimeWord(null), value: BASE_REGIME }];
+
+/** A control's value as the regime API takes it: null for the base. */
+export const regimeOf = (value: string): string | null => (value === BASE_REGIME ? null : value);
+
+/** The regime a control draws: the chosen one while it is the base or the list names it, else `fallback`. */
+export const shownRegime = (regimes: readonly string[], chosen: string | null, fallback: string): string => (chosen !== null && (chosen === BASE_REGIME || regimes.includes(chosen)) ? chosen : fallback);
 
 /** The clients a regime prices: its entrypoints' client names in alphabetical order, each named once, a token the map
  *  lacks read raw. The base's fixed list for null. The order compares letters, so a raw lowercase token sorts among

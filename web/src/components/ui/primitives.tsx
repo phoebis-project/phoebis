@@ -323,11 +323,22 @@ export function Refusal({ children }: { children: ReactNode }) {
 /**
  * A warning callout, announced politely. The region stays mounted while `when` is false, empty and out of the flow, so
  * a screen reader that already knows it announces the text once `when` turns true. `Refusal` is its critical twin.
+ * A warning that can mount with its text, such as one in a dialog's body, which mounts with each open, takes
+ * `announceOnMount`: its region stands empty through the first frame and takes its text after it.
  */
-export function Warning({ children, when = true }: { children: ReactNode; when?: boolean }): JSX.Element {
+export function Warning({ announceOnMount = false, children, when = true }: { announceOnMount?: boolean; children: ReactNode; when?: boolean }): JSX.Element {
+  const [armed, setArmed] = useState(!announceOnMount);
+  useEffect(() => {
+    if (armed) return;
+    // A dialog shows in the effects of the render that mounts its body, and a render that this effect asked for could
+    // land before the browser draws a frame, so the region would reach the accessibility tree with its text.
+    const frame = requestAnimationFrame(() => setArmed(true));
+    return () => cancelAnimationFrame(frame);
+  }, [armed]);
+  const shown = when && armed;
   return (
-    <div className={when ? 'callout callout--warning' : 'sr-only'} role="status">
-      {when && (
+    <div className={shown ? 'callout callout--warning' : 'sr-only'} role="status">
+      {shown && (
         <>
           <IconWarning size={16} />
           <div>{children}</div>
