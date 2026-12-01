@@ -23241,7 +23241,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       // Under the Include probes toggle off a session view's fold drops a pool whose rows are probes a plan paid for,
       // as the route does, while the Cache warming tab counts probe rows whatever the toggle says. So a session of two
       // such probes lists their pool in the by-pool table, and the tab's fold of request rows reads the Kept warm tile
-      // as not in the request log, where the page's empty fold would sum to zero.
+      // and the Probes by outcome legend as not in the request log, where the page's empty fold would sum to zero.
       const planRow = requests.find((r) => r.sessionId !== null && r.kind !== 'probe' && r.status === 200 && costUnitOf(r, 'native', null).kind === 'equivalent');
       const probeOf = (n) => ({ ...planRow, id: `${planRow?.id}-probe-${n}`, kind: 'probe', poolId: 'warmer' });
       const listRequests = api.listRequests;
@@ -23252,12 +23252,14 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const table = [...page.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cache warming by pool');
       const pools = [...(table?.querySelectorAll('tbody tr') ?? [])].map((tr) => tr.children[0]?.textContent?.trim() ?? '');
       const keptWarm = [...page.container.querySelectorAll('#cache-warming > .tiles-row > .stat')].find((x) => x.querySelector('.stat__label')?.textContent?.trim() === 'Kept warm')?.querySelector('.stat__value')?.textContent?.trim() ?? null;
+      const outcomes = [...page.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Probes by outcome');
+      const outcomeLegend = [...(outcomes?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
       page.unmount();
       api.listRequests = listRequests;
       results.push({
         name: "/analytics a session view's Cache warming tab lists a pool whose rows are plan-funded probes with the Include probes toggle off",
-        ok: planRow !== undefined && JSON.stringify(pools) === JSON.stringify(['warmer']) && keptWarm === '-',
-        missing: [`plan row ${planRow?.id}`, `pools ${JSON.stringify(pools)}`, `kept warm ${keptWarm}`],
+        ok: planRow !== undefined && JSON.stringify(pools) === JSON.stringify(['warmer']) && keptWarm === '-' && JSON.stringify(outcomeLegend) === JSON.stringify([['OK', '-'], ['Held', '-'], ['Skipped', '-'], ['Failed', '-']]),
+        missing: [`plan row ${planRow?.id}`, `pools ${JSON.stringify(pools)}`, `kept warm ${keptWarm}`, `probes by outcome ${JSON.stringify(outcomeLegend)}`],
       });
     }
     {
