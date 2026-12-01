@@ -206,8 +206,8 @@ pub use routing::{
 };
 pub use schema::SCHEMA_VERSION;
 
-/// The wait on another writer of the registry file (a backup, an operator's `sqlite3`) before a write fails
-/// `SQLITE_BUSY`: rusqlite's own default, named so the registry rides no library default.
+/// The wait on another writer of the registry file (an operator's `sqlite3`) before a write fails `SQLITE_BUSY`:
+/// rusqlite's own default, named so the registry rides no library default.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The connection's cache of prepared statements. The routing writer's batch alone runs about 20 cached statements,

@@ -2260,8 +2260,8 @@ async fn the_overview_counts_a_failed_probe_as_unsent_only_where_it_made_no_atte
 }
 
 /// Two requests of a second instance on a held session count twice, where the log names the session once. The case
-/// stands in this suite since its build leaves the engine's test feature off, so a count compiled for tests alone
-/// reads 0 here.
+/// stands in this suite since a build of this package alone (`cargo test -p phoebis-admin`) leaves the engine's
+/// `debug-hooks` feature off, so a count compiled for tests alone reads 0 there.
 #[tokio::test]
 async fn each_request_under_a_second_instance_id_raises_the_overviews_instance_mismatches() {
     let parts = common::admin_parts_full().await;

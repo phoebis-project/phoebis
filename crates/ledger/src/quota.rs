@@ -815,8 +815,8 @@ impl QuotaPoll {
         stored && flagged
     }
 
-    /// `RouterHandle::profile_answered` for the account's holder. Only a router that has stopped refuses the call, as at
-    /// a shutdown, so the line goes at `debug`, as a failed reload's does.
+    /// `RouterHandle::profile_answered` for the account's holder. Only a router that has stopped refuses the call, as
+    /// at a shutdown, so the line goes at `debug`, as a failed reload's does.
     async fn tell_profile_answered(&self, account: &AccountRow) {
         if let Err(error) = self
             .router

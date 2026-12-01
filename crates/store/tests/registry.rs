@@ -106,9 +106,9 @@ fn rename(
     })
 }
 
-/// The twelfth step taken back on a file this build wrote, which a case that takes a file back past version 12 and keeps
-/// `thinking_bindings` runs first, since the step refuses its column as a duplicate on reopen. A case that takes the
-/// eighth step back drops the table with its column.
+/// The twelfth step taken back on a file this build wrote, which a case that takes a file back past version 12 and
+/// keeps `thinking_bindings` runs first, since the step refuses its column as a duplicate on reopen. A case that takes
+/// the eighth step back drops the table with its column.
 fn twelfth_step_taken_back(conn: &rusqlite::Connection) {
     conn.execute_batch("ALTER TABLE thinking_bindings DROP COLUMN reason;")
         .unwrap();

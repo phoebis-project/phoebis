@@ -2158,8 +2158,8 @@ fn a_reservations_round_counts_its_planned_rewrite_against_the_siblings_room() {
     let s = reserving_pool(Strategy::Pace, true);
     // b's week at 0.75 leaves a room of 0.25, at its reservation of 0.25, so the round's filter keeps b. Each pin's
     // rewrite of its 1,000-token prompt books 1,000 / 60,000,000 of b's week, which takes that room under the
-    // reservation. The three pins' 6 tokens a second set a target of 3 that no pin covers alone, so the first pin of the
-    // order takes its mark at b, and the plan of each later pin reads b short.
+    // reservation. The three pins' 6 tokens a second set a target of 3 that no pin covers alone, so the first pin of
+    // the order takes its mark at b, and the plan of each later pin reads b short.
     let five_hour = WindowReading {
         utilization: 0.1,
         reset: Some(RESERVED_AT + HOUR),
@@ -31380,8 +31380,8 @@ fn organized_round(
 }
 
 /// Whether the round priced `moved`'s move with the thinking it drops: a's 40,000 tokens, and the burn over the 60,000
-/// it rewrites plus the 160,000 that the drop weighs. A move priced with no drop states no count and divides the burn by
-/// the whole prompt of 100,000.
+/// it rewrites plus the 160,000 that the drop weighs. A move priced with no drop states no count and divides the burn
+/// by the whole prompt of 100,000.
 fn priced_with_the_drop(round: &phoebis_routing::ShedRoundFacts) -> bool {
     let moved = round_pin(round, "moved");
     match moved.dropped_thinking_tokens {

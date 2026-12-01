@@ -28,8 +28,8 @@ the first release, 0.1.0.
   build folds the retained requests again under the rule, and an hour whose requests the request retention already
   dropped keeps its count.
 - Time in cooldown on the Accounts tab counts the account's own cooldown alone, and a cooldown of its fast lane or of
-  one model on it no longer adds to it. Hours that an earlier build booked keep that time until the rollup purge drops
-  them.
+  one model on it no longer adds to it. Hours that an earlier build booked keep that time, up to the cooldown's clear,
+  until the rollup purge drops them.
 - Each boundary of a static prefix that a destination holds takes the lifetime of the cache marker that covers it, so a
   shorter marker on a system block no longer shortens the time that the tools stay held. A marker on a tool that is not
   the last confirms no static boundary.
@@ -71,7 +71,8 @@ the first release, 0.1.0.
   one organization. A body of those four kinds that spells the token twice or with an escaped key toward such an account
   is refused `400` with the code `body_shape`.
 - A session keeps its burn figures and, for a non-portable request that holds another reference than a web search
-  result, its account across a request that the upstream refused with a client error.
+  result, its account across a request that the upstream refused with a client error. The burn figures stay where a
+  move, a failover's landing or an agent's return carried them onto the refused request's pin.
 - A usage reading no longer lifts the cooldown of a usage-based seat.
 - A seat's cooldown keeps the spend share that its refusal named, so a credits reading taken between the refusal and its
   record no longer sets it.
@@ -79,7 +80,7 @@ the first release, 0.1.0.
   allowance: the drop is written at the first poll behind the read's answer, which is the same poll as before where the
   read answers ahead of the next poll, and at the first poll half an hour behind the fall where no read answers.
 - `recover-key` prints the counts that it announced, and a failed recovery names the schema version that the registry
-  stands at. A script that matched a failure text by its words matches the new text.
+  stands at. A script that matched a failure text by its words has to match the new text.
 - The report at the end of an ordinary turn is no longer refused once and sent again.
 - A wasted probe is no longer counted twice where the router stops uncleanly. It reaches the figures with the next save
   of the engine's state, and a stop between that save and the ledger's write leaves it uncounted. A wasted probe that

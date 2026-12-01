@@ -456,9 +456,8 @@ pub fn spawn_observer(engine: Arc<Engine>) -> tokio::task::JoinHandle<()> {
 
 impl Engine {
     pub fn observe(&self, event: BusEvent) {
-        // Each arm takes the lock and gives it back before returning. The drain belongs here rather than in
-        // the arms: an observation sweeps the lapsed sessions, and the settlements that sweep leaves have to
-        // reach the ledger stamped with this event rather than with whatever call drains next.
+        // Each arm takes the lock and gives it back before returning. The drain belongs here rather than in the arms:
+        // the flush sends the settlements that a landed save released, a probe's landing and a withheld probe's skip.
         // A chunk, a head and a selection push nothing to settle or to skip, so they flush nothing.
         let flushes = matches!(
             event,

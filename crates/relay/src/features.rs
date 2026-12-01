@@ -493,8 +493,8 @@ fn matched(
     let host = host?;
     // A path the upstream could fold into another one would carry a refused call under the account's token.
     let mut call = plain_path(path)?;
-    // An upstream that folds a character outside ASCII to a letter (the Kelvin sign to `k`), a compatibility form to its
-    // plain letters or an overlong sequence to its short form would read the excepted call, and no such form can be
+    // An upstream that folds a character outside ASCII to a letter (the Kelvin sign to `k`), a compatibility form to
+    // its plain letters or an overlong sequence to its short form would read the excepted call, and no such form can be
     // listed, so the row matches no path that holds a byte outside ASCII under a method it excepts.
     let outside_ascii = !call.is_ascii();
     // An upstream that decodes a path and then cuts it at a `?` or a `#` would read the part ahead of the mark as the

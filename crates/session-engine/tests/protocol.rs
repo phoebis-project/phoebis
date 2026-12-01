@@ -1890,8 +1890,9 @@ async fn a_both_park_whose_wake_passes_first_narrows_to_background_and_drops_its
 #[tokio::test]
 async fn a_park_report_with_a_part_its_kind_does_not_take_answers_invalid_event() {
     let mut r = rig(RigSpec::default()).await;
-    // No turn runs between the start and the reports, since a completed turn moves the worker's generation, so each
-    // report carries the generation the start answered and its stray part is its one fault.
+    // The reports follow the start with nothing between that moves the worker's generation (a release, a restart of a
+    // released agent, an `unknown` state or the session's end), so each report carries the generation that the start
+    // answered and its stray part is its one fault.
     let generation = r
         .event(json!({"event": "agent_start", "agent_id": "worker"}))
         .await

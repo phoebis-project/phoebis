@@ -313,10 +313,11 @@ pub async fn run_until(
         LedgerConfig {
             retention_days: config.stats.retention_days,
             rollup_retention_days: config.stats.rollup_retention_days,
-            // A stored set's instant trails its session's last report by the wait for the engine's next save. A pass
-            // inside that lag would cut the title of a session that reported within its expiry, and a title is
-            // reported once. Ten save intervals cover a save that waits or fails and lands at a later interval, and
-            // the wait stays far below the pass's own interval. The add saturates, since
+            // A stored title's or project's instant trails its session's last report by the wait for the engine's next
+            // save, and an agents set's instant by up to one hour more, which `purge_companion_facts` allows for in its
+            // cut. A pass inside that lag would cut the title of a session that reported within its expiry, and a
+            // title is reported once. Ten save intervals cover a save that waits or fails and lands at a later
+            // interval, and the wait stays far below the pass's own interval. The add saturates, since
             // `sessions.expire_after_seconds` has no upper bound.
             session_facts_kept_for: session_expiry.saturating_add(PERSIST_INTERVAL * 10),
             start_version: Some(env!("CARGO_PKG_VERSION").into()),

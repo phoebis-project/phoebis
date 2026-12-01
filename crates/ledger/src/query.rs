@@ -1992,7 +1992,7 @@ fn count_of(
     Ok(count as u64)
 }
 
-/// Record v2 decoded from its frame with `outcome.completion` merged in, or `None` when the row is absent.
+/// The decision record decoded from its frame with `outcome.completion` merged in, or `None` when the row is absent.
 pub fn decision_record(
     conn: &Connection,
     request_id: &str,
@@ -2185,8 +2185,8 @@ pub struct ProbeCounts {
 }
 
 /// The part of one probe row the probe counts read: its outcome counters, its count of the failed probes that hold no
-/// attempt and its funding. The ledger's group fold reads it off a `RollupRow` and the keepalive overview's fold off the
-/// narrower row it reads, so both take one rule.
+/// attempt and its funding. The ledger's group fold reads it off a `RollupRow` and the keepalive overview's fold off
+/// the narrower row it reads, so both take one rule.
 #[derive(Clone, Copy, Debug)]
 pub struct ProbeView {
     pub exhausted: u64,

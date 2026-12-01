@@ -284,8 +284,7 @@ fn discard(
         &summary(
             "discarded what the old key sealed:",
             "and marked the accounts:",
-            // The counts the summary named: the preparation of a registry below version 11 deletes the recipe bodies
-            // ahead of the discard, which then counts none.
+            // The counts the summary named ahead of the run, since the discard answers none.
             &counts,
         ),
     );

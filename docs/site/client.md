@@ -344,9 +344,11 @@ cannot cut for a request that reads no credit toward an account not known to bel
 (carried twice, or spelled with an escape), a `cache_control` marker the pool's cache TTL policy cannot reach (a key on
 the marker's path spelled with an escape), a billing stamp the relay can neither check nor restamp (a key on its path,
 the billing line's header name or its `cch=` spelled with an escape, or a second stamped `text` in the first `system`
-block). Each is refused before anything reaches the upstream, whether or not the request needs an edit. The splice of
-the account's uuid refuses a body without `metadata.user_id` the same way, a guard no client meets: an inference request
-without the member is refused as `client_contract` first, and a count request keeps its body as sent, since the public
+block). Each is refused before anything reaches the upstream, whether or not the request needs an edit, except the
+credit token, whose refusal depends on the leg's account: the relay refuses it as it builds the body of a leg toward
+such an account, so a leg behind a failover can refuse a body that an earlier leg sent. The splice of the account's
+uuid refuses a body without `metadata.user_id` the same way, a guard no client meets: an inference request without the
+member is refused as `client_contract` first, and a count request keeps its body as sent, since the public
 `count_tokens` schema has no `metadata` member. A billing line the strict decoder refuses for a lone surrogate escape is
 refused before anything reaches the upstream too, on a request whose line the relay restores. A body holding more than
 1,000,000 elements, each `[`, `{` and `,` outside a string, is refused before the relay parses it ([Compiled-in
