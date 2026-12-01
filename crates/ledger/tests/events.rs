@@ -3991,6 +3991,38 @@ fn a_weeks_own_reset_stands_ahead_of_its_claims_whose_resets_read_a_moment_later
     );
 }
 
+#[test]
+fn two_weekly_windows_that_reset_at_one_instant_keep_their_weeks_apart_each_newest_first() {
+    let (db, _dir) = common::temp_ledger();
+    let reset = 1_209_600_000;
+    // The account's two weeks reset at one instant, and their drops were observed in turn.
+    for row in [
+        window_dropped("a", "seven_day", 0.9, 0.02, reset, 700_000_000),
+        window_dropped("a", "seven_day_fable", 0.9, 0.02, reset, 800_000_000),
+        window_dropped("a", "seven_day", 0.9, 0.02, reset, 900_000_000),
+        window_dropped("a", "seven_day_fable", 0.9, 0.02, reset, 1_000_000_000),
+    ] {
+        db.insert_event(&row).unwrap();
+    }
+    let rows = db
+        .read_blocking(|c| unused_allowance(c, &["a".into()], 0, 2_000_000_000, &BTreeMap::new()))
+        .unwrap();
+    let order: Vec<(&str, i64)> = rows
+        .iter()
+        .map(|row| (row.window.as_str(), row.observed_at))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("seven_day", 900_000_000),
+            ("seven_day", 700_000_000),
+            ("seven_day_fable", 1_000_000_000),
+            ("seven_day_fable", 800_000_000),
+        ],
+        "each window's week by its observation, the Fable week behind the account's whole week"
+    );
+}
+
 #[tokio::test]
 async fn a_wind_down_the_previous_run_announced_is_not_written_again() {
     let up = FakeUpstream::start(vec![]).await;
