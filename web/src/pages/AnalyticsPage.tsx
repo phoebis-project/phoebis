@@ -6,7 +6,8 @@ import { api } from '@/api';
 import { iso } from '@/api/decode';
 import { emptyProbes, foldGroups, foldRequests, keptRows, latestGenerations, loadSessionRequests, sumGroups, type FoldOptions, type SessionRequests } from '@/api/fold';
 import { useAppSettings } from '@/app/settings';
-import type { Account, AccountRollup, AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, AnalyticsQuery, BurnGroup, BurnPoint, CacheMissReason, CostSplit, GuardrailCounts, LatencyHistograms, MemberBudget, PlacementRow, RefusalCategoriesAnswer, RequestLog, RewritesAnswer, Settings, SubscriptionCosts, UnusedAllowanceAnswer } from '@/api/types';
+import type { Account, AccountRollup, AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, AnalyticsQuery, BurnGroup, BurnPoint, CacheMissReason, CostSplit, GuardrailCounts, LatencyHistograms, MemberBudget, MemberFit, PlacementRow, RefusalCategoriesAnswer, RequestLog, RewritesAnswer, Settings, SubscriptionCosts, UnusedAllowanceAnswer } from '@/api/types';
+import { MEMBER_FIT_VALUES } from '@/api/types';
 import { TIME_BAR } from '@/components/charts/bars';
 import { Donut, DonutLegend } from '@/components/charts/Donut';
 import { BAR_GAP, CHART_HEIGHT, COUNT_AXIS, OUTCOME_SERIES, PAIRED_BAR_GAPS, PCT_AXIS, PERCENTILES, PROBE_SERIES, TOKEN_SERIES, accountColor, accountSlots, type ChartInk } from '@/components/charts/theme';
@@ -30,7 +31,7 @@ import { bucketSizeFor } from '@/lib/buckets';
 import { CACHE_MISS_REASONS, WASTED_PROBE_LABEL, WASTED_PROBE_REASONS, missLabel, missReasonOrder, missShort } from '@/lib/cache';
 import { clock } from '@/lib/clock';
 import { fableWeekCard, failed, fiveHourCard, pendingReading, weekCard, weekScale, type FiguredPoint } from '@/lib/costs';
-import { addCounts, countOf, groupInto } from '@/lib/counts';
+import { addCounts, countOf, groupInto, lookup } from '@/lib/counts';
 import { REASON_HIT_PERCENT, relayReason } from '@/lib/dimensions';
 import { ANALYTICS_DIMENSIONS, chipText, escapePattern } from '@/lib/filterBar';
 import { effectiveInterval, ENDED_RANGE, readEnd, spanEnded } from '@/lib/follow';
@@ -43,7 +44,7 @@ import { CLIENT_PATTERNS_PLAIN, linkedKeyIds, refusalLink, requestsLink, type Re
 import { words } from '@/lib/routingLog';
 import { orderRows, type SortFigure } from '@/lib/sort';
 import { HOUR } from '@/lib/time';
-import { plainOutputOf, tokenWord } from '@/lib/tokenBar';
+import { countsOf, plainOutputOf } from '@/lib/tokenBar';
 import { UNIT_FUNDING, UNIT_POSITIONS, WEEK_SHORT, type UnitPosition, type WeekPosition } from '@/lib/unit';
 import { WINDOW_KEYS, windowLabelOf, windowWord } from '@/lib/windows';
 
@@ -80,14 +81,7 @@ const AGENT_NEEDS_SESSION = "An agent narrows one session's view, so pick a sess
 const NATIVE_SPLIT_NOTE = `By token kind, ${NATIVE_SUBSET}`;
 const UNAVAILABLE_NOTE = 'not in the request log';
 const WARMING_UNAVAILABLE = 'Cache warming figures are not available for a session view.';
-const COST_PARTS: { key: string; label: string; slot: number; value: (c: CostSplit) => number }[] = [
-  { key: 'input', label: 'Input', slot: 0, value: (c) => c.input },
-  { key: 'cacheRead', label: 'Cache read', slot: 2, value: (c) => c.cacheRead },
-  { key: 'cacheWrite5m', label: tokenWord('cacheWrite5m'), slot: 3, value: (c) => c.cacheWrite5m },
-  { key: 'cacheWrite1h', label: tokenWord('cacheWrite1h'), slot: 1, value: (c) => c.cacheWrite1h },
-  { key: 'thinking', label: tokenWord('thinking'), slot: 5, value: (c) => c.thinking },
-  { key: 'plainOutput', label: 'Output', slot: 6, value: plainOutputOf },
-];
+const COST_PARTS = TOKEN_SERIES.map((s) => ({ key: s.key, label: s.key === 'uncachedInput' ? 'Input' : s.label, slot: s.slot }));
 const LATENCY_METRICS: { format: (v: number | null) => string; key: keyof LatencyHistograms; label: string; unit: string }[] = [
   { key: 'ttfbMs', label: 'Time to first byte', unit: 'ms', format: fmtMs },
   { key: 'ttftMs', label: 'Time to first content token', unit: 'ms', format: fmtMs },
@@ -590,10 +584,10 @@ export function AnalyticsPage() {
   const partial = partialEndsOf(buckets, span, now, sessionId === null);
   /** A stamped read's two flags, off its own buckets, its own range and the instant it left at. Each stamped read is a
    *  route's read, the rewrites read in a session view too, so the whole hours hold. False until the read answers. */
-  const stampedPartial = <T,>(read: Stamped<T> | null, pointsOf: (answer: T) => readonly { at: string }[]): PartialEnds => {
+  const stampedPartial = (read: Stamped<{ points: readonly { at: string }[] }> | null): PartialEnds => {
     if (read === null) return WHOLE_ENDS;
     // The flags read the first point, the second for the width and the last, so a long answer parses those three alone.
-    const all = pointsOf(read.answer);
+    const all = read.answer.points;
     const ends = all.length <= 3 ? all : [all[0], all[1], all[all.length - 1]];
     return partialEndsOf(ends.map((p) => ({ at: Date.parse(p.at) })), { fromMs: read.fromMs, toMs: read.endMs }, read.readAt, true);
   };
@@ -708,12 +702,12 @@ export function AnalyticsPage() {
   const fundedProbes = includeProbes ? series : probeSeries;
   const probePoints = (funded ? fundedProbes : warmingSeries).current?.points ?? null;
   const { probeBuckets, probeTotals } = useMemo(() => {
-    const raw = sessionId !== null ? buckets : funded ? bucketsOf(probePoints ?? NO_POINTS) : warmingBuckets;
+    const raw = sessionId !== null ? buckets : funded ? (probePoints === points ? buckets : bucketsOf(probePoints ?? NO_POINTS)) : warmingBuckets;
     // The counters are whole numbers, so the buckets sum to the answer's whole.
     const summed = emptyProbes();
     if (funded) for (const b of raw) addCounts(summed, b.probes);
     return { probeBuckets: raw, probeTotals: sessionId !== null ? warmingTotals.probes : funded ? summed : costTotals.probes };
-  }, [sessionId, funded, probePoints, warmingBuckets, buckets, warmingTotals.probes, costTotals.probes]);
+  }, [sessionId, funded, probePoints, points, warmingBuckets, buckets, warmingTotals.probes, costTotals.probes]);
   const probeLoading = sessionId === null ? probePoints === null || (!funded && costBreakdown.current === null) : loading;
   const probeFailure = sessionId === null ? failed(funded ? fundedProbes.error : (warmingSeries.error ?? costBreakdown.error)) : null;
   const byModelFundedAnswer = byModelFunded.current;
@@ -837,9 +831,9 @@ export function AnalyticsPage() {
                 </LineChart>
               </ChartCard>
 
-              <RewritesCard answer={rewrites.current?.answer ?? null} error={rewrites.error} axis={axis} partial={stampedPartial(rewrites.current, (answer) => answer.points)} inForce={inForce} />
+              <RewritesCard answer={rewrites.current?.answer ?? null} error={rewrites.error} axis={axis} partial={stampedPartial(rewrites.current)} inForce={inForce} />
 
-              <SpeedCard points={speedPoints} error={speedError} loading={speedLoading} axis={axis} partial={sessionId === null ? stampedPartial(bySpeed.current, (answer) => answer.points) : partial} />
+              <SpeedCard points={speedPoints} error={speedError} loading={speedLoading} axis={axis} partial={sessionId === null ? stampedPartial(bySpeed.current) : partial} />
 
               <Card title="Effort levels" subtitle="Requests per effort level in range">
                 {sessionId === null && byEffort.error !== null ? (
@@ -1074,7 +1068,7 @@ export function AnalyticsPage() {
               <Tile label="Fast mode spend" value={speedError !== null ? '-' : speedLoading ? null : fmtUsd(fastSpend)} note="usage credits, at the fast cells" />
             </div>
             <div className="grid-2">
-              <CostByGroup points={costPoints} groupBy={groupBy} groupSlot={groupSlot} loading={figureLoading} failure={figureFailure} axis={axis} partial={funded ? stampedPartial(costSeries.current, (answer) => answer.points) : partial} reading={reading} unit={unit} />
+              <CostByGroup points={costPoints} groupBy={groupBy} groupSlot={groupSlot} loading={figureLoading} failure={figureFailure} axis={axis} partial={funded ? stampedPartial(costSeries.current) : partial} reading={reading} unit={unit} />
               {/* Native draws a ring per funding, each in its own unit. */}
               <Card title="Cost split" subtitle={unit === 'native' ? NATIVE_SPLIT_NOTE : `By token kind, in dollars at the API price list, ${UNIT_SPLIT[dollars]}`}>
                 {/* The request summary carries one total and no split, so a session view has nothing to draw here. */}
@@ -2070,10 +2064,11 @@ function KeepaliveByPool({ failure, funded, groups, loading, reading, unit }: { 
 function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost' }: { center?: (v: number) => string; cost: CostSplit; figureTitle?: (v: number) => string; format?: (v: number) => string; label?: string }) {
   const ink = useChartInk();
   const [hover, setHover] = useState<string | null>(null);
-  const total = COST_PARTS.reduce((s, p) => s + p.value(cost), 0);
+  const values = countsOf(cost);
+  const total = COST_PARTS.reduce((s, p) => s + values[p.key], 0);
   return (
     <div className="split-row">
-      <Donut slices={COST_PARTS.map((p) => ({ id: p.key, label: p.label, value: p.value(cost), color: ink.series[p.slot] }))} total={total} centerLabel={label} centerValue={(center ?? format)(total)} onHover={setHover} />
+      <Donut slices={COST_PARTS.map((p) => ({ id: p.key, label: p.label, value: values[p.key], color: ink.series[p.slot] }))} total={total} centerLabel={label} centerValue={(center ?? format)(total)} onHover={setHover} />
       <DonutLegend
         hover={hover}
         items={COST_PARTS.map((p) => ({
@@ -2082,10 +2077,10 @@ function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost' 
           label: <span>{p.label}</span>,
           value: (
             <>
-              {format(p.value(cost))} <span className="muted">{fmtPct(total ? p.value(cost) / total : 0)}</span>
+              {format(values[p.key])} <span className="muted">{fmtPct(total ? values[p.key] / total : 0)}</span>
             </>
           ),
-          valueTitle: figureTitle?.(p.value(cost)),
+          valueTitle: figureTitle?.(values[p.key]),
         }))}
       />
     </div>
@@ -2102,21 +2097,9 @@ function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost' 
 function NativeSplit({ totals, week, weekFactor }: { totals: AnalyticsGroup; week: WeekPosition; weekFactor: number }) {
   const sides = sidesOf(totals);
   const split = sides.equivalent === undefined || sides.equivalent === null ? null : totals.equivalentSplit;
-  const subscription =
-    split === null
-      ? null
-      : {
-          cacheRead: split.cacheRead * weekFactor,
-          cacheWrite: split.cacheWrite * weekFactor,
-          cacheWrite1h: split.cacheWrite1h * weekFactor,
-          cacheWrite5m: split.cacheWrite5m * weekFactor,
-          input: split.input * weekFactor,
-          output: split.output * weekFactor,
-          thinking: split.thinking * weekFactor,
-        };
   const billed = sides.billed === undefined ? null : knownSplit(totals.billed);
   const rings = [
-    ...(subscription === null ? [] : [<CostDonut key="subscription" cost={subscription} center={(v) => fmtShare(v)} figureTitle={(v) => fmtWeek(v, week)} format={(v) => weekShort(v, week)} label="subscription" />]),
+    ...(split === null ? [] : [<CostDonut key="subscription" cost={split} center={(v) => fmtShare(v * weekFactor)} figureTitle={(v) => fmtWeek(v * weekFactor, week)} format={(v) => weekShort(v * weekFactor, week)} label="subscription" />]),
     ...(billed === null ? [] : [<CostDonut key="billed" cost={billed} label="billed" />]),
   ];
   if (rings.length === 0) return sides.equivalent === null ? <p className="muted">-</p> : <Skeleton height={148} />;
@@ -2335,7 +2318,7 @@ function SpeedCard({ axis, points, error, loading, partial }: { axis: TimeAxis; 
 }
 
 /** The destination fits in the gate's order, so a reason's bar reads from its best landings to its worst. */
-const MOVE_FITS = ['fits', 'rewrite_only', 'least_bad', 'ending', 'spent', 'unknown'];
+const MOVE_FITS: readonly string[] = [...MEMBER_FIT_VALUES, 'unknown'];
 const fitRank = (fit: string) => (MOVE_FITS.includes(fit) ? MOVE_FITS.indexOf(fit) : MOVE_FITS.length);
 /** The series slot of `ending`: the palette's violet, which no status ink and no series of the card takes. */
 const ENDING_SLOT = 6;
@@ -2344,7 +2327,15 @@ const ENDING_SLOT = 6;
  * routing log. `ending` faults no landing, so it takes a series ink and no status ink, and `unknown` (a move whose
  * record carries no fit) takes the muted series ink.
  */
-const fitColor = (ink: ChartInk, fit: string): string => (fit === 'fits' ? ink.good : fit === 'rewrite_only' ? ink.warning : fit === 'least_bad' ? ink.critical : fit === 'spent' ? ink.serious : fit === 'ending' ? ink.series[ENDING_SLOT] : ink.muted);
+const FIT_INK: Record<MemberFit | 'unknown', (ink: ChartInk) => string> = {
+  ending: (ink) => ink.series[ENDING_SLOT],
+  fits: (ink) => ink.good,
+  least_bad: (ink) => ink.critical,
+  rewrite_only: (ink) => ink.warning,
+  spent: (ink) => ink.serious,
+  unknown: (ink) => ink.muted,
+};
+const fitColor = (ink: ChartInk, fit: string): string => (lookup(FIT_INK, fit) ?? FIT_INK.unknown)(ink);
 
 function RewritesCard({ answer, axis, error, inForce, partial }: { answer: RewritesAnswer | null; axis: TimeAxis; error: string | null; inForce: ReadonlySet<AnalyticsControl>; partial: PartialEnds }) {
   const ink = useChartInk();
@@ -3039,11 +3030,10 @@ function AccountsSection({
   // longer holds, and every account until the registry's first answer and while that first read has failed, reads the
   // unsampled dash.
   const fableless = useMemo(() => new Set((registry ?? []).filter((a) => a.fableWindow === null).map((a) => a.id)), [registry]);
-  const data = useMemo(() => peakLines(rollups ?? [], accounts, span, bucketMs), [rollups, accounts, span, bucketMs]);
   // An account of the rollups with no 5-hour peak in the range draws no line, so the legend, the tooltip and the lines
   // list the accounts with one, as a window card's list those that its own answer draws. The list is cut by the range,
   // so a hovered bucket without an account's peak reads a dash in its row.
-  const peaked = useMemo(() => accounts.filter((a) => data.some((p) => p[a] !== null && p[a] !== undefined)), [accounts, data]);
+  const peak = useMemo(() => peakLines(rollups ?? [], accounts, span, bucketMs), [rollups, accounts, span, bucketMs]);
   const [window, setWindow] = useState('five_hour');
   const usage = useMemo(() => windowLines(rollups ?? [], window, 'usage', span, bucketMs), [rollups, window, span, bucketMs]);
   const pace = useMemo(() => windowLines(rollups ?? [], window, 'pace', span, bucketMs), [rollups, window, span, bucketMs]);
@@ -3066,14 +3056,14 @@ function AccountsSection({
         title="Peak 5-hour utilization"
         subtitle="Highest utilization seen in each bucket, per account"
         loading={loading}
-        legend={legendOf(peaked)}
+        legend={legendOf(peak.accounts)}
       >
-        <LineChart data={data} margin={CHART_MARGIN}>
+        <LineChart data={peak.data} margin={CHART_MARGIN}>
           <CartesianGrid vertical={false} stroke={ink.grid} />
           <XAxis {...axis} />
           <YAxis {...PCT_AXIS} />
-          <Tooltip cursor={{ stroke: ink.axis }} content={shareTipOf(peaked)} />
-          {peaked.map((a) => (
+          <Tooltip cursor={{ stroke: ink.axis }} content={shareTipOf(peak.accounts)} />
+          {peak.accounts.map((a) => (
             <Line key={a} type="monotone" dataKey={a} stroke={colorOf(a)} strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
           ))}
         </LineChart>

@@ -129,6 +129,12 @@ interface Row {
    * list.
    */
   agents: KeepaliveRecipe[];
+  /**
+   * What the Cache cell reads: the recipe of the agent that the route's summary names, `unlisted` where the summary
+   * names an agent and the row holds no recipe for it, either one the recipes read lists no line for yet or a row that
+   * reads as having no recipe, and `none` where the summary names no agent.
+   */
+  cache: { kind: 'recipe'; recipe: KeepaliveRecipe } | { kind: 'unlisted' } | { kind: 'none' };
   /** When the route stops listing the session, from `expiryOf`. */
   expiresAt: number | null;
   /** The engine is done with the session, which draws every line it holds under the released sentence. */
@@ -146,11 +152,6 @@ interface Row {
   pool: Pool | null;
   /** The pool of the session's key, null where the key list does not hold the key. */
   poolId: string | null;
-  /**
-   * The recipe of the agent that the route's summary names, null where it names none or the recipes read lists no line
-   * for that agent yet.
-   */
-  recipe: KeepaliveRecipe | null;
   session: Session;
   split: ReturnType<typeof lifecycleSplit>;
   status: ReturnType<typeof statusOf>;
@@ -263,9 +264,12 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
     // whose lines the mod all released still holds records, so it is no session without a recipe.
     const lines = sessionLines(session, agents);
     const finished = isFinished(lines);
+    const named = recipeless ? null : rowRecipe(agents, session.keepalive.agentId);
+    const cache: Row['cache'] = named !== null ? { kind: 'recipe', recipe: named } : session.keepalive.agentId !== null ? { kind: 'unlisted' } : { kind: 'none' };
     return {
       agentCount: agentCount(lines),
       agents,
+      cache,
       expiresAt: expiryOf(session, limits),
       finished,
       idleLimit,
@@ -273,7 +277,6 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
       noRecipe: recipeless ? causes : null,
       pool,
       poolId: key?.poolId ?? null,
-      recipe: recipeless ? null : rowRecipe(agents, session.keepalive.agentId),
       session,
       split: lifecycleSplit(lines),
       status: statusOf(session, finished),
@@ -865,7 +868,7 @@ function SessionRows({
   unfolded: boolean;
   visible: ReadonlySet<SessionColumnId>;
 }) {
-  const { expiresAt, recipe, session, status } = row;
+  const { cache, expiresAt, session, status } = row;
   const account = cost.accountById.get(session.accountId ?? '') ?? null;
   const noRecipe = noRecipeText(row, now);
   const recipes = shownLines.flatMap((l) => (l.recipe === null ? [] : [l.recipe]));
@@ -1029,7 +1032,7 @@ function SessionRows({
           <td className="col-fit">
             {session.warm === null ? (
               <span className="muted">no pin</span>
-            ) : recipe === null && session.keepalive.agentId !== null ? (
+            ) : cache.kind === 'unlisted' ? (
               <>
                 {/* The summary's state is the agent's lifecycle word and its next probe the session's earliest, so
                     the cell claims no recipe state until the recipes read lists the named agent's line. */}
@@ -1038,8 +1041,8 @@ function SessionRows({
               </>
             ) : (
               <>
-                <CacheBadge title={cacheTitle(session.warm, recipe, NO_RECIPE_HINT)} warm={session.warm} />
-                <span className="sub">{recipe === null ? 'no recipe' : STATE_LABEL[recipe.state]}</span>
+                <CacheBadge title={cacheTitle(session.warm, cache.kind === 'recipe' ? cache.recipe : null, NO_RECIPE_HINT)} warm={session.warm} />
+                <span className="sub">{cache.kind === 'recipe' ? STATE_LABEL[cache.recipe.state] : 'no recipe'}</span>
               </>
             )}
           </td>

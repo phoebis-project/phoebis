@@ -866,7 +866,7 @@ test("the Peak grid keeps a bucket's largest peak, starts at the span's first ed
   const peaked = (hourMs, peak) => ({ ...rollup('a', hourMs, {}), peak: { '5h': peak, '7d': null, '7d_fable': null } });
   const span = { fromMs: t + 30 * 60_000, toMs: t + 4 * HOUR };
   const rows = [peaked(t, 0.75), peaked(t + HOUR, 0.5), peaked(t + 4 * HOUR, 0.25)];
-  assert.deepEqual(d.peakLines(rows, ['a'], span, 2 * HOUR), [
+  assert.deepEqual(d.peakLines(rows, ['a'], span, 2 * HOUR).data, [
     { at: t, a: 75 },
     { at: t + 2 * HOUR, a: null },
     { at: t + 4 * HOUR, a: 25 },

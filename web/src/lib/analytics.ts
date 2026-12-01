@@ -626,9 +626,9 @@ export function windowLines(rollups: AccountRollup[], window: string, read: 'pac
 
 /**
  * Per account per bucket of the span the highest 5-hour peak in percent, null for a bucket no peak of the account
- * falls in.
+ * falls in. The accounts are those of `accounts` that draw a point, a bucket with a peak.
  */
-export function peakLines(rollups: AccountRollup[], accounts: string[], span: { fromMs: number; toMs: number }, bucketMs: number): Record<string, number | null>[] {
+export function peakLines(rollups: AccountRollup[], accounts: string[], span: { fromMs: number; toMs: number }, bucketMs: number): { accounts: string[]; data: Record<string, number | null>[] } {
   const { bucketOf, byAt, data } = bucketRows(accounts, span, bucketMs);
   for (const r of rollups) {
     const row = byAt.get(bucketOf(Date.parse(r.hour)));
@@ -636,7 +636,7 @@ export function peakLines(rollups: AccountRollup[], accounts: string[], span: { 
     if (!row || peak === null) continue;
     row[r.accountId] = Math.max(row[r.accountId] ?? 0, peak * 100);
   }
-  return data;
+  return { accounts: accounts.filter((a) => data.some((row) => row[a] !== null)), data };
 }
 
 /** Each value weighed by its weight, so a bucket counts for the part of its width it covers. */
