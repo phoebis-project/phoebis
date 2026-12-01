@@ -21674,6 +21674,27 @@ fn a_destination_holds_the_static_boundaries_up_to_the_deepest_marker_of_its_ans
 }
 
 #[test]
+fn a_destination_whose_answer_marked_two_boundaries_holds_up_to_the_deeper_one() {
+    let s = spent_pool();
+    let mut st = spent_on_a(100_000);
+    // b's answer marked both boundaries for an hour, ten minutes ahead of the move.
+    st.affinity().write().unwrap().record(&AffinityReport {
+        static_hold_ttls: vec![(0, HOUR), (1, HOUR)],
+        ..static_report(
+            "b",
+            &[("s1", 1_000), ("s2", 5_000)],
+            &standard_lane(),
+            T - 10 * MINUTE,
+        )
+    });
+    let rewrite = spent_move_rewrite(&mut st, &s, &["s1", "s2"]);
+    assert!(
+        close(rewrite[FIVE_HOUR], 0.0095),
+        "the 100,000 less the deeper boundary's 5,000: {rewrite:?}"
+    );
+}
+
+#[test]
 fn a_hold_written_on_another_lane_subtracts_nothing() {
     let s = spent_pool();
     let mut st = spent_on_a(100_000);
