@@ -1768,6 +1768,8 @@ export const KEEPALIVE_OVERVIEW: KeepaliveOverview = {
   // Three gaps since the start, the last two hours back, so the Dashboard's card and the bus gaps item read one story.
   busGaps: 3,
   expiredBetweenTurns24h: EXPIRED_BETWEEN_TURNS.length,
+  // Two requests since the start came from a second instance of the mod.
+  instanceMismatches: 2,
   lastBusGapAt: ago(2 * HOUR),
   // The caps are the bootstrap file's defaults but the sessions cap, which the story sets to 18, so that the 17
   // sessions that hold a slot stand at 94 percent and the session engine's item holds beside the cache warming's. The

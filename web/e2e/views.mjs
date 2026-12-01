@@ -1157,8 +1157,8 @@ const AGENT_RECORDS_TITLE = 'A released record that held a slot keeps it for one
 /**
  * The Dashboard's Sessions card at the pass's viewport: its subtitle, the Engine caps and Cache probes, 24h headings,
  * the three caps each with its label and figure on one line and in the type and ink of the grid's labels and figures
- * above them, the Agent records cap's hover on a released record's slot, the probes line and the expired and bus gaps
- * line in their forms, and the probe bar from the hero's left edge to the card's content edge.
+ * above them, the Agent records cap's hover on a released record's slot, the probes line and the expired, bus gaps and
+ * instance mismatch line in their forms, and the probe bar from the hero's left edge to the card's content edge.
  */
 async function dashboardSessionsCard(theme) {
   const say = (what) => failures.push(`${theme} /: the Sessions card ${what}`);
@@ -1221,7 +1221,7 @@ async function dashboardSessionsCard(theme) {
   }
   if (read.caps[1]?.title !== AGENT_RECORDS_TITLE) say(`titles its Agent records cap ${JSON.stringify(read.caps[1]?.title ?? null)}`);
   if (!/^\d[\d,]* ok \(\d+%\) of \d[\d,]*$/.test(read.probes ?? '')) say(`reads the probes line ${JSON.stringify(read.probes)}`);
-  if (!/^expired between turns \d[\d,]* · bus gaps \d[\d,]*$/.test(read.line ?? '')) say(`reads the engine's line ${JSON.stringify(read.line)}`);
+  if (!/^expired between turns \d[\d,]* · bus gaps \d[\d,]* · instance mismatch \d[\d,]*$/.test(read.line ?? '')) say(`reads the engine's line ${JSON.stringify(read.line)}`);
   for (const what of compare(read.engine.dt, read.grid.dt, ['color', 'fontSize', 'fontWeight'], "a cap's label against the grid's")) say(what);
   for (const what of compare(read.engine.dd, read.grid.dd, ['color', 'fontSize', 'fontWeight'], "a cap's figure against the grid's")) say(what);
   for (const what of compare(read.bar && { left: read.bar.left }, read.hero, ['left'], "the probe bar's left edge against the hero's")) say(what);

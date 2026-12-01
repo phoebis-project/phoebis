@@ -1327,13 +1327,15 @@ results.push({ name: 'the shell carries the mark beside the name and no couplet'
   // writes, against the bootstrap file's cap of 1,024, the retained prompts hand-set at 92 percent of 256 MiB, the
   // day's probes `PROBES_24H` (225 ok of 279), the 6 expiries between turns the ledger rows of the day hold, the drawn
   // turns the mock seats inside their pin's window but a subagent's return behind its answer that stopped with
-  // `end_turn`, and the three bus gaps, the last two hours back.
+  // `end_turn`, the three bus gaps, the last two hours back, and the two requests that a second instance of the mod
+  // sent since the start.
   // The expired part takes the warning ink while the attention item `expired_between_turns` holds, which the mock holds
   // over its expiries on the pools that warm caches under keys that may be probed for (`ATTENTION` in
   // mock/attention.ts), and with an attention answer that lacks the item it takes none, the overview's count of 6
   // standing. The last gap is inside the day, so the bus gaps part takes the warning ink with that gap's instant on its
-  // hover. The card is read at the story's own instant, which the mock anchors as it loads, a moment past the clock's
-  // origin, so the gap lies two hours back.
+  // hover. The instance mismatch part takes no warning ink, since no attention item reads the count. The card is read
+  // at the story's own instant, which the mock anchors as it loads, a moment past the clock's origin, so the gap lies
+  // two hours back.
   const overview = await api.getKeepaliveOverview();
   const storyNow = Date.parse(overview.lastBusGapAt) + 2 * 3_600_000;
   // The attention poll is one for every reader, and the dashboard this block mounted first holds it open, so a mount
@@ -1374,16 +1376,17 @@ results.push({ name: 'the shell carries the mark beside the name and no couplet'
       ['Retained', '235.5 MiB of 256 MiB'],
     ],
     heads: ['Engine caps', 'Cache probes, 24h'],
-    line: 'expired between turns 6 · bus gaps 3',
+    line: 'expired between turns 6 · bus gaps 3 · instance mismatch 2',
     parts: [
       { text: 'expired between turns 6', title: null, warning: true },
       { text: 'bus gaps 3', title: `The last gap was 2h ago, at ${fmtAbsolute(overview.lastBusGapAt)}.`, warning: true },
+      { text: 'instance mismatch 2', title: 'Requests since the router started that named another instance of the companion mod than the one that holds their session.', warning: false },
     ],
     probes: '225 ok (81%) of 279',
   };
   results.push({
-    name: "/ the Sessions card's Engine caps block reads the caps, the day's probes over their bar, and the line whose expired part takes the warning ink while the attention item on expiries between turns holds and whose bus gaps part takes it while the last gap is inside the day, its instant on hover",
-    ok: JSON.stringify(warm) === JSON.stringify(want) && JSON.stringify(cold.parts.map((p) => p.warning)) === JSON.stringify([false, true]),
+    name: "/ the Sessions card's Engine caps block reads the caps, the day's probes over their bar, and the line whose expired part takes the warning ink while the attention item on expiries between turns holds and whose bus gaps part takes it while the last gap is inside the day, its instant on hover, and whose instance mismatch part takes none",
+    ok: JSON.stringify(warm) === JSON.stringify(want) && JSON.stringify(cold.parts.map((p) => p.warning)) === JSON.stringify([false, true, false]),
     missing: [JSON.stringify(warm), JSON.stringify(cold.parts)],
   });
 }

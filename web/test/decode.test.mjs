@@ -2803,6 +2803,7 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   assert.equal(d.decodeKeepaliveOverview({ ...captured, probes_24h: { ...captured.probes_24h, held: 2 } }).probes24h.held, 2, 'the held count reads off the route');
   // The capture reads 0, which a missing field decodes to as well, so a nonzero copy proves the wire name.
   assert.equal(d.decodeKeepaliveOverview({ ...fixture('keepalive_overview'), bus_gaps: 3 }).busGaps, 3, 'the engine\'s gap count reads off the route');
+  assert.equal(d.decodeKeepaliveOverview({ ...fixture('keepalive_overview'), instance_mismatches: 2 }).instanceMismatches, 2, "another instance's requests read off the route");
 });
 
 test('a session decodes its fork', () => {

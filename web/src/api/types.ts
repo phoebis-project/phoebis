@@ -2506,6 +2506,9 @@ export interface KeepaliveOverview {
   busGaps: number;
   /** Requests whose prefix expired between turns in the last 24 hours. */
   expiredBetweenTurns24h: number;
+  /** Requests since the router started that named another instance of the companion mod than the one that holds their
+   *  session, which the engine left out. */
+  instanceMismatches: number;
   /** The last bus gap's instant, null before the first gap. */
   lastBusGapAt: string | null;
   /** The engine's live sessions, agent records and retained bytes, each beside the cap the bootstrap file sets. */

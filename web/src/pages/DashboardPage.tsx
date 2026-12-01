@@ -516,6 +516,8 @@ function KeepaliveEngine({ busGaps, expired, now, read }: { busGaps: boolean; ex
             <span className={busGaps ? 'is-warning' : undefined} title={gap === null ? undefined : `The last gap was ${fmtRelative(gap, now)}, at ${fmtAbsolute(gap)}.`}>
               bus gaps {fmtInt(k.busGaps)}
             </span>
+            {' · '}
+            <span title="Requests since the router started that named another instance of the companion mod than the one that holds their session.">instance mismatch {fmtInt(k.instanceMismatches)}</span>
           </>
         ) : (
           '-'

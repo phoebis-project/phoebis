@@ -996,6 +996,7 @@ export function decodeKeepaliveOverview(v: unknown): KeepaliveOverview {
   return {
     busGaps: num(o.bus_gaps),
     expiredBetweenTurns24h: num(o.expired_between_turns_24h),
+    instanceMismatches: num(o.instance_mismatches),
     lastBusGapAt: isoOrNull(o.last_bus_gap_at),
     limits: { agents: limit(l.agents), retainedBytes: limit(l.retained_bytes), sessions: limit(l.sessions) },
     pools: pools.map((q) => ({

@@ -162,6 +162,8 @@ the first release, 0.1.0.
 - In the Cache warming details of a Sessions row, a recipe's line with no measured cache lifetime reads a dash in TTL.
 - The Dropped thinking blocks card of the Analytics view draws its uncovered state for a range that reaches back past
   the first whole hour of the reported count.
+- The Dashboard's Cache warming overview counts the requests that came from another instance of the companion mod than
+  the session's own.
 
 ## 0.1.0
 

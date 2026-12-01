@@ -401,6 +401,7 @@ const PIN_EVENT_KINDS: readonly string[] = ['pin_created', 'pin_expired', 'pin_m
 const EMPTY_KEEPALIVE_OVERVIEW: KeepaliveOverview = {
   busGaps: 0,
   expiredBetweenTurns24h: 0,
+  instanceMismatches: 0,
   lastBusGapAt: null,
   // The captured overview carries the bootstrap file's defaults.
   limits: { agents: { ...KEEPALIVE_OVERVIEW_SAMPLE.limits.agents, count: 0 }, retainedBytes: { ...KEEPALIVE_OVERVIEW_SAMPLE.limits.retainedBytes, count: 0 }, sessions: { ...KEEPALIVE_OVERVIEW_SAMPLE.limits.sessions, count: 0 } },
