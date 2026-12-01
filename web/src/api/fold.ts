@@ -11,8 +11,6 @@ import type { AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, FundingFilter, I
 
 const METRICS = ['durationMs', 'outputTps', 'ttfbMs', 'ttftMs'] as const;
 
-/** The probe outcomes a group counts, which a sum of groups or of buckets adds one by one. */
-export const PROBE_COUNTERS = ['failed', 'held', 'ok', 'planOk', 'skipped', 'unsentFailed'] as const satisfies readonly (keyof AnalyticsGroup['probes'])[];
 export const emptyProbes = (): AnalyticsGroup['probes'] => ({ failed: 0, held: 0, ok: 0, planOk: 0, skipped: 0, unsentFailed: 0 });
 
 /**
@@ -446,15 +444,8 @@ export async function loadSessionRequests(load: (cursor: string | undefined) => 
 export const plus = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : a + b);
 /** A count a fold may lack: it stays unknown only while no group carries one. */
 const plusKnown = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b);
-const plusSplit = (a: AnalyticsGroup['cost'], b: AnalyticsGroup['cost']): AnalyticsGroup['cost'] => ({
-  cacheRead: plus(a.cacheRead, b.cacheRead),
-  cacheWrite: plus(a.cacheWrite, b.cacheWrite),
-  cacheWrite1h: plus(a.cacheWrite1h, b.cacheWrite1h),
-  cacheWrite5m: plus(a.cacheWrite5m, b.cacheWrite5m),
-  input: a.input + b.input,
-  output: a.output + b.output,
-  thinking: plus(a.thinking, b.thinking),
-});
+const plusSplit = (a: AnalyticsGroup['cost'], b: AnalyticsGroup['cost']): AnalyticsGroup['cost'] =>
+  Object.fromEntries((Object.keys(a) as (keyof typeof a)[]).map((k) => [k, plus(a[k], b[k])])) as AnalyticsGroup['cost'];
 /** Two figures of one shape summed member by member, null where either side is. */
 const plusBoth = <K extends string>(a: Record<K, number> | null, b: Record<K, number> | null): Record<K, number> | null =>
   a === null || b === null ? null : (Object.fromEntries((Object.keys(a) as K[]).map((k) => [k, a[k] + b[k]])) as Record<K, number>);
@@ -482,7 +473,7 @@ export function sumGroups(groups: AnalyticsGroup[]): AnalyticsGroup {
     for (const k of ['cacheMissReasonHits', 'cacheMissReasons', 'errors', 'inputTransformations', 'refusals'] as const) addCounts(out[k], g[k]);
     if (g.fromRequests) out.fromRequests = true;
     out.keptWarm = plusBoth(out.keptWarm, g.keptWarm);
-    for (const k of PROBE_COUNTERS) out.probes[k] += g.probes[k];
+    addCounts(out.probes, g.probes);
     for (const reason of WASTED_PROBE_REASONS) out.wastedProbeReasons[reason] += g.wastedProbeReasons[reason];
   }
   for (const m of METRICS) {

@@ -1820,13 +1820,7 @@ export interface AnalyticsGroup {
    *  since a client that hangs up is no fault of the route. */
   clientCanceled: number;
   /** The cache costs and the thinking share are null on a group folded from request rows, which carry one total. */
-  cost: Omit<CostSplit, 'cacheRead' | 'cacheWrite' | 'cacheWrite1h' | 'cacheWrite5m' | 'thinking'> & {
-    cacheRead: number | null;
-    cacheWrite: number | null;
-    cacheWrite1h: number | null;
-    cacheWrite5m: number | null;
-    thinking: number | null;
-  };
+  cost: { [K in keyof CostSplit]: K extends 'input' | 'output' ? number : number | null };
   /**
    * The plan rows as the Pro-week figure, whatever tier served them, under every grouping: null where a plan-funded
    * row with tokens priced nothing, a model without a weight, and 0 for a group with no plan-funded row.

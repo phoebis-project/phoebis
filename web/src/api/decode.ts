@@ -754,6 +754,7 @@ export function decodeAnalyticsGroup(v: unknown): AnalyticsGroup {
   const h = rec(g.histograms);
   const p = rec(g.percentiles);
   const t = rec(g.tokens);
+  const pr = rec(g.probes);
   const keyId = strOrNull(g.key_id);
   const keyCreatedAt = numOrNull(g.key_created_at);
   return {
@@ -781,7 +782,7 @@ export function decodeAnalyticsGroup(v: unknown): AnalyticsGroup {
     planRequests: numOrNull(g.plan_requests),
     probeCostUsd: num(g.probe_cost_usd),
     probeEquivalent: orNull(g.probe_equivalent, (e) => ({ cost: num(e.cost), wasted: num(e.wasted) })),
-    probes: { failed: num(rec(g.probes).failed), held: num(rec(g.probes).held), ok: num(rec(g.probes).ok), planOk: num(rec(g.probes).plan_ok), skipped: num(rec(g.probes).skipped), unsentFailed: num(rec(g.probes).unsent_failed) },
+    probes: { failed: num(pr.failed), held: num(pr.held), ok: num(pr.ok), planOk: num(pr.plan_ok), skipped: num(pr.skipped), unsentFailed: num(pr.unsent_failed) },
     rateLimited: num(g.rate_limited), refusals: counts(g.refusals), refused: num(g.refused), rejected: num(g.rejected), requests: num(g.requests),
     savingEquivalent: numOrNull(g.saving_equivalent),
     savingUsd: num(g.saving_usd),

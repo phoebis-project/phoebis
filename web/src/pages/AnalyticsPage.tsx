@@ -4,7 +4,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Dot, Line, LineChart, Re
 import { Link } from 'react-router-dom';
 import { api } from '@/api';
 import { iso } from '@/api/decode';
-import { PROBE_COUNTERS, emptyProbes, foldGroups, foldRequests, keptRows, latestGenerations, loadSessionRequests, sumGroups, type FoldOptions, type SessionRequests } from '@/api/fold';
+import { emptyProbes, foldGroups, foldRequests, keptRows, latestGenerations, loadSessionRequests, sumGroups, type FoldOptions, type SessionRequests } from '@/api/fold';
 import { useAppSettings } from '@/app/settings';
 import type { Account, AccountRollup, AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, AnalyticsQuery, BurnGroup, BurnPoint, CacheMissReason, CostSplit, GuardrailCounts, LatencyHistograms, MemberBudget, PlacementRow, RefusalCategoriesAnswer, RequestLog, RewritesAnswer, Settings, SubscriptionCosts, UnusedAllowanceAnswer } from '@/api/types';
 import { TIME_BAR } from '@/components/charts/bars';
@@ -30,7 +30,7 @@ import { bucketSizeFor } from '@/lib/buckets';
 import { CACHE_MISS_REASONS, WASTED_PROBE_LABEL, WASTED_PROBE_REASONS, missLabel, missReasonOrder, missShort } from '@/lib/cache';
 import { clock } from '@/lib/clock';
 import { fableWeekCard, failed, fiveHourCard, pendingReading, weekCard, weekScale, type FiguredPoint } from '@/lib/costs';
-import { countOf, groupInto } from '@/lib/counts';
+import { addCounts, countOf, groupInto } from '@/lib/counts';
 import { REASON_HIT_PERCENT, relayReason } from '@/lib/dimensions';
 import { ANALYTICS_DIMENSIONS, chipText, escapePattern } from '@/lib/filterBar';
 import { effectiveInterval, ENDED_RANGE, readEnd, spanEnded } from '@/lib/follow';
@@ -711,7 +711,7 @@ export function AnalyticsPage() {
     const raw = sessionId !== null ? buckets : funded ? bucketsOf(probePoints ?? NO_POINTS) : warmingBuckets;
     // The counters are whole numbers, so the buckets sum to the answer's whole.
     const summed = emptyProbes();
-    if (funded) for (const b of raw) for (const k of PROBE_COUNTERS) summed[k] += b.probes[k];
+    if (funded) for (const b of raw) addCounts(summed, b.probes);
     return { probeBuckets: raw, probeTotals: sessionId !== null ? warmingTotals.probes : funded ? summed : costTotals.probes };
   }, [sessionId, funded, probePoints, warmingBuckets, buckets, warmingTotals.probes, costTotals.probes]);
   const probeLoading = sessionId === null ? probePoints === null || (!funded && costBreakdown.current === null) : loading;
