@@ -352,7 +352,7 @@ export function unlistedWords(list: AccountListState): string | null {
  * with the reason behind the pool, the scope's where both hold. An API-key account is left out. A `selected` id the
  * options lack reads as waiting while `list` has not landed, as not listed where the landed list lacks it, and by its
  * id alone under a failed read. */
-export function featureAccountOptions(accounts: readonly Account[], feature: FeatureWord, poolNameOf: (account: Account) => string | null, now: number, selected: string | null = null, list: AccountListState = 'landed'): FeatureAccountOption[] {
+export function featureAccountOptions(accounts: readonly Account[], feature: FeatureWord, poolNameOf: (account: Account) => string | null, now: number, selected: string | null = null, list: AccountListState): FeatureAccountOption[] {
   const options = accounts
     .filter(isSubscription)
     .sort((a, b) => a.label.localeCompare(b.label))

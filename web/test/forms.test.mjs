@@ -543,13 +543,13 @@ test('the options reach beyond the pool and leave out what cannot be selected', 
     featureAccount({ featureGrants: ['artifacts'], id: 'bravo', label: 'Bravo' }),
   ];
   const poolOf = { alpha: 'Main', bravo: 'Spare', delta: 'Main' };
-  const options = d.featureAccountOptions(listed, 'connectors', (a) => poolOf[a.id] ?? null, NOW);
+  const options = d.featureAccountOptions(listed, 'connectors', (a) => poolOf[a.id] ?? null, NOW, null, 'landed');
   assert.deepEqual(options.map((o) => [o.accountId, o.disabled]), [['bravo', true], ['charlie', false], ['alpha', false]]);
 });
 
 test("a signed-out account that holds the feature's scope is a disabled option", () => {
   const studio = featureAccount({ id: 'studio', label: 'Studio', status: 'reauth_required' });
-  const options = d.featureAccountOptions([studio], 'connectors', () => 'Main', NOW);
+  const options = d.featureAccountOptions([studio], 'connectors', () => 'Main', NOW, null, 'landed');
   assert.deepEqual(options.map((o) => [o.accountId, o.disabled]), [['studio', true]]);
 });
 
