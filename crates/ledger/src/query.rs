@@ -19,8 +19,8 @@ use serde_json::Value;
 
 use crate::db::{
     event_select, fill_guardrails, opt_u64, request_guardrails, row_to_event,
-    row_to_extra_usage_sample, row_to_quota_sample, row_to_request, with_attempts, LedgerDb,
-    REQUEST_SELECT,
+    row_to_extra_usage_sample, row_to_landed_request, row_to_quota_sample, row_to_request,
+    with_attempts, LandedRequest, LedgerDb, REQUEST_COLUMNS, REQUEST_SELECT,
 };
 use crate::histogram::Histogram;
 use crate::pattern::{literal_like, Patterns, ESCAPE};
@@ -976,20 +976,29 @@ pub fn request_by_id(
     conn: &Connection,
     id: &str,
 ) -> Result<Option<RequestWithAttempts>, LedgerError> {
-    static STATEMENT: LazyLock<String> =
-        LazyLock::new(|| format!("{REQUEST_SELECT} WHERE id = ?1"));
-    let request = conn
+    Ok(request_with_stamp(conn, id)?.map(|(request, attempts, _)| (request, attempts)))
+}
+
+/// `request_by_id` with the `landed_at` the row carries, `None` on a row from before the column.
+pub(crate) fn request_with_stamp(
+    conn: &Connection,
+    id: &str,
+) -> Result<Option<LandedRequest>, LedgerError> {
+    static STATEMENT: LazyLock<String> = LazyLock::new(|| {
+        format!("SELECT {REQUEST_COLUMNS}, landed_at FROM requests WHERE id = ?1")
+    });
+    let row = conn
         .prepare_cached(&STATEMENT)?
-        .query_row(params![id], row_to_request)
+        .query_row(params![id], row_to_landed_request)
         .optional()?;
-    let Some(request) = request else {
+    let Some((request, landed_at)) = row else {
         return Ok(None);
     };
     let (mut request, attempts) = with_attempts(conn, vec![request])?
         .pop()
         .expect("with_attempts answers one row per request");
     request.guardrails = request_guardrails(conn, id)?;
-    Ok(Some((request, attempts)))
+    Ok(Some((request, attempts, landed_at)))
 }
 
 /// One guardrail's matches over a range: the ones that let the request through, the ones that blocked it, and the
@@ -1580,10 +1589,18 @@ const ACCOUNT_ARMS: usize = 64;
 struct LogStatement {
     clauses: Vec<String>,
     args: Vec<rusqlite::types::Value>,
-    /// The Account filter's clause by its place in `clauses`, with the bind numbers of the named accounts. The clause
-    /// stays for the counts and for a list longer than `ACCOUNT_ARMS`, and the event page reads an arm per account in
-    /// its place.
-    accounts: Option<(usize, std::ops::Range<usize>)>,
+    /// The Account filter's arms, on a table where one kind fills `from_account_id`. The clause stays for the counts
+    /// and for a list longer than `ACCOUNT_ARMS`, and the event page reads an arm per account and one for the moves
+    /// in its place.
+    accounts: Option<AccountArms>,
+}
+
+/// The Account filter's clause by its place in `clauses`, the bind numbers of the named accounts, and the moves' term
+/// that the clause holds.
+struct AccountArms {
+    place: usize,
+    binds: std::ops::Range<usize>,
+    moves: String,
 }
 
 impl LogStatement {
@@ -1632,19 +1649,27 @@ impl LogStatement {
         if !filter.accounts.is_empty() {
             let first = args.len() + 1;
             let marks = bind_all(&filter.accounts, &mut args);
-            accounts = Some((clauses.len(), first..args.len() + 1));
+            let place = clauses.len();
+            let binds = first..args.len() + 1;
+            let moves = kind.map(|kind| {
+                format!("{alias}.kind = '{kind}' AND {alias}.from_account_id IN ({marks})")
+            });
             // No index leads with `from_account_id`, so an arm on that column alone walks the whole range. A move is
             // the one event that fills it, and with its kind named the arm seeks the index on `(kind, at)`. Each arm
             // repeats the range, since the planner binds the outer range to neither arm's seek, and a seek without it
             // reads each event of the account, or each move, that the ledger holds.
-            clauses.push(match kind {
-                Some(kind) => format!(
-                    "(({alias}.account_id IN ({marks}) AND {range}) OR ({alias}.kind = '{kind}' \
-                     AND {alias}.from_account_id IN ({marks}) AND {range}))"
+            clauses.push(match &moves {
+                Some(moves) => format!(
+                    "(({alias}.account_id IN ({marks}) AND {range}) OR ({moves} AND {range}))"
                 ),
                 None => format!(
                     "({alias}.account_id IN ({marks}) OR {alias}.from_account_id IN ({marks}))"
                 ),
+            });
+            accounts = moves.map(|moves| AccountArms {
+                place,
+                binds,
+                moves,
             });
         }
         LogStatement {
@@ -1888,35 +1913,28 @@ fn event_rows_statement(
     statement.args.push(page.into());
     let limit = statement.args.len();
     let dir = dir.sql();
-    let read = |order_columns: &str, clauses: &[String]| {
+    let read = |clauses: &[String]| {
         format!(
-            "SELECT {order_columns}, e.kind, e.account_id, e.key_id, e.pool_id, e.session_id, e.agent_id, e.model, \
-             e.request_id, e.actor, e.detail FROM events e WHERE {} ORDER BY e.at {dir}, e.rowid {dir} LIMIT ?{limit}",
+            "SELECT e.rowid AS rowid, e.at AS at, e.kind, e.account_id, e.key_id, e.pool_id, e.session_id, \
+             e.agent_id, e.model, e.request_id, e.actor, e.detail FROM events e WHERE {} \
+             ORDER BY e.at {dir}, e.rowid {dir} LIMIT ?{limit}",
             clauses.join(" AND ")
         )
     };
-    let sql = match statement.accounts.clone() {
-        Some((place, binds)) if binds.len() <= ACCOUNT_ARMS => {
-            let marks = binds
+    let sql = match &statement.accounts {
+        Some(accounts) if accounts.binds.len() <= ACCOUNT_ARMS => {
+            let mut terms = accounts
+                .binds
                 .clone()
-                .map(|n| format!("?{n}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let mut terms = binds
                 .map(|n| format!("e.account_id = ?{n}"))
                 .collect::<Vec<_>>();
-            terms.push(format!(
-                "e.kind = '{PIN_MIGRATED}' AND e.from_account_id IN ({marks})"
-            ));
+            terms.push(accounts.moves.clone());
             let mut clauses = statement.clauses.clone();
             let arms = terms
                 .into_iter()
                 .map(|term| {
-                    clauses[place] = term;
-                    format!(
-                        "SELECT * FROM ({})",
-                        read("e.rowid AS rowid, e.at AS at", &clauses)
-                    )
+                    clauses[accounts.place] = term;
+                    format!("SELECT * FROM ({})", read(&clauses))
                 })
                 .collect::<Vec<_>>();
             format!(
@@ -1924,7 +1942,7 @@ fn event_rows_statement(
                 arms.join(" UNION ")
             )
         }
-        _ => read("e.rowid, e.at", &statement.clauses),
+        _ => read(&statement.clauses),
     };
     (sql, statement.args)
 }
@@ -2659,7 +2677,7 @@ fn priced(
     price_row(prices, costs, &key, part.usage)
 }
 
-fn cost_split_json(usd: &CostSplit) -> CostSplitJson {
+fn cost_split_json(usd: &CostSplit, thinking: f64) -> CostSplitJson {
     CostSplitJson {
         cache_read: usd.cache_read_usd,
         cache_write: usd.cache_write_usd,
@@ -2667,7 +2685,7 @@ fn cost_split_json(usd: &CostSplit) -> CostSplitJson {
         cache_write_5m: usd.cache_write_5m_usd,
         input: usd.input_usd,
         output: usd.output_usd,
-        thinking: usd.thinking_usd,
+        thinking,
     }
 }
 
@@ -2729,7 +2747,7 @@ fn group_row(key: &str, group: GroupSum, label: String) -> GroupRow {
             web_fetch: sum.web_fetch_requests,
             web_search: sum.web_search_requests,
         },
-        cost: cost_split_json(&dollars.usd),
+        cost: cost_split_json(&dollars.usd, dollars.thinking_usd),
         cost_usd: dollars.usd.total(),
         errors: sum.errors,
         refused: sum.refusals.values().sum(),
@@ -2775,7 +2793,7 @@ fn group_row(key: &str, group: GroupSum, label: String) -> GroupRow {
         saving_usd: dollars.saving_usd,
         saving_equivalent: equivalent.saving,
         billed_usd: dollars.billed.total(),
-        billed: cost_split_json(&dollars.billed),
+        billed: cost_split_json(&dollars.billed, dollars.billed_thinking_usd),
         equivalent_split: equivalent.split,
     }
 }
@@ -2915,17 +2933,23 @@ impl EquivalentSums {
 /// A plan row's cache read and cache write halves in the Pro-week figure, as `EquivalentSums` priced them.
 type CacheHalves = (Option<f64>, Option<f64>);
 
+/// The keys of the plan rows' Pro-week split, in the order `SplitSum::add` prices its parts and the split answers them.
+const SPLIT_KEYS: [&str; 7] = [
+    "input",
+    "cache_read",
+    "cache_write",
+    "output",
+    "cache_write_5m",
+    "cache_write_1h",
+    "thinking",
+];
+
 /// The plan rows' Pro-week figure by token kind, latched as the figure is: a row that priced nothing leaves the split
 /// `None`, as it leaves `cost_equivalent`.
 #[derive(Default)]
 struct SplitSum {
-    input: f64,
-    cache_read: f64,
-    cache_write: f64,
-    output: f64,
-    cache_write_5m: f64,
-    cache_write_1h: f64,
-    thinking: f64,
+    /// One sum per key of `SPLIT_KEYS`.
+    parts: [f64; 7],
     unpriced: bool,
 }
 
@@ -2963,33 +2987,21 @@ impl SplitSum {
                 ..PinUsage::default()
             }),
         ];
-        match parts {
-            [Some(input), Some(cache_read), Some(cache_write), Some(output), Some(cache_write_5m), Some(cache_write_1h), Some(thinking)] =>
-            {
-                self.input += input;
-                self.cache_read += cache_read;
-                self.cache_write += cache_write;
-                self.output += output;
-                self.cache_write_5m += cache_write_5m;
-                self.cache_write_1h += cache_write_1h;
-                self.thinking += thinking;
-            }
-            _ => self.unpriced = true,
+        let mut priced = [0.0; 7];
+        for (slot, part) in priced.iter_mut().zip(parts) {
+            let Some(part) = part else {
+                self.unpriced = true;
+                return;
+            };
+            *slot = part;
+        }
+        for (sum, part) in self.parts.iter_mut().zip(priced) {
+            *sum += part;
         }
     }
 
     fn finish(self) -> Option<IndexMap<&'static str, f64>> {
-        (!self.unpriced).then(|| {
-            IndexMap::from([
-                ("input", self.input),
-                ("cache_read", self.cache_read),
-                ("cache_write", self.cache_write),
-                ("output", self.output),
-                ("cache_write_5m", self.cache_write_5m),
-                ("cache_write_1h", self.cache_write_1h),
-                ("thinking", self.thinking),
-            ])
-        })
+        (!self.unpriced).then(|| SPLIT_KEYS.into_iter().zip(self.parts).collect())
     }
 }
 
@@ -3074,7 +3086,11 @@ fn cache_parts(usage: PinUsage) -> (PinUsage, PinUsage) {
 #[derive(Default)]
 struct GroupDollars {
     usd: CostSplit,
+    /// The share of `usd.output_usd` that the thinking tokens cost, at the output cell.
+    thinking_usd: f64,
     billed: CostSplit,
+    /// The share of `billed.output_usd` that the thinking tokens cost.
+    billed_thinking_usd: f64,
     probe_usd: f64,
     wasted_usd: f64,
     saving_usd: f64,
@@ -3212,11 +3228,13 @@ impl GroupSums {
             let row_shares = share_row
                 .then(|| row_priced.plan_shares(&own_key))
                 .flatten();
-            let usd = row_priced
-                .usd
-                .clone()
-                .unwrap_or_default()
-                .with_thinking(part.thinking, part.usage.output);
+            let usd = row_priced.usd.clone().unwrap_or_default();
+            // One part prices at one output cell, so the thinking tokens' share of its output dollars is exact.
+            let thinking_usd = if part.usage.output == 0 {
+                0.0
+            } else {
+                usd.output_usd * part.thinking as f64 / part.usage.output as f64
+            };
             if row.kind == Kind::Probe.as_str() {
                 entry.dollars.probe_usd += usd.total();
             }
@@ -3224,8 +3242,10 @@ impl GroupSums {
             // its tokens follow the flag.
             if counted || !plan {
                 entry.dollars.usd.add(&usd);
+                entry.dollars.thinking_usd += thinking_usd;
                 if !plan {
                     entry.dollars.billed.add(&usd);
+                    entry.dollars.billed_thinking_usd += thinking_usd;
                 }
             }
             if plan {
@@ -3350,12 +3370,11 @@ pub fn breakdown(
 /// The rows of `[from_hour, to_hour)` under `select`, one `PAGE_HOURS` page per read, each handed to `visit` with the
 /// sides of its page's boundary hours, in the order one read of the whole range would answer them. A page whose span
 /// holds a boundary hour loads those hours' sides and its rows on one snapshot, and a page with none loads no side.
-/// `costs` is `None` for a reader that prices dollars alone.
 async fn read_pages_with_sides(
     db: &Arc<LedgerDb>,
     select: &RollupSelect,
     prices: &PriceRevisions,
-    costs: Option<&CostRevisions>,
+    costs: &CostRevisions,
     from_hour: i64,
     to_hour: i64,
     mut visit: impl FnMut(&RollupRow, &Sides),
@@ -3365,7 +3384,7 @@ async fn read_pages_with_sides(
     while page < to_hour {
         let end = page.saturating_add(PAGE_HOURS * 3_600).min(to_hour);
         let select = Arc::clone(&select);
-        let hours = boundary_hours(prices, costs, page, end);
+        let hours = boundary_hours(prices, Some(costs), page, end);
         let (sides, rows) = if hours.is_empty() {
             let rows = db
                 .read(move |c| read_rollups(c, page, end, &select))
@@ -3413,7 +3432,7 @@ pub async fn series_paged(
             db,
             &select,
             prices,
-            Some(&costs.revisions),
+            &costs.revisions,
             hour_of(from),
             last,
             |row, sides| {
@@ -3438,10 +3457,19 @@ pub async fn series_paged(
 }
 
 /// The instant in Unix milliseconds from which each hour's reported count of input transformations is whole, none
-/// until the ledger first holds an hour with one.
+/// until the ledger first holds an hour with one. The handle keeps the first instant a read finds.
 pub async fn transformations_reported_from(db: &Arc<LedgerDb>) -> Result<Option<i64>, LedgerError> {
-    db.read(|c| crate::refold::read_meta(c, TRANSFORMATIONS_REPORTED_FROM))
-        .await
+    if let Some(at) = db.reported_from.get() {
+        return Ok(Some(*at));
+    }
+    let at = db
+        .read(|c| crate::refold::read_meta(c, TRANSFORMATIONS_REPORTED_FROM))
+        .await?;
+    if let Some(at) = at {
+        // A read beside this one can store first, and it found the same instant.
+        let _ = db.reported_from.set(at);
+    }
+    Ok(at)
 }
 
 /// `breakdown` over `[from, to)` (milliseconds) under `filter`, read through `read_pages_with_sides` and folded into
@@ -3468,7 +3496,7 @@ pub async fn breakdown_paged(
             db,
             &select,
             prices,
-            Some(&costs.revisions),
+            &costs.revisions,
             hour_of(from),
             hour_ceil(to),
             |row, sides| {
@@ -3973,6 +4001,24 @@ pub(crate) struct SideCounts {
     pub(crate) thinking: u64,
 }
 
+impl SideCounts {
+    /// Both counts of `self` and `o` added.
+    fn plus(self, o: SideCounts) -> SideCounts {
+        SideCounts {
+            usage: usage_sum(self.usage, o.usage),
+            thinking: self.thinking + o.thinking,
+        }
+    }
+
+    /// `self` less `o`, `None` where a count of `o` stands above `self`'s.
+    fn less(self, o: SideCounts) -> Option<SideCounts> {
+        Some(SideCounts {
+            usage: usage_less(self.usage, o.usage)?,
+            thinking: self.thinking.checked_sub(o.thinking)?,
+        })
+    }
+}
+
 /// The requests one statement of attempts binds, well under SQLite's limit on bound parameters.
 const SIDE_CHUNK: usize = 500;
 
@@ -4009,8 +4055,7 @@ pub(crate) fn earlier_sides(
             for mut delta in deltas_of(&request, &attempts, prices) {
                 let (usage, thinking) = (delta.usage(), delta.thinking_tokens);
                 let counts = side.counts.entry(SideKey::take(&mut delta)).or_default();
-                counts.usage = usage_sum(counts.usage, usage);
-                counts.thinking += thinking;
+                *counts = counts.plus(SideCounts { usage, thinking });
             }
         }
         Ok(())
@@ -4177,6 +4222,21 @@ pub(crate) struct Part {
 }
 
 impl Part {
+    fn new(at: i64, counts: SideCounts) -> Part {
+        Part {
+            at,
+            usage: counts.usage,
+            thinking: counts.thinking,
+        }
+    }
+
+    fn counts(&self) -> SideCounts {
+        SideCounts {
+            usage: self.usage,
+            thinking: self.thinking,
+        }
+    }
+
     /// The row's own counts at the last millisecond of its hour.
     fn whole(row: &RollupRow) -> Part {
         Part {
@@ -4222,11 +4282,9 @@ pub(crate) fn row_parts(row: &RollupRow, sides: &Sides) -> Parts {
     let mut earlier: Vec<Part> = hour
         .iter()
         .filter_map(|side| {
-            side.counts.get(&key).map(|counts| Part {
-                at: side.at - 1,
-                usage: counts.usage,
-                thinking: counts.thinking,
-            })
+            side.counts
+                .get(&key)
+                .map(|counts| Part::new(side.at - 1, *counts))
         })
         .collect();
     if earlier.is_empty() {
@@ -4234,19 +4292,11 @@ pub(crate) fn row_parts(row: &RollupRow, sides: &Sides) -> Parts {
     }
     let summed = earlier
         .iter()
-        .fold(PinUsage::default(), |sum, part| usage_sum(sum, part.usage));
-    let thinking: u64 = earlier.iter().map(|part| part.thinking).sum();
-    let (Some(rest), Some(rest_thinking)) = (
-        usage_less(whole.usage, summed),
-        whole.thinking.checked_sub(thinking),
-    ) else {
+        .fold(SideCounts::default(), |sum, part| sum.plus(part.counts()));
+    let Some(rest) = whole.counts().less(summed) else {
         return Parts::Whole(std::iter::once(whole));
     };
-    earlier.push(Part {
-        usage: rest,
-        thinking: rest_thinking,
-        ..whole
-    });
+    earlier.push(Part::new(whole.at, rest));
     earlier.retain(|part| tokens_of(part.usage) > 0);
     Parts::Split(earlier.into_iter())
 }
@@ -5764,7 +5814,7 @@ pub async fn burn_groups_paged(
         db,
         &select,
         prices,
-        Some(&tables.revisions),
+        &tables.revisions,
         first,
         last,
         |row, sides| {

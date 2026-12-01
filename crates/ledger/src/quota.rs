@@ -737,35 +737,17 @@ impl QuotaPoll {
             Ok(profile) => {
                 let term = || Self::stored_term(&self.store, &account.id);
                 let before = term();
-                let landed = if let Err(error) = self.store.set_profile(
-                    &account.id,
-                    &profile.raw.to_string(),
-                    &profile.subscription,
-                ) {
-                    tracing::warn!(account = %account.id, %error, "the profile could not be stored");
-                    false
-                } else {
+                let landed = self.store_profile(account, &profile) && {
                     let after = term();
                     // The store's resolution decides the plan, so a usage-based Enterprise seat, which resolves
                     // `usage_based` first, never warns.
                     if let Some((Some(tier), _, Some(plan))) = &after {
                         warn_unpriced_tier(&self.tables, self.usage.now(), &account.id, plan, tier);
                     }
-                    if before == after {
-                        true
-                    } else {
-                        match self.router.reload().await {
-                            Ok(()) => true,
-                            Err(error) => {
-                                tracing::debug!(
-                                    account = %account.id,
-                                    %error,
-                                    "the router did not reload for a new tier, class or plan"
-                                );
-                                false
-                            }
-                        }
-                    }
+                    before == after
+                        || self
+                            .reload_router(account, "a new tier, class or plan")
+                            .await
                 };
                 self.restore_plan(account, &profile.raw).await;
                 // The router compares a waiting fall's pair with the one its snapshot holds, so a read whose store or
@@ -800,15 +782,7 @@ impl QuotaPoll {
         self.usage.plan_ended(&account.id);
         let before = Self::stored_term(&self.store, &account.id);
         // Stored before the flag, so the flag's reload brings the found plan and tier to the routing with it.
-        let stored = if let Err(error) =
-            self.store
-                .set_profile(&account.id, &profile.raw.to_string(), &profile.subscription)
-        {
-            tracing::warn!(account = %account.id, %error, "the profile could not be stored");
-            false
-        } else {
-            true
-        };
+        let stored = self.store_profile(account, profile);
         let at = self.usage.now();
         let flagged = match self.store.set_plan_ended(&account.id, at) {
             Ok(true) => {
@@ -823,32 +797,15 @@ impl QuotaPoll {
                 );
                 self.ledger
                     .record(plan_ended(&account.id, at, source, &profile.raw));
-                match self.router.reload().await {
-                    Ok(()) => true,
-                    Err(error) => {
-                        tracing::debug!(account = %account.id, %error, "the router did not reload for an ended plan");
-                        false
-                    }
-                }
+                self.reload_router(account, "an ended plan").await
             }
             // Neither a flag that stands nor the document's store bumps the revision, so a document that moved the
             // stored term reloads the router here, as a read that finds a plan does.
             Ok(false) => {
-                if before == Self::stored_term(&self.store, &account.id) {
-                    true
-                } else {
-                    match self.router.reload().await {
-                        Ok(()) => true,
-                        Err(error) => {
-                            tracing::debug!(
-                                account = %account.id,
-                                %error,
-                                "the router did not reload for a new tier, class or plan"
-                            );
-                            false
-                        }
-                    }
-                }
+                before == Self::stored_term(&self.store, &account.id)
+                    || self
+                        .reload_router(account, "a new tier, class or plan")
+                        .await
             }
             Err(error) => {
                 tracing::warn!(account = %account.id, %error, "the ended plan could not be stored");
@@ -872,6 +829,27 @@ impl QuotaPoll {
                 "the router did not take the profile read's answer"
             );
         }
+    }
+
+    /// Stores the document of `profile` as the account's profile, answering whether the store landed.
+    fn store_profile(&self, account: &AccountRow, profile: &ProfileResponse) -> bool {
+        self.store
+            .set_profile(&account.id, &profile.raw.to_string(), &profile.subscription)
+            .inspect_err(|error| {
+                tracing::warn!(account = %account.id, %error, "the profile could not be stored");
+            })
+            .is_ok()
+    }
+
+    /// Asks the router to reload for `why`, answering whether it reloaded.
+    async fn reload_router(&self, account: &AccountRow, why: &str) -> bool {
+        self.router
+            .reload()
+            .await
+            .inspect_err(|error| {
+                tracing::debug!(account = %account.id, %error, "the router did not reload for {why}");
+            })
+            .is_ok()
     }
 
     /// The stored term's tier, class and plan, which a profile read compares across its store to decide whether the
@@ -904,9 +882,7 @@ impl QuotaPoll {
                     PROFILE_SOURCE,
                     profile,
                 ));
-                if let Err(error) = self.router.reload().await {
-                    tracing::debug!(account = %account.id, %error, "the router did not reload for a restored plan");
-                }
+                self.reload_router(account, "a restored plan").await;
             }
             Ok(false) => {}
             Err(error) => {

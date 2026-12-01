@@ -35,11 +35,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::bodies::{first_kept_hour, request_cutoff};
 use crate::db::{
-    begin_write, newest_landing_stamp, row_to_request, with_attempts, LedgerDb, REQUEST_COLUMNS,
+    begin_write, newest_landing_stamp, row_to_landed_request, with_attempts, LandedRequest,
+    LedgerDb, REQUEST_COLUMNS,
 };
 use crate::generations::PAGE;
 use crate::pricing::{LongContext, ModelPrice, ModelRow, PriceRevisions, PriceTable};
-use crate::record::{AttemptRecord, RequestRecord};
+use crate::record::RequestRecord;
 use crate::rollup::{
     deltas_of, deltas_under, fold_delta, read_rollup, refold_delta, unfold, FoldRule, FoldRules,
     RollupRow, TRANSFORMATIONS_REPORTED_FROM,
@@ -731,25 +732,22 @@ pub(crate) fn first_difference(
 const WALK_PAGE: &str =
     "WHERE received_at >= ?1 AND (received_at, id) > (?2, ?3) ORDER BY received_at, id LIMIT ?4";
 
-/// A request of a walk's page with its attempts and its `landed_at`.
-type Walked = (RequestRecord, Vec<AttemptRecord>, Option<i64>);
-
 /// The next page of requests received at or after `from`, past `after`, in `(received_at, id)` order.
 fn requests_after(
     conn: &Connection,
     from: i64,
     after: Option<&After>,
     page: usize,
-) -> Result<Vec<Walked>, LedgerError> {
+) -> Result<Vec<LandedRequest>, LedgerError> {
     static STATEMENT: LazyLock<String> =
         LazyLock::new(|| format!("SELECT {REQUEST_COLUMNS}, landed_at FROM requests {WALK_PAGE}"));
     let (after_at, after_id) = after.map_or((i64::MIN, ""), |a| (a.received_at, a.id.as_str()));
     let (requests, stamps): (Vec<RequestRecord>, Vec<Option<i64>>) = conn
         .prepare_cached(&STATEMENT)?
-        .query_map(params![from, after_at, after_id, page as i64], |r| {
-            // `landed_at` follows the request's own columns, which `row_to_request` reads as 0 to 72.
-            Ok((row_to_request(r)?, r.get::<_, Option<i64>>(73)?))
-        })?
+        .query_map(
+            params![from, after_at, after_id, page as i64],
+            row_to_landed_request,
+        )?
         .collect::<rusqlite::Result<_>>()?;
     Ok(with_attempts(conn, requests)?
         .into_iter()
@@ -766,7 +764,7 @@ fn walk_page(
     db: &LedgerDb,
     from: Option<i64>,
     after: Option<&After>,
-    mut step: impl FnMut(&Transaction<'_>, &Walked) -> Result<bool, LedgerError>,
+    mut step: impl FnMut(&Transaction<'_>, &LandedRequest) -> Result<bool, LedgerError>,
     finish: impl FnOnce(&Transaction<'_>) -> Result<(), LedgerError>,
     cursor: impl FnOnce(&Transaction<'_>, &After) -> Result<(), LedgerError>,
 ) -> Result<(usize, Option<After>), LedgerError> {

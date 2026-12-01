@@ -510,7 +510,6 @@ fn split_of(counts: phoebis_routing::PinUsage, p: &ModelPrice) -> CostSplit {
         cache_write_5m_usd,
         cache_write_1h_usd,
         output_usd: at(counts.output, p.output),
-        thinking_usd: 0.0,
     }
 }
 

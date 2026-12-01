@@ -348,7 +348,6 @@ pub fn unused_allowance(
             .cmp(&b.account_id)
             .then_with(|| a.window.cmp(&b.window))
             .then_with(|| b.reset_at.cmp(&a.reset_at))
-            .then_with(|| b.observed_at.cmp(&a.observed_at))
     });
     // Two sources name one reset up to a second apart, and a tolerance is not transitive in a comparator, so the weeks
     // are formed first.

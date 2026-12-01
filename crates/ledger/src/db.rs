@@ -10,7 +10,7 @@ use std::path::Path;
 #[cfg(any(test, feature = "debug-hooks"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use phoebis_store::migrations::{self, VersionError};
@@ -21,7 +21,7 @@ use rusqlite::{
 };
 
 use crate::pricing::PriceRevisions;
-use crate::query::{bind_all, request_by_id, RequestWithAttempts};
+use crate::query::{bind_all, request_by_id, request_with_stamp, RequestWithAttempts};
 use crate::record::{
     AttemptRecord, BodyRecord, CacheMapWrite, DecisionRow, EventRecord, ExtraUsageSampleRecord,
     GuardrailMatchRecord, InputTransformation, QuotaSampleRecord, RequestRecord, SampleSource,
@@ -71,6 +71,9 @@ pub struct LedgerDb {
     purger: Mutex<Connection>,
     /// The writes begun and ended through `write`, which `purge` reads to let a waiting write go first.
     writes: Writes,
+    /// The instant `transformations_reported_from` answers, once a read found one. No writer moves the key after it
+    /// stands, so the read is not repeated.
+    pub(crate) reported_from: OnceLock<i64>,
     #[cfg(any(test, feature = "debug-hooks"))]
     fail_next_writer_read: Mutex<Option<WriterRead>>,
     #[cfg(any(test, feature = "debug-hooks"))]
@@ -254,6 +257,7 @@ impl LedgerDb {
             readers,
             purger: Mutex::new(purger),
             writes: Writes::default(),
+            reported_from: OnceLock::new(),
             #[cfg(any(test, feature = "debug-hooks"))]
             fail_next_writer_read: Mutex::new(None),
             #[cfg(any(test, feature = "debug-hooks"))]
@@ -858,8 +862,8 @@ macro_rules! attempt_columns {
     };
 }
 
-/// The rows a replaced request held, with the `landed_at` its row carried.
-pub(crate) type ReplacedRequest = (RequestRecord, Vec<AttemptRecord>, Option<i64>);
+/// A request row with its attempts and the `landed_at` it carries.
+pub(crate) type LandedRequest = (RequestRecord, Vec<AttemptRecord>, Option<i64>);
 
 /// Writes the request and its attempts, answering the rows the id held before, if any, with the `landed_at` that the
 /// replaced row carried, `None` on a row from before the column, which was folded before each step: a replacement has
@@ -872,16 +876,8 @@ pub(crate) fn insert_request_in(
     attempts: &[AttemptRecord],
     bodies: Option<&BodyRecord>,
     now: i64,
-) -> Result<Option<ReplacedRequest>, LedgerError> {
-    let previous = match request_by_id(tx, &request.id)? {
-        Some((old_request, old_attempts)) => {
-            let landed_at: Option<i64> = tx
-                .prepare_cached("SELECT landed_at FROM requests WHERE id = ?1")?
-                .query_row(params![request.id], |r| r.get(0))?;
-            Some((old_request, old_attempts, landed_at))
-        }
-        None => None,
-    };
+) -> Result<Option<LandedRequest>, LedgerError> {
+    let previous = request_with_stamp(tx, &request.id)?;
     // A kept-warm credit is recorded at completion while the writer batches, so the mark can be in the table
     // before the request's own row lands here.
     let marked: bool = tx
@@ -1342,6 +1338,14 @@ pub(crate) fn row_to_request(r: &rusqlite::Row<'_>) -> rusqlite::Result<RequestR
         },
         cache_marker: r.get(71)?,
     })
+}
+
+/// `row_to_request` over a statement that selects `landed_at` behind `REQUEST_COLUMNS`, with that stamp.
+pub(crate) fn row_to_landed_request(
+    r: &rusqlite::Row<'_>,
+) -> rusqlite::Result<(RequestRecord, Option<i64>)> {
+    // `landed_at` follows the request's own columns, which `row_to_request` reads as 0 to 72.
+    Ok((row_to_request(r)?, r.get(73)?))
 }
 
 /// The request's matches in evaluation order.
