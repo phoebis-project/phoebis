@@ -3803,7 +3803,6 @@ impl Relay {
                     .chains
                     .map(|c| c.static_sizes.clone())
                     .unwrap_or_default(),
-                static_marked: static_hold_ttls.last().map(|&(at, _)| at),
                 static_hold_ttls,
                 static_ttl_ms: ttls.tiers.0,
                 message_ttl_ms: ttls.tiers.1,

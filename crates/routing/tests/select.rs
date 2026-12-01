@@ -21510,7 +21510,6 @@ fn static_report(account: &str, boundaries: &[(&str, u64)], lane: &str, at: i64)
             .collect(),
         message_boundaries: Arc::from([]),
         static_sizes: boundaries.iter().map(|(_, size)| *size).collect(),
-        static_marked: boundaries.len().checked_sub(1),
         static_hold_ttls: boundaries
             .len()
             .checked_sub(1)
@@ -21658,10 +21657,10 @@ fn the_deepest_boundary_that_the_destination_holds_sets_the_size() {
 fn a_destination_holds_the_static_boundaries_up_to_the_deepest_marker_of_its_answer_alone() {
     let s = spent_pool();
     // b's answer reported both boundaries, and the cache wrote an entry at a marked one alone.
-    let booked = |static_marked: Option<usize>| {
+    let booked = |static_hold_ttls: Vec<(usize, i64)>| {
         let mut st = spent_on_a(100_000);
         st.affinity().write().unwrap().record(&AffinityReport {
-            static_marked,
+            static_hold_ttls,
             ..static_report(
                 "b",
                 &[("s1", 1_000), ("s2", 5_000)],
@@ -21671,8 +21670,8 @@ fn a_destination_holds_the_static_boundaries_up_to_the_deepest_marker_of_its_ans
         });
         spent_move_rewrite(&mut st, &s, &["s1", "s2"])
     };
-    let on_first = booked(Some(0));
-    let unmarked = booked(None);
+    let on_first = booked(vec![(0, HOUR)]);
+    let unmarked = booked(Vec::new());
     assert!(
         close(on_first[FIVE_HOUR], 0.0099),
         "less the marked first boundary's 1,000 alone: {on_first:?}"

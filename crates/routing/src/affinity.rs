@@ -108,16 +108,10 @@ pub struct AffinityReport {
     /// relay computed it at chain time (canonical bytes over four), or 0 for the empty-tools boundary of a request
     /// without tools.
     pub static_sizes: Vec<u64>,
-    /// The index in `static_boundaries` of the deepest boundary that a cache marker on the last tool or on a system
-    /// block covered, `None` where none did: the upstream writes a cache entry at a marker alone, so the boundaries
-    /// past it name a prefix that no cache holds, and a marker on another tool caches a part of the array that no
-    /// boundary names.
-    pub static_marked: Option<usize>,
     /// The marked static boundaries by their index in `static_boundaries`, ascending, each with the lifetime of its
     /// marker as sent upstream after the rewrite, or five minutes where the relay's two reads of the body disagree. A
     /// hold takes the lifetime of the first of them at or past its own index, the marker whose entry covers it, unless
-    /// the write split proves another, and the static tier's lifetime where none stands at or past it. Empty where
-    /// `static_marked` is `None`.
+    /// the write split proves another, and the static tier's lifetime where none stands at or past it.
     pub static_hold_ttls: Vec<(usize, i64)>,
     /// The lifetime of the marker on each tier as sent upstream after the rewrite: the deepest marker inside
     /// `tools[]` or `system[]` for the static tier, the deepest inside `messages[]` for the message tier, a
@@ -473,7 +467,9 @@ impl AffinityMap {
             // stored hold is overwritten in place, so only a new hold allocates its keys. The map's own entries above
             // keep each boundary for the rungs, while a hold prices a move, so it stops where the cache wrote.
             let marked = report
-                .static_marked
+                .static_hold_ttls
+                .last()
+                .map(|&(at, _)| at)
                 .filter(|_| !report.static_boundaries.is_empty());
             if let (Some(ttl_ms), Some(deepest)) = (static_ttl_ms, marked) {
                 let accounts = match self.static_holds.get_mut(&canonical_model) {
@@ -792,7 +788,6 @@ mod tests {
             static_boundaries: Arc::from([]),
             message_boundaries: Arc::from(["b1".to_string(), "b2".to_string()]),
             static_sizes: Vec::new(),
-            static_marked: None,
             static_hold_ttls: Vec::new(),
             static_ttl_ms: None,
             message_ttl_ms: None,

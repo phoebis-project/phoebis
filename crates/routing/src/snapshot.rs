@@ -248,11 +248,7 @@ impl RegistrySnapshot {
     }
     /// The organization id that the account's stored identity names, `None` for an account with none.
     pub fn organization(&self, account_id: &str) -> Option<&str> {
-        self.account(account_id)?
-            .identity
-            .as_ref()?
-            .organization_uuid
-            .as_deref()
+        self.account(account_id)?.organization()
     }
     /// The credential generation this snapshot was loaded with, `None` for an account holding none.
     pub fn credential_generation(&self, account_id: &str) -> Option<u64> {

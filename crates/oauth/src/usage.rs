@@ -1337,9 +1337,7 @@ impl UsageService {
             .filter(|row| Identity::of(row) == holder)
             .ok_or(ClaimRefusal::AccountChanged)?;
         let organization = row
-            .identity
-            .as_ref()
-            .and_then(|identity| identity.organization_uuid.as_deref())
+            .organization()
             // The id becomes a part of the request's path, so nothing but a UUID's characters reaches the target.
             .filter(|id| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
             .ok_or(ClaimRefusal::NoOrganization)?;

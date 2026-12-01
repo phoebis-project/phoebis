@@ -19,12 +19,39 @@ text_enum! {
 }
 
 /// A session row's identity in the registry. The members stand in the order of the table's key, which the derived order
-/// follows.
+/// follows. Its fields keep this order since the derived order sorts the sessions route's rows, so a moved field
+/// reorders the rows of one instant.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SessionRowKey {
     pub key_id: String,
     pub key_generation: i64,
     pub session_id: String,
+}
+
+impl SessionRowKey {
+    /// The key's values in the order of its columns, `key_id`, `key_generation` and `session_id`, as the session
+    /// statements bind them.
+    pub fn binds(&self) -> [rusqlite::types::Value; 3] {
+        [
+            rusqlite::types::Value::Text(self.key_id.clone()),
+            rusqlite::types::Value::Integer(self.key_generation),
+            rusqlite::types::Value::Text(self.session_id.clone()),
+        ]
+    }
+
+    /// `binds` borrowed, for a statement that binds each value in place.
+    pub fn params(&self) -> [&dyn rusqlite::ToSql; 3] {
+        [&self.key_id, &self.key_generation, &self.session_id]
+    }
+
+    /// The key from the row's three columns from `first` on, in `binds`' order.
+    pub fn read(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<SessionRowKey> {
+        Ok(SessionRowKey {
+            key_id: row.get(first)?,
+            key_generation: row.get(first + 1)?,
+            session_id: row.get(first + 2)?,
+        })
+    }
 }
 
 /// The key of one stored set. `agent_id` is empty for the two session kinds.
@@ -276,15 +303,10 @@ impl Store {
             let mut warming_agents = tx.prepare_cached(
                 "DELETE FROM keepalive_agents WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3",
             )?;
-            for SessionRowKey {
-                key_id,
-                key_generation,
-                session_id,
-            } in &batch.removed_sessions
-            {
-                sessions.execute(params![key_id, key_generation, session_id])?;
-                agents.execute(params![key_id, key_generation, session_id])?;
-                warming_agents.execute(params![key_id, key_generation, session_id])?;
+            for session in &batch.removed_sessions {
+                sessions.execute(session.params())?;
+                agents.execute(session.params())?;
+                warming_agents.execute(session.params())?;
             }
         }
         {
@@ -625,21 +647,18 @@ impl Store {
                  WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3 ORDER BY kind, agent_id",
             )?;
             for session in sessions {
-                let rows = statement.query_map(
-                    params![session.key_id, session.key_generation, session.session_id],
-                    |r| {
-                        Ok((
-                            FactsKey {
-                                session: session.clone(),
-                                kind: r.get(0)?,
-                                agent_id: r.get(1)?,
-                            },
-                            r.get(2)?,
-                            r.get(3)?,
-                            r.get(4)?,
-                        ))
-                    },
-                )?;
+                let rows = statement.query_map(session.params(), |r| {
+                    Ok((
+                        FactsKey {
+                            session: session.clone(),
+                            kind: r.get(0)?,
+                            agent_id: r.get(1)?,
+                        },
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                    ))
+                })?;
                 for row in rows {
                     stored.push(row?);
                 }

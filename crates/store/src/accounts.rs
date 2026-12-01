@@ -140,6 +140,11 @@ impl AccountRow {
     pub fn sign_in(&self) -> (u64, u64) {
         (self.incarnation, self.lifecycle_generation)
     }
+
+    /// The organization id that the stored identity names, `None` for an account with none.
+    pub fn organization(&self) -> Option<&str> {
+        self.identity.as_ref()?.organization_uuid.as_deref()
+    }
 }
 
 /// The low bits of a stamp edit token, which carry the `updated_at` millisecond; 42 bits hold every stamp to the

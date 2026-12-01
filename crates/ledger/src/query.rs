@@ -6301,40 +6301,8 @@ fn read_session_attempts(
         .map_err(LedgerError::from)
 }
 
-/// The key the session reads name a session by, its totals' rows and its figures alike. Its fields keep this order
-/// since the derived order sorts the sessions route's rows, so a moved field reorders the rows of one instant.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SessionSpendKey {
-    pub key_id: String,
-    pub key_generation: i64,
-    pub session_id: String,
-}
-
-impl SessionSpendKey {
-    /// The key's values in the order of its columns, `key_id`, `key_generation` and `session_id`, as the session
-    /// statements bind them.
-    pub(crate) fn binds(&self) -> [rusqlite::types::Value; 3] {
-        [
-            rusqlite::types::Value::Text(self.key_id.clone()),
-            rusqlite::types::Value::Integer(self.key_generation),
-            rusqlite::types::Value::Text(self.session_id.clone()),
-        ]
-    }
-
-    /// `binds` borrowed, for a statement that binds each value in place.
-    pub(crate) fn params(&self) -> [&dyn rusqlite::ToSql; 3] {
-        [&self.key_id, &self.key_generation, &self.session_id]
-    }
-
-    /// The key from the row's three columns from `first` on, in `binds`' order.
-    pub(crate) fn read(row: &Row, first: usize) -> rusqlite::Result<SessionSpendKey> {
-        Ok(SessionSpendKey {
-            key_id: row.get(first)?,
-            key_generation: row.get(first + 1)?,
-            session_id: row.get(first + 2)?,
-        })
-    }
-}
+/// The key the session reads name a session by, its totals' rows and its figures alike.
+pub use phoebis_store::SessionRowKey as SessionSpendKey;
 
 /// The request half of the session reads, ahead of `PRICED_ATTEMPT_COLUMNS`, in the order `session_request_of` reads
 /// them.

@@ -7518,7 +7518,6 @@ async fn a_free_move_answers_a_cost_of_zero_and_an_unpriced_move_answers_null() 
                 static_boundaries: std::sync::Arc::from(["y".to_string()]),
                 message_boundaries: std::sync::Arc::from([]),
                 static_sizes: vec![1_000],
-                static_marked: Some(0),
                 static_hold_ttls: vec![(0, 3_600_000)],
                 static_ttl_ms: Some(3_600_000),
                 message_ttl_ms: None,

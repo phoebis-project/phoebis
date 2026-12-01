@@ -8,7 +8,6 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use phoebis_ledger::SessionSpendKey;
 use phoebis_routing::{BurnRates, BurnUnit, PinStanding, FIVE_HOUR, MAIN_AGENT, SEVEN_DAY};
-use phoebis_store::SessionRowKey;
 use utoipa::ToSchema;
 
 use crate::openapi::{LedgerFailure, RouterUnavailable};
@@ -648,28 +647,12 @@ pub(crate) async fn rows(state: &AdminState) -> Result<Vec<Session>, Response> {
         .stored_facts(
             rows.iter()
                 .filter(|(_, entry)| !entry.historical)
-                .map(|(key, _)| SessionRowKey {
-                    key_id: key.key_id.clone(),
-                    key_generation: key.key_generation,
-                    session_id: key.session_id.clone(),
-                })
+                .map(|(key, _)| key.clone())
                 .collect(),
         )
         .await;
-    for (
-        SessionRowKey {
-            key_id,
-            key_generation,
-            session_id,
-        },
-        facts,
-    ) in stored
-    {
-        let Some(entry) = rows.get_mut(&SessionSpendKey {
-            key_id,
-            key_generation,
-            session_id,
-        }) else {
+    for (key, facts) in stored {
+        let Some(entry) = rows.get_mut(&key) else {
             continue;
         };
         entry.facts = SessionFacts::from(&facts.session);
