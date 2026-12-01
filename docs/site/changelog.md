@@ -164,6 +164,9 @@ the first release, 0.1.0.
   the first whole hour of the reported count.
 - The Dashboard's Cache warming overview counts the requests that came from another instance of the companion mod than
   the session's own.
+- In the routing log, a mark cleared panel reads `healed: the reset came nearer than the threshold 30 min` for a mark
+  that healed because its window's reset, or its account's end where it comes first, came nearer than the pool's stretch
+  threshold.
 
 ## 0.1.0
 

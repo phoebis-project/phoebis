@@ -1277,6 +1277,19 @@ test('a mark healed under the threshold says so', () => {
   assert.deepEqual(reason(page.rows[0]), ['healed: the stretch read 24 min under the threshold 45 min']);
 });
 
+test("a mark healed by the reset's nearness names the reset", () => {
+  const healed = (stretch) => ({
+    type: 'event', account_id: 'studio', actor: null, agent_id: 'main', at: ms(14, 20),
+    detail: { agent_id: 'main', marked_at: ms(14, 5), marked_on: 'studio', marked_window: 'five_hour', projection: null, reason: 'healed', stretch_ms: stretch, threshold_ms: 1_800_000 },
+    id: 32, key_id: 'notebook', kind: 'mark_cleared', model: 'claude-sonnet-5-5', pool_id: 'work', request_id: null, session_id: 's1-0000-4000',
+  });
+  const page = d.decodeRoutingLogPage({ counts: null, next_cursor: null, rows: [healed(1_800_000), healed(1_800_001)] });
+  const reason = (row) => texts(d.detailPairs(row, NOW, [], PRO, NO_TIERS).find((p) => p.label === 'Reason').chips);
+  // The router heals a stretch at its threshold as a stretch. One millisecond more heals only once the reset, or the
+  // account's end where it comes first, lies nearer than the threshold.
+  assert.deepEqual(page.rows.map(reason), [['healed: the stretch read 30 min under the threshold 30 min'], ['healed: the reset came nearer than the threshold 30 min']]);
+});
+
 test('a mark healed by the projection names the line it read under: the wall, the ceiling with its figure, or neither on a stored event', () => {
   const healed = (projection, limit) => ({
     type: 'event', account_id: 'secondary', actor: null, agent_id: 'main', at: ms(14, 20),

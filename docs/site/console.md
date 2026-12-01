@@ -2040,14 +2040,15 @@ window`), Next round after, Dwell and Survive a restart. A mark cleared panel re
 projection read 91% under the wall` where the heal's horizon was the window's reset or the account's end and at the
 five-hour bound on a window whose ceiling is the wall, and `under the ceiling` at the five-hour bound on a window whose
 ceiling stands under it, `healed: the stretch read 24 min under the threshold 30 min` for a mark the stretch made,
-`moved` or `released`), Marked (when, on which account) and Standing for, and a reservation expired panel reads Request,
-Attempt, Cause, Reserved (`5h 10.4%`, `7d 1.2%`), Held for and the Effect `the booked share left the account's
-prediction`. A slow-down started panel reads Speed (`0.5x`), Stretch (`42 min of 30 min`, the threshold after `of`),
-Demand (`12.0 %/h`), Reset and the Effect `requests of the account's sessions wait their cycle times the slow-down up to
-the hold`, and a slow-down ended panel Lasted, Slowest (`0.35x`), Held (the waits of the span's holds summed, with the
-count of the holds beside it, labeled "holds") and the Effect `requests of the account's sessions pass unheld again`.
-Held can pass Lasted, since the span's holds can overlap and one hold can outlast the factor's return. The kinds and
-what each row records:
+`healed: the reset came nearer than the threshold 30 min` for a mark the stretch made whose window's reset, or whose
+account's end where it comes first, came nearer than the threshold, `moved` or `released`), Marked (when, on which
+account) and Standing for, and a reservation expired panel reads Request, Attempt, Cause, Reserved (`5h 10.4%`, `7d
+1.2%`), Held for and the Effect `the booked share left the account's prediction`. A slow-down started panel reads Speed
+(`0.5x`), Stretch (`42 min of 30 min`, the threshold after `of`), Demand (`12.0 %/h`), Reset and the Effect `requests of
+the account's sessions wait their cycle times the slow-down up to the hold`, and a slow-down ended panel Lasted, Slowest
+(`0.35x`), Held (the waits of the span's holds summed, with the count of the holds beside it, labeled "holds") and the
+Effect `requests of the account's sessions pass unheld again`. Held can pass Lasted, since the span's holds can overlap
+and one hold can outlast the factor's return. The kinds and what each row records:
 
 | Event | What it records |
 | --- | --- |
@@ -2060,7 +2061,7 @@ what each row records:
 | fast credits changed | An account's usage credits for fast mode became available or unavailable. |
 | ledger gap | The ledger could not record a request whole, and the reason names what it is missing. |
 | limit reset claimed | An operator's use of a limit reset reached the upstream. The row names the grant, the request id, the upstream's result and reason as sent, the router's outcome (refused, unsettled or used), the windows it cleared, the count left and the HTTP status, or the transport error where no answer arrived. |
-| mark cleared | A shedding mark left a pin: it moved, was released, or its account's window read under its line again, the wall or the ceiling, or its stretch under the threshold. |
+| mark cleared | A shedding mark left a pin: it moved, was released, or its account's window read under its line again, the wall or the ceiling, or its stretch under the threshold or the window's reset, or the account's end where it comes first, nearer than the threshold. |
 | model permitted | An account served a model another account had rejected. |
 | model rejected | An account answered 404 for a model, which cools that model on the account. |
 | overage ended | An account left overage at its 7-day reset. |

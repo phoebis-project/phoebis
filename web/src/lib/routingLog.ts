@@ -2401,12 +2401,17 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
       // A stored event carries no limit and keeps the words it read.
       const under = limit === null ? 'under the ceiling' : `under ${lineWords(limit)}`;
       pin();
-      // A mark heals when the account's projection reads under its line again on the window that fired, or under the
-      // slow-down when its stretch reads under the threshold. The threshold is the detail's own, since the pool's
-      // setting may have moved since.
+      // A mark heals when the account's projection reads under its line again on the window that fired. Under the
+      // slow-down it heals when its stretch reads at or under the threshold, or once the window's reset, or the
+      // account's end where it comes first, lies nearer than the threshold, with the stretch it read over the
+      // threshold. The record carries no member for the kind of heal, so the words tell the two apart by the router's
+      // own test of the stretch against the threshold. The threshold is the detail's own, since the pool's setting may
+      // have moved since.
       const healed =
         stretch !== null && threshold !== null
-          ? `healed: the stretch read ${span(stretch)} under the threshold ${span(threshold)}`
+          ? stretch > threshold
+            ? `healed: the reset came nearer than the threshold ${span(threshold)}`
+            : `healed: the stretch read ${span(stretch)} under the threshold ${span(threshold)}`
           : projection !== null
             ? `healed: the ${markedWindow === null ? 'window' : windowTagWord(markedWindow)} projection read ${fmtPct(projection)} ${under}`
             : null;
