@@ -34170,6 +34170,41 @@ fn a_stored_record_past_seven_days_places_its_session_fresh() {
     );
 }
 
+#[test]
+fn a_row_its_pool_left_seven_days_back_under_a_longer_ttl_hands_its_mark_and_sum_to_the_placement()
+{
+    // The pool keeps a session on its account for eight days, so the row has not idled out, though the purge would
+    // keep no record of it past seven days.
+    let s = snapshot(Pool {
+        affinity: 8 * 24 * 3_600,
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = loaded(vec![PinRow {
+        last_used_at: T - 7 * 24 * HOUR - MINUTE,
+        last_refresh_at: T - 7 * 24 * HOUR - MINUTE,
+        ..compacted_pin()
+    }]);
+    let mut call = auxiliary(&s, "s1", T);
+    call.candidates.retain(|c| c.account_id != "a");
+    let d = decide(&mut st, &s, &call, &mut rng());
+    assert_eq!(
+        d.record.pin.as_ref().map(|pin| pin.found),
+        Some("left_pool")
+    );
+    let placed = pinned(&st, "s1");
+    assert_eq!(
+        (
+            placed.account_id.as_str(),
+            placed.compacted,
+            placed.last_input_tokens,
+            placed.thinking_sums.get("a").map(|sum| sum.tokens)
+        ),
+        ("b", true, 100_000, Some(4_000)),
+        "the new row carries the replaced row's mark, its last prompt and its sum"
+    );
+}
+
 /// The pool of `bind_pool` under the overage policy `policy`, which `bind_pool` leaves at `prefer_plan`.
 fn bind_pool_under(policy: OveragePolicy) -> RegistrySnapshot {
     snapshot(Pool {
