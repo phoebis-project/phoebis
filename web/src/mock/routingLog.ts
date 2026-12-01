@@ -20,13 +20,13 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
 import { SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, failsOver, holds, inOverageAt, migrationAt, oauthWindows, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, requestById, resentInPlace, stateAt, sweepAfter, type CooldownRow } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, failsOver, holds, inOverageAt, migrationAt, oauthWindows, operatorHoldsAt, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, reachedBudgetsAt, requestById, resentInPlace, seedCooldownRows, stateAt, sweepAfter, type CooldownRow } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
 import { round } from './round';
 import { TABLES } from './samples';
-import { DAY, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, OVERFLOW_LAPSED_AT, OVERFLOW_PAUSED_AT, RESEARCH_BUDGET_AT, clock, iso, startOfDay } from './time';
+import { DAY, HOUR, MINUTE, NOW, RESEARCH_BUDGET_AT, clock, iso, startOfDay } from './time';
 
 /** Why a move rule fired, as the trace's `moved` names it. A failover's reasons move the pin from the task instead. */
 const RULES = ['spent', 'overage', 'return_to_plan', 'drain', 'shed'] as const;
@@ -306,9 +306,7 @@ const causeOf = (reason: string, model: string): MoveCause => {
 };
 
 const cooldownRows: CooldownRow[] = [
-  ...ACCOUNTS.flatMap((a) =>
-    a.cooldowns.map((c) => ({ accountId: a.id, reason: c.reason.startsWith('rate_limit') ? 'rate_limit' : c.reason, scope: c.scope, setAt: Date.parse(c.setAt), until: Date.parse(c.until), window: c.scope === 'fast' ? 'fast' : c.windowId === '5h' ? 'five_hour' : c.scope.startsWith(MODEL_SCOPE_PREFIX) ? 'model_rejection' : (c.windowId ?? 'retry_after') })),
-  ),
+  ...ACCOUNTS.flatMap(seedCooldownRows),
   ...ATTEMPT_COOLDOWNS.map(({ model: _model, requestId: _requestId, ...row }) => row),
 ];
 // A story attempt set the row its account carries now, so one cooldown is listed once.
@@ -321,8 +319,7 @@ const COOLDOWNS: CooldownRow[] = [...new Map(cooldownRows.map((c) => [`${c.accou
  */
 function obstacleOf(a: Account, pool: PoolSeed, at: number, model: string, fast: boolean, attempted: string[]): RecordCandidate['obstacle'] {
   const plain = (name: string, reason: string | null = null, until: string | null = null) => ({ name, reason, scope: null, until, window: null });
-  const state = stateAt(a, at);
-  if (state !== 'ready' || !enabledAt(a, at)) return plain('operator');
+  if (operatorHoldsAt(a, at)) return plain('operator');
   const endsAt = a.subscription?.endsAt ? Date.parse(a.subscription.endsAt) : null;
   if (endsAt !== null && endsAt <= at) return plain('subscription_ended');
   const live = COOLDOWNS.filter((c) => c.accountId === a.id && c.setAt <= at && at < c.until && holds(c, model, fast));
@@ -332,7 +329,7 @@ function obstacleOf(a: Account, pool: PoolSeed, at: number, model: string, fast:
   const credits = fast ? creditsAt(a.id, at) : null;
   if (credits?.blocked) return plain('credits', credits.blocked);
   // The engine names the reached budget whose period ends last, the one that keeps the member out longest.
-  const reached = budgetsAt(pool, a.id, at).filter((b) => b.spentUsd !== null && b.spentUsd >= b.budgetUsd).sort((x, y) => Date.parse(y.periodEnd ?? '') - Date.parse(x.periodEnd ?? ''))[0];
+  const reached = reachedBudgetsAt(pool, a.id, at).sort((x, y) => Date.parse(y.periodEnd ?? '') - Date.parse(x.periodEnd ?? ''))[0];
   if (reached) return plain('budget', reached.period, reached.periodEnd);
   const fastLimited = live.find((c) => c.scope === 'fast');
   if (fastLimited) return cooldown(fastLimited);
@@ -3003,13 +3000,13 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
   // A pin's destination as its own move would read it: a free eligible sibling holding allowance that the pin fits
   // to the horizon, ranked by the pool's strategy, by tier and under Pace by score, the longest runway breaking the
   // strategy's tie. Round robin's cursor names one turn, so the runway never speaks there. The walk reads it with the
-  // moves booked so far, and the order with none (`order`). The fit and the booking price the write at the
+  // moves booked so far (`bookings`), and the order with none. The fit and the booking price the write at the
   // destination, the last prompt less the thinking a bound pair drops (`bound`). Null where nothing fits.
-  const destinationOf = (p: RoundPin, bound: number | null, order: boolean) => {
+  const destinationOf = (p: RoundPin, bound: number | null, bookings: ReadonlyMap<string, RecordCandidate>) => {
     const tokens = rewriteTokensOf(p.lastInputTokens, bound);
     const siblings = record.candidates.filter((c) => c.obstacle === null && c.accountId !== accountId && c.inFlight < c.inFlightCap && holdsAllowance(c, p.model));
     const reads = siblings.map((c) => {
-      const base = (order ? undefined : planned.get(c.accountId)) ?? c;
+      const base = bookings.get(c.accountId) ?? c;
       return { base, fit: fitOf(base, at, pool, p.model, tokens, { [window]: p.burn ?? 0 }, true) };
     });
     const fitting = reads.filter((x) => x.fit.verdict === 'fits');
@@ -3018,7 +3015,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
     return { chosen: pool.strategy === 'round_robin' ? ranked[0] : longestOf(ties, (x) => x.fit.runwayMs)[0], tokens };
   };
   const read = (p: RoundPin, bound: number | null) => {
-    const { chosen, tokens } = destinationOf(p, bound, false);
+    const { chosen, tokens } = destinationOf(p, bound, planned);
     if (!chosen) return null;
     const rewrite = rewriteOf(tokens, p.model);
     // A pin with no prompt size reported yet is unsized, so its rewrite reads nothing, and the Pro-week figure is null
@@ -3040,9 +3037,10 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
   const bounds = new Map(pins.map((p) => [p, earlier ? null : droppedThinkingOf({ accountId, agentId: p.agentId, keyId: p.keyId, model: p.model, sessionId: p.sessionId }, at)]));
   const boundOf = (p: RoundPin) => bounds.get(p) ?? null;
   // An order read skips the booked moves and books none, so one read per pin serves both of its readers.
+  const NO_BOOKINGS: ReadonlyMap<string, RecordCandidate> = new Map();
   const orderReads = new Map<RoundPin, string | null>();
   const orderReadOf = (p: RoundPin) => {
-    if (!orderReads.has(p)) orderReads.set(p, destinationOf(p, boundOf(p), true).chosen?.base.accountId ?? null);
+    if (!orderReads.has(p)) orderReads.set(p, destinationOf(p, boundOf(p), NO_BOOKINGS).chosen?.base.accountId ?? null);
     return orderReads.get(p) ?? null;
   };
   const unread = { destination: null, rewrite: null, runway: null, window: null };
@@ -3374,6 +3372,12 @@ export const dropDetail = (window: string, before: number, after: number, reset:
   window,
 });
 
+/** The drop the poll one interval behind `storedAt` writes, with the stored reading's pair and its own. */
+function polledDrop(accountId: string, window: string, before: number, after: number, reset: number, storedAt: number): EventSeed {
+  const at = storedAt + POLL_INTERVAL_MS;
+  return { accountId, at: iso(at), detail: dropDetail(window, before, after, reset, readingPairAt(accountId, storedAt), readingPairAt(accountId, at)), kind: 'window_dropped' };
+}
+
 /**
  * The claims the story's blocks rest on: studio's use at the instant its block stamps, with the drop of the Fable week
  * it cleared from 0.75 to 0.02 one poll behind it, at the usage poll that wrote the drop, and workshop's refusal 20
@@ -3395,7 +3399,7 @@ function claimRows(): EventSeed[] {
       detail: claimDetail(used, '8c1f5a3e-2d74-4b09-9e6a-5f3b7c0d1e82', 200, FABLE_USE, 1),
       kind: 'limit_reset_claimed',
     },
-    { accountId: 'studio', at: iso(usedAt + POLL_INTERVAL_MS), detail: dropDetail('seven_day_fable', 0.75, 0.02, resetOf('studio', '7d_fable'), readingPairAt('studio', usedAt), readingPairAt('studio', usedAt + POLL_INTERVAL_MS)), kind: 'window_dropped' },
+    polledDrop('studio', 'seven_day_fable', 0.75, 0.02, resetOf('studio', '7d_fable'), usedAt),
     {
       accountId: 'workshop',
       actor: 'admin',
@@ -3498,12 +3502,7 @@ const WEEKLY_RESETS: EventSeed[] = [
  * another, and no claim joins the drop, so its row reads as a plan change. The router writes a drop per window and only
  * past the margin, and the 7-day window fell by no more than the margin, so the Fable week's drop stands alone.
  */
-const STUDIO_PLAN_CHANGE: EventSeed = {
-  accountId: 'studio',
-  at: iso(STUDIO_BEFORE_UPGRADE.through + POLL_INTERVAL_MS),
-  detail: dropDetail('seven_day_fable', 0.14, 0.03, resetOf('studio', '7d_fable') - 2 * WEEK, readingPairAt('studio', STUDIO_BEFORE_UPGRADE.through), readingPairAt('studio', STUDIO_BEFORE_UPGRADE.through + POLL_INTERVAL_MS)),
-  kind: 'window_dropped',
-};
+const STUDIO_PLAN_CHANGE: EventSeed = polledDrop('studio', 'seven_day_fable', 0.14, 0.03, resetOf('studio', '7d_fable') - 2 * WEEK, STUDIO_BEFORE_UPGRADE.through);
 
 /**
  * The events beside the decisions: every pin event and model answer the requests' windows hold, the pins the
@@ -3623,6 +3622,7 @@ function buildEvents(): RoutingEvent[] {
   const endsAt = Date.parse(secondary.subscription?.endsAt ?? '');
   const pool = poolById.get('all')!;
   const annex = accountById.get('annex')!;
+  const { nightlyCredits, overflowPaused, overflowState } = STORY_ACCOUNT_CHANGES;
   const beforeReset = oauthWindows('primary', fiveHourReset - 1, () => OLDER_FACTOR).find((w) => w.id === '5h')?.utilization ?? null;
   const undecodable = requestById.get('req_5e3c8a41-d27')!;
   const cutAttempt = undecodable.attempts[undecodable.attempts.length - 1];
@@ -3673,11 +3673,11 @@ function buildEvents(): RoutingEvent[] {
     { accountId: 'primary', at: iso(fiveHourReset), detail: { next_reset: fiveHourReset + 5 * HOUR, observed: 'sample', ...currentPair('primary'), reset_at: fiveHourReset, utilization_before: beforeReset, window: 'five_hour' }, kind: 'window_reset' },
     ...WEEKLY_RESETS,
     STUDIO_PLAN_CHANGE,
-    { accountId: 'overflow', at: iso(OVERFLOW_LAPSED_AT), detail: { cause: 'funding_refused', detail: 'Your credit balance is too low to access the Anthropic API.', from: 'ready', to: 'funding_required' }, kind: 'account_state_changed' },
+    { accountId: overflowState.accountId, at: iso(overflowState.at), detail: { cause: 'funding_refused', detail: 'Your credit balance is too low to access the Anthropic API.', from: overflowState.from, to: overflowState.to }, kind: 'account_state_changed' },
     {
-      accountId: 'nightly',
-      at: iso(NIGHTLY_CAP_RAISED),
-      detail: { after: { disabled_reason: null, enabled: true, utilization: 0.31 }, before: { disabled_reason: null, enabled: true, utilization: 1 }, blocked_after: null, blocked_before: 'org_spend_cap_reached', observed_at: NIGHTLY_CAP_RAISED },
+      accountId: nightlyCredits.accountId,
+      at: iso(nightlyCredits.at),
+      detail: { after: { disabled_reason: null, enabled: true, utilization: nightlyCredits.after.utilization }, before: { disabled_reason: null, enabled: true, utilization: nightlyCredits.before.utilization }, blocked_after: nightlyCredits.after.blocked, blocked_before: nightlyCredits.before.blocked, observed_at: nightlyCredits.at },
       kind: 'fast_credits_changed',
     },
     { accountId: 'nightly', at: iso(OVERAGE_FROM), detail: {}, kind: 'overage_started' },
@@ -3704,7 +3704,7 @@ function buildEvents(): RoutingEvent[] {
       kind: 'registry_changed',
     },
     // The operator's pause of the Overflow workspace after its lapse, which the store records as the switch's pair alone.
-    { accountId: 'overflow', actor: 'admin', at: iso(OVERFLOW_PAUSED_AT), detail: { diff: { enabled: { from: true, to: false } }, kind: 'account_updated', target: 'overflow' }, kind: 'registry_changed' },
+    { accountId: overflowPaused.accountId, actor: 'admin', at: iso(overflowPaused.at), detail: { diff: { enabled: { from: overflowPaused.from, to: overflowPaused.to } }, kind: 'account_updated', target: 'overflow' }, kind: 'registry_changed' },
     // The ci key's revocation, after the last request it reached selection with.
     { accountId: null, actor: 'admin', at: iso(KEY_REVOKED_AT), detail: { diff: {}, kind: 'key_revoked', target: 'ci' }, keyId: 'ci', kind: 'registry_changed' },
     // The retired workspace's life: the store's creation, which names its kind and label, and the members write that

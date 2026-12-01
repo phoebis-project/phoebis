@@ -1,4 +1,4 @@
-import { agentTokenOf, clientLeft, couldNotCache, countDropped, latencyHistogramsOf, plus } from '@/api/fold';
+import { agentTokenOf, clientLeft, couldNotCache, countDropped, emptySplit, latencyHistogramsOf, plus } from '@/api/fold';
 import type {
   Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, FeatureCall, InputTransformations, PinMigrationReason, Placement,
   PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestEvent, RequestKind, RequestLog, RequestOutcome, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
@@ -270,7 +270,7 @@ function usageFor(model: string, kind: RequestKind): Usage {
  *  the threshold, else the standard cells. A model the entry lacks prices at nothing. */
 export function costSplitOf(model: string, u: Usage, fast: boolean, at: string | number): CostSplit {
   const p = cellsFor(model, u, fast, at);
-  if (p === null) return { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 };
+  if (p === null) return emptySplit();
   const cacheWrite5m = (u.cacheWrite5m * p.cacheWrite5mPerM) / 1_000_000;
   const cacheWrite1h = (u.cacheWrite1h * p.cacheWrite1hPerM) / 1_000_000;
   return {
@@ -309,7 +309,7 @@ function savingUsdOf(model: string, kept: { tokens1h: number; tokens5m: number }
 /** A kept request's read under the TTL its own write took, five minutes for a request that wrote none. */
 const keptOf = (r: RequestLog) => (r.usage.cacheWrite1h > 0 ? { tokens1h: r.usage.cacheRead, tokens5m: 0 } : { tokens1h: 0, tokens5m: r.usage.cacheRead });
 
-export const sumSplit = (parts: CostSplit[]): CostSplit => sumEach(parts, { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 });
+export const sumSplit = (parts: CostSplit[]): CostSplit => sumEach<Record<keyof CostSplit, number>>(parts, emptySplit());
 
 // Its own stream, so these draws leave the fixtures the main stream feeds alone.
 const missRng = createRng(1_517);
@@ -466,14 +466,34 @@ export function budgetsAt(pool: PoolSeed, accountId: string, at: number): Record
   return rows;
 }
 
+/** The member's budgets its spend reached at `at`: one test for the attempts and the decision card. */
+export const reachedBudgetsAt = (pool: PoolSeed, accountId: string, at: number): RecordBudget[] => budgetsAt(pool, accountId, at).filter((b) => b.spentUsd !== null && b.spentUsd >= b.budgetUsd);
+
+/**
+ * The story's timed account changes, which the account readers below answer on either side of and the routing log's
+ * events record, so one edit of the story moves both.
+ */
+export const STORY_ACCOUNT_CHANGES = {
+  nightlyCredits: { accountId: 'nightly', after: { blocked: null, utilization: 0.31 }, at: NIGHTLY_CAP_RAISED, before: { blocked: 'org_spend_cap_reached', utilization: 1 } },
+  overflowPaused: { accountId: 'overflow', at: OVERFLOW_PAUSED_AT, from: true, to: false },
+  overflowState: { accountId: 'overflow', at: OVERFLOW_LAPSED_AT, from: 'ready', to: 'funding_required' },
+} as const;
+
 /** The account's state at `at`: the Overflow workspace's credit balance ran out at 11:30:12. */
 export const stateAt = (a: Account, at: number): string => {
-  if (a.id === 'overflow') return at < OVERFLOW_LAPSED_AT ? 'ready' : 'funding_required';
+  const lapse = STORY_ACCOUNT_CHANGES.overflowState;
+  if (a.id === lapse.accountId) return at < lapse.at ? lapse.from : lapse.to;
   return flagOf(a.status) ?? 'ready';
 };
 
 /** Whether the account's routing was on at `at`: the operator paused the Overflow workspace at 11:33:00. */
-export const enabledAt = (a: Account, at: number): boolean => (a.id === 'overflow' ? at < OVERFLOW_PAUSED_AT : a.routingEnabled);
+export const enabledAt = (a: Account, at: number): boolean => {
+  const pause = STORY_ACCOUNT_CHANGES.overflowPaused;
+  return a.id === pause.accountId ? (at < pause.at ? pause.from : pause.to) : a.routingEnabled;
+};
+
+/** Whether the operator's side keeps the account out at `at`, its routing paused or its state one that cannot serve. */
+export const operatorHoldsAt = (a: Account, at: number): boolean => !enabledAt(a, at) || stateAt(a, at) !== 'ready';
 
 /**
  * The usage credits a fast request draws: nightly's spend cap was raised at 11:30:12, and secondary's plan has
@@ -482,14 +502,15 @@ export const enabledAt = (a: Account, at: number): boolean => (a.id === 'overflo
 export const creditsAt = (accountId: string, at: number): RecordCandidate['credits'] => {
   if (accountId === 'primary') return { blocked: null, disabledReason: null, enabled: true, observedAt: iso(at - MINUTE), utilization: 0.3 };
   if (accountId === 'secondary') return { blocked: 'extra_usage_disabled', disabledReason: null, enabled: false, observedAt: iso(at - MINUTE), utilization: null };
-  if (accountId !== 'nightly') return null;
-  const capped = at < NIGHTLY_CAP_RAISED;
-  return { blocked: capped ? 'org_spend_cap_reached' : null, disabledReason: null, enabled: true, observedAt: iso(at - MINUTE), utilization: capped ? 1 : 0.31 };
+  const raise = STORY_ACCOUNT_CHANGES.nightlyCredits;
+  if (accountId !== raise.accountId) return null;
+  const side = at < raise.at ? raise.before : raise.after;
+  return { blocked: side.blocked, disabledReason: null, enabled: true, observedAt: iso(at - MINUTE), utilization: side.utilization };
 };
 
 /** Whether the member's spend in `pool` reached one of its budgets at `at`, never where the request holds no pool. */
 const budgetReachedAt = (pool: PoolSeed | undefined, accountId: string, at: number): boolean =>
-  pool !== undefined && budgetsAt(pool, accountId, at).some((b) => b.spentUsd !== null && b.spentUsd >= b.budgetUsd);
+  pool !== undefined && reachedBudgetsAt(pool, accountId, at).length > 0;
 
 /**
  * Whether an account could take a request of `pool` at `atMs` by the account readers the routing log's records read,
@@ -505,7 +526,7 @@ export function servable(pool: PoolSeed | undefined, accountId: string, atMs: nu
   // Primary's two spans are its seed's cooldowns: a fast scope holds a fast request, a model scope that model.
   if (accountId === 'primary') return !accountById.get('primary')!.cooldowns.some((c) => (c.scope === 'fast' ? fast : c.scope === `${MODEL_SCOPE_PREFIX}${model}`) && within(Date.parse(c.setAt), Date.parse(c.until)));
   const account = accountById.get(accountId);
-  if (account !== undefined && (!enabledAt(account, atMs) || stateAt(account, atMs) !== 'ready')) return false;
+  if (account !== undefined && operatorHoldsAt(account, atMs)) return false;
   return !(fast && creditsAt(accountId, atMs)?.blocked) && !budgetReachedAt(pool, accountId, atMs);
 }
 
@@ -587,6 +608,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
   const trail: string[] = [];
   const drawnTrail: string[] = [];
   const pool = [...lane.accountIds];
+  const lanePool = poolById.get(lane.poolId);
   let cursor = atMs;
   let ended = false;
   let drawnEnded = false;
@@ -604,11 +626,11 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     const outcome: AttemptOutcome = upstreamStatus === 200 ? 'succeeded' : upstreamStatus === 429 ? 'rate_limited' : 'upstream_error';
     // Secondary serves Sonnet 4.5 alone, so it takes a request only as its last attempt, where the request is the
     // Sonnet 4.5 turn it serves rather than the model the lane drew.
-    const untried = (id: string) => !trail.includes(id) && servable(poolById.get(lane.poolId), id, cursor, model, fast) && !(!last && id === UNPRICED_ACCOUNT);
+    const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && id === UNPRICED_ACCOUNT);
     const handedTo = count ? countOrder(lane.accountIds.filter(untried), lane.poolId, cursor, model, drawnId)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
     if (handedTo === undefined) ended = true;
     // The trail `drawnHead` reads, on the hand-off the usage draw is sized by.
-    const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(poolById.get(lane.poolId), id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
+    const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
     const drawnTo = drawnUntried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && drawnUntried(id));
     if (drawnTo === undefined) drawnEnded = true;
     if (!drawnEnded) drawnTrail.push(drawnTo ?? drawnId);
@@ -667,9 +689,9 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     const sonnet45 = attempts.some((a) => a.accountId === UNPRICED_ACCOUNT);
     // A request secondary took is the Sonnet 4.5 turn it serves, which is no fast one.
     const stillFast = fast && !sonnet45;
-    const members = (poolById.get(lane.poolId)?.members ?? []).map((m) => m.accountId);
+    const members = (lanePool?.members ?? []).map((m) => m.accountId);
     for (const accountId of count ? countOrder(members, lane.poolId, cursor, model, '') : members) {
-      if (attempts.some((a) => a.accountId === accountId) || !servable(poolById.get(lane.poolId), accountId, cursor, model, stillFast) || (stillFast && accountId === UNPRICED_ACCOUNT)) continue;
+      if (attempts.some((a) => a.accountId === accountId) || !servable(lanePool, accountId, cursor, model, stillFast) || (stillFast && accountId === UNPRICED_ACCOUNT)) continue;
       const leg = onAccount(tail, accountId, cursor);
       const refuses = accountId === UNPRICED_ACCOUNT && !sonnet45;
       attempts.push({
@@ -983,21 +1005,23 @@ const coolingHolds = (reason: string, setFor: string, model: string, fast: boole
 const scopeRank = (scope: string) => (scope === 'account' ? 0 : scope === 'fast' ? 1 : 2);
 
 /**
- * The cooldown an answer set that keeps the account from a request at `at`, before any later use lifted it, with its
- * row's scope: of the rows that hold the request, the one that ends last, as the router's `blocking_cooldown` takes it.
+ * The scope of the cooldown an answer set that keeps the account from a request at `at`, before any later use lifted
+ * it: of the rows that hold the request, the one that ends last, as the router's `blocking_cooldown` takes it.
  */
-function coolingAt(accountId: string, at: number, model: string, fast: boolean): { scope: string; until: number } | undefined {
+function coolingAt(accountId: string, at: number, model: string, fast: boolean): string | undefined {
   let held: { scope: string; until: number } | undefined;
   for (const r of REQUESTS) {
     for (const a of r.attempts) {
       const set = a.cooldownSet;
       if (!set || a.accountId !== accountId) continue;
-      const row = { scope: cooldownOf(set.reason, r.canonicalModel).scope, until: Date.parse(set.until) };
-      if (at < attemptEnd(a) || at >= row.until || !coolingHolds(set.reason, r.canonicalModel, model, fast)) continue;
-      if (held === undefined || held.until < row.until || (held.until === row.until && scopeRank(row.scope) < scopeRank(held.scope))) held = row;
+      const until = Date.parse(set.until);
+      if (at < attemptEnd(a) || at >= until) continue;
+      const c = cooldownOf(set.reason, r.canonicalModel);
+      if (!holds(c, model, fast)) continue;
+      if (held === undefined || held.until < until || (held.until === until && scopeRank(c.scope) < scopeRank(held.scope))) held = { scope: c.scope, until };
     }
   }
-  return held;
+  return held?.scope;
 }
 
 /** Whether a request could wait on the account at `at`: one it could be served by then, which no cooldown holds. */
@@ -1970,7 +1994,9 @@ const BLOCKED_MATCHES: GuardrailMatch[] = [
  * The guardrails' story: the summary forks of a subagent on the laptop key, which the pool's guardrail observes, each a
  * full cached context read for a few words, and three forks on the desktop key that its own guardrail refused over the
  * day, before any account was selected. The forks sit on laptop alone, so a dry run of the desktop key's guardrail
- * reads the three it refused and no fork it let through.
+ * reads the three it refused and no fork it let through. The rows are hand-written, seeded by hand as the routing
+ * log's rows are, so the draws after the rows leave them as the story wrote them, and the routing log derives no
+ * decision for them: a block is refused before any selection.
  */
 function guardrailSeeds(): StorySeed[] {
   const t = clock;
@@ -1982,6 +2008,7 @@ function guardrailSeeds(): StorySeed[] {
     capturedBodies: true,
     fork: true,
     guardrails: observed,
+    handWritten: true,
     id,
     keyId: 'laptop',
     model: HAIKU,
@@ -1997,6 +2024,7 @@ function guardrailSeeds(): StorySeed[] {
     errorCode: 'guardrail_blocked',
     fork: true,
     guardrails: BLOCKED_MATCHES,
+    handWritten: true,
     id,
     keyId: 'desktop',
     model: 'claude-sonnet-5-5',
@@ -2029,11 +2057,9 @@ const STORY_SEEDS = storySeeds();
  * Fable-week round, the least-bad move onto nightly and the wait for its head, the hold for nightly's reset,
  * studio's slowed sessions in work with the round their stretch fires, the client's two classifier calls and the
  * relay's rejection of the day before. The gate's two refusals on ci sit among them with no decision, since the gate
- * writes none. The guardrail rows join them, seeded by hand as the routing log's rows are, so the draws after the rows
- * leave them as the story wrote them, and the routing log derives no decision for them: a block is refused before any
- * selection.
+ * writes none.
  */
-export const STORY_IDS: ReadonlySet<string> = new Set([...STORY_SEEDS.filter((s) => s.handWritten).map((s) => s.id), ...GUARDRAIL_STORY_IDS]);
+export const STORY_IDS: ReadonlySet<string> = new Set(STORY_SEEDS.filter((s) => s.handWritten).map((s) => s.id));
 export const UNSEEDED_IDS: ReadonlySet<string> = new Set(STORY_SEEDS.filter((s) => s.unseeded).map((s) => s.id));
 /** The story's rows whose stream ended before the answer reported its output count. */
 const OUTPUT_UNREPORTED_IDS: ReadonlySet<string> = new Set(STORY_SEEDS.filter((s) => s.outputUnreported).map((s) => s.id));
@@ -2422,7 +2448,7 @@ function releaseReasonsOf(r: RequestLog, accountId: string): string[] {
     ...(serves(accountId, r.canonicalModel) ? [] : ['unserved']),
     ...(account !== undefined && !enabledAt(account, at) ? ['paused'] : []),
     ...(state === 'ready' ? [] : [state]),
-    ...(cooling === undefined ? [] : [cooling.scope === 'fast' ? 'fast_rate_limit' : 'cooldown']),
+    ...(cooling === undefined ? [] : [cooling === 'fast' ? 'fast_rate_limit' : 'cooldown']),
     ...(fast && creditsAt(accountId, at)?.blocked ? ['fast_credits'] : []),
     ...(budgetReachedAt(pool, accountId, at) ? ['budget'] : []),
     ...(!fast && overage ? ['overage'] : []),
@@ -3167,6 +3193,10 @@ export interface CooldownRow {
   window: string;
 }
 
+/** The account's own cooldown rows, in the reason and window words the routing state carries. */
+export const seedCooldownRows = (a: Account): CooldownRow[] =>
+  a.cooldowns.map((c) => ({ accountId: a.id, reason: c.reason.startsWith('rate_limit') ? 'rate_limit' : c.reason, scope: c.scope, setAt: Date.parse(c.setAt), until: Date.parse(c.until), window: c.scope === 'fast' ? 'fast' : c.windowId === '5h' ? 'five_hour' : c.scope.startsWith(MODEL_SCOPE_PREFIX) ? 'model_rejection' : (c.windowId ?? 'retry_after') }));
+
 /** Every row an attempt's answer set, with the model it answered and its request, which the row's event names. */
 export const ATTEMPT_COOLDOWNS: (CooldownRow & { model: string; requestId: string })[] = REQUESTS.flatMap((r) =>
   r.attempts.flatMap((a) => (a.cooldownSet ? [{ accountId: a.accountId, ...cooldownOf(a.cooldownSet.reason, r.canonicalModel), setAt: attemptEnd(a), until: Date.parse(a.cooldownSet.until), model: r.canonicalModel, requestId: r.id }] : [])),
@@ -3217,6 +3247,7 @@ function wastedProbes(h: Rng, probes: number, probeCostUsd: number): Pick<Hourly
 }
 
 const ZERO_WASTE: Pick<HourlyRollup, 'wastedProbeReasons' | 'wastedProbeUsd' | 'wastedProbes'> = { wastedProbeReasons: emptyWastedProbeReasons(), wastedProbeUsd: 0, wastedProbes: 0 };
+export const ZERO_PROBES: HourlyRollup['probes'] = { failed: 0, held: 0, ok: 0, skipped: 0, unsentFailed: 0 };
 
 /** The classes a synthesized hour's traffic sent, weighted toward the main conversation. */
 const HOUR_CLASSES: [string, number][] = [['auxiliary', 2], ['compaction', 1], ['main', 12], ['subagent', 5], ['workflow', 1]];
@@ -3449,7 +3480,7 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
         keptWarm: { requests: keptHere.length, tokens1h: sumOf(keptHere, (r) => keptOf(r).tokens1h), tokens5m: sumOf(keptHere, (r) => keptOf(r).tokens5m) },
         // The ledger prices a freed call's kept tokens under the row's own key, which reads zero, as its cost does.
         savingUsd: freed ? 0 : sumOf(keptHere, (r) => savingUsdOf(r.model, keptOf(r), promptOf(r.usage), servingResponse(r)?.speed === 'fast', r.at)),
-        probes: probes ?? { ok: 0, failed: 0, held: 0, skipped: 0, unsentFailed: 0 },
+        probes: probes ?? { ...ZERO_PROBES },
         probeCostUsd,
         ...waste,
       });
@@ -3658,7 +3689,7 @@ function historicalRollups(): HourlyRollup[] {
         keptWarm: { requests: keptRequests, ...keptSplit },
         // A synthesized hour's kept requests carry its mean prompt, which selects the cells their saving prices at.
         savingUsd: savingUsdOf(model, keptSplit, ok === 0 ? 0 : promptOf(usage) / ok, fast, t),
-        probes: { ok: 0, failed: 0, held: 0, skipped: 0, unsentFailed: 0 },
+        probes: { ...ZERO_PROBES },
         probeCostUsd: 0,
         ...ZERO_WASTE,
       };
@@ -3797,7 +3828,7 @@ function idleWarming(rows: RequestLog[]): HourlyRollup[] {
       histograms: { durationMs: histogramOf([600]), outputTps: emptyHistogram(), ttfbMs: histogramOf([320]), ttftMs: emptyHistogram() },
       keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
       savingUsd: 0,
-      probes: { failed: 0, held: 0, ok: 1, skipped: 0, unsentFailed: 0 },
+      probes: { ...ZERO_PROBES, ok: 1 },
       probeCostUsd: costUsd,
       wastedProbeReasons,
       wastedProbeUsd: costUsd,
@@ -4074,8 +4105,7 @@ function accountRollups(): AccountRollup[] {
     // cooldown is the time the account stood under at least one row of its own scope, among the account's rows and
     // the rows that the story attempts' answers set.
     if (end >= from && end <= until) {
-      const own = account.cooldowns.map((c) => ({ scope: c.scope, setAt: Date.parse(c.setAt), until: Date.parse(c.until) }));
-      listHour(account, end, { cooldownSeconds: cooldownSecondsByHour([...own, ...ATTEMPT_COOLDOWNS.filter((x) => x.accountId === account.id)]).get(end) ?? 0 });
+      listHour(account, end, { cooldownSeconds: cooldownSecondsByHour([...seedCooldownRows(account), ...ATTEMPT_COOLDOWNS.filter((x) => x.accountId === account.id)]).get(end) ?? 0 });
     }
     // A row whose plan ended holds no reading, so its draws list no hour, while the ledger keeps its samples.
     if (account.planEndedAt !== null) listSampled(account);

@@ -1,5 +1,5 @@
 import { partAllowanceRows } from '@/api/decode';
-import { agentTokenOf, plus } from '@/api/fold';
+import { agentTokenOf, emptySplit, plus } from '@/api/fold';
 import type {
   Account, AccountRollup, AllowanceReset, AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, AnalyticsQuery, BurnGroup, BurnPoint, CacheMissReason, CostSplit, HeldPoint, LatencyHistograms, PinMigrationReason, PlacementRow, QuotaHistory, Reconciliation, ReconciliationsAnswer,
   RefusalCategoriesAnswer, RefusalCategoryRow, RequestKind, RequestLog, RewritePoint, RewritesAnswer, RoutingEvent, SubscriptionCosts, UnusedAllowanceAnswer, WastedProbeReason,
@@ -17,7 +17,7 @@ import { endOf } from '@/lib/quota';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
 import { keyById } from './pools';
-import { ZERO_OUTCOMES, bandAt, freedPart, requestsIn, sumEach, sumOf, sumSplit, tokensIn } from './requests';
+import { ZERO_OUTCOMES, ZERO_PROBES, bandAt, freedPart, requestsIn, sumEach, sumOf, sumSplit, tokensIn } from './requests';
 import { createRng } from './rng';
 import { round } from './round';
 import { WINDOW_DROP_MARGIN, forcedReasons, readingPairAt, subscriptionPair, wholePoints, type ClaimDetail, type DropDetail, type EventSeed } from './routingLog';
@@ -245,7 +245,7 @@ const tierRows = new WeakMap<HourlyRollup, Record<'equivalent' | 'fable' | 'five
  * reads zero on each figure, as the route answers it.
  */
 function figuresOf(r: HourlyRollup): Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null> {
-  if (freedPart(r)) return { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, keptRead: 0, keptWrite: 0, output: 0, thinking: 0 };
+  if (freedPart(r)) return { ...emptySplit(), keptRead: 0, keptWrite: 0 };
   const known = pricedRows.get(r);
   if (known) return known;
   const inside = bandAt(r.model, Date.parse(r.hour));
@@ -281,7 +281,7 @@ function equivalentsOfGroup(countedPlan: HourlyRollup[], probePlan: HourlyRollup
   let read: number | null = 0;
   let write: number | null = 0;
   let saving: number | null = 0;
-  const split: CostSplit = { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 };
+  const split: CostSplit = emptySplit();
   for (const r of countedPlan) {
     if (tokensIn(r) > 0) {
       cost = plus(cost, r.equivalent);
@@ -321,7 +321,6 @@ const shareAccountOf = (key: string, groupBy: AnalyticsGroupBy | BurnGroup, acco
 
 // The zeros a group's member-wise sums start from, the token one in the key order the answer carries.
 const ZERO_KEPT: HourlyRollup['keptWarm'] = { requests: 0, tokens1h: 0, tokens5m: 0 };
-const ZERO_PROBES: HourlyRollup['probes'] = { failed: 0, held: 0, ok: 0, skipped: 0, unsentFailed: 0 };
 const ZERO_TOKENS: HourlyRollup['tokens'] = { cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, output: 0, thinking: 0, uncachedInput: 0, webFetch: 0, webSearch: 0 };
 
 /**

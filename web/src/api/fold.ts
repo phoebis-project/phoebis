@@ -7,11 +7,13 @@ import { emptyHistogram, histogramOf, mergeHistograms, quartet } from '@/lib/his
 import { accountBound } from '@/lib/inputTransformations';
 import { matchesPattern } from '@/lib/pattern';
 import { iso } from './decode';
-import type { AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, FundingFilter, InputTransformations, LatencyHistograms, RequestLog, RequestPage } from './types';
+import type { AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, CostSplit, FundingFilter, InputTransformations, LatencyHistograms, RequestLog, RequestPage } from './types';
 
 const METRICS = ['durationMs', 'outputTps', 'ttfbMs', 'ttftMs'] as const;
 
 export const emptyProbes = (): AnalyticsGroup['probes'] => ({ failed: 0, held: 0, ok: 0, planOk: 0, skipped: 0, unsentFailed: 0 });
+export const emptySplit = (): CostSplit => ({ cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 });
+const foldedSplit = (): AnalyticsGroup['cost'] => ({ cacheRead: null, cacheWrite: null, cacheWrite1h: null, cacheWrite5m: null, input: 0, output: 0, thinking: null });
 
 /**
  * A group as the routes answer one, every figure present and the shares null. `foldGroups` fills `costShares` under
@@ -20,7 +22,7 @@ export const emptyProbes = (): AnalyticsGroup['probes'] => ({ failed: 0, held: 0
  */
 const empty = (key: string, label = key): AnalyticsGroup => ({
   attempts: 0,
-  billed: { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 },
+  billed: emptySplit(),
   billedUsd: 0,
   cacheEquivalent: { read: 0, write: 0 },
   cacheHits: 0,
@@ -28,11 +30,11 @@ const empty = (key: string, label = key): AnalyticsGroup => ({
   cacheMissReasonHits: emptyCounts(),
   cacheMissReasons: emptyCacheMissReasons(),
   clientCanceled: 0,
-  cost: { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 },
+  cost: emptySplit(),
   costEquivalent: 0,
   costShares: null,
   costUsd: 0,
-  equivalentSplit: { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 },
+  equivalentSplit: emptySplit(),
   errors: emptyCounts(),
   exhausted: 0,
   expiredBetweenTurns: 0,
@@ -78,9 +80,9 @@ const empty = (key: string, label = key): AnalyticsGroup => ({
  */
 const emptyFolded = (key: string, label = key): AnalyticsGroup => ({
   ...empty(key, label),
-  billed: { cacheRead: null, cacheWrite: null, cacheWrite1h: null, cacheWrite5m: null, input: 0, output: 0, thinking: null },
+  billed: foldedSplit(),
   cacheEquivalent: null,
-  cost: { cacheRead: null, cacheWrite: null, cacheWrite1h: null, cacheWrite5m: null, input: 0, output: 0, thinking: null },
+  cost: foldedSplit(),
   equivalentSplit: null,
   fromRequests: true,
   keptWarm: null,
