@@ -184,17 +184,10 @@ pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
     let mut unreadable = Vec::new();
     for row in rows {
         let FactsKey {
-            key_id,
-            key_generation,
-            session_id,
+            session,
             kind,
             agent_id,
         } = row.key;
-        let id = SessionRowKey {
-            key_id,
-            key_generation,
-            session_id,
-        };
         let value = (row.record_version == FACTS_RECORD_VERSION)
             .then_some(row.value)
             .flatten();
@@ -203,7 +196,7 @@ pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
                 let facts = AgentFacts::of(raw);
                 if !facts.is_empty() {
                     stored
-                        .entry(id.clone())
+                        .entry(session.clone())
                         .or_default()
                         .agents
                         .push((agent_id, facts));
@@ -219,7 +212,7 @@ pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
                     repository_root,
                     title: _,
                 } = raw;
-                let joined = own.entry(id.clone()).or_default();
+                let joined = own.entry(session.clone()).or_default();
                 joined.branch = branch;
                 joined.cwd = cwd;
                 joined.project = project;
@@ -227,10 +220,10 @@ pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
                 joined.repository_root = repository_root;
             }),
             FactsKind::Title => parsed::<RawSessionFacts>(value)
-                .map(|raw| own.entry(id.clone()).or_default().title = raw.title),
+                .map(|raw| own.entry(session.clone()).or_default().title = raw.title),
         };
         if read.is_none() {
-            unreadable.push(id);
+            unreadable.push(session);
         }
     }
     for (id, raw) in own {
@@ -405,9 +398,11 @@ mod tests {
     fn row(kind: FactsKind, agent_id: &str, record_version: u32, value: &[u8]) -> StoredFacts {
         StoredFacts {
             key: FactsKey {
-                key_id: "key-tides".into(),
-                key_generation: 4,
-                session_id: "session-harbor".into(),
+                session: SessionRowKey {
+                    key_id: "key-tides".into(),
+                    key_generation: 4,
+                    session_id: "session-harbor".into(),
+                },
                 kind,
                 agent_id: agent_id.into(),
             },

@@ -523,9 +523,11 @@ fn sealed_sets_swapped_between_two_rows_of_one_session_read_as_no_fact() {
     let generation = inserted_key(&store);
     let set = |kind: FactsKind, agent_id: &str, value: &[u8]| FactsRow {
         key: FactsKey {
-            key_id: "k".into(),
-            key_generation: generation,
-            session_id: "s".into(),
+            session: SessionRowKey {
+                key_id: "k".into(),
+                key_generation: generation,
+                session_id: "s".into(),
+            },
             kind,
             agent_id: agent_id.into(),
         },
@@ -588,9 +590,11 @@ fn facts_set(
 ) -> FactsRow {
     FactsRow {
         key: FactsKey {
-            key_id: "k".into(),
-            key_generation: generation,
-            session_id: session_id.into(),
+            session: SessionRowKey {
+                key_id: "k".into(),
+                key_generation: generation,
+                session_id: session_id.into(),
+            },
             kind,
             agent_id: agent_id.into(),
         },
@@ -610,7 +614,7 @@ fn standing(store: &Store, generation: i64, sessions: &[&str]) -> Vec<(String, F
         .load_companion_facts(&sessions)
         .unwrap()
         .into_iter()
-        .map(|set| (set.key.session_id, set.key.kind, set.key.agent_id))
+        .map(|set| (set.key.session.session_id, set.key.kind, set.key.agent_id))
         .collect()
 }
 

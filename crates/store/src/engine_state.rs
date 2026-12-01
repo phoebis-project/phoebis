@@ -30,9 +30,7 @@ pub struct SessionRowKey {
 /// The key of one stored set. `agent_id` is empty for the two session kinds.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FactsKey {
-    pub key_id: String,
-    pub key_generation: i64,
-    pub session_id: String,
+    pub session: SessionRowKey,
     pub kind: FactsKind,
     pub agent_id: String,
 }
@@ -195,9 +193,9 @@ pub fn keepalive_aad(
 /// `facts`. A sealed set moved to another row of the table, or into a recipe body's column, fails to open.
 pub(crate) fn facts_aad(key: &FactsKey) -> String {
     length_prefixed(&[
-        &key.key_id,
-        &key.key_generation.to_string(),
-        &key.session_id,
+        &key.session.key_id,
+        &key.session.key_generation.to_string(),
+        &key.session.session_id,
         key.kind.as_str(),
         &key.agent_id,
         "facts",
@@ -305,9 +303,9 @@ impl Store {
             )?;
             for key in &batch.removed_facts {
                 stmt.execute(params![
-                    key.key_id,
-                    key.key_generation,
-                    key.session_id,
+                    key.session.key_id,
+                    key.session.key_generation,
+                    key.session.session_id,
                     key.kind,
                     key.agent_id
                 ])?;
@@ -407,9 +405,9 @@ impl Store {
             )?;
             for (row, (nonce, blob)) in batch.facts.iter().zip(&sealed_facts) {
                 stmt.execute(params![
-                    row.key.key_id,
-                    row.key.key_generation,
-                    row.key.session_id,
+                    row.key.session.key_id,
+                    row.key.session.key_generation,
+                    row.key.session.session_id,
                     row.key.kind,
                     row.key.agent_id,
                     row.record_version,
@@ -596,19 +594,13 @@ impl Store {
                 "SELECT kind, agent_id, record_version, facts_sealed, facts_nonce FROM companion_facts \
                  WHERE key_id = ?1 AND key_generation = ?2 AND session_id = ?3 ORDER BY kind, agent_id",
             )?;
-            for SessionRowKey {
-                key_id,
-                key_generation,
-                session_id,
-            } in sessions
-            {
-                let rows =
-                    statement.query_map(params![key_id, key_generation, session_id], |r| {
+            for session in sessions {
+                let rows = statement.query_map(
+                    params![session.key_id, session.key_generation, session.session_id],
+                    |r| {
                         Ok((
                             FactsKey {
-                                key_id: key_id.clone(),
-                                key_generation: *key_generation,
-                                session_id: session_id.clone(),
+                                session: session.clone(),
                                 kind: r.get(0)?,
                                 agent_id: r.get(1)?,
                             },
@@ -616,7 +608,8 @@ impl Store {
                             r.get(3)?,
                             r.get(4)?,
                         ))
-                    })?;
+                    },
+                )?;
                 for row in rows {
                     stored.push(row?);
                 }
@@ -645,9 +638,11 @@ mod tests {
     #[test]
     fn facts_aad_writes_each_part_with_its_length_in_the_documented_order() {
         let key = FactsKey {
-            key_id: "k:1".into(),
-            key_generation: 12,
-            session_id: "s:2".into(),
+            session: SessionRowKey {
+                key_id: "k:1".into(),
+                key_generation: 12,
+                session_id: "s:2".into(),
+            },
             kind: FactsKind::Agents,
             agent_id: "a:b".into(),
         };

@@ -8281,9 +8281,11 @@ fn store_harbor_set(
         .save_engine_state(&EngineBatch {
             facts: vec![FactsRow {
                 key: FactsKey {
-                    key_id: "harbor".into(),
-                    key_generation: generation,
-                    session_id: session_id.into(),
+                    session: SessionRowKey {
+                        key_id: "harbor".into(),
+                        key_generation: generation,
+                        session_id: session_id.into(),
+                    },
                     kind,
                     agent_id: agent_id.into(),
                 },

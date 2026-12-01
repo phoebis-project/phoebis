@@ -208,9 +208,7 @@ impl Inner {
         let revision = self.bump();
         self.dirty.facts.insert(
             FactsKey {
-                key_id: row.key_id.clone(),
-                key_generation: row.key_generation,
-                session_id: row.session_id.clone(),
+                session: row.clone(),
                 kind,
                 agent_id: agent_id.to_string(),
             },
@@ -226,12 +224,9 @@ impl Inner {
     /// session that is filed and not yet saved. A set filed behind it stands.
     pub(crate) fn file_kind_leave(&mut self, row: &SessionRowKey, kind: FactsKind) {
         let revision = self.bump();
-        self.dirty.facts.retain(|key, _| {
-            !(key.key_id == row.key_id
-                && key.key_generation == row.key_generation
-                && key.session_id == row.session_id
-                && key.kind == kind)
-        });
+        self.dirty
+            .facts
+            .retain(|key, _| !(key.session == *row && key.kind == kind));
         self.dirty.fact_kinds.insert((row.clone(), kind), revision);
     }
 
@@ -241,7 +236,7 @@ impl Inner {
     pub(crate) fn forget_facts_of_dead_keys(&mut self, snapshot: &RegistrySnapshot) {
         self.dirty
             .facts
-            .retain(|key, _| key_stands(snapshot, &key.key_id, key.key_generation));
+            .retain(|key, _| key_stands(snapshot, &key.session.key_id, key.session.key_generation));
     }
 
     /// The batch the dirty sets name, read as the map stands now, each row with the revision it was read at, and the

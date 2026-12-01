@@ -12,6 +12,15 @@
 #[macro_export]
 #[doc(hidden)]
 macro_rules! text_enum {
+    (@deserialize $name:ident) => {
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let word = <String as serde::Deserialize>::deserialize(deserializer)?;
+                $name::parse(&word)
+                    .ok_or_else(|| serde::de::Error::unknown_variant(&word, $name::WORDS))
+            }
+        }
+    };
     (
         deserialize
         $(#[$meta:meta])*
@@ -26,13 +35,7 @@ macro_rules! text_enum {
             }
         }
 
-        impl<'de> serde::Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let word = <String as serde::Deserialize>::deserialize(deserializer)?;
-                $name::parse(&word)
-                    .ok_or_else(|| serde::de::Error::unknown_variant(&word, $name::WORDS))
-            }
-        }
+        $crate::text_enum! { @deserialize $name }
     };
     (
         plain deserialize
@@ -49,13 +52,7 @@ macro_rules! text_enum {
             }
         }
 
-        impl<'de> serde::Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let word = <String as serde::Deserialize>::deserialize(deserializer)?;
-                $name::parse(&word)
-                    .ok_or_else(|| serde::de::Error::unknown_variant(&word, $name::WORDS))
-            }
-        }
+        $crate::text_enum! { @deserialize $name }
     };
     (
         plain
@@ -389,7 +386,7 @@ pub struct PurgedHistory {
 }
 
 /// What one cut of the stored facts removed.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct PurgedFacts {
     pub agents: u64,
     pub sessions: u64,
@@ -740,28 +737,25 @@ impl Store {
         agents_before_ms: Option<i64>,
         sessions_before_ms: i64,
     ) -> Result<PurgedFacts, StoreError> {
-        let mut purged = PurgedFacts {
-            agents: 0,
-            sessions: 0,
-        };
+        let mut purged = PurgedFacts::default();
         for kind in FactsKind::WORDS
             .iter()
             .copied()
             .filter_map(FactsKind::parse)
         {
             // No wildcard arm, so a kind that joins `FactsKind` does not compile until it names its cutoff here.
-            let before_ms = match kind {
-                FactsKind::Agents => agents_before_ms
-                    .map(|before_ms| before_ms.saturating_sub(AGENT_SETS_STAMP_BOUND_MS)),
-                FactsKind::Project | FactsKind::Title => Some(sessions_before_ms),
+            let (before_ms, total) = match kind {
+                FactsKind::Agents => (
+                    agents_before_ms
+                        .map(|before_ms| before_ms.saturating_sub(AGENT_SETS_STAMP_BOUND_MS)),
+                    &mut purged.agents,
+                ),
+                FactsKind::Project | FactsKind::Title => {
+                    (Some(sessions_before_ms), &mut purged.sessions)
+                }
             };
-            let Some(before_ms) = before_ms else {
-                continue;
-            };
-            let count = self.purge_in_slices(PURGE_FACTS_OF_KIND, before_ms, &[&kind])?;
-            match kind {
-                FactsKind::Agents => purged.agents += count,
-                FactsKind::Project | FactsKind::Title => purged.sessions += count,
+            if let Some(before_ms) = before_ms {
+                *total += self.purge_in_slices(PURGE_FACTS_OF_KIND, before_ms, &[&kind])?;
             }
         }
         Ok(purged)
@@ -1151,14 +1145,13 @@ impl RecoveryStore {
         &mut self,
         key: &StorageKey,
         cause: StateCause,
-    ) -> Result<SealedCounts, StoreError> {
+    ) -> Result<(), StoreError> {
         let canary = sealed_canary(key)?;
         // No `Store` clock exists here: the wall clock stamps the rows, as it does every write outside a test rig.
         let now = jiff::Timestamp::now().as_millisecond();
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let counts = sealed_counts_on(&tx)?;
         tx.execute("DELETE FROM meta WHERE key = 'storage_key_canary'", [])?;
         tx.execute("DELETE FROM credentials", [])?;
         tx.execute("DELETE FROM api_key_secrets", [])?;
@@ -1188,7 +1181,7 @@ impl RecoveryStore {
             params![canary],
         )?;
         tx.commit()?;
-        Ok(counts)
+        Ok(())
     }
 }
 
@@ -1397,9 +1390,11 @@ fn recipe_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SealedRow> {
 /// judge a row under a key they cannot name.
 fn facts_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SealedRow> {
     let key = engine_state::FactsKey {
-        key_id: row.get(0)?,
-        key_generation: row.get(1)?,
-        session_id: row.get(2)?,
+        session: engine_state::SessionRowKey {
+            key_id: row.get(0)?,
+            key_generation: row.get(1)?,
+            session_id: row.get(2)?,
+        },
         kind: row.get(3)?,
         agent_id: row.get(4)?,
     };

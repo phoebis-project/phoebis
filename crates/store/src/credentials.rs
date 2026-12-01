@@ -518,30 +518,34 @@ fn attempt_exists(
     .map_err(StoreError::from)
 }
 
-/// Opens the account's refresh attempt under the lineage and answers its id, or `None` where the gate met another
-/// attempt of the account in flight.
+/// Opens the account's refresh attempt under the lineage of the row and the bundle and answers `Opened` with its id,
+/// or `Pending` where the gate met another attempt of the account in flight.
 fn open_attempt_in(
     conn: &Connection,
-    account_id: &str,
-    incarnation: u64,
-    lifecycle_generation: u64,
-    credential_generation: u64,
+    account: &AccountRow,
+    bundle: &CredentialBundle,
     now: i64,
-) -> Result<Option<u64>, StoreError> {
+) -> Result<RefreshAttempt, StoreError> {
     let pending: bool = conn.query_row(
         &format!("SELECT EXISTS(SELECT 1 FROM refresh_attempts WHERE account_id = ?1 AND ({IN_FLIGHT_WHERE}))"),
-        params![account_id],
+        params![account.id],
         |row| row.get(0),
     )?;
     if pending {
-        return Ok(None);
+        return Ok(RefreshAttempt::Pending);
     }
     conn.execute(
         "INSERT INTO refresh_attempts (account_id, incarnation, lifecycle_generation, credential_generation, started_at) \
          VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![account_id, incarnation as i64, lifecycle_generation as i64, credential_generation as i64, now],
+        params![
+            account.id,
+            account.incarnation as i64,
+            account.lifecycle_generation as i64,
+            bundle.generation as i64,
+            now
+        ],
     )?;
-    Ok(Some(conn.last_insert_rowid() as u64))
+    Ok(RefreshAttempt::Opened(conn.last_insert_rowid() as u64))
 }
 
 /// Seals and stores an API-key secret under the caller's connection, so a creation or a verified edit can
@@ -1100,15 +1104,7 @@ impl Store {
         }
         let bundle = credentials_in(&tx, &self.key, account_id)?;
         let attempt = match bundle.as_ref().filter(|&bundle| open(&account, bundle)) {
-            Some(bundle) => open_attempt_in(
-                &tx,
-                account_id,
-                account.incarnation,
-                account.lifecycle_generation,
-                bundle.generation,
-                self.now_ms(),
-            )?
-            .map_or(RefreshAttempt::Pending, RefreshAttempt::Opened),
+            Some(bundle) => open_attempt_in(&tx, &account, bundle, self.now_ms())?,
             None => RefreshAttempt::Declined,
         };
         tx.commit()?;

@@ -1122,9 +1122,11 @@ fn store_a_fact_set(store: &Store) -> SessionRowKey {
         .save_engine_state(&EngineBatch {
             facts: vec![FactsRow {
                 key: FactsKey {
-                    key_id: "desktop".into(),
-                    key_generation: generation,
-                    session_id: "s-1".into(),
+                    session: SessionRowKey {
+                        key_id: "desktop".into(),
+                        key_generation: generation,
+                        session_id: "s-1".into(),
+                    },
                     kind: FactsKind::Title,
                     agent_id: String::new(),
                 },

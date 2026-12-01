@@ -1518,9 +1518,11 @@ fn deleting_a_key_drops_its_session_memory_so_a_reissued_id_reads_nothing() {
 fn title_set(key_id: &str, generation: i64, session: &str, value: &[u8]) -> FactsRow {
     FactsRow {
         key: FactsKey {
-            key_id: key_id.into(),
-            key_generation: generation,
-            session_id: session.into(),
+            session: SessionRowKey {
+                key_id: key_id.into(),
+                key_generation: generation,
+                session_id: session.into(),
+            },
             kind: FactsKind::Title,
             agent_id: String::new(),
         },
@@ -1536,7 +1538,7 @@ fn stored_sets(store: &Store, sessions: &[SessionRowKey]) -> Vec<(String, Option
         .load_companion_facts(sessions)
         .unwrap()
         .into_iter()
-        .map(|set| (set.key.key_id, set.value))
+        .map(|set| (set.key.session.key_id, set.value))
         .collect()
 }
 
@@ -4614,9 +4616,11 @@ fn the_key_loss_recovery_opens_the_registry_under_a_new_key_with_its_accounts_an
         .save_engine_state(&EngineBatch {
             facts: vec![FactsRow {
                 key: FactsKey {
-                    key_id: "desktop".into(),
-                    key_generation: generation,
-                    session_id: "s-1".into(),
+                    session: SessionRowKey {
+                        key_id: "desktop".into(),
+                        key_generation: generation,
+                        session_id: "s-1".into(),
+                    },
                     kind: FactsKind::Title,
                     agent_id: String::new(),
                 },
