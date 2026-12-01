@@ -805,11 +805,82 @@ test('a session decodes its runway and whether it is bounded', () => {
   assert.deepEqual(read(bare), [null, null], 'a row without the members reads no projection');
 });
 
-test("a session's summary decodes the agent that the capture holds", () => {
+test("a session's summary decodes its agent, its cause and its next probe as the capture holds them", () => {
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
-  assert.equal(d.decodeSession(row).keepalive.agentId, 'main', "as the route answers it, the seed's request of main on s1 arming main's recipe");
+  const { agentId, cause, nextProbeAt } = d.decodeSession(row).keepalive;
+  // The probe falls due a minute ahead of the end of the five-minute entry that main's request wrote at the capture.
+  assert.deepEqual(
+    { agentId, cause, nextProbeAt },
+    { agentId: 'main', cause: 'scheduled', nextProbeAt: '2026-10-11T12:20:40.000Z' },
+    "as the route answers it, the seed's request of main on s1 arming main's recipe",
+  );
   // The captured summary names the row's own agent, so this copy names another one, and a read of the row's key fails.
   assert.equal(d.decodeSession({ ...row, keepalive: { ...row.keepalive, agent_id: 'worker-1' } }).keepalive.agentId, 'worker-1', 'a summary that names a subagent');
+});
+
+// The decoder reads an untyped wire, so a key that the router renames, or one read off a neighbor, still compiles and
+// decodes a fallback or the neighbor's value. Each case below reads its decoder's members off the captured rows, each
+// on a row where no other key of its object holds the same value. The dollar and Pro-week figures rest on the shipped
+// price table and cost model, so no literal here holds them.
+test('a session row decodes each member that the capture holds with a value of its own', () => {
+  const rows = fixture('sessions').sessions;
+  const row = (id) => d.decodeSession(rows.find((r) => r.session_id === id));
+  const s1 = row('s1');
+  const dropped = row('s-dropped');
+  const fast = row('s-fast');
+  const moved = row('s-moved');
+  const slowed = row('s-slowed');
+  assert.deepEqual(
+    {
+      accountId: s1.accountId, cacheTtlMs: s1.cacheTtlMs, cycleMs: dropped.cycleMs, effort: s1.effort, factor: slowed.factor, firstRequestAt: s1.firstRequestAt, keyId: s1.keyId,
+      lastInputTokens: dropped.lastInputTokens, lastRefreshAt: dropped.lastRefreshAt, lastUsedAt: fast.lastUsedAt, lifecycle: s1.lifecycle, model: s1.model, pinned: s1.pinned, shed: moved.shed, userAgent: s1.userAgent,
+    },
+    {
+      accountId: 'business', cacheTtlMs: 300_000, cycleMs: 180_000, effort: 'high', factor: 0.4430979057915315, firstRequestAt: '2026-10-11T11:16:40.000Z', keyId: 'desktop',
+      lastInputTokens: 46_000, lastRefreshAt: '2026-10-10T10:20:40.000Z', lastUsedAt: '2026-10-11T12:15:40.000Z', lifecycle: 'busy', model: 'claude-sonnet-5-5', pinned: true,
+      shed: { at: '2026-10-10T11:16:41.000Z', from: 'direct', reason: 'cooldown' }, userAgent: 'claude-cli/2.1.310 (external, cli)',
+    },
+  );
+});
+
+test('an agent line decodes each member that the capture holds with a value of its own', () => {
+  const rows = fixture('sessions').sessions;
+  const lines = (id) => d.decodeSession(rows.find((r) => r.session_id === id)).agentContexts;
+  const [s1Main, , s1Worker2] = lines('s1');
+  const [droppedMain] = lines('s-dropped');
+  const [fastMain] = lines('s-fast');
+  const [fixtureMain] = lines('s-fixture');
+  assert.deepEqual(
+    {
+      accountId: s1Main.accountId, burnAt: fastMain.burnAt, burnUnit: s1Main.burnUnit, burnWindow: s1Main.burnWindow, cacheTtlMs: s1Main.cacheTtlMs, effort: s1Main.effort, ended: s1Worker2.ended,
+      lastInputTokens: droppedMain.lastInputTokens, lastUsedAt: fastMain.lastUsedAt, lifecycle: s1Main.lifecycle, model: s1Main.model, pinnedAt: s1Main.pinnedAt, warm: fixtureMain.warm, warmUntil: s1Main.warmUntil,
+    },
+    {
+      accountId: 'business', burnAt: '2026-10-11T12:16:40.000Z', burnUnit: 'window_share', burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'high', ended: true,
+      lastInputTokens: 46_000, lastUsedAt: '2026-10-11T12:15:40.000Z', lifecycle: 'busy', model: 'claude-sonnet-5-5', pinnedAt: '2026-10-11T11:15:40.000Z', warm: true, warmUntil: '2026-10-11T11:20:40.000Z',
+    },
+  );
+});
+
+test("an agent's requests decode each member that the capture holds with a value of its own", () => {
+  const s1 = fixture('sessions').sessions.find((s) => s.session_id === 's1');
+  const [main] = d.decodeSession(s1).agentRequests;
+  assert.deepEqual(
+    { accountId: main.accountId, agentId: main.agentId, firstRequestAt: main.firstRequestAt, lastRequestAt: main.lastRequestAt, model: main.model, spendRequests: main.spend.requests },
+    { accountId: 'business', agentId: 'main', firstRequestAt: '2026-10-11T11:16:40.000Z', lastRequestAt: '2026-10-11T12:15:40.000Z', model: 'claude-sonnet-5-5', spendRequests: 3 },
+  );
+});
+
+test("a session's day decodes each member that the capture holds with a value of its own", () => {
+  const s1 = fixture('sessions').sessions.find((s) => s.session_id === 's1');
+  assert.deepEqual(d.decodeSession(s1).day.requests, { other: 3, subagent: 3 });
+});
+
+test("a session's spend decodes each member that the capture holds with a value of its own", () => {
+  // The router writes the probes' figures from a struct of their own, so their count and the spend's are two keys.
+  const s1 = fixture('sessions').sessions.find((s) => s.session_id === 's1');
+  const { spend } = d.decodeSession(s1);
+  assert.deepEqual({ probesRequests: spend.probes.requests, requests: spend.requests }, { probesRequests: 1, requests: 6 });
 });
 
 test("every record version decodes its settings, a version 1 record's three removed ones under legacy", () => {
