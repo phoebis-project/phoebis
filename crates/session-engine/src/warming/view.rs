@@ -169,27 +169,27 @@ impl WarmingState {
             // session whose main sent auxiliary calls alone while a subagent works still reads a recipe.
             let summary = session
                 .agents
-                .get_key_value(MAIN_AGENT)
-                .map(|(id, agent)| (id, agent, warming_of(id)))
-                .filter(|(_, _, warming)| warming.holds_recipe())
+                .get(MAIN_AGENT)
+                .map(|agent| (agent, warming_of(MAIN_AGENT)))
+                .filter(|(_, warming)| warming.holds_recipe())
                 .or_else(|| {
                     session
                         .agents
                         .iter()
-                        .map(|(id, agent)| (id, agent, warming_of(id)))
-                        .filter(|(_, _, warming)| warming.holds_recipe())
-                        .max_by_key(|(_, _, warming)| warming.last_real_at)
+                        .map(|(id, agent)| (agent, warming_of(id)))
+                        .filter(|(_, warming)| warming.holds_recipe())
+                        .max_by_key(|(_, warming)| warming.last_real_at)
                 });
             KeepaliveSummary {
-                agent_id: summary.map(|(id, _, _)| id.clone()),
-                cause: summary.map(|(_, _, warming)| warming.reason),
-                last_guard: summary.and_then(|(_, _, warming)| warming.last_guard),
+                agent_id: summary.map(|(agent, _)| agent.id.clone()),
+                cause: summary.map(|(_, warming)| warming.reason),
+                last_guard: summary.and_then(|(_, warming)| warming.last_guard),
                 next_probe_at: session
                     .agents
                     .keys()
                     .filter_map(|id| warming_of(id).next_probe_at())
                     .min(),
-                state: summary.map(|(_, agent, _)| agent.state.into()),
+                state: summary.map(|(agent, _)| agent.state.into()),
             }
         } else {
             KeepaliveSummary {

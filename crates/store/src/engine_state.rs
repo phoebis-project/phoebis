@@ -66,6 +66,16 @@ pub struct CompanionSessionRow {
     pub updated_at: i64,
 }
 
+impl CompanionSessionRow {
+    pub fn session(&self) -> SessionRowKey {
+        SessionRowKey {
+            key_id: self.key_id.clone(),
+            key_generation: self.key_generation,
+            session_id: self.session_id.clone(),
+        }
+    }
+}
+
 /// One agent row of the session engine: its identity, and the session engine's versioned payload of the agent's
 /// fields. The cache warming's row of the same agent stands in `KeepaliveAgentRow`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +87,16 @@ pub struct CompanionAgentRow {
     pub record_version: u32,
     pub payload: String,
     pub updated_at: i64,
+}
+
+impl CompanionAgentRow {
+    pub fn session(&self) -> SessionRowKey {
+        SessionRowKey {
+            key_id: self.key_id.clone(),
+            key_generation: self.key_generation,
+            session_id: self.session_id.clone(),
+        }
+    }
 }
 
 /// What a flush does with the stored recipe body: nothing (the body is as saved), clear it (the recipe ended), or
@@ -108,6 +128,16 @@ pub struct KeepaliveAgentRow {
     pub dispatched_ms: Option<i64>,
     pub fast: bool,
     pub updated_at: i64,
+}
+
+impl KeepaliveAgentRow {
+    pub fn session(&self) -> SessionRowKey {
+        SessionRowKey {
+            key_id: self.key_id.clone(),
+            key_generation: self.key_generation,
+            session_id: self.session_id.clone(),
+        }
+    }
 }
 
 /// One idle-age bucket of one pool on one UTC day, the day as the engine keys its counters.

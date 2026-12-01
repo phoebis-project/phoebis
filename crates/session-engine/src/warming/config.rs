@@ -17,17 +17,16 @@ pub const MIN_AFFINITY_SECONDS: u64 = 300;
 /// The most probes running at once.
 pub const MAX_WORKERS: usize = 4;
 
-fn bound<E>(
-    field: &'static str,
-    value: u64,
-    min: u64,
-    max: u64,
-    err: impl Fn(&'static str, u64, u64, u64) -> E,
-) -> Result<(), E> {
+fn bound(field: &'static str, value: u64, min: u64, max: u64) -> Result<(), PolicyError> {
     if (min..=max).contains(&value) {
         Ok(())
     } else {
-        Err(err(field, min, max, value))
+        Err(PolicyError::OutOfRange {
+            field,
+            min,
+            max,
+            value,
+        })
     }
 }
 
@@ -134,24 +133,12 @@ impl KeepalivePolicy {
     }
 
     pub fn validate_fields(&self) -> Result<(), PolicyError> {
-        let range = |field, min, max, value| PolicyError::OutOfRange {
-            field,
-            min,
-            max,
-            value,
-        };
-        bound(
-            "max_idle_seconds",
-            self.max_idle_seconds,
-            0,
-            31_536_000,
-            range,
-        )?;
+        bound("max_idle_seconds", self.max_idle_seconds, 0, 31_536_000)?;
         if let Some(seconds) = self.max_parked_seconds {
-            bound("max_parked_seconds", seconds, 60, 604_800, range)?;
+            bound("max_parked_seconds", seconds, 60, 604_800)?;
         }
         if let Some(seconds) = self.scheduled_horizon_seconds {
-            bound("scheduled_horizon_seconds", seconds, 60, 604_800, range)?;
+            bound("scheduled_horizon_seconds", seconds, 60, 604_800)?;
         }
         Ok(())
     }

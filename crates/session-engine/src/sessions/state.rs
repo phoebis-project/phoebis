@@ -271,6 +271,11 @@ impl Agent {
 
     /// Every state write. A move to any state but `Parked` ends the park, so a stale park never outlives it.
     pub(crate) fn set_state(&mut self, state: AgentState) {
+        // A release and an `unknown` make each report written before them stale. The session's end releases each of
+        // its agents through here, so the end moves each agent's counter once.
+        if matches!(state, AgentState::Released | AgentState::Unknown) {
+            self.report_generation += 1;
+        }
         self.state = state;
         if state != AgentState::Parked {
             self.park = None;
@@ -441,11 +446,6 @@ impl SessionsState {
         let was = agent.state;
         if was == AgentState::Parked && state == AgentState::Idle {
             agent.park_ended_at = Some(now);
-        }
-        // A release and an `unknown` make each report written before them stale. The session's end releases each of
-        // its agents through here, so the end moves each agent's counter once.
-        if matches!(state, AgentState::Released | AgentState::Unknown) {
-            agent.report_generation += 1;
         }
         agent.set_state(state);
     }

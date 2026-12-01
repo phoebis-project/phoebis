@@ -189,10 +189,10 @@ pub(crate) fn agent_row(
 pub(crate) fn versioned<T: serde::de::DeserializeOwned>(
     record_version: u32,
     current: u32,
-    payload: &str,
+    payload: impl AsRef<[u8]>,
 ) -> Option<T> {
     (record_version == current)
-        .then(|| serde_json::from_str::<T>(payload).ok())
+        .then(|| serde_json::from_slice::<T>(payload.as_ref()).ok())
         .flatten()
 }
 

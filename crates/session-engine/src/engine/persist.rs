@@ -458,11 +458,7 @@ impl Inner {
         let mut by_session: BTreeMap<SessionRowKey, BTreeMap<String, AgentRows>> = BTreeMap::new();
         for row in agents {
             let rows = by_session
-                .entry(SessionRowKey {
-                    key_id: row.key_id.clone(),
-                    key_generation: row.key_generation,
-                    session_id: row.session_id.clone(),
-                })
+                .entry(row.session())
                 .or_default()
                 .entry(row.agent_id.clone())
                 .or_default();
@@ -470,11 +466,7 @@ impl Inner {
         }
         for row in warming_agents {
             let rows = by_session
-                .entry(SessionRowKey {
-                    key_id: row.key_id.clone(),
-                    key_generation: row.key_generation,
-                    session_id: row.session_id.clone(),
-                })
+                .entry(row.session())
                 .or_default()
                 .entry(row.agent_id.clone())
                 .or_default();
@@ -501,11 +493,7 @@ impl Inner {
         let mut agent_count = self.sessions.agent_count();
         let mut live_sessions = self.sessions.live_sessions();
         for row in sessions {
-            let stored = SessionRowKey {
-                key_id: row.key_id.clone(),
-                key_generation: row.key_generation,
-                session_id: row.session_id.clone(),
-            };
+            let stored = row.session();
             let agent_rows = by_session.remove(&stored).unwrap_or_default();
             // Counted for one line after the loop rather than one per row: every row an upgrade finds is one of them.
             if row.record_version < SESSION_RECORD_VERSION {
@@ -745,10 +733,6 @@ impl Engine {
                 return;
             }
             inner.restore_persisted(loaded, now);
-            // The registry first, then the ledger: the settlements wait for the save that carries each ended recipe's
-            // agent without the probes they settle, so a failed save sends nothing and a crash between the save and
-            // the ledger's write leaves a wasted probe unwritten rather than written again by the next load.
-            inner.warming.hold_settlements_for_save();
         }
         self.flush_persisted().await;
     }

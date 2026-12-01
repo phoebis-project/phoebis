@@ -1141,13 +1141,15 @@ impl Engine {
         self.hooks
             .router_view_calls
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let snapshot = self.parts.router.snapshot();
-        let canonical = self.dated_names(retained_models).await;
-        let pins = self
-            .parts
-            .router
-            .pins()
-            .await
+        let router = &self.parts.router;
+        let snapshot = router.snapshot();
+        let (canonical, pins, cooled, holds) = tokio::join!(
+            self.dated_names(retained_models),
+            router.pins(),
+            router.cooldowns(),
+            router.probe_holds()
+        );
+        let pins = pins
             .unwrap_or_default()
             .into_iter()
             .map(|p| {
@@ -1160,17 +1162,13 @@ impl Engine {
                 )
             })
             .collect();
-        let cooled = self
-            .parts
-            .router
-            .cooldowns()
-            .await
+        let cooled = cooled
             .unwrap_or_default()
             .into_iter()
             .filter(|c| c.until > now)
             .map(|c| ((c.account_id, c.scope), c.window))
             .collect();
-        let holds = self.parts.router.probe_holds().await.unwrap_or_default();
+        let holds = holds.unwrap_or_default();
         RouterView {
             budgets: holds.budgets.into_iter().collect(),
             canonical,

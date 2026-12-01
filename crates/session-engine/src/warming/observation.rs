@@ -171,6 +171,8 @@ fn request_open(pending: &HashMap<String, (SessionKey, String)>, warming: &Agent
 /// lives stands in for it. Where the agent holds no such probe, or has seen no real request, it answers none. The gap
 /// runs from the last turn that answered, since a failed turn is no evidence about the cache.
 pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCoverage> {
+    let real_at = warming.last_answered_at.or(warming.last_real_at)?;
+    let ttl_ms = warming.ttl_ms;
     let newest_kept = warming
         .kept
         .iter()
@@ -182,34 +184,30 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
         .rev()
         .find(|p| p.covered)
         .or(warming.unanswered.last());
-    let answered_at = warming.last_answered_at.or(warming.last_real_at);
-    answered_at.and_then(|real_at| {
-        let ttl_ms = warming.ttl_ms;
-        match (newest_unanswered, newest_kept) {
-            (Some(probe), _) => Some(PriorCoverage {
-                account: probe.charge.account.clone(),
-                covered: probe.covered,
-                unit: probe.unit,
-                window: probe.window,
-                model: probe.model.clone(),
-                fast: probe.fast,
-                real_at,
-                ttl_ms,
-                until: probe.expires,
-            }),
-            (None, Some(kept)) => Some(PriorCoverage {
-                account: kept.charge.account.clone(),
-                covered: kept.covered,
-                unit: kept.unit,
-                window: kept.window,
-                model: kept.canonical_model.clone(),
-                fast: kept.fast,
-                real_at,
-                ttl_ms,
-                until: kept.entry_expires,
-            }),
-            (None, None) => None,
-        }
+    Some(match (newest_unanswered, newest_kept) {
+        (Some(probe), _) => PriorCoverage {
+            account: probe.charge.account.clone(),
+            covered: probe.covered,
+            unit: probe.unit,
+            window: probe.window,
+            model: probe.model.clone(),
+            fast: probe.fast,
+            real_at,
+            ttl_ms,
+            until: probe.expires,
+        },
+        (None, Some(kept)) => PriorCoverage {
+            account: kept.charge.account.clone(),
+            covered: kept.covered,
+            unit: kept.unit,
+            window: kept.window,
+            model: kept.canonical_model.clone(),
+            fast: kept.fast,
+            real_at,
+            ttl_ms,
+            until: kept.entry_expires,
+        },
+        (None, None) => return None,
     })
 }
 

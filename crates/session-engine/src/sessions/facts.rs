@@ -6,8 +6,9 @@
 use std::collections::BTreeMap;
 
 use phoebis_store::{FactsKey, FactsKind, SessionRowKey, StoredFacts};
-use serde::Deserialize;
 use unicode_general_category::{get_general_category, GeneralCategory};
+
+use crate::sessions::persist::versioned;
 
 /// The cap of a branch, a description, a name, a title or a type, in bytes of UTF-8.
 const SHORT_CAP: usize = 256;
@@ -188,38 +189,41 @@ pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
             kind,
             agent_id,
         } = row.key;
-        let value = (row.record_version == FACTS_RECORD_VERSION)
-            .then_some(row.value)
-            .flatten();
+        let (record_version, value) = (row.record_version, row.value);
         let read = match kind {
-            FactsKind::Agents => parsed::<RawAgentFacts>(value).map(|raw| {
-                let facts = AgentFacts::of(raw);
-                if !facts.is_empty() {
-                    stored
-                        .entry(session.clone())
-                        .or_default()
-                        .agents
-                        .push((agent_id, facts));
-                }
-            }),
-            FactsKind::Project => parsed::<RawSessionFacts>(value).map(|raw| {
-                // Whole, so a member that joins the raw form takes a decision here.
-                let RawSessionFacts {
-                    branch,
-                    cwd,
-                    project,
-                    repository,
-                    repository_root,
-                    title: _,
-                } = raw;
-                let joined = own.entry(session.clone()).or_default();
-                joined.branch = branch;
-                joined.cwd = cwd;
-                joined.project = project;
-                joined.repository = repository;
-                joined.repository_root = repository_root;
-            }),
-            FactsKind::Title => parsed::<RawSessionFacts>(value)
+            FactsKind::Agents => value
+                .and_then(|v| versioned::<RawAgentFacts>(record_version, FACTS_RECORD_VERSION, v))
+                .map(|raw| {
+                    let facts = AgentFacts::of(raw);
+                    if !facts.is_empty() {
+                        stored
+                            .entry(session.clone())
+                            .or_default()
+                            .agents
+                            .push((agent_id, facts));
+                    }
+                }),
+            FactsKind::Project => value
+                .and_then(|v| versioned::<RawSessionFacts>(record_version, FACTS_RECORD_VERSION, v))
+                .map(|raw| {
+                    // Whole, so a member that joins the raw form takes a decision here.
+                    let RawSessionFacts {
+                        branch,
+                        cwd,
+                        project,
+                        repository,
+                        repository_root,
+                        title: _,
+                    } = raw;
+                    let joined = own.entry(session.clone()).or_default();
+                    joined.branch = branch;
+                    joined.cwd = cwd;
+                    joined.project = project;
+                    joined.repository = repository;
+                    joined.repository_root = repository_root;
+                }),
+            FactsKind::Title => value
+                .and_then(|v| versioned::<RawSessionFacts>(record_version, FACTS_RECORD_VERSION, v))
                 .map(|raw| own.entry(session.clone()).or_default().title = raw.title),
         };
         if read.is_none() {
@@ -230,11 +234,6 @@ pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
         stored.entry(id).or_default().session = SessionFacts::of(raw);
     }
     Decoded { stored, unreadable }
-}
-
-/// A stored value in the raw form `T`, `None` for a row that held no value to read or whose value does not parse.
-fn parsed<T: for<'de> Deserialize<'de>>(value: Option<Vec<u8>>) -> Option<T> {
-    serde_json::from_slice(&value?).ok()
 }
 
 /// The text rule every value passes first: each run of line breaks and tabs folds to one space, each other control and
