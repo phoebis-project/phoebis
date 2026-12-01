@@ -1293,7 +1293,8 @@ answer was refused in this range." where none was, with the requests that presen
 subtitle ("1 request presented a fallback token"), and under a client or user agent filter the matching requests' alone,
 and under a session filter every session's, which its subtitle then names, its links carrying the client pattern and no
 session, plain under a user agent filter as the Misses by reason counts are), Failovers, Migration rewrites with its
-moves (one bar per move reason, stacked by the destination's fit, `fits`, `rewrite only`, `least bad` or `unknown`, each
+moves (one bar per move reason, stacked by the destination's fit, `fits`, `rewrite only`, `least bad`, `ending`, `spent`
+or `unknown`, each
 segment titled `{fit} {n}` and the bar labeled with the reason's total, and under them "Held by the slow-down", a bar
 per bucket of the time the slow-down held requests in the warning tone, its hover `12 requests held 14 min in all`, `no
 request held` on a bucket that held none, and its legend line the range's sum, or `none in range` with no chart),
@@ -1957,7 +1958,8 @@ or a failover's landing left and a move's other destinations, then the ranked me
 the strategy did not rank, then the ones a partition or a check dropped with their obstacle. Projection reads one line
 per window the candidate reports, the projection at the window's horizon, `5h 99% at 18:20` where the horizon is the
 reset and `7d 41% in 5 h` where it falls earlier, and Runway a span (`2 h 10 min`), `none` or `unbounded`, each a dash
-for a candidate the gate did not read, and Runway a dash for a member that has no allowance left. The Projection cell's
+for a candidate the gate did not read, and Runway a dash for a member that has no allowance left or is inside its
+wind-down. The Projection cell's
 hover names the demand where it differs from the burn the window sees, `demand 12.86 %/h over burn 6.43 %/h at 0.5x`,
 with the candidate's slow-down factor. The Pace score stands under a header naming the window it read, `Spare rate,
 7-day per hour` or `Spare rate, 7-day Fable per hour` (`Pace` where no subscription candidate names one, and `Pace,
@@ -2013,7 +2015,8 @@ either side, and "Details", which opens the request's drawer. An account state c
 `credential refused`, `credit balance`, `funding retried`, `refresh failed`, `by hand` or `paired`, and a deleted
 account's last row reads `deleted`. A pin moved panel names the account the pin left, the one it landed on, the reason
 and what moved it, where a rule's gate or the landing's placement read the destination, Destination fit (`fits`,
-`rewrite only`, `least bad`, or `window spent` for a landing on a member that has no allowance left, which draws no
+`rewrite only`, `least bad`, `ending` for a landing on a member inside its wind-down, or `window spent` for a landing on
+a member that has no allowance left, both of which draw no
 Runway) and Runway (a span, `none` or `unbounded`), and on a failover's move its Cause, `429 on 5h` or `fast lane 429`
 for a cooldown and `re-auth required by credential refused` for a mark, in the account state panel's words. A shedding
 round's panel reads Started by, Trigger (`5h projection 104% at 18:20 over the wall` on the 5-hour window, which the
