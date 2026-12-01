@@ -6420,6 +6420,60 @@ await forView('/accounts', async () => {
     missing: [`interval ${drawn?.interval}`, `reads per 2 s ${JSON.stringify(drawn?.reads ?? null)}`, `windows ${drawn?.windows}, hint ${drawn?.hint}`],
   });
 });
+// With auto reload off, a pairing's first reading reads the list every 2 s, and a list read slower than that is still
+// out when a read falls due. A stand-in holds each list read back from the confirm on, the clock moves two steps of 2 s,
+// and the case releases the first read alone: its answer lands the move to the new account. The mock's registry goes
+// back as the story holds it.
+await forView('/accounts', async () => {
+  const { listAccounts } = api;
+  const held = [];
+  let drawn;
+  try {
+    const page = await mount('/accounts/primary', { now: CLOCK_ORIGIN });
+    await chooseInterval(page, 'Off');
+    const fieldIn = (dlg, label) => [...(dlg?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === label)?.querySelector('input') ?? null;
+    const type = async (input, value) => {
+      if (!input) return;
+      setInput(input, value);
+      await page.settle(120);
+    };
+    [...page.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add account')?.click();
+    await page.settle(300);
+    const add = openDialogs(page).pop() ?? null;
+    await type(fieldIn(add, 'Label'), 'Lantern attic');
+    buttonIn(add, 'Start pairing')?.click();
+    await page.settle(500);
+    const dlg = openDialogs(page).pop() ?? null;
+    const state = new URLSearchParams((dlg?.querySelector('.pairing__url')?.textContent ?? '').split('?')[1] ?? '').get('state');
+    await type(dlg?.querySelector('input[placeholder^="http://localhost"]'), `http://localhost:54545/callback?code=abc123&state=${state}`);
+    buttonIn(dlg, 'Submit')?.click();
+    const submitted = await until(page, () => buttonIn(dlg, 'Confirm')?.disabled === false);
+    api.listAccounts = (...args) => new Promise((resolve, reject) => held.push(() => listAccounts.apply(api, args).then(resolve, reject)));
+    buttonIn(dlg, 'Confirm')?.click();
+    const out = await until(page, () => openDialogs(page).length === 0 && held.length === 1);
+    for (let step = 0; step < 2; step += 1) {
+      tick(2_000);
+      await page.settle(200);
+    }
+    const reads = held.length;
+    held[0]();
+    const moved = await until(page, () => page.location().pathname === '/accounts/lantern-attic');
+    const names = [...page.container.querySelectorAll('.account-row__name')].map((n) => n.textContent?.trim() ?? '');
+    drawn = { interval: intervalWord(page), listed: names.includes('Lantern attic'), moved, out, path: page.location().pathname, reads, submitted };
+    page.unmount();
+  } finally {
+    api.listAccounts = listAccounts;
+    for (const release of held.slice(1)) release();
+    await api.deleteAccount('lantern-attic').catch((e) => {
+      if (e?.status !== 404) throw e;
+    });
+  }
+  results.push({
+    name: "/accounts with auto reload off a pairing's move lands behind a list read slower than the first reading's 2 s",
+    ok: drawn?.interval === 'Off' && drawn.submitted && drawn.out && drawn.moved && drawn.path === '/accounts/lantern-attic' && drawn.listed,
+    missing: [JSON.stringify(drawn ?? null)],
+  });
+});
 // A confirmed pairing whose list read is still out while the operator moves: the move to the new account behind the
 // read leaves only the address of the confirm, and it builds the new account's address from the address at the move.
 // Each pairing holds the list read behind its confirm back, and the mock's registry goes back as the story holds it.

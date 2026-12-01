@@ -118,15 +118,17 @@ export function AccountsPage() {
   // The effect below keys on the id alone, so the flip of `listed` does not restart its span.
   const awaitingId = awaiting?.id ?? null;
   // With auto reload off nothing else reads the row again, so the page reads the list on its own while the reading is in
-  // flight. A read that falls due under a dialog, an editor or a menu is skipped, as the auto reload holds there, and the
-  // timer reads the pause and the reload through a ref, so a pause neither restarts the span nor shifts the cadence.
-  const reread = useLatest({ paused: pauseCause !== null, reload: accounts.reload });
+  // flight. A read that falls due under a dialog, an editor or a menu is skipped, as the auto reload holds there, and so
+  // is one that falls due while a list read is out, since a new read would replace that one and drop its answer, which
+  // a pairing's move waits on. The timer reads the pause, the read state and the reload through a ref, so neither
+  // restarts the span nor shifts the cadence.
+  const reread = useLatest({ loading: accounts.loading, paused: pauseCause !== null, reload: accounts.reload });
   useEffect(() => {
     if (awaitingId === null || intervalMs !== 0) return;
     const from = clock.now();
     let timer = 0;
     const step = () => {
-      if (!reread.current.paused) reread.current.reload();
+      if (!reread.current.paused && !reread.current.loading) reread.current.reload();
       if (clock.now() - from < FIRST_READING_FOR_MS) timer = clock.setTimeout(step, FIRST_READING_EVERY_MS);
     };
     timer = clock.setTimeout(step, FIRST_READING_EVERY_MS);

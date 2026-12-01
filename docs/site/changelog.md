@@ -171,6 +171,8 @@ the first release, 0.1.0.
   that healed because its window's reset, or its account's end where it comes first, came nearer than the pool's stretch
   threshold.
 - Behind a failed list read after a delete, the Accounts view no longer lists the deleted account or opens its detail.
+- With auto reload off, the Accounts view's own reads for a paired account's first reading wait for a list read that is
+  still out.
 
 ## 0.1.0
 
