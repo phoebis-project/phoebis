@@ -361,6 +361,28 @@ async fn a_key_created_again_under_a_used_id_inherits_none_of_its_sessions() {
 }
 
 #[tokio::test]
+async fn a_key_created_again_under_a_used_id_takes_the_previous_holders_session_at_the_next_tick() {
+    let mut r = rig(RigSpec::default()).await;
+    r.step().await;
+    assert_eq!(
+        r.engine.stats().sessions.entries,
+        1,
+        "a tick keeps the session of a key that stands"
+    );
+    r.h.store.delete_api_key("desktop", "test").unwrap();
+    r.h.store
+        .insert_api_key(&other_key_row(&r, "desktop"), "test")
+        .unwrap();
+    r.h.router.reload().await.unwrap();
+    r.step().await;
+    assert_eq!(
+        r.engine.stats().sessions.entries,
+        0,
+        "the id stands under another generation, so the previous holder's session leaves"
+    );
+}
+
+#[tokio::test]
 async fn the_acknowledgment_and_the_refusals_follow_the_json_contract() {
     let r = rig(RigSpec::default()).await;
     let app = events_router(r.engine.clone());
