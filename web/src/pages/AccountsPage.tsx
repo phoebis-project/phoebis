@@ -123,13 +123,14 @@ export function AccountsPage() {
     timer = clock.setTimeout(step, FIRST_READING_EVERY_MS);
     return () => clock.clearTimeout(timer);
   }, [awaitingId, intervalMs, reread]);
-  // The row this page's delete removed, until a loaded list no longer holds it, since a failed read behind the delete
-  // keeps the list from before it.
+  // The row this page's delete removed, until a loaded list no longer holds it and the address names another id or
+  // none. A failed read behind the delete keeps the list from before it, and the read that drops the row lands a
+  // render ahead of the move to /accounts.
   const [deleted, setDeleted] = useState<string | null>(null);
-  if (deleted !== null && accounts.data !== null && !listedIds.has(deleted)) setDeleted(null);
+  if (deleted !== null && accounts.data !== null && !listedIds.has(deleted) && accountId !== deleted) setDeleted(null);
   // A bare /accounts leads to the router's first account the list shows, so the detail never opens on a row the filters
   // hide. Where they hide every row it is the router's first. A row that this page just deleted is passed by, since a
-  // failed read behind the delete keeps the list that holds it. Each id the list lacks keeps its URL for the note.
+  // failed read behind the delete keeps the list that holds it. Any other id the list lacks keeps its URL for the note.
   const first = accounts.data?.find((a) => a.id !== deleted && list.includes(a)) ?? accounts.data?.find((a) => a.id !== deleted);
   useEffect(() => {
     if (accountId === undefined && first !== undefined) navigate(accountAt(location, first.id), { replace: true });
@@ -191,9 +192,10 @@ export function AccountsPage() {
           </ul>
         </aside>
         <section className="accounts__detail">
-          {/* The selected account's detail, a skeleton until the list loads, the note for an id the router does not
-              hold, and the words of an empty registry. A bare /accounts draws no note while the redirect above moves
-              it: it draws nothing, or the words of an empty registry where the list holds no row. */}
+          {/* The selected account's detail, a skeleton until the list loads, the note for an id the loaded list does
+              not hold, and the words of an empty registry. A bare /accounts draws no note while the redirect above
+              moves it, and neither does the address of the row this page just deleted until the move leaves it: each
+              draws nothing, or the words of an empty registry where the list holds no row. */}
           {selected ? (
             <Descriptions>
               {/* Keyed by the account, so a save still running when the operator moves on answers into its own
@@ -202,7 +204,7 @@ export function AccountsPage() {
             </Descriptions>
           ) : accounts.data === null ? (
             <Skeleton height={400} />
-          ) : accountId !== undefined ? (
+          ) : accountId !== undefined && accountId !== deleted ? (
             <EmptyState
               title={`No account holds the id ${accountId}`}
               body="The ledger keeps its requests."

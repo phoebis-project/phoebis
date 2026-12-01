@@ -6193,6 +6193,44 @@ await forView('/accounts', async () => {
     missing: [JSON.stringify(drawn)],
   });
 });
+// A delete watched from the click on the confirm to the move's end. The read that drops the row lands ahead of the move
+// to /accounts, and a render between the two could draw the note for the deleted id that the move then replaces before
+// the page is read again. So the case reads every node that a render adds.
+await forView('/accounts', async () => {
+  let drawn;
+  try {
+    await api.createAccount({ id: 'parting-desk', kind: 'oauth', label: 'Parting desk', secret: null });
+    const page = await mount('/accounts/parting-desk', { now: CLOCK_ORIGIN });
+    const opened = page.container.querySelector('.detail__title')?.textContent?.trim() === 'Parting desk';
+    [...(page.container.querySelector('.detail__head')?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Delete account')?.click();
+    const ready = await until(page, () => buttonIn(openDialogs(page).pop(), 'Delete')?.disabled === false);
+    const added = [];
+    const read = (batch) => {
+      for (const record of batch) {
+        for (const node of record.addedNodes) added.push(node.textContent ?? '');
+        if (record.type === 'characterData') added.push(record.target.textContent ?? '');
+      }
+    };
+    const observer = new window.MutationObserver(read);
+    observer.observe(page.container, { characterData: true, childList: true, subtree: true });
+    buttonIn(openDialogs(page).pop(), 'Delete')?.click();
+    const moved = await until(page, () => /^\/accounts\/./.test(page.location().pathname) && page.location().pathname !== '/accounts/parting-desk');
+    await page.settle(200);
+    read(observer.takeRecords());
+    observer.disconnect();
+    drawn = { moved, notes: added.filter((text) => text.includes('No account holds the id parting-desk')).length, opened, path: page.location().pathname, ready };
+    page.unmount();
+  } finally {
+    await api.deleteAccount('parting-desk').catch((e) => {
+      if (e?.status !== 404) throw e;
+    });
+  }
+  results.push({
+    name: '/accounts a delete draws no missing-account note for the deleted id between the click on the confirm and the move',
+    ok: drawn?.opened === true && drawn.ready && drawn.moved && drawn.notes === 0,
+    missing: [JSON.stringify(drawn ?? null)],
+  });
+});
 // A delete of the router's first row whose list read fails: that read keeps the list from before the delete, which still
 // names the row first, so the redirect from the bare /accounts passes the row by. A stand-in lists the case's own account
 // ahead of the story's rows, and the mock's registry goes back as the story holds it.
