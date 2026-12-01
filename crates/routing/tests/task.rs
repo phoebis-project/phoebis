@@ -13,7 +13,7 @@ use phoebis_routing::{
     RefusedRequest, RegimeRates, ReloadError, RenewalEnd, Report, ResolveError, RouterConfig,
     RouterHandle, RoutingState, SelectAnswer, SelectRequest, SelectResult, SharePricer,
     SpendResetSource, SpendWindow, UtilizationSample, WindowReading, WindowRestart, WindowSource,
-    WriterStatus, COMMANDS, FAST_CREDITS_REASON, FAST_RATE_LIMIT_REASON, FIVE_HOUR,
+    WriterStatus, COMMANDS, DROP_WAIT_MS, FAST_CREDITS_REASON, FAST_RATE_LIMIT_REASON, FIVE_HOUR,
     IN_FLIGHT_RECLAIM_MS, RESET_SLACK_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WRITER_DEPTH,
 };
 use phoebis_store::{
@@ -13061,6 +13061,59 @@ async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_r
         restarts_of(&mut restarts),
         vec![("c".to_string(), 1)],
         "one report with two falls"
+    );
+}
+
+#[tokio::test]
+async fn an_unanswered_weekly_fall_writes_its_drop_at_the_poll_that_ends_the_wait_and_not_a_millisecond_before(
+) {
+    let store = seeded_oauth(&["a"]);
+    let now = Arc::new(AtomicI64::new(4_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let mut events = handle.subscribe_events();
+    let mut restarts = handle.subscribe_restarts();
+    let reset = 7 * 24 * HOUR;
+    // The poll at 2,000 reads the fall first, at the routing clock's 4,000, from which the wait counts. No profile read
+    // answers in this case.
+    for report in [
+        weekly_poll(1_000, reset, &[(SEVEN_DAY, 0.60)]),
+        weekly_poll(2_000, reset, &[(SEVEN_DAY, 0.10)]),
+    ] {
+        handle.report(observed("a", report)).await;
+        handle.samples().await.unwrap();
+    }
+    assert_eq!(
+        restarts_of(&mut restarts),
+        vec![("a".to_string(), 1)],
+        "the first reading of the fall"
+    );
+    now.store(4_000 + DROP_WAIT_MS - 1, Ordering::SeqCst);
+    handle
+        .report(observed(
+            "a",
+            weekly_poll(3_000, reset, &[(SEVEN_DAY, 0.10)]),
+        ))
+        .await;
+    handle.samples().await.unwrap();
+    assert_eq!(
+        restarts_of(&mut restarts),
+        vec![("a".to_string(), 1)],
+        "a poll one millisecond inside the wait keeps the fall and asks again"
+    );
+    no_further_event(&mut events).await;
+    now.store(4_000 + DROP_WAIT_MS, Ordering::SeqCst);
+    handle
+        .report(observed(
+            "a",
+            weekly_poll(4_000, reset, &[(SEVEN_DAY, 0.10)]),
+        ))
+        .await;
+    handle.samples().await.unwrap();
+    let event = next_event(&mut events).await;
+    assert_eq!(
+        dropped_of(&event),
+        Some(("a", SEVEN_DAY, 0.60, 0.10, reset)),
+        "the poll at the wait's end writes the drop: {event:?}"
     );
 }
 
