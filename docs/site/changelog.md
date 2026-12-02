@@ -3,7 +3,11 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.2.0
+
+The first start of 0.2.0 moves the registry to schema 12 and the ledger to schema 8, and 0.1.0 opens neither of them
+afterwards. Take the backup of [Upgrades and renewals](operations.md#upgrades) before the upgrade, since restoring it is
+the only way back to 0.1.0.
 
 - The analytics routes answer `cache_write_5m`, `cache_write_1h` and `thinking` on a group's `cost`, `billed` and
   `equivalent_split`, beside the four parts, which still sum to the total.
