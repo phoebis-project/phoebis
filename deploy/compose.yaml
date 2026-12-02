@@ -9,7 +9,7 @@ secrets:
 services:
   phoebis:
     env_file: phoebis.env
-    image: ghcr.io/phoebis-project/phoebis:0.1.0
+    image: ghcr.io/phoebis-project/phoebis:latest
     ports:
       - "8317:8317"
       - "127.0.0.1:8081:8081"
@@ -35,7 +35,7 @@ services:
   #   environment:
   #     PHOEBIS_PROXY_ALLOW: 192.0.2.0/24
   #     PHOEBIS_PROXY_UPSTREAM: phoebis:8443
-  #   image: ghcr.io/phoebis-project/phoebis-proxy:0.1.0
+  #   image: ghcr.io/phoebis-project/phoebis-proxy:latest
   #   ports:
   #     - "8318:8318"
   #   restart: unless-stopped

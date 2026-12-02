@@ -179,6 +179,9 @@ the first release, 0.1.0.
   where it read zeros.
 - An open Sessions row no longer says that nothing is scheduled while the router's summary names an agent whose line the
   page has not read.
+- `deploy/compose.yaml` names the router's image, and the proxy's in its commented service, by the tag `latest`, where
+  it named `0.1.0`. With it, `docker compose pull` fetches the newest release, so an operator takes the backup of
+  [Upgrades and renewals](operations.md#upgrades) ahead of the pull.
 
 ## 0.1.0
 
