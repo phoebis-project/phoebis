@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useMatches } from 'react-router-dom';
 import { api } from '@/api';
 import { setBuildHook } from '@/api/http';
 import { useSession, useToastQueue } from '@/app/session';
@@ -56,7 +56,10 @@ export function Shell() {
     setNavOpen(false);
   }
   const base = `/${pathname.split('/')[1] ?? ''}`;
-  const title = PAGE_TITLES[base] ?? 'Page not found';
+  // The `*` route's match says that the address names no view. A missing row of the table does not: the router matches
+  // a view's path in each case of its letters, and a redirect renders the shell once on its way.
+  const notFound = useMatches().some((m) => m.params['*'] !== undefined);
+  const title = notFound ? 'Page not found' : (PAGE_TITLES[base] ?? 'Phoebis Router');
   // A link into a diagnostics view leaves the mode as the reader set it, so the group shows for the open view too.
   const diagnostics = expertView || DIAGNOSTICS.some((d) => pathname.startsWith(d.to));
 

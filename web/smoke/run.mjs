@@ -3424,12 +3424,12 @@ await forView('/', async () => {
     ok: layouts.length === 1 && layoutCarries && carried.length === 0 && routes.every((r) => r.errorElement === undefined),
     missing: [`${layouts.length} child routes of the shell`, layoutCarries ? "the first carries the page load's element" : "the first carries no page load's element", `page routes with an element: ${JSON.stringify(carried)}`],
   });
-  const lost = await mount('/no-such-view');
+  const lost = await mount('/sessions/no-such-page');
   const words = lost.text();
   results.push({
-    name: "an unknown path draws the not-found words beside the shell's navigation",
-    ok: words.includes('Page not found') && words.includes('No page of the console stands at this address.') && lost.container.querySelector('nav[aria-label="Primary"]') !== null,
-    missing: [words.slice(0, 120) || 'nothing drawn'],
+    name: "an unknown path below a view draws the not-found words and title beside the shell's navigation",
+    ok: words.includes('Page not found') && words.includes('No page of the console stands at this address.') && lost.container.querySelector('nav[aria-label="Primary"]') !== null && lost.container.querySelector('.topbar__title')?.textContent === 'Page not found',
+    missing: [words.slice(0, 120) || 'nothing drawn', lost.container.querySelector('.topbar__title')?.textContent ?? 'no title'],
   });
   lost.unmount();
 });
