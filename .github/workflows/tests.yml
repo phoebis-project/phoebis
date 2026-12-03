@@ -91,7 +91,7 @@ jobs:
       - run: node scripts/check-build.mjs
       - run: npm run lint
       # The smoke and the mock pass run on a developer's host before a merge: on the hosted runner they run past this
-      # job's cap. The reference smoke runs in the job reference.
+      # job's cap. The reference smoke runs in the job `reference`.
       - run: npm test
   tests:
     name: Tests
