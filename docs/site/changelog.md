@@ -10,6 +10,8 @@ the first release, 0.1.0.
   turn's own cache entry was still alive, which count as neither credited nor wasted. The ledger moves to schema 9 at
   the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup taken ahead of the
   upgrade is the way back.
+- The routing log lists an agent's first report to the router as an event of the kind `agent_registered`, with the
+  session, the agent and the key.
 
 ## 0.2.0
 

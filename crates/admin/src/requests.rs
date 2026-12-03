@@ -428,6 +428,8 @@ pub(crate) struct Event {
     ///   `operator`, `paired` or `refresh_failed`) and the upstream's `detail` where the answer carried one. A
     ///   move to `reauth_required` is one such row, its `to` reading `reauth_required`, and a deleted account's
     ///   last row reads `to` and `cause` `deleted`.
+    /// - `agent_registered`: an agent's first report to the router, with the `event` word of the report that created
+    ///   its record.
     /// - `budget_period_ended`: a member whose budget was reached entered its next period, with
     ///   `previous_spent_usd`.
     /// - `budget_reached`: a pool member's spend reached its daily or monthly budget, with the request that

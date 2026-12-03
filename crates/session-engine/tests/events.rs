@@ -2,6 +2,7 @@
 mod common;
 use axum::http::{HeaderMap, Request, StatusCode};
 use common::*;
+use phoebis_ledger::{list_routing_log, Direction, LogKinds, RoutingLogFilter, RoutingLogRow};
 use phoebis_session_engine::{
     events_router, AgentState, CompanionState, Lifecycle, Reason, RecipeState, SessionCaps,
     SessionFacts, EVENTS_PATH,
@@ -536,6 +537,135 @@ async fn a_session_start_under_an_earlier_generation_of_its_key_gets_the_relays_
         view_of(&r.engine, "session", "main").map(|view| view.state),
         Some(RecipeState::Retained),
         "the refused start leaves the present holder's recipe"
+    );
+}
+
+/// The routing log's rows of `kind`, oldest first, as the ledger's reader of the log answers them.
+async fn logged(r: &Rig, kind: &str) -> Vec<RoutingLogRow> {
+    let filter = RoutingLogFilter {
+        from: 0,
+        to: i64::MAX,
+        kinds: Some(LogKinds::parse(&[kind.to_string()]).unwrap()),
+        ..RoutingLogFilter::default()
+    };
+    r.db.read(move |conn| list_routing_log(conn, &filter, Direction::Asc, None, 200))
+        .await
+        .unwrap()
+        .rows
+}
+
+/// The routing log's registration events, each as its instant, its three columns and its detail. A report hands its
+/// event to the ledger writer's channel and the writer lands it later, so the read waits for a record of the case's own
+/// sent behind the reports: the writer lands its channel in order, so each event that a report wrote stands by then.
+async fn registrations(r: &Rig) -> serde_json::Value {
+    r.ledger
+        .record_request(phoebis_ledger::plan_ended(
+            "barrier",
+            r.now(),
+            "profile",
+            &json!({}),
+        ))
+        .await;
+    settled(
+        r,
+        |r| async move { !logged(r, "plan_ended").await.is_empty() },
+    )
+    .await;
+    logged(r, "agent_registered")
+        .await
+        .into_iter()
+        .map(|row| {
+            let RoutingLogRow::Event(event) = row else {
+                unreachable!("the read names an event kind alone");
+            };
+            json!({
+                "agent_id": event.agent_id,
+                "at": event.at,
+                "detail": event.detail,
+                "key_id": event.key_id,
+                "session_id": event.session_id,
+            })
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_agents_first_report_writes_one_registration_event_and_its_second_report_writes_none() {
+    let mut r = rig(RigSpec::default()).await;
+    r.advance(1_000);
+    r.event(json!({"event": "agent_start", "agent_id": "worker"}))
+        .await
+        .unwrap();
+    r.state("worker", "idle").await;
+    assert_eq!(
+        registrations(&r).await,
+        json!([
+            {
+                "agent_id": "main",
+                "at": NOW,
+                "detail": {
+                    "agent_id": "main",
+                    "event": "session_start",
+                    "key_id": "desktop",
+                    "session_id": "session"
+                },
+                "key_id": "desktop",
+                "session_id": "session"
+            },
+            {
+                "agent_id": "worker",
+                "at": NOW + 1_000,
+                "detail": {
+                    "agent_id": "worker",
+                    "event": "agent_start",
+                    "key_id": "desktop",
+                    "session_id": "session"
+                },
+                "key_id": "desktop",
+                "session_id": "session"
+            }
+        ]),
+        "the rig's registration and the agent start write one event each, and the state report none"
+    );
+}
+
+#[tokio::test]
+async fn a_revival_that_registers_main_anew_writes_mains_registration_event_again() {
+    let mut r = rig(RigSpec::default()).await;
+    r.event(session_end("session")).await.unwrap();
+    // The tick drops main's record one cache TTL after the end, so the same instance's start creates it anew.
+    r.advance(3_600_000);
+    r.step().await;
+    r.reregister().await;
+    assert_eq!(
+        registrations(&r).await,
+        json!([
+            {
+                "agent_id": "main",
+                "at": NOW,
+                "detail": {
+                    "agent_id": "main",
+                    "event": "session_start",
+                    "key_id": "desktop",
+                    "session_id": "session"
+                },
+                "key_id": "desktop",
+                "session_id": "session"
+            },
+            {
+                "agent_id": "main",
+                "at": NOW + 3_600_000,
+                "detail": {
+                    "agent_id": "main",
+                    "event": "session_start",
+                    "key_id": "desktop",
+                    "session_id": "session"
+                },
+                "key_id": "desktop",
+                "session_id": "session"
+            }
+        ]),
+        "the revival writes main's registration as the first start did"
     );
 }
 

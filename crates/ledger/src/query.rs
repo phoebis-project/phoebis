@@ -1248,6 +1248,7 @@ macro_rules! event_kinds {
 
 event_kinds! {
     ACCOUNT_STATE_CHANGED => "account_state_changed",
+    AGENT_REGISTERED => "agent_registered",
     BUDGET_PERIOD_ENDED => "budget_period_ended",
     BUDGET_REACHED => "budget_reached",
     CATALOG_CHANGED => "catalog_changed",

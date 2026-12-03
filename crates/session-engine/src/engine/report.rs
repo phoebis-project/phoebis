@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use phoebis_ledger::agent_registered;
 use phoebis_routing::{RegistrySnapshot, Report};
 use phoebis_store::FactsKind;
 
@@ -16,10 +17,12 @@ use crate::sessions::state::{agent_ref, AgentState, SessionKey, AGENT_HELD, MAIN
 use crate::warming::causes::{Reason, Wasted};
 
 /// An accepted report's answer, with whether the report asks for a save at once: it filed a set of facts or the leave
-/// of a kind, or it turned the session's cache warming off.
+/// of a kind, or it turned the session's cache warming off. `registered` names the agent whose record the report
+/// created, with the report's event word, for the ledger's event that the handler sends once the lock is released.
 pub(crate) struct Applied {
     pub ack: Ack,
     pub asks_save: bool,
+    pub registered: Option<(String, &'static str)>,
 }
 
 impl Engine {
@@ -71,6 +74,11 @@ impl Engine {
         }
         self.flush();
         let applied = acked?;
+        if let Some((agent_id, event)) = &applied.registered {
+            self.parts
+                .ledger
+                .record(agent_registered(key_id, &session_id, agent_id, now, event));
+        }
         if applied.asks_save {
             // Not awaited: the answer goes out at once, and the one save worker takes the request from here.
             self.save_soon();
@@ -99,6 +107,7 @@ impl Inner {
         // `agent_start` and `state` report the agent, not the companion's own liveness, so they leave it alone.
         let renews_lease = report.event == Reported::Heartbeat;
         let mut filed_facts = false;
+        let mut registered = None;
         match &report.event {
             Reported::SessionStart {
                 cache_warming,
@@ -154,6 +163,7 @@ impl Inner {
                 return Ok(Applied {
                     ack: self.sessions.acknowledge(&key, None),
                     asks_save: false,
+                    registered: None,
                 });
             }
             Reported::AgentStart {
@@ -171,6 +181,7 @@ impl Inner {
                 AgentStartKind::New => {
                     self.sessions.add_agent(&key, &agent_id, now);
                     self.warm(|w, s| w.admit(s, &key, &agent_id, now));
+                    registered = Some((agent_id.clone(), "agent_start"));
                 }
             },
             Reported::Activity {
@@ -283,6 +294,7 @@ impl Inner {
         Ok(Applied {
             ack: self.sessions.acknowledge(&key, report.event.agent_id()),
             asks_save: filed_facts,
+            registered,
         })
     }
 
@@ -316,6 +328,7 @@ impl Inner {
             .start_check(&key, key_generation, report, previous_instance_id)?;
         if kind == StartKind::SameInstance {
             let started = self.sessions.readopt(&key, report, cache_warming, now);
+            let mut registered = None;
             match started.main {
                 MainStart::Revived => {
                     // The resume moves the idle window's start on purpose, so the floor the release left goes.
@@ -324,6 +337,7 @@ impl Inner {
                 }
                 MainStart::New => {
                     self.warm(|w, s| w.admit(s, &key, MAIN_AGENT, now));
+                    registered = Some((MAIN_AGENT.to_string(), "session_start"));
                 }
                 MainStart::Kept => {}
             }
@@ -345,6 +359,7 @@ impl Inner {
                 ack: self.sessions.acknowledge_start(&key),
                 // A crash ahead of the periodic save would load the dropped prompts back with the warming on.
                 asks_save: filed_facts || started.warming_turned_off,
+                registered,
             });
         }
         if kind == StartKind::Replacement {
@@ -371,6 +386,7 @@ impl Inner {
         Ok(Applied {
             ack: self.sessions.acknowledge_start(&key),
             asks_save: true,
+            registered: Some((MAIN_AGENT.to_string(), "session_start")),
         })
     }
 }

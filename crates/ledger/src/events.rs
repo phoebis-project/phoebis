@@ -1,5 +1,6 @@
 //! Events that are not requests: what the router broadcasts, and what the registry and the credential
-//! store record on their own, mirrored into one table so the UI has one timeline.
+//! store record on their own, mirrored into one table so the UI has one timeline. The session engine
+//! records each agent's registration in the same table.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
@@ -18,12 +19,13 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::assemble::Record;
 use crate::db::newest_row_at;
 use crate::query::{
-    ACCOUNT_STATE_CHANGED, CATALOG_CHANGED, COOLDOWN_CLEARED, COOLDOWN_SET, FAST_CREDITS_CHANGED,
-    LIMIT_RESET_CLAIMED, MARK_CLEARED, OVERAGE_ENDED, OVERAGE_STARTED, PIN_CREATED, PIN_EXPIRED,
-    PIN_MIGRATED, PLAN_ENDED, PLAN_RESTORED, POLL_BACKOFF_ENDED, POLL_BACKOFF_STARTED, POLL_FAILED,
-    REFRESH_FAILED, REFRESH_SUCCEEDED, REFRESH_UNCERTAIN, REGISTRY_CHANGED, RESERVATION_EXPIRED,
-    SHEDDING_ROUND, SLOW_DOWN_ENDED, SLOW_DOWN_STARTED, WARM_PREFIX_EXPIRED, WINDOW_CLEARED,
-    WINDOW_DROPPED, WINDOW_RESET, WINDOW_SPENT, WIND_DOWN_STARTED,
+    ACCOUNT_STATE_CHANGED, AGENT_REGISTERED, CATALOG_CHANGED, COOLDOWN_CLEARED, COOLDOWN_SET,
+    FAST_CREDITS_CHANGED, LIMIT_RESET_CLAIMED, MARK_CLEARED, OVERAGE_ENDED, OVERAGE_STARTED,
+    PIN_CREATED, PIN_EXPIRED, PIN_MIGRATED, PLAN_ENDED, PLAN_RESTORED, POLL_BACKOFF_ENDED,
+    POLL_BACKOFF_STARTED, POLL_FAILED, REFRESH_FAILED, REFRESH_SUCCEEDED, REFRESH_UNCERTAIN,
+    REGISTRY_CHANGED, RESERVATION_EXPIRED, SHEDDING_ROUND, SLOW_DOWN_ENDED, SLOW_DOWN_STARTED,
+    WARM_PREFIX_EXPIRED, WINDOW_CLEARED, WINDOW_DROPPED, WINDOW_RESET, WINDOW_SPENT,
+    WIND_DOWN_STARTED,
 };
 use crate::record::{CacheMapWrite, DecisionRow, EventRecord};
 use crate::task::Ledger;
@@ -636,6 +638,34 @@ pub fn limit_reset_claimed(
                 "result": answer.map(|answer| answer.result.as_str()),
                 "status": claim.status(),
                 "weekly_resets_at": answer.and_then(|answer| answer.weekly_resets_at),
+            })
+            .to_string(),
+        ),
+        ..Default::default()
+    })
+}
+
+/// `agent_registered` on the key, the session and the agent of an agent's first report, detail {agent_id, event,
+/// key_id, session_id}: `event` is the word of the report that created the agent's record.
+pub fn agent_registered(
+    key_id: &str,
+    session_id: &str,
+    agent_id: &str,
+    at: i64,
+    event: &str,
+) -> Record {
+    Record::Event(EventRecord {
+        at,
+        kind: AGENT_REGISTERED.into(),
+        agent_id: Some(agent_id.to_string()),
+        key_id: Some(key_id.to_string()),
+        session_id: Some(session_id.to_string()),
+        detail: Some(
+            json!({
+                "agent_id": agent_id,
+                "event": event,
+                "key_id": key_id,
+                "session_id": session_id,
             })
             .to_string(),
         ),
