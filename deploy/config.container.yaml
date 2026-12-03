@@ -26,7 +26,13 @@ proxy:
   # How the edited body leaves: auto mirrors the client, on always gzip, off always identity.
   # upstream_gzip: auto
 routing:
+  # How often every enabled account's model listing is read again.
+  catalog_refresh_seconds: 21600
   cooldown_fallback_seconds: 60
+  # How long an account whose upstream answered 404 for a model is skipped for that model.
+  model_rejection_seconds: 3600
+  # How long the proxy listener waits at startup for the model listings and the usage snapshots.
+  startup_fetch_seconds: 30
 sessions:
   expire_after_seconds: 86400
   # The most agent records and the most sessions that hold a slot at once, read once at start.
@@ -59,6 +65,10 @@ stats:
 storage:
   encryption_key_file: /run/secrets/router-storage-key
   path: /var/lib/phoebis/router.sqlite
+upstream:
+  # Both unset by default: extra trust anchors for a lab upstream, and one address every host resolves to.
+  # extra_ca_pem: /etc/phoebis/lab-ca.pem
+  # resolve_override: 127.0.0.1:8443
 usage:
   limit_reset_warning_days: 5
   refresh_concurrency: 2

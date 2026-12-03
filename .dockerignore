@@ -13,10 +13,13 @@
 /config.yaml
 data/
 deploy/*.env
+deploy/config.yaml
+deploy/tls/
 docs/
 site/
 target/
 web/dist/
+web/dist-mock/
 web/node_modules/
 web/smoke/dist/
 web/test/dist/
