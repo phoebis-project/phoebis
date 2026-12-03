@@ -2427,8 +2427,7 @@ test("a sum of groups adds the Pro-week figures, the billed side and the plan co
   const rows = d.decodeRequestPage(fixture('requests')).requests;
   const [folded] = d.foldGroups(rows, 'all');
   const [, second] = fixture('analytics_breakdown').rows;
-  // Each billed split's two writes sum to its cache write and its thinking share stands within its output, and each
-  // member's sum differs from every other member's, so a member summed from its neighbor reads the neighbor's figure.
+  // Each billed split's two writes sum to its cache write and its thinking share stands within its output.
   const a = d.decodeAnalyticsGroup({ ...second, billed: { cache_read: 0.5, cache_write: 0.0625, cache_write_1h: 0.015625, cache_write_5m: 0.046875, input: 0.25, output: 0.125, thinking: 0 }, cache_equivalent: { read: 0.125, write: 0.0625 }, cost_equivalent: 0.25, equivalent_split: { cache_read: 0.125, cache_write: 0.0625, input: 0.0625, output: 0 }, probe_equivalent: { cost: 0.25, wasted: 0.125 } });
   const b = d.decodeAnalyticsGroup({ ...second, billed: { cache_read: 1, cache_write: 0.125, cache_write_1h: 0.03125, cache_write_5m: 0.09375, input: 0.375, output: 0.25, thinking: 0.015625 }, cache_equivalent: { read: 0.25, write: 0.125 }, cost_equivalent: 0.5, equivalent_split: { cache_read: 0.25, cache_write: 0.125, input: 0.0625, output: 0.0625 }, probe_equivalent: { cost: 0.5, wasted: 0 } });
   const close = (got, want, what) => assert.ok(typeof got === 'number' && Math.abs(got - want) <= Math.abs(want) * 1e-12, `${what}: ${got} against ${want}`);

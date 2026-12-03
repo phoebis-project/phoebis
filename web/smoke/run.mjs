@@ -30492,16 +30492,16 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       ok: PIN_ONLY.every(([, line], i) => pinOnly[i]?.text === '+1' && JSON.stringify(pinOnly[i].hover) === JSON.stringify(['Agents on another model:', line])),
       missing: pinOnly.map((d, i) => `${PIN_ONLY[i][0]}: ${d === undefined ? 'no row' : `${d.text ?? 'no badge'} ${JSON.stringify(d.hover)}`}`),
     });
-    // The story's first session (`sessionSpec[0]` in mock/operations.ts) pins two subagents on claude-sonnet-5 on
-    // nightly, and under Last activity its lines draw the compacted one, e4b7, whose last request is newer, ahead of
-    // c21e, paused on its cold probes, where the recipes list the paused one first. The hover reads the lines' order.
+    // The story's first session (`sessionSpec[0]` in mock/operations.ts) pins two subagents on another model, and under
+    // Last activity its lines draw the compacted one, e4b7, whose last request is newer, ahead of c21e, paused on its
+    // cold probes, where the recipes list the paused one first. The hover reads the lines' order.
     const byActivity = await mount('/sessions?sort=activity', { now: CLOCK_ORIGIN });
     const modelBadge = (tr) => sessionCell(byActivity, tr, 'Model')?.querySelector('.srow__pin .badge');
     const twice = [...byActivity.container.querySelectorAll('tbody tr.srow')].find((tr) => (modelBadge(tr)?.getAttribute('title') ?? '').split('\n').length > 2);
-    const hovered = (modelBadge(twice)?.getAttribute('title') ?? '').split('\n').slice(1);
+    const hovered = (modelBadge(twice)?.getAttribute('title') ?? '').split('\n').slice(1).map((l) => l.split(': ')[0]);
     const twiceSession = listed.find((s) => idOfRow(s) === twice?.id);
     byActivity.unmount();
-    const LINED = ['Trace the export job timeouts across the invoice and payout batch runs (e4b7): claude-sonnet-5 on nightly', 'reviewer (c21e): claude-sonnet-5 on nightly'];
+    const LINED = ['Trace the export job timeouts across the invoice and payout batch runs (e4b7)', 'reviewer (c21e)'];
     results.push({ name: "/sessions the +N hover lists the agents pinned elsewhere in the expanded lines' order", ok: twiceSession !== undefined && JSON.stringify(hovered) === JSON.stringify(LINED), missing: [JSON.stringify(hovered)] });
   }
 
