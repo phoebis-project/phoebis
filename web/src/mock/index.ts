@@ -96,6 +96,9 @@ const POOL_STALE = 'the pool changed while it was being edited, so reload and tr
 const POOL_TAKEN = 'a pool with this id exists';
 const STORE_BUSY = 'store busy';
 
+/** The message of a read that the router never answered, which the transport words from the failure it met. */
+const NEVER_ANSWERED = 'the router did not answer';
+
 /** Strictly later than the stamp it replaces, as the route's fence stamps, so a save inside one millisecond still
  * moves it and an edit read before it cannot pass. */
 const stamped = (previous: string) => iso(Math.max(mockClock.now(), Date.parse(previous) + 1));
@@ -306,7 +309,9 @@ export const SESSIONS_FAIL_KEY = 'phoebis.mockSessionsFail';
 const sessionsFail = (): boolean => switchSet(SESSIONS_FAIL_KEY);
 
 /**
- * Set to stand in for a settings read that fails: the read answers a `503`, and each figure from the settings blanks.
+ * Set to stand in for a settings read that the router never answers: the read rejects as the transport does then,
+ * with an `ApiError` of status 0, since the settings route answers no error of its own, and each figure from the
+ * settings blanks.
  */
 export const SETTINGS_FAIL_KEY = 'phoebis.mockSettingsFail';
 const settingsFail = (): boolean => switchSet(SETTINGS_FAIL_KEY);
@@ -1444,7 +1449,7 @@ export class MockApi implements Api {
   }
 
   getSettings() {
-    if (settingsFail()) return Promise.reject(new ApiError(503, STORE_BUSY, null));
+    if (settingsFail()) return Promise.reject(new ApiError(0, NEVER_ANSWERED, null));
     return latency(this.settings);
   }
 

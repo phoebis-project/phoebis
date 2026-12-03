@@ -2766,7 +2766,9 @@ async function poolTileFigures(theme) {
   if (mock && missing.length > 0) say(`the read holds no subject to compare: ${missing.join(', ')}. Both sizes read ${json}`);
 }
 
-/** The mock's switch that fails every settings read, which the mock answers with 503 and `store busy`. */
+/**
+ * The mock's switch that fails every settings read, which the mock rejects as a read that the router never answered.
+ */
 const SETTINGS_FAIL_SWITCH = 'phoebis.mockSettingsFail';
 
 /**
