@@ -760,7 +760,7 @@ fn key_name(body: &[u8], ks: usize, ke: usize, keys: Keys) -> Cow<'_, [u8]> {
 }
 
 /// A walk's spans, each with the place of the `system[]` entry that holds it, `None` outside that array.
-type PlacedSpans = Vec<((usize, usize), Option<usize>)>;
+pub type PlacedSpans = Vec<((usize, usize), Option<usize>)>;
 
 fn cache_control_walk(body: &[u8], keys: Keys) -> Result<PlacedSpans, CchError> {
     let mut s = Scanner::new(body);
@@ -1652,7 +1652,7 @@ mod tests {
             "one level less reads as serde reads it"
         );
         let mut s = scanner_at(&under_it, br#"{"system":"#.len(), 1);
-        block_array(&mut s, &mut Vec::new(), false, Keys::Raw, None).unwrap();
+        system_array(&mut s, &mut Vec::new(), Keys::Raw).unwrap();
         assert_eq!(
             s.depth, 1,
             "the walk counts back out at the closing bracket"
