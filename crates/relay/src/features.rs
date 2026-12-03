@@ -500,7 +500,7 @@ fn matched(
     // or `%U` with four hex digits is no percent escape, so no decode here reads it, and an upstream that decodes it
     // would read a character that no check here read, a letter of the excepted path among them.
     let visible: Vec<u8> = call.iter().copied().filter(u8::is_ascii_graphic).collect();
-    let outside_ascii = !call.is_ascii()
+    let unchecked_spelling = !call.is_ascii()
         || visible.windows(6).any(|six| {
             six[0] == b'%'
                 && six[1].eq_ignore_ascii_case(&b'u')
@@ -571,7 +571,8 @@ fn matched(
             // excepted call under another spelling. An excepted path holds no `%`, so of the path's forms the last,
             // which holds no escape, is the one that can be it.
             let excepted = row.except.iter().any(|(held, whole)| {
-                *held == method && (outside_ascii || whole.as_bytes().eq_ignore_ascii_case(&call))
+                *held == method
+                    && (unchecked_spelling || whole.as_bytes().eq_ignore_ascii_case(&call))
             });
             (row.host == host && on_path && !excepted).then_some((feature, row, method))
         })
