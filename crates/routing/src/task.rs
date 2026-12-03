@@ -28,10 +28,10 @@ use crate::record::{
 use crate::select::{
     account_end, budget_facts, burn_unit, decide, fresh_fit, fresh_prior, keyed_in, lane_is_fast,
     lapsed_record, mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of, runway,
-    slow_down_ramp, spend_spent, standing_eligible, standing_move_read, zeroes_lapsed_sums,
-    zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Judged, JudgedCharge, MoveRead,
-    Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult, RATE_LIMIT_REASON,
-    RETRY_AFTER_WINDOW,
+    slow_down_ramp, spend_spent, spent_reading, standing_eligible, standing_move_read,
+    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Judged,
+    JudgedCharge, MoveRead, Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult,
+    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
     all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling,
@@ -1652,6 +1652,9 @@ pub struct ProbeHolds {
     pub overage: Vec<String>,
     /// The usage-based seats at their spend cap.
     pub spent: Vec<String>,
+    /// Each `(account, window)` that reads spent at the task's clock, as the spent rule reads it, with the window's
+    /// reset, `None` where the reading names none. Sorted.
+    pub spent_windows: Vec<(String, String, Option<i64>)>,
 }
 
 /// A plan window of the account started again out of turn: a later reset ahead of the stored one's turn with a fallen
@@ -2025,9 +2028,9 @@ impl RouterHandle {
         self.ask(|reply| Command::PinsByPool { reply }).await
     }
     /// What the selector holds against a probe at the task's clock, by its own tests: the pool members whose spend rows
-    /// refuse them, the accounts whose usage credits block the fast lane, the accounts whose overage hold stands and
-    /// the usage-based seats at their spend cap, each list sorted. One ask for the four, so a keepalive tick queues no
-    /// command per recipe.
+    /// refuse them, the accounts whose usage credits block the fast lane, the accounts whose overage hold stands, the
+    /// usage-based seats at their spend cap and the plan windows that read spent, each list sorted. One ask for the
+    /// five, so a keepalive tick queues no command per recipe.
     pub async fn probe_holds(&self) -> Result<ProbeHolds, RouterGone> {
         self.ask(|reply| Command::ProbeHolds { reply }).await
     }
@@ -4085,11 +4088,25 @@ impl Task {
                     if spend_spent(&self.state, &snapshot, &account.id, now).is_some() {
                         holds.spent.push(account.id.clone());
                     }
+                    // As the spent rule reads them: it reads no plan window of a usage-based seat, which can keep a
+                    // reading from before its class while the rule serves its turns.
+                    let usage_based = snapshot.usage_based(&account.id);
+                    for window in all_plan_windows().filter(|_| !usage_based) {
+                        if let Some(reading) = spent_reading(&self.state, &account.id, window, now)
+                        {
+                            holds.spent_windows.push((
+                                account.id.clone(),
+                                window.to_string(),
+                                reading.reset,
+                            ));
+                        }
+                    }
                 }
                 holds.budgets.sort();
                 holds.credits.sort();
                 holds.overage.sort();
                 holds.spent.sort();
+                holds.spent_windows.sort();
                 let _ = reply.send(holds);
             }
             Command::ProfileAnswered {

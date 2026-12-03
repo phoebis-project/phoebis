@@ -1504,7 +1504,7 @@ fn spent_fence(
 
 /// The account's prediction on the plan window `window` where it stands at 1.0 or past it, so the window has no
 /// allowance left.
-fn spent_reading(
+pub(crate) fn spent_reading(
     state: &RoutingState,
     account_id: &str,
     window: &str,

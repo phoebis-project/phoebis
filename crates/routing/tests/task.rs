@@ -7605,6 +7605,45 @@ async fn probe_holds_names_an_overage_with_no_reset_until_the_cooldown_fallback_
     );
 }
 
+/// The spent rule reads each plan window on its own reading, and no plan window of a usage-based seat.
+#[tokio::test]
+async fn probe_holds_list_each_spent_plan_window_with_its_own_reset_and_none_of_a_usage_based_seat()
+{
+    let store = seeded_oauth(&["a", "b"]);
+    usage_based_seat(&store, "b");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    handle
+        .report(observed(
+            "a",
+            sample_with(1_000, SEVEN_DAY_FABLE, 1.0, None).with(
+                FIVE_HOUR,
+                WindowReading {
+                    utilization: 1.0,
+                    reset: Some(2 * HOUR),
+                    observed_at: 1_000,
+                    source: WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+        ))
+        .await;
+    handle
+        .report(observed(
+            "b",
+            sample_with(1_000, SEVEN_DAY, 1.0, Some(30 * HOUR)),
+        ))
+        .await;
+    assert_eq!(
+        handle.probe_holds().await.unwrap().spent_windows,
+        [
+            ("a".to_string(), FIVE_HOUR.to_string(), Some(2 * HOUR)),
+            ("a".to_string(), SEVEN_DAY_FABLE.to_string(), None),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn two_pending_spend_heads_of_one_account_fold_to_the_newer() {
     let store = seeded_oauth(&["a"]);

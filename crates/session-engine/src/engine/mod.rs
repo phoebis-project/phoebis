@@ -42,7 +42,7 @@ use crate::warming::idle::{utc_day, IdleReturns};
 use crate::warming::observation::{
     ChainMark, Credit, Skipped, Unanswered, CHAIN_CONTRADICTION_COVERAGE,
 };
-use crate::warming::probe::{ceiling, run_job, Exchange, ProbeJob, ProbeRecord};
+use crate::warming::probe::{ceiling, idle_ends_at, run_job, Exchange, ProbeJob, ProbeRecord};
 use crate::warming::recipe::make_recipe;
 use crate::warming::requests::reported_prompt;
 use crate::warming::savings::{AttemptFunding, SavingsUnit};
@@ -975,17 +975,15 @@ impl Engine {
                     };
                     inner.warm(|w, s| w.set_reason(s, &key, &agent_id, resumed));
                 }
-                let verdict = {
+                let (verdict, idle_end) = {
                     let session = &inner.sessions.entries[&key];
                     let agent = &session.agents[&agent_id];
                     let warming = inner.warming.held(&key, &agent_id);
                     let ceilings = ceilings_for(warming, policy, &view, &rows);
-                    ceiling(
-                        agent,
-                        session.attended_at(now),
-                        session.last_real_at,
-                        &ceilings,
-                        now,
+                    let attended = session.attended_at(now);
+                    (
+                        ceiling(agent, attended, session.last_real_at, &ceilings, now),
+                        idle_ends_at(agent, attended, session.last_real_at, &ceilings, now),
                     )
                 };
                 match verdict {
@@ -1051,6 +1049,7 @@ impl Engine {
                     &key.1,
                     pool,
                     policy,
+                    idle_end,
                     now,
                 );
                 let holder = match held {
@@ -1177,6 +1176,7 @@ impl Engine {
             policies: pool_policies(&snapshot),
             snapshot,
             spent: holds.spent.into_iter().collect(),
+            spent_windows: holds.spent_windows,
         }
     }
 

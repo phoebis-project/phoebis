@@ -8,7 +8,7 @@ use phoebis_ledger::{
 use phoebis_relay::Accounting;
 use phoebis_routing::{
     lane_key, resolve, ClientClass, EvidenceSource, OverageEvidence, PinRef, Portability, Report,
-    SelectRequest, SelectResult,
+    SelectRequest, SelectResult, UtilizationSample, WindowReading, WindowSource, SEVEN_DAY,
 };
 use phoebis_session_engine::{KeepalivePolicy, KeepaliveTiming, Reason, RecipeState, LEASE_MS};
 use phoebis_store::{
@@ -456,6 +456,73 @@ async fn a_usage_based_member_under_prefer_plan_holds_under_its_budget_and_never
         (r.view("main").probes_today, r.view("main").cause),
         (1, Reason::Scheduled),
         "with the budget raised the probe runs: the head's overage family held nothing"
+    );
+}
+
+/// A rig whose one account `a` reads its 7-day window spent until `reset_after` past main's request, under an idle
+/// limit of 30 minutes, at the tick main's first probe is due.
+async fn week_spent_at_the_due_probe(reset_after: i64) -> Rig {
+    let mut r = armed(RigSpec {
+        accounts: vec![oauth("a", "sk-ant-oat01-AAAA", 0)],
+        policy: KeepalivePolicy {
+            enabled: true,
+            max_idle_seconds: 1_800,
+            ..KeepalivePolicy::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    let requested = r.now();
+    r.h.router
+        .report(Report::Sample {
+            account_id: "a".into(),
+            sample: UtilizationSample {
+                observed_at: requested,
+                ..UtilizationSample::default()
+            }
+            .with(
+                SEVEN_DAY,
+                WindowReading {
+                    utilization: 1.0,
+                    reset: Some(requested + reset_after),
+                    observed_at: requested,
+                    source: WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+            incarnation: 1,
+            source_request_id: None,
+        })
+        .await;
+    settled(&r, |r| async move {
+        r.h.router
+            .reported_samples()
+            .await
+            .unwrap()
+            .iter()
+            .any(|(id, sample)| id == "a" && sample.reading(SEVEN_DAY).is_some())
+    })
+    .await;
+    r.advance(270_000);
+    r.step().await;
+    r
+}
+
+#[tokio::test]
+async fn a_standard_recipe_whose_pinned_accounts_week_reads_spent_probes_where_the_reset_lies_inside_its_idle_window_and_reads_spent_past_it(
+) {
+    let inside = week_spent_at_the_due_probe(30 * MINUTE).await.view("main");
+    let past = week_spent_at_the_due_probe(30 * MINUTE + 1)
+        .await
+        .view("main");
+    assert_eq!(
+        (
+            (inside.probes_today, inside.cause),
+            (past.probes_today, past.cause)
+        ),
+        ((1, Reason::Scheduled), (0, Reason::Spent)),
+        "the idle window ends 30 minutes after main's request, and a reset at its end lies inside it"
     );
 }
 

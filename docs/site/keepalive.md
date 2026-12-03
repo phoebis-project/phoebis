@@ -46,7 +46,10 @@ wind-down, or reaches before it where the interval is longer than `wind_down_min
 end discards and the pin turns cold at the end ([Subscription end](routing.md#subscription-end)). A probe pinned on a
 usage-based seat at its spend cap is held before it is sent as `spent`, and a fast recipe whose pinned member's usage
 credits are blocked as `credits`, each read at every tick, so neither writes a rejected request row while the state
-stands.
+stands. A standard recipe is held as `spent` too while a plan window of its pinned account reads spent and resets only
+after the recipe's idle limit, or names no reset, in a pool whose `migrate_when_spent` is on: no probe in that time
+keeps a cache that a turn could read there. Where no idle limit ends the recipe, as for a subagent of an attended
+session or for main while a park keeps it past its idle window, only a window that names no reset holds it.
 
 A usage-based Enterprise seat's probes hold under its member budget as an API-key member's do, and never for overage:
 the router reads no overage on such a seat ([Overage](routing.md#overage)).

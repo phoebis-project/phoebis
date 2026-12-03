@@ -41,6 +41,9 @@ pub(crate) struct RouterView {
     pub snapshot: Arc<RegistrySnapshot>,
     /// The usage-based seats at their spend cap: the gate holds a probe pinned there.
     pub spent: BTreeSet<String>,
+    /// `(account, window, reset)` of each plan window that reads spent, as the router's spent rule reads it: the gate
+    /// holds a standard probe pinned there while the reset lies past its idle limit or names none.
+    pub spent_windows: Vec<(String, String, Option<i64>)>,
 }
 
 /// Every pool's keepalive policy in `snapshot`, by pool id.
@@ -151,7 +154,8 @@ pub(crate) fn ceilings_for(
 /// `ineligible_credential` once it ended, and while the probe's due time plus its interval (the TTL less the lead)
 /// passes the end, since the cache that probe writes dies at the end. The end is `term::end_of`'s, the one the router's
 /// wind-down reads, so the last interval before a trial end still ahead holds too and probing resumes once the trial
-/// end passes.
+/// end passes. `idle_ends_at` is the instant at which the idle limit ends the recipe, `None` where none does, as
+/// `idle_ends_at` of the probe module answers it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gate(
     view: &RouterView,
@@ -161,6 +165,7 @@ pub(crate) fn gate(
     session_id: &str,
     pool: &PoolRow,
     policy: &KeepalivePolicy,
+    idle_ends_at: Option<i64>,
     now: i64,
 ) -> Result<Holder, Reason> {
     let key_id = agent.key_id.clone();
@@ -253,6 +258,20 @@ pub(crate) fn gate(
     if fast && view.credits.contains(&account.id) {
         return Err(Reason::Credits);
     }
+    // A spent plan window whose reset lies past the recipe's idle limit: no probe before the limit keeps a cache that
+    // a turn could read on this account. A window that names no reset holds under each ceiling, and a dated one only
+    // where an idle limit ends the recipe. Read live like the holds above, and the pin stays.
+    let spent_past_idle = !fast
+        && pool.shedding.migrate_when_spent
+        && view.spent_windows.iter().any(|(id, window, reset)| {
+            id == &account.id
+                && phoebis_routing::plan_windows(&warming.canonical_model)
+                    .any(|name| name == window)
+                && reset.is_none_or(|reset| idle_ends_at.is_some_and(|end| reset > end))
+        });
+    if spent_past_idle {
+        return Err(Reason::Spent);
+    }
     Ok(holder.clone())
 }
 
@@ -280,6 +299,14 @@ mod tests {
 
     /// `pool_view` with the pool's overage policy named, for a case the overage hold has to reach.
     fn pool_view_under(o_in_overage: bool, overage_policy: OveragePolicy) -> RouterView {
+        pool_view_with(o_in_overage, |pool| PoolRow {
+            overage_policy,
+            ..pool
+        })
+    }
+
+    /// `pool_view` with the pool as `shape` rewrites it, for a case on a setting of the pool.
+    fn pool_view_with(o_in_overage: bool, shape: impl FnOnce(PoolRow) -> PoolRow) -> RouterView {
         let policy = KeepalivePolicy {
             enabled: true,
             ..KeepalivePolicy::default()
@@ -322,12 +349,11 @@ mod tests {
                 feature_accounts: phoebis_store::KeyFeatureAccounts::default(),
             }],
             members: vec![member("a"), member("o")],
-            pools: vec![phoebis_store::PoolRow {
-                overage_policy,
+            pools: vec![shape(phoebis_store::PoolRow {
                 keepalive_json: serde_json::to_string(&policy).unwrap(),
                 prefer_subscription: false,
                 ..phoebis_store::PoolRow::for_tests("main")
-            }],
+            })],
             ..phoebis_store::RegistryLoad::default()
         };
         let snapshot = Arc::new(RegistrySnapshot::from_load(load, [0; 32], 0, 1));
@@ -345,6 +371,7 @@ mod tests {
             policies: pool_policies(&snapshot),
             snapshot,
             spent: BTreeSet::new(),
+            spent_windows: Vec::new(),
         }
     }
 
@@ -382,7 +409,7 @@ mod tests {
         warming.current = Some(observation(fast));
         refresh_policy(view, &agent, &mut warming)
             .and_then(|(pool, policy, _)| {
-                gate(view, &agent, &warming, false, "s", pool, policy, 0).map_err(Gate::Hold)
+                gate(view, &agent, &warming, false, "s", pool, policy, None, 0).map_err(Gate::Hold)
             })
             .err()
     }
@@ -526,9 +553,29 @@ revisions:
 
     /// The gate's whole answer for main with the record `warming` under `view`, after the policy's refresh.
     fn gate_of(view: &RouterView, warming: &mut AgentWarming) -> Result<Holder, Gate> {
+        gate_until(view, warming, None)
+    }
+
+    /// `gate_of` for a recipe whose idle limit ends at `idle_ends_at`, `None` where no idle limit ends it.
+    fn gate_until(
+        view: &RouterView,
+        warming: &mut AgentWarming,
+        idle_ends_at: Option<i64>,
+    ) -> Result<Holder, Gate> {
         let agent = Agent::new("main", "k", 1, 0);
         refresh_policy(view, &agent, warming).and_then(|(pool, policy, _)| {
-            gate(view, &agent, warming, false, "s", pool, policy, 0).map_err(Gate::Hold)
+            gate(
+                view,
+                &agent,
+                warming,
+                false,
+                "s",
+                pool,
+                policy,
+                idle_ends_at,
+                0,
+            )
+            .map_err(Gate::Hold)
         })
     }
 
@@ -635,6 +682,90 @@ revisions:
                 gated_at(&blocked, "a", false)
             ),
             (Some(Gate::Hold(Reason::Credits)), None)
+        );
+    }
+
+    /// `view` with main's pin on `o` and `o`'s 7-day window listed as spent until `reset`.
+    fn week_spent(view: RouterView, reset: Option<i64>) -> RouterView {
+        RouterView {
+            pins: pinned_on("o", 1).pins,
+            spent_windows: vec![("o".to_string(), "seven_day".to_string(), reset)],
+            ..view
+        }
+    }
+
+    #[test]
+    fn a_spent_window_whose_reset_lies_past_the_idle_limit_holds_the_probe_and_one_whose_reset_lies_at_it_probes(
+    ) {
+        let end = 1_800_000;
+        let on_o = || holding(Some(holder("o", 1)));
+        assert_eq!(
+            (
+                gate_until(
+                    &week_spent(pool_view(false), Some(end + 1)),
+                    &mut on_o(),
+                    Some(end)
+                ),
+                gate_until(
+                    &week_spent(pool_view(false), Some(end)),
+                    &mut on_o(),
+                    Some(end)
+                )
+            ),
+            (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1)))
+        );
+    }
+
+    #[test]
+    fn a_fast_recipe_on_an_account_whose_window_reads_spent_past_the_idle_limit_probes() {
+        let end = 1_800_000;
+        let mut fast = holding(Some(holder("o", 1)));
+        fast.current = Some(observation(true));
+        assert_eq!(
+            gate_until(
+                &week_spent(pool_view(false), Some(end + 1)),
+                &mut fast,
+                Some(end)
+            ),
+            Ok(holder("o", 1))
+        );
+    }
+
+    #[test]
+    fn a_pin_whose_window_reads_spent_past_the_idle_limit_probes_in_a_pool_whose_spent_rule_is_off()
+    {
+        let end = 1_800_000;
+        let spent_rule_off = pool_view_with(false, |pool| PoolRow {
+            shedding: phoebis_store::Shedding {
+                migrate_when_spent: false,
+                ..pool.shedding
+            },
+            ..pool
+        });
+        assert_eq!(
+            gate_until(
+                &week_spent(spent_rule_off, Some(end + 1)),
+                &mut holding(Some(holder("o", 1))),
+                Some(end)
+            ),
+            Ok(holder("o", 1))
+        );
+    }
+
+    #[test]
+    fn a_recipe_that_no_idle_limit_ends_is_held_by_a_spent_window_that_names_no_reset_and_by_no_dated_one(
+    ) {
+        let on_o = || holding(Some(holder("o", 1)));
+        assert_eq!(
+            (
+                gate_until(&week_spent(pool_view(false), None), &mut on_o(), None),
+                gate_until(
+                    &week_spent(pool_view(false), Some(1_800_001)),
+                    &mut on_o(),
+                    None
+                )
+            ),
+            (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1)))
         );
     }
 }

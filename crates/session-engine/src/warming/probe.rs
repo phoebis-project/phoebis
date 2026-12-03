@@ -861,21 +861,18 @@ pub(crate) fn ceiling(
     ceilings: &Ceilings,
     now: i64,
 ) -> Verdict {
+    let idle_open = idle_ends_at(agent, attended, session_last_real_at, ceilings, now).is_some();
     if !attended {
-        let since = session_last_real_at.unwrap_or(agent.last_activity);
-        return if now - since < ceilings.idle_ms {
+        return if idle_open {
             Verdict::Probe
         } else {
             Verdict::IdleLimit
         };
     }
-    let main = agent.id == MAIN_AGENT;
-    if main {
-        let since = agent.idle_window_start();
-        if now - since < ceilings.idle_ms {
-            return Verdict::Probe;
-        }
+    if idle_open {
+        return Verdict::Probe;
     }
+    let main = agent.id == MAIN_AGENT;
     match agent.state {
         AgentState::Parked => {
             // A park that passed leaves a worker parked with no park until the mod restates it, and a restored
@@ -900,6 +897,28 @@ pub(crate) fn ceiling(
         _ if !main => Verdict::ParkedLimit,
         _ => Verdict::IdleLimit,
     }
+}
+
+/// The instant at which the idle limit ends the recipe of `agent`, where its idle window is open at `now`: each agent
+/// of a silent session from the session's last real request, and main of an attended one from `idle_window_start`.
+/// `None` where no idle limit ends the recipe: a subagent of an attended session has no idle window, and main past its
+/// window probes only while a park says so. `ceiling` reads its idle tests here, so the gate's hold and the limit count
+/// from one instant.
+pub(crate) fn idle_ends_at(
+    agent: &Agent,
+    attended: bool,
+    session_last_real_at: Option<i64>,
+    ceilings: &Ceilings,
+    now: i64,
+) -> Option<i64> {
+    let since = if !attended {
+        session_last_real_at.unwrap_or(agent.last_activity)
+    } else if agent.id == MAIN_AGENT {
+        agent.idle_window_start()
+    } else {
+        return None;
+    };
+    (now - since < ceilings.idle_ms).then(|| since.saturating_add(ceilings.idle_ms))
 }
 
 #[cfg(test)]
