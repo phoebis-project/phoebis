@@ -3726,8 +3726,8 @@ async fn every_route_is_captured_and_holds_its_shape() {
         )],
         bodies: None,
     });
-    // A count's answer carries no `usage` block and streams nothing, so its request names no stream instants and its
-    // attempt no usage, as the relay records one.
+    // A count's answer carries no `usage` block and no message id and streams nothing, so its request names no stream
+    // instants and its attempt no usage and no message id, as the relay records one.
     let laptop_count_at = now - 300_000;
     parts.ledger.record(Record::Request {
         request: RequestRecord {
@@ -3749,6 +3749,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             speed: None,
             inference_geo: None,
             cache_miss_reason: None,
+            upstream_message_id: None,
             ..attempt(
                 "r-laptop-count",
                 1,
