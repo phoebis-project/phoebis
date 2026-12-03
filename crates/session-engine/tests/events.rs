@@ -196,6 +196,43 @@ async fn an_agent_start_in_a_session_with_no_slot_past_the_keys_agent_bound_read
     );
 }
 
+/// The second key's session took its slots with main and one agent, so it fills the router's cap of two, and the rig's
+/// session has sent nothing, so its agents count against its key's bound alone.
+#[tokio::test]
+async fn an_agents_start_in_a_session_with_no_slot_passes_while_the_routers_cap_of_agents_is_full()
+{
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_agents: 2,
+            ..SessionCaps::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    let laptop = r.add_key("laptop").await;
+    r.event_as(
+        &laptop,
+        json!({"event": "session_start", "session_id": "other", "instance_id": "elsewhere"}),
+    )
+    .await
+    .unwrap();
+    r.event_as(
+        &laptop,
+        json!({"event": "agent_start", "session_id": "other", "instance_id": "elsewhere", "agent_id": "w1"}),
+    )
+    .await
+    .unwrap();
+    first_request(&r, "laptop", "other");
+    assert_eq!(
+        r.engine.stats().sessions.agents,
+        2,
+        "the second key's main and agent fill the router's cap"
+    );
+    r.event(json!({"event": "agent_start", "agent_id": "w1"}))
+        .await
+        .expect("the router's cap bounds no agent of a session with no slot");
+}
+
 /// The rig's session took its slots and ended, so its released main sits under the router's cap and frees no room of
 /// the key's agent bound, which the second session's main and agent fill.
 #[tokio::test]
