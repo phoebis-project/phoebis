@@ -34,6 +34,9 @@ const DIAGNOSTICS: NavItem[] = [
 
 export const PAGE_TITLES: Record<string, string> = Object.fromEntries([...NAV, ...DIAGNOSTICS].map((i) => [i.to, i.label]));
 
+// The shell draws once, so its drawer takes a fixed id where a generated one would move the ids generated after it.
+const DRAWER_ID = 'nav-drawer';
+
 const navLink = (item: NavItem) => (
   <NavLink key={item.to} to={item.to} end={item.to === '/'} className={({ isActive }) => `nav__link ${isActive ? 'is-active' : ''}`}>
     {item.icon}
@@ -49,6 +52,19 @@ export function Shell() {
   const queue = useToastQueue();
   const settings = useAsync(() => api.getSettings(), []);
   const [navOpen, setNavOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // The details of a request under the drawer close on the same key at the window.
+      e.stopPropagation();
+      setNavOpen(false);
+      toggleRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [navOpen]);
   // A navigation closes the menu in the render that brings the new view.
   const [navFor, setNavFor] = useState(pathname);
   if (navFor !== pathname) {
@@ -94,7 +110,7 @@ export function Shell() {
 
   return (
     <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
-      <aside className="sidebar">
+      <aside className="sidebar" id={DRAWER_ID}>
         <div className="brand">
           <span className="brand__mark" aria-hidden>
             <Mark size={26} />
@@ -129,7 +145,7 @@ export function Shell() {
             </div>
           )}
           <header className="topbar">
-            <button type="button" className="topbar__menu" aria-label="Toggle navigation" onClick={() => setNavOpen((v) => !v)}>
+            <button type="button" ref={toggleRef} className="topbar__menu" aria-label="Toggle navigation" aria-expanded={navOpen} aria-controls={DRAWER_ID} onClick={() => setNavOpen((v) => !v)}>
               <IconList size={18} />
             </button>
             <h1 className="topbar__title">{title}</h1>

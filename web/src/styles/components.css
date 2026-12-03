@@ -2552,6 +2552,16 @@ textarea.input {
   padding-inline: 0;
 }
 
+/* The button of an expanding row draws as its bare chevron in the cell's ink, so no row at rest moves. Its focus ring
+   is the tree's own. */
+.row-expander {
+  display: block;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+
 .dialog__close,
 .icon-btn {
   padding: 4px;

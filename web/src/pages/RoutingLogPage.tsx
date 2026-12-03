@@ -14,7 +14,7 @@ import type { Option } from '@/components/ui/OptionList';
 import { IconChevronRight } from '@/components/ui/icons';
 import { PagerNav } from '@/components/ui/PagerNav';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Badge, Card, EmptyState, ErrorRow, SkeletonRows, toggleRow, useHostedDescription } from '@/components/ui/primitives';
+import { Badge, Card, EmptyState, ErrorRow, RowExpander, SkeletonRows, toggleRow, useHostedDescription } from '@/components/ui/primitives';
 import { addressWindow, ROUTING_LOG_CODEC, ROUTING_LOG_SORT_KEYS, sortDirOf } from '@/lib/address';
 import { clock } from '@/lib/clock';
 import { tierOrder } from '@/lib/costs';
@@ -272,9 +272,11 @@ function LogRow({ isNew, now, onToggle, open, row, rows }: { isNew: boolean; now
   const model = modelOf(row);
   const className = ['routing-log__row', isNew && 'is-new', open && 'is-open'].filter(Boolean).join(' ');
   return (
-    <tr className={className} data-row={identityOf(row)} tabIndex={0} aria-expanded={open} {...toggleRow(onToggle)}>
-      <td className="routing-log__chevron" aria-hidden>
-        <IconChevronRight size={14} />
+    <tr className={className} data-row={identityOf(row)} onClick={toggleRow(onToggle).onClick}>
+      <td className="routing-log__chevron">
+        <RowExpander label={`Details of the entry at ${fmtDatedTime(row.at)}`} onToggle={onToggle} open={open}>
+          <IconChevronRight size={14} />
+        </RowExpander>
       </td>
       <td className="num routing-log__time" title={fmtAbsolute(row.at)}>
         {fmtDatedTime(row.at)}

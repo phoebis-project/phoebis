@@ -426,6 +426,32 @@ const listedRow = (listed, name) => {
   const [key, prefix] = name.includes('/') ? name.split('/') : [null, name];
   return listed.find((s) => !s.historical && (key === null || s.keyId === key) && s.sessionId.startsWith(prefix));
 };
+/**
+ * An expanding row from the keyboard and a screen reader: the row takes no focus and names no state of its own, its
+ * chevron cell holds one named button outside every hidden element, which says whether the row is open, and a press of
+ * the button opens the row.
+ */
+const expanderCheck = async (page, name, row) => {
+  const cell = row?.children[0] ?? null;
+  const button = cell?.querySelector('button') ?? null;
+  const read = () => ({
+    buttons: cell?.querySelectorAll('button').length ?? 0,
+    expanded: button?.getAttribute('aria-expanded') ?? null,
+    hidden: button === null || button.closest('[aria-hidden]') !== null,
+    named: (button?.getAttribute('aria-label') ?? '') !== '',
+    open: row?.classList.contains('is-open') ?? false,
+    row: [row?.getAttribute('tabindex') ?? null, row?.getAttribute('aria-expanded') ?? null],
+  });
+  const rest = read();
+  button?.click();
+  await page.settle(100);
+  const pressed = read();
+  results.push({
+    name,
+    ok: JSON.stringify(rest) === JSON.stringify({ buttons: 1, expanded: 'false', hidden: false, named: true, open: false, row: [null, null] }) && pressed.expanded === 'true' && pressed.open,
+    missing: [`at rest ${JSON.stringify(rest)}`, `pressed ${JSON.stringify(pressed)}`, button?.getAttribute('aria-label') ?? 'no name'],
+  });
+};
 // The filter bar's controls. Add filter, a chip's values, the Columns grid and the interval menu are popovers a portal
 // draws at the end of the body, so a check reads them off the document rather than the page's container.
 const setInput = (input, text) => {
@@ -3433,6 +3459,27 @@ await forView('/', async () => {
   });
   lost.unmount();
 });
+await forView('/', async () => {
+  // The navigation drawer of a narrow window: its toggle names the drawer and its state, and Escape from a link inside
+  // the drawer closes it onto the toggle.
+  const page = await mount('/', { now: CLOCK_ORIGIN });
+  const toggle = page.container.querySelector('button.topbar__menu');
+  const drawer = page.container.querySelector('aside.sidebar');
+  const read = () => ({ expanded: toggle?.getAttribute('aria-expanded') ?? null, focus: document.activeElement === toggle, open: page.container.querySelector('.shell.nav-open') !== null });
+  toggle?.click();
+  await page.settle(100);
+  const opened = { ...read(), controls: drawer !== null && drawer.id !== '' && toggle?.getAttribute('aria-controls') === drawer.id };
+  drawer?.querySelector('a.nav__link')?.focus();
+  pressKey('Escape');
+  await page.settle(100);
+  const closed = read();
+  page.unmount();
+  results.push({
+    name: '/ the navigation toggle names its drawer and says whether it is open, and Escape inside the drawer closes it onto the toggle',
+    ok: opened.controls && opened.expanded === 'true' && opened.open && JSON.stringify(closed) === JSON.stringify({ expanded: 'false', focus: true, open: false }),
+    missing: [`opened ${JSON.stringify(opened)}`, `after Escape ${JSON.stringify(closed)}`],
+  });
+});
 
 // The memory router exposes no location, so the page in place is read off what the route drew: the heading, the
 // active nav link, and the selected row's link.
@@ -4593,6 +4640,26 @@ await emailLines('/accounts/primary the head reads the email under the name', [[
     () => [askedAgain ? 'asked' : 'no question', `cancelPairing ${cancels.calls.length}`],
   );
   cancels.restore();
+}
+{
+  // While the pairing's session is on its way, Open in browser stands disabled, and a press on it moves the address
+  // nowhere, which the link holds by naming no address.
+  const held = deferNextCall('startPairing');
+  [...(m.container.querySelector('.detail__head')?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Re-pair')?.click();
+  await m.settle(300);
+  const dlg = openDialogs(m).pop() ?? null;
+  const link = [...(dlg?.querySelectorAll('a') ?? [])].find((a) => a.textContent?.trim() === 'Open in browser');
+  const pending = { disabled: link?.getAttribute('aria-disabled') ?? null, href: link?.getAttribute('href') ?? null, link: link !== undefined };
+  held.release();
+  await m.settle(300);
+  held.restore();
+  buttonIn(dlg, 'Cancel')?.click();
+  await m.settle(300);
+  results.push({
+    name: "/accounts the pairing dialog's disabled Open in browser holds no address while the pairing has no session",
+    ok: JSON.stringify(pending) === JSON.stringify({ disabled: 'true', href: null, link: true }),
+    missing: [JSON.stringify(pending)],
+  });
 }
 await m.navigate('/accounts/legacy');
 expect('/accounts/legacy renders the legacy account', m.text(), ['Routing is off', 'invalid_grant', 'Needs re-auth', 'Needs re-auth, so no quota window is read.', 'Payment method declined']);
@@ -14959,6 +15026,27 @@ expect('/requests/:desktop drawer', m.text(), ['Not captured for this key']);
 m.unmount();
 });
 
+// The navigation drawer of a narrow window over the open details of a request, which close on Escape too: one Escape
+// closes the drawer alone.
+await forView('/requests', async () => {
+  const page = await mount(`/requests/${laptopRow.id}`);
+  await page.settle(300);
+  const details = () => page.container.querySelector('aside.drawer') !== null;
+  const before = details();
+  page.container.querySelector('button.topbar__menu')?.click();
+  await page.settle(100);
+  page.container.querySelector('aside.sidebar a.nav__link')?.focus();
+  pressKey('Escape');
+  await page.settle(100);
+  const after = { details: details(), navigation: page.container.querySelector('.shell.nav-open') !== null };
+  page.unmount();
+  results.push({
+    name: '/requests one Escape over the open details of a request closes the navigation drawer and leaves the details open',
+    ok: before && JSON.stringify(after) === JSON.stringify({ details: true, navigation: false }),
+    missing: [`details open before ${before}`, JSON.stringify(after)],
+  });
+});
+
 // The two links into the routing log open it on the request a quarter hour either side of it, its end at most now,
 // read on the frozen clock so the range is the one the page computed.
 await forView('/requests', async () => {
@@ -18883,7 +18971,7 @@ await forView('/routing-log', async () => {
     results.push({
       name: "/routing-log the renewal's card reads no rule fired, five move lines and idle",
       ok:
-        row?.classList.contains('is-open') && row.getAttribute('aria-expanded') === 'true' && panel?.querySelector('td')?.getAttribute('colspan') === '9' &&
+        row?.classList.contains('is-open') && row.querySelector('.row-expander')?.getAttribute('aria-expanded') === 'true' && panel?.querySelector('td')?.getAttribute('colspan') === '9' &&
         card?.querySelector('.decision-card__verdict > .badge')?.textContent === 'renewed' && sentenceOf(card) === `Renewed on [${record.outcome.accountId}]` &&
         verdictChipsOf(card).includes('no rule fired') && verdictChipsOf(card).includes('pin warm') &&
         moves.length === 5 && moves.every((s) => s.state === 'is-taken' && s.verdict === 'no' && centerOf(s.button) >= spanOf(bracket).from && centerOf(s.button) <= spanOf(bracket).to) &&
@@ -20618,6 +20706,11 @@ await forView('/routing-log', async () => {
   }
   {
     const page = await mount('/routing-log', { now: CLOCK_ORIGIN });
+    await expanderCheck(page, '/routing-log a row takes no focus of its own and opens from the named button in its chevron cell, which says whether it is open', trs(page).find((tr) => tr.classList.contains('routing-log__row')) ?? null);
+    page.unmount();
+  }
+  {
+    const page = await mount('/routing-log', { now: CLOCK_ORIGIN });
     const first = trs(page)[0];
     const id = first?.getAttribute('data-row');
     await openRow(page, id);
@@ -20813,7 +20906,7 @@ await forView('/meter', async () => {
   const lineRead = line && {
     account: [text(line.children[1].querySelector('a')), line.children[1].querySelector('a')?.getAttribute('href') ?? null, line.children[1].classList.contains('mono')],
     end: [text(line.children[6]), line.children[6].getAttribute('title')],
-    keys: [line.getAttribute('aria-expanded'), line.getAttribute('tabindex'), line.className],
+    keys: [line.querySelector('.row-expander')?.getAttribute('aria-expanded') ?? null, line.querySelector('.row-expander')?.tabIndex ?? null, line.className],
     off: text(line.children[4]),
     ratio: [line.children[3].querySelector('.badge')?.className ?? null, text(line.children[3]), line.children[3].querySelector('.badge')?.getAttribute('title') ?? null],
     spark: [line.children[5].querySelector('svg')?.getAttribute('width') ?? null, line.children[5].querySelector('svg')?.getAttribute('height') ?? null, line.children[5].querySelector('svg > title')?.textContent ?? null],
@@ -20822,7 +20915,7 @@ await forView('/meter', async () => {
   const lineWant = newest && {
     account: ['nightly', '/accounts/nightly', true],
     end: ['Sep 16 13:11', fmtAbsolute(newest.windowEnd)],
-    keys: ['false', '0', 'srow meter-row'],
+    keys: ['false', 0, 'srow meter-row'],
     off: '3',
     ratio: ['badge badge--warning', '2.00', '2.0000'],
     spark: ['120', '24', `${nightlyRows.filter(judged).length} judged, 3 off, ${nightlyRows.filter((r) => !judged(r)).length} unjudged`],
@@ -20851,7 +20944,7 @@ await forView('/meter', async () => {
     return {
       detail: detail?.className ?? null,
       head: [...(inner?.querySelectorAll(':scope > thead th') ?? [])].map(text),
-      line: [line?.className ?? null, line?.getAttribute('aria-expanded') ?? null],
+      line: [line?.className ?? null, line?.querySelector('.row-expander')?.getAttribute('aria-expanded') ?? null],
       more: [text(detail?.querySelector('.meter-detail__more > span')), text(detail?.querySelector('.meter-detail__more button'))],
       // The nested table sits in the outer one's body, so its rows are read from its own body alone.
       rows: [...(inner?.querySelectorAll(':scope > tbody > tr') ?? [])],
@@ -20892,15 +20985,14 @@ await forView('/meter', async () => {
     missing: [`${more.rows.length} rows of ${shown}`, JSON.stringify(more.more), `unjudged at ${unjudgedAt}: ${unjudgedCell?.outerHTML ?? 'none'}`],
   });
 
-  // Enter on a focused line opens it as a click does, and Expand all opens every group of its own card.
-  plain?.focus();
-  pressKey('Enter', plain);
+  // Studio's line, opened from its button, stands open in the 5-hour card ahead of Expand all on the weekly card.
+  plain?.querySelector('.row-expander')?.click();
   await page.settle(100);
   [...(cardOf(page, WEEKLY)?.querySelectorAll('.card__actions button') ?? [])].find((b) => text(b) === 'Expand all')?.click();
   await page.settle(100);
-  const openOf = (title) => linesOf(page, title).filter((tr) => tr.getAttribute('aria-expanded') === 'true').map((tr) => [text(tr.children[1]), text(tr.children[2])]);
+  const openOf = (title) => linesOf(page, title).filter((tr) => tr.querySelector('.row-expander')?.getAttribute('aria-expanded') === 'true').map((tr) => [text(tr.children[1]), text(tr.children[2])]);
   results.push({
-    name: '/meter Enter opens a focused line, and Expand all opens every group of its card and leaves the other card as it stands',
+    name: '/meter Expand all opens every group of its card and leaves the other card as it stands',
     ok: JSON.stringify(openOf(WEEKLY)) === JSON.stringify(weeklyWant) && cardOf(page, WEEKLY)?.querySelectorAll('tr.srow__detail').length === weeklyWant.length && JSON.stringify(openOf(FIVE)) === JSON.stringify([['nightly', '5-hour'], ['studio', '5-hour']]),
     missing: [JSON.stringify(openOf(WEEKLY)), JSON.stringify(openOf(FIVE))],
   });
@@ -20984,6 +21076,10 @@ await forView('/meter', async () => {
     ok: JSON.stringify(errors) === JSON.stringify([['Could not load the meter reconciliation', 'ledger locked', 'Try again'], ['Could not load the meter reconciliation', 'ledger locked', 'Try again']]) && JSON.stringify(back) === JSON.stringify(fiveWant),
     missing: [JSON.stringify(errors), JSON.stringify(back)],
   });
+
+  const keyed = await mount('/meter', { now: CLOCK_ORIGIN });
+  await expanderCheck(keyed, '/meter a line takes no focus of its own and opens from the named button in its chevron cell, which says whether it is open', keyed.container.querySelector('.meter-table > tbody > tr.meter-row'));
+  keyed.unmount();
 });
 
 // A read that fails for new filters draws the error state alone, none of the sections and none of the rows the filters
@@ -28569,7 +28665,7 @@ await forView('/sessions', async () => {
       answered = 0;
       const page = await mount(`/sessions${query}`, { now: CLOCK_ORIGIN });
       const row = () => (moved === undefined ? null : page.container.querySelector(`[id="${idOfRow(moved)}"]`));
-      const at = () => ({ open: row()?.getAttribute('aria-expanded') ?? null, place: moved === undefined ? -1 : drawnIds(page).indexOf(idOfRow(moved)), reads: answered, rows: drawnIds(page) });
+      const at = () => ({ open: row()?.querySelector('.row-expander')?.getAttribute('aria-expanded') ?? null, place: moved === undefined ? -1 : drawnIds(page).indexOf(idOfRow(moved)), reads: answered, rows: drawnIds(page) });
       row()?.click();
       await page.settle(150);
       const before = at();
@@ -28599,6 +28695,11 @@ await forView('/sessions', async () => {
         JSON.stringify(activity.after.rows.slice(1)) === JSON.stringify(activity.before.rows.filter((id) => id !== activity.before.rows[activity.before.place])),
       missing: [`created ${JSON.stringify(brief(created))}`, `activity ${JSON.stringify(brief(activity))}`],
     });
+  }
+  {
+    const page = await mount('/sessions', { now: CLOCK_ORIGIN });
+    await expanderCheck(page, '/sessions a row takes no focus of its own and opens from the named button in its chevron cell, which says whether it is open', page.container.querySelector('.sessions-table > tbody > tr.srow'));
+    page.unmount();
   }
 });
 
@@ -30778,7 +30879,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   };
   results.push({
     name: '/sessions keeps the row to one overflow menu, in its last cell',
-    ok: [...(busyRow()?.querySelectorAll('td button') ?? [])].length === 1 && busyRow()?.lastElementChild?.querySelector('button.menu__trigger') !== null,
+    ok: [...(busyRow()?.querySelectorAll('td button.menu__trigger') ?? [])].length === 1 && busyRow()?.lastElementChild?.querySelector('button.menu__trigger') !== null,
     missing: [...(busyRow()?.querySelectorAll('td button') ?? [])].map((b) => b.textContent?.trim() ?? ''),
   });
   {
@@ -32645,6 +32746,29 @@ const showSetup = async (page, label) => {
   });
 }
 {
+  // The Setup tabs from the keyboard, read on the base tab: each tab's label, selection and tabindex, and the focus.
+  const tabs = () => [...(clientCard(m)?.querySelectorAll('[role="tab"]') ?? [])];
+  const read = () => tabs().map((t) => `${t.textContent?.trim()} ${t.getAttribute('aria-selected')} ${t.getAttribute('tabindex')}${document.activeElement === t ? ' focused' : ''}`);
+  const rest = read();
+  tabs()[0]?.focus();
+  pressKey('ArrowRight');
+  await m.settle(100);
+  const next = read();
+  pressKey('ArrowRight');
+  await m.settle(100);
+  pressKey('ArrowRight');
+  await m.settle(100);
+  const round = read();
+  results.push({
+    name: '/settings the Setup tabs stop the Tab key on the selected tab alone, and ArrowRight selects and focuses the next tab, from the last to the first',
+    ok:
+      JSON.stringify(rest) === JSON.stringify(['Base URL true 0', 'Base URL and proxy false -1', 'Base URL and DNS redirect false -1']) &&
+      JSON.stringify(next) === JSON.stringify(['Base URL false -1', 'Base URL and proxy true 0 focused', 'Base URL and DNS redirect false -1']) &&
+      JSON.stringify(round) === JSON.stringify(['Base URL true 0 focused', 'Base URL and proxy false -1', 'Base URL and DNS redirect false -1']),
+    missing: [`at rest ${JSON.stringify(rest)}`, `one ArrowRight ${JSON.stringify(next)}`, `three ${JSON.stringify(round)}`],
+  });
+}
+{
   results.push({
     name: '/settings no longer carries the other upstream prices section',
     ok: !m.text().includes('Other upstream prices') && !/gpt-\d/.test(m.text()) && m.container.querySelectorAll('.price-extra').length === 0,
@@ -34041,11 +34165,11 @@ await forView(['/', '/accounts', '/analytics', '/keys', '/pools', '/quota', '/re
   // The rows draw once their reads land, which can outlast the navigation's settle, and the page draws Expand all only
   // beside rows. The open read waits for a row too, since every row of an empty list reads open.
   const expandButton = () => [...page.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Expand all');
-  const sessionRows = () => [...page.container.querySelectorAll('.srow[aria-expanded]')];
+  const expanders = () => [...page.container.querySelectorAll('.srow .row-expander')];
   const expandAll = async () => {
     const shown = await until(page, () => expandButton() !== undefined);
     expandButton()?.click();
-    const allOpen = await until(page, () => sessionRows().length > 0 && sessionRows().every((row) => row.getAttribute('aria-expanded') === 'true'));
+    const allOpen = await until(page, () => expanders().length > 0 && expanders().every((button) => button.getAttribute('aria-expanded') === 'true'));
     return shown && allOpen;
   };
   const cells = [];

@@ -6,7 +6,7 @@ import { MeterRatio } from '@/components/MeterRatio';
 import type { Option } from '@/components/ui/OptionList';
 import { IconChevron } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Button, Card, SkeletonRows, StateRow, toggleRow } from '@/components/ui/primitives';
+import { Button, Card, RowExpander, SkeletonRows, StateRow, toggleRow } from '@/components/ui/primitives';
 import { accountHref, METER_CODEC } from '@/lib/address';
 import { clock } from '@/lib/clock';
 import { METER_DIMENSIONS, notLoadedReason } from '@/lib/filterBar';
@@ -90,11 +90,13 @@ function GroupLine({ group, newest, onToggle, open }: { group: MeterGroup; newes
   const { latest } = group;
   // A click on the account link follows it, and anywhere else on the line opens the group.
   return (
-    <tr className={`srow meter-row${open ? ' is-open' : ''}`} aria-expanded={open} tabIndex={0} {...toggleRow(onToggle)}>
+    <tr className={`srow meter-row${open ? ' is-open' : ''}`} onClick={toggleRow(onToggle).onClick}>
       <td className="meter-table__gutter">
-        <span className="srow__chevron" aria-hidden>
-          <IconChevron size={14} />
-        </span>
+        <RowExpander label={`Details of ${group.accountId}, ${windowWord(group.window)}`} onToggle={onToggle} open={open}>
+          <span className="srow__chevron" aria-hidden>
+            <IconChevron size={14} />
+          </span>
+        </RowExpander>
       </td>
       <td className="mono col-fill" title={group.accountId}>
         <Link to={accountHref(group.accountId)}>{group.accountId}</Link>

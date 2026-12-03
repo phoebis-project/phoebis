@@ -56,8 +56,8 @@ with the top bar until the page reloads. The time format lives under `phoebis.ti
 palette, Default or GitHub, under `phoebis.palette` (`default` when unset), set on the Settings view's Palette row. The
 theme, the palette, the time format, the unit and the week are browser preferences, which the Settings view's Appearance
 card also sets, and nothing in the shell changes a router setting. On a narrow window a menu button opens the sidebar
-over the view, and the top bar moves its controls onto a line of their own under the view title where the two do not fit
-side by side.
+over the view and Escape closes it again, and the top bar moves its controls onto a line of their own under the view
+title where the two do not fit side by side.
 
 The Accounts, Analytics and Pools views load their code on first open. A view that fails to draw keeps the navigation in
 place and tells a bundle that changed under the tab ("This page could not load") from an error while drawing ("This page
@@ -2149,11 +2149,11 @@ Two cards list the groups, "Weekly windows" (the 7-day window and each model wee
 by account id and, inside an account, the 7-day window before the model weeks, and a window kind an account never
 reported draws no group. A collapsed group is one line: Account (a link to the account), Window ("7-day", "Fable",
 "5-hour"), Latest ratio, Off (the count of off windows, or "none"), "Ratio, 30 days" (the spark), Latest end (its date
-always written) and Windows (the count). A click on the line or Enter on it opens the group, its chevron turning down,
-and a second closes it. An open group lists its windows newest first, the newest 10 of a 5-hour group and the newest 25
-of a weekly one, under Ended, Rise, Predicted, Ratio and Requests, then, while windows stay unlisted, `{n} of {m}
-windows, newest first` with "Show 25 more". A group's open state belongs to the page, so a reload or a link opens every
-group shut.
+always written) and Windows (the count). A click on the line, or Enter or Space on the button in its first cell, opens
+the group, its chevron turning down, and a second closes it. An open group lists its windows newest first, the newest 10
+of a 5-hour group and the newest 25 of a weekly one, under Ended, Rise, Predicted, Ratio and Requests, then, while
+windows stay unlisted, `{n} of {m} windows, newest first` with "Show 25 more". A group's open state belongs to the page,
+so a reload or a link opens every group shut.
 
 The spark charts the group's windows over the 30 days to the newest window the view lists, so every line reads one axis:
 the ratio's base-2 log clipped to 0.5 and 2, the band 0.8 to 1.25 shaded with the 1.0 line in it, the windows the band

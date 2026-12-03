@@ -1351,7 +1351,7 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
             <Skeleton height={40} />
           )}
           <div className="row">
-            <a className="btn btn--secondary btn--md" href={session?.authorizeUrl ?? '#'} target="_blank" rel="noreferrer" aria-disabled={!session}>
+            <a className="btn btn--secondary btn--md" href={session?.authorizeUrl} target="_blank" rel="noreferrer" aria-disabled={!session}>
               Open in browser
             </a>
             <PairingExpiry remaining={remaining} expired={expired} ready={session !== null} />

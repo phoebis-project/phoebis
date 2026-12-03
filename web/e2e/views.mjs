@@ -12284,7 +12284,7 @@ async function sessionDetailStripes(theme, tones) {
   }
   for (const k of [0, 1]) {
     const row = rows.nth(k);
-    const shut = (await row.getAttribute('aria-expanded')) !== 'true';
+    const shut = (await row.locator('.row-expander').getAttribute('aria-expanded')) !== 'true';
     if (shut) await row.locator('.srow__chevron').click();
     await settle();
     await page.mouse.move(0, 0);
@@ -12527,7 +12527,7 @@ async function routingLogStripes(theme, tones) {
   let found = null;
   for (let k = 1; k < count && tried < STRIPE_TRIES && found === null; k += 2) {
     const row = rows.nth(k);
-    if ((await row.getAttribute('data-row'))?.startsWith('event/') || (await row.getAttribute('aria-expanded')) === 'true') continue;
+    if ((await row.getAttribute('data-row'))?.startsWith('event/') || (await row.locator('.row-expander').getAttribute('aria-expanded')) === 'true') continue;
     tried += 1;
     await row.locator('td.routing-log__kind').click();
     await advance(LOAD_MS);
@@ -12560,7 +12560,7 @@ async function routingLogStripes(theme, tones) {
   }
   await row.locator('td.routing-log__kind').click();
   await advance(CLOCK_STEP_MS);
-  if ((await row.getAttribute('aria-expanded')) === 'true') say(`the even row ${got.index} stayed open after a second click`);
+  if ((await row.locator('.row-expander').getAttribute('aria-expanded')) === 'true') say(`the even row ${got.index} stayed open after a second click`);
   await atRest();
 }
 

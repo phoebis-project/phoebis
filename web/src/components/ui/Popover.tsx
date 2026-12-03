@@ -14,7 +14,7 @@ export const TABBABLE = 'a[href], button:not(:disabled), input:not(:disabled):no
  * The first stop after `anchor` in the page's Tab order, outside the box: where Tab would land if the box stood beside
  * its anchor rather than at the end of the body or the dialog.
  */
-function stopAfter(anchor: HTMLElement, box: HTMLElement): HTMLElement | undefined {
+export function stopAfter(anchor: HTMLElement, box: HTMLElement): HTMLElement | undefined {
   const scope = anchor.closest('dialog[open]') ?? document;
   return [...scope.querySelectorAll<HTMLElement>(TABBABLE)].find(
     (el) => (anchor.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && !anchor.contains(el) && !box.contains(el) && el.closest('[hidden]') === null && (el.checkVisibility?.() ?? true),

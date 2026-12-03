@@ -14,7 +14,7 @@ import type { Option } from '@/components/ui/OptionList';
 import { SpeedChip } from '@/components/ui/SpeedChip';
 import { IconChevron } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Badge, Button, Card, EmptyState, ErrorState, KeyValue, Menu, ReadNotice, Skeleton, toggleRow, useHostedDescription } from '@/components/ui/primitives';
+import { Badge, Button, Card, EmptyState, ErrorState, KeyValue, Menu, ReadNotice, RowExpander, Skeleton, toggleRow, useHostedDescription } from '@/components/ui/primitives';
 import { accountHref, ACTIVE_WITHIN, ANALYTICS_CODEC, keyHref, REQUESTS_CODEC, requestsHref as requestsAddressHref, SESSION_SORT_KEYS, SESSIONS_CODEC, type SessionGroupBy, type SessionsAddress, sortDirOf, type SortDir } from '@/lib/address';
 import { UNPRICED_TITLE, sentences, type WeekReading } from '@/lib/analytics';
 import { AGENT_TYPES, clientVersion } from '@/lib/client';
@@ -940,14 +940,14 @@ function SessionRows({
         id={rowDomId(session)}
         className={`srow ${open ? 'is-open' : ''}`}
         aria-current={current ? 'true' : undefined}
-        aria-expanded={open}
-        tabIndex={0}
-        {...toggleRow(onToggle)}
+        onClick={toggleRow(onToggle).onClick}
       >
         <td className="sessions-table__gutter">
-          <span className="srow__chevron" aria-hidden>
-            <IconChevron size={14} />
-          </span>
+          <RowExpander label={`Details of session ${session.sessionId}`} onToggle={onToggle} open={open}>
+            <span className="srow__chevron" aria-hidden>
+              <IconChevron size={14} />
+            </span>
+          </RowExpander>
         </td>
         <td className="col-fill" title={joinPresent([label, session.sessionId], '\n')}>
           {label !== null && <span className="srow__label ellipsis">{label}</span>}

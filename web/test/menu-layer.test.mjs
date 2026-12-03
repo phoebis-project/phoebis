@@ -177,7 +177,7 @@ test('an in-flow menu takes focus on its first enabled item, the arrows and Home
 });
 
 test('a floating menu takes focus in its portalled list and answers the same keys', () => {
-  const m = mounted(table(['a'], () => actions));
+  const m = mounted(table(['a', 'b'], () => actions));
   const opener = trigger(m.container, 'a');
   act(() => opener.click());
   assert.ok(floatingList()?.parentElement === document.body, 'the row is too short for the list inside its wrap, so the list floats in the portal');
@@ -188,6 +188,10 @@ test('a floating menu takes focus in its portalled list and answers the same key
   assert.equal(document.querySelectorAll('.menu__list').length, 0, 'Escape closes the list');
   assert.ok(document.activeElement === opener, 'Escape gives focus back to the trigger');
   assert.ok(escape.defaultPrevented && !atDocument.includes('Escape'), 'the menu takes the key');
+  act(() => opener.click());
+  press('End');
+  press('Tab');
+  assert.ok(document.querySelectorAll('.menu__list').length === 0 && document.activeElement === trigger(m.container, 'b'), "a Tab on the last item closes the list and moves on to the stop after the trigger, the next row's trigger");
 });
 
 // Safari, and Firefox on macOS, give a clicked button no focus, so a click on an item blurs the list with no element
@@ -266,7 +270,7 @@ test('an open menu answers its keys from the trigger too', () => {
   assert.ok(!closed.defaultPrevented && atDocument.includes('Escape'), 'with the list closed the trigger lets Escape through');
   atDocument.length = 0;
   act(() => opener.click());
-  // A Shift+Tab out of the in-flow list lands on the trigger, which leaves the list open.
+  // Focus that lands on the trigger leaves the list open, since the list's blur names the trigger.
   act(() => opener.focus());
   assert.ok(m.container.querySelector('.menu__list') && document.activeElement === opener, 'the list stays open with focus on its trigger');
   press('ArrowDown');

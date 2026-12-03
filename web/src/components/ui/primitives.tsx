@@ -13,7 +13,7 @@ import type { BadgeTone } from '@/lib/quota';
 import { IconCheck, IconChevron, IconCopy, IconSearch, IconWarning, IconX } from './icons';
 import { walkFocus } from './OptionList';
 import { useHold, useLeaveOnMove, useOutsidePress } from './overlay';
-import { blurLeaves, TABBABLE } from './Popover';
+import { blurLeaves, stopAfter, tabAtEdge, TABBABLE } from './Popover';
 
 const DescriptionHost = createContext<{ base: string; register: (text: string) => () => void } | null>(null);
 // The id derives from the text, so a described element points at its entry in its first render, before the entry draws.
@@ -505,10 +505,18 @@ export function SwitchedNumber({ checked, disabled, hint, input, label, numberLa
 }
 
 export function Tabs<T extends string>({ label, onChange, tabs, value }: { label?: string; onChange: (v: T) => void; tabs: { controls?: string; count?: number; id?: string; label: string; value: T }[]; value: T }) {
+  const onKeys = (e: KeyboardEvent<HTMLDivElement>) => {
+    const at = tabs.findIndex((t) => t.value === value);
+    const to = e.key === 'ArrowRight' ? (at + 1) % tabs.length : e.key === 'ArrowLeft' ? (at - 1 + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    onChange(tabs[to].value);
+    (e.currentTarget.children[to] as HTMLElement).focus();
+  };
   return (
-    <div className="tabs" role="tablist" aria-label={label}>
+    <div className="tabs" role="tablist" aria-label={label} onKeyDown={onKeys}>
       {tabs.map((t) => (
-        <button key={t.value} type="button" role="tab" id={t.id} aria-controls={t.controls} aria-selected={t.value === value} className={t.value === value ? 'is-active' : ''} onClick={() => onChange(t.value)}>
+        <button key={t.value} type="button" role="tab" id={t.id} aria-controls={t.controls} aria-selected={t.value === value} tabIndex={t.value === value ? 0 : -1} className={t.value === value ? 'is-active' : ''} onClick={() => onChange(t.value)}>
           {t.label}
           {t.count !== undefined && <span className="tabs__count">{t.count}</span>}
         </button>
@@ -1180,6 +1188,17 @@ export const toggleRow = (onToggle: () => void): { onClick: (e: ReactMouseEvent<
   },
 });
 
+/**
+ * The button of an expanding row, in its chevron cell: the row's one Tab stop of its own, with the state and the name.
+ */
+export function RowExpander({ children, label, onToggle, open }: { children: ReactNode; label: string; onToggle: () => void; open: boolean }) {
+  return (
+    <button type="button" className="row-expander" aria-expanded={open} aria-label={label} onClick={onToggle}>
+      {children}
+    </button>
+  );
+}
+
 const IN_FLOW: MenuPlacement = { kind: 'down' };
 const CLIPPING = new Set(['auto', 'clip', 'hidden', 'scroll']);
 
@@ -1244,8 +1263,8 @@ export function Menu({ align = 'right', items, label = 'Actions' }: { align?: Me
       if (!at || at === document.body || list?.contains(at)) trigger?.focus({ preventScroll: true });
     };
   }, [open, floating]);
-  // The keys act while the list is open, from the list or from the trigger a Shift+Tab leaves focus on. Escape stops
-  // at the menu, since a dialog around it closes on the same key.
+  // The keys act while the list is open, from the list or from its trigger. Escape stops at the menu, since a dialog
+  // around it closes on the same key.
   const onKeys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!open) return;
     if (e.key === 'Escape') {
@@ -1258,6 +1277,15 @@ export function Menu({ align = 'right', items, label = 'Actions' }: { align?: Me
     const items = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
     walkFocus(e, items);
   };
+  // The list reads its own edge: a list that floats stands outside the wrapper, whose one stop is then the trigger.
+  const handOff = (e: KeyboardEvent<HTMLDivElement>) => {
+    const trigger = triggerRef.current;
+    if (e.key !== 'Tab' || trigger === null || !tabAtEdge(e)) return;
+    e.preventDefault();
+    const to = e.shiftKey ? trigger : (stopAfter(trigger, e.currentTarget) ?? trigger);
+    to.focus({ preventScroll: to === trigger });
+    setOpen(false);
+  };
   const list = open && (
     <div
       ref={listRef}
@@ -1268,6 +1296,7 @@ export function Menu({ align = 'right', items, label = 'Actions' }: { align?: Me
       // element. A blur closes the list only when it names an element outside the list and the trigger, whose own
       // click toggles the list.
       onBlur={(e) => blurLeaves(triggerRef.current, () => setOpen(false))(e)}
+      onKeyDown={handOff}
     >
       {items.map((item) => (
         <button

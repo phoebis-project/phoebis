@@ -297,6 +297,12 @@ the first release, 0.1.0.
   share.
 - The Analytics view's Burn tab reads the member budgets again with the view's auto reload.
 - The Keys view's search finds a key by its prefix whatever the case of its letters.
+- A Tab off the end of a row menu closes the menu.
+- Each expanding row of the Meter view, the Routing log and the Sessions view opens from a button in its first cell,
+  which names the row and says whether it is open.
+- Escape closes the navigation drawer of a narrow window, and its toggle says whether the drawer is open.
+- The pairing dialog's "Open in browser" link no longer moves the address while it is disabled.
+- The Tab key stops once on a tab list, on its selected tab, and the arrow keys, Home and End move between the tabs.
 
 ## 0.2.0
 
