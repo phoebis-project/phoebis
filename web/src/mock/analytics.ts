@@ -502,7 +502,7 @@ export function breakdownOf(rows: HourlyRollup[], q: AnalyticsQuery, live: Reado
   );
 }
 
-export function seriesOf(rows: HourlyRollup[], q: AnalyticsQuery, live: ReadonlyMap<string, number> = LIVE_KEYS): AnalyticsPoint[] {
+export function seriesOf(rows: HourlyRollup[], q: AnalyticsQuery, live: ReadonlyMap<string, number>): AnalyticsPoint[] {
   const { fromMs, toMs } = wholeHoursOf(q);
   const { slotOf, starts } = bucketsOf(q);
   // Each row is placed in its bucket in one pass, and a bucket keeps the rows' input order, so its sums add as a scan
