@@ -62,6 +62,20 @@ block_yq() {
   job=$job step=$step text=${step:1} yq ".jobs[strenv(job)].steps[] | $filter | .run" "$workflow"
 }
 
+# Prints the entries of on.pull_request.paths, one per line. PyYAML loads the key `on` as the boolean true, so the
+# module reads that key, and yq reads the string.
+filter_module() {
+  python3 -I - "$workflow" <<'PY'
+import sys
+
+import yaml
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    print("\n".join(yaml.safe_load(handle)[True]["pull_request"]["paths"]))
+PY
+}
+filter_yq() { yq '.on.pull_request.paths[]' "$workflow"; }
+
 # Prints the run block of one step of a job. The selector is the step's id, or ~<text> for the one run block of the job
 # that holds the text. Fails where the job holds no such block or more than one, and where the host holds both readers
 # and their texts differ.
@@ -74,6 +88,20 @@ block() {
       by_module=$(block_module "$job" "$step")
       by_yq=$(block_yq "$job" "$step")
       [ "$by_module" = "$by_yq" ] || fail "the two readers differ on the block $step of the job $job"
+      printf '%s\n' "$by_module"
+      ;;
+  esac
+}
+
+filter() {
+  local by_module by_yq
+  case $arms in
+    module) filter_module ;;
+    yq) filter_yq ;;
+    *)
+      by_module=$(filter_module)
+      by_yq=$(filter_yq)
+      [ "$by_module" = "$by_yq" ] || fail "the two readers differ on the pull request filter of $workflow"
       printf '%s\n' "$by_module"
       ;;
   esac
@@ -183,6 +211,15 @@ expect_tags_written() {
       || fail "$1 left the tag ${tag##*:} without the run's two members"
   done <<< "$publish_tags"
 }
+
+# A literal path of the filter that names no file starts no run, so no run shows it. A line with a glob character is
+# left to its pattern. An empty list is a failure of the read: the check would pass over nothing.
+paths=$(filter)
+[ -n "$paths" ] || fail "the pull request filter of $workflow holds no path"
+while IFS= read -r path; do
+  case $path in *[*?[]*) continue ;; esac
+  [ -f "$here/$path" ] || fail "the pull request filter of $workflow names $path, and the tree holds no such file"
+done <<< "$paths"
 
 block guard decide > "$tmp/decide.sh"
 
