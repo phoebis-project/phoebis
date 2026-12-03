@@ -230,7 +230,7 @@ export function ResetDialog({
     );
   }
 
-  // A dialog inside the card would inherit the foot's type size and join the card's text, so it lives under the body.
+  // A dialog inside the card would join the card's text, so it lives under the body.
   return createPortal(
     <Dialog open={open} onClose={close} title={title} width={440} className="reset-dialog" footer={foot}>
       {stale}
