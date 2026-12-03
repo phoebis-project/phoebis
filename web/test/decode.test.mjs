@@ -444,6 +444,12 @@ test('keys carry status, totals, and the created secret stays out of the row', (
   assert.equal('secret' in d.decodeKey(fixture('key_created')), false);
 });
 
+test('a created key with no secret is refused, and one with a secret answers it', () => {
+  const { secret, ...row } = fixture('key_created');
+  assert.throws(() => d.decodeCreatedKey(row), /secret/);
+  assert.equal(d.decodeCreatedKey({ ...row, secret }).secret, secret);
+});
+
 test('a key row decodes its model rules or takes their defaults when the row carries none', () => {
   const row = fixture('keys').keys[0];
   const ruled = d.decodeKey({ ...row, model_rules: [{ pattern: 'claude-sonnet-5' }, { not: true, pattern: '*' }], model_rules_mode: 'replace', long_context_twins: false });

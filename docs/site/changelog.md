@@ -291,6 +291,8 @@ the first release, 0.1.0.
   set.
 - A mistyped address reads a "Page not found" page, and a view that fails while drawing reads the console's own error
   page on each view. Both keep the navigation in place.
+- A front that answers `200` with a body that is no JSON reads as a failed call with a notice that names the route, and
+  the page behind it draws no empty state for it.
 
 ## 0.2.0
 

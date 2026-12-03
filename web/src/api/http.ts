@@ -191,11 +191,12 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
     throw new ApiError(0, message, null, path);
   }
   if (response.status === 204) return undefined as T;
-  let parsed: unknown;
+  let parsed: unknown = null;
+  let unparsed = false;
   try {
-    parsed = text ? JSON.parse(text) : null;
+    if (text) parsed = JSON.parse(text);
   } catch {
-    parsed = null;
+    unparsed = true;
   }
   if (!response.ok) {
     const answered = parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string' ? (parsed as { error: string }).error : null;
@@ -214,6 +215,13 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
       else if (response.status !== 404 && !silent) reportFailure({ message: answered, path, status: response.status });
     }
     throw new ApiError(response.status, message, response.headers.get('x-phoebis-error-code'), path);
+  }
+  if (unparsed) {
+    // A front ahead of the router can answer 2xx with a page of its own. That is no answer of the router, so it fails
+    // as one that never answered, with status 0, and the login's outage card, which draws the status, meets no 2xx.
+    const message = `${method} ${path} answered ${response.status} with a body that is no JSON`;
+    if (!silent) reportFailure({ message, path, status: 0 });
+    throw new ApiError(0, message, null, path);
   }
   return parsed as T;
 }
@@ -376,7 +384,7 @@ export class HttpApi implements Api {
   updatePool = async (id: string, input: PoolInput, revision?: number) => d.decodePool(await call('PATCH', `/admin/pools/${enc(id)}`, withRevision(d.encodePool(input), revision), DIALOG_WRITE));
   useLimitReset = async (accountId: string, grantId: string, revision?: number) =>
     d.decodeResetUse(await call('POST', `/admin/accounts/${enc(accountId)}/limit-resets/${enc(grantId)}/use`, revision === undefined ? undefined : withRevision({}, revision), DIALOG_WRITE));
-  verifyAccount = (accountId: string) => call<{ ok: boolean; status: number }>('POST', `/admin/accounts/${enc(accountId)}/verify`);
+  verifyAccount = async (accountId: string) => d.decodeVerification(await call('POST', `/admin/accounts/${enc(accountId)}/verify`));
 }
 
 const enc = encodeURIComponent;

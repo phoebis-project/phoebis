@@ -221,6 +221,9 @@ export function decodeAccountCatalog(v: unknown): AccountCatalog {
   return { error: strOrNull(c.error), fetchedAt: isoOr(c.fetched_at, epoch), models: list(c.models).map(decodeCatalogModel) };
 }
 
+/** Whether an API-key account's key still works, and the upstream's HTTP status that says so. */
+export const decodeVerification = (v: unknown): { ok: boolean; status: number } => ({ ok: bool(rec(v).ok), status: num(rec(v).status) });
+
 export function decodePairingSession(v: unknown): PairingSession {
   const p = rec(v);
   return { authorizeUrl: str(p.authorization_url), expiresAt: isoOr(p.expires_at, epoch), id: str(p.id), redirectUri: str(p.redirect_uri), state: new URL(str(p.authorization_url), 'http://x').searchParams.get('state') ?? '' };
@@ -343,7 +346,12 @@ export function decodeKey(v: unknown): ApiKey {
 }
 
 /** A created or rotated key: the row, and its secret, which the route answers this once. */
-export const decodeCreatedKey = (v: unknown): CreatedApiKey => ({ key: decodeKey(v), secret: String(rec(v).secret) });
+export const decodeCreatedKey = (v: unknown): CreatedApiKey => {
+  const { secret } = rec(v);
+  // Refused, since a fallback would show the operator a secret that no key holds.
+  if (typeof secret !== 'string') throw new Error('secret must be a string');
+  return { key: decodeKey(v), secret };
+};
 
 const ttl = (v: unknown, fallback: CacheTtl): CacheTtl => (v === '1h' || v === '5m' ? v : fallback);
 

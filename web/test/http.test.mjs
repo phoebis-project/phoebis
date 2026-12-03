@@ -560,9 +560,19 @@ test('a session read with no answer within the deadline fails as a read that nev
   }
 });
 
-test("a session body that is not JSON raises the decoder's error rather than reading as no answer", async () => {
-  stub(() => ({ headers: { get: () => null }, ok: true, status: 200, text: async () => '<html>' }));
+test("a session body that the decoder refuses raises the decoder's error rather than reading as no answer", async () => {
+  stub(() => ({ headers: { get: () => null }, ok: true, status: 200, text: async () => '{}' }));
   await assert.rejects(new HttpApi().getSession(), (e) => e instanceof Error && !(e instanceof ApiError) && /session_id must be a string/.test(e.message));
+});
+
+test('a 200 whose body is no JSON throws an ApiError, and a 200 with an empty body answers null', async () => {
+  const failures = [];
+  setHooks({ onFailure: (f) => failures.push([f.path, f.status]), onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => undefined });
+  globalThis.fetch = async () => new Response('<html>the front</html>', { status: 200 });
+  await assert.rejects(call('GET', '/admin/keys'), (e) => e instanceof ApiError && e.status === 0);
+  globalThis.fetch = async () => new Response('', { status: 200 });
+  assert.equal(await call('POST', '/admin/accounts/a/clear-funding'), null);
+  assert.deepEqual(failures, [['/admin/keys', 0]]);
 });
 
 test('a GET with no answer within the deadline fails as a read that never answered', async () => {
