@@ -60,6 +60,13 @@ the first release, 0.1.0.
   to another organization is read under its present one, and an API-key account has an organization from its first
   answer on. The cut of a credit token, the reading of what a move between two accounts drops and the claim of a limit
   reset follow it. `GET /admin/system` lists the report kind `organization` under `router.dropped_reports`.
+- The relay decides for each request that carries a credit token whether the token goes upstream: it keeps the token on
+  a request to the account that issued it and cuts it from each other request unless both accounts are known to share an
+  organization. The releases 0.1.0 and 0.2.0 relayed the token on a portable request that landed on another account than
+  its issuer. Such a request now goes upstream without the token, as does a portable request whose token the router no
+  longer remembers, and one whose body spells the token twice or under an escaped key is answered `400 body_shape`. A
+  request that reads no credit keeps the token toward the account that issued it where the router knows no organization
+  for that account. An operator has nothing to change.
 
 ## 0.2.0
 

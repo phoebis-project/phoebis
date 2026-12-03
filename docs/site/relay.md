@@ -79,16 +79,16 @@ next body. The router keeps the issuing account for that token in memory for an 
 token itself, and places the next body carrying it on that account where the account is eligible and under its cap, or
 already holds the session's live pin, ahead of a live pin's renewal, the moves and the pool's strategy. The router
 assumes the credit applies on the issuing account, which is what the upstream's `400` on another organization says. A
-request that reads no credit keeps its own account, and the relay sends the token on only where the router knows that
-account to belong to the organization that issued it. Four kinds of request read no credit. A keepalive probe warms the
+request that reads no credit keeps its own account. Four kinds of request read no credit. A keepalive probe warms the
 pin that it was sent for. A non-portable request is bound to the account that its session's pin stands on, and one that
 nothing binds runs the normal selection. A request that follows a session's account state, an auxiliary request of a
 session that holds account state, follows that session's pin and is placed for itself where the pin's account cannot
 serve it. A token count creates no pin and follows its session's pin, or lands by the strategy where the session holds
-none. For each of them the relay cuts the token from the body that it sends where the request's account belongs to
-another organization than the issuer's, or where the router knows the organization of neither or of one alone. The
-router learns an account's organization from the `anthropic-organization-id` header of the upstream's answers and keeps
-the one that it read last, so an account that was paired again or moved to another organization is read under its
+none. The relay decides for each request that carries a token whether the token goes upstream. It stays on a request to
+the account that issued it, whatever the router knows of that account's organization. On each other request it stays
+only where the router knows both accounts to belong to one organization, and the relay cuts it from the body otherwise.
+The router learns an account's organization from the `anthropic-organization-id` header of the upstream's answers and
+keeps the one that it read last, so an account that was paired again or moved to another organization is read under its
 present one. It knows none for an account that has not answered since the router started and whose stored identity names
 none, as an API-key account ahead of its first answer, nor for an issuer that the registry removed or created again
 under its id, and a token that it no longer remembers names no issuer. Where the cut would run, a body that spells the
@@ -104,7 +104,7 @@ find or walk is refused rather than sent on under the account's credential ([ref
 | Edit | Purpose | Request kinds | Account kinds | Switch and its home |
 | --- | --- | --- | --- | --- |
 | Cut the top-level `safeguards` member | Keep the upstream's per-tool review off when the operator turned auto mode off | All three | Both | `auto_mode_server`, the key's field, else the pool's, on when the key has no pool |
-| Cut the top-level `fallback_credit_token` member, refusing a body that spells it twice or with an escaped key | Send no credit token to an account that the router does not know to belong to the organization that issued it | The requests that read no credit ([Admission](#admission)) | Both | None |
+| Cut the top-level `fallback_credit_token` member, refusing a body that spells it twice or with an escaped key | Send a credit token to the account that issued it, or to an account that the router knows to belong to the issuer's organization, and to no other | Each request that carries the member ([Admission](#admission)) | Both | None |
 | Splice the account's uuid into `metadata.user_id` on an OAuth leg, or blank it on an API-key leg (the empty uuid the client itself writes on an API key) | Bill the request to the selected account, and send an API-key leg the shape the native client sends | Inference and probe (the `count_tokens` schema has no `metadata`) | Both | None |
 | Replace `model` with the folded spelling: the `[1m]` suffix removed, ASCII lowercased | The long-context marker is a client-side routing hint | All three | Both | None |
 | Restore the absent fields of the billing line at `system[0].text`: `cch=00000` on every line, `cc_prev_req={id}` on a conversation class and on a conversation-shaped fork, and `cc_prompt_id={id}` from the client's `x-claude-code-prompt-id` header, each at its place in the client's own field order | Give a reduced-shape request the first-party fields, never rewriting a present one | Inference from a `claude-cli/` agent whose version the client itself would spell, when the line is there and `system` is an array | Both | None, but a field an account refused once is latched off for that account |

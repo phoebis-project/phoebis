@@ -340,20 +340,20 @@ relay reads. A top-level `metadata`, `model`, `stream` or `system` carried more 
 `text` or a `metadata` whose `user_id` appears twice, raw or escaped, is refused since the relay edits the first
 spelling and a last-wins parser upstream would read the other. So is a `safeguards` member the relay cannot cut while
 the key's server-side auto mode is off (carried twice, or spelled with an escape), a `fallback_credit_token` the relay
-cannot cut for a request that reads no credit toward an account not known to belong to the issuer's organization
-(carried twice, or spelled with an escape), a `cache_control` marker the pool's cache TTL policy cannot reach (a key on
-the marker's path spelled with an escape), a billing stamp the relay can neither check nor restamp (a key on its path,
-the billing line's header name or its `cch=` spelled with an escape, or a second stamped `text` in the first `system`
-block). Each is refused before anything reaches the upstream, whether or not the request needs an edit, except the
-credit token, whose refusal depends on the leg's account: the relay refuses it as it builds the body of a leg toward
-such an account, so a leg behind a failover can refuse a body that an earlier leg sent. The splice of the account's
-uuid refuses a body without `metadata.user_id` the same way, a guard no client meets: an inference request without the
-member is refused as `client_contract` first, and a count request keeps its body as sent, since the public
-`count_tokens` schema has no `metadata` member. A billing line the strict decoder refuses for a lone surrogate escape is
-refused before anything reaches the upstream too, on a request whose line the relay restores. A body holding more than
-1,000,000 elements, each `[`, `{` and `,` outside a string, is refused before the relay parses it ([Compiled-in
-limits](installation.md#compiled-in-limits)). A body that nests deeper than the relay reads, or is not a JSON object, is
-`invalid_body` instead.
+cannot cut from a request toward another account than the token's issuer, where the router does not know both accounts
+to belong to one organization (carried twice, or spelled with an escape), a `cache_control` marker the pool's cache TTL
+policy cannot reach (a key on the marker's path spelled with an escape), a billing stamp the relay can neither check nor
+restamp (a key on its path, the billing line's header name or its `cch=` spelled with an escape, or a second stamped
+`text` in the first `system` block). Each is refused before anything reaches the upstream, whether or not the request
+needs an edit, except the credit token, whose refusal depends on the leg's account: the relay refuses it as it builds
+the body of a leg toward such an account, so a leg behind a failover can refuse a body that an earlier leg sent. The
+splice of the account's uuid refuses a body without `metadata.user_id` the same way, a guard no client meets: an
+inference request without the member is refused as `client_contract` first, and a count request keeps its body as sent,
+since the public `count_tokens` schema has no `metadata` member. A billing line the strict decoder refuses for a lone
+surrogate escape is refused before anything reaches the upstream too, on a request whose line the relay restores. A body
+holding more than 1,000,000 elements, each `[`, `{` and `,` outside a string, is refused before the relay parses it
+([Compiled-in limits](installation.md#compiled-in-limits)). A body that nests deeper than the relay reads, or is not a
+JSON object, is `invalid_body` instead.
 
 Five rows rest on the proxy listener's bounds ([proxy](installation.md#proxy)). A body that does not finish arriving
 within `proxy.body_read_seconds` of its authentication (60 by default) is `request_timeout`. A body past

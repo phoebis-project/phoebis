@@ -2599,22 +2599,30 @@ impl Relay {
         if let Some(key) = memory_key {
             self.memory.restore(key, (self.clock)()).await;
         }
-        // A credit token is good on the organization that issued it alone. A request that read no credit goes to its
-        // own account, so the token leaves the body unless both organizations are known and equal. An issuer that was
-        // replaced under its id has no known organization: the id names another account now. Both reads take one
-        // snapshot, so a reload between them cannot pair two registries.
-        let cut_credit_token = admitted.credit_token_member && selection.credit_unread && {
+        // A credit token is good on the organization that issued it alone. It stays on a request to the account that
+        // issued it, under the incarnation that issued it, whatever the router holds for that account. On each other
+        // request it stays only where both organizations are known and equal. Where an issuer was replaced under its
+        // id, the id names another account now. A served account that the registry replaced since its credential was
+        // read names no organization. The four reads take one snapshot, so a reload between them cannot pair two
+        // registries.
+        let cut_credit_token = admitted.credit_token_member && {
             let snapshot = self.router.snapshot();
-            let same_organization = credit
-                .filter(|issuer| {
-                    snapshot
-                        .holder(&issuer.account_id, issuer.incarnation)
-                        .is_some()
-                })
+            let issuer = credit.filter(|issuer| {
+                snapshot
+                    .holder(&issuer.account_id, issuer.incarnation)
+                    .is_some()
+            });
+            let served = snapshot
+                .holder(&account.id, account.incarnation)
+                .and_then(|_| snapshot.organization(&account.id));
+            let own = issuer.is_some_and(|issuer| {
+                issuer.account_id == account.id && issuer.incarnation == account.incarnation
+            });
+            let same_organization = issuer
                 .and_then(|issuer| snapshot.organization(&issuer.account_id))
-                .zip(snapshot.organization(&account.id))
+                .zip(served)
                 .is_some_and(|(issuer, served)| issuer == served);
-            !same_organization
+            !(own || same_organization)
         };
         // The body for this leg and what the editor added to it; the head is built per pass and reports its own.
         let build = |skip: &BTreeSet<Injected>| -> Built {

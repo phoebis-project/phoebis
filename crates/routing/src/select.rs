@@ -652,10 +652,6 @@ pub struct Selection {
     /// has seen no usage report, a landing on another account, the three turns and the turn whose body confirms the
     /// row's compaction.
     pub previous_row: Option<PreviousRow>,
-    /// Whether the request read no fallback credit by its kind: a keepalive probe, a non-portable request, a request
-    /// that follows the pin of a session with account state or a token count. The relay then sends a credit token only
-    /// to an account that the router knows to belong to the organization that issued it.
-    pub credit_unread: bool,
 }
 
 /// What a selection hands on from the pin row that stood ahead of it.
@@ -2181,7 +2177,6 @@ fn run(
         .filter(|_| request.portability == Portability::Hold)
         .map(|holder| holder.account_id.as_str());
     let bound_to = bound.and_then(|account_id| candidate_in(&eligible, account_id));
-    // Read once, so the credit's placement and the relay's cut of the token read the same kinds of request.
     let credit_unread = request.count
         || request.probe.is_some()
         || follows_bound
@@ -2342,7 +2337,6 @@ fn run(
                     request,
                     warmth,
                     previous_account.as_deref(),
-                    credit_unread,
                     &mut writes,
                     rec,
                 )),
@@ -2577,7 +2571,6 @@ fn run(
                     request,
                     warmth,
                     previous_account.as_deref(),
-                    credit_unread,
                     &mut writes,
                     rec,
                 )),
@@ -3142,7 +3135,6 @@ fn run(
             left,
             judged: None,
             previous_row: row_handed,
-            credit_unread,
         }),
         writes,
     )
@@ -7856,7 +7848,6 @@ fn fast_credits_row<'a>(
 /// account state, and a count, a probe and an auxiliary call leave the flag. `previous_landing` is the account step 1
 /// read the session's previous request landed on, which the selection names as `left` where it is another account
 /// than the pin's: a return to the pin after a turn elsewhere refers to a message the pin's account cannot find.
-/// `credit_unread` is the selection's own reading, since `follows_bound` is not in reach here.
 #[allow(clippy::too_many_arguments)]
 fn renew(
     state: &mut RoutingState,
@@ -7868,7 +7859,6 @@ fn renew(
     request: &SelectRequest,
     (verdict, cause): (Warmth, WarmthCause),
     previous_landing: Option<&str>,
-    credit_unread: bool,
     writes: &mut Vec<StateWrite>,
     rec: &mut Recorder,
 ) -> Selection {
@@ -7959,7 +7949,6 @@ fn renew(
             .map(String::from),
         judged: None,
         previous_row: row_handed,
-        credit_unread,
     }
 }
 
@@ -8136,8 +8125,7 @@ fn subscription_ended(snapshot: &RegistrySnapshot, account_id: &str, now: i64) -
 /// for, a request that `follows_bound` follows the pin of a session that holds account state as a count does, and the
 /// binding of a non-portable request is decided at the bind past the pin's idle expiry or its release at a client error
 /// ahead of this read or at step 3 behind it, whether it holds or a request bound by web search results alone leaves
-/// it, so none of them reads a credit. `credit_unread` is that reading, which the selection hands the relay as
-/// `Selection::credit_unread`.
+/// it, so none of them reads a credit. `credit_unread` is that reading.
 fn credit_candidate<'a>(
     request: &SelectRequest,
     credit_unread: bool,

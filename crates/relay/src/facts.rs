@@ -7,6 +7,7 @@ use phoebis_cch::TopLevelMembers;
 use phoebis_routing::Portability;
 use serde_json::Value;
 
+use crate::body::RepeatedMember;
 use crate::cache_ttl::CacheTtl;
 use crate::chains::Chains;
 use crate::credit::{digest_of, CreditDigest};
@@ -242,7 +243,7 @@ impl BodyFacts {
             markers_ttl_ms,
             portability: crate::portability::portable_of(&root),
             credit_digest: root
-                .get("fallback_credit_token")
+                .get(RepeatedMember::CreditToken.path())
                 .and_then(Value::as_str)
                 .map(digest_of),
         };

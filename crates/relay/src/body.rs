@@ -43,9 +43,9 @@ pub struct NativeEdit<'a> {
     /// What the TTL rewrite does to a body carrying no marker at all.
     pub markerless: Markerless,
     pub safeguards: SafeguardsEdit,
-    /// Cuts a top-level `fallback_credit_token` with one comma, for a request that reads no credit toward an account
-    /// that the router does not know to belong to the organization that issued the token. A member spelled twice or
-    /// with an escaped key refuses the request rather than travel.
+    /// Cuts a top-level `fallback_credit_token` with one comma, for a request that carries the token toward another
+    /// account than its issuer, unless the router knows both accounts to belong to one organization. A member spelled
+    /// twice or with an escaped key refuses the request rather than travel.
     pub cut_credit_token: bool,
     /// Admission's read of the client's stamp: a hash it checked, which the edit re-signs over the bytes it moves.
     /// The client's own placeholder (its unpatched paths send `00000`, which the server accepts) is none. Read once

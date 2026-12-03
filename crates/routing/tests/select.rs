@@ -3157,13 +3157,9 @@ fn a_portable_probe_on_its_pin_reads_no_credit_of_another_account() {
         panic!("expected a selection, got {:?}", d.result)
     };
     assert_eq!(
-        (
-            sel.account.id.as_str(),
-            sel.trace.renewed,
-            sel.credit_unread
-        ),
-        ("a", true, true),
-        "the probe warms the pin it was sent for and hands the relay a credit it never read"
+        (sel.account.id.as_str(), sel.trace.renewed),
+        ("a", true),
+        "the probe warms the pin it was sent for"
     );
     assert!(
         no_fact(line(&d.record, "pin"), "credit"),

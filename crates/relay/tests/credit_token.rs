@@ -790,6 +790,60 @@ async fn a_token_whose_issuer_was_replaced_under_its_id_is_cut() {
     up.shutdown().await;
 }
 
+#[tokio::test]
+async fn a_request_back_to_an_api_key_issuer_keeps_the_credit_token() {
+    let up = FakeUpstream::start(Vec::new()).await;
+    up.add_credential_rule(A, MESSAGES, json_200());
+    up.push_credential_rule(A, MESSAGES, rate_limited());
+    up.add_credential_rule(API_KEY, MESSAGES, json_200());
+    up.push_credential_rule(API_KEY, MESSAGES, refusal_stream(TOKEN));
+    let h = harness(&up, &[oauth("a", A, 0), api_key("k", API_KEY, 1)], pool()).await;
+    let session = fresh_session();
+    assert_eq!(
+        served(&h, turn(&session, None)).await.0,
+        "k",
+        "a's rate limit failed the turn over to k, whose refusal issues the token"
+    );
+    step_past_the_cooldown(&h);
+    assert_eq!(
+        h.router.snapshot().organization("k"),
+        None,
+        "no answer of k named an organization"
+    );
+
+    let mut bound = bound_turn(&bound_body(&credit_member()));
+    set_header(&mut bound, "x-claude-code-session-id", &session);
+    assert_eq!(
+        served(&h, bound).await.0,
+        "k",
+        "the session's pin binds the request to k, though a comes first"
+    );
+    assert!(
+        holds(&last_message(&up), TOKEN),
+        "the token stays on a request to the account that issued it"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_portable_request_that_lands_off_its_issuer_on_an_account_of_an_unknown_organization_goes_upstream_without_the_credit_token(
+) {
+    let up = upstream(refusal_stream(TOKEN)).await;
+    let h = harness(&up, &accounts(), pool()).await;
+    b_issues_the_token(&h).await;
+    up.push_credential_rule(B, MESSAGES, rate_limited());
+    assert_eq!(
+        served(&h, turn(&fresh_session(), Some(TOKEN))).await.0,
+        "a",
+        "b's rate limit failed the request that the token placed on b over to a"
+    );
+    assert!(
+        !holds(&last_message(&up), TOKEN),
+        "the token stays off an account that the router knows no organization for"
+    );
+    up.shutdown().await;
+}
+
 /// Two organization ids in the form the upstream's header gives them.
 const FIRST_ORGANIZATION: &str = "0a1b2c3d-4e5f-4a6b-8c7d-00000000000a";
 const SECOND_ORGANIZATION: &str = "0a1b2c3d-4e5f-4a6b-8c7d-00000000000b";
