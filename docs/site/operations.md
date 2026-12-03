@@ -392,11 +392,11 @@ Under the container, the same sequence is: read the changelog, take the backup (
 backup --to /var/lib/phoebis/backups/<name>`), fetch the new image, validate the mounted configuration with the new
 image (`docker compose run --rm phoebis check-config`, which reads the service's environment file and mounts), then
 `docker compose up -d`. The example `compose.yaml` names the tag `latest`, which each release that is not a prerelease
-moves, so `docker compose pull` fetches the new image. Where `compose.yaml` names a version, set its `image:` to the new
-version instead. Compose replaces the container, stopping the old one with the 40-second grace period, five seconds past
-the same 35-second shutdown budget, and the new binary migrates both databases on the volume as it opens them. `docker
-compose ps` reads `healthy` once `phoebis health` has read the router as ready, and `GET /admin/system` confirms the
-version.
+moves once its run has passed, so `docker compose pull` fetches the new image. Where `compose.yaml` names a version, set
+its `image:` to the new version instead. Compose replaces the container, stopping the old one with the 40-second grace
+period, five seconds past the same 35-second shutdown budget, and the new binary migrates both databases on the volume
+as it opens them. `docker compose ps` reads `healthy` once `phoebis health` has read the router as ready, and `GET
+/admin/system` confirms the version.
 
 A listener's certificate pair is read once at start, before the listener binds its port, and re-read on `phoebis tls
 reload`, which re-reads the paths the file named at start, so a moved path needs a restart. A renewal is: replace both

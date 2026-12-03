@@ -21,7 +21,9 @@ sudo install -m 0755 phoebis-<version>-x86_64-unknown-linux-musl/phoebis /usr/lo
 
 The archive is `phoebis-<version>-<target>.tar.gz` for the two targets `x86_64-unknown-linux-musl` and
 `aarch64-unknown-linux-musl`, and it holds `phoebis-<version>-<target>/phoebis` and `LICENSE`. `SHA256SUMS` is the one
-checksum file and lists both archives, so `--ignore-missing` checks the one you downloaded.
+checksum file and lists both archives, so `--ignore-missing` checks the one you downloaded. The one release that can
+lack an archive is a release whose run failed for a reason in its commit: it stays published with its tag, can carry
+some of its binaries or none, and its correction is the next patch version ([Releasing](development.md#releasing)).
 
 An operator who builds from source follows [Build](#build) instead.
 
@@ -152,11 +154,13 @@ WantedBy=multi-user.target
 
 ## Run the container
 
-Every release publishes `ghcr.io/phoebis-project/phoebis:<version>` for `linux/amd64` and `linux/arm64`. The image holds
-the binary alone: no shell, no configuration, no key, and no price table (the shipped one is compiled in). It runs as
-uid 65532, reads `/etc/phoebis/config.yaml` (`PHOEBIS_CONFIG` is set in the image, so `phoebis` needs no flag), keeps
-both databases under `/var/lib/phoebis`, and probes its own proxy listener with `phoebis health` every 30 seconds,
-which Docker reports as the container's health.
+Every release publishes `ghcr.io/phoebis-project/phoebis:<version>` for `linux/amd64` and `linux/arm64`. The one
+exception is a release whose run failed for a reason in its commit: it stays published with its tag, can lack that
+image, and its correction is the next patch version ([Releasing](development.md#releasing)). The image holds the binary
+alone: no shell, no configuration, no key, and no price table (the shipped one is compiled in). It runs as uid 65532,
+reads `/etc/phoebis/config.yaml` (`PHOEBIS_CONFIG` is set in the image, so `phoebis` needs no flag), keeps both
+databases under `/var/lib/phoebis`, and probes its own proxy listener with `phoebis health` every 30 seconds, which
+Docker reports as the container's health.
 
 `deploy/compose.yaml` and `deploy/config.container.yaml` are the example: the three listeners bind every interface
 inside the container, the proxy port is published on every host interface, and the admin and metrics ports on the

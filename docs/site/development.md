@@ -685,13 +685,16 @@ and no archive on the release. A failed guard builds nothing and pushes nothing,
 and its tag exist when the guard fails. A release whose run fails for a reason in its commit keeps its tag on that
 commit, and the correction ships as the next patch version, whether or not an image tag or an archive of the version is
 public: the repository is public, so GitHub serves the tag and its source archive from the publication on, and a reader
-who took them keeps that tree under the version. A release that the guard refuses for its prerelease mark is deleted
-alone, and its tag stays on its commit. A release is then created again for that tag with the right mark, and its
-publication starts a new run. A second start of the first run does not help, since that run reads the first event, and a
-changed mark starts no run. A manual dispatch (Actions, Release, Run workflow) is the dry run: it builds both platforms
-and runs the smoke checks without pushing. Run it on `main` after a change to one of the image's or the binary's inputs,
-since a pull request builds the amd64 side alone, and ahead of each release. The package is public, so a pull needs no
-login, and GitHub does not let a public package become private again. The image name is derived from the repository that
-runs the workflow, so a renamed repository publishes under its new name without a workflow change. A change that an
-operator sees writes its entry under `## Unreleased`, the first section of the [changelog](changelog.md), and step 2
-renames that heading to the version.
+who took them keeps that tree under the version. The same holds where the tag stands at a commit of another version: the
+guard refuses the release, the tag stays on that commit, and the next patch version is released from the right commit.
+The changelog section of the failed version stays as the tree at its tag holds it, and the next patch version gets a
+section of its own. A release that the guard refuses for its prerelease mark is deleted alone, and its tag stays on its
+commit. A release is then created again for that tag with the right mark, and its publication starts a new run. A second
+start of the first run does not help, since that run reads the first event, and a changed mark starts no run. Where
+GitHub refuses the second release for the kept tag, the release ships as the next patch version. A manual dispatch
+(Actions, Release, Run workflow) is the dry run: it builds both platforms and runs the smoke checks without pushing. Run
+it on `main` after a change to one of the image's or the binary's inputs, since a pull request builds the amd64 side
+alone, and ahead of each release. The package is public, so a pull needs no login, and GitHub does not let a public
+package become private again. The image name is derived from the repository that runs the workflow, so a renamed
+repository publishes under its new name without a workflow change. A change that an operator sees writes its entry under
+`## Unreleased`, the first section of the [changelog](changelog.md), and step 2 renames that heading to the version.
