@@ -2449,13 +2449,14 @@ function releaseReasonsOf(r: RequestLog, accountId: string): string[] {
   const account = accountById.get(accountId);
   const cooling = coolingAt(accountId, at, r.canonicalModel, fast);
   const overage = pool !== undefined && pool.overagePolicy !== 'allow' && inOverageAt(accountId, at);
-  const held = account === undefined
-    ? ['deleted']
-    : [
-        ...(pool === undefined || !serves(accountId, r.canonicalModel) ? ['unserved'] : []),
-        ...(enabledAt(account, at) ? [] : ['paused']),
-        ...(stateAt(account, at) === 'ready' ? [] : [stateAt(account, at)]),
-      ];
+  const held =
+    account === undefined
+      ? ['deleted']
+      : [
+          ...(pool === undefined || !serves(accountId, r.canonicalModel) ? ['unserved'] : []),
+          ...(enabledAt(account, at) ? [] : ['paused']),
+          ...(stateAt(account, at) === 'ready' ? [] : [stateAt(account, at)]),
+        ];
   return [
     ...held,
     ...(cooling === undefined ? [] : [cooling === 'fast' ? 'fast_rate_limit' : 'cooldown']),
