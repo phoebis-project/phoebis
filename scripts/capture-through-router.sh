@@ -26,7 +26,7 @@
 #     sudo -u phoebis \
 #       --preserve-env=PHOEBIS_ADMIN_SECRET,PHOEBIS_CAPTURE_API_KEY,PHOEBIS_CAPTURE_BASELINE,PHOEBIS_CAPTURE_OAUTH_KEY \
 #       scripts/capture-through-router.sh <binary> <output-dir> <config.yaml>
-#   A value behind `env` or on a command line is readable by each local user for the length of the run, and sudo
+#   A value behind `env` or on an argument list is readable by each local user for the length of the run, and sudo
 #   drops each variable that the list leaves out. The baseline's name leaves the list where the run names none.
 # - Each run mounts a private tmpfs over the client state root (/tmp/cc-capture), the path that
 #   scripts/capture-baseline.sh's header pins, so the fixture bodies keep that path (and its cfg-<name> children) in
