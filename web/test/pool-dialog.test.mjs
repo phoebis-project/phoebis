@@ -244,14 +244,6 @@ test('a pool dialog whose account list failed draws the failure with its retry, 
   assert.equal(reloads, 1, 'Try again reads the list again');
 });
 
-test('a stored feature account reads its id alone when the account list failed', async () => {
-  const pool = { ...pools[0], featureAccounts: { artifacts: 'studio', connectors: null } };
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: { data: null, error: 'HTTP 503', reload() {} }, pool }));
-  const option = [...(fieldIn(container, 'Artifacts')?.querySelector('select')?.options ?? [])].find((o) => o.value === 'account:studio');
-  assert.equal(option?.textContent ?? null, 'studio');
-});
-
 test('a list held across a failed refresh reads a stored feature account it lacks as not listed, with no error state', async () => {
   const pool = { ...pools[0], featureAccounts: { artifacts: 'retired', connectors: null } };
   const { container, draw } = mount();

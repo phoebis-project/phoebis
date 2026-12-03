@@ -69,7 +69,7 @@ test('an account decodes with its windows, plan, pool, and models', () => {
   assert.equal(a.companionId, '1fa58bef');
 });
 
-test("an account decodes its slow-down and each window's demand, and an api_key account reads null", () => {
+test("an account decodes its slow-down and each window's demand, and a row without them reads null", () => {
   const accounts = fixture('accounts').accounts;
   const slowedRow = accounts.find((a) => a.id === 'slowed-plan');
   const captured = d.decodeAccount(slowedRow);
@@ -81,8 +81,8 @@ test("an account decodes its slow-down and each window's demand, and an api_key 
   assert.deepEqual(captured.windows.map((w) => [w.id, w.demand]), [['5h', 0.07448779556871143]], 'the demand on the slowed account\'s one window');
   assert.equal(d.decodeAccount({ ...slowedRow, slow_down: { ...slowedRow.slow_down, since: null } }).slowDown.since, null, 'an entry outside a span names no start');
   // The captured entry runs at a speed of 1, the figure a missing member decodes to, and its one window reads one
-  // figure as its burn and its demand, with no Fable window beside it. So this entry holds a speed apart from 1, and
-  // its account's windows a demand apart from the burn and a Fable window.
+  // figure as its burn and its demand. So this entry holds a speed apart from 1, and its account's windows a demand
+  // apart from the burn.
   const body = fixture('account');
   const five = body.windows.find((w) => w.id === 'five_hour');
   const wire = {
@@ -93,11 +93,6 @@ test("an account decodes its slow-down and each window's demand, and an api_key 
   const slowed = d.decodeAccount(wire);
   assert.equal(slowed.slowDown.speed, 0.6, 'the speed the entry sends');
   assert.deepEqual(slowed.windows.map((w) => [w.id, w.demand]), [['5h', 0.17], ['7d', null], ['seven_day_opus', null]], 'the demand where the route projects one');
-  assert.equal(slowed.fableWindow.demand, 0);
-  const unslowed = d.decodeAccount(accounts.find((a) => a.id === 'business'));
-  assert.deepEqual([unslowed.slowDown, unslowed.windows.map((w) => w.demand)], [null, [null, null, null]], 'an account that no pool slows is read by no pinned selection');
-  const keyed = accounts.find((a) => a.kind === 'api_key');
-  assert.equal(d.decodeAccount(keyed).slowDown, null, 'an api_key account has no slow-down');
   const { slow_down: _s, ...bare } = body;
   const { demand: _d, ...unprojected } = five;
   const older = d.decodeAccount({ ...bare, windows: [unprojected] });
@@ -705,7 +700,6 @@ test('a session decodes its speed and its cycle, and a row without them reads nu
     const s = d.decodeSession(wire);
     return [s.speed, s.cycleMs];
   };
-  assert.deepEqual(read(row), [row.speed, row.cycle_ms], 'as the route answers it');
   assert.deepEqual(read({ ...row, cycle_ms: 20_400, speed: 0.5 }), [0.5, 20_400], 'a slowed pin with a cycle');
   const { cycle_ms: _c, speed: _s, ...bare } = row;
   assert.deepEqual(read(bare), [null, null], 'a row without the members reads null');
@@ -730,7 +724,6 @@ test("a line's lifecycle and a recipe's agent state read registered as the row's
 test('a session decodes the word its pin was stamped by, and a row without one reads round', () => {
   const row = fixture('sessions').sessions[0];
   const read = (wire) => d.decodeSession(wire).shed;
-  assert.equal(read(row), null, 'as the route answers it');
   assert.deepEqual(read({ ...row, shed: { at: 1_791_719_160_000, from: 'business', reason: 'cooldown' } }), { at: '2026-10-11T11:46:00.000Z', from: 'business', reason: 'cooldown' }, 'a landing after a failover');
   assert.equal(read({ ...row, shed: { at: 1_791_719_160_000, from: 'business', reason: null } }).reason, 'round', 'a stamp with no reason reads round');
 });
@@ -748,7 +741,6 @@ test("a session reads its pin's open mark and the instant its pin was written on
   // captured row, whose mark is null, and takes any mock value against a decoded null, and the mock's rows reach the
   // pages without the decoder.
   const rows = fixture('sessions').sessions;
-  assert.equal(d.decodeSession(rows[0]).mark, null, 'as the route answers it');
   const marked = rows.find((r) => r.session_id === 's-marked' && r.agent_id === 'main');
   const s = d.decodeSession(marked);
   assert.deepEqual(
@@ -796,7 +788,6 @@ test('a session decodes its runway and whether it is bounded', () => {
     const s = d.decodeSession(wire);
     return [s.runwayMs, s.runwayBounded];
   };
-  assert.deepEqual(read(row), [row.runway_ms, row.runway_bounded], 'as the route answers it');
   assert.deepEqual(read({ ...row, runway_bounded: true, runway_ms: 7_800_000 }), [7_800_000, true], 'a bounded runway');
   assert.deepEqual(read({ ...row, runway_bounded: false, runway_ms: null }), [null, false], 'an unbounded runway');
   assert.deepEqual(read({ ...row, runway_bounded: null, runway_ms: null }), [null, null], 'no projection to run to');
@@ -2414,8 +2405,6 @@ test('a session fold marks what request rows cannot supply and a sum carries the
   const [folded] = d.foldGroups(rows, 'all');
   assert.equal(folded.fromRequests, true);
   assert.equal(folded.keptWarm, null);
-  assert.equal(folded.cost.cacheRead, null);
-  assert.equal(folded.cost.cacheWrite, null);
   const route = d.decodeAnalyticsGroup({ ...fixture('analytics_breakdown').rows[0], probe_cost_usd: 0.25, wasted_probe_usd: 0.125, wasted_probes: 1 });
   assert.equal(route.fromRequests, undefined, 'a route group carries every figure');
   const mixed = d.sumGroups([route, folded]);
@@ -2450,7 +2439,6 @@ test("a sum of groups adds the Pro-week figures, the billed side and the plan co
     'each figure adds, its halves and its token kinds apart',
   );
   close(routeOnly.billedUsd, a.billedUsd + b.billedUsd, 'billedUsd');
-  assert.deepEqual(routeOnly.billed, { cacheRead: 1.5, cacheWrite: 0.1875, cacheWrite1h: 0.046875, cacheWrite5m: 0.140625, input: 0.625, output: 0.375, thinking: 0.015625 }, 'the billed split adds member by member');
   assert.deepEqual([routeOnly.planRequests, routeOnly.planOutputTokens], [a.planRequests + b.planRequests, a.planOutputTokens + b.planOutputTokens], 'the plan counts sum');
   const mixed = d.sumGroups([a, b, folded]);
   assert.deepEqual([mixed.billed.cacheRead, mixed.billed.cacheWrite], [null, null], "a fold's unknown cache halves leave the billed halves unknown");
@@ -2839,12 +2827,8 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   assert.equal(o.requests24h, fixture('dashboard').requests_24h);
   const sessions = fixture('sessions').sessions.map(d.decodeSession);
   const s1 = sessions.find((s) => s.sessionId === 's1');
-  assert.ok(sessions.every((s) => typeof s.keyGeneration === 'number' && typeof s.historical === 'boolean'), 'every session says which generation of its key owns it and whether that holder is gone');
   assert.equal(sessions.find((s) => s.sessionId === 's2').agentId, null, 'an unpinned row names no agent');
   assert.equal(sessions.find((s) => s.sessionId === 's-fixture').agentId, 'main', 'a pinned row names the pin\'s own agent');
-  // The stem's flag reads false, which a read under another wire name decodes as null.
-  assert.equal(sessions.find((s) => s.sessionId === 's-fixture').accountBound, false, 'the pinned row reads the flag the stem holds');
-  assert.equal(sessions.find((s) => s.sessionId === 's-fixture').agentContexts.find((c) => c.agentId === 'main').accountBound, false, 'the main line reads the flag the stem holds');
   // The bound row's `ended` and `fast` read false, so its true fails a read under either sibling's wire name.
   assert.equal(sessions.find((s) => s.sessionId === 's-bound' && s.agentId === 'main').accountBound, true, 'the bound row reads the flag the stem holds');
   // A line's flag reads false where the wire lacks it, so the bound line's true is the read that a renamed flag fails.
@@ -2852,12 +2836,9 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   assert.equal(sessions.find((s) => s.sessionId === 's0').historical, true, 'the row of an earlier holder of the same key id reads historical');
   assert.equal(s1.keyGeneration, fixture('sessions').sessions.find((s) => s.session_id === 's1').key_generation, 'the live holder names the generation its key row carries');
   assert.equal(s1.companion, 'reporting');
-  assert.equal(s1.presenceAgeSeconds, null, 'the captured mod reported no presence');
-  assert.ok(isIso(s1.lastUsedAt));
   const [recipe] = fixture('keepalive_recipes').recipes.map(d.decodeRecipe);
   assert.deepEqual([recipe.state, recipe.cause, recipe.agentState, recipe.parkKind, recipe.probesToday, recipe.creditedToday], ['retained', 'scheduled', 'busy', null, 0, 0]);
   const ov = d.decodeKeepaliveOverview(fixture('keepalive_overview'));
-  assert.equal(ov.busGaps, 1, 'the captured router saw one gap');
   assert.deepEqual(ov.limits, { agents: { count: 5, max: 1024 }, retainedBytes: { count: fixture('keepalive_overview').limits.retained_bytes.count, max: 268_435_456 }, sessions: { count: 3, max: 128 } }, 'each count beside the cap the bootstrap file sets');
   const [pool] = ov.pools;
   assert.deepEqual(

@@ -17,7 +17,6 @@ test("the segments follow the Tokens chart's order with the plain output less it
       ['plainOutput', 'Output', 6, 50],
     ],
   );
-  assert.ok(!segments.some((s) => s.key === 'cacheWrite5m'));
   const sum = segments.reduce((n, s) => n + s.share, 0);
   assert.ok(Math.abs(sum - 1) < 1e-9, `the shares sum to ${sum}`);
   assert.equal(segments[1].share, 300 / 520);

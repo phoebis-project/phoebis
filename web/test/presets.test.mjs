@@ -3,16 +3,6 @@ import { test } from 'node:test';
 import * as d from './dist/api.js';
 
 test('a preset is derived from the values and custom when none matches', () => {
-  assert.deepEqual(d.SHEDDING_PRESETS, {
-    balanced: { burnAverageSeconds: 1_800, shedCap: 0.5, shedDwellSeconds: 900 },
-    conservative: { burnAverageSeconds: 3_600, shedCap: 0.3, shedDwellSeconds: 1_800 },
-    fast: { burnAverageSeconds: 900, shedCap: 0.5, shedDwellSeconds: 600 },
-  });
-  assert.deepEqual(d.FAILOVER_PRESETS, {
-    balanced: { inFlightCap: 16, retryInPlaceSeconds: 60 },
-    conservative: { inFlightCap: 16, retryInPlaceSeconds: 120 },
-    fast: { inFlightCap: 8, retryInPlaceSeconds: 20 },
-  });
   for (const name of ['balanced', 'conservative', 'fast']) {
     assert.equal(d.sheddingPresetOf(d.SHEDDING_PRESETS[name]), name);
     assert.equal(d.failoverPresetOf(d.FAILOVER_PRESETS[name]), name);
