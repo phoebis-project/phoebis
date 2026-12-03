@@ -2249,6 +2249,18 @@ async fn a_flush_saves_an_unanswered_probe_with_what_its_credit_and_its_settleme
         r.view("main"),
         "the restarted engine's view of the agent equals the first engine's"
     );
+    // The save held the session attended, so for one lease length behind the load busy main keeps its word on the
+    // session's row, its place in the busy count and the summary's state, though the load restores it silent.
+    assert_eq!(
+        (
+            lifecycle_of(&second, "session", "main"),
+            second.agent_counts().busy,
+            serde_json::to_value(second.sessions()[0].keepalive.state).unwrap(),
+        ),
+        (Some(Lifecycle::Busy), 1, json!("busy")),
+        "{:?}",
+        second.sessions()
+    );
 }
 
 /// A released record's leave rides its saved row, so a restart restores the record with it and the first tick past

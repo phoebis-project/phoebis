@@ -499,6 +499,22 @@ async fn a_busy_agent_of_a_session_whose_lease_ran_out_reads_unknown_and_leaves_
     );
 }
 
+/// The rig registers the session and sends no request, so main is busy awaiting its first real request, the record
+/// that reads `registered` while the mod reports. Behind the lapse of the lease main reads `unknown`, where a silent
+/// arm read after the registered one leaves it `registered`.
+#[tokio::test]
+async fn a_registered_main_of_a_session_whose_lease_ran_out_reads_unknown() {
+    let mut r = rig(RigSpec::default()).await;
+    r.advance(r.lease_ms());
+    r.step().await;
+    assert_eq!(
+        r.lifecycle("main"),
+        Some(Lifecycle::Unknown),
+        "{:?}",
+        r.engine.sessions()
+    );
+}
+
 /// Main's word stands on the row whether or not a recipe stands, so a registered main that reports `idle` before any
 /// request reads `idle` beside an empty summary. A state report leaves the reason at `AwaitingRequest`, so main's word
 /// reads `idle` here, where a word read from the reason alone would read `registered`.

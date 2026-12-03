@@ -56,7 +56,8 @@ pub struct RecipeView {
     pub account_id: Option<String>,
     pub agent_id: String,
     /// The agent's lifecycle word, `registered` for a record busy awaiting a real request since it registered or
-    /// started again, and `unknown` for a busy record of a session whose lease ran out, until the mod reports again.
+    /// started again. `unknown` reads for a record that the mod reported unknown, and for a busy record of a session
+    /// whose lease ran out until the mod reports again.
     pub agent_state: Lifecycle,
     pub cause: Reason,
     pub credited_today: u64,
