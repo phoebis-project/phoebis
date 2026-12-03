@@ -736,7 +736,7 @@ test("a re-pair of a held account clears the row's limit resets and moves the re
   }
 });
 
-test("the first poll behind a rate-limited account's confirm lands a run of one 429 and a hold of two minutes from its attempt", async () => {
+test("the first poll behind a rate-limited account's confirm lands a run of one 429 and a hold of two minutes from its attempt and writes the backoff's start", async () => {
   // The case holds the clock the mock reads at a fixed instant and steps it past the first poll's few seconds, so the
   // list read that lands the poll attempts it at 12:00:02.200. Secondary's usage endpoint answers it 429, and the
   // usage service's hold after a first 429 is two minutes.
@@ -753,6 +753,12 @@ test("the first poll behind a rate-limited account's confirm lands a run of one 
     assert.deepEqual(
       [usage.heldUntil, usage.poll?.nextAttemptAt, usage.poll?.rateLimitedInARow, usage.poll?.lastOutcome],
       ['2026-10-14T12:02:02.200Z', '2026-10-14T12:02:02.200Z', 1, 'rate_limited'],
+    );
+    const { rows } = await api.listRoutingLog({ accountIds: ['secondary'], from: '2026-10-14T12:00:00.000Z', kinds: ['poll_backoff_started'], to: '2026-10-14T12:05:00.000Z' });
+    assert.deepEqual(
+      rows.map((e) => [e.at, e.detail]),
+      [['2026-10-14T12:00:02.200Z', { attempts: 1, endpoint: 'usage', last_clean_poll_at: null, next_attempt_at: Date.parse('2026-10-14T12:02:02.200Z'), reason: '429' }]],
+      'the run that the 429 opens writes its start',
     );
   } finally {
     Date.now = wall;

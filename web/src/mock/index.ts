@@ -856,7 +856,8 @@ export class MockApi implements Api {
    * resumes read the list at once on a live clock. A row that lost its credential since the confirm takes none, since
    * the router's poll and its token manager read no such account. An account whose usage endpoint rate-limits it takes
    * the standing a first 429 leaves where the confirm dropped the usage service's entry: a run of one 429 from the
-   * attempt, no clean read and the hold to the ladder's first step, while its row keeps the reading the router holds.
+   * attempt, no clean read and the hold to the ladder's first step, while its row keeps the reading the router holds
+   * and the routing log takes the run's start.
    */
   private landFirstPolls() {
     const at = mockClock.now();
@@ -869,6 +870,7 @@ export class MockApi implements Api {
       if (USAGE_RATE_LIMITED_IDS.has(id)) {
         const hold = iso(at + FIRST_BACKOFF_MS);
         this.putAccount({ ...a, usage: a.usage && { ...a.usage, ...rateLimitedPoll({ backoffSince: read, inARow: 1, lastAttemptAt: read, lastCleanAt: null, nextAttemptAt: hold }) } });
+        this.writeEvent('poll_backoff_started', id, null, at, { attempts: 1, endpoint: 'usage', last_clean_poll_at: null, next_attempt_at: at + FIRST_BACKOFF_MS, reason: '429' });
         continue;
       }
       const usage = a.usage && { ...a.usage, error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) };
