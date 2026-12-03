@@ -125,8 +125,8 @@ impl<'a> AttemptFacts<'a> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Priced {
     /// The price revision in force at `at` over the five counts at the selected cells, `None` for a model it lacks.
-    /// A client classifier call under the plan reads the zero split on any model. A web search's fee stands in no
-    /// member of `Priced`: each reader adds it to the split that it holds.
+    /// A client classifier call under the plan reads the zero split on any model. `price_row` sets no fee of a web
+    /// search: each reader adds it to the split that it holds.
     pub usd: Option<CostSplit>,
     /// The shares of the account tier's windows for `Funding::Plan` with an account tier the cost revision sizes,
     /// else `None`.

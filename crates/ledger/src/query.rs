@@ -4457,8 +4457,8 @@ fn price_group(
 }
 
 /// A stored row's totals as a group of a priced SQL sum answers them, the dollars and the Pro-week figure of each of
-/// its parts priced through `priced` and added up: a probe row's dollars alone, and every other row's requests and
-/// tokens once, from the row.
+/// its parts priced through `priced`, the dollars with the fee of the part's web searches, and added up: a probe row's
+/// dollars alone, and every other row's requests and tokens once, from the row.
 fn row_totals(
     row: &RollupRow,
     sides: &Sides,
@@ -5718,8 +5718,10 @@ impl BurnSums {
 /// `BurnSums::add_tiers` reads them, so a bucket with tokens and no plan row reads 0 on every tier and only an idle
 /// bucket reads `None` on every one. A bucket holding a row the table cannot price answers `None` on that window and
 /// in each entry that row latched, whichever row came first, and a row with no token has nothing to price and leaves
-/// every figure as the other rows set it. The dollars and the shares are `price_request`'s, which a session's totals
-/// price through too, so a session's spend and its burn series price one way.
+/// every figure as the other rows set it. The shares are `price_request`'s, and the dollars are `price_request`'s and
+/// the fee of `searches` at the revision in force at the key's instant, where that revision lists the row's model. A
+/// session's totals price through `price_request` too and its burn passes no search, so a session's spend and its burn
+/// series price one way.
 pub(crate) fn price_usage(
     point: &mut BurnSums,
     prices: &PriceRevisions,

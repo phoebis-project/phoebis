@@ -792,8 +792,8 @@ fn usage_json(last: Option<&AttemptRecord>) -> RequestUsage {
     }
 }
 
-/// The total of `price_row`'s dollars for the attempt, `None` for an attempt without usage, whose zero counts on a
-/// listed model would read as a priced zero.
+/// The total of the attempt's priced split, `price_row`'s dollars with the fee of the attempt's web searches where the
+/// caller set it, `None` for an attempt without usage, whose zero counts on a listed model would read as a priced zero.
 fn estimated_usd(a: &AttemptRecord, priced: &Priced) -> Option<f64> {
     a.has_usage()
         .then(|| priced.usd.as_ref().map(CostSplit::total))
