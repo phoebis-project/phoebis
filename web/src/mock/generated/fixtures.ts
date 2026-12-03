@@ -2550,7 +2550,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "cache_write_5m": 400,
             "output": 200,
             "thinking": 80,
-            "uncached_input": 3000,
+            "uncached_input": 2000,
             "web_fetch": 0,
             "web_search": 0
           },
@@ -2559,16 +2559,16 @@ export const FIXTURES: Record<string, Fixture> = {
             "cache_write": 0.001,
             "cache_write_1h": 0,
             "cache_write_5m": 0.001,
-            "input": 0.006,
+            "input": 0.004,
             "output": 0.002,
             "thinking": 0.0008
           },
-          "cost_usd": 0.0092,
+          "cost_usd": 0.0072,
           "errors": {},
           "refused": 0,
           "refusals": {},
           "cache_miss_reasons": {
-            "none": 3
+            "none": 2
           },
           "cache_miss_reason_hits": {},
           "input_transformations": {},
@@ -2866,7 +2866,7 @@ export const FIXTURES: Record<string, Fixture> = {
               0,
               0,
               0,
-              3,
+              2,
               0,
               0,
               0,
@@ -2970,7 +2970,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 3,
           "plan_output_tokens": 200,
-          "cost_equivalent": 0.00006033333333333333,
+          "cost_equivalent": 0.000047,
           "cache_equivalent": {
             "read": 3.3333333333333335e-7,
             "write": 0.000006666666666666667
@@ -2992,7 +2992,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "thinking": 0
           },
           "equivalent_split": {
-            "input": 0.000039999999999999996,
+            "input": 0.000026666666666666667,
             "cache_read": 3.3333333333333335e-7,
             "cache_write": 0.000006666666666666667,
             "output": 0.000013333333333333333,
@@ -3986,7 +3986,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "cache_write_5m": 400,
             "output": 200,
             "thinking": 80,
-            "uncached_input": 3000,
+            "uncached_input": 2000,
             "web_fetch": 0,
             "web_search": 0
           },
@@ -3995,16 +3995,16 @@ export const FIXTURES: Record<string, Fixture> = {
             "cache_write": 0.001,
             "cache_write_1h": 0,
             "cache_write_5m": 0.001,
-            "input": 0.006,
+            "input": 0.004,
             "output": 0.002,
             "thinking": 0.0008
           },
-          "cost_usd": 0.0092,
+          "cost_usd": 0.0072,
           "errors": {},
           "refused": 0,
           "refusals": {},
           "cache_miss_reasons": {
-            "none": 3
+            "none": 2
           },
           "cache_miss_reason_hits": {},
           "input_transformations": {},
@@ -4302,7 +4302,7 @@ export const FIXTURES: Record<string, Fixture> = {
               0,
               0,
               0,
-              3,
+              2,
               0,
               0,
               0,
@@ -4404,12 +4404,12 @@ export const FIXTURES: Record<string, Fixture> = {
           "wasted_probe_usd": 0,
           "wasted_probe_reasons": {},
           "cost_shares": {
-            "five_hour": 0.000022625,
-            "seven_day": 0.000006033333333333334
+            "five_hour": 0.000017625,
+            "seven_day": 0.0000047
           },
           "plan_requests": 3,
           "plan_output_tokens": 200,
-          "cost_equivalent": 0.00006033333333333333,
+          "cost_equivalent": 0.000047,
           "cache_equivalent": {
             "read": 3.3333333333333335e-7,
             "write": 0.000006666666666666667
@@ -4431,7 +4431,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "thinking": 0
           },
           "equivalent_split": {
-            "input": 0.000039999999999999996,
+            "input": 0.000026666666666666667,
             "cache_read": 3.3333333333333335e-7,
             "cache_write": 0.000006666666666666667,
             "output": 0.000013333333333333333,
@@ -5900,7 +5900,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "cache_write_5m": 4000,
             "output": 2200,
             "thinking": 880,
-            "uncached_input": 22100,
+            "uncached_input": 21100,
             "web_fetch": 0,
             "web_search": 0
           },
@@ -5909,11 +5909,11 @@ export const FIXTURES: Record<string, Fixture> = {
             "cache_write": 0.011000000000000003,
             "cache_write_1h": 0,
             "cache_write_5m": 0.011000000000000003,
-            "input": 0.04820000000000002,
+            "input": 0.04620000000000002,
             "output": 0.024000000000000007,
             "thinking": 0.009600000000000001
           },
-          "cost_usd": 0.08537500000000003,
+          "cost_usd": 0.08337500000000003,
           "errors": {
             "stream_incomplete": 1,
             "upstream_502": 1
@@ -5924,7 +5924,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "guardrail_blocked": 1
           },
           "cache_miss_reasons": {
-            "none": 20,
+            "none": 19,
             "not_requested": 1,
             "pending": 1
           },
@@ -6228,7 +6228,7 @@ export const FIXTURES: Record<string, Fixture> = {
               0,
               0,
               0,
-              22,
+              21,
               0,
               0,
               0,
@@ -8539,19 +8539,19 @@ export const FIXTURES: Record<string, Fixture> = {
           "group": "runway-plan",
           "unit": "window_share",
           "usd": 0,
-          "plan_usd": 0.0092,
-          "five_hour_share": 0.000022625,
-          "seven_day_share": 0.000006033333333333334,
+          "plan_usd": 0.0072,
+          "five_hour_share": 0.000017625,
+          "seven_day_share": 0.0000047,
           "model_week_share": null,
           "equivalent_by_tier": {
-            "default_claude_ai": 0.00006033333333333333,
-            "default_claude_max_20x": 0.000006033333333333334,
-            "default_claude_max_5x": 0.000012066666666666667
+            "default_claude_ai": 0.000047,
+            "default_claude_max_20x": 0.0000047,
+            "default_claude_max_5x": 0.0000094
           },
           "five_hour_equivalent_by_tier": {
-            "default_claude_ai": 0.0004525,
-            "default_claude_max_20x": 0.000022625,
-            "default_claude_max_5x": 0.0000905
+            "default_claude_ai": 0.0003525,
+            "default_claude_max_20x": 0.000017625,
+            "default_claude_max_5x": 0.0000705
           },
           "fable_equivalent_by_tier": {
             "default_claude_ai": 0,
@@ -8560,8 +8560,8 @@ export const FIXTURES: Record<string, Fixture> = {
           },
           "unpriced": false,
           "cached_tokens": 1000,
-          "tokens": 4600,
-          "uncached_tokens": 3000
+          "tokens": 3600,
+          "uncached_tokens": 2000
         },
         {
           "at": 1791633600000,
@@ -11667,7 +11667,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "cache_write_5m": 400,
                 "output": 200,
                 "thinking": 80,
-                "uncached_input": 3000,
+                "uncached_input": 2000,
                 "web_fetch": 0,
                 "web_search": 0
               },
@@ -11676,16 +11676,16 @@ export const FIXTURES: Record<string, Fixture> = {
                 "cache_write": 0.001,
                 "cache_write_1h": 0,
                 "cache_write_5m": 0.001,
-                "input": 0.006,
+                "input": 0.004,
                 "output": 0.002,
                 "thinking": 0.0008
               },
-              "cost_usd": 0.0092,
+              "cost_usd": 0.0072,
               "errors": {},
               "refused": 0,
               "refusals": {},
               "cache_miss_reasons": {
-                "none": 3
+                "none": 2
               },
               "cache_miss_reason_hits": {},
               "input_transformations": {},
@@ -11983,7 +11983,7 @@ export const FIXTURES: Record<string, Fixture> = {
                   0,
                   0,
                   0,
-                  3,
+                  2,
                   0,
                   0,
                   0,
@@ -12087,7 +12087,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 3,
               "plan_output_tokens": 200,
-              "cost_equivalent": 0.00006033333333333333,
+              "cost_equivalent": 0.000047,
               "cache_equivalent": {
                 "read": 3.3333333333333335e-7,
                 "write": 0.000006666666666666667
@@ -12109,7 +12109,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "thinking": 0
               },
               "equivalent_split": {
-                "input": 0.000039999999999999996,
+                "input": 0.000026666666666666667,
                 "cache_read": 3.3333333333333335e-7,
                 "cache_write": 0.000006666666666666667,
                 "output": 0.000013333333333333333,
@@ -15589,7 +15589,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "cache_write_5m": 400,
                 "output": 200,
                 "thinking": 80,
-                "uncached_input": 3000,
+                "uncached_input": 2000,
                 "web_fetch": 0,
                 "web_search": 0
               },
@@ -15598,16 +15598,16 @@ export const FIXTURES: Record<string, Fixture> = {
                 "cache_write": 0.001,
                 "cache_write_1h": 0,
                 "cache_write_5m": 0.001,
-                "input": 0.006,
+                "input": 0.004,
                 "output": 0.002,
                 "thinking": 0.0008
               },
-              "cost_usd": 0.0092,
+              "cost_usd": 0.0072,
               "errors": {},
               "refused": 0,
               "refusals": {},
               "cache_miss_reasons": {
-                "none": 3
+                "none": 2
               },
               "cache_miss_reason_hits": {},
               "input_transformations": {},
@@ -15905,7 +15905,7 @@ export const FIXTURES: Record<string, Fixture> = {
                   0,
                   0,
                   0,
-                  3,
+                  2,
                   0,
                   0,
                   0,
@@ -16007,12 +16007,12 @@ export const FIXTURES: Record<string, Fixture> = {
               "wasted_probe_usd": 0,
               "wasted_probe_reasons": {},
               "cost_shares": {
-                "five_hour": 0.000022625,
-                "seven_day": 0.000006033333333333334
+                "five_hour": 0.000017625,
+                "seven_day": 0.0000047
               },
               "plan_requests": 3,
               "plan_output_tokens": 200,
-              "cost_equivalent": 0.00006033333333333333,
+              "cost_equivalent": 0.000047,
               "cache_equivalent": {
                 "read": 3.3333333333333335e-7,
                 "write": 0.000006666666666666667
@@ -16034,7 +16034,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "thinking": 0
               },
               "equivalent_split": {
-                "input": 0.000039999999999999996,
+                "input": 0.000026666666666666667,
                 "cache_read": 3.3333333333333335e-7,
                 "cache_write": 0.000006666666666666667,
                 "output": 0.000013333333333333333,
@@ -16829,9 +16829,9 @@ export const FIXTURES: Record<string, Fixture> = {
     "route": "GET /admin/dashboard",
     "body": {
       "requests_24h": 23,
-      "tokens_24h": 49100,
+      "tokens_24h": 48100,
       "tokens_cached_24h": 19500,
-      "cost_24h": 0.08892499999999999,
+      "cost_24h": 0.08692499999999999,
       "billed_24h": 0.0178,
       "equivalent_24h": null,
       "error_rate_24h": 0.08695652173913043,
@@ -17082,12 +17082,12 @@ export const FIXTURES: Record<string, Fixture> = {
         {
           "at": 1791720000000,
           "billed": 0.0036,
-          "cost": 0.022949999999999998,
+          "cost": 0.020949999999999996,
           "equivalent": null,
           "errors": 1,
           "refused": 0,
           "requests": 8,
-          "tokens": 12900
+          "tokens": 11900
         }
       ],
       "sessions": {
@@ -18879,15 +18879,15 @@ export const FIXTURES: Record<string, Fixture> = {
           "pool_guardrails": [],
           "usage_7d": {
             "billed_usd": 0,
-            "cost_usd": 0.0092,
-            "equivalent": 0.000060333333333333334,
+            "cost_usd": 0.0072,
+            "equivalent": 0.000047,
             "requests": 3,
-            "tokens": 4600
+            "tokens": 3600
           },
           "lifetime": {
             "billed_usd": 0,
-            "cost_usd": 0.0092,
-            "equivalent": 0.000060333333333333334,
+            "cost_usd": 0.0072,
+            "equivalent": 0.000047,
             "requests": 3
           }
         },
@@ -20379,9 +20379,9 @@ export const FIXTURES: Record<string, Fixture> = {
             "connectors": null
           },
           "body_capture_hours": 0,
-          "created_at": 1791721000000,
-          "updated_at": 1791721000000,
-          "revision": 6189767511104,
+          "created_at": 1791720160000,
+          "updated_at": 1791720160000,
+          "revision": 6189766671104,
           "members": [
             {
               "account_id": "runway-plan",
@@ -20450,9 +20450,9 @@ export const FIXTURES: Record<string, Fixture> = {
           ],
           "status": "active",
           "requests_24h": 3,
-          "cost_24h": 0.0092,
+          "cost_24h": 0.0072,
           "billed_24h": 0,
-          "equivalent_24h": 0.000060333333333333334,
+          "equivalent_24h": 0.000047,
           "active_pins": 1,
           "traffic_24h": [
             {
@@ -20675,10 +20675,10 @@ export const FIXTURES: Record<string, Fixture> = {
               "at": 1791720000000,
               "requests": 3,
               "failed": 0,
-              "tokens": 4600,
-              "cost_usd": 0.0092,
+              "tokens": 3600,
+              "cost_usd": 0.0072,
               "billed_usd": 0,
-              "equivalent": 0.000060333333333333334
+              "equivalent": 0.000047
             }
           ],
           "guardrails": [],
@@ -29582,102 +29582,6 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 42,
-          "at": 1791721000000,
-          "kind": "registry_changed",
-          "account_id": null,
-          "key_id": null,
-          "pool_id": "runway",
-          "session_id": null,
-          "agent_id": null,
-          "model": null,
-          "request_id": null,
-          "actor": "admin",
-          "detail": {
-            "kind": "pool_members_set",
-            "target": "runway",
-            "diff": {
-              "members": [
-                {
-                  "account_id": "runway-plan",
-                  "priority": 0,
-                  "budget_daily_usd": null,
-                  "budget_monthly_usd": null
-                },
-                {
-                  "account_id": "spare-plan",
-                  "priority": 1,
-                  "budget_daily_usd": null,
-                  "budget_monthly_usd": null
-                }
-              ]
-            }
-          }
-        },
-        {
-          "type": "event",
-          "id": 41,
-          "at": 1791721000000,
-          "kind": "registry_changed",
-          "account_id": null,
-          "key_id": null,
-          "pool_id": "runway",
-          "session_id": null,
-          "agent_id": null,
-          "model": null,
-          "request_id": null,
-          "actor": "admin",
-          "detail": {
-            "kind": "pool_created",
-            "target": "runway",
-            "diff": {
-              "label": "Runway",
-              "enabled": true,
-              "strategy": "priority",
-              "affinity_ttl_seconds": 3600,
-              "overage_policy": "prefer_plan",
-              "five_hour_ceiling": 0.95,
-              "weekly_ceiling": 1,
-              "model_rules": [],
-              "body_capture_hours": 0,
-              "prefer_subscription": true,
-              "shed_cap": 0.5,
-              "burn_average_seconds": 1800,
-              "shed_dwell_seconds": 900,
-              "load_shedding": true,
-              "fable_reservation_shedding": false,
-              "migrate_when_spent": true,
-              "warm_sessions": "when_needed",
-              "slow_down": false,
-              "slow_down_stretch_seconds": 9000,
-              "slow_down_hold_seconds": 120,
-              "retry_in_place_seconds": 60,
-              "in_flight_cap": 16,
-              "overage_move_grace_minutes": 30,
-              "wind_down_minutes": 30,
-              "return_to_plan": "always",
-              "return_to_plan_dwell_seconds": 900,
-              "cache_ttl": {},
-              "cache_diagnostics": false,
-              "thinking_diagnostics": false,
-              "affinity_mode": "always",
-              "subagent_placement": "by_strategy",
-              "session_placement": "by_strategy",
-              "min_shared_prefix_tokens": 20000,
-              "auto_mode_server": true,
-              "feature_accounts": {
-                "artifacts": null,
-                "connectors": null
-              },
-              "keepalive.enabled": false,
-              "keepalive.max_idle_seconds": 3600,
-              "keepalive.max_parked_seconds": null,
-              "keepalive.scheduled_horizon_seconds": null
-            }
-          }
-        },
-        {
-          "type": "event",
           "id": 40,
           "at": 1791721000000,
           "kind": "registry_changed",
@@ -30679,6 +30583,102 @@ export const FIXTURES: Record<string, Fixture> = {
                   "account_id": null
                 }
               }
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 42,
+          "at": 1791720160000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "runway",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_members_set",
+            "target": "runway",
+            "diff": {
+              "members": [
+                {
+                  "account_id": "runway-plan",
+                  "priority": 0,
+                  "budget_daily_usd": null,
+                  "budget_monthly_usd": null
+                },
+                {
+                  "account_id": "spare-plan",
+                  "priority": 1,
+                  "budget_daily_usd": null,
+                  "budget_monthly_usd": null
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 41,
+          "at": 1791720160000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "runway",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_created",
+            "target": "runway",
+            "diff": {
+              "label": "Runway",
+              "enabled": true,
+              "strategy": "priority",
+              "affinity_ttl_seconds": 3600,
+              "overage_policy": "prefer_plan",
+              "five_hour_ceiling": 0.95,
+              "weekly_ceiling": 1,
+              "model_rules": [],
+              "body_capture_hours": 0,
+              "prefer_subscription": true,
+              "shed_cap": 0.5,
+              "burn_average_seconds": 1800,
+              "shed_dwell_seconds": 900,
+              "load_shedding": true,
+              "fable_reservation_shedding": false,
+              "migrate_when_spent": true,
+              "warm_sessions": "when_needed",
+              "slow_down": false,
+              "slow_down_stretch_seconds": 9000,
+              "slow_down_hold_seconds": 120,
+              "retry_in_place_seconds": 60,
+              "in_flight_cap": 16,
+              "overage_move_grace_minutes": 30,
+              "wind_down_minutes": 30,
+              "return_to_plan": "always",
+              "return_to_plan_dwell_seconds": 900,
+              "cache_ttl": {},
+              "cache_diagnostics": false,
+              "thinking_diagnostics": false,
+              "affinity_mode": "always",
+              "subagent_placement": "by_strategy",
+              "session_placement": "by_strategy",
+              "min_shared_prefix_tokens": 20000,
+              "auto_mode_server": true,
+              "feature_accounts": {
+                "artifacts": null,
+                "connectors": null
+              },
+              "keepalive.enabled": false,
+              "keepalive.max_idle_seconds": 3600,
+              "keepalive.max_parked_seconds": null,
+              "keepalive.scheduled_horizon_seconds": null
             }
           }
         },
@@ -33059,14 +33059,14 @@ export const FIXTURES: Record<string, Fixture> = {
           "user_agent": "claude-cli/2.1.310 (external, cli)",
           "spend": {
             "requests": 3,
-            "usd": 0.0092,
+            "usd": 0.0072,
             "billed_usd": {},
             "billed_usd_by_account": {},
-            "equivalent": 0.000060333333333333334,
+            "equivalent": 0.000047,
             "shares": {
               "runway-plan": {
-                "five_hour": 0.000022625,
-                "seven_day": 0.000006033333333333334
+                "five_hour": 0.000017625,
+                "seven_day": 0.0000047
               }
             },
             "probes": {
@@ -33082,9 +33082,9 @@ export const FIXTURES: Record<string, Fixture> = {
             "requests": {
               "other": 3
             },
-            "usd": 0.0092,
+            "usd": 0.0072,
             "billed_usd": {},
-            "equivalent": 0.000060333333333333334
+            "equivalent": 0.000047
           },
           "pinned": true,
           "burn": 0.00014261140982207618,
@@ -33159,14 +33159,14 @@ export const FIXTURES: Record<string, Fixture> = {
               "first_request_at": 1791720220000,
               "spend": {
                 "requests": 3,
-                "usd": 0.0092,
+                "usd": 0.0072,
                 "billed_usd": {},
                 "billed_usd_by_account": {},
-                "equivalent": 0.000060333333333333334,
+                "equivalent": 0.000047,
                 "shares": {
                   "runway-plan": {
-                    "five_hour": 0.000022625,
-                    "seven_day": 0.000006033333333333334
+                    "five_hour": 0.000017625,
+                    "seven_day": 0.0000047
                   }
                 },
                 "probes": {

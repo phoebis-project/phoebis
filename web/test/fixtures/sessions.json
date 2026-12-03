@@ -1432,14 +1432,14 @@
         "user_agent": "claude-cli/2.1.310 (external, cli)",
         "spend": {
           "requests": 3,
-          "usd": 0.0092,
+          "usd": 0.0072,
           "billed_usd": {},
           "billed_usd_by_account": {},
-          "equivalent": 0.000060333333333333334,
+          "equivalent": 0.000047,
           "shares": {
             "runway-plan": {
-              "five_hour": 0.000022625,
-              "seven_day": 6.033333333333334e-6
+              "five_hour": 0.000017625,
+              "seven_day": 4.7e-6
             }
           },
           "probes": {
@@ -1455,9 +1455,9 @@
           "requests": {
             "other": 3
           },
-          "usd": 0.0092,
+          "usd": 0.0072,
           "billed_usd": {},
-          "equivalent": 0.000060333333333333334
+          "equivalent": 0.000047
         },
         "pinned": true,
         "burn": 0.00014261140982207618,
@@ -1532,14 +1532,14 @@
             "first_request_at": 1791720220000,
             "spend": {
               "requests": 3,
-              "usd": 0.0092,
+              "usd": 0.0072,
               "billed_usd": {},
               "billed_usd_by_account": {},
-              "equivalent": 0.000060333333333333334,
+              "equivalent": 0.000047,
               "shares": {
                 "runway-plan": {
-                  "five_hour": 0.000022625,
-                  "seven_day": 6.033333333333334e-6
+                  "five_hour": 0.000017625,
+                  "seven_day": 4.7e-6
                 }
               },
               "probes": {

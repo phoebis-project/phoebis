@@ -4807,102 +4807,6 @@
       },
       {
         "type": "event",
-        "id": 42,
-        "at": 1791721000000,
-        "kind": "registry_changed",
-        "account_id": null,
-        "key_id": null,
-        "pool_id": "runway",
-        "session_id": null,
-        "agent_id": null,
-        "model": null,
-        "request_id": null,
-        "actor": "admin",
-        "detail": {
-          "kind": "pool_members_set",
-          "target": "runway",
-          "diff": {
-            "members": [
-              {
-                "account_id": "runway-plan",
-                "priority": 0,
-                "budget_daily_usd": null,
-                "budget_monthly_usd": null
-              },
-              {
-                "account_id": "spare-plan",
-                "priority": 1,
-                "budget_daily_usd": null,
-                "budget_monthly_usd": null
-              }
-            ]
-          }
-        }
-      },
-      {
-        "type": "event",
-        "id": 41,
-        "at": 1791721000000,
-        "kind": "registry_changed",
-        "account_id": null,
-        "key_id": null,
-        "pool_id": "runway",
-        "session_id": null,
-        "agent_id": null,
-        "model": null,
-        "request_id": null,
-        "actor": "admin",
-        "detail": {
-          "kind": "pool_created",
-          "target": "runway",
-          "diff": {
-            "label": "Runway",
-            "enabled": true,
-            "strategy": "priority",
-            "affinity_ttl_seconds": 3600,
-            "overage_policy": "prefer_plan",
-            "five_hour_ceiling": 0.95,
-            "weekly_ceiling": 1.0,
-            "model_rules": [],
-            "body_capture_hours": 0,
-            "prefer_subscription": true,
-            "shed_cap": 0.5,
-            "burn_average_seconds": 1800,
-            "shed_dwell_seconds": 900,
-            "load_shedding": true,
-            "fable_reservation_shedding": false,
-            "migrate_when_spent": true,
-            "warm_sessions": "when_needed",
-            "slow_down": false,
-            "slow_down_stretch_seconds": 9000,
-            "slow_down_hold_seconds": 120,
-            "retry_in_place_seconds": 60,
-            "in_flight_cap": 16,
-            "overage_move_grace_minutes": 30,
-            "wind_down_minutes": 30,
-            "return_to_plan": "always",
-            "return_to_plan_dwell_seconds": 900,
-            "cache_ttl": {},
-            "cache_diagnostics": false,
-            "thinking_diagnostics": false,
-            "affinity_mode": "always",
-            "subagent_placement": "by_strategy",
-            "session_placement": "by_strategy",
-            "min_shared_prefix_tokens": 20000,
-            "auto_mode_server": true,
-            "feature_accounts": {
-              "artifacts": null,
-              "connectors": null
-            },
-            "keepalive.enabled": false,
-            "keepalive.max_idle_seconds": 3600,
-            "keepalive.max_parked_seconds": null,
-            "keepalive.scheduled_horizon_seconds": null
-          }
-        }
-      },
-      {
-        "type": "event",
         "id": 40,
         "at": 1791721000000,
         "kind": "registry_changed",
@@ -5904,6 +5808,102 @@
                 "account_id": null
               }
             }
+          }
+        }
+      },
+      {
+        "type": "event",
+        "id": 42,
+        "at": 1791720160000,
+        "kind": "registry_changed",
+        "account_id": null,
+        "key_id": null,
+        "pool_id": "runway",
+        "session_id": null,
+        "agent_id": null,
+        "model": null,
+        "request_id": null,
+        "actor": "admin",
+        "detail": {
+          "kind": "pool_members_set",
+          "target": "runway",
+          "diff": {
+            "members": [
+              {
+                "account_id": "runway-plan",
+                "priority": 0,
+                "budget_daily_usd": null,
+                "budget_monthly_usd": null
+              },
+              {
+                "account_id": "spare-plan",
+                "priority": 1,
+                "budget_daily_usd": null,
+                "budget_monthly_usd": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "event",
+        "id": 41,
+        "at": 1791720160000,
+        "kind": "registry_changed",
+        "account_id": null,
+        "key_id": null,
+        "pool_id": "runway",
+        "session_id": null,
+        "agent_id": null,
+        "model": null,
+        "request_id": null,
+        "actor": "admin",
+        "detail": {
+          "kind": "pool_created",
+          "target": "runway",
+          "diff": {
+            "label": "Runway",
+            "enabled": true,
+            "strategy": "priority",
+            "affinity_ttl_seconds": 3600,
+            "overage_policy": "prefer_plan",
+            "five_hour_ceiling": 0.95,
+            "weekly_ceiling": 1.0,
+            "model_rules": [],
+            "body_capture_hours": 0,
+            "prefer_subscription": true,
+            "shed_cap": 0.5,
+            "burn_average_seconds": 1800,
+            "shed_dwell_seconds": 900,
+            "load_shedding": true,
+            "fable_reservation_shedding": false,
+            "migrate_when_spent": true,
+            "warm_sessions": "when_needed",
+            "slow_down": false,
+            "slow_down_stretch_seconds": 9000,
+            "slow_down_hold_seconds": 120,
+            "retry_in_place_seconds": 60,
+            "in_flight_cap": 16,
+            "overage_move_grace_minutes": 30,
+            "wind_down_minutes": 30,
+            "return_to_plan": "always",
+            "return_to_plan_dwell_seconds": 900,
+            "cache_ttl": {},
+            "cache_diagnostics": false,
+            "thinking_diagnostics": false,
+            "affinity_mode": "always",
+            "subagent_placement": "by_strategy",
+            "session_placement": "by_strategy",
+            "min_shared_prefix_tokens": 20000,
+            "auto_mode_server": true,
+            "feature_accounts": {
+              "artifacts": null,
+              "connectors": null
+            },
+            "keepalive.enabled": false,
+            "keepalive.max_idle_seconds": 3600,
+            "keepalive.max_parked_seconds": null,
+            "keepalive.scheduled_horizon_seconds": null
           }
         }
       },

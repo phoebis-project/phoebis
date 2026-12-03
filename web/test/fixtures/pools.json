@@ -888,9 +888,9 @@
           "connectors": null
         },
         "body_capture_hours": 0,
-        "created_at": 1791721000000,
-        "updated_at": 1791721000000,
-        "revision": 6189767511104,
+        "created_at": 1791720160000,
+        "updated_at": 1791720160000,
+        "revision": 6189766671104,
         "members": [
           {
             "account_id": "runway-plan",
@@ -959,9 +959,9 @@
         ],
         "status": "active",
         "requests_24h": 3,
-        "cost_24h": 0.0092,
+        "cost_24h": 0.0072,
         "billed_24h": 0.0,
-        "equivalent_24h": 0.000060333333333333334,
+        "equivalent_24h": 0.000047,
         "active_pins": 1,
         "traffic_24h": [
           {
@@ -1184,10 +1184,10 @@
             "at": 1791720000000,
             "requests": 3,
             "failed": 0,
-            "tokens": 4600,
-            "cost_usd": 0.0092,
+            "tokens": 3600,
+            "cost_usd": 0.0072,
             "billed_usd": 0.0,
-            "equivalent": 0.000060333333333333334
+            "equivalent": 0.000047
           }
         ],
         "guardrails": [],

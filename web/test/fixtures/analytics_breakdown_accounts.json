@@ -980,7 +980,7 @@
           "cache_write_5m": 400,
           "output": 200,
           "thinking": 80,
-          "uncached_input": 3000,
+          "uncached_input": 2000,
           "web_fetch": 0,
           "web_search": 0
         },
@@ -989,16 +989,16 @@
           "cache_write": 0.001,
           "cache_write_1h": 0.0,
           "cache_write_5m": 0.001,
-          "input": 0.006,
+          "input": 0.004,
           "output": 0.002,
           "thinking": 0.0008
         },
-        "cost_usd": 0.0092,
+        "cost_usd": 0.0072,
         "errors": {},
         "refused": 0,
         "refusals": {},
         "cache_miss_reasons": {
-          "none": 3
+          "none": 2
         },
         "cache_miss_reason_hits": {},
         "input_transformations": {},
@@ -1296,7 +1296,7 @@
             0,
             0,
             0,
-            3,
+            2,
             0,
             0,
             0,
@@ -1398,12 +1398,12 @@
         "wasted_probe_usd": 0.0,
         "wasted_probe_reasons": {},
         "cost_shares": {
-          "five_hour": 0.000022625,
-          "seven_day": 6.033333333333334e-6
+          "five_hour": 0.000017625,
+          "seven_day": 4.7e-6
         },
         "plan_requests": 3,
         "plan_output_tokens": 200,
-        "cost_equivalent": 0.00006033333333333333,
+        "cost_equivalent": 0.000047,
         "cache_equivalent": {
           "read": 3.3333333333333335e-7,
           "write": 6.666666666666667e-6
@@ -1425,7 +1425,7 @@
           "thinking": 0.0
         },
         "equivalent_split": {
-          "input": 0.000039999999999999996,
+          "input": 0.000026666666666666667,
           "cache_read": 3.3333333333333335e-7,
           "cache_write": 6.666666666666667e-6,
           "output": 0.000013333333333333333,

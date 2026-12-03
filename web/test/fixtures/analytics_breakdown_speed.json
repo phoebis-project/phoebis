@@ -504,7 +504,7 @@
           "cache_write_5m": 4000,
           "output": 2200,
           "thinking": 880,
-          "uncached_input": 22100,
+          "uncached_input": 21100,
           "web_fetch": 0,
           "web_search": 0
         },
@@ -513,11 +513,11 @@
           "cache_write": 0.011000000000000003,
           "cache_write_1h": 0.0,
           "cache_write_5m": 0.011000000000000003,
-          "input": 0.04820000000000002,
+          "input": 0.04620000000000002,
           "output": 0.024000000000000007,
           "thinking": 0.009600000000000001
         },
-        "cost_usd": 0.08537500000000003,
+        "cost_usd": 0.08337500000000003,
         "errors": {
           "stream_incomplete": 1,
           "upstream_502": 1
@@ -528,7 +528,7 @@
           "guardrail_blocked": 1
         },
         "cache_miss_reasons": {
-          "none": 20,
+          "none": 19,
           "not_requested": 1,
           "pending": 1
         },
@@ -832,7 +832,7 @@
             0,
             0,
             0,
-            22,
+            21,
             0,
             0,
             0,

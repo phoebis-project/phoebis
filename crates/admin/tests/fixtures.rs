@@ -1918,7 +1918,8 @@ async fn every_route_is_captured_and_holds_its_shape() {
     // with a prompt and holding one live cache-map entry rooted at the session, so `sessions.json` carries the row's
     // prompt and effort and the lines of main and its agents. Each selection is narrowed to one member, so no two pins
     // share an account and a model, and each entry lands on its selection's decision, so the ledger counts no orphan
-    // for it. The pins are placed a minute before the routing log's hour, which holds the routing stories alone.
+    // for it. The pins are placed a minute before the routing log's hour, which holds the routing stories, the seed of
+    // `s5-released`, and the pool `runway` with its key and the placements of `s-laptop`.
     let placed_at = hour_ago - 60_000;
     for (agent, model, account, effort, prompt, prefix_tokens) in [
         (
@@ -3245,16 +3246,16 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .as_str()
         .expect("a created key answers its secret once")
         .to_string();
-    // The pool `runway` over `runway-plan` and `spare-plan` with its 5-hour ceiling named, and its key `laptop`,
+    // The pool `runway` over `runway-plan` and `spare-plan` with its 5-hour ceiling named, and its key `laptop`, both
     // created fourteen minutes back on a clock stepped there, so the key's generation stands apart from the capture's
-    // instant. The step stays inside the admin session's idle limit of fifteen minutes, so the cookie answers again at
-    // the capture's instant. The pool's label sorts after Main's and the key's after Desktop's, so `main` and `desktop`
-    // stay their lists' first rows.
-    let response = post(app, "/admin/pools", r#"{"id":"runway","label":"Runway","strategy":"priority","five_hour_ceiling":0.95,"members":[{"account_id":"runway-plan","priority":0},{"account_id":"spare-plan","priority":1}]}"#, Some(&cookie)).await;
-    assert_eq!(response.status(), 201, "the runway pool is created");
+    // instant and the pool stands ahead of its key and of the placements in it. The step stays inside the admin
+    // session's idle limit of fifteen minutes, so the cookie answers again at the capture's instant. The pool's label
+    // sorts after Main's and the key's after Desktop's, so `main` and `desktop` stay their lists' first rows.
     parts
         .clock_cell
         .store(now - 840_000, std::sync::atomic::Ordering::SeqCst);
+    let response = post(app, "/admin/pools", r#"{"id":"runway","label":"Runway","strategy":"priority","five_hour_ceiling":0.95,"members":[{"account_id":"runway-plan","priority":0},{"account_id":"spare-plan","priority":1}]}"#, Some(&cookie)).await;
+    assert_eq!(response.status(), 201, "the runway pool is created");
     let laptop = json(
         post(
             app,
@@ -3583,7 +3584,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
             pin: source_pin,
             incarnation: spare_row.incarnation,
             lifecycle_generation: spare_row.lifecycle_generation,
-            credential_generation: spare.credential_generation("spare-plan").unwrap_or(1),
+            credential_generation: spare
+                .credential_generation("spare-plan")
+                .expect("the snapshot holds the credential the seed committed for spare-plan"),
         })
         .await;
     let landing = parts
@@ -3723,19 +3726,29 @@ async fn every_route_is_captured_and_holds_its_shape() {
         )],
         bodies: None,
     });
+    // A count's answer carries no `usage` block and streams nothing, so its request names no stream instants and its
+    // attempt no usage, as the relay records one.
     let laptop_count_at = now - 300_000;
     parts.ledger.record(Record::Request {
         request: RequestRecord {
             kind: "count_tokens".into(),
             stream: false,
+            ttfc_ms: None,
+            stream_end_at: None,
             ..laptop_request("r-laptop-count", laptop_count_at)
         },
         attempts: vec![AttemptRecord {
+            input_tokens: None,
             output_tokens: None,
             cache_read_tokens: None,
             cache_write_5m_tokens: None,
             thinking_tokens: None,
+            web_search_requests: None,
+            web_fetch_requests: None,
             stop_reason: None,
+            speed: None,
+            inference_geo: None,
+            cache_miss_reason: None,
             ..attempt(
                 "r-laptop-count",
                 1,

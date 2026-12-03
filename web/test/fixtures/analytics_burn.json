@@ -2157,19 +2157,19 @@
         "group": "runway-plan",
         "unit": "window_share",
         "usd": 0.0,
-        "plan_usd": 0.0092,
-        "five_hour_share": 0.000022625,
-        "seven_day_share": 6.033333333333334e-6,
+        "plan_usd": 0.0072,
+        "five_hour_share": 0.000017625,
+        "seven_day_share": 4.7e-6,
         "model_week_share": null,
         "equivalent_by_tier": {
-          "default_claude_ai": 0.00006033333333333333,
-          "default_claude_max_20x": 6.033333333333334e-6,
-          "default_claude_max_5x": 0.000012066666666666667
+          "default_claude_ai": 0.000047,
+          "default_claude_max_20x": 4.7e-6,
+          "default_claude_max_5x": 9.4e-6
         },
         "five_hour_equivalent_by_tier": {
-          "default_claude_ai": 0.0004525,
-          "default_claude_max_20x": 0.000022625,
-          "default_claude_max_5x": 0.0000905
+          "default_claude_ai": 0.0003525,
+          "default_claude_max_20x": 0.000017625,
+          "default_claude_max_5x": 0.0000705
         },
         "fable_equivalent_by_tier": {
           "default_claude_ai": 0.0,
@@ -2178,8 +2178,8 @@
         },
         "unpriced": false,
         "cached_tokens": 1000,
-        "tokens": 4600,
-        "uncached_tokens": 3000
+        "tokens": 3600,
+        "uncached_tokens": 2000
       },
       {
         "at": 1791633600000,
