@@ -8133,10 +8133,10 @@ async function nativeCostTable(theme) {
 
 /**
  * The dollar Cost by table at the pass's 1280 by 800, read on the Cost tab under All in dollars and Billed dollars, the
- * positions `recentDollarCosts` reads, whose figures part and so whose widths do: each column's width and the count of
- * the table's group rows recorded, at least one group row drawn, so the widths are read off its figures, and every
- * column of the ten inside its wrap, so no figure sits behind the wrap's scroll. The mock pass takes the page under All
- * in dollars as its Cost tab's shot. The view returns to native and to Traffic afterwards.
+ * positions `recentDollarCosts` reads, whose figures differ, and their widths with them: each column's width and the
+ * count of the table's group rows recorded, at least one group row drawn, so the widths are read off its figures, and
+ * every column of the ten inside its wrap, so no figure sits behind the wrap's scroll. The mock pass takes the page
+ * under All in dollars as its Cost tab's shot. The view returns to native and to Traffic afterwards.
  */
 async function dollarCostTable(theme) {
   const unit = page.locator('.topbar select[aria-label="Unit"]');
@@ -8163,7 +8163,7 @@ async function dollarCostTable(theme) {
       }
       if (mock && position === 'all') {
         await atRest();
-        // As the Burn tab's shot does, from the top of the page.
+        // From the top of the page, since a full-page capture of a scrolled page paints the fixed header at the offset.
         await page.evaluate(() => window.scrollTo(0, 0));
         const offset = await page.evaluate(() => window.scrollY);
         if (offset !== 0) failures.push(`${theme} /analytics cost: the shot was taken ${offset} px down the page`);

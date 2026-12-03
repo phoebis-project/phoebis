@@ -87,7 +87,7 @@ test("an account decodes its slow-down and each window's demand, and a row witho
   const five = body.windows.find((w) => w.id === 'five_hour');
   const wire = {
     ...body,
-    slow_down: { factor: 0.5, hold_ms: 120_000, since: 1_791_717_520_000, speed: 0.6, stretch_ms: 2_520_000, stretch_projection: 0.93, threshold_ms: 1_800_000 },
+    slow_down: { speed: 0.6 },
     windows: body.windows.map((w) => (w === five ? { ...five, burn: 0.085, demand: 0.17, horizon: five.resets_at, projection: 0.81 } : w)),
   };
   const slowed = d.decodeAccount(wire);
@@ -170,7 +170,7 @@ test("a routing log candidate's term decodes its canceled flag", () => {
 });
 
 test("a routing log candidate's pace decodes a null Fable reservation as null", () => {
-  // A null tells a reader that turns null into 0.
+  // A null catches a reader that turns null into 0.
   const body = fixture('decision');
   const [wire] = body.candidates;
   const pace = (fable_reservation) => d.decodeDecisionRecord({ ...body, candidates: [{ ...wire, pace: { ...wire.pace, fable_reservation } }] }).candidates[0].pace.fableReservation;
@@ -213,7 +213,7 @@ test("a group decodes the kept-warm tokens per TTL with their plan-funded parts 
   assert.ok(Math.abs(sum.savingEquivalent - 0.129) < 1e-12, 'the Pro-week figure adds');
 });
 
-test('a group decodes the plan-funded answered probes, and a sum adds them', () => {
+test('a group decodes its plan-funded answered probes and its unsent failures, and a sum adds the plan-funded ones', () => {
   const row = fixture('analytics_breakdown').rows[0];
   assert.deepEqual(Object.keys(row.probes).sort(), ['failed', 'held', 'ok', 'plan_ok', 'skipped', 'unsent_failed'], 'the capture answers the plan-funded part beside the four outcomes');
   const captured = d.decodeAnalyticsGroup(row);
@@ -840,7 +840,8 @@ test('a session row decodes each member that the capture holds with a value of i
 test('an agent line decodes each member that the capture holds with a value of its own', () => {
   const rows = fixture('sessions').sessions;
   const lines = (id) => d.decodeSession(rows.find((r) => r.session_id === id)).agentContexts;
-  const [s1Main, , s1Worker2] = lines('s1');
+  const s1Main = lines('s1').find((c) => c.agentId === 'main');
+  const s1Worker2 = lines('s1').find((c) => c.agentId === 'worker-2');
   const [droppedMain] = lines('s-dropped');
   const [fastMain] = lines('s-fast');
   const [fixtureMain] = lines('s-fixture');
@@ -858,7 +859,7 @@ test('an agent line decodes each member that the capture holds with a value of i
 
 test("an agent's requests decode each member that the capture holds with a value of its own", () => {
   const s1 = fixture('sessions').sessions.find((s) => s.session_id === 's1');
-  const [main] = d.decodeSession(s1).agentRequests;
+  const main = d.decodeSession(s1).agentRequests.find((c) => c.agentId === 'main');
   assert.deepEqual(
     { accountId: main.accountId, agentId: main.agentId, firstRequestAt: main.firstRequestAt, lastRequestAt: main.lastRequestAt, model: main.model, spendRequests: main.spend.requests },
     { accountId: 'business', agentId: 'main', firstRequestAt: '2026-10-11T11:16:40.000Z', lastRequestAt: '2026-10-11T12:15:40.000Z', model: 'claude-sonnet-5-5', spendRequests: 3 },
@@ -2561,10 +2562,10 @@ test("a session row reads main's effort and every agent line with all its member
 
 test("a session row and its line decode the round's three facts", () => {
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
-  // The built row and its line carry the end, which no captured row reads true, and a move's cost and size, each figure
-  // apart from every other, so a member read under its neighbor's wire name reads another's figure. The captured rows
-  // carry the fast flag where it reads true, since a flag missing from the wire reads null on a row and false on a
-  // line, and the drop's two figures.
+  // The built row carries the end, which no captured row reads true, and the row and its line carry a move's cost and
+  // size, each figure apart from every other, so a member read under its neighbor's wire name reads another's figure.
+  // The captured rows carry the fast flag where it reads true, since a flag missing from the wire reads null on a row
+  // and false on a line, and the drop's two figures.
   const { burn_at: _b, ...sent } = agentLine('7b2e', 'claude-haiku-4-5', { move_cost: 0.0004, move_size: 14_000 });
   const s = d.decodeSession({ ...row, agent_contexts: [sent], ended: true, move_cost: 0.0021, move_size: 31_000 });
   const [line] = s.agentContexts;

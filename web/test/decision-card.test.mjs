@@ -449,7 +449,7 @@ async function storyRecord(requestId, seq) {
 const cellLines = (td) => [...(td?.children ?? [])].map((el) => el.textContent);
 const rowsOf = (container, selector) => [...container.querySelectorAll(`${selector} .kv__row`)].map((r) => [r.querySelector('dt')?.textContent, [...r.querySelectorAll('dd .chip')].map((c) => c.textContent).join(' / ') || r.querySelector('dd')?.textContent]);
 
-test('the candidate table reads the projection a line a window and the runway after Fable', async () => {
+test('the candidate table reads the projection a line a window and heads the runway after Fable', async () => {
   const { record, row } = await storyRecord('req_ef099b34-453', 1);
   const at = Date.parse(record.request.at);
   const now = Date.parse(row.at);

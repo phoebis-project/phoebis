@@ -301,9 +301,9 @@ test("the breakdown prices each row's cache tokens under its own client's tables
 test('a window lands under its ceiling and stands on it', async () => {
   const d = await import('./dist/api.js');
   // A reading at 0.5 with 0.25 reserved predicts 0.75, under a ceiling of 0.875 at a burn of 0.125 an hour. A rewrite
-  // of 0.0625 lands at 0.8125: (0.875 - 0.8125) / 0.125 is half an hour to the ceiling, 1,800,000 ms, and (1 - 0.8125)
-  // / 0.125 an hour and a half to 1.0, 5,400,000 ms. A rewrite of 0.125 reaches 0.875, the ceiling itself, so it does
-  // not land and has no runway to the ceiling, with (1 - 0.875) / 0.125, an hour or 3,600,000 ms, to 1.0.
+  // of 0.0625 lands at 0.8125: (0.875 - 0.8125) / 0.125 is half an hour to the ceiling, 1,800,000 ms, and
+  // (1 - 0.8125) / 0.125 an hour and a half to 1.0, 5,400,000 ms. A rewrite of 0.125 reaches 0.875, the ceiling itself,
+  // so it does not land and has no runway to the ceiling, with (1 - 0.875) / 0.125, an hour or 3,600,000 ms, to 1.0.
   const reading = { reserved: 0.25, utilization: 0.5 };
   assert.deepEqual(d.windowFitOf(reading, 0.875, 0.0625, 0.125), { lands: true, runwayMs: 1_800_000, spent: false, wallRunwayMs: 5_400_000 });
   assert.deepEqual(d.windowFitOf(reading, 0.875, 0.125, 0.125), { lands: false, runwayMs: 0, spent: false, wallRunwayMs: 3_600_000 });

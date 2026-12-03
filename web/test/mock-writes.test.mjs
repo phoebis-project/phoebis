@@ -719,8 +719,8 @@ test("a re-pair of a held account clears the row's limit resets and moves the re
   assert.notEqual(after, before, 'the next read answers a revision no token from before the pairing matches');
   // Secondary's usage endpoint rate-limits it, so the first poll behind its confirm meets a 429, and the usage service,
   // whose entry the confirm dropped, holds the account two minutes from that attempt. Inside the hold the route answers
-  // the stored block, which the pairing cleared. The case holds the clock the mock reads, steps it past the first
-  // poll's few seconds, lands the poll with a list read and reads the resets a minute into the hold.
+  // the stored block, which the pairing cleared. The case holds the clock that the mock reads, since the hold runs two
+  // minutes from the poll's attempt and a wall clock would place the read by the run's speed.
   const wall = Date.now;
   let now = wall();
   Date.now = () => now;
