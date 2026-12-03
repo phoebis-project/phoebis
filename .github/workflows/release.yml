@@ -38,6 +38,7 @@ concurrency:
 jobs:
   guard:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       exporter: ${{ steps.decide.outputs.exporter }}
       image: ${{ steps.decide.outputs.image }}
@@ -142,6 +143,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.guard.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
     # A release pushes each platform's image by digest from here. A job's permissions cannot follow the event, so a
     # pull request's build holds the scope on a path that never pushes, and a pull request from a fork gets a read-only
     # token whatever the job declares.
@@ -207,12 +209,14 @@ jobs:
     # Both triples build on the amd64 runner: cross's target images are amd64, and cross compiling the arm64 asset
     # there is what the tool is for. The smoke below runs each asset on its own platform.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
       BORING_BSSL_RUST_CPPLIB: stdc++
       PHOEBIS_BUILD_COMMIT: ${{ github.sha }}
       PHOEBIS_SKIP_UI_BUILD: "1"
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -220,9 +224,9 @@ jobs:
           node-version-file: web/.nvmrc
       - run: cd web && npm ci --no-audit --no-fund && npm run build
       - run: cd web && node scripts/check-build.mjs
-      - run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      - run: rustup toolchain install && rustup target add "$TARGET"
       - run: cargo install cross --locked --version 0.2.5
-      - run: cross build --release --locked --target ${{ matrix.target }} --package phoebis-router
+      - run: cross build --release --locked --target "$TARGET" --package phoebis-router
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           if-no-files-found: error
@@ -236,6 +240,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.guard.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
     permissions:
       contents: read
     env:
@@ -280,6 +285,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.guard.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
     # A release smokes the digest the build pushed, pulled from the registry.
     permissions:
       contents: read
@@ -308,7 +314,8 @@ jobs:
           PUSH: ${{ needs.guard.outputs.push }}
         run: |
           if [ "$PUSH" = true ]; then
-            ref="$IMAGE@sha256:$(ls "$RUNNER_TEMP/digests")"
+            digest=("$RUNNER_TEMP"/digests/*)
+            ref="$IMAGE@sha256:${digest[0]##*/}"
             docker pull "$ref"
           else
             docker load -i "$RUNNER_TEMP/phoebis.tar"
@@ -414,6 +421,7 @@ jobs:
     if: needs.guard.outputs.push == 'true'
     needs: [guard, smoke, binary-smoke]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     # The one job that writes the repository's contents: it uploads the release's archives.
     permissions:
       contents: write
