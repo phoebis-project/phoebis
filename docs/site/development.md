@@ -41,10 +41,22 @@ export PHOEBIS_SKIP_UI_BUILD=1
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 PHOEBIS_UI_EXPECT=bundle cargo test --workspace --locked
+scripts/tests/capture-tooling.sh
+scripts/tests/release-workflow.sh
+python3 -I scripts/build-fixtures.py --self-test
 ```
 
 `PHOEBIS_UI_EXPECT=bundle` makes the UI crate's test assert that the build embedded the bundle rather than the
 placeholder. Without the variable the test accepts either and checks only that the embedded shell and its assets agree.
+The last three lines run the harnesses of the capture tooling, of the release workflow and of the fixture builder.
+
+The `Tests` workflow does not run the next line, which a developer runs beside the commands above. It builds the admin
+crate's keepalive suite alone. In the workspace's run the router's and the session engine's dev-dependencies turn the
+engine's `debug-hooks` feature on, so that run cannot show a count that is raised under the feature alone:
+
+```sh
+cargo test -p phoebis-admin --locked --test keepalive
+```
 
 The `web` job, from `web/`:
 
