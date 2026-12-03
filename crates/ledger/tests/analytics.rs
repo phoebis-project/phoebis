@@ -11323,6 +11323,82 @@ async fn each_part_of_a_split_hour_prices_its_web_searches_at_the_entry_that_pri
     );
 }
 
+/// Opus 5.5 at $1 per million input tokens and a web search at $10 per 1,000, and no row of any other model.
+const ONE_LISTED_MODEL_WITH_A_SEARCH_CELL: &str = "\
+revisions:
+  - effective: 2026-01-01
+    web_search: 10
+    models:
+      claude-opus-5-5: {input: 1, cache_write_5m: 1.25, cache_write_1h: 2, cache_read: 0.1, output: 5}
+";
+
+/// Two billed requests of a million input tokens and 2 web searches each stand in the 12:00 bucket, one of Opus 5.5 and
+/// one of Sonnet 4.5, which the table lacks. The bucket reads $1 of tokens and the fee of the listed request's
+/// searches, `2 * 10 / 1_000`, while each other reader leaves the unlisted request unpriced. A burn that adds the fee
+/// for the unlisted request reads $1.04.
+#[tokio::test]
+async fn the_burn_series_adds_the_fee_of_a_web_search_for_a_listed_model_alone() {
+    let (db, _dir) = common::temp_ledger();
+    let db = std::sync::Arc::new(db);
+    let prices = PriceRevisions::from_yaml(ONE_LISTED_MODEL_WITH_A_SEARCH_CELL, "test").unwrap();
+    for (id, model) in [
+        ("listed", "claude-opus-5-5"),
+        ("unlisted", "claude-sonnet-4-5"),
+    ] {
+        let request = RequestRecord {
+            id: id.into(),
+            received_at: ms(2026, 1, 15, 12, 10),
+            key_id: Some("desktop".into()),
+            pool_id: Some("p1".into()),
+            canonical_model: model.into(),
+            model: model.into(),
+            kind: "inference".into(),
+            origin: "client".into(),
+            outcome: "succeeded".into(),
+            attempts: 1,
+            ..Default::default()
+        };
+        let attempt = AttemptRecord {
+            request_id: id.into(),
+            attempt: 1,
+            account_id: "a1".into(),
+            account_kind: AccountKind::ApiKey,
+            outcome: "succeeded".into(),
+            input_tokens: Some(1_000_000),
+            web_search_requests: Some(2),
+            ..Default::default()
+        };
+        db.insert_request_at(&request, &[attempt], None, &prices)
+            .unwrap();
+    }
+    let hour = ms(2026, 1, 15, 12, 0);
+    let filter = SeriesFilter {
+        from: hour,
+        to: hour + 3_600_000,
+        bucket_seconds: 3_600,
+        ..SeriesFilter::default()
+    };
+    let groups = burn_groups_paged(
+        &db,
+        &phoebis_ledger::test_tables::subscription_costs(),
+        &prices,
+        &filter,
+        GroupBy::All,
+        &LiveKeys::default(),
+        &[],
+        NOW,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        groups
+            .iter()
+            .flat_map(|(_, _, points)| points.iter().map(|p| (p.at, p.usd)))
+            .collect::<Vec<_>>(),
+        [(hour, 1.02)]
+    );
+}
+
 #[test]
 fn the_reconciliations_read_answers_the_named_accounts_newest_first_inside_the_trailing_thirty_days(
 ) {

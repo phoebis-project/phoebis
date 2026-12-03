@@ -5736,7 +5736,15 @@ pub(crate) fn price_usage(
     let Some(price) = price_request(prices, tables, key, usage) else {
         return;
     };
-    let usd = price.usd + prices.in_force(key.at).web_search_fee(searches);
+    // Each other reader leaves a row of a model that the revision lacks unpriced, so its searches add no fee to the
+    // burn either.
+    let table = prices.in_force(key.at);
+    let fee = if table.price(key.model).is_some() {
+        table.web_search_fee(searches)
+    } else {
+        0.0
+    };
+    let usd = price.usd + fee;
     // A window the price leaves out keeps what the bucket's other rows set.
     let shares = price.shares.unwrap_or_default();
     let windows = [
