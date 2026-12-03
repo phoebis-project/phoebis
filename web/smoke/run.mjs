@@ -72,7 +72,7 @@ class PinnedDate extends WallClock {
 }
 globalThis.Date = PinnedDate;
 
-const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, ATTENTION_REFRESH_MS, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, GuardrailDialog, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, Pill, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, ROW_PX, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, WINDOW_ROWS, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
+const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, ATTENTION_REFRESH_MS, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, GuardrailDialog, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, Pill, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
 
 /** The dash's title where a plan row priced nothing, the words a tile and its hover carry. */
 const UNPRICED_TITLE = 'No subscription request priced: its model has no weight in the cost model';
@@ -13935,10 +13935,11 @@ expect('/requests', m.text(), ['Rows', 'Details', 'Client', 'claude-code/cli', '
 const bodyBlockOf = (page, label) => [...page.container.querySelectorAll('.drawer .body-block')].find((b) => b.querySelector('.body-block__head')?.children[0]?.textContent?.trim() === label);
 /**
  * The rows a body viewer `pre` draws, each a line of its text. jsdom lays nothing out, so the window is the margin
- * below an empty viewport: the text's first WINDOW_ROWS lines, which `firstRows` reads off an expected text.
+ * below an empty viewport. `firstRows` reads the same rows off an expected text: its first lines, as many as the drawn
+ * text `drawn` holds.
  */
 const drawnRows = (pre) => [...(pre?.querySelectorAll('.body-row') ?? [])].map((row) => row.textContent ?? '');
-const firstRows = (text) => text.split('\n').slice(0, WINDOW_ROWS).join('\n');
+const firstRows = (text, drawn) => text.split('\n').slice(0, drawn.split('\n').length).join('\n');
 /** What "Copy all" under `node` hands the clipboard, through a stub that stands for the one click. */
 const copiedByCopyAll = async (node) => {
   const copied = [];
@@ -14131,7 +14132,7 @@ await m.navigate(`/requests/${laptopRow.id}`);
     const drawn = drawnRows(pre).join('\n');
     const events = [...(pre?.querySelectorAll('.tok-event') ?? [])].map((s) => s.textContent);
     await closeWide(m);
-    const eventRows = firstRows(text)
+    const eventRows = firstRows(text, drawn)
       .split('\n')
       .filter((line) => line.startsWith('event:')).length;
     // Each frame is found past the one before it, so the two deltas are two frames rather than one found twice.
@@ -14143,8 +14144,8 @@ await m.navigate(`/requests/${laptopRow.id}`);
     });
     results.push({
       name: "/requests a streamed story row's Response block draws its events over indented data",
-      ok: laptopRow.transport === 'sse' && eventRows > 0 && events.length === eventRows && drawn === firstRows(text) && ordered && text.includes('"ephemeral_5m_input_tokens"'),
-      missing: [laptopRow.id, `${events.length} event spans for ${eventRows} event rows drawn: ${events.join(', ')}`, drawn === firstRows(text) ? '' : "the drawn rows are not the copied text's first rows", JSON.stringify(text.slice(0, 80))],
+      ok: laptopRow.transport === 'sse' && eventRows > 0 && events.length === eventRows && drawn === firstRows(text, drawn) && ordered && text.includes('"ephemeral_5m_input_tokens"'),
+      missing: [laptopRow.id, `${events.length} event spans for ${eventRows} event rows drawn: ${events.join(', ')}`, drawn === firstRows(text, drawn) ? '' : "the drawn rows are not the copied text's first rows", JSON.stringify(text.slice(0, 80))],
     });
   }
 
@@ -14169,8 +14170,8 @@ await m.navigate(`/requests/${laptopRow.id}`);
     await closeWide(m);
     results.push({
       name: largeCheck,
-      ok: head.drawn === 0 && !head.pretty && copied.length > 300_000 && copied.includes('\n  "') && !wide.pretty && wide.text === firstRows(copied) && wide.text.includes('\n  "'),
-      missing: [`drawer: ${head.drawn} drawn${head.pretty ? ', with Pretty-print' : ''}`, `copied ${copied.length} characters, ${copied.includes('\n  "') ? 'indented' : 'compact'}`, `wide: ${wide.pretty ? 'with Pretty-print, ' : ''}${wide.text === firstRows(copied) ? "the copied text's first rows" : 'other rows'}`],
+      ok: head.drawn === 0 && !head.pretty && copied.length > 300_000 && copied.includes('\n  "') && !wide.pretty && wide.text === firstRows(copied, wide.text) && wide.text.includes('\n  "'),
+      missing: [`drawer: ${head.drawn} drawn${head.pretty ? ', with Pretty-print' : ''}`, `copied ${copied.length} characters, ${copied.includes('\n  "') ? 'indented' : 'compact'}`, `wide: ${wide.pretty ? 'with Pretty-print, ' : ''}${wide.text === firstRows(copied, wide.text) ? "the copied text's first rows" : 'other rows'}`],
     });
   }
 
@@ -14295,8 +14296,8 @@ await m.navigate(`/requests/${laptopRow.id}`);
     const footCopy = copy(dialog?.querySelector('.dialog__foot')) !== undefined;
     results.push({
       name: wideCheck,
-      ok: dialog !== null && title === expectedTitle && dialogText.length > 0 && dialogText === firstRows(requestText) && footCopy,
-      missing: [dialog ? `title "${title}", expected "${expectedTitle}"` : 'no open dialog', dialogText === firstRows(requestText) ? '' : 'the dialog text differs from the copied text', footCopy ? '' : 'no Copy all in the footer'],
+      ok: dialog !== null && title === expectedTitle && dialogText.length > 0 && dialogText === firstRows(requestText, dialogText) && footCopy,
+      missing: [dialog ? `title "${title}", expected "${expectedTitle}"` : 'no open dialog', dialogText === firstRows(requestText, dialogText) ? '' : 'the dialog text differs from the copied text', footCopy ? '' : 'no Copy all in the footer'],
     });
 
     window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
@@ -14333,8 +14334,8 @@ await m.navigate(`/requests/${laptopRow.id}`);
     await closeWide(m);
     results.push({
       name: largeCheck,
-      ok: head.drawn === 0 && !head.pretty && copied.startsWith('event: message_start\n{\n  "type"') && copied.includes('event: content_block_delta\n{\n  "type"') && drawn === firstRows(copied) && largeEvents > 0,
-      missing: [`drawer: ${head.drawn} drawn${head.pretty ? ', with Pretty-print' : ''}`, `copied: ${JSON.stringify(copied.slice(0, 40))}`, `wide: ${drawn === firstRows(copied) ? "the copied text's first rows" : 'other rows'}, ${largeEvents} event spans`],
+      ok: head.drawn === 0 && !head.pretty && copied.startsWith('event: message_start\n{\n  "type"') && copied.includes('event: content_block_delta\n{\n  "type"') && drawn === firstRows(copied, drawn) && largeEvents > 0,
+      missing: [`drawer: ${head.drawn} drawn${head.pretty ? ', with Pretty-print' : ''}`, `copied: ${JSON.stringify(copied.slice(0, 40))}`, `wide: ${drawn === firstRows(copied, drawn) ? "the copied text's first rows" : 'other rows'}, ${largeEvents} event spans`],
     });
   }
   api.getCapturedBodies = original;
@@ -14364,10 +14365,15 @@ await m.navigate(`/requests/${laptopRow.id}`);
     const [copied = ''] = await copiedByCopyAll(block?.querySelector('.body-block__head'));
     const dialog = await openWide(m, block);
     const pre = dialog?.querySelector('.body-block__pre');
+    // The rows' pitch, read off the first two rows that the opened viewer draws. The line numbers, the block's height
+    // and the scroll below stand in rows of that pitch, so the check holds them against each other.
+    const tops = [...(pre?.querySelectorAll('.body-row') ?? [])].slice(0, 2).map((r) => parseFloat(r.style.top));
+    const pitch = tops[1] - tops[0];
     /** Each drawn row as its line number, read off its offset, with the text it holds. */
-    const rowsOf = () => [...(pre?.querySelectorAll('.body-row') ?? [])].map((r) => ({ at: parseFloat(r.style.top) / ROW_PX, text: r.textContent ?? '' }));
+    const rowsOf = () => [...(pre?.querySelectorAll('.body-row') ?? [])].map((r) => ({ at: parseFloat(r.style.top) / pitch, text: r.textContent ?? '' }));
     const inPlace = (rows) => rows.every((r, i) => r.text === expected[r.at] && (i === 0 || r.at === rows[i - 1].at + 1));
-    // jsdom lays nothing out, so before the geometry below the box reads 0 px tall and draws the margin alone.
+    // jsdom lays nothing out, so before the geometry below the box reads 0 px tall and draws the margin alone: no row
+    // in view, none above the first line, and the viewer's 20 rows past the view's end.
     const opened = rowsOf();
     const height = pre?.querySelector('.body-rows')?.style.height;
     // The geometry a browser gives the dialog's box, about its height at 1280 by 800, scrolled to the bottom offset
@@ -14376,7 +14382,7 @@ await m.navigate(`/requests/${laptopRow.id}`);
     let top = 0;
     if (pre) {
       Object.defineProperty(pre, 'clientHeight', { configurable: true, get: () => box });
-      Object.defineProperty(pre, 'scrollHeight', { configurable: true, get: () => 20_000 * ROW_PX });
+      Object.defineProperty(pre, 'scrollHeight', { configurable: true, get: () => 20_000 * pitch });
       Object.defineProperty(pre, 'scrollTop', { configurable: true, get: () => top, set: (to) => { top = to; } });
       pre.scrollTop = pre.scrollHeight - pre.clientHeight;
       pre.dispatchEvent(new window.Event('scroll'));
@@ -14386,18 +14392,18 @@ await m.navigate(`/requests/${laptopRow.id}`);
     // The footer's copy sits beside the drawn rows, so it is where a copy of those rows alone would show.
     const [footer = ''] = await copiedByCopyAll(dialog?.querySelector('.dialog__foot'));
     await closeWide(m);
-    const bound = Math.ceil(box / ROW_PX) + 2 * WINDOW_ROWS;
+    const bound = Math.ceil(box / pitch) + 2 * opened.length;
     const last = scrolled.at(-1);
     results.push({
       name: check,
       ok:
         expected.length === 20_000 &&
         inDrawer === 0 &&
-        height === `${20_000 * ROW_PX}px` &&
-        opened.length === WINDOW_ROWS &&
+        height === `${20_000 * pitch}px` &&
+        opened.length === 20 &&
         opened[0]?.at === 0 &&
         inPlace(opened) &&
-        scrolled.length > WINDOW_ROWS &&
+        scrolled.length > opened.length &&
         scrolled.length <= bound &&
         inPlace(scrolled) &&
         last?.at === 19_999 &&
@@ -14443,7 +14449,7 @@ await m.navigate(`/requests/${laptopRow.id}`);
     const foundField = foundGroup?.querySelector('input') ?? null;
     /** The row drawn for `line`, whether it is active, and the text of each mark on it. */
     const rowAt = (line) => {
-      const row = [...(foundPre?.querySelectorAll('.body-row') ?? [])].find((r) => parseFloat(r.style.top) / ROW_PX === line);
+      const row = [...(foundPre?.querySelectorAll('.body-row') ?? [])].find((r) => parseFloat(r.style.top) / pitch === line);
       return { active: row?.classList.contains('body-row--active') === true, drawn: row !== undefined, marks: [...(row?.querySelectorAll('mark.body-row__hit') ?? [])].map((mark) => mark.textContent) };
     };
     const entered = { count: countOf(foundGroup), focus: foundField !== null && document.activeElement === foundField, row: rowAt(18), value: foundField?.value };
@@ -14501,7 +14507,7 @@ await m.navigate(`/requests/${laptopRow.id}`);
         wrapped.count === '1578 of 1578' &&
         wrapped.drawer === '1578 of 1578' &&
         marked(wrapped.row) &&
-        wrapped.top === 19_918 * ROW_PX - box / 3 &&
+        wrapped.top === 19_918 * pitch - box / 3 &&
         escaped.open &&
         escaped.count === '' &&
         escaped.value === '' &&
@@ -14519,7 +14525,7 @@ await m.navigate(`/requests/${laptopRow.id}`);
         `no match: ${JSON.stringify(none)}`,
         `typed "17": ${typed}`,
         `Enter: ${JSON.stringify(entered)}`,
-        `Shift+Enter: ${JSON.stringify(wrapped)}, scrollTop expected ${19_918 * ROW_PX - box / 3}`,
+        `Shift+Enter: ${JSON.stringify(wrapped)}, scrollTop expected ${19_918 * pitch - box / 3}`,
         `Escape with the term: ${JSON.stringify(escaped)}`,
         `the close's focus ${returned ? 'on' : 'off'} the drawer's field`,
         `retyped "1999": ${retyped}, Clear find: ${JSON.stringify(cleared)}`,

@@ -3,9 +3,9 @@ import { findOffsets, highlightJson, type Token } from '@/lib/bodies';
 import { useLatest, useResizeObserver } from '@/lib/hooks';
 
 /** One row of the mono font's line height, 12 px at 1.5. `--body-row` in components.css carries the same figure. */
-export const ROW_PX = 18;
+const ROW_PX = 18;
 /** The rows drawn beyond the viewport on each side, so a scroll of a few rows meets drawn rows. */
-export const WINDOW_ROWS = 20;
+const WINDOW_ROWS = 20;
 
 /**
  * The rows the window draws, `last` exclusive. The line count caps `last` as the rows draw, so new lines need no new
