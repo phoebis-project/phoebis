@@ -759,15 +759,6 @@ mod tests {
         );
     }
 
-    /// One day of retention for the requests and for the rollups, with each other setting at its default.
-    fn one_day() -> LedgerConfig {
-        LedgerConfig {
-            retention_days: 1,
-            rollup_retention_days: 1,
-            ..LedgerConfig::default()
-        }
-    }
-
     #[test]
     fn a_pass_that_cuts_kept_warm_marks_alone_reports_them_apart_from_the_requests() {
         let (_dir, db) = ledger();
@@ -780,8 +771,17 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let purged =
-            run_retention_blocking(&db, &one_day(), NOW, &[], &PriceRevisions::shipped()).unwrap();
+        let purged = run_retention_blocking(
+            &db,
+            &LedgerConfig {
+                retention_days: 1,
+                ..LedgerConfig::default()
+            },
+            NOW,
+            &[],
+            &PriceRevisions::shipped(),
+        )
+        .unwrap();
         assert_eq!(
             purged,
             Purged {
@@ -796,7 +796,8 @@ mod tests {
         let (_dir, db) = ledger();
         // The rollup cutoff at 176_400_000 ms is 176_400 - 86_400 = 90_000 s, the start of an hour. A span's `until`
         // holds milliseconds, so the earlier one ends at 90_000_000 - 1 and the later one at 90_000 * 1_000. A
-        // segment's `hour` holds seconds, so the earlier one stands at 90_000 - 3_600 and the later one at 90_000.
+        // segment's `hour` holds seconds, so the earlier one stands at 90_000 - 3_600 and the later one at 90_000. The
+        // requests' retention stays at its default, so the rollup cutoff alone reaches these rows.
         let now = 176_400_000;
         db.write(|c| {
             c.execute(
@@ -812,8 +813,17 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let purged =
-            run_retention_blocking(&db, &one_day(), now, &[], &PriceRevisions::shipped()).unwrap();
+        let purged = run_retention_blocking(
+            &db,
+            &LedgerConfig {
+                rollup_retention_days: 1,
+                ..LedgerConfig::default()
+            },
+            now,
+            &[],
+            &PriceRevisions::shipped(),
+        )
+        .unwrap();
         assert_eq!(
             purged,
             Purged {
