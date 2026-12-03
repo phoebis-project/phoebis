@@ -10193,7 +10193,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "output": 0.000044444444444444447,
                 "cache_write_5m": 0.000022222222222222223,
                 "cache_write_1h": 0,
-                "thinking": 0.000017777777777777777
+                "thinking": 0.00001777777777777778
               }
             }
           ]
@@ -12695,7 +12695,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "output": 0.000044444444444444447,
                 "cache_write_5m": 0.000022222222222222223,
                 "cache_write_1h": 0,
-                "thinking": 0.000017777777777777777
+                "thinking": 0.00001777777777777778
               }
             }
           ]

@@ -24,6 +24,8 @@ the first release, 0.1.0.
   key registers more sessions than that raises `sessions.max_sessions`.
 - `GET /admin/sessions` and `GET /admin/pools/{id}/pins` answer a null `move_cost` for a move that drops priced thinking
   under a cost model whose cache writes weigh nothing, as 0.1.0 did, where 0.2.0 answers 0.
+- The thinking part of the Pro-week split is the thinking tokens' share of the row's output figure, as the dollar split
+  shows it, so the figure can move in its last digits.
 
 ## 0.2.0
 

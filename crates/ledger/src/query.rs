@@ -2963,7 +2963,8 @@ struct SplitSum {
 
 impl SplitSum {
     /// The cache read and the summed write are the halves `EquivalentSums` priced for the row through the same `week`,
-    /// so each other part is priced here, the `thinking` tokens as output.
+    /// so the input, the output and the write's two lifetimes are priced here, and the `thinking` part is the share of
+    /// the output part that `thinking_share` answers.
     fn add(
         &mut self,
         usage: PinUsage,
@@ -2990,11 +2991,9 @@ impl SplitSum {
                 write_1h: usage.write_1h,
                 ..PinUsage::default()
             }),
-            week(PinUsage {
-                output: thinking,
-                ..PinUsage::default()
-            }),
         ];
+        let thinking_part = parts[3].map(|output| thinking_share(output, thinking, usage.output));
+        let parts = parts.into_iter().chain([thinking_part]);
         let mut priced = [0.0; 7];
         for (slot, part) in priced.iter_mut().zip(parts) {
             let Some(part) = part else {
@@ -3010,6 +3009,17 @@ impl SplitSum {
 
     fn finish(self) -> Option<IndexMap<&'static str, f64>> {
         (!self.unpriced).then(|| SPLIT_KEYS.into_iter().zip(self.parts).collect())
+    }
+}
+
+/// The thinking share of a part: its output figure times its thinking tokens over its output tokens, and 0 where the
+/// part counts no output, since the thinking tokens lie among the output ones. One part prices its output at one cell,
+/// so the share is exact.
+fn thinking_share(output_figure: f64, thinking: u64, output: u64) -> f64 {
+    if output == 0 {
+        0.0
+    } else {
+        output_figure * thinking as f64 / output as f64
     }
 }
 
@@ -3237,12 +3247,7 @@ impl GroupSums {
                 .then(|| row_priced.plan_shares(&own_key))
                 .flatten();
             let usd = row_priced.usd.clone().unwrap_or_default();
-            // One part prices at one output cell, so the thinking tokens' share of its output dollars is exact.
-            let thinking_usd = if part.usage.output == 0 {
-                0.0
-            } else {
-                usd.output_usd * part.thinking as f64 / part.usage.output as f64
-            };
+            let thinking_usd = thinking_share(usd.output_usd, part.thinking, part.usage.output);
             if row.kind == Kind::Probe.as_str() {
                 entry.dollars.probe_usd += usd.total();
             }
