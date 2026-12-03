@@ -142,8 +142,8 @@ impl BodyFacts {
                 top_level_effort: None,
                 chains: None,
                 markers_ttl_ms: None,
-                // Fails open: a body no reader parses carries no reference the router could prove, and the upstream
-                // refuses it anyway. The keepalive's own parse refuses such a body, so it retains no recipe of it.
+                // The facts of a body no reader parses serve the refusal's row alone, since the admission refuses
+                // such a body.
                 portability: Portability::Portable,
                 credit_digest: None,
             };

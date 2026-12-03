@@ -755,11 +755,17 @@ async fn a_credit_member_that_the_cut_cannot_take_out_refuses_the_request() {
         "neither body reached the upstream"
     );
 
+    // Inside the issuer's organization the cut does not run, and the admission refuses the member carried twice.
     set_organization(&h, "a", "org-two").await;
-    assert_eq!(served(&h, bound_turn(&bound_body(&twice))).await.0, "a");
-    assert!(
-        holds(&last_message(&up), &twice),
-        "inside the issuer's organization the body goes on with both spellings"
+    assert_eq!(
+        answer_of(&h, bound_turn(&bound_body(&twice))).await,
+        (400, "body_shape".to_string()),
+        "a member spelled twice inside the issuer's organization"
+    );
+    assert_eq!(
+        messages_sent(&up),
+        sent,
+        "the body did not reach the upstream"
     );
     up.shutdown().await;
 }

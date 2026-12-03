@@ -438,7 +438,8 @@ async fn off_refuses_a_body_whose_member_the_walk_cannot_place() {
         assert!(r.sent.is_empty(), "nothing reached the upstream");
     }
 
-    // The default is untouched: both travel with the member as the client wrote it.
+    // The default sends the escaped spelling as the client wrote it, and the admission refuses a member carried
+    // twice under each setting.
     let r = relay(
         &[account()],
         PoolSpec::default(),
@@ -450,8 +451,9 @@ async fn off_refuses_a_body_whose_member_the_walk_cannot_place() {
     assert_eq!(r.status, 200);
     assert_eq!(count(&r.sent[0].body, br#""safeg\u0075ards":["#), 1);
     let r = relay(&[account()], PoolSpec::default(), json_200(), &head, &twice).await;
-    assert_eq!(r.status, 200);
-    assert_eq!(count(&r.sent[0].body, br#""safeguards":["#), 2);
+    assert_eq!(r.status, 400);
+    assert_eq!(r.code, "body_shape");
+    assert!(r.sent.is_empty(), "nothing reached the upstream");
 }
 
 /// The recorded first-party body with the member and the account's uuid, its billing line under a `text` key

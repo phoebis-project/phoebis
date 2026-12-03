@@ -285,6 +285,8 @@ async fn a_marker_the_rewrite_cannot_read_is_refused_rather_than_left_at_its_own
         "the walk reaches every marker, the unreadable one first"
     );
 
+    // The parser refuses the number out of range, so the admission refuses the body before the rewrite reads a
+    // marker.
     let req = request_from_fixture(inference_head(FixtureKind::ApiKey), &unreadable, KEY);
     let resp = h.app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), 400);
@@ -292,7 +294,7 @@ async fn a_marker_the_rewrite_cannot_read_is_refused_rather_than_left_at_its_own
         resp.headers()
             .get("x-phoebis-error-code")
             .and_then(|v| v.to_str().ok()),
-        Some("body_shape")
+        Some("invalid_body")
     );
     assert!(
         up.requests().is_empty(),

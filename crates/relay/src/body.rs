@@ -118,9 +118,10 @@ pub enum BodyMember {
     CreditToken,
     MetadataUserId,
     Model,
-    /// A member the caller's body carries more than once, raw or escaped: one of the top-level members admission
-    /// and the body edit act on, `metadata.user_id`, whose first raw spelling the account splice writes, or
-    /// `BILLING_LINE_PATH`, whose first spelling alone the drift check reads.
+    /// A member that `RepeatedMember` lists, carried more than once in the caller's body, raw or escaped: one of the
+    /// six top-level members that admission and the body edit act on, `metadata.user_id`, whose first raw spelling the
+    /// account splice writes, or `BILLING_LINE_PATH`, whose first spelling alone the drift check reads. Each other
+    /// top-level member carried more than once is `RelayError::RepeatedTopLevelMember`.
     Repeated(RepeatedMember),
     /// A `safeguards` member the decoded top-level key count finds and the raw walk cannot reach.
     Safeguards,
@@ -315,7 +316,9 @@ pub fn edit_body(body: &mut Vec<u8>, edit: &NativeEdit<'_>) -> Result<BodyEdits,
 
 /// Cuts the top-level `member` with one comma where the body carries it once. A second spelling would reach the
 /// upstream behind the cut, where a last-wins parser acts on it, and an escaped one is out of the raw walk's reach,
-/// so both refuse rather than send a member that the edit takes out.
+/// so both refuse rather than send a member that the edit takes out. The admission refuses each repeated top-level
+/// member ahead of any leg, so no request reaches the arm of a repeat, which the match over `Cut` keeps, and the arm
+/// of a member that the raw walk cannot reach is the cut's own refusal.
 fn cut_sole(
     body: &mut Vec<u8>,
     member: RepeatedMember,

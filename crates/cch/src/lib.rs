@@ -1,6 +1,7 @@
 //! The Claude Code billing-header hash (`cch=xxxxx;`) that must be recomputed after any body edit.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use xxhash_rust::xxh64::xxh64;
 
@@ -222,13 +223,15 @@ fn scan_object(s: &mut Scanner<'_>, mut matches: impl FnMut(&[u8]) -> bool) -> O
 /// The top-level members of a body, each lookup walking the top-level object itself in body order. No table of the
 /// members is kept: a body at the request limit made of the shortest members holds millions of them, and a table
 /// of them would outgrow the bytes the body budget reserves for the body many times over, so a lookup holds one
-/// scanner and the member under it. A member is read once its key is, its value's start once its colon is, and a
-/// walk ends where the object closes or at the error that stopped it. The decoded lookups compare keys decoded, so
-/// an escaped spelling of a name counts as that name, as a parser upstream would read it. The raw lookups match a
-/// key's own bytes and stop at the first match, as the span helpers do on purpose (they edit what they find and
-/// never a decoded copy), and read the matched value with the reader the span helper of that name uses. Values are
-/// skipped by the scanner the span helpers walk, so a body a strict decoder refuses as a whole (a lone surrogate
-/// escape in a string value) is still read to its end.
+/// scanner and the member under it. The repeat check alone keeps the decoded keys that it has read, one per distinct
+/// member. A member is read once its key is, its value's start once its colon is, and a walk ends where the object
+/// closes or at the error that stopped it. The decoded lookups compare keys decoded, so an escaped spelling of a name
+/// counts as that name, as a parser upstream would read it. The raw lookups match a key's own bytes and stop at the
+/// first match, as the span helpers do on purpose (they edit what they find and never a decoded copy), and read the
+/// matched value with the reader the span helper of that name uses. Values are skipped by the scanner the span helpers
+/// walk, so a body a strict decoder refuses as a whole (a lone surrogate escape in a string value) is still read to
+/// its end. The walk finds members and checks no grammar: the relay's admission refuses a body that the full parse
+/// cannot read, so each later reader meets a body that a parser read.
 pub struct TopLevelMembers<'a> {
     body: &'a [u8],
 }
@@ -275,19 +278,18 @@ impl<'a> TopLevelMembers<'a> {
         Ok(count)
     }
 
-    /// The index in `names` of the first name whose decoded key appears more than once among the top-level members.
-    /// A repeat read ahead of the error that stopped the walk is the answer, so such a body is refused for its repeat.
-    pub fn repeated_top_level_member(&self, names: &[&str]) -> Result<Option<usize>, CchError> {
-        let mut seen: Vec<usize> = Vec::new();
+    /// The decoded key of the first top-level member that the walk reads a second time. A repeat read ahead of the
+    /// error that stopped the walk is the answer, so such a body is refused for its repeat.
+    pub fn first_repeated_top_level_member(&self) -> Result<Option<String>, CchError> {
+        // A repeat can stand anywhere behind its first spelling, so the keys read so far are kept, in a set that
+        // finds each in one probe where a scan of them would grow with their square.
+        let mut seen = HashSet::new();
         for key in self.decoded_keys() {
             let key = key?;
-            let Some(index) = names.iter().position(|n| *n == key) else {
-                continue;
-            };
-            if seen.contains(&index) {
-                return Ok(Some(index));
+            if seen.contains(&key) {
+                return Ok(Some(key.into_owned()));
             }
-            seen.push(index);
+            seen.insert(key);
         }
         Ok(None)
     }
@@ -1450,7 +1452,7 @@ mod tests {
         );
         assert!(
             matches!(
-                TopLevelMembers::read(&body).repeated_top_level_member(&["model"]),
+                TopLevelMembers::read(&body).first_repeated_top_level_member(),
                 Ok(None)
             ),
             "{admitted}"
@@ -1478,7 +1480,7 @@ mod tests {
             assert_eq!(string_member_span(&body, &["model"]), None, "{refused}");
             assert!(
                 matches!(
-                    TopLevelMembers::read(&body).repeated_top_level_member(&["model"]),
+                    TopLevelMembers::read(&body).first_repeated_top_level_member(),
                     Err(CchError::TooDeep(_))
                 ),
                 "{refused}"
@@ -1937,9 +1939,10 @@ mod tests {
         );
         assert_eq!(
             TopLevelMembers::read(br#"{"safeguards":[1],"model":"m","safeguards":[2]}"#)
-                .repeated_top_level_member(&["safeguards"])
-                .unwrap(),
-            Some(0)
+                .first_repeated_top_level_member()
+                .unwrap()
+                .as_deref(),
+            Some("safeguards")
         );
     }
 
@@ -2162,9 +2165,10 @@ mod tests {
         let body = "{\"model\":\"a\",\"messages\":[],\"\\u006dodel\":\"b\"}".as_bytes();
         assert_eq!(
             TopLevelMembers::read(body)
-                .repeated_top_level_member(&["metadata", "model", "stream"])
-                .unwrap(),
-            Some(1)
+                .first_repeated_top_level_member()
+                .unwrap()
+                .as_deref(),
+            Some("model")
         );
     }
 
@@ -2204,7 +2208,7 @@ mod tests {
         let body = br#"{"model":"a","metadata":{"model":"x","model":"y"},"messages":[]}"#;
         assert_eq!(
             TopLevelMembers::read(body)
-                .repeated_top_level_member(&["metadata", "model", "stream"])
+                .first_repeated_top_level_member()
                 .unwrap(),
             None
         );
@@ -2296,7 +2300,7 @@ mod tests {
     fn a_body_whose_top_level_is_an_array_is_refused() {
         let body = br#"[{"model":"a"}]"#;
         assert!(matches!(
-            TopLevelMembers::read(body).repeated_top_level_member(&["metadata", "model", "stream"]),
+            TopLevelMembers::read(body).first_repeated_top_level_member(),
             Err(CchError::Json(0))
         ));
     }

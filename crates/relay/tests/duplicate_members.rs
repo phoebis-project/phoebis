@@ -1,5 +1,5 @@
-//! A body whose top-level object repeats a routing member, or whose billing line's path repeats a member or spells
-//! one with an escape, is refused before anything reaches the upstream.
+//! A body whose top-level object repeats a member, whose billing line's path repeats a member or spells one with an
+//! escape, or that the relay's parser cannot read, is refused before anything reaches the upstream.
 
 mod common;
 
@@ -351,6 +351,45 @@ async fn a_billing_line_the_strict_decoder_cannot_read_is_refused_for_its_shape(
     assert_eq!(code, "body_shape", "{text}");
     assert!(
         text.contains("billing line the relay cannot decode"),
+        "{text}"
+    );
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_byte_behind_the_bodys_object_refuses_it() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The walk that finds the members ends at the object's closing brace, so the parser alone reads the byte behind it.
+    let body = concat!(
+        r#"{"model":"claude-sonnet-4-5","messages":[],"max_tokens":8,"#,
+        r#""metadata":{"user_id":"{\"device_id\":\"test-device\",\"account_uuid\":\"\",\"session_id\":\"s1\"}"}}x"#
+    );
+    let (status, code, text) = send(&h, "/v1/messages", body).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "invalid_body", "{text}");
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_top_level_member_outside_the_named_ones_carried_twice_is_refused_for_its_shape() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The second `messages` stands behind other members, so a refusal that names the first key of the walk names
+    // `model` and fails the read of the name.
+    let body = concat!(
+        r#"{"model":"claude-sonnet-4-5","messages":[],"max_tokens":8,"#,
+        r#""metadata":{"user_id":"{\"device_id\":\"test-device\",\"account_uuid\":\"\",\"session_id\":\"s1\"}"},"#,
+        r#""messages":[]}"#
+    );
+    let (status, code, text) = send(&h, "/v1/messages", body).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(
+        // The wire body is JSON, so the message's own embedded quotes are backslash-escaped in it.
+        text.contains(r#"top-level member \"messages\" more than once"#),
         "{text}"
     );
     assert!(up.requests().is_empty(), "nothing reached the upstream");

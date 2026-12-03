@@ -53,10 +53,10 @@ tree are more than the whole budget answers `body_over_budget` with `x-should-re
 for it, and a body whose tree the budget cannot hold beside the bodies in flight answers `body_budget_exhausted`.
 Neither is parsed. The body's facts are read once, the parsed tree beside them, and the ledger's standing is checked
 before the first fact is published, so no request is accepted that the writer cannot record (`ledger_behind`). The
-repeated-member check refuses a body that carries `metadata`, `model`, `stream` or `system`, the first system block's
-`text` or `metadata.user_id` more than once (`body_shape`), and a body that nests deeper than the relay reads or is not
-a Messages request at all (`invalid_body`), since the relay edits the first spelling of a member and a last-wins parser
-upstream would act on the second ([The body edits](#the-body-edits)).
+repeated-member check refuses a body that carries a top-level member, the first system block's `text` or
+`metadata.user_id` more than once (`body_shape`), and a body that nests deeper than the relay reads, that the relay's
+parser cannot read or that is not a Messages request at all (`invalid_body`), since the relay edits the first spelling
+of a member and a last-wins parser upstream would act on the second ([The body edits](#the-body-edits)).
 
 The model and the identity are read from the body and the headers (`missing_model` for a body without a model,
 `invalid_model` for one that is not a usable model name), the catalog resolves the canonical model the request is routed
@@ -92,8 +92,9 @@ keeps the one that it read last, so an account that was paired again or moved to
 present one. It knows none for an account that has not answered since the router started and whose stored identity names
 none, as an API-key account ahead of its first answer. A token names no issuer where the router no longer remembers it,
 or where the registry removed its issuer or created an account again under the issuer's id, which is another account
-than the issuer, and the relay cuts such a token from each request. Where the cut would run, a body that spells the
-token twice or with an escaped key is answered `400 body_shape` by the relay on the leg that cannot cut it ([The body
+than the issuer, and the relay cuts such a token from each request. A body that spells the token twice is answered `400
+body_shape` at admission, whatever the leg's account. Where the cut would run, a body that spells the token's one key
+with an escape is answered `400 body_shape` by the relay on the leg that cannot cut it ([The body
 edits](#the-body-edits)). Nothing of the token reaches a log line, a decision record or a request row, a body capture
 keeping it as it keeps every other byte of the body.
 
@@ -105,7 +106,7 @@ find or walk is refused rather than sent on under the account's credential ([ref
 | Edit | Purpose | Request kinds | Account kinds | Switch and its home |
 | --- | --- | --- | --- | --- |
 | Cut the top-level `safeguards` member | Keep the upstream's per-tool review off when the operator turned auto mode off | All three | Both | `auto_mode_server`, the key's field, else the pool's, on when the key has no pool |
-| Cut the top-level `fallback_credit_token` member, refusing a body that spells it twice or with an escaped key | Send a credit token to the account that issued it, or to an account that the router knows to belong to the issuer's organization, and to no other | Each request that carries the member ([Admission](#admission)) | Both | None |
+| Cut the top-level `fallback_credit_token` member, refusing a body that spells its key with an escape | Send a credit token to the account that issued it, or to an account that the router knows to belong to the issuer's organization, and to no other | Each request that carries the member ([Admission](#admission)) | Both | None |
 | Splice the account's uuid into `metadata.user_id` on an OAuth leg, or blank it on an API-key leg (the empty uuid the client itself writes on an API key) | Bill the request to the selected account, and send an API-key leg the shape the native client sends | Inference and probe (the `count_tokens` schema has no `metadata`) | Both | None |
 | Replace `model` with the folded spelling: the `[1m]` suffix removed, ASCII lowercased | The long-context marker is a client-side routing hint | All three | Both | None |
 | Restore the absent fields of the billing line at `system[0].text`: `cch=00000` on every line, `cc_prev_req={id}` on a conversation class and on a conversation-shaped fork, and `cc_prompt_id={id}` from the client's `x-claude-code-prompt-id` header, each at its place in the client's own field order | Give a reduced-shape request the first-party fields, never rewriting a present one | Inference from a `claude-cli/` agent whose version the client itself would spell, when the line is there and `system` is an array | Both | None, but a field an account refused once is latched off for that account |
@@ -348,9 +349,9 @@ working, and its classifier requests are billed as before. To fix it and access 
 gateway to implement: `<url>`".
 
 The router never adds the member or the beta to a request that did not carry them, and never answers a verdict itself. A
-body it cannot cut under an off setting, because the member is spelled twice or in a way the raw walk never finds, or
-whose billing stamp it cannot restamp after the cut, is refused rather than sent on
-([What the proxy accepts](client.md#what-the-proxy-accepts)).
+body that carries the member twice is refused at admission under each setting. A body whose one member it cannot cut
+under an off setting, because the key is spelled in a way the raw walk never finds, or whose billing stamp it cannot
+restamp after the cut, is refused rather than sent on ([What the proxy accepts](client.md#what-the-proxy-accepts)).
 
 ## The per-turn effort form
 

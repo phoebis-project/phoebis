@@ -457,7 +457,7 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
             no_retry: false,
             class: FailureClass::Refused,
         },
-        RelayError::Cch(_) | RelayError::NotAnObject => Failure {
+        RelayError::Cch(_) | RelayError::NotAnObject | RelayError::UnreadableBody => Failure {
             status: StatusCode::BAD_REQUEST,
             error_type: "invalid_request_error",
             code: "invalid_body",
@@ -533,6 +533,17 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
             error_type: "invalid_request_error",
             code: "missing_model",
             message: Cow::Borrowed("the request body has no model"),
+            retry_after: None,
+            no_retry: false,
+            class: FailureClass::Refused,
+        },
+        RelayError::RepeatedTopLevelMember(name) => Failure {
+            status: StatusCode::BAD_REQUEST,
+            error_type: "invalid_request_error",
+            code: phoebis_bus::BODY_SHAPE_ERROR_CODE,
+            message: Cow::Owned(format!(
+                "the request body carries the top-level member \"{name}\" more than once"
+            )),
             retry_after: None,
             no_retry: false,
             class: FailureClass::Refused,
@@ -957,6 +968,8 @@ mod tests {
             RelayError::LedgerBehind,
             RelayError::NoModel,
             RelayError::NotAnObject,
+            RelayError::RepeatedTopLevelMember("messages".into()),
+            RelayError::UnreadableBody,
             RelayError::UnsupportedEncoding,
         ];
         let others = [

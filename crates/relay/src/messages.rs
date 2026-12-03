@@ -1055,26 +1055,35 @@ pub(crate) fn publish_from_drop(bodies: &TaskTracker, bus: Bus, event: Event, be
     }
 }
 
-/// The first member admission finds spelled twice: a top-level member, then the billing line's `text`, then
-/// `metadata.user_id`.
+/// The refusal of the first member admission finds spelled twice: a top-level member, then the billing line's `text`,
+/// then `metadata.user_id`. A top-level member that `RepeatedMember` names is refused under its variant, and each
+/// other one as `RelayError::RepeatedTopLevelMember`.
 fn repeated_member(
     members: &phoebis_cch::TopLevelMembers<'_>,
-) -> Result<Option<RepeatedMember>, phoebis_cch::CchError> {
-    let top_level = [
-        RepeatedMember::Metadata,
-        RepeatedMember::Model,
-        RepeatedMember::Stream,
-        RepeatedMember::System,
-    ];
-    if let Some(index) = members.repeated_top_level_member(&top_level.map(RepeatedMember::path))? {
-        return Ok(Some(top_level[index]));
+) -> Result<Option<RelayError>, phoebis_cch::CchError> {
+    let refusal = |member| RelayError::BodyShape(BodyMember::Repeated(member));
+    if let Some(key) = members.first_repeated_top_level_member()? {
+        let named = [
+            RepeatedMember::CreditToken,
+            RepeatedMember::Metadata,
+            RepeatedMember::Model,
+            RepeatedMember::Safeguards,
+            RepeatedMember::Stream,
+            RepeatedMember::System,
+        ]
+        .into_iter()
+        .find(|member| member.path() == key);
+        return Ok(Some(match named {
+            Some(member) => refusal(member),
+            None => RelayError::RepeatedTopLevelMember(key),
+        }));
     }
     if members.first_system_block_member_count("text")? > 1 {
-        return Ok(Some(RepeatedMember::BillingLine));
+        return Ok(Some(refusal(RepeatedMember::BillingLine)));
     }
     Ok(members
         .repeated_member_within("metadata", &["user_id"])?
-        .map(|_| RepeatedMember::MetadataUserId))
+        .map(|_| refusal(RepeatedMember::MetadataUserId)))
 }
 
 /// The class and hint facts `observed` publishes, built once per call: the class from the identity already
@@ -1647,10 +1656,10 @@ impl Relay {
         // The tree lives to the guardrail step and no further: it is dropped before the observation waits on the bus.
         let (facts, tree) = BodyFacts::read_with_tree(&members);
         // The member's presence under any value, where `credit_digest` reads a string alone, so a token of another
-        // type still meets the leg's cut. A body the parse cannot read meets the cut as well.
+        // type still meets the leg's cut.
         let credit_token_member = tree
             .as_ref()
-            .is_none_or(|root| root.get(RepeatedMember::CreditToken.path()).is_some());
+            .is_some_and(|root| root.get(RepeatedMember::CreditToken.path()).is_some());
         let tree = (tree, tree_budget);
         let auto_mode_server = snapshot.auto_mode_server(&key);
         let auto_mode = facts.shape.safeguards.then_some(if auto_mode_server {
@@ -1664,22 +1673,24 @@ impl Relay {
         // writer is behind. The refusal's own facts go best-effort: the bus queue fills behind a writer that
         // stopped draining, and a 503 that waited for it would hold the very client it is meant to release.
         let behind = self.ledger_standing(&trace, true);
-        // Admission and the body edit both act on the first spelling of a member; a second one would reach
-        // the wire untouched and a last-wins parser upstream would act on it instead. The billing line's path
-        // counts as well: the drift check and its placeholder exemption read the first `system` and the first
-        // `text` of its first block, so a second spelling would carry a hash nothing verified. So does
-        // `metadata.user_id`, the one `metadata` member the relay reads and splices the account into. Refused
-        // whole rather than repaired: the caller's body is not edited on its way through. A scan that could not
-        // finish proves nothing about the members past where it stopped, so it refuses as well.
+        // Each top-level member is refused where the body spells it twice: admission and the body edit act on the
+        // first spelling of a member, and a last-wins parser upstream would act on the second, which reaches the
+        // wire untouched. The billing line's path counts as well: the drift check and its placeholder exemption
+        // read the first `system` and the first `text` of its first block, so a second spelling would carry a hash
+        // nothing verified. So does `metadata.user_id`, the one `metadata` member the relay reads and splices the
+        // account into. Refused whole rather than repaired: the caller's body is not edited on its way through. A
+        // scan that could not finish proves nothing about the members past where it stopped, so it refuses as
+        // well. Behind them a body that the parse cannot read is refused: the walk checks no grammar, so each later
+        // reader of it would meet bytes that no parser read.
         let repeated = repeated_member(&members);
         let refusal = if behind {
             Some(RelayError::LedgerBehind)
         } else {
             match repeated {
-                Ok(None) => None,
-                Ok(Some(member)) => Some(RelayError::BodyShape(BodyMember::Repeated(member))),
+                Ok(Some(error)) => Some(error),
                 Err(phoebis_cch::CchError::TooDeep(_)) => Some(RelayError::BodyTooDeep),
                 Err(error) => Some(RelayError::Cch(error)),
+                Ok(None) => tree.0.is_none().then_some(RelayError::UnreadableBody),
             }
         };
         // Read once, for both observations and the climb that reads the request class, and reused on every attempt

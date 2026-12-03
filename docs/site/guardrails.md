@@ -161,9 +161,8 @@ save.
 Inside one guardrail the conditions run in a fixed cost order whatever order they were written in, since the cheap facts
 decide most requests before any tree walk: `kind`, `request_class`, `agent_type`, `client`, `model`, `user_agent`,
 `header`, then `body`, then `message`. Conditions of one subject keep their written order, and the walk stops at the
-first condition that fails. A `body` or `message` condition on a request whose body did not parse fails, and `absent` on
-such a body holds, since the tree holds nothing. The written order is the one the dialog shows and the one every refusal
-and the test name a condition by.
+first condition that fails. The written order is the one the dialog shows and the one every refusal and the test name a
+condition by.
 
 ## Observe, then enforce
 
@@ -204,13 +203,14 @@ The verdicts read `{matched} matched, {unmatched} unmatched, {indeterminate} ind
 table of Time, Request and Verdict, the matched rows first and each request linked to its row on the
 [Requests](console.md#requests) view. The body conditions, the message conditions and the facts the row records (the
 kind, the model, the client, the request class, the agent type and the user agent) evaluate as they would live. A
-`header` condition evaluates from the row too where the header is one of the five the row keeps:
-`x-claude-code-request-class`, `x-claude-code-agent-type`, `user-agent`, `x-claude-code-compaction` and
-`x-claude-code-context-compacted`. Any other header is unknown to the test: the condition is set aside, the rest run,
-and a request whose other conditions all held reads `condition {n} needs the live header`, while a request a later
-condition fails reads `failed at condition {n}` whatever the header would have said. The hint columns hold the filtered
-read the router makes of a hint, so a hint the client sent malformed reads absent in the test and present under the raw
-`header` subject live.
+sampled body that the relay's parser cannot read evaluates with no tree: a `body` or `message` condition on it fails,
+and `absent` holds. A live request with such a body is refused ahead of each guardrail. A `header` condition evaluates
+from the row too where the header is one of the five the row keeps: `x-claude-code-request-class`,
+`x-claude-code-agent-type`, `user-agent`, `x-claude-code-compaction` and `x-claude-code-context-compacted`. Any other
+header is unknown to the test: the condition is set aside, the rest run, and a request whose other conditions all held
+reads `condition {n} needs the live header`, while a request a later condition fails reads `failed at condition {n}`
+whatever the header would have said. The hint columns hold the filtered read the router makes of a hint, so a hint the
+client sent malformed reads absent in the test and present under the raw `header` subject live.
 
 An empty sample reads `No captured bodies for {name} in the last {h} hours.` where capture is on, and where the key's
 effective capture hours or the pool's read zero, "Body capture is off, so there is nothing to test against. Turn it on

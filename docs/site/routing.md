@@ -287,10 +287,10 @@ turn's stream ended on takes no share of a plan window on a subscription account
 the account's overage and on an API-key account ([Plan meter](statistics.md#plan-meter)). A call whose committed attempt
 runs off that account and incarnation, or in a session with no turn to judge, is charged as any call and recorded
 `client_off`. A charged call counts toward no pin, and the calls' usage folds into the classifier copy of the judged
-turn's pin where a call ran on that pin's account, priced in dollars at the call's model. A body whose `safeguards`
-member the router cannot cut under an off setting (spelled with an escape, or carried twice) is refused `400` with the
-error code `body_shape` before anything reaches the upstream. The mechanism is on [Auto mode behind the
-router](relay.md#auto-mode-behind-the-router).
+turn's pin where a call ran on that pin's account, priced in dollars at the call's model. A body that carries
+`safeguards` twice is refused `400` with the error code `body_shape` at admission, whatever the setting, and under an
+off setting so is a body whose one `safeguards` member the router cannot cut (spelled with an escape), before anything
+reaches the upstream. The mechanism is on [Auto mode behind the router](relay.md#auto-mode-behind-the-router).
 
 A conversation is identified by its session header: the session id the client sends names it, keys its pin and its
 session memory, and is what a turn that follows its own conversation's previous answer within milliseconds waits on, at
@@ -345,7 +345,8 @@ holds the session's live pin, and the record's `pin` step reads `match` with the
 relay](relay.md#admission)). A keepalive probe, a non-portable request, a request that follows a session's account state
 and a token count read no credit and keep their account. The relay keeps the token on a request to the account that
 issued it and cuts it from each other request unless the router knows both accounts to belong to one organization, and
-it answers `400 body_shape` on the leg that cannot cut it from a body that spells it twice or with an escaped key ([The
+it answers `400 body_shape` on the leg that cannot cut it from a body that spells its key with an escape. A body that
+spells the token twice is answered `400 body_shape` at admission, whatever the leg's account ([The
 relay](relay.md#admission)). A Claude Code client's marked classifier call is the second such read: it goes to the
 account its judged turn's stream ended on, else to the account that turn's pin stands on now, where that account is
 eligible and holds allowance, the cap not read since the call belongs to a session already there, and the rungs and the
