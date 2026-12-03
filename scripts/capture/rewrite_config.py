@@ -1,8 +1,10 @@
 # Writes a capture instance's configuration from the deployment's own: the three listeners move to loopback
 # ports the capture owns, the two public ones over plain HTTP with whatever `tls` the deployment names removed, and
-# the two upstream overrides point the resolver at the TLS receiver. A key that is absent is inserted, because a
-# deployment's file may carry no `upstream` section at all and both overrides default. A key or section that appears
-# twice is refused, because which line governs is then a guess.
+# the two upstream overrides point the resolver at the TLS receiver. The `features` section leaves, so the capture
+# instance binds no feature listener, and its key leaves with it, since the router refuses a `features` key with
+# nothing beneath it. A key that is absent is inserted, because a deployment's file may carry no `upstream` section at
+# all and both overrides default. A key or section that appears twice is refused, because which line governs is then
+# a guess.
 # Usage: rewrite_config.py <in.yaml> <out.yaml> <tls-port> <ca-pem>
 #        rewrite_config.py --self-test
 import re
@@ -14,6 +16,7 @@ def rewrite(text: str, tls_port: int, ca_pem: str) -> str:
     wanted = [
         ("admin", "listen", "127.0.0.1:48081"),
         ("admin", "tls", None),
+        ("features", None, None),
         ("proxy", "listen", "127.0.0.1:48317"),
         ("proxy", "tls", None),
         ("stats", "metrics_listen", "127.0.0.1:49464"),
@@ -30,7 +33,11 @@ def rewrite(text: str, tls_port: int, ca_pem: str) -> str:
             continue
         start = at[0] + 1
         end = next((i for i in range(start, len(lines)) if lines[i] and not lines[i].startswith((" ", "\t", "#"))), len(lines))
-        keyed = [i for i in range(start, end) if re.match(rf"\s+{re.escape(key)}:", lines[i])]
+        if key is None:
+            # The section's own line stands in for the key, so the section leaves whole, as a mapping value does.
+            keyed = [at[0]]
+        else:
+            keyed = [i for i in range(start, end) if re.match(rf"\s+{re.escape(key)}:", lines[i])]
         if len(keyed) > 1:
             raise SystemExit(f"{section}.{key} appears {len(keyed)} times; which one governs is ambiguous")
         replacement = [] if value is None else [f"  {key}: {value}"]
@@ -81,6 +88,15 @@ def self_test() -> None:
     assert "cert_file" not in gapped and "key_file" not in gapped, f"a gapped pair's children survived: {gapped!r}"
     assert "# the stats block" in gapped, f"the comment past the pair left with it: {gapped!r}"
     assert yaml.safe_load(gapped)["proxy"] == {"listen": "127.0.0.1:48317"}, f"the proxy block: {gapped!r}"
+    featured = rewrite("features:\n  listen: 0.0.0.0:8443\n\n# the proxy block\nproxy:\n  listen: 0.0.0.0:8317\n"
+                       "  upstream_gzip: auto\n", 49443, "/tmp/ca.pem")
+    assert not any(line.startswith("features") for line in featured.splitlines()), (
+        f"the features section survived: {featured!r}")
+    assert "0.0.0.0:8443" not in featured, f"the feature listener survived: {featured!r}"
+    assert "features" not in yaml.safe_load(featured), f"the loaded configuration holds features: {featured!r}"
+    assert "# the proxy block" in featured, f"the comment ahead of the next section left with features: {featured!r}"
+    assert yaml.safe_load(featured)["proxy"].get("upstream_gzip") == "auto", (
+        f"the next section's own key left with features: {featured!r}")
     try:
         rewrite("proxy:\n  listen: a\n  listen: b\n", 1, "x")
     except SystemExit:

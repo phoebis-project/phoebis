@@ -31,9 +31,10 @@
 # - Every connection the router makes toward api.anthropic.com is redirected, inside this network namespace, to
 #   a throwaway TLS receiver on loopback: scripts/capture/rewrite_config.py writes $OUT/config.yaml from the
 #   given <config.yaml>, moving the admin, proxy, and metrics listeners to loopback ports this capture owns and
-#   pointing upstream.resolve_override and upstream.extra_ca_pem at the receiver and its CA. The router
-#   authenticates with the real paired account's stored credential, but that credential never leaves loopback,
-#   and scripts/capture/tls_raw.py redacts it before it ever reaches disk.
+#   pointing upstream.resolve_override and upstream.extra_ca_pem at the receiver and its CA. The `features` section
+#   leaves, so the capture instance binds no feature listener. The router authenticates with the real paired
+#   account's stored credential, but that credential never leaves loopback, and scripts/capture/tls_raw.py redacts
+#   it before it ever reaches disk.
 # - The receiver's throwaway leaf carries only DNS:api.anthropic.com, and the OAuth token endpoint lives on a
 #   different host (crates/oauth/src/exchange.rs's `ControlKind::host`), so a token refresh the router attempts
 #   mid-run fails at the TLS handshake rather than reaching the receiver at all. This is deliberate, not a gap:
@@ -85,6 +86,11 @@ ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 BINARY=$(realpath "$1")
 OUT=$(realpath -m "$2")
 CONFIG_IN=$(realpath "$3")
+# Resolved before the cd at the end, so a relative PHOEBIS_CAPTURE_BASELINE still names the directory the caller meant.
+BASELINE=
+if [[ -n "${PHOEBIS_CAPTURE_BASELINE:-}" ]]; then
+  BASELINE=$(realpath -m "$PHOEBIS_CAPTURE_BASELINE")
+fi
 
 if [[ ! -x "$BINARY" ]]; then
   echo "capture-through-router.sh: $BINARY is not an executable file" >&2
@@ -276,7 +282,7 @@ stop_router
 trap - EXIT
 cd "$ROOT"
 baseline_args=()
-if [[ -n "${PHOEBIS_CAPTURE_BASELINE:-}" ]]; then
-  baseline_args=(--baseline "$PHOEBIS_CAPTURE_BASELINE")
+if [[ -n "$BASELINE" ]]; then
+  baseline_args=(--baseline "$BASELINE")
 fi
 exec python3 -I scripts/build-fixtures.py --check --through-router "${baseline_args[@]}" "$OUT"

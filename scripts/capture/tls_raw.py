@@ -8,12 +8,13 @@
 # Usage: tls_raw.py <port> <output-dir> <seconds> <leaf.pem> <leaf.key>
 # Writes <output-dir>/clean_modes.json and <output-dir>/clean_body_<i>.json, the shape http_raw.py writes, plus
 # <output-dir>/connect.json, the shape connect_capture.py writes, one entry per connection.
-import json, os, signal, socket, ssl, sys, threading, time
+import json, os, signal, socket, ssl, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hello_lib import parse_hello
 
 PORT = int(sys.argv[1]); OUT = sys.argv[2]; DUR = int(sys.argv[3]); LEAF_PEM = sys.argv[4]; LEAF_KEY = sys.argv[5]
 reqs = []; conns = []; lock = threading.RLock()
+UMASK = os.umask(0); os.umask(UMASK)
 os.makedirs(OUT, exist_ok=True)
 
 CREDENTIAL_HEADERS = {b'authorization', b'cookie', b'proxy-authorization', b'x-api-key'}
@@ -41,10 +42,18 @@ def redact(line: bytes) -> bytes:
     return line
 
 
+# Moved into place whole. A write that a stop cuts short keeps .tmp, since the fixture builder reads each *.json.
+# mkstemp makes the file 0600, and another user can read a capture, as the router capture reads a baseline.
+def write_whole(name, value):
+    fd, tmp = tempfile.mkstemp(suffix='.tmp', dir=OUT); os.fchmod(fd, 0o666 & ~UMASK)
+    with os.fdopen(fd, 'w') as f: json.dump(value, f, indent=1)
+    os.replace(tmp, os.path.join(OUT, name))
+
+
 def dump(*_):
     with lock:
-        json.dump(reqs, open(os.path.join(OUT, 'clean_modes.json'), 'w'), indent=1)
-        json.dump(conns, open(os.path.join(OUT, 'connect.json'), 'w'), indent=1)
+        write_whole('clean_modes.json', reqs)
+        write_whole('connect.json', conns)
 
 
 signal.signal(signal.SIGTERM, lambda *a: (dump(), sys.exit(0)))

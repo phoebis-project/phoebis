@@ -4,12 +4,18 @@
 # Usage: count_receiver.py <port> <output-dir> <seconds> <file-path> [<tool-name> <tool-input-json>]
 # With the pair, as scripts/capture-feature-hellos.sh starts it, the tool_use calls that tool with that input in place
 # of Read.
-import json, os, signal, socket, sys, threading, time
+import json, os, signal, socket, sys, tempfile, threading, time
 PORT=int(sys.argv[1]); OUT=sys.argv[2]; DUR=int(sys.argv[3]); FILE=sys.argv[4]; reqs=[]; lock=threading.RLock(); answered=[False]
 TOOL,INPUT=(sys.argv[5],sys.argv[6]) if len(sys.argv)>=7 else ('Read',json.dumps({"file_path":FILE}))
+UMASK=os.umask(0); os.umask(UMASK)
 os.makedirs(OUT,exist_ok=True)
+# Moved into place whole. A write that a stop cuts short keeps .tmp, since the fixture builder reads each *.json.
+# mkstemp makes the file 0600, and another user can read a capture, as the router capture reads a baseline.
 def dump(*_):
-    with lock: json.dump(reqs,open(os.path.join(OUT,'clean_modes.json'),'w'),indent=1)
+    with lock:
+        fd,tmp=tempfile.mkstemp(suffix='.tmp',dir=OUT); os.fchmod(fd,0o666&~UMASK)
+        with os.fdopen(fd,'w') as f: json.dump(reqs,f,indent=1)
+        os.replace(tmp,os.path.join(OUT,'clean_modes.json'))
 signal.signal(signal.SIGTERM, lambda *a:(dump(),sys.exit(0)))
 def sse(events):
     return ''.join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()

@@ -14,11 +14,12 @@
 # moves on past a login the driver gives up on, stops in a phase whose control receiver cannot bind its port, stops
 # where its inference receiver cannot bind its own, ends non-zero at the stop of an inference receiver that bound
 # nothing behind the start's read, removes the capture CA's keys where its exit trap reads a failed receiver, and
-# refuses a real token. capture-through-router.sh stops where its receiver cannot bind its port. lib.sh's runcli takes
-# KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's environment, and its
-# start_receiver runs the receiver isolated. capture-feature-hellos.sh stops ahead of its hosts file's bind where no
-# namespace of its own stands. Every case runs against a throwaway tree, never /tmp/cc-capture or ~/.claude, and
-# reaches no host off loopback.
+# refuses a real token. capture-through-router.sh stops where its receiver cannot bind its port and hands the check a
+# relative baseline as the directory under the caller's own, and the self-test of rewrite_config.py passes. lib.sh's
+# runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's
+# environment, and its start_receiver runs the receiver isolated. capture-feature-hellos.sh stops ahead of its hosts
+# file's bind where no namespace of its own stands. Every case runs against a throwaway tree, never /tmp/cc-capture or
+# ~/.claude, and reaches no host off loopback.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -742,6 +743,38 @@ stop_receiver
 [[ "$status" -ne 0 ]] || fail "capture-through-router.sh with its receiver's port held exited 0: $out"
 grep -qxE "capture-through-router.sh: inference receiver exited [1-9][0-9]*" <<<"$out" \
   || fail "capture-through-router.sh with its receiver's port held named no failed receiver: $out"
+
+# The script changes to the repository's root ahead of the check, so a relative PHOEBIS_CAPTURE_BASELINE has to reach
+# the check as the directory under the caller's own. A python3 ahead of the real one records the check's arguments in
+# place of running it, and it replaces itself with the real one for each other call, so the pid that a start takes is
+# the receiver's own.
+check_bin="$tmp/check-bin"
+check_args="$tmp/check-args"
+caller="$tmp/caller"
+mkdir -p "$check_bin" "$caller/baseline"
+cat >"$check_bin/python3" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+  if [[ "\$arg" == */build-fixtures.py ]]; then
+    printf '%s\n' "\$@" >"$check_args"
+    exit 0
+  fi
+done
+exec $(printf %q "$(command -v python3)") "\$@"
+EOF
+chmod +x "$check_bin/python3"
+status=0
+out=$(cd "$caller" && PATH="$check_bin:$PATH" capture_through_router "$tmp/through-baseline" "$router_config" \
+  PHOEBIS_CAPTURE_BASELINE=baseline 2>&1) || status=$?
+[[ -s "$check_args" ]] || fail "capture-through-router.sh exited $status without running the check: $out"
+want=$(realpath -m "$caller/baseline")
+[[ "$(<"$check_args")" == *$'\n--baseline\n'"$want"$'\n'* ]] \
+  || fail "capture-through-router.sh handed the check a baseline other than $want: $(<"$check_args")"
+
+# rewrite_config.py keeps its cases in its own self-test, and a case that no recurring run executes catches its break
+# once. The self-test opens the example configuration by a path under the repository's root.
+env -C "$here" python3 -I scripts/capture/rewrite_config.py --self-test >/dev/null \
+  || fail "the self-test of rewrite_config.py failed"
 
 # --- lib.sh ---
 

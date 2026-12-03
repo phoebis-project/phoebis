@@ -1,8 +1,14 @@
-import os, socket, threading, sys, time, json, struct, signal
+import os, socket, threading, sys, time, json, struct, signal, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from hello_lib import parse_hello
 PORT=int(sys.argv[1]); OUT=sys.argv[2]; DUR=int(sys.argv[3]); res=[]; lock=threading.RLock()
-def dump(*_): 
-    with lock: json.dump(res,open(OUT,'w'),indent=1)
+UMASK=os.umask(0); os.umask(UMASK)
+# Moved into place whole. A write that a stop cuts short keeps .tmp, since the fixture builder reads each *.json.
+# mkstemp makes the file 0600, and another user can read a capture, as the router capture reads a baseline.
+def dump(*_):
+    with lock:
+        fd,tmp=tempfile.mkstemp(suffix='.tmp',dir=os.path.dirname(OUT)); os.fchmod(fd,0o666&~UMASK)
+        with os.fdopen(fd,'w') as f: json.dump(res,f,indent=1)
+        os.replace(tmp,OUT)
 signal.signal(signal.SIGTERM, lambda *a:(dump(),sys.exit(0)))
 def handle(c):
     try:
@@ -17,7 +23,10 @@ def handle(c):
             return
         target=line.split()[1]; c.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
         tb=buf.split(b'\r\n\r\n',1)[1]
-        while len(tb)<5: tb+=c.recv(4096)
+        while len(tb)<5:
+            d=c.recv(4096)
+            if not d: break
+            tb+=d
         need=5+struct.unpack('!H',tb[3:5])[0]
         while len(tb)<need:
             d=c.recv(4096)

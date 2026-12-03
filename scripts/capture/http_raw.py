@@ -3,11 +3,17 @@
 # Writes <output-dir>/clean_modes.json, the shape scripts/build-fixtures.py reads, plus one
 # <output-dir>/clean_body_<i>.json per recorded request holding that request's body as raw bytes. The bodies need
 # their own files because the JSON copy is decoded with replacement, which is lossy for a gzipped body.
-import json, os, signal, socket, sys, threading, time
+import json, os, signal, socket, sys, tempfile, threading, time
 PORT=int(sys.argv[1]); OUT=sys.argv[2]; DUR=int(sys.argv[3]); reqs=[]; lock=threading.RLock()
+UMASK=os.umask(0); os.umask(UMASK)
 os.makedirs(OUT,exist_ok=True)
+# Moved into place whole. A write that a stop cuts short keeps .tmp, since the fixture builder reads each *.json.
+# mkstemp makes the file 0600, and another user can read a capture, as the router capture reads a baseline.
 def dump(*_):
-    with lock: json.dump(reqs,open(os.path.join(OUT,'clean_modes.json'),'w'),indent=1)
+    with lock:
+        fd,tmp=tempfile.mkstemp(suffix='.tmp',dir=OUT); os.fchmod(fd,0o666&~UMASK)
+        with os.fdopen(fd,'w') as f: json.dump(reqs,f,indent=1)
+        os.replace(tmp,os.path.join(OUT,'clean_modes.json'))
 signal.signal(signal.SIGTERM, lambda *a:(dump(),sys.exit(0)))
 def handle(c):
     try:

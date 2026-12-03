@@ -25,7 +25,7 @@
 # each carrying the seq of its connection. A connection whose answer fails after its request was recorded keeps both
 # entries under its seq. The file is rewritten after every entry and on SIGTERM, so a capture stopped early keeps what
 # it saw.
-import base64, json, pathlib, signal, socket, ssl, sys, threading, time
+import base64, json, os, pathlib, signal, socket, ssl, sys, tempfile, threading, time
 
 if len(sys.argv) not in (6, 7):
     sys.exit(f"usage: {sys.argv[0]} <port> <output-json> <seconds> <certs-dir> <responses-dir> [<hellos-json>]")
@@ -101,15 +101,25 @@ IDLE_TIMEOUT = 15
 entries = []
 hellos = []
 lock = threading.RLock()
+UMASK = os.umask(0)
+os.umask(UMASK)
+
+
+# Moved into place whole. A write that a stop cuts short keeps .tmp, since the fixture builder reads each *.json.
+# mkstemp makes the file 0600, and another user can read a capture, as the router capture reads a baseline.
+def write_whole(path, value):
+    fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=os.path.dirname(path))
+    os.fchmod(fd, 0o666 & ~UMASK)
+    with os.fdopen(fd, "w") as f:
+        json.dump(value, f, indent=1)
+    os.replace(tmp, path)
 
 
 def dump(*_):
     with lock:
-        with open(OUT, "w") as f:
-            json.dump(entries, f, indent=1)
+        write_whole(OUT, entries)
         if HELLOS is not None:
-            with open(HELLOS, "w") as f:
-                json.dump(hellos, f, indent=1)
+            write_whole(HELLOS, hellos)
 
 
 def record(entry):
