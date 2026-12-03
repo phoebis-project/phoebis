@@ -285,9 +285,9 @@ the first release, 0.1.0.
   afterwards, so the backup taken ahead of the upgrade is the way back.
 - The console cancels a read that a newer one replaces, so a page whose filters change several times waits for the
   last read alone. A late answer of an earlier login no longer signs the operator out.
-- The attention line's poll rests while the console's tab is hidden and reads once when the tab returns to view, as
-  each other poll of the console does. After an upgrade from 0.1.0 or 0.2.0 a console left in a hidden tab past the
-  idle bound asks for the login again on the return, unless the login was made with "Stay logged in". Nothing has to be
+- The attention line's poll rests while the console's tab is hidden and reads once when the tab returns to view, as each
+  other poll of the console does. After an upgrade from 0.1.0 or 0.2.0 a console left in a hidden tab past the idle
+  bound asks for the login again on the return, unless the login was made with "Stay logged in", and nothing has to be
   set.
 - A mistyped address reads a "Page not found" page, and a view that fails while drawing reads the console's own error
   page on each view. Both keep the navigation in place.

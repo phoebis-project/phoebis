@@ -152,7 +152,8 @@ between turns on a pool whose keepalive policy is on, under a key the keepalive 
 adds "Replay parked records", which answers `Landed {n}, {n} still parked`. Where the line is too narrow for its lead,
 the "+N more" badge and that button with its answer together, the button and its answer take a second row. The line also
 reads again when the window regains focus, and a tick or a focus that finds its previous read still out is skipped, so a
-slow read lands and the next tick reads again.
+slow read lands and the next tick reads again. The poll rests while the tab is hidden and reads once when the tab
+returns to view.
 
 Five tiles follow, each reading the 24 whole hours before the current hour and the current hour so far, which its
 sparkline draws as the last point, and a note per hour under a tile reads over the hours covered: "Requests, 24h" with
