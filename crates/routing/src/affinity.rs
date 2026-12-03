@@ -8,8 +8,7 @@ use std::sync::Arc;
 pub use phoebis_store::{AffinityChain, AffinityRow};
 
 /// One boundary as the map holds it: `AffinityRow` minus its key, plus the mark of its lapse. The links are always
-/// present.
-/// `ttl_ms` is 0 for a link the cache never confirmed, and such an entry is never `live`.
+/// present. `ttl_ms` is 0 for a link the cache never confirmed, and such an entry is never `live`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AffinityEntry {
     pub chain: AffinityChain,

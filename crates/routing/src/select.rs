@@ -1082,9 +1082,7 @@ fn prompt_size(
 }
 
 /// The size of the static prefix that `destination` holds warm: the deepest boundary of `chain` that the destination's
-/// holder in `ctx.snapshot` holds live for the request's model on `lane`, 0 with no destination. `prompt_size` passes
-/// the pin's one boundary and lane for a request that carries no conversation, and each other reader passes the
-/// request's chain and lane.
+/// holder in `ctx.snapshot` holds live for the request's model on `lane`, 0 with no destination.
 fn held_prefix(
     ctx: ReadContext<'_>,
     request: &SelectRequest,
@@ -5005,11 +5003,11 @@ fn gate<'a>(
         .iter()
         .copied()
         .filter(|c| c.account_id != current.account_id && keep(c))
-        // An account that holds no allowance in a window the request draws is no destination of a standard request's
-        // pin: a move pays a cold rewrite there for a session that the account's plan cannot serve. A request sent fast
-        // draws usage credits and no plan window, so the filter passes it, and the fast lane's own obstacles keep their
-        // tests. The flag is the request's, as the spent fence and step 6 read it, so the spent partition of step 6
-        // drops no sibling that the gate passed.
+        // An account that holds no allowance in a window that the request's model draws is no destination of a standard
+        // request's pin: a move pays a cold rewrite there for a session that the account's plan cannot serve. A request
+        // sent fast draws usage credits and no plan window, so the filter passes it, and the fast lane's own obstacles
+        // keep their tests. The flag is the request's, as the spent fence and step 6 read it, so the spent partition of
+        // step 6 drops no sibling that the gate passed.
         .filter(|c| {
             request.fast || holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
         })
