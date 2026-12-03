@@ -1258,6 +1258,43 @@ async fn a_rewrite_still_counts_toward_the_cold_probe_limit() {
     );
 }
 
+/// A real request that fails behind its selection puts the recipe it set aside back with the cold streak it stood on,
+/// so a cold probe on each side of the request makes two in a row and pauses the recipe at the limit.
+#[tokio::test]
+async fn a_recipe_pauses_at_its_second_cold_probe_where_a_request_failed_between_the_two() {
+    let mut r = rig(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        timing: KeepaliveTiming {
+            cold_probe_limit: 2,
+            ..RigSpec::default().timing
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.observe("main").await;
+    r.up.push_credential_rule(A, "/v1/messages", probe_answer(0, 2_000));
+    step_to_the_next_probe(&mut r).await;
+    assert_eq!(
+        (saved_main(&r).await.cold, r.view("main").cause),
+        (1, Reason::Scheduled),
+        "the first rewrite lands and counts one"
+    );
+    // The arrival sets the recipe aside only while its entry runs, so the request arrives 10 s behind the rewrite.
+    r.advance(10_000);
+    r.engine.observe(r.observed("failed", "main", BODY));
+    r.engine.observe(r.selected("failed", "a"));
+    r.engine
+        .observe(r.complete("failed", Outcome::Failed, None));
+    r.up.push_credential_rule(A, "/v1/messages", probe_answer(0, 2_000));
+    step_to_the_next_probe(&mut r).await;
+    let row = recipe_row(&r);
+    assert_eq!(
+        (row.state, row.cause, saved_main(&r).await.cold),
+        (RecipeState::Paused, Reason::RepeatedColdProbe, 2),
+        "the second rewrite reaches the limit with the first one's count restored"
+    );
+}
+
 /// The relay answers a probe without the session header with its 403 `client_contract`, which refuses the probe's
 /// own request shape rather than the credential, so the recipe pauses under `UnsupportedProbe` and not under the
 /// authentication reason the status alone would pick.

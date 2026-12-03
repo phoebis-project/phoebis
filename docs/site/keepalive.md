@@ -220,10 +220,11 @@ the pool dialog shows.
 The schedule's numbers are fixed. A probe is due 60 seconds before a five-minute entry expires and 360 seconds before a
 one-hour entry, less a random jitter of up to 5 and 30 seconds that spreads a pool's probes so one tick never bursts. At
 most four probes run at once, and one exchange is bounded at 300 seconds, so a worker never waits on an upstream for
-longer than the schedule it serves. Two cold probes in a row pause the recipe until a real request. A transient failure
-of a probe, a `429`, a `5xx`, an exhausted pool or a transport error, retries after 30 seconds and doubles the wait up
-to 300 seconds while the retry still lands before the entry's expiry, and a failure whose next retry would land at or
-past the expiry pauses the recipe until a real request.
+longer than the schedule it serves. Two cold probes in a row pause the recipe until a real request. A request that fails
+or is canceled between them does not start the count again. A transient failure of a probe, a `429`, a `5xx`, an
+exhausted pool or a transport error, retries after 30 seconds and doubles the wait up to 300 seconds while the retry
+still lands before the entry's expiry, and a failure whose next retry would land at or past the expiry pauses the recipe
+until a real request.
 
 ## The ceilings
 
@@ -358,19 +359,19 @@ A `held` or `retained` cause reads `paused` while the engine's own pause holds. 
 `repeated_cold_probe`, `unexpected_output`, `unsupported_probe`) pauses the recipe and clears its schedule, as a
 rejected request does. `no_pin` names a probe whose session held no pin to renew, and it pauses the recipe the same way.
 `probe_retry_limit` names a ladder that ran to the entry's expiry still failing. A real request that fails or is
-canceled leaves the last answered recipe armed on its schedule where one was armed at its arrival, the row reading
-`retained` under the request's own word and `not_retained` where none was, while a rejected request pauses it. A gate's
-hold that lands on a paused recipe at a later tick (`budget`, `cooled`, `ineligible_credential` or `paused`) re-arms
-nothing, so the row stays `paused` with the hold's cause until the next real request. The paused prompt itself leaves
-when its entry goes cold: at the entry's expiry the engine drops it, writes off its probes under `expired`, each as its
-chain's last entry ends, and sends nothing, and the row still reads `paused`. The same hold on an armed recipe reads
-`held`, since the gate reads it again at every tick and probing resumes when it clears. A recipe held on a disabled pool
-reads `retained` again at the first tick after the pool is enabled. A `held` or `retained` cause reads `not_retained`
-when the agent holds no prompt, as a request refused at its account selection does. `keepalive_off`, `opted_out` and
-`session_opted_out` are recorded when the request arrives and no body is kept, while `ineligible_credential` is read at
-the account selection. A request refused at its arrival credits no probe, so a probe outstanding when the pool's
-keepalive is turned off or the key's `keepalive` permission is taken away is judged at the agent's next followed turn or
-completed compaction, or settles as wasted.
+canceled leaves the last answered recipe armed on its schedule with its error count and its count of cold probes where
+one was armed at its arrival, the row reading `retained` under the request's own word and `not_retained` where none was,
+while a rejected request pauses it. A gate's hold that lands on a paused recipe at a later tick (`budget`, `cooled`,
+`ineligible_credential` or `paused`) re-arms nothing, so the row stays `paused` with the hold's cause until the next
+real request. The paused prompt itself leaves when its entry goes cold: at the entry's expiry the engine drops it,
+writes off its probes under `expired`, each as its chain's last entry ends, and sends nothing, and the row still reads
+`paused`. The same hold on an armed recipe reads `held`, since the gate reads it again at every tick and probing resumes
+when it clears. A recipe held on a disabled pool reads `retained` again at the first tick after the pool is enabled. A
+`held` or `retained` cause reads `not_retained` when the agent holds no prompt, as a request refused at its account
+selection does. `keepalive_off`, `opted_out` and `session_opted_out` are recorded when the request arrives and no body
+is kept, while `ineligible_credential` is read at the account selection. A request refused at its arrival credits no
+probe, so a probe outstanding when the pool's keepalive is turned off or the key's `keepalive` permission is taken away
+is judged at the agent's next followed turn or completed compaction, or settles as wasted.
 
 `partial_cache_coverage` names a probe that did not leave the whole prefix in the cache. The measure is the count of the
 agent's last request, the tokens it read and wrote. A probe on the recipe's own account covers by reading that many

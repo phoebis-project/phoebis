@@ -271,9 +271,10 @@ pub(crate) struct ChainMark {
     pub arrived_at: i64,
 }
 
-/// The recipe a real request's arrival put aside, with the schedule and the error count it stood on and the model and
-/// account it was armed under, restored where the request fails or is canceled and dropped where it succeeds, is
-/// rejected, or the entry expired meanwhile. Its body stays counted in `WarmingState::retained` while it lives.
+/// The recipe a real request's arrival put aside, with the schedule, the error count and the cold streak it stood on
+/// and the model and account it was armed under, restored where the request fails or is canceled and dropped where it
+/// succeeds, is rejected, or the entry expired meanwhile. Its body stays counted in `WarmingState::retained` while it
+/// lives.
 pub(crate) struct AsideRecipe {
     pub observation: Observation,
     pub expires: Option<i64>,
@@ -281,6 +282,7 @@ pub(crate) struct AsideRecipe {
     pub jitter_frac: f64,
     pub ttl_ms: i64,
     pub cache_started: i64,
+    pub cold: u32,
     pub failures: u32,
     pub canonical_model: String,
     pub entrypoint: Option<String>,
@@ -636,7 +638,7 @@ impl WarmingState {
                     timing: _,
                     cache_started,
                     ttl_ms,
-                    cold: _,
+                    cold,
                     failures,
                     holder,
                     pool_id,
@@ -665,6 +667,7 @@ impl WarmingState {
                     jitter_frac: *jitter_frac,
                     ttl_ms: *ttl_ms,
                     cache_started: *cache_started,
+                    cold: *cold,
                     failures: *failures,
                     canonical_model: canonical_model.clone(),
                     entrypoint: entrypoint.clone(),
@@ -697,10 +700,10 @@ impl WarmingState {
             .take()
     }
 
-    /// Puts the recipe `take_aside` took back into `current` with the schedule, the error count and the model and
-    /// account it stood on, where its entry is still ahead of `now`, and otherwise drops it, its size leaving
-    /// `retained`. Its id never goes back into `pending`: its own request ended before the one that set it aside
-    /// arrived, so the lapse, the eviction and the sweeps take it as any armed recipe.
+    /// Puts the recipe `take_aside` took back into `current` with the schedule, the error count, the cold streak and
+    /// the model and account it stood on, where its entry is still ahead of `now`, and otherwise drops it, its size
+    /// leaving `retained`. Its id never goes back into `pending`: its own request ended before the one that set it
+    /// aside arrived, so the lapse, the eviction and the sweeps take it as any armed recipe.
     pub(crate) fn rearm_aside(
         &mut self,
         sessions: &SessionsState,
@@ -724,6 +727,7 @@ impl WarmingState {
             jitter_frac,
             ttl_ms,
             cache_started,
+            cold,
             failures,
             canonical_model,
             entrypoint,
@@ -737,6 +741,7 @@ impl WarmingState {
         warming.jitter_frac = jitter_frac;
         warming.ttl_ms = ttl_ms;
         warming.cache_started = cache_started;
+        warming.cold = cold;
         warming.failures = failures;
         warming.canonical_model = canonical_model;
         warming.entrypoint = entrypoint;
