@@ -59,9 +59,11 @@ pub(crate) struct AgentWarming {
     pub ttl_ms: i64,
     pub cold: u32,
     pub failures: u32,
-    /// The account the armed recipe was last answered on, under the incarnation it held then. `None` on a record saved
-    /// before agents carried an incarnation, which holds under `pin_moved` until the agent's next request arms the
-    /// recipe.
+    /// The account the armed recipe was last answered on, under the incarnation it held then. `None` from an agent's
+    /// first request until its selection reaches the engine, and the recipe reads `awaiting_selection` while that
+    /// request is open. A restored record with no open request holds under `pin_moved` with `None` until the agent's
+    /// next request arms the recipe, whether it was saved before agents carried an incarnation or while its first
+    /// request waited for its selection.
     pub holder: Option<Holder>,
     pub pool_id: String,
     /// The canonical model of the request the recipe came from, as the relay resolved it: the price lookups,

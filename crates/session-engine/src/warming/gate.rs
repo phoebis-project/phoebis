@@ -152,10 +152,12 @@ pub(crate) fn ceilings_for(
 /// passes the end, since the cache that probe writes dies at the end. The end is `term::end_of`'s, the one the router's
 /// wind-down reads, so the last interval before a trial end still ahead holds too and probing resumes once the trial
 /// end passes.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn gate(
     view: &RouterView,
     agent: &Agent,
     warming: &AgentWarming,
+    request_open: bool,
     session_id: &str,
     pool: &PoolRow,
     policy: &KeepalivePolicy,
@@ -172,10 +174,15 @@ pub(crate) fn gate(
     if !policy.enabled {
         return Err(Reason::KeepaliveOff);
     }
-    // A recipe with no holder names no incarnation to tell a re-paired account from the one that answered it, so it
-    // waits for the agent's next request, which arms it.
+    // A recipe with no holder names no incarnation to tell a re-paired account from the one that answered it. While
+    // the agent's own request is open, its selection is still out and the recipe waits for it. A restored record with
+    // no open request waits for the agent's next request, which arms it.
     let Some(holder) = warming.holder.as_ref() else {
-        return Err(Reason::PinMoved);
+        return Err(if request_open {
+            Reason::AwaitingSelection
+        } else {
+            Reason::PinMoved
+        });
     };
     // The probe replays the prompt on the holder that last answered the recipe. A pin that names another holder has
     // moved since, and a probe there would write the whole prompt cold, so the recipe waits for the next request that
@@ -375,7 +382,7 @@ mod tests {
         warming.current = Some(observation(fast));
         refresh_policy(view, &agent, &mut warming)
             .and_then(|(pool, policy, _)| {
-                gate(view, &agent, &warming, "s", pool, policy, 0).map_err(Gate::Hold)
+                gate(view, &agent, &warming, false, "s", pool, policy, 0).map_err(Gate::Hold)
             })
             .err()
     }
@@ -521,7 +528,7 @@ revisions:
     fn gate_of(view: &RouterView, warming: &mut AgentWarming) -> Result<Holder, Gate> {
         let agent = Agent::new("main", "k", 1, 0);
         refresh_policy(view, &agent, warming).and_then(|(pool, policy, _)| {
-            gate(view, &agent, warming, "s", pool, policy, 0).map_err(Gate::Hold)
+            gate(view, &agent, warming, false, "s", pool, policy, 0).map_err(Gate::Hold)
         })
     }
 

@@ -3587,6 +3587,25 @@ async fn a_fresh_chain_under_the_same_prefix_and_model_after_a_restart_restarts_
     );
 }
 
+/// A restart ends each request that was open, so a record saved while its first request waited for its selection comes
+/// back with no holder and no selection on the way. It waits for the agent's next request, which arms the recipe.
+#[tokio::test]
+async fn a_record_restored_with_no_holder_and_no_open_request_holds_under_pin_moved_behind_a_tick()
+{
+    let r = rig(on_disk()).await;
+    r.engine.observe(r.observed("first", "main", BODY));
+    r.engine.flush_persisted().await;
+    let second = r.restart().await;
+    second.load_persisted().await;
+    second.step().await;
+    let line = view_of(&second, "session", "main").expect("main sent a request");
+    assert_eq!(
+        (line.state, line.cause),
+        (RecipeState::Held, Reason::PinMoved),
+        "{line:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_start_under_a_new_key_generation_leaves_one_saved_row_for_the_session() {
     let mut r = rig(on_disk()).await;

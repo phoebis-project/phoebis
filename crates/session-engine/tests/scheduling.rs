@@ -1477,6 +1477,20 @@ async fn a_pin_the_router_moved_on_the_agents_own_request_holds_the_next_probe_u
 }
 
 #[tokio::test]
+async fn a_first_request_still_waiting_for_its_selection_reads_retained_under_awaiting_selection_behind_a_tick(
+) {
+    let mut r = rig(RigSpec::default()).await;
+    r.engine.observe(r.observed("first", "main", BODY));
+    r.step().await;
+    let line = r.view("main");
+    assert_eq!(
+        (line.state, line.cause),
+        (RecipeState::Retained, Reason::AwaitingSelection),
+        "no pin has moved and no cache entry stands while the request waits for an account: {line:?}"
+    );
+}
+
+#[tokio::test]
 async fn the_due_time_follows_the_timings_lead_and_jitter() {
     let timing = KeepaliveTiming {
         lead_5m_ms: 90_000,

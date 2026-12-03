@@ -1047,6 +1047,7 @@ impl Engine {
                     &view,
                     &inner.sessions.entries[&key].agents[&agent_id],
                     inner.warming.held(&key, &agent_id),
+                    inner.warming.request_open_on(&key, &agent_id),
                     &key.1,
                     pool,
                     policy,

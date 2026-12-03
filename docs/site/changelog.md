@@ -14,6 +14,8 @@ the first release, 0.1.0.
   session, the agent and the key.
 - An agent of a session whose lease ran out with no report reads `unknown` where it read `busy` or `registered`, and the
   busy count of the Cache warming overview leaves it out, until the mod reports again.
+- A new agent's line on `GET /admin/keepalive/recipes` reads `retained` under `awaiting_selection` while its first
+  request waits for an account, where it read `held` under `pin_moved` from the first tick.
 
 ## 0.2.0
 

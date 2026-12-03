@@ -170,6 +170,14 @@ fn request_open(pending: &HashMap<String, (SessionKey, String)>, warming: &Agent
             .is_some_and(|o| pending.contains_key(&o.id))
 }
 
+impl WarmingState {
+    /// `request_open` for one agent the engine holds. The tick's gate reads it to tell a first request that waits for
+    /// its selection from a restored record whose request ended with the process.
+    pub(crate) fn request_open_on(&self, key: &SessionKey, agent_id: &str) -> bool {
+        request_open(&self.pending, self.held(key, agent_id))
+    }
+}
+
 /// What the agent's previous recipe proved for a request admitted at `now`: the kept-warm credit reads this and nothing
 /// on the agent. The newest unanswered probe whose coverage held is taken, a rewrite included, then the newest
 /// unanswered probe where none held, so a late probe's `covered: false` never shadows an older covered one whose entry

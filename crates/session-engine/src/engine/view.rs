@@ -49,8 +49,10 @@ pub struct RecipeView {
     /// The account the agent is pinned to. Under `pin_moved` it still names the account the recipe was last answered
     /// on, whatever the pin names now. It is null while the recipe names no such account: from the agent's first
     /// request until a selection of one of its requests reaches the engine, and again on a record restored from before
-    /// agents carried an incarnation, until the next such selection. A line that no selection reached, as one whose
-    /// first request was refused at its arrival or ended ahead of its selection, keeps null.
+    /// agents carried an incarnation, until the selection of a request that completes: a request that fails or is
+    /// canceled behind its selection puts back the recipe that its arrival set aside, with the null, and sends no
+    /// probe. A line that no selection reached, as one whose first request was refused at its arrival or ended ahead of
+    /// its selection, keeps null.
     pub account_id: Option<String>,
     pub agent_id: String,
     /// The agent's lifecycle word, `registered` for a record busy awaiting a real request since it registered or
