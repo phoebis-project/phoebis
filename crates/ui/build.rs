@@ -135,7 +135,8 @@ fn main() {
             let _ = std::fs::write(&commit_stamp, &commit);
         } else {
             // Whatever is in `dist` was built from sources this binary is no longer being built from, so it goes: a
-            // release that quietly embeds the previous UI reports nothing wrong and ships the wrong console.
+            // later build under PHOEBIS_SKIP_UI_BUILD=1 would embed it as it stands, and a release that quietly embeds
+            // the previous UI reports nothing wrong and ships the wrong console.
             if let Err(e) = std::fs::remove_dir_all(&dist) {
                 assert!(
                     e.kind() == std::io::ErrorKind::NotFound,
