@@ -6717,7 +6717,7 @@ pub(crate) fn move_read(
         });
     // An output share of zero weighs the drop at nothing, so the read answers none there: the pin stays in the first
     // part of the cold group, and no zero reaches `move_drop_size` or the order's division.
-    let priced = dropped_thinking_tokens
+    let priced_as_output = dropped_thinking_tokens
         .filter(|count| *count > 0)
         .and_then(|count| {
             let as_output = share(PinUsage {
@@ -6727,11 +6727,11 @@ pub(crate) fn move_read(
             .filter(|share| *share > 0.0)?;
             Some((count, as_output))
         });
-    let weighed = priced.and_then(|(count, as_output)| {
+    let weighed = priced_as_output.and_then(|(count, as_output)| {
         let as_write = share(cache_write(count, pin.cache_ttl_ms)).filter(|share| *share > 0.0)?;
         Some((count as f64 * as_output / as_write, as_output))
     });
-    let unpriced_drop = priced.is_some() && weighed.is_none();
+    let unpriced_drop = priced_as_output.is_some() && weighed.is_none();
     let drop_size = weighed.map(|(size, _)| size);
     let drop_cost = weighed.map(|(_, cost)| cost);
     let sized = prompt_size(ctx, pin, req, destination, now);
