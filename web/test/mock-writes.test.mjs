@@ -402,6 +402,17 @@ test("a deleted key's session rows read historical with no pin and keep their pl
   assert.deepEqual(placements(after), placements(before.filter((s) => s.sessionId in kept)), 'the delete moves no placement');
 });
 
+test("behind a key's delete the breakdown by key files the key's rows under its earlier holder, as the request log does", async () => {
+  const api = await signedIn();
+  const laptop = await storyKey(api, 'laptop');
+  const query = { from: new Date(Date.now() - 86_400_000).toISOString(), groupBy: 'key', to: new Date().toISOString() };
+  const requestsOf = async (key) => (await api.getAnalyticsBreakdown(query)).find((g) => g.key === key)?.requests ?? null;
+  const held = await requestsOf('laptop');
+  assert.ok(held > 0, "the story's laptop key holds requests in the range");
+  await api.deleteKey('laptop');
+  assert.deepEqual([await requestsOf('laptop'), await requestsOf(`laptop@${Date.parse(laptop.createdAt)}`)], [null, held], 'the rows leave the live key and stand under its earlier holder');
+});
+
 test("a pool deleted and created again under its id counts the pins of the keys it holds now, so it reads no former member's pin", async () => {
   const api = await signedIn();
   const poolOf = async (id) => (await api.listPools()).find((p) => p.id === id);

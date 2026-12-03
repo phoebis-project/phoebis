@@ -672,6 +672,11 @@ export class MockApi implements Api {
     return { accounts: empty ? [] : this.accounts, guardrails: empty ? [] : this.guardrails, keys: empty ? [] : this.keys, pools: empty ? [] : this.pools, sessions: empty ? [] : this.sessions, written: empty ? [] : this.written };
   }
 
+  /** Each standing key's generation at the read, which the request log and the analytics file a row's key by. */
+  private liveKeys(): Map<string, number> {
+    return new Map(this.registry().keys.map((k) => [k.id, keyGenerationOf(k)]));
+  }
+
   /**
    * The refusals of a pool body the create and the edit share, the first in the route's order: the fields, the body
    * capture bound, a doubled member and the member writes. Null where none applies.
@@ -921,7 +926,7 @@ export class MockApi implements Api {
   }
 
   analyticsPlacements(query: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'from' | 'keyIds' | 'models' | 'poolIds' | 'to' | 'userAgents'>) {
-    return latency(placementsOf(ledger().requests, query));
+    return latency(placementsOf(ledger().requests, query, this.liveKeys()));
   }
 
   async cancelPairing(pairingId: string) {
@@ -1215,11 +1220,11 @@ export class MockApi implements Api {
   }
 
   getAnalyticsBreakdown(query: AnalyticsQuery) {
-    return latency(breakdownOf(ledger().rollups, query));
+    return latency(breakdownOf(ledger().rollups, query, this.liveKeys()));
   }
 
   getAnalyticsBurn(range: Pick<AnalyticsQuery, 'from' | 'to'>, groupBy: BurnGroup, filters?: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'poolIds' | 'userAgentGroups'>) {
-    return latency(burnOf(ledger().rollups, range, groupBy, filters));
+    return latency(burnOf(ledger().rollups, range, groupBy, filters, this.liveKeys()));
   }
 
   /**
@@ -1257,7 +1262,7 @@ export class MockApi implements Api {
   }
 
   getAnalyticsRefusalCategories(query: AnalyticsQuery) {
-    return latency(refusalCategoriesOf(ledger().requests, query));
+    return latency(refusalCategoriesOf(ledger().requests, query, this.liveKeys()));
   }
 
   getAnalyticsRewrites(range: Pick<AnalyticsQuery, 'from' | 'to'>, filters?: Pick<AnalyticsQuery, 'accountIds' | 'poolIds'>) {
@@ -1269,7 +1274,7 @@ export class MockApi implements Api {
 
   getAnalyticsSeries(query: AnalyticsQuery) {
     const { reportedFrom, rollups } = ledger();
-    return latency({ inputTransformationsReportedFrom: reportedFrom, points: seriesOf(rollups, query) });
+    return latency({ inputTransformationsReportedFrom: reportedFrom, points: seriesOf(rollups, query, this.liveKeys()) });
   }
 
   /**
@@ -1538,7 +1543,7 @@ export class MockApi implements Api {
     const dir = query.dir ?? 'desc';
     const cursor = query.cursor === undefined ? undefined : cursorKeyOf(query.cursor, order);
     if (cursor === null) return Promise.reject(new ApiError(400, 'cursor is <value>:<id>', null));
-    const live = new Map(this.registry().keys.map((k) => [k.id, keyGenerationOf(k)]));
+    const live = this.liveKeys();
     // The newest stamp is over the rows the query's filters admit, its `to` included, with its `landedAfter` as the
     // floor and capped at its `to` unless the query marks a fixed end, as the route reads it.
     const now = mockClock.now();

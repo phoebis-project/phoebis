@@ -127,19 +127,22 @@ export interface HourlyRollup {
   wastedProbeUsd: number;
 }
 
-/** The story's standing keys by id with each one's generation, which a bare selector and the key grouping read. */
+/**
+ * The story's standing keys by id with each one's generation, the folds' default for a reader of the story's rows
+ * alone. A route hands the folds its registry's own map, which a key's delete or creation moves.
+ */
 const LIVE_KEYS: ReadonlyMap<string, number> = new Map([...keyById.values()].map((k) => [k.id, keyGenerationOf(k)]));
 
-const GROUP_KEY: Record<AnalyticsGroupBy, (r: HourlyRollup) => string> = {
+const GROUP_KEY: Record<AnalyticsGroupBy, (r: HourlyRollup, live: ReadonlyMap<string, number>) => string> = {
   account: (r) => r.accountId,
   all: () => 'all',
   classifier: (r) => r.classifier,
   client: (r) => r.client,
   effort: (r) => r.effort,
-  key: (r) => {
+  key: (r, live) => {
     // What the router never attributed is one group whatever the generation column says.
     if (r.keyId === '-') return r.keyId;
-    return LIVE_KEYS.get(r.keyId) === r.keyGeneration ? r.keyId : keyLifetime(r.keyId, r.keyGeneration);
+    return live.get(r.keyId) === r.keyGeneration ? r.keyId : keyLifetime(r.keyId, r.keyGeneration);
   },
   kind: (r) => r.kind,
   model: (r) => r.model,
@@ -172,18 +175,18 @@ function passesFunding(r: HourlyRollup, funding: AnalyticsQuery['funding']): boo
 }
 
 /** Whether a row passes the account, key and pool filters, an empty or missing list passing every row. */
-function passesMembers(r: HourlyRollup, q: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'poolIds'>): boolean {
+function passesMembers(r: HourlyRollup, q: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'poolIds'>, live: ReadonlyMap<string, number>): boolean {
   if (q.accountIds?.length && !q.accountIds.includes(r.accountId)) return false;
-  if (q.keyIds?.length && !q.keyIds.some((selector) => selectsKey(selector, r, LIVE_KEYS))) return false;
+  if (q.keyIds?.length && !q.keyIds.some((selector) => selectsKey(selector, r, live))) return false;
   if (q.poolIds?.length && !q.poolIds.includes(r.poolId)) return false;
   return true;
 }
 
-function inQuery(r: HourlyRollup, q: AnalyticsQuery, hour: number, fromHour: number, toCeiling: number): boolean {
+function inQuery(r: HourlyRollup, q: AnalyticsQuery, hour: number, fromHour: number, toCeiling: number, live: ReadonlyMap<string, number>): boolean {
   // As the route reads a range: from the hour holding the start up to the hour ceiling of the end, exclusive.
   if (hour < fromHour || hour >= toCeiling) return false;
   if (!passesFunding(r, q.funding)) return false;
-  if (!passesMembers(r, q)) return false;
+  if (!passesMembers(r, q, live)) return false;
   if (q.kinds?.length && !q.kinds.includes(r.kind)) return false;
   if (q.models?.length && !q.models.includes(r.model)) return false;
   if (q.userAgents?.length && !q.userAgents.some((p) => matchesPattern(p, r.userAgent))) return false;
@@ -470,16 +473,16 @@ const holderOf = (key: string, groupBy: AnalyticsGroupBy): Pick<AnalyticsGroup, 
  * A row's group key under a grouping. A pattern list names the groups under the user agent dimension, and every agent
  * none of them names falls under the one bucket, as the breakdown route files it.
  */
-const groupKeyOf = (groupBy: AnalyticsGroupBy, named: string[]): ((r: HourlyRollup) => string) =>
-  groupBy === 'user_agent' && named.length ? (r) => named.find((p) => matchesPattern(p, r.userAgent)) ?? 'other' : GROUP_KEY[groupBy];
+const groupKeyOf = (groupBy: AnalyticsGroupBy, named: string[], live: ReadonlyMap<string, number>): ((r: HourlyRollup) => string) =>
+  groupBy === 'user_agent' && named.length ? (r) => named.find((p) => matchesPattern(p, r.userAgent)) ?? 'other' : (r) => GROUP_KEY[groupBy](r, live);
 
 /**
  * A group stays where probes count, where a row that is no probe joined it, or where its billed probes drew dollars,
  * as the route keeps one: a read that does not count probes drops a group of plan probes alone, and answers a group of
  * billed probes alone with its dollars and no request.
  */
-function groupsOf(rows: HourlyRollup[], q: AnalyticsQuery): AnalyticsGroup[] {
-  const of = groupKeyOf(q.groupBy, q.userAgentGroups ?? []);
+function groupsOf(rows: HourlyRollup[], q: AnalyticsQuery, live: ReadonlyMap<string, number>): AnalyticsGroup[] {
+  const of = groupKeyOf(q.groupBy, q.userAgentGroups ?? [], live);
   const buckets = groupInto(rows, of);
   const includeProbes = q.includeProbes ?? false;
   return [...buckets.entries()]
@@ -490,15 +493,16 @@ function groupsOf(rows: HourlyRollup[], q: AnalyticsQuery): AnalyticsGroup[] {
     .sort((a, b) => a.label.localeCompare(b.label) || (a.keyCreatedAt ?? 0) - (b.keyCreatedAt ?? 0) || a.key.localeCompare(b.key));
 }
 
-export function breakdownOf(rows: HourlyRollup[], q: AnalyticsQuery): AnalyticsGroup[] {
+export function breakdownOf(rows: HourlyRollup[], q: AnalyticsQuery, live: ReadonlyMap<string, number> = LIVE_KEYS): AnalyticsGroup[] {
   const { fromMs, toMs } = wholeHoursOf(q);
   return groupsOf(
-    rows.filter((r) => inQuery(r, q, Date.parse(r.hour), fromMs, toMs)),
+    rows.filter((r) => inQuery(r, q, Date.parse(r.hour), fromMs, toMs, live)),
     q,
+    live,
   );
 }
 
-export function seriesOf(rows: HourlyRollup[], q: AnalyticsQuery): AnalyticsPoint[] {
+export function seriesOf(rows: HourlyRollup[], q: AnalyticsQuery, live: ReadonlyMap<string, number> = LIVE_KEYS): AnalyticsPoint[] {
   const { fromMs, toMs } = wholeHoursOf(q);
   const { slotOf, starts } = bucketsOf(q);
   // Each row is placed in its bucket in one pass, and a bucket keeps the rows' input order, so its sums add as a scan
@@ -506,9 +510,9 @@ export function seriesOf(rows: HourlyRollup[], q: AnalyticsQuery): AnalyticsPoin
   const byBucket = starts.map((): HourlyRollup[] => []);
   for (const r of rows) {
     const hour = Date.parse(r.hour);
-    if (inQuery(r, q, hour, fromMs, toMs)) byBucket[slotOf(hour)]?.push(r);
+    if (inQuery(r, q, hour, fromMs, toMs, live)) byBucket[slotOf(hour)]?.push(r);
   }
-  return starts.map((at, i) => ({ at: iso(at), groups: groupsOf(byBucket[i], q) }));
+  return starts.map((at, i) => ({ at: iso(at), groups: groupsOf(byBucket[i], q, live) }));
 }
 
 /**
@@ -665,14 +669,14 @@ const BURN_SESSIONS = 20;
  * reads `<id>@<generation>` as the breakdown names it, a user agent pattern list's group under the user agent
  * dimension, and the row's session under the burn's own session grouping.
  */
-const burnGroupOf = (groupBy: BurnGroup, named: string[]): ((r: HourlyRollup) => string) => (groupBy === 'session' ? (r) => r.sessionId : groupKeyOf(groupBy, named));
+const burnGroupOf = (groupBy: BurnGroup, named: string[], live: ReadonlyMap<string, number>): ((r: HourlyRollup) => string) => (groupBy === 'session' ? (r) => r.sessionId : groupKeyOf(groupBy, named, live));
 
-export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, filters: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'poolIds' | 'userAgentGroups'> = {}): { bucketSeconds: number; points: BurnPoint[] } {
+export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, filters: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'poolIds' | 'userAgentGroups'> = {}, live: ReadonlyMap<string, number> = LIVE_KEYS): { bucketSeconds: number; points: BurnPoint[] } {
   const { bucketMs, slotOf, starts } = bucketsOf(range);
   const first = starts[0] ?? 0;
   const end = (starts[starts.length - 1] ?? 0) + bucketMs;
   const hours = wholeHoursOf(range);
-  const groupOf = burnGroupOf(groupBy, filters.userAgentGroups ?? []);
+  const groupOf = burnGroupOf(groupBy, filters.userAgentGroups ?? [], live);
   const sums = new Map<string, Map<number, BurnSum>>();
   // Per group, whether a row of the range's own hours holds a token and whether a row with a token was plan funded.
   const tokened = new Map<string, { inRange: boolean; plan: boolean }>();
@@ -683,7 +687,7 @@ export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, f
     const hour = Date.parse(r.hour);
     // The route prices each row by the funding it recorded whatever the registry holds now, so a row whose account left
     // the registry stays.
-    const kept = hour >= first && hour < end && passesMembers(r, filters);
+    const kept = hour >= first && hour < end && passesMembers(r, filters, live);
     if (!kept) continue;
     const at = starts[slotOf(hour)];
     // A fast answer spends usage credits and an overage row the account's overage, each in dollars on either kind
@@ -875,8 +879,8 @@ export function passesRequestMembers(r: RequestLog, q: Pick<AnalyticsQuery, 'acc
  * pattern as the rollups key a row, the client folded as the rollups fold a class (`foldRequestClass`) and the user
  * agent folded to its first product token, each `-` where the request named none.
  */
-function passesRequestFilters(r: RequestLog, q: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'keyIds' | 'models' | 'poolIds' | 'userAgents'>): boolean {
-  if (!passesRequestMembers(r, q, LIVE_KEYS)) return false;
+function passesRequestFilters(r: RequestLog, q: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'keyIds' | 'models' | 'poolIds' | 'userAgents'>, live: ReadonlyMap<string, number>): boolean {
+  if (!passesRequestMembers(r, q, live)) return false;
   if (q.userAgents?.length && !q.userAgents.some((p) => matchesPattern(p, agentTokenOf(r.userAgent)))) return false;
   if (q.clients?.length && !q.clients.some((p) => matchesPattern(p, foldRequestClass(r.client)))) return false;
   return true;
@@ -888,13 +892,13 @@ function passesRequestFilters(r: RequestLog, q: Pick<AnalyticsQuery, 'accountIds
  * hours the range touches and narrows them by the accounts, the keys, the pools, the models and the client and user
  * agent patterns here. It leaves the probes out too, and no probe places in the story.
  */
-export function placementsOf(requests: RequestLog[], q: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'from' | 'keyIds' | 'models' | 'poolIds' | 'to' | 'userAgents'>): PlacementRow[] {
+export function placementsOf(requests: RequestLog[], q: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'from' | 'keyIds' | 'models' | 'poolIds' | 'to' | 'userAgents'>, live: ReadonlyMap<string, number> = LIVE_KEYS): PlacementRow[] {
   const { fromMs, toMs } = wholeHoursOf(q);
   const byRung = new Map<string, Omit<PlacementRow, 'hitShare'>>();
   for (const r of requests) {
     const at = Date.parse(r.at);
     if (at < fromMs || at >= toMs) continue;
-    if (!passesRequestFilters(r, q)) continue;
+    if (!passesRequestFilters(r, q, live)) continue;
     for (const a of r.attempts) {
       const placement = a.selection?.placement ?? null;
       const read = a.selection?.cacheRead ?? null;
@@ -919,7 +923,7 @@ export function placementsOf(requests: RequestLog[], q: Pick<AnalyticsQuery, 'ac
  * and user agent patterns as `passesRequestFilters` reads them, and echoes the range as asked. The user agent groups
  * partition the rows and narrow nothing.
  */
-export function refusalCategoriesOf(requests: RequestLog[], q: AnalyticsQuery): RefusalCategoriesAnswer {
+export function refusalCategoriesOf(requests: RequestLog[], q: AnalyticsQuery, live: ReadonlyMap<string, number> = LIVE_KEYS): RefusalCategoriesAnswer {
   const fromMs = Date.parse(q.from);
   const toMs = Date.parse(q.to);
   const hours = wholeHoursOf(q);
@@ -928,7 +932,7 @@ export function refusalCategoriesOf(requests: RequestLog[], q: AnalyticsQuery): 
   for (const r of requests) {
     const at = Date.parse(r.at);
     if (at < hours.fromMs || at >= hours.toMs) continue;
-    if (!passesRequestFilters(r, q)) continue;
+    if (!passesRequestFilters(r, q, live)) continue;
     if (q.kinds?.length && !q.kinds.includes(r.kind)) continue;
     if (r.kind === 'probe' && !q.includeProbes && !q.kinds?.includes('probe')) continue;
     if (r.fallbackDigest !== null) fallbacks += 1;

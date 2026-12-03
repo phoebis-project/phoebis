@@ -24660,7 +24660,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
     const { getAnalyticsBreakdown } = api;
     let weekGroups = [];
     api.getAnalyticsBreakdown = async (query) => {
-      const groups = await getAnalyticsBreakdown(query);
+      const groups = await getAnalyticsBreakdown.call(api, query);
       if (query.funding === undefined) weekGroups = groups;
       return groups;
     };
