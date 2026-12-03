@@ -11332,18 +11332,18 @@ revisions:
       claude-opus-5-5: {input: 1, cache_write_5m: 1.25, cache_write_1h: 2, cache_read: 0.1, output: 5}
 ";
 
-/// Two billed requests of a million input tokens and 2 web searches each stand in the 12:00 bucket, one of Opus 5.5 and
-/// one of Sonnet 4.5, which the table lacks. The bucket reads $1 of tokens and the fee of the listed request's
+/// Two billed requests of a million input tokens stand in the 12:00 bucket, one of Opus 5.5 with 2 web searches and one
+/// of Sonnet 4.5, which the table lacks, with 3. The bucket reads $1 of tokens and the fee of the listed request's
 /// searches, `2 * 10 / 1_000`, while each other reader leaves the unlisted request unpriced. A burn that adds the fee
-/// for the unlisted request reads $1.04.
+/// for both requests reads $1.05, and one that adds it for the unlisted request alone reads $1.03.
 #[tokio::test]
 async fn the_burn_series_adds_the_fee_of_a_web_search_for_a_listed_model_alone() {
     let (db, _dir) = common::temp_ledger();
     let db = std::sync::Arc::new(db);
     let prices = PriceRevisions::from_yaml(ONE_LISTED_MODEL_WITH_A_SEARCH_CELL, "test").unwrap();
-    for (id, model) in [
-        ("listed", "claude-opus-5-5"),
-        ("unlisted", "claude-sonnet-4-5"),
+    for (id, model, searches) in [
+        ("listed", "claude-opus-5-5", 2),
+        ("unlisted", "claude-sonnet-4-5", 3),
     ] {
         let request = RequestRecord {
             id: id.into(),
@@ -11365,7 +11365,7 @@ async fn the_burn_series_adds_the_fee_of_a_web_search_for_a_listed_model_alone()
             account_kind: AccountKind::ApiKey,
             outcome: "succeeded".into(),
             input_tokens: Some(1_000_000),
-            web_search_requests: Some(2),
+            web_search_requests: Some(searches),
             ..Default::default()
         };
         db.insert_request_at(&request, &[attempt], None, &prices)
