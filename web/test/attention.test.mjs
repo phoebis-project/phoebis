@@ -6,6 +6,15 @@ const NOW = Date.parse('2026-09-18T12:00:00.000Z');
 const item = (kind, over = {}) => ({ detail: {}, kind, link: null, pools: [], since: '2026-09-18T10:00:00.000Z', subject: { id: kind, label: kind, type: 'account' }, ...over });
 /** Lets every settled promise run its handlers, which the mocked interval leaves to the real event loop. */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+/** The poll reads the document, which the node run lacks, so a case of the poll sets one in view and takes it away. */
+const visibleDocument = (t) => {
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  globalThis.document = page;
+  t.after(() => {
+    delete globalThis.document;
+  });
+  return page;
+};
 
 test("a listener's two certificate kinds decode as themselves, never as the worst kind", () => {
   const router = { link: null, pools: [], since: 1_000_000, subject: { id: 'proxy.tls', label: 'proxy.tls', type: 'router' } };
@@ -265,6 +274,7 @@ test('the pool exhausted title ends with the sentence that names the log', () =>
 
 test('one poll serves every reader, reads again on its schedule, and keeps the last list through a failed read', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
+  visibleDocument(t);
   let reads = 0;
   let answer = () => Promise.resolve([item('pool_exhausted')]);
   const poll = createAttentionPoll(() => {
@@ -306,6 +316,7 @@ test('one poll serves every reader, reads again on its schedule, and keeps the l
 
 test('a read held across a tick lands, and the tick after it reads again', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
+  visibleDocument(t);
   const pending = [];
   const poll = createAttentionPoll(() => new Promise((resolve) => pending.push(resolve)));
   const off = poll.subscribe(() => {});
@@ -319,8 +330,32 @@ test('a read held across a tick lands, and the tick after it reads again', async
   off();
 });
 
+test('a tick in a hidden document reads nothing, and the return to view reads once', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const page = visibleDocument(t);
+  let reads = 0;
+  const poll = createAttentionPoll(() => {
+    reads += 1;
+    return Promise.resolve([]);
+  });
+  const off = poll.subscribe(() => {});
+  await flush();
+  page.hidden = true;
+  page.dispatchEvent(new Event('visibilitychange'));
+  t.mock.timers.tick(ATTENTION_REFRESH_MS * 2);
+  assert.equal(reads, 1, 'no tick reads while the document is hidden');
+  page.hidden = false;
+  page.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(reads, 2, 'the return to view reads once');
+  off();
+  await flush();
+  page.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(reads, 2, 'no read behind the last reader');
+});
+
 test("a write's refresh reads beside a read still out, and the older answer that lands after it leaves the newer one standing", async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
+  visibleDocument(t);
   const pending = [];
   const poll = createAttentionPoll(() => new Promise((resolve) => pending.push(resolve)));
   const off = poll.subscribe(() => {});

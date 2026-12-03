@@ -391,10 +391,11 @@ export interface AttentionRead {
 
 /**
  * One schedule for every reader on the page: the first subscription reads at once and starts the interval, the window
- * regaining focus reads again, and the last one leaving stops both. A tick or a focus that finds a read still out is
- * skipped, so a read slower than the period lands and the tick after it reads again. Nothing runs before a
- * subscription, since the node test bundle loads this module with no window and no reader. `refresh` reads once now,
- * for a write that changed what the route answers, even beside a read still out, whose older answer then lands nothing.
+ * regaining focus reads again, and the last one leaving stops each. A tick in a hidden document reads nothing, and the
+ * return to view reads once. A tick or a focus that finds a read still out is skipped, so a read slower than the period
+ * lands and the tick after it reads again. Nothing runs before a subscription, since the node test bundle loads this
+ * module with no window and no reader. `refresh` reads once now, for a write that changed what the route answers, even
+ * beside a read still out, whose older answer then lands nothing.
  */
 export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
   refresh: () => Promise<void>;
@@ -424,6 +425,7 @@ export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
     }
   };
   const tick = () => {
+    if (document.hidden) return;
     if (out === 0) void refresh();
   };
   return {
@@ -435,12 +437,14 @@ export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
         void refresh();
         timer = setInterval(tick, ATTENTION_REFRESH_MS);
         if (typeof window !== 'undefined') window.addEventListener('focus', tick);
+        document.addEventListener('visibilitychange', tick);
       }
       return () => {
         if (!listeners.delete(listener) || listeners.size > 0) return;
         if (timer !== null) clearInterval(timer);
         timer = null;
         if (typeof window !== 'undefined') window.removeEventListener('focus', tick);
+        document.removeEventListener('visibilitychange', tick);
       };
     },
   };
