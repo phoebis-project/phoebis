@@ -444,8 +444,8 @@ def build(
     # The fourth body is kept as a second hash vector. The redaction removes the ids that two runs differ in and the
     # re-sign writes the stamp over what is left, so two bodies that are equal but for their stamps would be committed
     # as one vector twice. The hash view leaves `max_tokens` out, so two bodies that differ in it alone are one vector
-    # too. The stamp is masked in the billing line alone, since the signer hashes a stamp that a prompt quotes. Caught
-    # here, ahead of the first write.
+    # too. The stamp is masked inside each billing block alone, since the signer hashes a stamp that a prompt quotes
+    # outside one. Caught here, ahead of the first write.
     if strict:
         fp, fp_again = (
             vector_view(bodies[INFERENCE_BODIES.index(name)]) for name in ("body_fp.json", "body_fp_again.json")
