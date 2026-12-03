@@ -48,7 +48,10 @@ python3 -I scripts/build-fixtures.py --self-test
 
 `PHOEBIS_UI_EXPECT=bundle` makes the UI crate's test assert that the build embedded the bundle rather than the
 placeholder. Without the variable the test accepts either and checks only that the embedded shell and its assets agree.
-The last three lines run the harnesses of the capture tooling, of the release workflow and of the fixture builder.
+The last three lines run the harnesses of the capture tooling, of the release workflow and of the fixture builder. On a
+developer's host the capture harness needs `curl`, `openssl` and Python's `yaml` module and binds the loopback ports
+48442 to 48444, which the workflow reserves in a step of its own, and the release harness needs `jq` and that module or
+`yq`.
 
 The `Tests` workflow does not run the next line, which a developer runs beside the commands above. It builds the admin
 crate's keepalive suite alone. In the workspace's run the router's and the session engine's dev-dependencies turn the
@@ -420,19 +423,19 @@ refused until the router runs a build re-pinned to the client. To re-pin the pro
    registry and ledger while it runs: its runs land in that ledger as requests answered with 400, and the receiver
    writes the body of a restored recipe's probe that comes due beside the capture's own bodies. A probe that comes due
    while the receiver records the three credential modes and the second run of the first-party override counts as a
-   session of its own, so the check at the script's end stops with `holds 5 POST /v1/messages sessions, want 4`, and the
-   capture is taken again. Each run mounts a private tmpfs over the client state root `/tmp/cc-capture`, so the fixture
-   bodies keep that path and no run reads another run's files or a file that another user placed there. The script
-   refuses a root that is a symlink or that belongs to a user other than the caller or, under `sudo`, the invoking user.
-   The script ends with `python3 -I scripts/build-fixtures.py --check --through-router --baseline <baseline-dir>
-   <output-dir>`, which must print `fixtures match`. The `Content-Length` and `account_uuid` masks are the only
-   differences the check allows, and it treats the billing fields and the `x-client-request-id` the relay restores on a
-   reduced-shape request as absent rather than masking them, since a field moving from absent to present is the
-   restoration at work. The fresh capture is the baseline because a client run stamps today's date into its own system
-   reminder, which no mask touches. The check re-signs every captured body through `cargo run -p phoebis-cch --example
-   resign` unless `--skip-hash-check` is added by hand, so cargo must be on the host. Pair the account right before a
-   run: the receiver's throwaway certificate carries `api.anthropic.com` alone, so a token refresh the router attempts
-   mid-run fails at the TLS handshake and the capture fails with it.
+   session of its own, so the check at the script's end stops with a line such as `holds 5 POST /v1/messages sessions,
+   want 4`, and the capture is taken again. Each run mounts a private tmpfs over the client state root
+   `/tmp/cc-capture`, so the fixture bodies keep that path and no run reads another run's files or a file that another
+   user placed there. The script refuses a root that is a symlink or that belongs to a user other than the caller or,
+   under `sudo`, the invoking user. The script ends with `python3 -I scripts/build-fixtures.py --check --through-router
+   --baseline <baseline-dir> <output-dir>`, which must print `fixtures match`. The `Content-Length` and `account_uuid`
+   masks are the only differences the check allows, and it treats the billing fields and the `x-client-request-id` the
+   relay restores on a reduced-shape request as absent rather than masking them, since a field moving from absent to
+   present is the restoration at work. The fresh capture is the baseline because a client run stamps today's date into
+   its own system reminder, which no mask touches. The check re-signs every captured body through `cargo run -p
+   phoebis-cch --example resign` unless `--skip-hash-check` is added by hand, so cargo must be on the host. Pair the
+   account right before a run: the receiver's throwaway certificate carries `api.anthropic.com` alone, so a token
+   refresh the router attempts mid-run fails at the TLS handshake and the capture fails with it.
 7. `scripts/capture-count-tokens.sh <path-to-claude-binary> <output-dir>` records the client's own token count in each
    credential mode, inside the same namespace and past a receiver that answers the first request with a canned tool
    call, so the count the Read tool sends before a large file reaches the wire. `python3 -I scripts/build-fixtures.py
