@@ -4838,6 +4838,7 @@ mod tests {
         r.wasted_output_tokens = 54;
         r.wasted_probe_reasons = BTreeMap::from([("idle_limit".to_string(), 40)]);
         r.probes_skipped = 41;
+        r.early_return_probes = 63;
         r.probes_held = 49;
         r.probe_unsent = 62;
         r.slow_down_held_ms = 55;

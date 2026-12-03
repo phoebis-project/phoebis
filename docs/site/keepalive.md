@@ -455,12 +455,12 @@ request), or when the next request after the probe reads nothing from the entry 
 | `replaced` | A replacement registration arrived for the same agent. |
 | `session_ended` | By an explicit `session_end` report or the session's own expiry with no report. |
 
+The analytics view puts it plainly: a high idle-limit share says the pool's idle window outlasts how these sessions are
+used, and a high parked-limit or horizon share says the parked ceilings do.
+
 A probe whose next turn arrived while the previous turn's own cache entry was still alive settles as an early return.
 The turn would have read the cache without the probe, so it takes no kept-warm credit, and the probe counts under none
 of the nine reasons.
-
-The analytics view puts it plainly: a high idle-limit share says the pool's idle window outlasts how these sessions are
-used, and a high parked-limit or horizon share says the parked ceilings do.
 
 ## What the ledger records
 

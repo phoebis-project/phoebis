@@ -9,7 +9,7 @@ use phoebis_routing::Holder;
 
 use crate::sessions::state::{AgentState, SessionKey, SessionsState, AGENT_HELD};
 use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref, AgentWarming};
-use crate::warming::causes::{Outcome, Reason, Wasted};
+use crate::warming::causes::{Reason, SettlementOutcome, Wasted};
 use crate::warming::config::floor_ttl_ms;
 use crate::warming::recipe::Recipe;
 use crate::warming::savings::{AttemptFunding, RowClient, SavingsUnit};
@@ -311,7 +311,7 @@ pub(crate) struct Settlement {
     pub key_generation: i64,
     pub pool_id: String,
     pub canonical_model: String,
-    pub outcome: Outcome,
+    pub outcome: SettlementOutcome,
     pub charge: ProbeCharge,
 }
 
@@ -416,7 +416,7 @@ impl Kept {
         }
     }
 
-    pub(crate) fn settle(self, key: &SessionKey, outcome: Outcome) -> Settlement {
+    pub(crate) fn settle(self, key: &SessionKey, outcome: SettlementOutcome) -> Settlement {
         Settlement {
             key: key.clone(),
             key_generation: self.key_generation,
@@ -841,11 +841,11 @@ impl WarmingState {
             // contradicts. A warm return inside the previous turn's own entry would have read the cache without the
             // probe, so the probe settles as an early return.
             let outcome = match answer.started {
-                Some(at) if at >= chain_end => Some(Outcome::Wasted(Wasted::Expired)),
+                Some(at) if at >= chain_end => Some(SettlementOutcome::Wasted(Wasted::Expired)),
                 Some(_) if answer.read > 0 && lineage => {
-                    answer.early.then_some(Outcome::EarlyReturn)
+                    answer.early.then_some(SettlementOutcome::EarlyReturn)
                 }
-                _ => Some(Outcome::Wasted(Wasted::ColdReturn)),
+                _ => Some(SettlementOutcome::Wasted(Wasted::ColdReturn)),
             };
             if let Some(outcome) = outcome {
                 self.settlements_after_save.push(kept.settle(key, outcome));
@@ -970,7 +970,7 @@ impl WarmingState {
                     match kept.pending {
                         Some(label) if chain_end <= now => {
                             self.settlements_after_save
-                                .push(kept.settle(key, Outcome::Wasted(label)));
+                                .push(kept.settle(key, SettlementOutcome::Wasted(label)));
                         }
                         _ => warming.kept.push(kept),
                     }
@@ -1034,7 +1034,7 @@ impl WarmingState {
         if probes.is_empty() {
             return changes;
         }
-        let outcome = Outcome::Wasted(label);
+        let outcome = SettlementOutcome::Wasted(label);
         self.settlements_after_save
             .extend(probes.into_iter().map(|kept| kept.settle(key, outcome)));
         changes.agent_row(key, agent_id);
@@ -1155,7 +1155,7 @@ impl WarmingState {
         for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
             if chain_end <= now {
                 self.settlements_after_save
-                    .push(kept.settle(key, Outcome::Wasted(Wasted::Expired)));
+                    .push(kept.settle(key, SettlementOutcome::Wasted(Wasted::Expired)));
             } else {
                 warming.kept.push(Kept {
                     pending: Some(Wasted::Expired),

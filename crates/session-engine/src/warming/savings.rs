@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Engine;
 use crate::sessions::state::SessionKey;
-use crate::warming::causes::Outcome;
+use crate::warming::causes::SettlementOutcome;
 use crate::warming::config::ONE_HOUR_MS;
 use crate::warming::observation::{Credit, Settlement, Skipped};
 use crate::warming::state::WarmingState;
@@ -219,7 +219,7 @@ impl Engine {
             charge.funding,
         );
         match settlement.outcome {
-            Outcome::Wasted(label) => {
+            SettlementOutcome::Wasted(label) => {
                 let counts = typed(charge.usage);
                 d.wasted_probes = 1;
                 d.wasted_input_tokens = counts.input;
@@ -229,7 +229,7 @@ impl Engine {
                 d.wasted_output_tokens = counts.output;
                 d.wasted_probe_reasons = BTreeMap::from([(label.as_str().to_string(), 1)]);
             }
-            Outcome::EarlyReturn => d.early_return_probes = 1,
+            SettlementOutcome::EarlyReturn => d.early_return_probes = 1,
         }
         d.tier = charge.tier;
         d.band = charge.band;

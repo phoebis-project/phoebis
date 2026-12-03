@@ -48,7 +48,7 @@ impl Wasted {
 
 /// How a kept probe settles: wasted under its label, or answered by a turn that came back early.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Outcome {
+pub(crate) enum SettlementOutcome {
     /// The next turn read the entry the probe kept while the previous turn's own entry was still alive, so the turn
     /// takes no kept-warm credit and the probe is no waste.
     EarlyReturn,
