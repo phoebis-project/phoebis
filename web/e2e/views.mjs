@@ -9810,6 +9810,8 @@ async function featureCallsTable(theme) {
  */
 async function reasonLink(theme) {
   const say = (what) => failures.push(`${theme} /analytics reasons panel link: ${what}`);
+  // The measure starts from the origin, so no earlier measure's advance moves the range that its link carries.
+  await page.clock.setSystemTime(clockOrigin);
   await page.goto(`${base}/analytics`);
   await booted();
   await advance(LOAD_MS);
