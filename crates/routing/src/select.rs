@@ -2583,10 +2583,11 @@ fn run(
         }
     }
 
-    // Step 6: a model with its own window needs allowance left in it and in both shared windows, the cap bounds a
-    // fresh placement, `no_fit` prefers the accounts the request fits to every horizon, and the wind-down prefers
-    // accounts that can take a fresh session. Each preference falls through to the wider set it narrowed when it
-    // would otherwise empty the selection, and every candidate a partition drops joins the trace under that
+    // Step 6: a standard request for a model with its own window needs allowance left in it and in both shared windows.
+    // A request sent fast draws usage credits and no plan window, so the spent partition passes it whole. The cap
+    // bounds a fresh placement, `no_fit` prefers the accounts the request fits to every horizon, and the wind-down
+    // prefers accounts that can take a fresh session. Each preference falls through to the wider set it narrowed when
+    // it would otherwise empty the selection, and every candidate a partition drops joins the trace under that
     // partition's name.
     let mut skipped: Vec<Skipped> = Vec::new();
     // A dated deadline for the accounts the model-window partition passes over, kept apart from `skipped`: it
@@ -2598,10 +2599,11 @@ fn run(
     // The candidates placement may choose among, before any of step 6's own partitions: judged on the account
     // itself, never on whether a preference below narrowed the wider set around it.
     let allowed: Vec<&Candidate> = selection_set.clone();
-    // The allowance and fit reads, each by account, which the placement's rungs start from rather than reading the
-    // same state again. The spent partition reads every allowance off `seven_day`, so the build runs there alone. The
-    // fit's ladder orders its last rungs by the allowance and reads one the build left out on demand.
-    let allowances: Vec<(&str, bool)> = if window != SEVEN_DAY {
+    // The allowance and fit reads, each by account, which the placement's rungs start from rather than reading the same
+    // state again. The spent partition reads every allowance of a standard request off `seven_day`, so the build runs
+    // there alone. The fit's ladder orders its last rungs by the allowance and reads one the build left out on demand.
+    let reads_allowance = window != SEVEN_DAY && !request.fast;
+    let allowances: Vec<(&str, bool)> = if reads_allowance {
         selection_set
             .iter()
             .copied()
@@ -2615,7 +2617,7 @@ fn run(
     };
     let mut verdicts: Vec<(&str, FitWord)> = Vec::new();
     let mut partitions = Vec::with_capacity(5);
-    if window != SEVEN_DAY {
+    if reads_allowance {
         let mut left: Vec<&Candidate> = Vec::new();
         let mut dropped = 0;
         for (c, &(_, holds)) in selection_set.iter().copied().zip(&allowances) {
@@ -4998,9 +5000,14 @@ fn gate<'a>(
         .iter()
         .copied()
         .filter(|c| c.account_id != current.account_id && keep(c))
-        // An account that holds no allowance in a window the request draws is no destination: a move pays a cold
-        // rewrite there for a session that the account's plan cannot serve.
-        .filter(|c| holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now))
+        // An account that holds no allowance in a window the request draws is no destination of a standard request's
+        // pin: a move pays a cold rewrite there for a session that the account's plan cannot serve. A request sent fast
+        // draws usage credits and no plan window, so the filter passes it, and the fast lane's own obstacles keep their
+        // tests. The flag is the request's, as the spent fence and step 6 read it, so step 6 drops no sibling that the
+        // gate passed.
+        .filter(|c| {
+            request.fast || holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
+        })
         .collect();
     let reads: Vec<(String, FitRead)> = set
         .iter()
@@ -6814,7 +6821,11 @@ fn destination_of(
         .copied()
         .filter(|c| c.account_id != pin.account_id)
         .filter(|c| !keeps_off(pin, &c.account_id, pool, now))
-        .filter(|c| holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now))
+        // `request` carries the lane of the pin's row, so the filter passes a pin whose last refreshing request was
+        // sent fast, as the gate passes that request.
+        .filter(|c| {
+            request.fast || holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
+        })
         .filter(|c| under_cap(ctx.state, pool, &c.account_id))
         .collect();
     let reads: Vec<(String, FitRead)> = set

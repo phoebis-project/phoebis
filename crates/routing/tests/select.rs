@@ -15122,6 +15122,39 @@ fn a_cold_pin_on_an_ending_account_stays_while_its_one_sibling_is_spent_and_move
 }
 
 #[test]
+fn a_fast_request_moves_its_cold_pin_off_an_ending_account_to_a_sibling_whose_window_is_spent() {
+    // a ends ten minutes out, inside the pool's thirty minutes of wind-down, and b's week reads spent. The pin's row
+    // keeps the standard lane, so the request's own flag alone sends the session fast.
+    let s = snapshot_with_terms(
+        Pool {
+            members: vec![("a", 0), ("b", 1)],
+            ..Pool::default()
+        },
+        vec![SubscriptionTerm {
+            account_id: "a".into(),
+            since: Some(0),
+            trial_ends_at: None,
+            cancellation: Cancellation::On {
+                ends_at: Some(T + 10 * MINUTE),
+            },
+            tier: None,
+            usage_based: false,
+            plan: None,
+            plan_ended_at: None,
+        }],
+    );
+    let mut st = loaded(vec![burning("cold", "a", 0.0, false, T)]);
+    st.record_sample("b", sample(0.1, 1.0, T - 500), 0);
+    st.record_credits("b", credits(true, None, Some(0.4), T - 500));
+    let d = decide(&mut st, &s, &fast(main_turn(&s, "cold", T)), &mut rng());
+    assert_eq!(
+        landed(d.result),
+        ("b".into(), Some(MigrateReason::Drain)),
+        "a request sent fast draws no plan window, so b's spent week leaves it a destination"
+    );
+}
+
+#[test]
 fn a_spent_move_lands_on_an_untiered_sibling_that_reads_least_bad() {
     let s = snapshot(Pool {
         members: vec![("a", 0), ("b", 1)],
@@ -15662,7 +15695,7 @@ fn a_seat_at_its_spend_cap_reads_spent_and_an_overage_deadline_reads_overage_whe
 }
 
 #[test]
-fn a_fast_request_beside_a_credits_blocked_member_and_a_spent_week_answers_the_weeks_reset() {
+fn a_fast_request_beside_a_credits_blocked_member_is_placed_on_the_member_whose_week_is_spent() {
     let s = snapshot(Pool {
         policy: OveragePolicy::Never,
         members: vec![("a", 0), ("b", 1)],
@@ -15676,18 +15709,17 @@ fn a_fast_request_beside_a_credits_blocked_member_and_a_spent_week_answers_the_w
         0,
     );
     assert_eq!(
-        select(
-            &mut st,
-            &s,
-            &fast(request(&s, None, "claude-fable-5-1", true, &[], 2_000)),
-            &mut rng()
-        )
-        .0,
-        SelectResult::Exhausted(Exhaustion::Timed {
-            deadline: 9 * HOUR,
-            window: SEVEN_DAY_FABLE.into()
-        }),
-        "a spent week is no credits block, so the wait for its reset answers"
+        picked(
+            &select(
+                &mut st,
+                &s,
+                &fast(request(&s, None, "claude-fable-5-1", true, &[], 2_000)),
+                &mut rng()
+            )
+            .0
+        ),
+        "b",
+        "a request sent fast draws no plan window, so b serves it while a's credits hold a off"
     );
 }
 
