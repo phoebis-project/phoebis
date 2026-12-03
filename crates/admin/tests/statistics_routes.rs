@@ -1833,8 +1833,9 @@ async fn a_companion_sessions_last_request_reads_its_newest_request_past_the_ses
 }
 
 /// Main was placed, the subagent was placed next, and main moved twice, so main's pin holds the router's fourth
-/// number. A helper call of main then placed a pin of its own, which its event's detail marks. Each event stands at or
-/// after the key's generation.
+/// number. A helper call of main then placed a pin of its own. Main's placement and the helper call's carry the detail
+/// that the ledger writes for a placement, its flag false on main's and true on the helper call's. Each event stands at
+/// or after the key's generation.
 #[tokio::test]
 async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_agents() {
     // The router loads the pins at spawn, so the pool, the key and the pins are written through one harness and
@@ -1890,17 +1891,26 @@ async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_age
     }
     let parts = common::admin_parts_full_on(seed.store.clone(), seed.clock_cell.clone()).await;
     let cookie = login(&parts.app, "admin-secret").await;
+    // The ledger's own detail of a placement, so the case reads the arm that writes the flag beside the count that
+    // reads it.
+    let placed = |epoch, auxiliary_only| {
+        phoebis_ledger::event_of(&phoebis_routing::RouterEvent::PinCreated {
+            pin: phoebis_store::PinKey::new("desktop", "s-placed", "main", "claude-sonnet-5"),
+            account_id: "business".into(),
+            epoch,
+            pool_id: Some("main".into()),
+            at: generation,
+            auxiliary_only,
+        })
+        .expect("a pin row")
+        .detail
+    };
     for (at, kind, agent, detail) in [
-        (generation, "pin_created", "main", None),
+        (generation, "pin_created", "main", placed(1, false)),
         (generation + 100, "pin_created", "worker-1", None),
         (generation + 200, "pin_migrated", "main", None),
         (generation + 300, "pin_migrated", "main", None),
-        (
-            generation + 400,
-            "pin_created",
-            "main",
-            Some(r#"{"auxiliary_only":true}"#),
-        ),
+        (generation + 400, "pin_created", "main", placed(5, true)),
     ] {
         parts.ledger.record(Record::Event(EventRecord {
             at,
@@ -1909,7 +1919,7 @@ async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_age
             key_id: Some("desktop".into()),
             session_id: Some("s-placed".into()),
             agent_id: Some(agent.into()),
-            detail: detail.map(str::to_string),
+            detail,
             ..Default::default()
         }));
     }

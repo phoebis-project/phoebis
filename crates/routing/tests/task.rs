@@ -4674,13 +4674,23 @@ async fn a_pin_whose_account_left_the_pool_moves_to_the_member_under_unserved() 
 }
 
 /// Main's helper call places a pin on Sonnet 5, main's turn places one on Sonnet 4.5, and once the turn's account left
-/// the pool a helper call on Sonnet 4.5 moves that pin, whose replaced row the turn left clear.
+/// the pool a helper call on Sonnet 4.5 moves that pin, whose replaced row the turn left clear. Past the pin's TTL a
+/// helper call replaces it on its own account.
 #[tokio::test]
 async fn a_pin_event_carries_the_helper_call_flag_of_the_row_its_placement_wrote() {
     use phoebis_routing::RouterEvent;
     let store = seeded(&["a", "b"]);
     let now = Arc::new(AtomicI64::new(1_000));
-    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    // No purge tick runs, so the row past its TTL below stays for the selection to replace.
+    let handle = spawn(
+        store.clone(),
+        clock(&now),
+        RouterConfig {
+            hold_first_purge: true,
+            ..RouterConfig::default()
+        },
+    )
+    .unwrap();
     let flag = |event: RouterEvent| match event {
         RouterEvent::PinCreated { auxiliary_only, .. } => ("pin_created", auxiliary_only),
         RouterEvent::PinMigrated { auxiliary_only, .. } => ("pin_migrated", auxiliary_only),
@@ -4724,14 +4734,30 @@ async fn a_pin_event_carries_the_helper_call_flag_of_the_row_its_placement_wrote
         .unwrap();
     next_decision(&mut events).await;
     let moved = flag(next_event(&mut events).await);
+    // One millisecond past the pool's hour-long affinity TTL.
+    handle
+        .select(SelectRequest {
+            request_class: Some("auxiliary".into()),
+            ..spelled(&handle, 1_200 + HOUR + 1)
+        })
+        .await
+        .unwrap();
+    next_decision(&mut events).await;
+    let expired = next_event(&mut events).await;
+    assert!(
+        matches!(expired, RouterEvent::PinExpired { .. }),
+        "the idle pin leaves ahead of its replacement: {expired:?}"
+    );
+    let replaced = flag(next_event(&mut events).await);
     assert_eq!(
-        [helper, second_model, moved],
+        [helper, second_model, moved, replaced],
         [
             ("pin_created", true),
             ("pin_created", false),
-            ("pin_migrated", true)
+            ("pin_migrated", true),
+            ("pin_created", true)
         ],
-        "the helper call's placement and its move carry the flag, the turn's placement does not"
+        "the helper call's placements and its move carry the flag, the turn's placement does not"
     );
 }
 
