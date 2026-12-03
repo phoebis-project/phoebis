@@ -365,6 +365,15 @@ def probe_entry(src: pathlib.Path) -> dict | None:
     return next((e for e in json.load(open(probe_file(src))) if e["request_line"].startswith("HEAD /api/hello")), None)
 
 
+def vector_view(body: bytes) -> str:
+    """What the stop under `strict` compares of a redacted body: the body with the stamp of each billing block masked
+    and its top-level max_tokens left out, the members that stay in their order."""
+    masked = BILLING_BLOCK.sub(lambda m: BILLING_STAMP.sub(b"cch=CCH-PLACEHOLDER;", m.group(0)), body)
+    view = json.loads(masked)
+    view.pop("max_tokens", None)
+    return json.dumps(view)
+
+
 def build(
     src: pathlib.Path,
     out: pathlib.Path,
@@ -434,16 +443,17 @@ def build(
     bodies = [redact_body(body) for body in captured]
     # The fourth body is kept as a second hash vector. The redaction removes the ids that two runs differ in and the
     # re-sign writes the stamp over what is left, so two bodies that are equal but for their stamps would be committed
-    # as one vector twice. Caught here, ahead of the first write.
+    # as one vector twice. The hash view leaves `max_tokens` out, so two bodies that differ in it alone are one vector
+    # too. The stamp is masked in the billing line alone, since the signer hashes a stamp that a prompt quotes. Caught
+    # here, ahead of the first write.
     if strict:
         fp, fp_again = (
-            BILLING_STAMP.sub(b"cch=CCH-PLACEHOLDER;", bodies[INFERENCE_BODIES.index(name)])
-            for name in ("body_fp.json", "body_fp_again.json")
+            vector_view(bodies[INFERENCE_BODIES.index(name)]) for name in ("body_fp.json", "body_fp_again.json")
         )
         if fp == fp_again:
             raise SystemExit(
-                f"{src}: the redacted bodies of body_fp.json and body_fp_again.json are equal, "
-                "so the second is no second hash vector"
+                f"{src}: the redacted bodies of body_fp.json and body_fp_again.json are equal but for their stamps "
+                "and max_tokens, so the second is no second hash vector"
             )
     # resign_written finds cargo missing only after the first body is written, which would leave the committed tree
     # half rewritten, so it is looked for here. A body carrying the placeholder or no stamp needs no re-sign, so
@@ -628,6 +638,7 @@ def _self_test() -> None:
     _self_test_build_count_stops_on_differing_bodies()
     _self_test_build_stops_on_equal_first_party_bodies()
     _self_test_check_grades_a_capture_with_equal_first_party_bodies()
+    _self_test_build_stops_on_first_party_bodies_that_differ_in_max_tokens_alone()
 
 
 def _self_test_declared_length() -> None:
@@ -1922,6 +1933,38 @@ def _self_test_check_grades_a_capture_with_equal_first_party_bodies() -> None:
         if (status, listed) != (1, ["fixtures differ:", "  body_fp_again.json"]):
             raise AssertionError(f"check graded the equal bodies with status {status}: {report.getvalue()!r}")
         print("self-test passed: check grades a capture with two equal first-party bodies to its end")
+
+
+def _self_test_build_stops_on_first_party_bodies_that_differ_in_max_tokens_alone() -> None:
+    """A strict build whose two first-party sessions send one body, but for their session ids, their cch digits and
+    their top-level max_tokens, stops before it creates the output tree and names both fixtures."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        capture = _inference_capture(root / "capture")
+        # The second and the fourth run send one body under their own sessions, each with its own stamp and its own
+        # max_tokens, which the signer's hash leaves out.
+        fp = _identified_body(b"body_fp.json", _TEST_SESSION_IDS[1]).replace(
+            b'"metadata":', b'"max_tokens":32000,"metadata":'
+        )
+        again = (
+            _identified_body(b"body_fp.json", _TEST_SESSION_IDS[3])
+            .replace(b"cch=4f1c2;", b"cch=9d3e7;")
+            .replace(b'"metadata":', b'"max_tokens":64000,"metadata":')
+        )
+        (capture / "clean_body_2.json").write_bytes(fp)
+        (capture / "clean_body_4.json").write_bytes(again)
+        out = root / "out"
+        try:
+            build(capture, out, resign=False)
+        except SystemExit as e:
+            if "body_fp.json" not in str(e) or "body_fp_again.json" not in str(e):
+                raise AssertionError(f"the build refused for the wrong reason: {e}") from e
+            if out.exists():
+                written = sorted(p.relative_to(out).as_posix() for p in out.rglob("*"))
+                raise AssertionError(f"the build left {written} in the output before it stopped on the bodies")
+            print("self-test passed: build stops on two first-party bodies that differ in max_tokens alone")
+        else:
+            raise AssertionError(f"the build wrote one hash vector as both first-party bodies: {_written_files(out)}")
 
 
 def _self_test_mask_hello() -> None:
