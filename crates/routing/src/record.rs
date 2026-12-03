@@ -294,8 +294,9 @@ pub struct CandidateFacts {
     pub term: Option<TermFacts>,
     pub prefix: PrefixLookup,
     pub obstacle: Option<ObstacleFacts>,
-    /// The `narrow` label that dropped the member, or `spent` for the account that the bound fence refused the request
-    /// on, `None` for one every partition kept.
+    /// The partition that dropped the member: a label that `narrow` writes, or `spent`, which step 6 writes for a
+    /// member that it drops and the bound fence for the account that it refused the request on. `None` for one every
+    /// partition kept.
     pub partition: Option<&'static str>,
     pub rank: Option<u32>,
     pub score: Option<f64>,
