@@ -67,6 +67,9 @@ export * from '@/lib/requestsLink';
 export * from '@/lib/resets';
 export * from '@/lib/rings';
 export * from '@/lib/routingLog';
+// filterBar and routingLog both export a type Chip, which leaves the two star exports ambiguous. No unit file reads a
+// type, so routingLog's takes the name.
+export type { Chip } from '@/lib/routingLog';
 export * from '@/lib/selection';
 export * from '@/lib/snippet';
 export * from '@/lib/stripFacts';
