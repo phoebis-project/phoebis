@@ -78,19 +78,17 @@ the web search and fetch calls the answer made, the cache miss reason the diagno
 the answer's `input_transformations` lists, per kind, the upstream's type and reason, as the blocks and the lowest
 message they reach, an empty map for an answer that listed none and nothing for an answer without the member, the
 unified rate-limit window readings, overage, and the serving account's rate-limit tier where the router prices by it
-(none for a free organization, a usage-based seat or an account with no plan). The `thinking` part of a row's dollar
-split and of its Pro-week split is the thinking tokens' share of the row's output part, and 0 for a row that counts no
-output. An answer with a usage report that named no miss reason reads `not_requested` where the attempt's body carried
-no diagnostics member and `not_returned` where it carried one. The attempt also carries the prompt size of the session's
-previous request, the size the expiry count halves, where the selection landed on that request's account in a turn the
-router read as none of `compacted`, `lane_changed` and `static_restart`, other than the turn that confirms a compaction.
-The size is the last prompt of the pin the selection read: a pin that carries the compaction mark keeps its compaction
-call's prompt until the agent's next turn. A pin that a move rule or a failover placed holds its source pin's last
-prompt until its own first turn, as does one that follows a deleted account's pin and one that a fallback credit token
-took off a live pin's account, unless that account is past its subscription end. No dollar is stored: every price is
-computed when it is read, from these counts, at the price revision in force when the request arrived, in the hourly sums
-too while the request's row is kept. An hour whose request rows the purge took prices whole at the revision in force at
-the end of the hour.
+(none for a free organization, a usage-based seat or an account with no plan). An answer with a usage report that named
+no miss reason reads `not_requested` where the attempt's body carried no diagnostics member and `not_returned` where it
+carried one. The attempt also carries the prompt size of the session's previous request, the size the expiry count
+halves, where the selection landed on that request's account in a turn the router read as none of `compacted`,
+`lane_changed` and `static_restart`, other than the turn that confirms a compaction. The size is the last prompt of the
+pin the selection read: a pin that carries the compaction mark keeps its compaction call's prompt until the agent's next
+turn. A pin that a move rule or a failover placed holds its source pin's last prompt until its own first turn, as does
+one that follows a deleted account's pin and one that a fallback credit token took off a live pin's account, unless that
+account is past its subscription end. No dollar is stored: every price is computed when it is read, from these counts,
+at the price revision in force when the request arrived, in the hourly sums too while the request's row is kept. An hour
+whose request rows the purge took prices whole at the revision in force at the end of the hour.
 
 The hourly rollup counts a request once under each kind its serving attempt lists, with three counts of their own: the
 moved requests whose answer listed a block under an account reason (`end_user_binding_mismatch` or
@@ -395,17 +393,19 @@ interactive window holds 112,500,000, so one percent of the Pro week is 1,125,00
 900,000 for any other. The admin routes other than the burn answer one figure per row beside the dollars, the Pro-week
 figure: the share of a Pro 7-day window the same tokens would spend, the row's units over the Pro week of its regime, so
 figures of different account tiers compare and add. A row's units read the revision in force at its instant, and the
-figure divides them by the current revision's Pro week, so every figure on the console reads one yardstick. Where a
-route names one account, the request's shares of that account's own windows ride beside the figure as its hint, the
-5-hour window with the peak band's weight, the 7-day window and the model week where the model has one on that plan,
-each only where the account's window set holds the window. A Fable 5.1 request of 100,000 input tokens outside the band
-under the base regime is 1,000,000 units, 1.11% of a Pro week, 0.222% of a Max week and 0.111% of an Ultra week. One
-million plain input tokens of Opus 5.5 are 2,200,000 units, 2.44% of a Pro week, 0.489% of a Max week and 0.244% of an
-Ultra week, and the same request on a Pro account spends 29.3% of its own 5-hour window. Under the interactive regime
-the same million tokens are 1.96% of a Pro week, 0.391% of a Max week and 0.196% of an Ultra week, and 14.7% of a Pro
-5-hour window against 29.3%. The console reads the Pro-week figure in the week the top bar's Week control names, Ultra
-week until you pick one, under the Unit switch, whose default Native position shows a subscription request in it and a
-billed request in dollars ([The shell](console.md#the-shell)).
+figure divides them by the current revision's Pro week, so every figure on the console reads one yardstick. The
+analytics routes answer a group's dollars as `cost` and `billed` and its Pro-week figure as `equivalent_split`, each
+split into parts. The `thinking` part of each split is the thinking tokens' share of the group's output part, and 0 for
+a group that counts no output. Where a route names one account, the request's shares of that account's own windows ride
+beside the figure as its hint, the 5-hour window with the peak band's weight, the 7-day window and the model week where
+the model has one on that plan, each only where the account's window set holds the window. A Fable 5.1 request of
+100,000 input tokens outside the band under the base regime is 1,000,000 units, 1.11% of a Pro week, 0.222% of a Max
+week and 0.111% of an Ultra week. One million plain input tokens of Opus 5.5 are 2,200,000 units, 2.44% of a Pro week,
+0.489% of a Max week and 0.244% of an Ultra week, and the same request on a Pro account spends 29.3% of its own 5-hour
+window. Under the interactive regime the same million tokens are 1.96% of a Pro week, 0.391% of a Max week and 0.196% of
+an Ultra week, and 14.7% of a Pro 5-hour window against 29.3%. The console reads the Pro-week figure in the week the top
+bar's Week control names, Ultra week until you pick one, under the Unit switch, whose default Native position shows a
+subscription request in it and a billed request in dollars ([The shell](console.md#the-shell)).
 
 The base capacities the shipped file carries, in units per window, keyed by the tier the profile reports for the plans
 the cost model prices (a Pro subscription reports `default_claude_ai`, and a free organization reports the same tier

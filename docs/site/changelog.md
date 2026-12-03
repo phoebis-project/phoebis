@@ -22,8 +22,8 @@ the first release, 0.1.0.
   key registers more sessions than that raises `sessions.max_sessions`.
 - `GET /admin/sessions` and `GET /admin/pools/{id}/pins` answer a null `move_cost` for a move that drops priced thinking
   under a cost model whose cache writes weigh nothing, as 0.1.0 did, where 0.2.0 answers 0.
-- The thinking part of the Pro-week split is the thinking tokens' share of the row's output figure, as the dollar split
-  shows it, so the figure can move in its last digits.
+- The analytics routes answer the `thinking` part of a group's `equivalent_split` as the thinking tokens' share of the
+  group's output figure, as `cost` and `billed` show it, so the figure can move in its last digits.
 - The ledger moves to schema 10 at the first start of this build, which indexes the columns that its retention cuts by.
   The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup taken ahead of the upgrade is the way back.
 - A request with web searches costs more in each dollar figure except a session's spend and its burn, which price the
