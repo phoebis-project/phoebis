@@ -11267,8 +11267,8 @@ revisions:
 
 /// Two billed requests of a million input tokens and 2 web searches each, at 18:10 and at 18:45, read $5 and $10 of
 /// tokens and a fee of $0.02: the later request's searches at the cell of the entry that prices its tokens, and the
-/// earlier request's at the earlier entry, which holds none. A fee that ignores the count reads 0, and a fee from a cell
-/// that the earlier entry lacks, from the row's whole count or at the hour's end reads $0.04.
+/// earlier request's at the earlier entry, which holds none. A fee that ignores the count reads 0, and a fee from a
+/// cell that the earlier entry lacks, from the row's whole count or at the hour's end reads $0.04.
 #[tokio::test]
 async fn each_part_of_a_split_hour_prices_its_web_searches_at_the_entry_that_prices_its_tokens() {
     let (db, _dir) = common::temp_ledger();

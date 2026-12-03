@@ -4029,8 +4029,8 @@ pub(crate) struct Side {
     pub(crate) counts: BTreeMap<SideKey, SideCounts>,
 }
 
-/// What one earlier side of a boundary hour holds under a row key, its tokens, its thinking tokens and its web searches:
-/// the value of `Side::counts`.
+/// What one earlier side of a boundary hour holds under a row key, its tokens, its thinking tokens and its web
+/// searches: the value of `Side::counts`.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SideCounts {
     pub(crate) usage: PinUsage,
@@ -4962,12 +4962,12 @@ const MEMBER_SPEND_FILTER: &str = "pool_id = ?1 AND account_id = ?2 AND hour >= 
 /// `overage` or `fast`, and a usage-based seat's under `usage_based`. The row names the period kind and its UTC bounds
 /// in ms (`period_end` is the next day or month boundary). Grouped by `canonical_model`, `speed` and `band`, one query
 /// per span of `revision_spans(prices, ..)`, each group priced through `estimate_banded` at its band on
-/// `prices.in_force(span.at)` with the fee of its web searches at that entry's cell, so a band row prices exactly at the
-/// cells its attempts selected and a budget moves with the revision in force. A boundary hour of the price list is bound
-/// out of the sum: its stored rows are read under the sum's own filter and each part of a row as `row_parts` answers it
-/// prices through `estimate_banded` on the entry in force at the part's instant, with the fee of the part's searches,
-/// from sides loaded once per call for every member. A model the revision lacks adds nothing, its searches' fee
-/// included.
+/// `prices.in_force(span.at)` with the fee of its web searches at that entry's cell, so a band row prices exactly at
+/// the cells its attempts selected and a budget moves with the revision in force. A boundary hour of the price list is
+/// bound out of the sum: its stored rows are read under the sum's own filter and each part of a row as `row_parts`
+/// answers it prices through `estimate_banded` on the entry in force at the part's instant, with the fee of the part's
+/// searches, from sides loaded once per call for every member. A model the revision lacks adds nothing, its searches'
+/// fee included.
 pub fn member_spends(
     conn: &Connection,
     members: &[BudgetedMember],
