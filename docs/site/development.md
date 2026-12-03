@@ -31,9 +31,9 @@ console.
 
 ## The tests
 
-The `Tests` workflow's two jobs are the commands below, each run from the directory the job runs in. The `rust` job,
-from the repository root, builds the console first and sets `PHOEBIS_SKIP_UI_BUILD=1` for every step after it, so the
-bundle it built is embedded as it stands:
+The `Tests` workflow's `rust` and `web` jobs are the commands below, each run from the directory the job runs in. The
+`rust` job, from the repository root, builds the console first and sets `PHOEBIS_SKIP_UI_BUILD=1` for every step after
+it, so the bundle it built is embedded as it stands:
 
 ```sh
 (cd web && npm ci --no-audit --no-fund && npm run build)
@@ -79,8 +79,9 @@ no Vue code, a marker check that also fails when no chunk the reference loads ca
 `eslint . --max-warnings 0`. `npm test` builds the test bundle and runs
 `node --test --localstorage-file test/dist/localstorage.json test/*.test.mjs`.
 
-The browser checks run from `web/` on a developer's host before a merge, since on the hosted runner they run past the
-`web` job's cap:
+The smoke and the mock pass run from `web/` on a developer's host before a merge, since on the hosted runner they run
+past the `web` job's cap. The reference smoke runs there too and in the `reference` job of `Tests`, which `main`
+requires:
 
 ```sh
 npx playwright install chromium
@@ -567,14 +568,15 @@ and its theme name under `router/assets/`, so each of the three keeps its path.
 ## Continuous checks
 
 Two GitHub Actions workflows run on every pull request and every push to `main`. `Tests` runs the `rust` and `web` jobs
-of [The tests](#the-tests) and a third job, also named `Tests`, that reports the two as the one check the branch
-protection on `main` requires, a canceled or skipped job included. The `web` job runs the console's build,
-`check-build`, lint and unit tests, and the browser checks run on a developer's host before a merge, since on the
-hosted runner they run past the job's cap. A newer push to a pull request cancels its older run. `Documentation` runs
-the checks that compare a page with the code and calls the build workflow of the documentation repository, which builds
-the site with this repository's pages at the run's commit ([Publishing the site](#publishing-the-site)). The third
-workflow, `Release`, runs on a release, a manual dispatch, and a pull request that touches the image's or the binary's
-inputs ([Releasing](#releasing)). The three are separate workflows, so a failed test never blocks the site's build.
+of [The tests](#the-tests), the `reference` job, and a fourth job, also named `Tests`, that reports the three as the one
+check the branch protection on `main` requires, a canceled or skipped job included. The `web` job runs the console's
+build, `check-build`, lint and unit tests. The `reference` job builds the console and runs the reference smoke in
+headless Chromium. The smoke and the mock pass run on a developer's host before a merge, since on the hosted runner they
+run past the `web` job's cap. A newer push to a pull request cancels its older run. `Documentation` runs the checks that
+compare a page with the code and calls the build workflow of the documentation repository, which builds the site with
+this repository's pages at the run's commit ([Publishing the site](#publishing-the-site)). The third workflow,
+`Release`, runs on a release, a manual dispatch, and a pull request that touches the image's or the binary's inputs
+([Releasing](#releasing)). The three are separate workflows, so a failed test never blocks the site's build.
 
 The release workflow's jobs run with a read-only token except `build`, which writes packages, `publish`, which writes
 packages and the release's archives, and `smoke`, which reads packages. The `Tests` jobs read alone, and so do the jobs
