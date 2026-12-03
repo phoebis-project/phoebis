@@ -3042,7 +3042,9 @@ function walkSessionTurns() {
         releasedHere = false;
       } else if (r.sessionId !== null) {
         left = auxiliary ? row?.accountId : prior !== undefined && pinReadAt(prior.at, ttl, selectedAt) !== 'none' ? prior.accountId : undefined;
-        a.previousInputTokens = row !== undefined && r.contextCompacted === null && (row.size ?? 0) > 0 && a.accountId === row.accountId ? row.size : null;
+        // As the router's `handed_row`: a token count is read ahead of the compacted header, so a count under the
+        // header hands on the row's size, and a turn under it hands on none.
+        a.previousInputTokens = row !== undefined && (r.contextCompacted === null || r.kind === 'count_tokens') && (row.size ?? 0) > 0 && a.accountId === row.accountId ? row.size : null;
         a.entryExpired = a.previousInputTokens === null || warmUntil === null ? null : selectedAt >= warmUntil;
         releasedHere = a.previousInputTokens !== null && ended;
       }
