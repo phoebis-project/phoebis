@@ -120,10 +120,7 @@ fn past_key_bounds(
     now: i64,
 ) -> BTreeMap<SessionRowKey, KeyBound> {
     let mut by_key: BTreeMap<&str, Vec<(i64, SessionRowKey, usize)>> = BTreeMap::new();
-    for row in sessions
-        .iter()
-        .filter(|row| row.record_version >= SESSION_RECORD_VERSION)
-    {
+    for row in sessions {
         let Some(payload) = decode_session(row).filter(|payload| !payload.ended) else {
             continue;
         };
