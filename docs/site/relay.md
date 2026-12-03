@@ -90,8 +90,9 @@ only where the router knows both accounts to belong to one organization, and the
 The router learns an account's organization from the `anthropic-organization-id` header of the upstream's answers and
 keeps the one that it read last, so an account that was paired again or moved to another organization is read under its
 present one. It knows none for an account that has not answered since the router started and whose stored identity names
-none, as an API-key account ahead of its first answer, nor for an issuer that the registry removed or created again
-under its id, and a token that it no longer remembers names no issuer. Where the cut would run, a body that spells the
+none, as an API-key account ahead of its first answer. A token names no issuer where the router no longer remembers it,
+or where the registry removed its issuer or created an account again under the issuer's id, which is another account
+than the issuer, and the relay cuts such a token from each request. Where the cut would run, a body that spells the
 token twice or with an escaped key is answered `400 body_shape` by the relay on the leg that cannot cut it ([The body
 edits](#the-body-edits)). Nothing of the token reaches a log line, a decision record or a request row, a body capture
 keeping it as it keeps every other byte of the body.
