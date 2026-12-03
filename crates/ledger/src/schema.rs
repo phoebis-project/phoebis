@@ -1,7 +1,7 @@
 //! The ledger schema at version 1: `account_rollups_hourly`, `attempts`, `bodies`, `cooldown_segments`,
 //! `cooldown_spans`, `decisions`, `events`, `extra_usage_samples`, `kept_warm_marks`, `parked_records`,
 //! `quota_samples`, `request_guardrails`, `requests`, `rollups_hourly`, `routing_conditions` and
-//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 9.
+//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 10.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -572,6 +572,16 @@ const STEP_8: &str = "\
 const STEP_9: &str = "\
     ALTER TABLE rollups_hourly ADD COLUMN early_return_probes INTEGER NOT NULL DEFAULT 0";
 
+/// Step 10 indexes the columns that the retention cuts by: the kept-warm marks by `marked_at`, the quota samples and
+/// the extra-usage samples by `bucket`, the cooldown spans by `until` and the cooldown segments by `hour`. Each purge
+/// slice seeks its cutoff there, where three of them took the first matches that their table yielded. No row changes.
+const STEP_10: &str = "\
+    CREATE INDEX kept_warm_marks_marked_at ON kept_warm_marks (marked_at); \
+    CREATE INDEX quota_samples_bucket ON quota_samples (bucket); \
+    CREATE INDEX extra_usage_samples_bucket ON extra_usage_samples (bucket); \
+    CREATE INDEX cooldown_spans_until ON cooldown_spans (until); \
+    CREATE INDEX cooldown_segments_hour ON cooldown_segments (hour)";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or rebuild a
 /// table, so an older build refuses a newer ledger rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -586,4 +596,5 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (7, STEP_7),
     (8, STEP_8),
     (9, STEP_9),
+    (10, STEP_10),
 ];

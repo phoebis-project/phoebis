@@ -7,9 +7,7 @@ the first release, 0.1.0.
 
 - The Cache warming overview counts the probes whose next turn came back early. Each pool of
   `GET /admin/keepalive/overview` answers `early_return_24h`: the probes whose next turn arrived while the previous
-  turn's own cache entry was still alive, which count as neither credited nor wasted. The ledger moves to schema 9 at
-  the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup taken ahead of the
-  upgrade is the way back.
+  turn's own cache entry was still alive, which count as neither credited nor wasted.
 - The routing log lists an agent's first report to the router as an event of the kind `agent_registered`, with the
   session, the agent and the key.
 - An agent of a session whose lease ran out with no report reads `unknown` where it read `busy` or `registered`, and the
@@ -26,6 +24,8 @@ the first release, 0.1.0.
   under a cost model whose cache writes weigh nothing, as 0.1.0 did, where 0.2.0 answers 0.
 - The thinking part of the Pro-week split is the thinking tokens' share of the row's output figure, as the dollar split
   shows it, so the figure can move in its last digits.
+- The ledger moves to schema 10 at the first start of this build, which indexes the columns that its retention cuts by.
+  The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup taken ahead of the upgrade is the way back.
 
 ## 0.2.0
 

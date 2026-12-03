@@ -34711,7 +34711,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "ready": true,
       "dead": [],
       "ledger": {
-        "schema_version": 9,
+        "schema_version": 10,
         "written": 114,
         "dropped": 0,
         "write_failures": 0,

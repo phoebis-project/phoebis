@@ -3650,8 +3650,9 @@ macro_rules! quota_accounts_cte {
 pub(crate) use quota_accounts_cte;
 
 /// `quota_accounts_cte!` and each account's windows, by a skip over the account index's second column: one seek per
-/// window rather than a walk of the table, since no index leads with `bucket`. The windows' recursion ends on a `NULL`
-/// too, which every reader filters out.
+/// window rather than a walk of the table. Each read that uses the macro names the account index with `INDEXED BY`, so
+/// the index on `bucket` leaves its plan alone. The windows' recursion ends on a `NULL` too, which every reader filters
+/// out.
 macro_rules! quota_account_windows_cte {
     () => {
         concat!(

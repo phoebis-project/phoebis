@@ -37,11 +37,15 @@ const DAY_S: i64 = 86_400;
 pub struct Purged {
     pub attempts: usize,
     pub bodies: usize,
+    /// The rows of `cooldown_spans` and `cooldown_segments` the pass deleted.
+    pub cooldown_rows: usize,
     pub decisions: usize,
     pub events: usize,
     pub extra_usage_samples: usize,
     /// Apart from `requests`, since a feature call is no request row.
     pub feature_calls: usize,
+    /// Apart from `requests`, since a mark is no request row.
+    pub kept_warm_marks: usize,
     pub quota_samples: usize,
     pub requests: usize,
     pub rollups: usize,
@@ -66,10 +70,14 @@ enum Family {
     ExtraUsageSamples,
     Rollups,
     AccountRollups,
+    /// With `CooldownSegments`, the cooldown rows that a lost clear, a crash or a deleted account left, at the rollups'
+    /// cutoff. A clear deletes its own rows.
+    CooldownSpans,
+    CooldownSegments,
 }
 
 impl Family {
-    const ALL: [Family; 11] = [
+    const ALL: [Family; 13] = [
         Family::Bodies,
         Family::Requests,
         Family::SessionTotals,
@@ -81,6 +89,8 @@ impl Family {
         Family::ExtraUsageSamples,
         Family::Rollups,
         Family::AccountRollups,
+        Family::CooldownSpans,
+        Family::CooldownSegments,
     ];
 
     /// The cutoff the family's slices cut at, `None` for a family kept forever. A body leaves at its own expiry.
@@ -94,7 +104,10 @@ impl Family {
             | Family::Events
             | Family::Decisions => cutoffs.request,
             Family::QuotaSamples | Family::ExtraUsageSamples => cutoffs.sample,
-            Family::Rollups | Family::AccountRollups => cutoffs.rollup,
+            Family::Rollups
+            | Family::AccountRollups
+            | Family::CooldownSpans
+            | Family::CooldownSegments => cutoffs.rollup,
         }
     }
 }
@@ -271,6 +284,16 @@ pub(crate) static PURGE_SESSION_SUMS: LazyLock<String> = LazyLock::new(|| {
 /// was received before it was decided. One whose request never landed leaves at the same age by its own stamp.
 const PURGE_DECISIONS: &str = "DELETE FROM decisions WHERE rowid IN (SELECT rowid FROM decisions WHERE at < ?1 ORDER BY at, rowid LIMIT ?2)";
 
+const PURGE_KEPT_WARM_MARKS: &str = "DELETE FROM kept_warm_marks WHERE rowid IN (SELECT rowid FROM kept_warm_marks WHERE marked_at < ?1 LIMIT ?2)";
+
+const PURGE_QUOTA_SAMPLES: &str = "DELETE FROM quota_samples WHERE rowid IN (SELECT rowid FROM quota_samples WHERE bucket < ?1 LIMIT ?2)";
+
+const PURGE_EXTRA_USAGE_SAMPLES: &str = "DELETE FROM extra_usage_samples WHERE rowid IN (SELECT rowid FROM extra_usage_samples WHERE bucket < ?1 LIMIT ?2)";
+
+const PURGE_COOLDOWN_SPANS: &str = "DELETE FROM cooldown_spans WHERE rowid IN (SELECT rowid FROM cooldown_spans WHERE until < ?1 LIMIT ?2)";
+
+const PURGE_COOLDOWN_SEGMENTS: &str = "DELETE FROM cooldown_segments WHERE rowid IN (SELECT rowid FROM cooldown_segments WHERE hour < ?1 LIMIT ?2)";
+
 /// One transaction under the purger over at most `PURGE_SLICE` rows of one family, selected by rowid, or by primary key
 /// for the session totals, whose table holds no rowid, a bodies slice freeing about `PURGE_SLICE_BYTES` with the stored
 /// response counted at its length, a body above it alone in its slice, so the writer waits behind one slice at most and
@@ -323,14 +346,11 @@ fn purge_slice(
                 crate::rollup::hour_of(cutoff),
                 &mut purged.session_totals,
             )?,
-            // No index leads with the marks' or the samples' cutoff column, so their slices take the first
-            // matches the table yields: an `ORDER BY` would read and sort every match under the write lock, once
-            // per slice. The rollup tables' primary keys lead with the hour, so theirs come oldest first anyway.
-            Family::KeptWarmMarks => cut(
-                "DELETE FROM kept_warm_marks WHERE rowid IN (SELECT rowid FROM kept_warm_marks WHERE marked_at < ?1 LIMIT ?2)",
-                cutoff,
-                &mut purged.requests,
-            )?,
+            // Each of the three seeks the index that leads with its cutoff column, so a slice reads its matches and no
+            // row behind them. The rollup tables' primary keys lead with the hour, so theirs come oldest first as well.
+            Family::KeptWarmMarks => {
+                cut(PURGE_KEPT_WARM_MARKS, cutoff, &mut purged.kept_warm_marks)?
+            }
             Family::FeatureCalls => cut(
                 "DELETE FROM feature_calls WHERE rowid IN (SELECT rowid FROM feature_calls WHERE received_at < ?1 ORDER BY received_at, id LIMIT ?2)",
                 cutoff,
@@ -342,13 +362,9 @@ fn purge_slice(
                 &mut purged.events,
             )?,
             Family::Decisions => cut(PURGE_DECISIONS, cutoff, &mut purged.decisions)?,
-            Family::QuotaSamples => cut(
-                "DELETE FROM quota_samples WHERE rowid IN (SELECT rowid FROM quota_samples WHERE bucket < ?1 LIMIT ?2)",
-                cutoff,
-                &mut purged.quota_samples,
-            )?,
+            Family::QuotaSamples => cut(PURGE_QUOTA_SAMPLES, cutoff, &mut purged.quota_samples)?,
             Family::ExtraUsageSamples => cut(
-                "DELETE FROM extra_usage_samples WHERE rowid IN (SELECT rowid FROM extra_usage_samples WHERE bucket < ?1 LIMIT ?2)",
+                PURGE_EXTRA_USAGE_SAMPLES,
                 cutoff,
                 &mut purged.extra_usage_samples,
             )?,
@@ -362,6 +378,15 @@ fn purge_slice(
                 cutoff,
                 &mut purged.rollups,
             )?,
+            // A span's `until` holds milliseconds, while the rollups' cutoff holds seconds.
+            Family::CooldownSpans => cut(
+                PURGE_COOLDOWN_SPANS,
+                cutoff * 1_000,
+                &mut purged.cooldown_rows,
+            )?,
+            Family::CooldownSegments => {
+                cut(PURGE_COOLDOWN_SEGMENTS, cutoff, &mut purged.cooldown_rows)?
+            }
         };
         tx.commit()?;
         Ok(over_budget || selected >= PURGE_SLICE)
@@ -439,6 +464,14 @@ mod tests {
             (PURGE_REQUESTS, "INDEX requests_received"),
             (&*PURGE_SESSION_SUMS, "INDEX session_sums_received_hour"),
             (PURGE_DECISIONS, "INDEX decisions_at"),
+            (PURGE_KEPT_WARM_MARKS, "INDEX kept_warm_marks_marked_at"),
+            (PURGE_QUOTA_SAMPLES, "INDEX quota_samples_bucket"),
+            (
+                PURGE_EXTRA_USAGE_SAMPLES,
+                "INDEX extra_usage_samples_bucket",
+            ),
+            (PURGE_COOLDOWN_SPANS, "INDEX cooldown_spans_until"),
+            (PURGE_COOLDOWN_SEGMENTS, "INDEX cooldown_segments_hour"),
         ] {
             let lines = plan(&db, sql);
             assert!(
@@ -723,6 +756,90 @@ mod tests {
         assert!(
             seeks(&steps, "decisions_at", &["at<?"]) && !walks(&steps, &["decisions"]),
             "{steps:?}"
+        );
+    }
+
+    /// One day of retention for the requests and for the rollups, with each other setting at its default.
+    fn one_day() -> LedgerConfig {
+        LedgerConfig {
+            retention_days: 1,
+            rollup_retention_days: 1,
+            ..LedgerConfig::default()
+        }
+    }
+
+    #[test]
+    fn a_pass_that_cuts_kept_warm_marks_alone_reports_them_apart_from_the_requests() {
+        let (_dir, db) = ledger();
+        // The requests' cutoff at `NOW` is 1_000 - 86_400_000 = -86_399_000, and the mark stands 1 ms below it.
+        db.write(|c| {
+            c.execute(
+                "INSERT INTO kept_warm_marks (request_id, marked_at) VALUES ('r1', -86399001)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let purged =
+            run_retention_blocking(&db, &one_day(), NOW, &[], &PriceRevisions::shipped()).unwrap();
+        assert_eq!(
+            purged,
+            Purged {
+                kept_warm_marks: 1,
+                ..Purged::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_span_and_a_segment_ahead_of_the_rollup_cutoff_are_cut_and_their_later_neighbors_stay() {
+        let (_dir, db) = ledger();
+        // The rollup cutoff at 176_400_000 ms is 176_400 - 86_400 = 90_000 s, the start of an hour. A span's `until`
+        // holds milliseconds, so the earlier one ends at 90_000_000 - 1 and the later one at 90_000 * 1_000. A
+        // segment's `hour` holds seconds, so the earlier one stands at 90_000 - 3_600 and the later one at 90_000.
+        let now = 176_400_000;
+        db.write(|c| {
+            c.execute(
+                "INSERT INTO cooldown_spans (account_id, scope, hour, until) \
+                 VALUES ('early', 'account', 0, 89999999), ('late', 'account', 0, 90000000)",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO cooldown_segments (account_id, scope, hour, seconds) \
+                 VALUES ('early', 'account', 86400, 60), ('late', 'account', 90000, 60)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let purged =
+            run_retention_blocking(&db, &one_day(), now, &[], &PriceRevisions::shipped()).unwrap();
+        assert_eq!(
+            purged,
+            Purged {
+                cooldown_rows: 2,
+                ..Purged::default()
+            }
+        );
+        let left = db
+            .read_blocking(|c| {
+                let spans = c
+                    .prepare("SELECT account_id, until FROM cooldown_spans")?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
+                let segments = c
+                    .prepare("SELECT account_id, hour FROM cooldown_segments")?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
+                Ok((spans, segments))
+            })
+            .unwrap();
+        assert_eq!(
+            left,
+            (
+                vec![("late".to_string(), 90_000_000)],
+                vec![("late".to_string(), 90_000)]
+            )
         );
     }
 }
