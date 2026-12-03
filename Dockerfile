@@ -34,8 +34,9 @@ COPY . .
 # steps below. It sits after the cook, since every RUN after an argument misses the cache when its value changes,
 # and a new commit would otherwise cook the dependencies again.
 ARG PHOEBIS_BUILD_COMMIT=unknown
-# The console is its own step so a failed npm command fails the image: the crate's build script would catch
-# the failure and embed a placeholder page in a binary that builds green.
+# The console is built in a step of its own, since the cargo step below sets PHOEBIS_SKIP_UI_BUILD=1 and the crate's
+# build script then runs no npm. A failed npm command fails the image here, where a tree with no bundle would get the
+# placeholder page in a binary that builds green.
 RUN cd web && npm ci --no-audit --no-fund && npm run build
 # PHOEBIS_SKIP_UI_BUILD=1 embeds the bundle the step above produced as it is, with no mtime judgement against the
 # sources the context just copied. The data directory made here gives the runtime stage an empty source to copy,

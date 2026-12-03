@@ -354,8 +354,8 @@ jobs:
           docker logs phoebis-smoke > "$tmp/start.log" 2>&1
           ! grep -q '/var/lib/phoebis is ' "$tmp/start.log" \
             || { cat "$tmp/start.log"; echo "the data directory draws the store's warning"; exit 1; }
-          # The console's shell is served without a session: the page must be the built bundle, not the
-          # placeholder the crate's build script embeds when npm fails, and one of its assets must be served.
+          # The console's shell is served without a session: the page must be the built bundle, not the placeholder the
+          # crate's build script embeds where it runs no npm and finds no bundle, and one of its assets must be served.
           shell=$(curl -fsS http://127.0.0.1:18081/)
           case "$shell" in
             *'<!-- phoebis-ui placeholder -->'*) echo "the image serves the placeholder console page"; exit 1;;

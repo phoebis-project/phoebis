@@ -1,6 +1,7 @@
 //! Builds the web bundle into `web/dist` when it is missing, older than its sources or built for another commit, so
-//! `cargo build` alone produces a binary with the UI in it. `PHOEBIS_SKIP_UI_BUILD=1` skips the Node step, and a
-//! tree without a bundle then embeds the placeholder page so the crate still links.
+//! `cargo build` alone produces a binary with the UI in it. A Node step that fails ends the build.
+//! `PHOEBIS_SKIP_UI_BUILD=1` skips the Node step, and a tree without a bundle then embeds the placeholder page so the
+//! crate still links.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -133,9 +134,8 @@ fn main() {
             // A stamp that could not be written costs one rebuild on the next run, nothing more.
             let _ = std::fs::write(&commit_stamp, &commit);
         } else {
-            // Whatever is in `dist` was built from sources this binary is no longer being built from, so it
-            // goes and the placeholder below takes its place: a release that quietly embeds the previous UI
-            // reports nothing wrong and ships the wrong console.
+            // Whatever is in `dist` was built from sources this binary is no longer being built from, so it goes: a
+            // release that quietly embeds the previous UI reports nothing wrong and ships the wrong console.
             if let Err(e) = std::fs::remove_dir_all(&dist) {
                 assert!(
                     e.kind() == std::io::ErrorKind::NotFound,
@@ -143,9 +143,10 @@ fn main() {
                     dist.display()
                 );
             }
-            println!(
-                "cargo:warning=the web bundle could not be built, so web/dist was discarded and the router will \
-                 serve the placeholder page. Set PHOEBIS_SKIP_UI_BUILD=1 to embed the bundle on disk as it is."
+            let step = if modules { "npm run build" } else { "npm ci" };
+            panic!(
+                "the console build failed at `{step}`, so web/dist was discarded. Fix the step, or set \
+                 PHOEBIS_SKIP_UI_BUILD=1 to build the router with the placeholder page in place of the console."
             );
         }
     }
