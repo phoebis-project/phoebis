@@ -695,10 +695,14 @@ revisions:
     }
 
     #[test]
-    fn a_spent_window_whose_reset_lies_past_the_idle_limit_holds_the_probe_and_one_whose_reset_lies_at_it_probes(
+    fn a_spent_window_holds_the_probe_of_its_own_accounts_pin_alone_and_of_a_recipe_whose_model_draws_it_alone(
     ) {
         let end = 1_800_000;
         let on_o = || holding(Some(holder("o", 1)));
+        let listed = |window: &str, pin: &str| RouterView {
+            spent_windows: vec![("o".to_string(), window.to_string(), Some(end + 1))],
+            ..pinned_on(pin, 1)
+        };
         assert_eq!(
             (
                 gate_until(
@@ -706,13 +710,19 @@ revisions:
                     &mut on_o(),
                     Some(end)
                 ),
+                gate_until(&listed("seven_day_fable", "o"), &mut on_o(), Some(end)),
                 gate_until(
-                    &week_spent(pool_view(false), Some(end)),
-                    &mut on_o(),
+                    &listed("seven_day", "a"),
+                    &mut holding(Some(holder("a", 1))),
                     Some(end)
                 )
             ),
-            (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1)))
+            (
+                Err(Gate::Hold(Reason::Spent)),
+                Ok(holder("o", 1)),
+                Ok(holder("a", 1))
+            ),
+            "the Opus recipe draws no Fable week, and the pin on `a` reads no window of `o`"
         );
     }
 
