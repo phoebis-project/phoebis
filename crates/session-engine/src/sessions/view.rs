@@ -46,7 +46,7 @@ pub struct SessionCounts {
     /// Every session entry the engine holds: a session that holds no slot counts here and not in `live`.
     pub entries: usize,
     /// The sessions `max_sessions` bounds: a registered session that has sent no real request holds no slot, and an
-    /// ended session keeps its entry until the expiry and holds none.
+    /// ended session keeps its entry until the expiry or until a registration of its key removes it, and holds none.
     pub live: usize,
 }
 

@@ -548,8 +548,8 @@ the spend is read again. On `GET /admin/system`, `ledger.write_retries` counts o
 `ledger.last_gap_at` reads the instant of the writer's newest `ledger_gap` of dropped records, or null while the writer
 has recorded none since the start. The same answer's `sessions.agents` counts the agent records that hold a slot under
 `sessions.max_agents`, `sessions.entries` counts every session entry the session engine holds, an ended session's among
-them until its expiry, and `sessions.live` counts the sessions that hold a slot under `sessions.max_sessions`, the
-count `GET /admin/keepalive/overview` answers beside the cap.
+them until its expiry or until a registration of its key removes it, and `sessions.live` counts the sessions that hold a
+slot under `sessions.max_sessions`, the count `GET /admin/keepalive/overview` answers beside the cap.
 
 The routing state writer is bounded the same way: a stalled registry file leaves its writes in memory, coalesced per
 row, and the system page's `router.writer` reads `degraded` until they drain. A batch the registry file as a whole

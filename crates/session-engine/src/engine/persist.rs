@@ -16,8 +16,8 @@ use std::time::Duration;
 use phoebis_routing::RegistrySnapshot;
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
-    CompanionAgentRow, EngineBatch, EngineState, FactsKey, FactsKind, FactsRow, KeepaliveAgentRow,
-    SessionRowKey,
+    CompanionAgentRow, CompanionSessionRow, EngineBatch, EngineState, FactsKey, FactsKind,
+    FactsRow, KeepaliveAgentRow, SessionRowKey,
 };
 
 use crate::engine::{Engine, Inner};
@@ -100,6 +100,69 @@ fn decode_agent(
     let agent = crate::sessions::persist::decode_agent(agent_row)?;
     let (warming, observation) = decode_warming(warming_row, timing)?;
     Some((agent, warming, observation))
+}
+
+/// The bound of its key that a stored row with no slot passes at the load, which names the tally it counts in.
+enum KeyBound {
+    Agents,
+    Sessions,
+}
+
+/// The stored rows with no slot that leave so that each key stands at its bounds of `max_sessions` entries and
+/// `max_agents` agents with no slot, the row whose last report is oldest first and two of one instant in the order of
+/// their session ids, each with the bound that it passes. An ended row is no input, since the load drops it as a
+/// tombstone ahead of each bound.
+fn past_key_bounds(
+    sessions: &[CompanionSessionRow],
+    by_session: &BTreeMap<SessionRowKey, BTreeMap<String, AgentRows>>,
+    max_sessions: usize,
+    max_agents: usize,
+    now: i64,
+) -> BTreeMap<SessionRowKey, KeyBound> {
+    let mut by_key: BTreeMap<&str, Vec<(i64, SessionRowKey, usize)>> = BTreeMap::new();
+    for row in sessions
+        .iter()
+        .filter(|row| row.record_version >= SESSION_RECORD_VERSION)
+    {
+        let Some(payload) = decode_session(row).filter(|payload| !payload.ended) else {
+            continue;
+        };
+        let session = payload.restore(now);
+        if session.holds_slot() {
+            continue;
+        }
+        let stored = row.session();
+        // An agent with one of its two rows alone loads as no agent.
+        let agents = by_session.get(&stored).map_or(0, |agents| {
+            agents
+                .values()
+                .filter(|rows| rows.agent.is_some() && rows.warming.is_some())
+                .count()
+        });
+        by_key
+            .entry(&row.key_id)
+            .or_default()
+            .push((session.last_report_at, stored, agents));
+    }
+    let mut past = BTreeMap::new();
+    for mut rows in by_key.into_values() {
+        rows.sort_by(|a, b| (a.0, &a.1.session_id).cmp(&(b.0, &b.1.session_id)));
+        let mut entries = rows.len();
+        let mut agents: usize = rows.iter().map(|(_, _, agents)| agents).sum();
+        for (_, stored, row_agents) in rows {
+            let bound = if entries > max_sessions {
+                KeyBound::Sessions
+            } else if agents > max_agents {
+                KeyBound::Agents
+            } else {
+                break;
+            };
+            past.insert(stored, bound);
+            entries -= 1;
+            agents -= row_agents;
+        }
+    }
+    past
 }
 
 pub(crate) fn persist_key_of(key: &SessionKey, key_generation: i64) -> SessionRowKey {
@@ -433,7 +496,8 @@ impl Inner {
     }
 
     /// The rows the store answered, restored within the limits the file sets now rather than the ones the save ran
-    /// under: sessions newest first, each with its main agent and then its other agents newest first, and the recipes
+    /// under: the sessions that hold a slot newest first, each with its main agent and then its other agents newest
+    /// first, each key's sessions with no slot newest last report first while the key's bounds allow, and the recipes
     /// of what was restored newest first while the retained bytes allow. What does not fit is disposed, its rows
     /// filed for deletion and each recipe among them counted as evicted. Agents without a session row, ended sessions,
     /// released records whose leave has passed, rows of an older version and rows this build cannot read go too, and so
@@ -482,6 +546,7 @@ impl Inner {
                 ))
             })
         });
+        let past_key = past_key_bounds(&sessions, &by_session, max_sessions, max_agents, now);
         let mut by_sessions = Disposed::default();
         let mut by_agents = Disposed::default();
         let mut by_bytes = 0usize;
@@ -548,11 +613,15 @@ impl Inner {
             }
             let mut session = payload.restore(now);
             let mut warming_agents = BTreeMap::new();
-            // A session that has sent no real request the caps admit holds no slot of either cap, so it passes both
-            // bounds and counts toward neither.
+            // A session that has sent no real request the caps admit holds no slot of either cap and counts toward
+            // neither, so its key's bounds alone decide whether it stays.
             let holds_slot = session.holds_slot();
             let over = if !holds_slot {
-                None
+                match past_key.get(&stored) {
+                    Some(KeyBound::Sessions) => Some(&mut by_sessions),
+                    Some(KeyBound::Agents) => Some(&mut by_agents),
+                    None => None,
+                }
             } else if live_sessions >= max_sessions {
                 Some(&mut by_sessions)
             } else if agent_count >= max_agents {

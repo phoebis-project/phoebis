@@ -213,6 +213,16 @@ impl Session {
             0
         }
     }
+
+    /// The session's records that count against its key's bound of agents with no slot: each one until the session
+    /// takes its slots, and none from then on.
+    pub(crate) fn unslotted_agents(&self) -> usize {
+        if self.slotted {
+            0
+        } else {
+            self.agents.len()
+        }
+    }
 }
 
 pub(crate) struct Agent {
@@ -672,6 +682,30 @@ impl SessionsState {
     /// Whether the agent count fits under `max_agents` once `joining` records join it and `leaving` leave it.
     pub(crate) fn agents_fit(&self, joining: usize, leaving: usize) -> bool {
         self.agent_count() - leaving + joining <= self.max_agents
+    }
+
+    /// The entries of `key_id` that hold no slot of `max_sessions`, the ended ones included.
+    pub(crate) fn unslotted_entries(&self, key_id: &str) -> usize {
+        self.entries_of(key_id)
+            .filter(|(_, s)| !s.holds_slot())
+            .count()
+    }
+
+    /// The agents of `key_id` that hold no slot of `max_agents`: each record of an entry that never took its slots.
+    pub(crate) fn unslotted_agents(&self, key_id: &str) -> usize {
+        self.entries_of(key_id)
+            .map(|(_, s)| s.unslotted_agents())
+            .sum()
+    }
+
+    /// The entries that `key_id` registered, in the order of their session ids.
+    pub(crate) fn entries_of<'a>(
+        &'a self,
+        key_id: &'a str,
+    ) -> impl Iterator<Item = (&'a SessionKey, &'a Session)> + 'a {
+        self.entries
+            .range((key_id.to_string(), String::new())..)
+            .take_while(move |(key, _)| key.0 == key_id)
     }
 
     pub(crate) fn incarnation(&mut self) -> u64 {

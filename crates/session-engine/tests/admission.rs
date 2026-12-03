@@ -850,11 +850,16 @@ async fn storage_bounds_hold_and_the_status_carries_no_prompt() {
 
 /// A recipe of about `bytes` bytes armed on the engine's side alone, for `agent` of `session`, on account `a`.
 fn arm(r: &Rig, id: &str, session: &str, agent: &str, bytes: usize) {
+    arm_under(r, "desktop", id, session, agent, bytes);
+}
+
+/// `arm` for a session of the key `key_id`.
+fn arm_under(r: &Rig, key_id: &str, id: &str, session: &str, agent: &str, bytes: usize) {
     let body = format!(
         r#"{{"model":"claude-sonnet-4-5","max_tokens":10,"messages":[{{"role":"user","content":"{}"}}]}}"#,
         "y".repeat(bytes)
     );
-    let BusEvent::RequestObserved(mut observed) = r.observed(id, agent, &body) else {
+    let BusEvent::RequestObserved(mut observed) = r.observed_under(key_id, id, agent, &body) else {
         unreachable!("observed builds an observation")
     };
     observed.session_id = Some(session.into());
@@ -885,13 +890,15 @@ async fn a_registered_session_holds_no_slot_until_its_first_request_and_one_over
         ..RigSpec::default()
     })
     .await;
-    r.event(session_start("other"))
+    // Under a second key, since the rig's session fills its own key's bound of one session with no slot.
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other"))
         .await
         .expect("the rig's session has sent nothing, so it holds no slot");
     arm(&r, "first", "session", "main", 1_000);
     let held = r.engine.stats().warming.retained_bytes;
-    arm(&r, "second", "other", "main", 1_000);
-    let other = view_of(&r.engine, "other", "main").unwrap();
+    arm_under(&r, "laptop", "second", "other", "main", 1_000);
+    let other = view_under(&r.engine, "laptop", "other", "main").unwrap();
     assert_eq!(
         (
             other.cause,
@@ -912,7 +919,7 @@ async fn a_registered_session_holds_no_slot_until_its_first_request_and_one_over
         .engine
         .recipes()
         .into_iter()
-        .find(|v| v.session_id == "other" && v.agent_id == "main")
+        .find(|v| v.key_id == "laptop" && v.session_id == "other" && v.agent_id == "main")
         .map(|v| (v.cause, v.model, v.state));
     assert_eq!(
         line,
@@ -939,13 +946,15 @@ async fn a_first_request_whose_agents_pass_the_agent_cap_keeps_nothing_and_takes
         ..RigSpec::default()
     })
     .await;
-    r.event(session_start("other"))
+    // Under a second key, since the rig's main fills its own key's bound of one agent with no slot.
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other"))
         .await
         .expect("the rig's main holds no agent slot before its session's first request");
     arm(&r, "first", "session", "main", 1_000);
     let held = r.engine.stats().warming.retained_bytes;
-    arm(&r, "second", "other", "main", 1_000);
-    let other = view_of(&r.engine, "other", "main").unwrap();
+    arm_under(&r, "laptop", "second", "other", "main", 1_000);
+    let other = view_under(&r.engine, "laptop", "other", "main").unwrap();
     let stats = r.engine.stats();
     assert_eq!(
         (
@@ -973,20 +982,22 @@ async fn a_session_refused_the_slot_expires_one_expiry_after_its_newest_refused_
         ..RigSpec::default()
     })
     .await;
-    r.event(session_start("other"))
+    // Under a second key, since the rig's session fills its own key's bound of one session with no slot.
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other"))
         .await
         .expect("the rig's session has sent nothing, so it holds no slot");
     arm(&r, "first", "session", "main", 1_000);
     let held = r.engine.stats().warming.retained_bytes;
-    arm(&r, "second", "other", "main", 1_000);
+    arm_under(&r, "laptop", "second", "other", "main", 1_000);
     // Under one expiry, so the rig's session still holds the slot.
     r.advance(300_000);
-    arm(&r, "third", "other", "main", 1_000);
+    arm_under(&r, "laptop", "third", "other", "main", 1_000);
     // The refused line reads not retained whether or not its prompt is kept, so the bytes are the rig's main's alone.
     assert_eq!(
         (
-            view_of(&r.engine, "other", "main").map(|line| line.cause),
-            recipe_agents(&r.engine, "desktop", "other"),
+            view_under(&r.engine, "laptop", "other", "main").map(|line| line.cause),
+            recipe_agents(&r.engine, "laptop", "other"),
             r.engine.stats().warming.retained_bytes,
         ),
         (Some(Reason::SessionLimit), Vec::<String>::new(), held),
@@ -995,13 +1006,13 @@ async fn a_session_refused_the_slot_expires_one_expiry_after_its_newest_refused_
     r.advance(600_000 - 1);
     r.engine.expire();
     assert!(
-        lifecycle_of(&r.engine, "other", "main").is_some(),
+        lifecycle_under(&r.engine, "laptop", "other", "main").is_some(),
         "one millisecond short of one expiry after the newest refused request"
     );
     r.advance(1);
     r.engine.expire();
     assert!(
-        lifecycle_of(&r.engine, "other", "main").is_none(),
+        lifecycle_under(&r.engine, "laptop", "other", "main").is_none(),
         "one expiry after the newest refused request"
     );
 }
@@ -1037,19 +1048,23 @@ async fn a_same_generation_replacement_keeps_the_slot_its_session_took() {
         ..RigSpec::default()
     })
     .await;
-    r.event(session_start("other"))
+    // Under a second key, since the rig's session fills its own key's bound of one session with no slot.
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other"))
         .await
         .expect("the rig's session has sent nothing, so it holds no slot");
     arm(&r, "first", "session", "main", 1_000);
     r.event(session_start_as("session", "second", Some("instance")))
         .await
         .expect("a replacement of a live session takes no slot of its own");
-    arm(&r, "second", "other", "main", 1_000);
+    arm_under(&r, "laptop", "second", "other", "main", 1_000);
     let cause = r
         .engine
         .recipes()
         .into_iter()
-        .find(|line| line.session_id == "other" && line.agent_id == "main")
+        .find(|line| {
+            line.key_id == "laptop" && line.session_id == "other" && line.agent_id == "main"
+        })
         .map(|line| line.cause);
     assert_eq!(
         cause,

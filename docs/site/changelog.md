@@ -16,6 +16,12 @@ the first release, 0.1.0.
   busy count of the Cache warming overview leaves it out, until the mod reports again.
 - A new agent's line on `GET /admin/keepalive/recipes` reads `retained` under `awaiting_selection` while its first
   request waits for an account, where it read `held` under `pin_moved` from the first tick.
+- A key can register as many sessions without a request as `sessions.max_sessions` allows, and as many agents in them as
+  `sessions.max_agents` allows. A registration past either count first removes the key's ended sessions, the one that
+  ended longest ago first. Where none is left, it reads `session_limit` past the sessions' count and `agent_limit` past
+  the agents' count, and an agent's start past the agents' count reads `agent_limit`. The releases 0.1.0 and 0.2.0
+  admitted such a registration. A mod past the bound retries as it does at `session_limit` today, and an operator whose
+  key registers more sessions than that raises `sessions.max_sessions`.
 
 ## 0.2.0
 

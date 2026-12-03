@@ -505,6 +505,20 @@ impl Rig {
             .unwrap_or_default()
     }
 
+    /// Creates the key `key_id` on the harness key's pool, under a secret of its own that the call answers. The router
+    /// reloads behind the creation, since the events route reads a key off the router's snapshot.
+    pub async fn add_key(&self, key_id: &str) -> String {
+        let secret = format!("phoebis-{key_id}-key");
+        let mut key = self.h.store.api_key("desktop").unwrap().unwrap();
+        key.id = key_id.into();
+        key.label = key_id.into();
+        key.secret_digest = self.h.store.api_key_digest(&secret).to_vec();
+        key.prefix = phoebis_store::key_prefix(&secret);
+        self.h.store.insert_api_key(&key, "test").unwrap();
+        self.h.router.reload().await.unwrap();
+        secret
+    }
+
     /// The incarnation the store holds for `account`, the one a selection on its row carries and a pin made on it
     /// names. An account the store never held answers 0.
     pub fn incarnation(&self, account: &str) -> u64 {
@@ -832,6 +846,11 @@ impl Rig {
     /// changing the body alone. The headers are the ones a probe replays, so they carry the user agent and the
     /// session the router requires of a Claude Code client.
     pub fn observed(&self, id: &str, agent: &str, body: &str) -> BusEvent {
+        self.observed_under("desktop", id, agent, body)
+    }
+
+    /// `observed` under the key `key_id` and its generation, for a session that a second key registered.
+    pub fn observed_under(&self, key_id: &str, id: &str, agent: &str, body: &str) -> BusEvent {
         let model = serde_json::from_str::<serde_json::Value>(body)
             .ok()
             .and_then(|v| v["model"].as_str().map(str::to_string))
@@ -840,8 +859,8 @@ impl Rig {
             request_id: id.into(),
             origin: Origin::Client,
             kind: Kind::Inference,
-            key_id: Some("desktop".into()),
-            key_generation: self.generation("desktop"),
+            key_id: Some(key_id.into()),
+            key_generation: self.generation(key_id),
             pool_id: Some("main".into()),
             session_id: Some("session".into()),
             agent_id: Some(agent.into()),
@@ -1054,10 +1073,20 @@ impl Rig {
 /// The recipe view's row of `agent` on `session_id` under the harness key, from any engine of the rig, a restarted one
 /// among them.
 pub fn view_of(engine: &Engine, session_id: &str, agent: &str) -> Option<RecipeView> {
+    view_under(engine, "desktop", session_id, agent)
+}
+
+/// `view_of` under the key `key_id`.
+pub fn view_under(
+    engine: &Engine,
+    key_id: &str,
+    session_id: &str,
+    agent: &str,
+) -> Option<RecipeView> {
     engine
         .recipes()
         .into_iter()
-        .find(|v| v.key_id == "desktop" && v.session_id == session_id && v.agent_id == agent)
+        .find(|v| v.key_id == key_id && v.session_id == session_id && v.agent_id == agent)
 }
 
 /// The agents of one session whose recipe line reads held, paused or retained. `Engine::recipes` also lists an agent
@@ -1089,10 +1118,20 @@ pub async fn no_probe_running(engine: &Engine) {
 
 /// The session view's lifecycle word for `agent` on `session_id` under the harness key, from any engine of the rig.
 pub fn lifecycle_of(engine: &Engine, session_id: &str, agent: &str) -> Option<Lifecycle> {
+    lifecycle_under(engine, "desktop", session_id, agent)
+}
+
+/// `lifecycle_of` under the key `key_id`.
+pub fn lifecycle_under(
+    engine: &Engine,
+    key_id: &str,
+    session_id: &str,
+    agent: &str,
+) -> Option<Lifecycle> {
     engine
         .sessions()
         .into_iter()
-        .find(|s| s.key_id == "desktop" && s.session_id == session_id)
+        .find(|s| s.key_id == key_id && s.session_id == session_id)
         .and_then(|s| s.lifecycles.get(agent).copied())
 }
 

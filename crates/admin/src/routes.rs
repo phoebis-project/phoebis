@@ -2110,7 +2110,8 @@ pub(crate) struct KeepaliveStats {
 pub(crate) struct SessionsStats {
     /// The agent records that hold a slot under `sessions.max_agents`.
     pub agents: usize,
-    /// Every session entry the session engine holds, an ended session's among them until its expiry.
+    /// Every session entry the session engine holds, an ended session's among them until its expiry or until a
+    /// registration of its key removes it.
     pub entries: usize,
     /// The sessions that hold a slot under `sessions.max_sessions`, the count the keepalive overview answers beside
     /// the cap.

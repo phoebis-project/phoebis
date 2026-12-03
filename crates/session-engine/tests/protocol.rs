@@ -2301,6 +2301,32 @@ async fn a_revival_that_would_register_main_past_the_agent_cap_answers_agent_lim
     );
 }
 
+/// A session that never took its slots revives under its key's agent bound, so the main it registers anew counts
+/// beside the other session's main, which has sent nothing either and holds no slot of the router's cap.
+#[tokio::test]
+async fn a_revival_that_would_register_main_past_the_keys_agent_bound_in_a_session_with_no_slot_answers_agent_limit(
+) {
+    let mut r = rig(RigSpec {
+        session_caps: phoebis_session_engine::SessionCaps {
+            max_agents: 1,
+            ..RigSpec::default().session_caps
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.event(session_end("session")).await.unwrap();
+    r.advance(3_600_000);
+    r.step().await;
+    r.event(session_start("other"))
+        .await
+        .expect("main's record left, so the key's agent bound has room for another main");
+    let refused = r.event(session_start("session")).await.unwrap_err();
+    assert_eq!(
+        (refused.code.as_str(), refused.status),
+        ("agent_limit", 429)
+    );
+}
+
 /// The end of a session that sent a request releases its agents, and each released record keeps its slot of the agent
 /// cap until it leaves one cache TTL after the end, so a registration that needs main's slot is refused until the leave
 /// and admitted at it.

@@ -675,8 +675,12 @@ request id and prompt id, the record behind `cc_prev_req` ([client](client.md#th
 
 `max_agents` and `max_sessions` are read once at start, so a change takes a restart. `max_sessions` counts the sessions
 that hold a slot, from a session's first request until its end, so neither a registered session that has sent nothing
-nor an ended one holds one, though an ended session's entry stays until the session expiry sweeps it. The mod's lease is
-90 seconds, and it is not a key.
+nor an ended one holds one, though an ended session's entry stays until the session expiry sweeps it or until its key's
+registrations need the room. Each key holds at most `max_sessions` sessions with no slot, which are its sessions that
+have taken no slot and its ended ones, and at most `max_agents` agents in its sessions that have taken no slot. A
+registration past either count first removes the key's ended sessions, the one that ended longest ago first, and where
+none is left it is refused with `session_limit` past the sessions' count and with `agent_limit` past the agents' count.
+The mod's lease is 90 seconds, and it is not a key.
 
 | Key | Default | Accepts |
 | --- | --- | --- |

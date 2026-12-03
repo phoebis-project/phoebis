@@ -2033,16 +2033,29 @@ async fn a_refused_session_restored_by_a_restart_leaves_one_expiry_after_its_new
         ..on_disk()
     })
     .await;
-    r.event(session_start("other"))
+    // Under a second key, since the rig's session fills its own key's bound of one session with no slot, and once it
+    // takes the router's one slot no session registers.
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other"))
         .await
         .expect("the rig's session has sent nothing, so it holds no slot");
     r.observe("main").await;
     r.engine.flush_persisted().await;
+    // Off the bus, since the relay would take the request under the second key's secret, and a refused arrival keeps
+    // nothing that its completion reads.
+    let refused = |id: &str| {
+        let BusEvent::RequestObserved(mut observed) = r.observed_under("laptop", id, "main", BODY)
+        else {
+            unreachable!("observed builds an observation")
+        };
+        observed.session_id = Some("other".into());
+        r.engine.observe(BusEvent::RequestObserved(observed));
+    };
     // Inside the lease, so no lapse saves the session's row beside the refused requests.
     r.advance(30_000);
-    observe_on(&mut r, "other", "main").await;
+    refused("first");
     r.advance(30_000);
-    observe_on(&mut r, "other", "main").await;
+    refused("second");
     r.engine.flush_persisted().await;
     let second = r.restart().await;
     second.load_persisted().await;
@@ -2050,7 +2063,9 @@ async fn a_refused_session_restored_by_a_restart_leaves_one_expiry_after_its_new
         second
             .recipes()
             .into_iter()
-            .find(|line| line.session_id == "other" && line.agent_id == "main")
+            .find(|line| {
+                line.key_id == "laptop" && line.session_id == "other" && line.agent_id == "main"
+            })
             .map(|line| line.cause)
     };
     r.advance(DAY - 1);
@@ -2061,6 +2076,92 @@ async fn a_refused_session_restored_by_a_restart_leaves_one_expiry_after_its_new
     );
     r.advance(1);
     assert_eq!(cause(), None, "one expiry after the newest refused request");
+}
+
+/// The three sessions have sent nothing, and the rig's session and `a` report after `b`, so `b` holds the oldest last
+/// report though it registered last.
+#[tokio::test]
+async fn a_restart_under_a_lower_session_bound_keeps_the_keys_sessions_with_no_slot_whose_last_reports_are_newest(
+) {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_sessions: 3,
+            ..SessionCaps::default()
+        },
+        ..on_disk()
+    })
+    .await;
+    r.advance(1_000);
+    r.event(session_start("a")).await.unwrap();
+    r.advance(1_000);
+    r.event(session_start("b")).await.unwrap();
+    r.advance(1_000);
+    r.event(heartbeat()).await.unwrap();
+    r.advance(1_000);
+    r.event(json!({"event": "heartbeat", "session_id": "a"}))
+        .await
+        .unwrap();
+    r.engine.flush_persisted().await;
+    let second = r
+        .restart_with_limits(
+            SessionCaps {
+                max_sessions: 2,
+                ..SessionCaps::default()
+            },
+            KeepaliveLimits::default(),
+        )
+        .await;
+    second.load_persisted().await;
+    let sessions = second.sessions();
+    assert_eq!(
+        sessions
+            .iter()
+            .map(|s| s.session_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a", "session"]
+    );
+}
+
+/// Each of the two sessions holds main and one agent and has sent nothing, and `newer` registers a second after the
+/// rig's session reported last.
+#[tokio::test]
+async fn a_restart_under_a_lower_agent_bound_keeps_the_keys_session_with_no_slot_whose_last_report_is_newer(
+) {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_agents: 4,
+            ..SessionCaps::default()
+        },
+        ..on_disk()
+    })
+    .await;
+    r.event(json!({"event": "agent_start", "agent_id": "w1"}))
+        .await
+        .unwrap();
+    r.advance(1_000);
+    r.event(session_start("newer")).await.unwrap();
+    r.event(json!({"event": "agent_start", "session_id": "newer", "agent_id": "w1"}))
+        .await
+        .unwrap();
+    r.engine.flush_persisted().await;
+    let second = r
+        .restart_with_limits(
+            SessionCaps {
+                max_agents: 2,
+                ..SessionCaps::default()
+            },
+            KeepaliveLimits::default(),
+        )
+        .await;
+    second.load_persisted().await;
+    let sessions = second.sessions();
+    assert_eq!(
+        sessions
+            .iter()
+            .map(|s| s.session_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["newer"]
+    );
 }
 
 /// A session the load admits can still carry more agents than the limit leaves room for: the subagent past it is

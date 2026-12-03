@@ -323,9 +323,9 @@ impl Inner {
         reported_facts: &BTreeSet<FactsKind>,
         now: i64,
     ) -> Result<Applied, EventError> {
-        let kind = self
-            .sessions
-            .start_check(&key, key_generation, report, previous_instance_id)?;
+        let (kind, leaving) =
+            self.sessions
+                .start_check(&key, key_generation, report, previous_instance_id)?;
         if kind == StartKind::SameInstance {
             let started = self.sessions.readopt(&key, report, cache_warming, now);
             let mut registered = None;
@@ -361,6 +361,11 @@ impl Inner {
                 asks_save: filed_facts || started.warming_turned_off,
                 registered,
             });
+        }
+        // The ended sessions that the registration needs the room of leave as the expiry removes one, with their
+        // agents, their recipes and their rows, and a late report for one of them reads `unknown_instance`.
+        for ended in &leaving {
+            self.remove_session(ended, Reason::SessionExpired);
         }
         if kind == StartKind::Replacement {
             self.warm(|w, s| {

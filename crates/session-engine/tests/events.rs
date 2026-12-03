@@ -10,9 +10,6 @@ use phoebis_session_engine::{
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 
-/// The secret of the second key `laptop`, which a case creates where it reports as that key's holder.
-const LAPTOP_SECRET: &str = "phoebis-laptop-key";
-
 /// A real request on main of `session` under `key_id`, the first of which gives the session its slot.
 fn first_request(r: &Rig, key_id: &str, session: &str) {
     let mut observed = r.observed(&format!("{key_id}/{session}"), "main", BODY);
@@ -52,12 +49,17 @@ async fn the_session_bound_counts_live_sessions_only() {
     }
     let refused = rig.event(session_start("t-126")).await.unwrap_err();
     assert_eq!(refused.code, "session_limit");
-    assert!(
-        rig.engine
-            .sessions()
+    let sessions = rig.engine.sessions();
+    let companion = |id: &str| {
+        sessions
             .iter()
-            .any(|s| s.session_id == "s-0" && s.companion == CompanionState::None),
-        "the tombstone is still read"
+            .find(|s| s.session_id == id)
+            .map(|s| s.companion)
+    };
+    assert_eq!(
+        (companion("s-0"), companion("s-2")),
+        (None, Some(CompanionState::None)),
+        "the registrations of s-127 and s-128 removed the ended s-0 and s-1, and the tombstone of s-2 is still read"
     );
 }
 
@@ -105,6 +107,154 @@ async fn a_same_instance_recovery_of_a_live_session_takes_no_slot() {
         ack.is_ok(),
         "a live session's own instance re-adopts it: {ack:?}"
     );
+}
+
+/// The rig's own session has sent nothing, so it is the first of the key's sessions that hold no slot.
+#[tokio::test]
+async fn a_keys_registration_past_its_bound_of_sessions_that_sent_nothing_reads_session_limit() {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_sessions: 2,
+            ..SessionCaps::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.event(session_start("a"))
+        .await
+        .expect("the key's second session with no slot");
+    assert_eq!(
+        r.event(session_start("b")).await.unwrap_err(),
+        refusal("session_limit", 429)
+    );
+}
+
+#[tokio::test]
+async fn a_registration_at_the_keys_bound_removes_its_ended_session_whose_late_report_reads_unknown_instance(
+) {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_sessions: 2,
+            ..SessionCaps::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.event(session_start("a")).await.unwrap();
+    r.event(session_end("a")).await.unwrap();
+    r.event(session_start("b"))
+        .await
+        .expect("the ended session leaves for the registration");
+    assert_eq!(
+        r.event(json!({"event": "heartbeat", "session_id": "a"}))
+            .await
+            .unwrap_err(),
+        refusal("unknown_instance", 409)
+    );
+}
+
+/// The starts go on the rig's session, which has sent nothing, so its main and one agent fill the key's bound of two.
+#[tokio::test]
+async fn an_agent_start_in_a_session_with_no_slot_past_the_keys_agent_bound_reads_agent_limit() {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_agents: 2,
+            ..SessionCaps::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.event(json!({"event": "agent_start", "agent_id": "w1"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.event(json!({"event": "agent_start", "agent_id": "w2"}))
+            .await
+            .unwrap_err(),
+        refusal("agent_limit", 429)
+    );
+}
+
+/// The rig's session took its slots and ended, so its released main sits under the router's cap and frees no room of
+/// the key's agent bound, which the second session's main and agent fill.
+#[tokio::test]
+async fn a_registration_reads_agent_limit_where_agents_with_no_slot_fill_the_keys_bound_beside_an_ended_session_that_took_its_slots(
+) {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_agents: 2,
+            ..SessionCaps::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    first_request(&r, "desktop", "session");
+    r.event(session_end("session")).await.unwrap();
+    r.event(session_start("b")).await.unwrap();
+    r.event(json!({"event": "agent_start", "session_id": "b", "agent_id": "w1"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.event(session_start("c")).await.unwrap_err(),
+        refusal("agent_limit", 429)
+    );
+}
+
+#[tokio::test]
+async fn of_two_ended_sessions_a_registration_that_needs_one_removes_the_one_that_ended_first() {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_sessions: 3,
+            ..SessionCaps::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.event(session_start("a")).await.unwrap();
+    r.event(session_start("b")).await.unwrap();
+    r.event(session_end("b")).await.unwrap();
+    r.advance(1_000);
+    r.event(session_end("a")).await.unwrap();
+    r.event(session_start("c"))
+        .await
+        .expect("one ended session leaves for the registration");
+    assert_eq!(
+        (
+            r.event(json!({"event": "heartbeat", "session_id": "b"}))
+                .await
+                .unwrap_err(),
+            r.event(json!({"event": "heartbeat", "session_id": "a"}))
+                .await
+                .unwrap_err(),
+        ),
+        (
+            refusal("unknown_instance", 409),
+            refusal("instance_ended", 409)
+        ),
+        "b ended first and left, and a stays as an ended session"
+    );
+}
+
+/// The rig's session has sent nothing, so its main and its agent count against the key's agent bound until the session
+/// leaves, its end included.
+#[tokio::test]
+async fn a_registration_fits_where_an_ended_session_that_never_took_its_slots_leaves_with_its_agents(
+) {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_agents: 2,
+            ..SessionCaps::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.event(json!({"event": "agent_start", "agent_id": "w1"}))
+        .await
+        .unwrap();
+    r.event(session_end("session")).await.unwrap();
+    r.event(session_start("b"))
+        .await
+        .expect("the ended session leaves with its two agents");
 }
 
 fn refusal(code: &str, status: u16) -> Refused {
@@ -234,18 +384,11 @@ async fn sessions_are_scoped_to_the_key_and_bounded_process_wide() {
         ..RigSpec::default()
     })
     .await;
-    // The same session id under another key is another session: neither key sees the other's. The route reads the key
-    // off the router's snapshot, so the router reloads behind the creation.
-    let mut key = r.h.store.api_key("desktop").unwrap().unwrap();
-    key.id = "laptop".into();
-    key.label = "laptop".into();
-    key.secret_digest = r.h.store.api_key_digest(LAPTOP_SECRET).to_vec();
-    key.prefix = phoebis_store::key_prefix(LAPTOP_SECRET);
-    r.h.store.insert_api_key(&key, "test").unwrap();
-    r.h.router.reload().await.unwrap();
+    // The same session id under another key is another session: neither key sees the other's.
+    let laptop_secret = r.add_key("laptop").await;
     let laptop = r
         .event_as(
-            LAPTOP_SECRET,
+            &laptop_secret,
             json!({
                 "event": "session_start",
                 "session_id": "session",
