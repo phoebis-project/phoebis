@@ -403,55 +403,56 @@ cache TTL less the lead ([The five states](keepalive.md#the-five-states)).
 Narrowing then trims what is left. For a model with a week of its own (a canonical id containing `fable`), an account
 whose week or either shared window reads at or above 1 drops outright, unless the pool's overage policy is `allow` and
 the poll has not read the account's extra usage as blocked, in which case it stays and orders behind every plan-funded
-account. A request sent fast keeps each such account, since it draws usage credits and no plan window. An account
-already at the pool's `in_flight_cap` takes no fresh placement, ahead of every preference below. With every account at
-its cap the request is held for a slot instead (see **In-flight caps**, below). The rest are preferences that fall back
-to the wider set rather than stranding the request. The request's fit walks one ladder for a fresh session, a failover's
-landing and a request that takes no pin alike, and the strategy picks among the first rung that holds an account: the
-accounts it fits, else those where its rewrite alone fits with the longest runway to the ceiling, else those past the
-ceiling that hold allowance with the longest runway to 1, else those inside their wind-down that hold allowance, else
-every account. An account holds no allowance where a shared window, or the model's own week on a request for such a
-model, reads at or above 1, so an account kept on extra usage under `allow` holds none. The longest runway reads across
-priorities, so an account of a lower priority with the longer runway takes the landing, and an API-key account whose
-bucket is full ranks at zero on the third rung. Where the walk holds an account, the decision record names the rung in
-the partitions line's `ladder` fact (`fits`, `rewrite_only`, `least_bad`, `ending` or `every`), and an account that
-reads `least_bad` states its runway to 1 on its row. An account that holds no allowance, which stands on the last rung,
-reads `spent` on its row in place of `least_bad` or `ending` and states no runway. An account winding down toward its
-subscription end (see **Subscription end**, below) is passed over while an account stands on a rung above it, and on the
-last rung while an account outside its wind-down stands beside it. A fresh session's fit reads the relay's estimate of
-the body's tokens as its rewrite and the median burn of the pool's warm sessions as its burn, each warm session's rate
-at the pace it would run unheld, and reads the account's own burn as the burn the sessions already on it would make
-unheld, so an account calm only because the slow-down holds its sessions reads as full (see **The demand**, below). A
-placement that replaces a live pin reads a fresh session's burn, and as its rewrite the estimate less the static prefix
-that the account already holds, the write it books there ([What a move drops](#what-a-move-drops)). An agent whose pin
-expired for idleness returns with its own burn in place of the median. A session whose fresh pin a client error released
-returns the same way, with the burn that the released pin carried: a pin that a move, a failover's landing, an agent's
-return or a placement over a live pin released off its account wrote carries the session's burn, and one that a fresh
-session's placement or a placement over a pin left behind by its pool wrote carries none, so the session returns with
-the median. The router keeps the pin's burn average, as the pin's last answer with usage left it, for 7 days after the
-pin's last use. A placement of the agent inside those 7 days reads that average with no decay over the idle time, at the
-pace the agent ran unheld when the pin expired, and the new pin's burn decays from the placement on. The selection holds
-the same 7 days: a session that returns after its pin idled out and more than 7 days after its last request is placed as
-a new session, with no bind, also where the purge has not run yet. An agent whose pin never reported usage returns with
-the median. A window the account has not read counts as untouched, and an account inside `wind_down_minutes` of its
-subscription end never fits.
+account. A request sent fast keeps each such account and reads no such order, since it draws usage credits and no plan
+window. An account already at the pool's `in_flight_cap` takes no fresh placement, ahead of every preference below. With
+every account at its cap the request is held for a slot instead (see **In-flight caps**, below). The rest are
+preferences that fall back to the wider set rather than stranding the request. The request's fit walks one ladder for a
+fresh session, a failover's landing and a request that takes no pin alike, and the strategy picks among the first rung
+that holds an account: the accounts it fits, else those where its rewrite alone fits with the longest runway to the
+ceiling, else those past the ceiling that hold allowance with the longest runway to 1, else those inside their wind-down
+that hold allowance, else every account. An account holds no allowance where a shared window, or the model's own week on
+a request for such a model, reads at or above 1, so an account kept on extra usage under `allow` holds none. The longest
+runway reads across priorities, so an account of a lower priority with the longer runway takes the landing, and an
+API-key account whose bucket is full ranks at zero on the third rung. Where the walk holds an account, the decision
+record names the rung in the partitions line's `ladder` fact (`fits`, `rewrite_only`, `least_bad`, `ending` or `every`),
+and an account that reads `least_bad` states its runway to 1 on its row. An account that holds no allowance, which
+stands on the last rung, reads `spent` on its row in place of `least_bad` or `ending` and states no runway. An account
+winding down toward its subscription end (see **Subscription end**, below) is passed over while an account stands on a
+rung above it, and on the last rung while an account outside its wind-down stands beside it. A fresh session's fit reads
+the relay's estimate of the body's tokens as its rewrite and the median burn of the pool's warm sessions as its burn,
+each warm session's rate at the pace it would run unheld, and reads the account's own burn as the burn the sessions
+already on it would make unheld, so an account calm only because the slow-down holds its sessions reads as full (see
+**The demand**, below). A placement that replaces a live pin reads a fresh session's burn, and as its rewrite the
+estimate less the static prefix that the account already holds, the write it books there ([What a move
+drops](#what-a-move-drops)). An agent whose pin expired for idleness returns with its own burn in place of the median. A
+session whose fresh pin a client error released returns the same way, with the burn that the released pin carried: a pin
+that a move, a failover's landing, an agent's return or a placement over a live pin released off its account wrote
+carries the session's burn, and one that a fresh session's placement or a placement over a pin left behind by its pool
+wrote carries none, so the session returns with the median. The router keeps the pin's burn average, as the pin's last
+answer with usage left it, for 7 days after the pin's last use. A placement of the agent inside those 7 days reads that
+average with no decay over the idle time, at the pace the agent ran unheld when the pin expired, and the new pin's burn
+decays from the placement on. The selection holds the same 7 days: a session that returns after its pin idled out and
+more than 7 days after its last request is placed as a new session, with no bind, also where the purge has not run yet.
+An agent whose pin never reported usage returns with the median. A window the account has not read counts as untouched,
+and an account inside `wind_down_minutes` of its subscription end never fits.
 
 What remains is ordered in tiers. With `prefer_subscription` on, the set splits into three kind groups walked in order,
 plan quota, overage, then API key. Within a group, or across the whole set with the flag off, tiers order by priority
 ascending, then, under `prefer_plan`, an account not in overage before one in overage. An account kept under `allow`
 with a spent window joins the overage group with the flag on, and with it off sorts behind every account that is not,
-whatever the priorities. The strategy picks inside the first non-empty tier. `pace` reads each account's sample as a
-window map: a subscription account scores by its spare rate, the remaining allowance in its own window (the model's own
-7-day Fable where the model has one, else the 7-day window) over the hours to the earlier of that window's reset and the
-account's end ([Subscription end](#subscription-end)), less the burn of the sessions already pinned to the account on
-that window, in share per hour. The burn it subtracts is the burn those sessions would make unheld (see **The demand**,
-below), so an account calm only because the slow-down holds its sessions reads as full. An account at 0.3 used with two
-heavy sessions can thus rank below an idle one at 0.6, and the score reads negative where the account spends faster than
-its pace allows. On a request whose model draws the 7-day window alone, a subscription account's allowance first loses
-its Fable reservation, the share of that window its expected Fable use is to take before the deadline. The expected use
-is the stronger of two rates on the Fable week, each over the score's hours: the strongest clock hour of the router's
-own requests on the account's Fable week among the clock hours that ended within as many hours back as the score looks
-ahead (the hour still running counts at its sum so far), or the current burn of the account's Fable sessions. The Fable
+whatever the priorities. A request sent fast reads no spent window in this order, since it bills usage credits on each
+account. The strategy picks inside the first non-empty tier. `pace` reads each account's sample as a window map: a
+subscription account scores by its spare rate, the remaining allowance in its own window (the model's own 7-day Fable
+where the model has one, else the 7-day window) over the hours to the earlier of that window's reset and the account's
+end ([Subscription end](#subscription-end)), less the burn of the sessions already pinned to the account on that window,
+in share per hour. The burn it subtracts is the burn those sessions would make unheld (see **The demand**, below), so an
+account calm only because the slow-down holds its sessions reads as full. An account at 0.3 used with two heavy sessions
+can thus rank below an idle one at 0.6, and the score reads negative where the account spends faster than its pace
+allows. On a request whose model draws the 7-day window alone, a subscription account's allowance first loses its Fable
+reservation, the share of that window its expected Fable use is to take before the deadline. The expected use is the
+stronger of two rates on the Fable week, each over the score's hours: the strongest clock hour of the router's own
+requests on the account's Fable week among the clock hours that ended within as many hours back as the score looks ahead
+(the hour still running counts at its sum so far), or the current burn of the account's Fable sessions. The Fable
 allowance left caps it, and the cost model's row for the Fable week (`model_windows.seven_day_fable`) turns it into a
 share of the 7-day window. The burn the score subtracts is then that of the account's other sessions, since the
 reservation holds the Fable ones. The reservation orders the accounts inside the first tier, applies to those that hold
@@ -667,11 +668,11 @@ free fitting one exists. A move's fit reads the windows the destination's window
 no window. A sibling without a reading of a window the model draws that its set holds, or whose tier the profile has not
 named, reads least bad for a move, since its rewrite cannot be priced there. A placement reads such an account as
 untouched instead: an OAuth account without a tier fits with an unbounded runway, so of its windows only a spent one
-keeps a fresh session off it, however high its utilization reads. The shed rule moves a marked pin only to a destination
-it fits, the one the placement's rungs name, else in the same order, the strategy first and the longest runway among its
-ties, and keeps the mark otherwise. The decision record names the order the gate took, lists every sibling it read with
-its projection, rewrite, runway and verdict, and names the siblings the runway kept where it narrowed the strategy's
-tie.
+keeps a fresh session of the standard lane off it, however high its utilization reads. The shed rule moves a marked pin
+only to a destination it fits, the one the placement's rungs name, else in the same order, the strategy first and the
+longest runway among its ties, and keeps the mark otherwise. The decision record names the order the gate took, lists
+every sibling it read with its projection, rewrite, runway and verdict, and names the siblings the runway kept where it
+narrowed the strategy's tie.
 
 **Spent** The pinned account's allowance for the session's model is spent: the model's own week and both shared windows
 for a model with a week of its own, the shared plan windows otherwise (any of those readings at or above 1.0), while
@@ -1459,7 +1460,8 @@ Under `allow`, a subscription account whose five-hour window, seven-day window o
 on the overage path for every model, since extra usage funds every model: the router sends the request, and a `429`
 cools the account. For a model with a week of its own, whose narrowing reads those windows, the account orders behind
 plan-funded siblings and drops only while the poll reads its extra usage as blocked (disabled, a reason named, or the
-spend cap reached). A credits state the poll has not read yet drops nothing. A credits reading with room, taken after
+spend cap reached). A request sent fast takes no such order, and the fast lane's own test of the credits decides whether
+the account serves it. A credits state the poll has not read yet drops nothing. A credits reading with room, taken after
 the `429`, lifts the account's spent-window cooldowns (the account-wide rate limits that name a plan window and the
 model-scoped week rows) as it lifts the fast lane's credits refusal. Otherwise the rows end on their own at the window's
 reset, at `Retry-After` or after the fallback. Under `prefer_plan` and `never`, a model with a week of its own passes
@@ -1486,7 +1488,8 @@ stand at their limit serves no fast request until a later reading shows room. Th
 the registry beside its windows and loaded at startup, so a restart judges fast requests on the credits the last poll
 read. It goes with the windows when the account is deleted, and an account created again under the same id starts with
 none. A request sent fast draws usage credits and no plan window, so neither `prefer_plan` nor `never` holds it off an
-account in overage, and no spent plan window holds it off an account either.
+account in overage, and a spent plan window neither drops an account for it nor orders the account behind a plan-funded
+sibling.
 
 ## Subscription end
 

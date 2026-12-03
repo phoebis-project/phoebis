@@ -2589,11 +2589,11 @@ fn run(
     }
 
     // Step 6: a standard request for a model with its own window needs allowance left in it and in both shared windows.
-    // A request sent fast draws usage credits and no plan window, so the spent partition passes it whole. The cap
-    // bounds a fresh placement, `no_fit` prefers the accounts the request fits to every horizon, and the wind-down
-    // prefers accounts that can take a fresh session. Each preference falls through to the wider set it narrowed when
-    // it would otherwise empty the selection, and every candidate a partition drops joins the trace under that
-    // partition's name.
+    // A request sent fast draws usage credits and no plan window, so the spent partition passes it whole and hands the
+    // tier no spent account. The cap bounds a fresh placement, `no_fit` prefers the accounts the request fits to every
+    // horizon, and the wind-down prefers accounts that can take a fresh session. Each preference falls through to the
+    // wider set it narrowed when it would otherwise empty the selection, and every candidate a partition drops joins
+    // the trace under that partition's name.
     let mut skipped: Vec<Skipped> = Vec::new();
     // A dated deadline for the accounts the model-window partition passes over, kept apart from `skipped`: it
     // answers `exhaustion_of` when nothing is left to choose from, but every dropped candidate joins the trace as
@@ -5008,8 +5008,8 @@ fn gate<'a>(
         // An account that holds no allowance in a window the request draws is no destination of a standard request's
         // pin: a move pays a cold rewrite there for a session that the account's plan cannot serve. A request sent fast
         // draws usage credits and no plan window, so the filter passes it, and the fast lane's own obstacles keep their
-        // tests. The flag is the request's, as the spent fence and step 6 read it, so step 6 drops no sibling that the
-        // gate passed.
+        // tests. The flag is the request's, as the spent fence and step 6 read it, so the spent partition of step 6
+        // drops no sibling that the gate passed.
         .filter(|c| {
             request.fast || holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
         })
@@ -6826,8 +6826,9 @@ fn destination_of(
         .copied()
         .filter(|c| c.account_id != pin.account_id)
         .filter(|c| !keeps_off(pin, &c.account_id, pool, now))
-        // `request` carries the lane of the pin's row, so the filter passes a pin whose last refreshing request was
-        // sent fast, as the gate passes that request.
+        // `request` is shaped from the pin's row for a standing read and for each other pin of a round, so its flag is
+        // that row's lane. For the round's own pin it is the request in hand, whose flag the gate reads too. The filter
+        // passes a fast pin for the reason that the gate gives.
         .filter(|c| {
             request.fast || holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
         })
