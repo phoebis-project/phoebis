@@ -2103,6 +2103,67 @@ fn a_request_landed_again_counts_once_by_its_serving_attempt_in_the_session_its_
     );
 }
 
+/// Two requests of one agent on one account in one hour, the serving attempt of each carrying one turn of Fable 5.2, so
+/// both turns stand in one sums row that counts no request. The first request lands again with a turn of other counts,
+/// and the row holds the second request's turn and the replacement's: 13 and 31 input tokens, 19 and 41 cache reads, 23
+/// and 43 tokens of 5-minute writes, 29 and 47 tokens of 1-hour writes and 17 and 37 output tokens.
+#[test]
+fn a_request_landed_again_leaves_the_advisor_turn_of_another_request_in_the_sums_row_they_share() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ledger.sqlite");
+    let db = LedgerDb::open(&path).unwrap();
+    let prices = advisor_prices();
+    let at = phoebis_ledger::test_tables::JANUARY_2026;
+    let turn = |input_tokens: u64,
+                output_tokens: u64,
+                cache_read_tokens: u64,
+                cache_write_5m_tokens: u64,
+                cache_write_1h_tokens: u64| IterationRecord {
+        place: 1,
+        canonical_model: "claude-fable-5-2".into(),
+        input_tokens,
+        output_tokens,
+        cache_read_tokens,
+        cache_write_5m_tokens,
+        cache_write_1h_tokens,
+    };
+    let first = session_request("r1", "s", at);
+    let second = session_request("r2", "s", at + 1_000);
+    for (request, served) in [
+        (&first, turn(2, 3, 5, 7, 11)),
+        (&second, turn(13, 17, 19, 23, 29)),
+        (&first, turn(31, 37, 41, 43, 47)),
+    ] {
+        let attempt = AttemptRecord {
+            iterations: vec![served],
+            ..answered(&request.id, 1, "a", request.received_at, 100)
+        };
+        db.insert_request_at(request, &[attempt], None, &prices)
+            .unwrap();
+    }
+    let advisor_rows: Vec<(i64, [i64; 5])> = rusqlite::Connection::open(&path)
+        .unwrap()
+        .prepare(
+            "SELECT requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, \
+             output_tokens FROM session_sums WHERE session_id = ?1 AND canonical_model = ?2",
+        )
+        .unwrap()
+        .query_map(["s", "claude-fable-5-2"], |r| {
+            Ok((
+                r.get(0)?,
+                [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?],
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        advisor_rows,
+        [(0, [44, 60, 66, 76, 54])],
+        "the second request's turn stays beside the replacement's"
+    );
+}
+
 /// The purge task's fill sums a session the ledger held before the step, at the task's start ahead of any purge pass:
 /// two served requests of one agent at one instant, the greater id written first, and a refused request of the same
 /// session. The sums count the two served requests, and the agent's newest request is the greater id.
