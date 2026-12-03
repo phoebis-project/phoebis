@@ -627,12 +627,12 @@ manifest under `crates/`, `deploy/config.container.yaml`, `rust-toolchain.toml`,
 and `web/.nvmrc`, `web/package-lock.json` and `web/package.json`). It runs on no push, so a change to another file gets
 its release build with the next dry run or release, and `Tests` covers it until then. To release:
 
-1. Resolve the Dockerfile's two pinned digests again on the day of the release: the node stage's and the runtime base's,
-   each under the tag its comment names. `docker buildx imagetools inspect <tag>` prints the tag's current digest. Where
-   one moved, write the new digest into the `FROM` line and the day into the comment above it, and commit the change to
-   `main`. For a release on a later day than the dry run of step 3, resolve the digests again, and a tag that moved by
-   then takes a new commit and a new dry run. A base update reaches a published image with the next release and no
-   earlier, and a version tag stays on the one build its release made.
+1. Resolve the Dockerfile's three pinned digests again on the day of the release: the node stage's, the builder stage's
+   and the runtime base's, each under the tag its comment names. `docker buildx imagetools inspect <tag>` prints the
+   tag's current digest. Where one moved, write the new digest into the `FROM` line and the day into the comment above
+   it, and commit the change to `main`. For a release on a later day than the dry run of step 3, resolve the digests
+   again, and a tag that moved by then takes a new commit and a new dry run. A base update reaches a published image
+   with the next release and no earlier, and a version tag stays on the one build its release made.
 2. Set `[workspace.package].version` in `Cargo.toml` to the version (`X.Y.Z`, or `X.Y.Z-rc.1` for a prerelease), and
    rename the changelog's `## Unreleased` heading to `## X.Y.Z` or write that section where no change opened one. The
    version change moves `Cargo.lock` too: run `cargo update --workspace` to write it and commit both files with the
@@ -679,8 +679,8 @@ its release build with the next dry run or release, and `Tests` covers it until 
    published one's, or where the tag is gone or names another commit than the run's. It then publishes the run's list at
    `ghcr.io/phoebis-project/phoebis` under `X.Y.Z`, `X.Y`, `X` (from major 1), `latest` and `sha-<short sha>`, with none
    of `X.Y`, `X` and `latest` for a prerelease, and uploads the two archives with `SHA256SUMS` to the release. The
-   Dockerfile pins the image's node stage and its runtime base by digest, each with its tag and the day it was resolved
-   in the comment above its `FROM` line.
+   Dockerfile pins the image's node stage, its builder stage and its runtime base by digest, each with its tag and the
+   day it was resolved in the comment above its `FROM` line.
 
 A failed smoke, of the image or of a binary, or a failed bundle check leaves untagged digests in the registry, no tag
 and no archive on the release. A failed guard builds nothing and pushes nothing, and on a release the published release

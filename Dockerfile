@@ -6,12 +6,17 @@
 # node:26.11.1-trixie-slim, resolved 2026-10-22
 FROM node:26.11.1-trixie-slim@sha256:193fe51b64e77981119c98c2002c9e32a70e2f006fb4d25068ce0558998917f0 AS node
 
-FROM rust:1.96.1-trixie AS chef
+# rust:1.96.1-trixie, resolved 2026-12-02
+FROM rust:1.96.1-trixie@sha256:1f0dbad1df66647807e6952d1db85d0b2bda7606cb2139d82517e4f009967376 AS chef
+# The tag's own toolchain builds the router. Without the override rustup would add the clippy and rustfmt that
+# rust-toolchain.toml names at a cargo call in /src that finds the file, and no step of the image needs either tool.
+# The override also outranks that file's channel, so a toolchain change moves the tag above, this value and the
+# channel together.
+ENV RUSTUP_TOOLCHAIN=1.96.1
 # clang, cmake, libclang-dev, and pkg-config build BoringSSL and its bindings.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends clang cmake libclang-dev pkg-config \
  && rm -rf /var/lib/apt/lists/* \
- && rustup component add clippy rustfmt \
  && cargo install cargo-chef --locked --version 0.1.78
 # The node stage's Node and npm build the console. npm and npx are linked here because a COPY follows a link and
 # lands npm-cli.js as a plain file, whose relative require then fails.
