@@ -8212,7 +8212,8 @@ async function dollarCostTable(theme) {
       }
       if (mock && position === 'all') {
         await atRest();
-        // From the top of the page, since a full-page capture of a scrolled page paints the fixed header at the offset.
+        // From the top of the page, since a full-page capture of a scrolled page paints the fixed header and sidebar at
+        // the offset.
         await page.evaluate(() => window.scrollTo(0, 0));
         const offset = await page.evaluate(() => window.scrollY);
         if (offset !== 0) failures.push(`${theme} /analytics cost: the shot was taken ${offset} px down the page`);
