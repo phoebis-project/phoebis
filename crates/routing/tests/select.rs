@@ -24334,7 +24334,7 @@ fn under_never_a_pinned_account_cooled_by_its_429_and_in_overage_past_the_reset_
         refreshing(0.3, T + 3 * HOUR, T + 72 * HOUR, T - 500),
         0,
     );
-    // The 429's cooldown ends inside the bound, and the overage an hour past the reset.
+    // The 429's cooldown ends inside the bound, and the overage ends an hour out.
     st.record_cooldown(cooled(
         "a",
         "account",
