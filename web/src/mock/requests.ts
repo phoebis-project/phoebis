@@ -2430,24 +2430,29 @@ const MIGRATION_REASONS: { value: PinMigrationReason; weight: number }[] = [
 
 /**
  * The reasons the router's release names for the row on `accountId` a request's first selection read, in the router's
- * order, as the account readers answer at the first attempt's start: an account that does not serve the model, the
- * operator's pause, the account's state where it cannot serve, the one cooldown the router names (the fast lane's own
- * row as `fast_rate_limit`), the usage credits a fast request lacks, a reached budget, plan overage under a pool that
- * does not allow it, and a spent plan window. The row idle past its pool's window leads with `expired`, and a row that
- * none of them holds is `released`, each as its caller writes it.
+ * order, as the account readers answer at the first attempt's start: an account that the registry no longer holds, an
+ * account that does not serve the model or a request with no pool, the operator's pause, the account's state where it
+ * cannot serve, the one cooldown the router names (the fast lane's own row as `fast_rate_limit`), the usage credits a
+ * fast request lacks, a reached budget, plan overage under a pool that does not allow it, and a spent plan window. The
+ * row idle past its pool's window leads with `expired`, and a row that none of them holds is `released`, each as its
+ * caller writes it.
  */
 function releaseReasonsOf(r: RequestLog, accountId: string): string[] {
   const at = Date.parse(r.attempts[0].startedAt);
   const fast = r.shape.requestedSpeed === 'fast';
   const pool = poolById.get(r.poolId ?? '');
   const account = accountById.get(accountId);
-  const state = account === undefined ? 'ready' : stateAt(account, at);
   const cooling = coolingAt(accountId, at, r.canonicalModel, fast);
-  const overage = inOverageAt(accountId, at) && pool?.overagePolicy !== 'allow';
+  const overage = pool !== undefined && pool.overagePolicy !== 'allow' && inOverageAt(accountId, at);
+  const held = account === undefined
+    ? ['deleted']
+    : [
+        ...(pool === undefined || !serves(accountId, r.canonicalModel) ? ['unserved'] : []),
+        ...(enabledAt(account, at) ? [] : ['paused']),
+        ...(stateAt(account, at) === 'ready' ? [] : [stateAt(account, at)]),
+      ];
   return [
-    ...(serves(accountId, r.canonicalModel) ? [] : ['unserved']),
-    ...(account !== undefined && !enabledAt(account, at) ? ['paused'] : []),
-    ...(state === 'ready' ? [] : [state]),
+    ...held,
     ...(cooling === undefined ? [] : [cooling === 'fast' ? 'fast_rate_limit' : 'cooldown']),
     ...(fast && creditsAt(accountId, at)?.blocked ? ['fast_credits'] : []),
     ...(budgetReachedAt(pool, accountId, at) ? ['budget'] : []),
