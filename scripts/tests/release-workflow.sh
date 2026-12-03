@@ -18,8 +18,8 @@ fail() { echo "FAIL $1" >&2; exit 1; }
 
 # The readers that this host holds. yq is one where it speaks the dialect of github.com/mikefarah/yq, whose strenv the
 # filters below read their values through: a jq wrapper of the same name, such as the one that Debian's package
-# installs, has no strenv, so it reads nothing here. Where the host holds both, each block is read through both, so a
-# yq filter that selects another block or none stops the run on a host whose python3 loads the module too.
+# installs, has no strenv, so it reads nothing here. Where the host holds both, each block is read through both, so a yq
+# filter that selects another block or none stops the run on a host whose python3 loads the module too.
 arms=
 if python3 -I -c 'import yaml' 2> /dev/null; then arms=module; fi
 if command -v yq > /dev/null && [ "$(probe=ok yq -n 'strenv(probe)' 2> /dev/null)" = ok ]; then
@@ -49,8 +49,8 @@ PY
 
 block_yq() {
   local job=$1 step=$2
-  # The values reach yq through the environment, so no text of a selector is read as part of the expression. A step
-  # with no run is left out ahead of contains, since the manual does not say what contains answers for a null.
+  # The values reach yq through the environment, so no text of a selector is read as part of the expression. A step with
+  # no run is left out ahead of contains, since the manual does not say what contains answers for a null.
   local filter count
   if [[ $step == "~"* ]]; then
     filter='select(has("run")) | select(.run | contains(strenv(text)))'
@@ -62,8 +62,9 @@ block_yq() {
   job=$job step=$step text=${step:1} yq ".jobs[strenv(job)].steps[] | $filter | .run" "$workflow"
 }
 
-# Prints the run block of one step of a job. The selector is the step's id, or ~<text> for the one run block of the
-# job that holds the text. Fails where the job holds no such block or more than one.
+# Prints the run block of one step of a job. The selector is the step's id, or ~<text> for the one run block of the job
+# that holds the text. Fails where the job holds no such block or more than one, and where the host holds both readers
+# and their texts differ.
 block() {
   local job=$1 step=$2 by_module by_yq
   case $arms in
