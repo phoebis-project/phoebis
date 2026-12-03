@@ -235,10 +235,14 @@ rests on no hosts file.
 
 `sudo` resets the environment to a small set of its own, and the root part's own `env -i` empties it, so the second
 file, `shell-env.<pid>` at mode `0600`, carries the shell's exported variables, its umask and the arguments for the
-client to the second run, which reads it and removes it before anything else. The root shell hands that file's path over
-behind the marker word `phoebis-private-hosts`, and a run reads it only where its own inputs say `SETUP=redirect` and
-`PRIVATE_HOSTS=yes`. The file's `set --` line puts its own path ahead of the arguments, and the run removes the file by
-that word, so no inherited variable makes a run read or remove a file.
+client to the second run, which checks it, reads it and removes it before anything else. The root shell hands that
+file's path over behind the marker word `phoebis-private-hosts`, and a run reads it only where its own inputs say
+`SETUP=redirect` and `PRIVATE_HOSTS=yes` and the path names a state file of the user: a regular file named `shell-env.`
+and digits, in a folder named `phoebis`, where the user owns the file and the folder. Another user of the machine can
+make no file that the user owns, so a file that such a user puts in its place stops the start. For any other path the
+run stops with a `phoebis:` line and reads nothing ([The stops](#the-stops)). The file's `set --` line puts its own path
+ahead of the arguments, and the run removes the file by that word, so no inherited variable makes a run read or remove a
+file.
 
 `sudo`'s own configuration decides where root finds `unshare`, `mount` and `setpriv`, through `secure_path` where it
 sets one, and the script fixes no `PATH` for its root part. The call suits a user who may run each command as root: the
@@ -345,8 +349,9 @@ The script below starts the client in either feature setup. Save it to a file, s
 start the client through it in place of `claude`: each argument goes on to the client. The file then holds the key's
 secret, so keep it readable by its user alone, at mode `0700`. At each start it fetches the CA's certificate, compares
 its fingerprint, checks the road to both feature hosts, writes the env file for Bash commands, sets the client's
-variables and starts the client. It is a POSIX `sh` script, and it needs `curl` and one of `sha256sum` and `shasum`. A
-start under `PRIVATE_HOSTS=yes` also needs `mount`, `setpriv`, `sudo` and `unshare`, and it runs the file by itself or
+variables and starts the client. It is a POSIX `sh` script, but the road of `PRIVATE_HOSTS=yes` uses `test -O`, which
+POSIX does not define and which `bash`, `busybox` and `dash` carry. It needs `curl` and one of `sha256sum` and `shasum`.
+A start under `PRIVATE_HOSTS=yes` also needs `mount`, `setpriv`, `sudo` and `unshare`, and it runs the file by itself or
 through `sh`: its second run reads, through `sh`, the variables the first run saved, and a `dash` cannot read the form
 in which `bash` saves them.
 
@@ -365,20 +370,28 @@ PRIVATE_HOSTS='no'                 # no, or yes: a hosts file for this start alo
 PLAN='max'                         # max, or pro
 BASE_CA=''                         # the private CA of the base URL's certificate, where it has one
 
+stop() { echo "phoebis: $1" >&2; exit 1; }
+
 # A start under PRIVATE_HOSTS=yes runs this file a second time inside its namespace, below a sudo that resets the
 # environment and an env -i that empties it. The root part hands that run a marker word and the path of a file the
 # first run wrote: the exported variables, the umask and a set line with the file's own path and then the caller's
 # arguments. The run removes the file by that word and by no variable, since a variable the file restores could name
-# another file. The two inputs above decide whether a run reads the file, so no variable it inherited does.
+# another file. The two inputs above decide whether a run reads the file, so no variable it inherited does. Ahead of
+# the read the run checks that the path names a state file of this user: a regular file named shell-env and digits in
+# a folder named phoebis, the file and the folder this user's own, which no other user of the machine can make.
 entered=no
 if [ "$SETUP" = redirect ] && [ "$PRIVATE_HOSTS" = yes ] && [ "${1-}" = phoebis-private-hosts ]; then
+  case ${2-} in
+    */phoebis/shell-env.*[!0-9]*) stop "the second run's file is not this user's state file" ;;
+    */phoebis/shell-env.?*) [ -f "$2" ] && [ -O "$2" ] && [ -O "${2%/*}" ] ||
+      stop "the second run's file is not this user's state file" ;;
+    *) stop "the second run's file is not this user's state file" ;;
+  esac
   . "$2"
   rm -f "$1"
   shift
   entered=yes
 fi
-
-stop() { echo "phoebis: $1" >&2; exit 1; }
 
 # An empty key would start the client with an empty token, and a client with a login of its own can then fall back
 # to that login.
@@ -395,8 +408,11 @@ case "$PLAN" in max|pro) ;; *) stop "PLAN is neither max nor pro" ;; esac
 state="${XDG_STATE_HOME:-$HOME/.local/state}/phoebis"
 ca="$state/feature-ca.pem"
 env_file="$state/claude-env.sh"
-# Each name carries the process id, so two starts at one time share neither file.
+# Each name carries the process id, so two starts at one time share none of the four files. The env file and the
+# bundle are built whole under these names and moved into place, since the user's running sessions read them.
 new_ca="$ca.$$"
+new_env="$env_file.$$"
+new_bundle="$state/ca-bundle.pem.$$"
 head_file="$state/check-head.$$"
 # Named under PRIVATE_HOSTS=yes alone, and empty for the exit trap otherwise.
 hosts=
@@ -406,7 +422,11 @@ saved=
 shell_umask=$(umask)
 umask 077
 mkdir -p "$state"
-trap 'rm -f "$new_ca" "$head_file" "$hosts" "$saved"' EXIT
+# The mode closes the directory to each other user from here on, and it leaves each entry that stands. A link that
+# another user placed at one of this start's names while the directory stood open would take the start's write.
+chmod 700 "$state"
+rm -f "$state/shell-env.$$" "$new_ca" "$new_env" "$new_bundle" "$head_file"
+trap 'rm -f "$new_ca" "$new_env" "$new_bundle" "$head_file" "$hosts" "$saved"' EXIT
 # Some shells run the exit trap for a signal only where the signal has a trap of its own.
 trap 'exit 1' HUP INT TERM
 
@@ -561,22 +581,24 @@ mv "$new_ca" "$ca"
 trust="$ca"
 if [ -n "$BASE_CA" ]; then
   trust="$state/ca-bundle.pem"
-  { cat "$BASE_CA"; echo; cat "$ca"; } > "$trust"
+  { cat "$BASE_CA"; echo; cat "$ca"; } > "$new_bundle"
+  mv "$new_bundle" "$trust"
 fi
 
 # Bash commands of the session get back what the shell held before this script changed it.
 names='HTTPS_PROXY NO_PROXY https_proxy no_proxy'
 [ "$SETUP" = proxy ] || names='ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy http_proxy https_proxy'
-: > "$env_file"
-chmod 600 "$env_file"
+: > "$new_env"
+chmod 600 "$new_env"
 for name in NODE_EXTRA_CA_CERTS $names; do
   if eval "[ \"\${$name+x}\" = x ]"; then
     value=$(eval "printf '%s' \"\$$name\"" | sed "s/'/'\\\\''/g")
-    printf "export %s='%s'\n" "$name" "$value" >> "$env_file"
+    printf "export %s='%s'\n" "$name" "$value" >> "$new_env"
   else
-    printf 'export %s=\nunset %s\n' "$name" "$name" >> "$env_file"
+    printf 'export %s=\nunset %s\n' "$name" "$name" >> "$new_env"
   fi
 done
+mv "$new_env" "$env_file"
 
 export ANTHROPIC_BASE_URL="$BASE_URL"
 export CLAUDE_CODE_OAUTH_TOKEN="$ROUTER_KEY"
@@ -610,7 +632,7 @@ umask "$shell_umask"
 exec claude ${1+"$@"}
 ```
 
-The script is checked on Linux under `dash` 0.5.12 as `sh`, on a host whose curl is 8.14.1 with OpenSSL 3.5.7. It ran
+The script is checked on Linux under `dash` 0.5.12 as `sh`, on a host whose curl is 8.14.1 with OpenSSL 3.5.9. It ran
 whole there in both setups, through to the client's start. Where a proxy refuses the `CONNECT`, curl's exit depends on
 curl's version: measured with the statuses `403`, `407`, `502` and `503`, it is 56 under curl 8.5.0 and 8.14.1 and 7
 under curl 8.18.0, and 7 is also the exit of the three versions where nothing listens at the proxy's address. Each of
@@ -651,18 +673,24 @@ machine lacks `setpriv`, `sudo` or `unshare`, and where the namespace or the bin
 client with an empty token, and a client with a login of its own can then fall back to that login.
 
 The script keeps its files under `${XDG_STATE_HOME:-$HOME/.local/state}/phoebis`, readable by the user alone:
-`feature-ca.pem`, `claude-env.sh`, and `ca-bundle.pem` where two CAs share one file. It works under `umask 077` and puts
-the shell's umask back ahead of the client's start, since under `077` each file the session and its commands create
-would be made `0600`. The files of a start in progress carry the process id in their names and go at each exit, so two
-starts at one time share none of them. Each start has two, and under `PRIVATE_HOSTS=yes` two more: `hosts.<pid>`, the
-private hosts file at mode `0644`, and `shell-env.<pid>`, which the second run reads and removes as it starts. Each curl
-call gives up after 10 seconds without a connection and after 30 seconds in all, so a name that leads to an address
-which drops packets does not hold the start for the system's own timeout. The probe through the proxy waits up to 15
-seconds for its connection, past the proxy's ten seconds for its own, inside the same 30 seconds, so the proxy's `502`
-picks the stop where the router's address drops packets: measured against such an address, the script stopped after 10.0
-seconds with `the proxy at {PROXY_URL} does not reach the router's feature listener`. Each curl call opens with `-q`, so
-curl reads no configuration file of the user, and a line of a `.curlrc` leads neither the fetch nor a probe along
-another road than the client's.
+`feature-ca.pem`, `claude-env.sh`, and `ca-bundle.pem` where two CAs share one file. Each start sets that directory to
+mode `0700`, whatever mode it found, and a state directory that another user owns stops the start there with the error
+line of `chmod`. It works under `umask 077` and puts the shell's umask back ahead of the client's start, since under
+`077` each file the session and its commands create would be made `0600`. The files of a start in progress carry the
+process id in their names and go at each exit, so two starts at one time share none of them. Each start has three,
+`check-head.<pid>`, `claude-env.sh.<pid>` and `feature-ca.pem.<pid>`, a fourth, `ca-bundle.pem.<pid>`, where `BASE_CA`
+names a file, and under `PRIVATE_HOSTS=yes` two more: `hosts.<pid>`, the private hosts file at mode `0644`, and
+`shell-env.<pid>`, which the second run reads and removes as it starts. Behind the mode a start removes each of these
+names ahead of its writes, since a link that another user placed at one of them while the directory stood open would
+take the write. The start builds `claude-env.sh` and `ca-bundle.pem` whole under the names that carry its process id
+and moves them into place, as it moves the fetched CA to `feature-ca.pem`, so a session that reads one of them during a
+start reads the earlier file or the new one whole. Each curl call gives up after 10 seconds without a connection and
+after 30 seconds in all, so a name that leads to an address which drops packets does not hold the start for the
+system's own timeout. The probe through the proxy waits up to 15 seconds for its connection, past the proxy's ten
+seconds for its own, inside the same 30 seconds, so the proxy's `502` picks the stop where the router's address drops
+packets: measured against such an address, the script stopped after 10.0 seconds with `the proxy at {PROXY_URL} does
+not reach the router's feature listener`. Each curl call opens with `-q`, so curl reads no configuration file of the
+user, and a line of a `.curlrc` leads neither the fetch nor a probe along another road than the client's.
 
 ### The fetch, the compare and the check
 
@@ -706,6 +734,7 @@ script's order:
 
 | Message | What it means |
 | --- | --- |
+| `the second run's file is not this user's state file` | Under `SETUP=redirect` and `PRIVATE_HOSTS=yes`, the script was started with the second run's marker word by hand, or the file that the first run wrote was replaced. Behind a replaced file the next stop follows. |
 | `ROUTER_KEY holds no key. Set it to the key the router's operator handed over` | The input is empty or still reads `<key>`. |
 | `PHOEBIS_FEATURE_CA_SHA256 holds no fingerprint. Set it to the operator's` | The input is empty or still reads `<fingerprint>`. |
 | `SETUP is neither proxy nor redirect` | The input holds another word. |
@@ -713,7 +742,7 @@ script's order:
 | `PLAN is neither max nor pro` | The input holds another word. |
 | `PRIVATE_HOSTS=yes needs {tool}, which this machine lacks. SETUP=proxy needs none of the three` | Under `SETUP=redirect`, the machine lacks a tool of the private hosts file, and the line names the first it lacks of `setpriv`, `sudo` and `unshare`. |
 | `sudo named no calling user` | The root part prints it ahead of the bind, where `sudo` set no `SUDO_UID` or `SUDO_GID`, or one that is no number. The next stop follows. |
-| `the private hosts file could not be put in place (exit {n})` | Under `PRIVATE_HOSTS=yes`, the second run never started or could not read the file of the shell's variables: `sudo` refused the call, `unshare` or the bind failed, `setpriv` failed, or a start through `bash` saved the variables in a form that a `dash` as `sh` cannot read, and `{n}` is the exit that `sudo` passed back. A home on a share that maps root to another user can stop the bind too, a cause that no run measured. |
+| `the private hosts file could not be put in place (exit {n})` | Under `PRIVATE_HOSTS=yes`, the second run never started, could not read the file of the shell's variables or refused it: `sudo` refused the call, `unshare` or the bind failed, `setpriv` failed, a start through `bash` saved the variables in a form that a `dash` as `sh` cannot read, or the second run refused a replaced file with the first stop of this table, and `{n}` is the exit that `sudo` passed back. A home on a share that maps root to another user can stop the bind too, a cause that no run measured. |
 | `the router at {BASE_URL} does not answer (curl exit {n})` | The fetch got no HTTP answer: a wrong base URL, a router that is down, or a certificate curl does not trust, for which `BASE_CA` names the private CA. |
 | `the router at {BASE_URL} has no feature listener` | The download answered `404`, as a router without the `features` block does. Ask the operator. |
 | `the CA fetch from {BASE_URL} answered {status}` | The download answered another status, such as a redirect or a `502` of a front. The base URL has to reach the router's proxy listener as the client reaches it. |
@@ -793,10 +822,11 @@ that held a value gets one line, `export NAME='<the earlier value>'`. A name tha
 `export NAME=` and then `unset NAME`: the client's PowerShell tool reads the assignment lines alone, and Bash ends with
 the name unset.
 
-A user has one such file, and each session of that user shares it. Each start writes it anew at mode `0600`, a start
-under the other `SETUP` or from a shell with other values among them, so the file holds what the latest start recorded.
-It holds no secret of the router, and an earlier proxy value can carry a company proxy's password, which is the reason
-for the mode.
+A user has one such file, and each session of that user shares it. Each start, a start under the other `SETUP` or from
+a shell with other values among them, writes it anew at mode `0600` and moves it into place once it is whole, so the
+file holds what the latest start recorded, and a Bash command that another session runs during a start reads the
+earlier file or the new one whole. It holds no secret of the router, and an earlier proxy value can carry a company
+proxy's password, which is the reason for the mode.
 
 Under `SETUP=proxy` a Bash command then runs without the proxy and reaches each host as a shell outside the session
 does. Without the file a command that calls `api.anthropic.com` by itself, such as a project's test run with an API key

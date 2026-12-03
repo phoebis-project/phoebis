@@ -88,6 +88,9 @@ the first release, 0.1.0.
 - A failed request between two cold probes no longer resets the count that pauses a recipe.
 - At the byte cap the recipes of silent sessions leave first, then a key over its equal share loses its own, so an
   operator can read `evicted` on a recipe of a busy or parked agent.
+- The launch script on the claude.ai features page changed: its second run checks the file that it reads, it writes its
+  shared env file and its CA bundle whole, and each start sets its state directory to mode `0700` and removes its own
+  names there ahead of its writes. Each user copies the script from the page again.
 
 ## 0.2.0
 

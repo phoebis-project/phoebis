@@ -425,6 +425,44 @@ launch phoebis-private-hosts "$tmp/planted"
   || fail "a caller's marker word made the script read a file under SETUP=proxy (exit $status): $out"
 [[ -e "$tmp/planted" ]] || fail "a caller's marker word made the script remove a file under SETUP=proxy"
 
+# The owner tests are the part of the hand-over's check that another user of the machine cannot pass, since no other
+# user can make a file that this user owns. A link of the state file's form to a file of root passes each other test.
+if [[ -O /etc/hostname ]]; then
+  echo "launch-script: the harness's user owns /etc/hostname, the case of a file of another owner did not run"
+else
+  fill SETUP redirect
+  fill PRIVATE_HOSTS yes
+  mkdir "$tmp/phoebis"
+  ln -s /etc/hostname "$tmp/phoebis/shell-env.4242"
+  rm -f "$tmp/client-env"
+  launch phoebis-private-hosts "$tmp/phoebis/shell-env.4242"
+  [[ "$status" == 1 && "$out" == "phoebis: the second run's file is not this user's state file" ]] \
+    || fail "a link of the state file's form to a file of another owner did not stop the start (exit $status): $out"
+  [[ ! -e "$tmp/client-env" ]] || fail "a link of the state file's form to a file of another owner started the client"
+fi
+
+# On the private road the marker word comes from the caller too, so a path that names no state file of this user has to
+# stop the start ahead of the read. The planted file leaves a trace where a run reads it.
+fill SETUP redirect
+fill PRIVATE_HOSTS yes
+echo ": > '$tmp/planted-read'" > "$tmp/planted"
+rm -f "$tmp/client-env"
+launch phoebis-private-hosts "$tmp/planted"
+[[ ! -e "$tmp/planted-read" ]] \
+  || fail "a caller's marker word under PRIVATE_HOSTS=yes made the script read the file it names (exit $status): $out"
+[[ "$status" == 1 && "$out" == "phoebis: "* && "$out" != *$'\n'* && ! -e "$tmp/client-env" ]] \
+  || fail "a caller's marker word under PRIVATE_HOSTS=yes did not stop the start with one line (exit $status): $out"
+[[ -e "$tmp/planted" ]] || fail "a caller's marker word under PRIVATE_HOSTS=yes made the script remove a file"
+
+# mkdir -p keeps the mode of a directory that stands, so a state directory made open to other users would stay open.
+fill SETUP proxy
+fill PROXY_URL "http://127.0.0.1:$good"
+fill PRIVATE_HOSTS no
+chmod 755 "$tmp/home/.local/state/phoebis"
+launch
+[[ "$(stat -c %a "$tmp/home/.local/state/phoebis")" == 700 ]] \
+  || fail "a start left its state directory at mode $(stat -c %a "$tmp/home/.local/state/phoebis") (exit $status): $out"
+
 # sudo writes each command line it runs to the system's log, so the caller's arguments cross to the second run in the
 # saved file, and each has to reach the client as typed: an option, two blanks in a row with a quote, an empty one and a
 # line break.
