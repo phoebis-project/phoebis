@@ -23,7 +23,8 @@ use crate::assemble::{Assembler, Record};
 use crate::bodies::{request_cutoff, run_retention};
 use crate::db::{
     backfill_serving_slice, begin_write, delete_parked_in, insert_decision_in, insert_event_in,
-    insert_samples_in, land_request_in, newest_row_at, update_cache_map_in,
+    insert_samples_in, land_request_in, newest_row_at, stamp_stop_in, take_stop_in,
+    update_cache_map_in,
 };
 use crate::events::{catalog_changed, spawn_event_mirror, MirrorBaseline};
 use crate::metrics::Metrics;
@@ -819,6 +820,13 @@ async fn writer(
         }
     }
     spends.flush().await;
+    // Ahead of `done`, so the shutdown that waits on it returns behind the stamp. A stamp that fails to land leaves the
+    // next start reading this run as one that wrote none.
+    let at = clock();
+    let stamping = db.clone();
+    let _ =
+        tokio::task::spawn_blocking(move || stamping.write(|conn| Ok(stamp_stop_in(conn, at)?)))
+            .await;
     let _ = done.send(());
 }
 
@@ -1735,6 +1743,7 @@ impl Handles {
                                         "windows_loaded": counts.windows,
                                         "affinity_entries_loaded": counts.affinity_entries,
                                         "down_since": newest_row_at(&tx)?,
+                                        "stopped_at": take_stop_in(&tx)?,
                                         // A held request lives in the process alone, so no start keeps one.
                                         "holds_lost": true,
                                     })

@@ -4312,6 +4312,87 @@ async fn the_start_row_dates_the_gap_from_the_previous_run_whatever_the_mirror_f
     );
 }
 
+/// A run of the router on the ledger file at `path`, over a registry with no account, so the mirror lands no row that
+/// the store's wall clock dates past `NOW`. With `start` the run records its start row, as the binary does.
+async fn a_run_on(up: &FakeUpstream, path: &std::path::Path, start: bool) -> Harness {
+    harness_on(
+        Arc::new(Store::open_in_memory(&StorageKey::generate(), wall()).unwrap()),
+        Arc::new(LedgerDb::open(path).unwrap()),
+        up,
+        &[],
+        (0, None),
+        LedgerConfig {
+            start_version: start.then(|| "test".into()),
+            ..polled_every_50_ms()
+        },
+        false,
+    )
+    .await
+}
+
+/// The detail of the newest start row, once the file holds `count` of them.
+async fn newest_start_detail(h: &Harness, count: usize) -> serde_json::Value {
+    let detail = wait_for_async(Duration::from_secs(5), || async {
+        let starts: Vec<EventRecord> =
+            h.db.events(0, i64::MAX, 100)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.kind == "router_started")
+                .collect();
+        (starts.len() == count).then(|| starts[count - 1].detail.clone())
+    })
+    .await;
+    serde_json::from_str(detail.as_deref().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_start_answers_a_clean_stop_beside_the_newest_row_and_null_behind_a_run_with_no_stop() {
+    let up = FakeUpstream::start(vec![]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ledger.sqlite");
+    let last_row = NOW + 1_000;
+    let stopped = NOW + 60_000;
+    let first = a_run_on(&up, &path, false).await;
+    first.router.emit(RouterEvent::OverageStarted {
+        account_id: "a".into(),
+        at: last_row,
+    });
+    wait_for_async(Duration::from_secs(5), || async {
+        first
+            .db
+            .events(0, i64::MAX, 100)
+            .await
+            .unwrap()
+            .iter()
+            .any(|e| e.kind == "overage_started")
+            .then_some(())
+    })
+    .await;
+    first
+        .clock
+        .store(stopped, std::sync::atomic::Ordering::SeqCst);
+    first.ledger.clone().shutdown().await.unwrap();
+    drop(first);
+    let second = a_run_on(&up, &path, true).await;
+    let start = newest_start_detail(&second, 1).await;
+    assert_eq!(
+        (&start["stopped_at"], &start["down_since"]),
+        (&serde_json::json!(stopped), &serde_json::json!(last_row)),
+        "the start answers the stop's instant, and the gap still runs from the newest row ahead of it"
+    );
+    // The second run ends with no stop, as a crash ends it: its writer never reaches its close.
+    drop(second);
+    let third = a_run_on(&up, &path, true).await;
+    let start = newest_start_detail(&third, 2).await;
+    assert_eq!(
+        start["stopped_at"],
+        serde_json::Value::Null,
+        "the second start took the first run's stamp, and the second run left none"
+    );
+    up.shutdown().await;
+}
+
 #[tokio::test]
 async fn the_start_fold_waits_for_the_start_row_so_a_span_the_previous_run_left_open_closes_at_it()
 {

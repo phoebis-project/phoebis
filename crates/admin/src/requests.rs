@@ -504,7 +504,9 @@ pub(crate) struct Event {
     ///   usage, `canceled`, `exhausted`, `refused` or `transport_error`, or `timeout` where the purge gave up on the
     ///   booking), `shares`, the rewrite the booking carried per plan window, and `age_ms`, how long it stood.
     /// - `router_started`: the router started, with what it loaded, `down_since`, the newest row the ledger held
-    ///   before it, and `holds_lost`, since no held request survives a restart. A clock reset or a wind-down the
+    ///   before it, `stopped_at`, the instant of the previous run's clean stop, null behind a run that wrote none, and
+    ///   `holds_lost`, which is always true. A held request lives in the process alone, so no start keeps one, and a
+    ///   request that a stop cut stands in the request log under `router_shutdown`. A clock reset or a wind-down the
     ///   previous run announced before that row is not written again.
     /// - `shedding_round`: a pool's shedding round ran on one of its member accounts, with the window that fired it and
     ///   what fired it (`projection`, the projection over the ceiling after its wait, `slow_down`, the slow-down's

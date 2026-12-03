@@ -9315,6 +9315,7 @@ async fn the_start_row_dates_the_gap_from_the_newest_row_and_counts_the_load() {
                 "windows_loaded": 2,
                 "affinity_entries_loaded": 5,
                 "down_since": null,
+                "stopped_at": null,
                 "holds_lost": true,
             })
         ),

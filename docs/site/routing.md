@@ -865,7 +865,8 @@ projection alone before its pin moves. A later round adds its marks beside the s
 (default 900) thus has two roles, the pause between two rounds on one account and the time a shed session keeps off the
 account that shed it. The marks live on the pins' rows in the registry, beside each account's last round, so a restart
 neither forgets a mark nor starts a fresh round inside the dwell. A held request does not survive one (the relay's open
-connection closes and the client retries), and the routing log's router started row says so.
+connection closes and the client retries), and the request log lists a request that the stop cut under
+`router_shutdown`.
 
 **Warmth** A pin stays warm while its last refresh is younger than the cache TTL in force for it. A `main`, `subagent`
 or `compaction` request ([`x-claude-code-request-class`](client.md#claude_code_gateway_hint_headers)) refreshes it, and

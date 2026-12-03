@@ -36,6 +36,9 @@ the first release, 0.1.0.
 - A session's placements count the conversation's own placements, for sessions placed since this build: a pin that a
   helper call placed is left out, so most rows lose their count of 2 or more. Events stored by an earlier build count as
   they did.
+- The routing log's start event names the instant of the previous run's clean stop in `stopped_at`, which is null behind
+  a run that wrote none. A run that ended with no clean stop wrote none, and neither did a run of 0.1.0 or 0.2.0, so the
+  first start of this build answers null. `down_since` keeps naming the ledger's newest row.
 
 ## 0.2.0
 

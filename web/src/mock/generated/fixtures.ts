@@ -24844,6 +24844,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "windows_loaded": 2,
             "affinity_entries_loaded": 5,
             "down_since": 1791721000065,
+            "stopped_at": null,
             "holds_lost": true
           }
         },

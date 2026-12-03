@@ -673,7 +673,8 @@ impl LedgerDb {
 }
 
 /// The newest `at` among the requests, the events and the decisions: when the router that wrote them last did
-/// anything, which is all a start can date its gap from, since nothing marks a clean stop.
+/// anything, which a start answers as `down_since`. A clean stop's own stamp stays out of it, so the mirror's bound for
+/// a reset that the previous run announced keeps its meaning.
 pub(crate) fn newest_row_at(conn: &Connection) -> rusqlite::Result<Option<i64>> {
     conn.query_row(
         "SELECT MAX(at) FROM (SELECT MAX(received_at) AS at FROM requests UNION ALL SELECT MAX(at) FROM events \
@@ -681,6 +682,24 @@ pub(crate) fn newest_row_at(conn: &Connection) -> rusqlite::Result<Option<i64>> 
         [],
         |row| row.get(0),
     )
+}
+
+/// Writes a clean stop's instant into `meta`, outside the tables that `newest_row_at` reads.
+pub(crate) fn stamp_stop_in(conn: &Connection, at: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES ('stopped_at', ?1) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![at],
+    )?;
+    Ok(())
+}
+
+/// The previous run's clean stop, taken out in the start row's own transaction, so a crash behind a later run answers
+/// none in place of an older stop. A value that is no whole number reads as none rather than refusing the start row.
+pub(crate) fn take_stop_in(tx: &Transaction<'_>) -> rusqlite::Result<Option<i64>> {
+    let stopped_at = migrations::meta_value(tx, "stopped_at")?;
+    tx.execute("DELETE FROM meta WHERE key = 'stopped_at'", [])?;
+    Ok(stopped_at.and_then(|value| value.parse().ok()))
 }
 
 /// A transaction that takes SQLite's write lock at `BEGIN`, where the busy timeout applies. A deferred one that
