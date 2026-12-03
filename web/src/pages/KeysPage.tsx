@@ -124,7 +124,7 @@ export function KeysPage() {
         if (poolIds.length > 0 && !poolIds.includes(k.poolId)) return false;
         if (status !== 'all' && k.status !== status) return false;
         const q = filters.search.trim().toLowerCase();
-        return !q || k.name.toLowerCase().includes(q) || k.prefix.includes(q) || k.poolId.includes(q);
+        return !q || k.name.toLowerCase().includes(q) || k.prefix.toLowerCase().includes(q) || k.poolId.includes(q);
       }),
     [keys.data, poolIds, filters.search, status],
   );

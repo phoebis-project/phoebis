@@ -17,7 +17,7 @@ import { MeterRatio } from '@/components/MeterRatio';
 import { SortControl } from '@/components/SortControl';
 import { IconPencil, IconPlus, IconWarning } from '@/components/ui/icons';
 import { PopoverHost, useHold, useHoldHost } from '@/components/ui/Popover';
-import { Badge, Button, Card, ConfirmDialog, CopyButton, Descriptions, Dialog, EmptyState, ErrorState, Field, Input, KeyValue, Meter, Refusal, Segmented, Skeleton } from '@/components/ui/primitives';
+import { Badge, Button, Card, ConfirmDialog, CopyButton, Descriptions, Dialog, EmptyState, ErrorState, Field, Input, KeyValue, Meter, MeterAbsent, Refusal, Segmented, Skeleton } from '@/components/ui/primitives';
 import { WindowTriple } from '@/components/ui/QuotaBars';
 import { SpeedChip } from '@/components/ui/SpeedChip';
 import { accountUses, type AccountUse } from '@/lib/accountUses';
@@ -684,7 +684,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
                       </span>
                     )}
                   </div>
-                  {extra.usedCredits !== null && extra.monthlyLimitCredits !== null && <Meter value={extra.usedCredits / extra.monthlyLimitCredits} tone="accent" label="Extra usage spend" />}
+                  {extra.usedCredits !== null && extra.monthlyLimitCredits !== null && (extra.monthlyLimitCredits > 0 ? <Meter value={extra.usedCredits / extra.monthlyLimitCredits} tone="accent" label="Extra usage spend" /> : <MeterAbsent />)}
                 </>
               )}
               {extra.disabledReason && (

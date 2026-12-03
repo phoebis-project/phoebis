@@ -3578,6 +3578,25 @@ expect('/accounts (lands on the first)', m.text(), ['operator@example.com', 'Ide
     });
   }
   {
+    // A monthly limit of 0 leaves the spend no share, so primary's line at 0 of 0 draws the absent meter, which
+    // announces nothing.
+    const { listAccounts } = api;
+    api.listAccounts = async () => (await listAccounts.call(api)).map((a) => (a.id === 'primary' ? { ...a, extraUsage: { ...a.extraUsage, monthlyLimitCredits: 0, usedCredits: 0 } } : a));
+    try {
+      const page = await mount('/accounts/primary', { now: CLOCK_ORIGIN });
+      const line = [...page.container.querySelectorAll('.detail .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Usage')?.querySelector('.extra-usage');
+      const read = { absent: line?.querySelectorAll('.meter--absent').length ?? -1, meters: line?.querySelectorAll('[role="meter"]').length ?? -1, valueNow: line?.querySelector('[role="meter"]')?.getAttribute('aria-valuenow') ?? null };
+      page.unmount();
+      results.push({
+        name: "/accounts the Usage card's extra usage line at a monthly limit of 0 draws the absent meter and no meter to announce",
+        ok: JSON.stringify(read) === JSON.stringify({ absent: 1, meters: 0, valueNow: null }),
+        missing: [JSON.stringify(read)],
+      });
+    } finally {
+      api.listAccounts = listAccounts;
+    }
+  }
+  {
     const page = await mount('/', { now: CLOCK_ORIGIN });
     const card = page.container.querySelector('a.account-mini[href="/accounts/contract"]');
     const bar = spendBar(card);
@@ -12344,6 +12363,25 @@ await forView('/keys', async () => {
   results.push({ name: '/keys a row menu holds the refresh only while open', ok: listed === 1 && closed === 1 && whileOpen === 0 && reopened === 1, missing: [`list ${listed}`, `closed ${closed}, open ${whileOpen}, closed again ${reopened}`] });
   spy.restore();
   page.unmount();
+});
+// The story's prefixes are all lowercase, so desktop's is answered with capitals, which a lowercase query still finds.
+await forView('/keys', async () => {
+  const { listKeys } = api;
+  api.listKeys = async () => (await listKeys.call(api)).map((k) => (k.id === 'desktop' ? { ...k, prefix: 'phoebis-Ab12Cd34' } : k));
+  try {
+    const page = await mount('/keys', { now: CLOCK_ORIGIN });
+    const search = barSearch(page);
+    if (search) {
+      setInput(search, 'ab12cd');
+      pressKey('Enter', search);
+    }
+    await page.settle(150);
+    const rows = [...page.container.querySelectorAll('tr.key-row')].map((tr) => tr.id);
+    page.unmount();
+    results.push({ name: '/keys the search finds a key whose prefix holds capitals by a lowercase query', ok: JSON.stringify(rows) === '["desktop"]', missing: [search ? JSON.stringify(rows) : 'no search field'] });
+  } finally {
+    api.listKeys = listKeys;
+  }
 });
 
 // The Guardrails view over the story's two guardrails: the pool's observed preset and the desktop key's enforced one,
@@ -21165,6 +21203,33 @@ await forView('/analytics', async () => {
     missing: [`error state ${errorShown}`, ...retried.map(([q]) => `${q?.groupBy} to ${q?.to}`)],
   });
   failed.unmount();
+});
+
+// The member budgets hold no range, so the Burn tab reads them again at the page's auto reload: at the interval under a
+// custom span that holds the clock, which polls, and under a preset once its end moves past a bucket boundary.
+await forView('/analytics', async () => {
+  const page = await mount('/analytics?from=2026-09-16T14:00:00.000Z&to=2026-09-16T15:00:00.000Z#burn', { now: CLOCK_ORIGIN });
+  const spy = countCalls('analyticsBudgets');
+  tick(5_000);
+  await page.settle();
+  const once = spy.calls.length;
+  tick(5_000);
+  await page.settle();
+  results.push({ name: '/analytics the Burn tab reads the member budgets again every 5 seconds on a custom span that holds the clock', ok: once === 1 && spy.calls.length === 2, missing: [`analyticsBudgets: ${once} after one period, ${spy.calls.length} after two`] });
+  spy.restore();
+  page.unmount();
+});
+await forView('/analytics', async () => {
+  const page = await mount('/analytics#burn', { now: CLOCK_ORIGIN });
+  const spy = countCalls('analyticsBudgets');
+  tick(29 * 60_000);
+  await page.settle();
+  const before = spy.calls.length;
+  tick(2 * 60_000);
+  await page.settle();
+  results.push({ name: "/analytics the Burn tab reads the member budgets again when the default preset's end moves past the next hour boundary", ok: before === 0 && spy.calls.length === 1, missing: [`analyticsBudgets: ${before} before 15:00, ${spy.calls.length} past it`] });
+  spy.restore();
+  page.unmount();
 });
 
 // The speed series feeds Traffic's speed card and Cost's Fast mode spend tile, so a tab that draws neither sends no

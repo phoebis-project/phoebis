@@ -496,7 +496,9 @@ export function AnalyticsPage() {
     [fromIso, toIso, filters.accountId, filters.keyId, filters.model, filters.poolId, a.clients, a.userAgents, sessionId, tab, generation],
     reload,
   );
-  const budgets = useAsync(() => (tab === 'burn' ? api.analyticsBudgets() : Promise.resolve(null)), [tab]);
+  // The budgets hold no range, so they take its end as the page's reload under a preset, where the end moves at a
+  // bucket boundary and nothing polls.
+  const budgets = useGatedRead(tab === 'burn', () => api.analyticsBudgets(), [toIso, generation], reload);
   // The agent stands in force in a session view alone, the one view whose reads send it.
   const controls: Record<AnalyticsControl, boolean> = { accounts: filters.accountId.length > 0, agent: sessionAgent !== null, clients: a.clients.length > 0, keys: filters.keyId.length > 0, models: filters.model.length > 0, pools: filters.poolId.length > 0, probes: includeProbes, session: sessionId !== null, userAgents: a.userAgents.length > 0 };
   const inForce = new Set((Object.keys(controls) as AnalyticsControl[]).filter((c) => controls[c]));

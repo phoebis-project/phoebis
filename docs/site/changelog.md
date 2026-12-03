@@ -293,6 +293,10 @@ the first release, 0.1.0.
   the console's own error page on each view. Both keep the navigation in place.
 - A front that answers `200` with a body that is no JSON reads as a failed call with a notice that names the route, and
   the page behind it draws no empty state for it.
+- The Accounts view draws an extra usage line whose monthly limit is 0 with the hatched track of a meter that holds no
+  share.
+- The Analytics view's Burn tab reads the member budgets again with the view's auto reload.
+- The Keys view's search finds a key by its prefix whatever the case of its letters.
 
 ## 0.2.0
 
