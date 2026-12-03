@@ -243,6 +243,15 @@ expect_status "a dispatch of 0.1.0-rc.01" 1
 tree=$(new_tree 0.1.0-rc..1 0.1.0-rc..1)
 run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
 expect_status "a dispatch of 0.1.0-rc..1" 1
+tree=$(new_tree 0.1.0-rc+1 0.1.0-rc+1)
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
+expect_status "a dispatch of 0.1.0-rc+1" 1
+tree=$(new_tree 0a1.0 0a1.0)
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
+expect_status "a dispatch of 0a1.0" 1
+tree=$(new_tree 0.1a0 0.1a0)
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
+expect_status "a dispatch of 0.1a0" 1
 tree=$(new_tree 0.1.0-rc-1 0.1.0-rc-1)
 run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
 expect_status "a dispatch of 0.1.0-rc-1" 0
