@@ -129,6 +129,27 @@ async fn a_keys_registration_past_its_bound_of_sessions_that_sent_nothing_reads_
     );
 }
 
+/// `a` and `b` have sent nothing, so they fill the key's bound of two sessions with no slot, and the replacement of the
+/// rig's session keeps the slot that session took.
+#[tokio::test]
+async fn a_session_that_took_its_slot_registers_under_a_new_instance_on_a_key_at_its_bound_of_sessions(
+) {
+    let mut r = rig(RigSpec {
+        session_caps: SessionCaps {
+            max_sessions: 2,
+            ..SessionCaps::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    first_request(&r, "desktop", "session");
+    r.event(session_start("a")).await.unwrap();
+    r.event(session_start("b")).await.unwrap();
+    r.event(session_start_as("session", "next", Some("instance")))
+        .await
+        .expect("the replacement keeps its slot and joins neither of the key's counts");
+}
+
 #[tokio::test]
 async fn a_registration_at_the_keys_bound_removes_its_ended_session_whose_late_report_reads_unknown_instance(
 ) {

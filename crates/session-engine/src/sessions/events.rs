@@ -677,7 +677,13 @@ impl SessionsState {
         if !self.agents_fit(1, held) {
             return Err(AGENT_LIMIT);
         }
-        let leaving = self.room_for_registration(key)?;
+        // A record that replaces this key generation's session after it took its slots keeps that slot, so it counts
+        // under the router's cap, which the lines above read, and joins neither of the key's counts.
+        let leaving = if self.held_by(key, key_generation).is_some_and(|s| s.slotted) {
+            Vec::new()
+        } else {
+            self.room_for_registration(key)?
+        };
         let kind = if existing.is_some() {
             StartKind::Replacement
         } else {
@@ -693,8 +699,8 @@ impl SessionsState {
         &self,
         key: &SessionKey,
     ) -> Result<Vec<SessionKey>, EventError> {
-        // The registration replaces what stands under its ids, so that entry leaves both counts and the new record
-        // joins them with its main.
+        // The registration replaces what stands under its ids, so that entry leaves both counts. The new record has
+        // taken no slot, so it joins them with its main.
         let (held_entries, held_agents) = self.entries.get(key).map_or((0, 0), |s| {
             (usize::from(!s.holds_slot()), s.unslotted_agents())
         });
