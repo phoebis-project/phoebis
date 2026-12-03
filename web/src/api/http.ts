@@ -200,7 +200,7 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
   if (!response.ok) {
     const answered = parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string' ? (parsed as { error: string }).error : null;
     const message = answered ?? `${method} ${path} answered ${response.status}`;
-    if (report !== 'none' && !caller?.aborted) {
+    if (report !== 'none') {
       if (response.status === 401) {
         // The 401 ends the session it answers, so a later 401 of the same session, landing behind the next login,
         // ends nothing.
