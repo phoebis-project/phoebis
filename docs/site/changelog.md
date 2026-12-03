@@ -76,10 +76,11 @@ the first release, 0.1.0.
   clears where its window reads at its line, where it had to read under it, and where no test reads the window on its
   account any more.
 - The relay refuses a request body that its parser cannot read, such as one with bytes behind its closing brace, with
-  `400 invalid_body`, and a body that carries a top-level member more than once with `400 body_shape`. The release 0.1.0
-  refused an unreadable body only where it carried a billing hash, and a repeat only for `metadata`, `model`, `stream`
-  and `system`, and for `safeguards` where a leg cut the member. The release 0.2.0 refused these too, and a repeated
-  credit token where a leg cut the member. Claude Code sends neither, so an operator has nothing to do.
+  `400 invalid_body`, and a body that carries a top-level member more than once with `400 body_shape`. Under the
+  releases 0.1.0 and 0.2.0 an unreadable body could reach the upstream where its top-level object was complete and it
+  carried no billing hash. Of the repeats, both releases refused `metadata`, `model`, `stream` and `system`, and
+  `safeguards` where a leg cut the member, and 0.2.0 also refused a repeated credit token where a leg cut the member.
+  Claude Code sends neither, so an operator has nothing to do.
 - A new session is placed on a warm prefix by its content only where its tools and system prompt match that prefix too.
   The registry moves to schema 13 at the first start of this build. Neither released build opens it afterwards, and the
   backup taken ahead of the upgrade is the way back.

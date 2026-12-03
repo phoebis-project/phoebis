@@ -905,12 +905,11 @@ order on the request that carries the fact. A request that reads the pin cold re
 so the pin reads warm from that turn on, and a cold `main`, `subagent` or `compaction` request, or a cold one without
 the class header, ends the auxiliary-only state as a refreshing one does. The pin keeps the cache TTL of the request
 that last refreshed it: a helper call behind a refreshing turn leaves the TTL, and a pin only auxiliary requests have
-used takes the TTL of its newest request. A body the router cannot read refreshes the pin on every request on the
-pin's lane, and the first one after a request on another lane reads it cold, as any lane change does. A keepalive probe
-replays another request's headers and body, so the router judges none of them: a probe never colds a session, and its
-renewal counts as a refresh while the pin still holds the lane the probe was sent on. A renewal that lands after the
-session moved to another lane refreshed another cache and leaves the pin as it was. A `count_tokens` request creates no
-cache entry, so it neither refreshes nor colds the pin and leaves its cache TTL as it was.
+used takes the TTL of its newest request. A keepalive probe replays another request's headers and body, so the router
+judges none of them: a probe never colds a session, and its renewal counts as a refresh while the pin still holds the
+lane the probe was sent on. A renewal that lands after the session moved to another lane refreshed another cache and
+leaves the pin as it was. A `count_tokens` request creates no cache entry, so it neither refreshes nor colds the pin and
+leaves its cache TTL as it was.
 
 **Burn** Each pin keeps an average of its usage as typed tokens per second (input, cache read, 5-minute and 1-hour cache
 writes, output) for the pin's one model, decayed with the pool's `burn_average_seconds` (default 1800) as its time

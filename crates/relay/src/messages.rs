@@ -1651,7 +1651,8 @@ impl Relay {
                     .await;
             }
         };
-        // Each lookup below walks the raw body's top-level object itself and holds no table of its members.
+        // Each lookup below walks the raw body's top-level object itself and holds no table of its members, but for
+        // the repeat check, which keeps the keys that it has read.
         let members = phoebis_cch::TopLevelMembers::read(&raw);
         // The tree lives to the guardrail step and no further: it is dropped before the observation waits on the bus.
         let (facts, tree) = BodyFacts::read_with_tree(&members);
@@ -5166,8 +5167,8 @@ struct Admitted<'a> {
     /// The client stamped a hash the drift check verified, which every leg re-signs (`NativeEdit::client_hash`).
     client_hash: bool,
     client_version: Option<String>,
-    /// The client's body carries a top-level `fallback_credit_token`, or the parse could not read it. The leg's cut
-    /// walks the body only then, so a body without the member skips the cut's walks and the snapshot it reads.
+    /// The client's body carries a top-level `fallback_credit_token`. The leg's cut walks the body only then, so a body
+    /// without the member skips the cut's walks and the snapshot it reads.
     credit_token_member: bool,
     /// The relay's clock past which the attempt loop answers the exhaustion rather than selecting again, and at
     /// which a wait on an account's backoff ends: admission plus `head_timeout` less `ATTEMPT_DEADLINE_MARGIN`.

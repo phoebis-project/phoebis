@@ -221,17 +221,18 @@ fn scan_object(s: &mut Scanner<'_>, mut matches: impl FnMut(&[u8]) -> bool) -> O
 }
 
 /// The top-level members of a body, each lookup walking the top-level object itself in body order. No table of the
-/// members is kept: a body at the request limit made of the shortest members holds millions of them, and a table
-/// of them would outgrow the bytes the body budget reserves for the body many times over, so a lookup holds one
-/// scanner and the member under it. The repeat check alone keeps the decoded keys that it has read, one per distinct
-/// member. A member is read once its key is, its value's start once its colon is, and a walk ends where the object
-/// closes or at the error that stopped it. The decoded lookups compare keys decoded, so an escaped spelling of a name
-/// counts as that name, as a parser upstream would read it. The raw lookups match a key's own bytes and stop at the
-/// first match, as the span helpers do on purpose (they edit what they find and never a decoded copy), and read the
-/// matched value with the reader the span helper of that name uses. Values are skipped by the scanner the span helpers
-/// walk, so a body a strict decoder refuses as a whole (a lone surrogate escape in a string value) is still read to
-/// its end. The walk finds members and checks no grammar: the relay's admission refuses a body that the full parse
-/// cannot read, so each later reader meets a body that a parser read.
+/// members is kept: a body at the request limit made of the shortest members holds millions of them, and a table of
+/// them would outgrow the bytes the body budget reserves for the body many times over, so a lookup holds one scanner
+/// and the member under it. The repeat check alone keeps the decoded keys that it has read, one per distinct member,
+/// and the caller's bound on a body's elements is the bound on that set: the relay counts the elements ahead of the
+/// walk (`MAX_BODY_ELEMENTS`). A member is read once its key is, its value's start once its colon is, and a walk ends
+/// where the object closes or at the error that stopped it. The decoded lookups compare keys decoded, so an escaped
+/// spelling of a name counts as that name, as a parser upstream would read it. The raw lookups match a key's own bytes
+/// and stop at the first match, as the span helpers do on purpose (they edit what they find and never a decoded copy),
+/// and read the matched value with the reader the span helper of that name uses. Values are skipped by the scanner the
+/// span helpers walk, so a body a strict decoder refuses as a whole (a lone surrogate escape in a string value) is
+/// still read to its end. The walk finds members and checks no grammar: the relay's admission refuses a body that the
+/// full parse cannot read, so each later reader meets a body that a parser read.
 pub struct TopLevelMembers<'a> {
     body: &'a [u8],
 }
@@ -285,11 +286,9 @@ impl<'a> TopLevelMembers<'a> {
         // finds each in one probe where a scan of them would grow with their square.
         let mut seen = HashSet::new();
         for key in self.decoded_keys() {
-            let key = key?;
-            if seen.contains(&key) {
-                return Ok(Some(key.into_owned()));
+            if let Some(repeat) = seen.replace(key?) {
+                return Ok(Some(repeat.into_owned()));
             }
-            seen.insert(key);
         }
         Ok(None)
     }

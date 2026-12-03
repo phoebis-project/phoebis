@@ -259,7 +259,7 @@ async fn a_marker_the_rewrite_cannot_reach_is_refused_rather_than_sent_unenforce
 }
 
 #[tokio::test]
-async fn a_marker_the_rewrite_cannot_read_is_refused_rather_than_left_at_its_own_ttl() {
+async fn a_marker_the_parser_cannot_read_is_refused_at_the_admission() {
     let up = FakeUpstream::start(vec![Rule {
         path_prefix: "/v1/messages".into(),
         respond: json_200(),
@@ -298,7 +298,7 @@ async fn a_marker_the_rewrite_cannot_read_is_refused_rather_than_left_at_its_own
     );
     assert!(
         up.requests().is_empty(),
-        "no body with one marker left at its own hour reached the upstream"
+        "no body that the parser cannot read reached the upstream"
     );
     up.shutdown().await;
 }
