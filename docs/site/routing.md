@@ -425,15 +425,15 @@ already on it would make unheld, so an account calm only because the slow-down h
 estimate less the static prefix that the account already holds, the write it books there ([What a move
 drops](#what-a-move-drops)). An agent whose pin expired for idleness returns with its own burn in place of the median. A
 session whose fresh pin a client error released returns the same way, with the burn that the released pin carried: a pin
-that a move, a failover's landing or an agent's return wrote carries the session's burn, and one that a fresh session's
-placement or a placement that replaced a live pin wrote carries none, so the session returns with the median. The router
-keeps the pin's burn average, as the pin's last answer with usage left it, for 7 days after the pin's last use. A
-placement of the agent inside those 7 days reads that average with no decay over the idle time, at the pace the agent
-ran unheld when the pin expired, and the new pin's burn decays from the placement on. The selection holds the same 7
-days: a session that returns after its pin idled out and more than 7 days after its last request is placed as a new
-session, with no bind, also where the purge has not run yet. An agent whose pin never reported usage returns with the
-median. A window the account has not read counts as untouched, and an account inside `wind_down_minutes` of its
-subscription end never fits.
+that a move, a failover's landing, an agent's return or a placement over a live pin released off its account wrote
+carries the session's burn, and one that a fresh session's placement or a placement over a pin left behind by its pool
+wrote carries none, so the session returns with the median. The router keeps the pin's burn average, as the pin's last
+answer with usage left it, for 7 days after the pin's last use. A placement of the agent inside those 7 days reads that
+average with no decay over the idle time, at the pace the agent ran unheld when the pin expired, and the new pin's burn
+decays from the placement on. The selection holds the same 7 days: a session that returns after its pin idled out and
+more than 7 days after its last request is placed as a new session, with no bind, also where the purge has not run yet.
+An agent whose pin never reported usage returns with the median. A window the account has not read counts as untouched,
+and an account inside `wind_down_minutes` of its subscription end never fits.
 
 What remains is ordered in tiers. With `prefer_subscription` on, the set splits into three kind groups walked in order,
 plan quota, overage, then API key. Within a group, or across the whole set with the flag off, tiers order by priority
@@ -480,20 +480,21 @@ account's obstacle names an end, and that end lies before the pin's idle expiry,
 affinity TTL. Otherwise it is placed as a portable request is, and the placement writes the session's pin on the new
 account. That account refuses the search results once, and the refusal releases the pin that the placement wrote, under
 the reason `client_error`. The client then drops the search results and sends the request again. The session holds no
-pin by then, so the router places that request afresh, with the session's own burn where a move rule wrote the released
-pin and with the pool's median burn where the placement replaced the live pin. A request of the second class waits for
-its account whatever the obstacle, and it stays bound past the pin's idle expiry or its release at a client error: for 7
-days after the pin's last use it goes to that account alone, and while the account cannot serve, it is answered with
-that account's own exhaustion. A request of the second class for a model with a week of its own, on an account whose
-allowance for that model is spent in its week or in a shared window, is refused under the overage policies `never` and
-`prefer_plan`: with `429` `accounts_exhausted` and the reset of the spent window where that window names one, and with
-`503` `accounts_unavailable` where it names none. Under `allow` it goes to the account unless its extra usage reads as
-blocked. A token count and a probe of such a session keep their pin's account, and so does a request of the session sent
-fast, since the fast lane draws usage credits and no plan window. The router refuses on its own reading of the windows,
-so a window that was reset early stays refused until the next reading. A side request of the session that holds no
-reference is placed for itself meanwhile and leaves that binding. A non-portable request that nothing binds runs the
-normal selection instead, and the account-scoped reference it carries may then not resolve: with affinity off, for the
-first class with no live pin, and for the second class behind those 7 days, once its account has left the registry.
+pin by then, so the router places that request afresh, with the session's own burn, which the released pin carried over
+from the pin that its placement replaced, and with the pool's median burn where that placement replaced a pin whose
+account the pool no longer listed. A request of the second class waits for its account whatever the obstacle, and it
+stays bound past the pin's idle expiry or its release at a client error: for 7 days after the pin's last use it goes to
+that account alone, and while the account cannot serve, it is answered with that account's own exhaustion. A request of
+the second class for a model with a week of its own, on an account whose allowance for that model is spent in its week
+or in a shared window, is refused under the overage policies `never` and `prefer_plan`: with `429` `accounts_exhausted`
+and the reset of the spent window where that window names one, and with `503` `accounts_unavailable` where it names
+none. Under `allow` it goes to the account unless its extra usage reads as blocked. A token count and a probe of such a
+session keep their pin's account, and so does a request of the session sent fast, since the fast lane draws usage
+credits and no plan window. The router refuses on its own reading of the windows, so a window that was reset early stays
+refused until the next reading. A side request of the session that holds no reference is placed for itself meanwhile and
+leaves that binding. A non-portable request that nothing binds runs the normal selection instead, and the account-scoped
+reference it carries may then not resolve: with affinity off, for the first class with no live pin, and for the second
+class behind those 7 days, once its account has left the registry.
 
 Every decision is recorded in full, with what the engine read in the order it read it, and read in the console's
 [routing log](console.md#routing-log). The log's words for the rules, the rungs, the partitions and the strategies are

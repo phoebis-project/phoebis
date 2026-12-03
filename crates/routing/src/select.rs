@@ -1383,8 +1383,8 @@ pub(crate) enum Figures<'a> {
 }
 
 /// Whether a lapsed agent's record kept a burn: a pin that took no burn at its placement, from the row that a move or a
-/// failover took off its source or from a record, and that left before an answer with usage renewed it holds each copy
-/// at zero.
+/// failover took off its source, from a record or from the live pin that the placement replaced, and that left before
+/// an answer with usage renewed it holds each copy at zero.
 fn kept_burn(kept: &LapsedAgentRow) -> bool {
     [
         kept.burn,
@@ -3058,6 +3058,7 @@ fn run(
                 }),
             moving,
             replaced,
+            pin.as_ref().map(|(row, _)| row),
             lapsed.as_ref().map(|(kept, _)| kept),
         );
         rec.pin_written = Some(PinWritten {
@@ -3461,11 +3462,13 @@ fn replace_expired(
 /// averages, the classifier copy's model and the last prompt the new row carries, so the destination's projection
 /// counts the pin from the moment it lands, the copy keeps its price and a later move prices its rewrite from a figure.
 /// `replaced` is any row of the pin the placement replaces, `moving` among them, whose thinking sums of the holders
-/// `snapshot` carries and whose compaction mark the new row takes on. `lapsed` is a returning agent's record, or the
-/// one a row idle past the TTL stands in for: with no `moving` row the new row takes its burn copies, decayed from the
-/// placement on, and where it replaces no row its sums and its mark. The request that reads the mark writes the new row
-/// without it. Each other request carries a marked source's mark with the source's last prompt, which the turn behind
-/// it compares its body with.
+/// `snapshot` carries and whose compaction mark the new row takes on. `live` is the live pin among the rows of
+/// `replaced`, whose burn copies the new row takes where no `moving` row and no `lapsed` record stand. A row that its
+/// pool left stands in `replaced` alone, so the new row takes none of its burn. `lapsed` is a returning agent's record,
+/// or the one a row idle past the TTL stands in for: with no `moving` row the new row takes its burn copies, decayed
+/// from the placement on, and where it replaces no row its sums and its mark. The request that reads the mark writes
+/// the new row without it. Each other request carries a marked source's mark with the source's last prompt, which the
+/// turn behind it compares its body with.
 #[allow(clippy::too_many_arguments)]
 fn fresh_pin(
     request: &SelectRequest,
@@ -3476,12 +3479,13 @@ fn fresh_pin(
     shed: Option<(String, String)>,
     moving: Option<&PinRow>,
     replaced: Option<&PinRow>,
+    live: Option<&PinRow>,
     lapsed: Option<&LapsedAgentRow>,
 ) -> PinRow {
     // The rates are typed tokens per second and carry no unit, so the copy needs no re-pricing.
     let (burn, burn_at, burn_banded, burn_fast, burn_unmetered, burn_unmetered_model) =
-        match (moving, lapsed) {
-            (Some(m), _) => (
+        match (moving, lapsed, live) {
+            (Some(m), _, _) => (
                 m.burn,
                 m.burn_at,
                 m.burn_banded,
@@ -3490,7 +3494,7 @@ fn fresh_pin(
                 m.burn_unmetered_model.clone(),
             ),
             // A record that kept no burn gives a pin that no usage renewed, which names no fold.
-            (None, Some(kept)) => (
+            (None, Some(kept), _) => (
                 kept.burn,
                 kept_burn(kept).then_some(request.now),
                 kept.burn_banded,
@@ -3498,7 +3502,17 @@ fn fresh_pin(
                 kept.burn_unmetered,
                 kept.burn_unmetered_model.clone(),
             ),
-            (None, None) => Default::default(),
+            // A live pin that the placement replaces with no move hands on its burn as a moving row does, so the
+            // session's measured figure does not end at an account that could not serve.
+            (None, None, Some(row)) => (
+                row.burn,
+                row.burn_at,
+                row.burn_banded,
+                row.burn_fast,
+                row.burn_unmetered,
+                row.burn_unmetered_model.clone(),
+            ),
+            (None, None, None) => Default::default(),
         };
     // The mark comes off the source the sums come off, and the request that reads it writes none. A source with no
     // `moving` row hands on its last prompt beside the mark alone, since the turn behind the request compares its body

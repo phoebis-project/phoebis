@@ -22300,6 +22300,54 @@ fn a_pin_left_behind_by_its_pool_books_its_body_less_the_static_prefix_that_the_
 }
 
 #[test]
+fn a_placement_over_a_live_pin_on_an_account_that_cannot_serve_carries_the_sessions_burn() {
+    // An operator paused a, so s1's live pin there is released and the placement lands the session on b. The pool
+    // keeps the default shedding, so no rule moves the pin.
+    let s = snapshot_with(
+        Pool {
+            members: vec![("a", 0), ("b", 1)],
+            ..Pool::default()
+        },
+        &[("a", false, AccountState::Ready)],
+    );
+    let live = PinRow {
+        burn_banded: input_rate(30_000.0),
+        burn_fast: input_rate(5.0),
+        burn_unmetered: input_rate(3.0),
+        burn_unmetered_model: Some("claude-haiku-5-5".into()),
+        ..burning("s1", "a", 40_000.0, true, T)
+    };
+    let mut st = loaded(vec![live]);
+    let req = request(&s, Some("s1"), "claude-sonnet-5", true, &[], T);
+    assert_eq!(
+        landed(select(&mut st, &s, &req, &mut rng()).0),
+        ("b".into(), None)
+    );
+    let placed = pinned(&st, "s1");
+    assert_eq!(
+        (
+            placed.account_id.as_str(),
+            placed.burn,
+            placed.burn_at,
+            placed.burn_banded,
+            placed.burn_fast,
+            placed.burn_unmetered,
+            placed.burn_unmetered_model.as_deref(),
+        ),
+        (
+            "b",
+            input_rate(40_000.0),
+            Some(T),
+            input_rate(30_000.0),
+            input_rate(5.0),
+            input_rate(3.0),
+            Some("claude-haiku-5-5"),
+        ),
+        "the placed row carries the live pin's six burn members over"
+    );
+}
+
+#[test]
 fn a_move_that_a_helper_call_fires_reads_the_held_prefix_by_the_pins_own_boundary() {
     let s = spent_pool();
     // a's 5-hour window is spent, so s1's pin moves to b on the next request, here a helper call of the session.
