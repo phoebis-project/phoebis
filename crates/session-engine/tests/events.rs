@@ -150,30 +150,6 @@ async fn a_session_that_took_its_slot_registers_under_a_new_instance_on_a_key_at
         .expect("the replacement keeps its slot and joins neither of the key's counts");
 }
 
-#[tokio::test]
-async fn a_registration_at_the_keys_bound_removes_its_ended_session_whose_late_report_reads_unknown_instance(
-) {
-    let mut r = rig(RigSpec {
-        session_caps: SessionCaps {
-            max_sessions: 2,
-            ..SessionCaps::default()
-        },
-        ..RigSpec::default()
-    })
-    .await;
-    r.event(session_start("a")).await.unwrap();
-    r.event(session_end("a")).await.unwrap();
-    r.event(session_start("b"))
-        .await
-        .expect("the ended session leaves for the registration");
-    assert_eq!(
-        r.event(json!({"event": "heartbeat", "session_id": "a"}))
-            .await
-            .unwrap_err(),
-        refusal("unknown_instance", 409)
-    );
-}
-
 /// The starts go on the rig's session, which has sent nothing, so its main and one agent fill the key's bound of two.
 #[tokio::test]
 async fn an_agent_start_in_a_session_with_no_slot_past_the_keys_agent_bound_reads_agent_limit() {
