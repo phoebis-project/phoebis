@@ -362,32 +362,34 @@ cap not read since no other account holds what the request references, and the r
 serve.
 
 A fresh request with no live pin lands where its prefix is already warm. The deepest message boundary any account still
-holds wins first, for a main conversation and a subagent alike. Both rungs read entries of the request's own cache lane
-alone: the model, the speed, the thinking configuration and, on a model without the per-turn effort form, the effort.
-The upstream shares no cached prefix across those, so an entry of another lane is no warm prefix. Failing that, the
-deepest static boundary places a subagent under `by_cohort` or a main conversation under `by_warm_prefix`, when the
-request carries or receives a cache marker, the entry's estimate (the relay's, from the request's bytes) is above zero,
-the shared prefix is at least `min_shared_prefix_tokens` for a main conversation, and the account is not at its cap,
-without runway for the request (its rewrite and the burn of its sessions would take a window over its own ceiling
-before the window's horizon, or its worst live rate-limit bucket is full for an API-key account, see [The windows the
-router works from](#the-windows-the-router-works-from)), or winding down. The threshold binds a main conversation alone:
-a subagent cohort lands together on any shared prefix above zero, and an entry with a zero estimate places nothing for
-either. A cooling account never reaches either rung, since the eligible set excludes it. A spent account is in the
-eligible set, and both rungs refuse it through the allowance check. A subagent under `with_main` lands its first request
-on its parent agent's pin in place of the static walk, and one under `by_strategy` skips the static walk. Every case
-that finds no live match lands by the strategy. A held request of a subagent cohort waits where its cohort already is
-rather than on the strategy's own pick, and a session already on an account, under any of its agents, is never held for
-a slot while that account can still serve. A token count is never placed and never held: it is bound to no cap and
-occupies no slot, so its pin or the strategy decides it. It creates no pin, since it touches no cache: a count with a
-pin follows it past the cap and the move rules, and one without lands by the strategy and leaves the agent's next
-message to be placed under the cap. An entry's warmth lasts the marker's TTL on its tier. When every marker of the
-request carried one TTL and the response reports its cache writes at the other alone, the reported TTL is the lifetime
-of the message boundaries that response wrote, and of the static boundaries only when the response read nothing from the
-cache, since the usage names no tier. A static tier the response read from and a tier it only read keep their marker's
-lifetime, and a request with markers at both TTLs keeps each marker's. The router keeps an entry until the pool's
-affinity TTL has passed since its last write, or until its account leaves. The routing log's `warm_prefix_expired` event
-marks the end of the entry's own cache lifetime, which can come well before that, or the entry's removal where the
-pool's affinity TTL or its account ends first.
+holds wins first, for a main conversation and a subagent alike. A message entry places a request only where the
+request's tools and system prompt are those of the request that wrote the entry, since the upstream reads a cached
+prefix under an equal static prefix alone. An entry stored by an earlier build keeps no such record and places as
+before. Both rungs read entries of the request's own cache lane alone: the model, the speed, the thinking configuration
+and, on a model without the per-turn effort form, the effort. The upstream shares no cached prefix across those, so an
+entry of another lane is no warm prefix. Failing that, the deepest static boundary places a subagent under `by_cohort`
+or a main conversation under `by_warm_prefix`, when the request carries or receives a cache marker, the entry's estimate
+(the relay's, from the request's bytes) is above zero, the shared prefix is at least `min_shared_prefix_tokens` for a
+main conversation, and the account is not at its cap, without runway for the request (its rewrite and the burn of its
+sessions would take a window over its own ceiling before the window's horizon, or its worst live rate-limit bucket is
+full for an API-key account, see [The windows the router works from](#the-windows-the-router-works-from)), or winding
+down. The threshold binds a main conversation alone: a subagent cohort lands together on any shared prefix above zero,
+and an entry with a zero estimate places nothing for either. A cooling account never reaches either rung, since the
+eligible set excludes it. A spent account is in the eligible set, and both rungs refuse it through the allowance check.
+A subagent under `with_main` lands its first request on its parent agent's pin in place of the static walk, and one
+under `by_strategy` skips the static walk. Every case that finds no live match lands by the strategy. A held request of
+a subagent cohort waits where its cohort already is rather than on the strategy's own pick, and a session already on an
+account, under any of its agents, is never held for a slot while that account can still serve. A token count is never
+placed and never held: it is bound to no cap and occupies no slot, so its pin or the strategy decides it. It creates no
+pin, since it touches no cache: a count with a pin follows it past the cap and the move rules, and one without lands by
+the strategy and leaves the agent's next message to be placed under the cap. An entry's warmth lasts the marker's TTL on
+its tier. When every marker of the request carried one TTL and the response reports its cache writes at the other alone,
+the reported TTL is the lifetime of the message boundaries that response wrote, and of the static boundaries only when
+the response read nothing from the cache, since the usage names no tier. A static tier the response read from and a tier
+it only read keep their marker's lifetime, and a request with markers at both TTLs keeps each marker's. The router keeps
+an entry until the pool's affinity TTL has passed since its last write, or until its account leaves. The routing log's
+`warm_prefix_expired` event marks the end of the entry's own cache lifetime, which can come well before that, or the
+entry's removal where the pool's affinity TTL or its account ends first.
 
 The eligible set starts from every account that can serve the canonical model: enabled, paired or keyed, `ready` or
 `funding_required` past its retry instant, off cooldown, and not already tried by this request. A request sent fast is

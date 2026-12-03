@@ -897,7 +897,8 @@ fn a_registry_at_version_two_gains_the_window_set_table_on_open() {
     // The file as a version-2 build left it.
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "DROP TABLE companion_agents;
+        "ALTER TABLE affinity DROP COLUMN static_hash;
+         DROP TABLE companion_agents;
          DROP TABLE companion_sessions;
          CREATE TABLE keepalive_sessions (
            key_id TEXT NOT NULL, key_generation INTEGER NOT NULL, session_id TEXT NOT NULL,
@@ -1365,6 +1366,7 @@ fn affinity_row(model: &str, hash: &str, account_id: &str) -> AffinityRow {
         lane: lane_key(model, "standard", "none", "-"),
         depth: 1,
         message_id: None,
+        static_hash: None,
     }
 }
 
@@ -1379,6 +1381,7 @@ fn affinity_rows_land_together_replace_by_model_and_hash_and_delete_by_key() {
     store.upsert_affinity(&rows).unwrap();
     let replacement = AffinityRow {
         written_at: 2_000,
+        static_hash: Some("static-1".into()),
         ..affinity_row("claude-sonnet-5", "hash-1", "a")
     };
     store.upsert_affinity(&[replacement]).unwrap();
@@ -1396,6 +1399,16 @@ fn affinity_rows_land_together_replace_by_model_and_hash_and_delete_by_key() {
             .written_at,
         2_000,
         "the replacement landed"
+    );
+    assert_eq!(
+        loaded
+            .iter()
+            .find(|r| r.hash == "hash-1")
+            .unwrap()
+            .static_hash
+            .as_deref(),
+        Some("static-1"),
+        "the replacement's static hash reads back"
     );
     assert_eq!(
         loaded

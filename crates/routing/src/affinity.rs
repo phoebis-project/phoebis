@@ -30,6 +30,9 @@ pub struct AffinityEntry {
     /// written for a request that carried or received the cache diagnostics member. A static entry never
     /// carries one.
     pub message_id: Option<String>,
+    /// The static hash of the request that last wrote a message entry: the last of its static boundaries. `None` on a
+    /// static entry, on an entry whose writer carried no static chain, and on a row stored before the registry kept it.
+    pub static_hash: Option<String>,
     /// Whether the lapse of the entry's own lifetime wrote its event. Held in memory alone: the load sets it for an
     /// entry whose lifetime ended before the load, and a report that makes the entry warm again clears it.
     pub lapse_fired: bool,
@@ -205,6 +208,7 @@ fn row_of(model: &str, hash: String, entry: &AffinityEntry) -> AffinityRow {
         lane: entry.lane.clone(),
         depth: entry.depth,
         message_id: entry.message_id.clone(),
+        static_hash: entry.static_hash.clone(),
     }
 }
 
@@ -271,6 +275,7 @@ impl AffinityMap {
                     lane: row.lane,
                     depth: row.depth,
                     message_id: row.message_id,
+                    static_hash: row.static_hash,
                     lapse_fired: false,
                 },
             );
@@ -605,8 +610,9 @@ impl AffinityMap {
     /// An existing entry with the same account, key and generation is refreshed in place and its key marked
     /// dirty, and any other case (new, or held by another key) replaces it and yields a row. `warmth` is the TTL and
     /// the prefix size the response confirmed: without it a refreshed entry on the report's lane keeps its warm
-    /// deadline, its `ttl_ms` shrinking to the lifetime it has left, and one refreshed from another lane or a new one
-    /// carries no warmth.
+    /// deadline, its `ttl_ms` shrinking to the lifetime it has left, and one refreshed from another lane, a message
+    /// entry that holds another static hash than the report's request sent, or a new one carries no warmth. Each write
+    /// of a message entry stores the static hash of the report's request.
     /// `depth` is the boundary's place in the report's chain, which a refresh in place leaves as it was: a
     /// boundary's hash covers everything before it, so its place in the chain never changes.
     #[allow(clippy::too_many_arguments)]
@@ -622,6 +628,9 @@ impl AffinityMap {
         message_id: Option<&str>,
     ) -> Option<AffinityRow> {
         let root = report.root.as_str();
+        let static_hash = (chain == AffinityChain::Message)
+            .then(|| report.static_boundaries.last())
+            .flatten();
         let existing = self
             .entries
             .get_mut(model)
@@ -646,6 +655,14 @@ impl AffinityMap {
                     entry.prefix_tokens = prefix_tokens;
                     entry.lapse_fired = false;
                 } else if !crate::select::same_lane(&entry.lane, lane) {
+                    entry.ttl_ms = 0;
+                    entry.written_at = report.now;
+                } else if entry
+                    .static_hash
+                    .as_ref()
+                    .is_some_and(|stored| static_hash != Some(stored))
+                {
+                    // The warmth belongs to the static prefix under which the cache confirmed it.
                     entry.ttl_ms = 0;
                     entry.written_at = report.now;
                 } else {
@@ -676,6 +693,10 @@ impl AffinityMap {
                 // and falls back to its own memory.
                 if let Some(id) = message_id.filter(|_| entry.root == root) {
                     entry.message_id = Some(id.to_string());
+                }
+                // Compared ahead of the write, so a refresh under the same static chain allocates nothing.
+                if entry.static_hash.as_ref() != static_hash {
+                    entry.static_hash = static_hash.cloned();
                 }
                 // The root stays the one the boundary was first recorded under: a later writer sharing it (a fork's
                 // own turns landing on the same account) refreshes the links and the warmth, never re-roots the
@@ -719,6 +740,7 @@ impl AffinityMap {
             root: entry_root,
             lane: lane.to_string(),
             depth,
+            static_hash: static_hash.cloned(),
             lapse_fired: false,
         };
         let row = row_of(model, hash.to_string(), &entry);
@@ -1067,6 +1089,7 @@ mod tests {
             lane: crate::lane_key("m", "standard", "none", "-"),
             depth: 1,
             message_id: None,
+            static_hash: None,
             lapse_fired: false,
         };
         assert!(!entry.live(1_000));

@@ -239,6 +239,7 @@ fn a_link_only_refresh_of_an_entry_written_before_the_lane_existed_adopts_its_la
         lane: String::new(),
         depth: 0,
         message_id: None,
+        static_hash: None,
     }]);
     map.record(&AffinityReport {
         lane: fast.clone(),

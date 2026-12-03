@@ -80,6 +80,9 @@ the first release, 0.1.0.
   refused an unreadable body only where it carried a billing hash, and a repeat only for `metadata`, `model`, `stream`
   and `system`, and for `safeguards` where a leg cut the member. The release 0.2.0 refused these too, and a repeated
   credit token where a leg cut the member. Claude Code sends neither, so an operator has nothing to do.
+- A new session is placed on a warm prefix by its content only where its tools and system prompt match that prefix too.
+  The registry moves to schema 13 at the first start of this build. Neither released build opens it afterwards, and the
+  backup taken ahead of the upgrade is the way back.
 
 ## 0.2.0
 

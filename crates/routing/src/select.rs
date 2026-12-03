@@ -8075,8 +8075,9 @@ fn candidate_in<'a>(set: &[&'a Candidate], account_id: &str) -> Option<&'a Candi
 
 /// What keeps placement off an affinity entry, `None` for one it may land on: `lane` (written on another lane than
 /// the request's), `expired` (not live at the request's instant), `incarnation` (another holder of the id wrote it),
-/// `not_admitted` (the account admits no fresh placement, which `admitted` answers as `admits` does). Shared by every
-/// rung. Rung 4 adds its own blocker on top.
+/// `static_chain` (a message entry that a request with another static chain wrote), `not_admitted` (the account admits
+/// no fresh placement, which `admitted` answers as `admits` does). Shared by every rung. Rung 4 adds its own blocker on
+/// top.
 fn entry_refusal(
     snapshot: &RegistrySnapshot,
     request: &SelectRequest,
@@ -8089,6 +8090,12 @@ fn entry_refusal(
         Some("expired")
     } else if !entry.held(|id| snapshot.incarnation(id)) {
         Some("incarnation")
+    } else if entry
+        .static_hash
+        .as_ref()
+        .is_some_and(|hash| request.static_hash() != Some(hash))
+    {
+        Some("static_chain")
     } else if !admitted(&entry.account_id) {
         Some("not_admitted")
     } else {
@@ -8248,18 +8255,18 @@ struct JudgedTurn {
     pin: Option<(PinRef, String, u64)>,
 }
 
-/// A fresh request with no live pin lands where its prefix is already warm: the deepest message boundary
-/// (rung 3, always, bypassing the cap as a pin renewal does, since a tail match is the conversation's own
-/// account); else, behind the class knob, the parent agent's pin (`with_main`, bypassing the cap the same way,
-/// since the cohort's own account outweighs it) or the deepest static boundary past the size gate, the cache
-/// gate and the blocker (rung 4, already under the cap by construction). `allowed` is the selection set before
-/// step 6's own partitions, so the source of a move or an account a preference narrowed around can never win a
-/// placement it would not have won on its own account. `figures` are the request's own as step 6 reads them, which the
-/// blocker's fit reads: the pin a move takes off its source, a returning agent's, or the fresh prior step 6 built. A
-/// token count is never placed: it reads no cache, so a warm prefix would only lift it past the cap and promise its
-/// trace a read it can never make. `own` is the request's pin key, whose row the blocker's fit leaves out.
-/// `allowances` and `verdicts` are step 6's allowance and fit reads by account, which the rungs reuse where they hold
-/// the account: the state is the same, and step 6 reads the fit of a fresh placement alone.
+/// A fresh request with no live pin lands where its prefix is already warm: the deepest message boundary on an entry
+/// whose writer sent the request's static chain, or that keeps none (rung 3, always, bypassing the cap as a pin renewal
+/// does, since a tail match is the conversation's own account), or else, behind the class knob, the parent agent's pin
+/// (`with_main`, bypassing the cap the same way, since the cohort's own account outweighs it) or the deepest static
+/// boundary past the size gate, the cache gate and the blocker (rung 4, already under the cap by construction).
+/// `allowed` is the selection set before step 6's own partitions, so the source of a move or an account a preference
+/// narrowed around can never win a placement it would not have won on its own account. `figures` are the request's own
+/// as step 6 reads them, which the blocker's fit reads: the pin a move takes off its source, a returning agent's, or
+/// the fresh prior step 6 built. A token count is never placed: it reads no cache, so a warm prefix would only lift it
+/// past the cap and promise its trace a read it can never make. `own` is the request's pin key, whose row the blocker's
+/// fit leaves out. `allowances` and `verdicts` are step 6's allowance and fit reads by account, which the rungs reuse
+/// where they hold the account: the state is the same, and step 6 reads the fit of a fresh placement alone.
 #[allow(clippy::too_many_arguments)]
 fn placement_of<'a>(
     ctx: ReadContext<'_>,

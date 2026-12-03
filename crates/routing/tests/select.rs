@@ -320,6 +320,7 @@ fn affinity_row(
         lane: lane_key(model, "standard", "none", "-"),
         depth: 1,
         message_id: None,
+        static_hash: None,
     }
 }
 
@@ -13387,7 +13388,8 @@ fn the_same_static_prefix_with_fresh_messages_is_cold_on_its_pin_and_places_by_s
 }
 
 #[test]
-fn a_tools_change_mid_session_refreshes_by_the_message_chain_and_places_by_content() {
+fn a_tools_change_mid_session_refreshes_by_the_message_chain_and_an_entry_with_no_stored_hash_places_by_content(
+) {
     let s = snapshot(Pool {
         members: vec![("a", 0), ("b", 1)],
         ..Pool::default()
@@ -13466,7 +13468,153 @@ fn a_tools_change_mid_session_refreshes_by_the_message_chain_and_places_by_conte
             depth: 3,
             prefix_tokens: 900
         }),
-        "the moved static chain (s3) has no entry, so only the message chain places it"
+        "the rows hold no static hash, as rows stored before the registry kept one, so the message chain alone places \
+         the request"
+    );
+}
+
+#[test]
+fn a_fresh_request_whose_message_chain_matches_an_entry_is_placed_by_content_under_the_entrys_static_chain_and_by_no_rung_under_another(
+) {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    // b's answer read 900 tokens of the conversation m1, m2 from the cache under the static chain that ends at
+    // s-tools.
+    st.affinity().write().unwrap().record(&AffinityReport {
+        message_boundaries: Arc::from(["m1".to_string(), "m2".to_string()]),
+        message_ttl_ms: Some(5 * MINUTE),
+        prefix_tokens: 900,
+        ..static_report("b", &[("s-tools", 400)], &standard_lane(), T)
+    });
+    let fresh = |session: &str, static_chain: &[&str]| {
+        placement_req(
+            request(&s, Some(session), "claude-sonnet-5", true, &[], T + MINUTE),
+            &["m1", "m2", "m3"],
+            static_chain,
+            true,
+        )
+    };
+
+    let SelectResult::Selected(same) =
+        select(&mut st, &s, &fresh("s2", &["s-tools"]), &mut rng()).0
+    else {
+        panic!("b lands the request of the entry's static chain")
+    };
+    assert_eq!(
+        (same.account.id.as_str(), same.trace.placement),
+        (
+            "b",
+            Some(Placement {
+                rung: "content",
+                depth: 2,
+                prefix_tokens: 900
+            })
+        ),
+        "the request sends the static chain that wrote the entry"
+    );
+
+    let SelectResult::Selected(other) =
+        select(&mut st, &s, &fresh("s3", &["s-other-tools"]), &mut rng()).0
+    else {
+        panic!("the strategy lands the request of another static chain")
+    };
+    assert_eq!(
+        other.trace.placement, None,
+        "the upstream reads no cached prefix of the entry under other tools or another system prompt"
+    );
+}
+
+#[test]
+fn a_refresh_with_no_cache_evidence_under_another_static_chain_leaves_the_message_entry_cold_for_that_chain(
+) {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    // b's answer read 900 tokens of the conversation m1, m2 from the cache under the static chain that ends at
+    // s-tools, and its next answer under s-new-tools touched no cache.
+    st.affinity().write().unwrap().record(&AffinityReport {
+        message_boundaries: Arc::from(["m1".to_string(), "m2".to_string()]),
+        message_ttl_ms: Some(5 * MINUTE),
+        prefix_tokens: 900,
+        ..static_report("b", &[("s-tools", 400)], &standard_lane(), T)
+    });
+    st.affinity().write().unwrap().record(&AffinityReport {
+        message_boundaries: Arc::from(["m1".to_string(), "m2".to_string()]),
+        message_ttl_ms: Some(5 * MINUTE),
+        cache_touched: false,
+        prefix_tokens: 0,
+        ..static_report("b", &[("s-new-tools", 400)], &standard_lane(), T + MINUTE)
+    });
+    let fresh = placement_req(
+        request(&s, Some("s2"), "claude-sonnet-5", true, &[], T + 2 * MINUTE),
+        &["m1", "m2", "m3"],
+        &["s-new-tools"],
+        true,
+    );
+    let SelectResult::Selected(sel) = select(&mut st, &s, &fresh, &mut rng()).0 else {
+        panic!("the strategy lands the request")
+    };
+    assert_eq!(
+        sel.trace.placement, None,
+        "the cache confirmed the entry's warmth under s-tools alone"
+    );
+}
+
+#[test]
+fn a_message_entry_with_no_stored_hash_keeps_its_warmth_through_a_refresh_with_no_cache_evidence() {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    // A row stored before the registry kept the hash, warm for five minutes from T.
+    seed_affinity(
+        &st,
+        vec![affinity_row(
+            &s,
+            "claude-sonnet-5",
+            "m1",
+            AffinityChain::Message,
+            "b",
+            T,
+            5 * MINUTE,
+            900,
+            "root",
+        )],
+    );
+    // b's answer of the same conversation under the static chain that ends at s-tools touched no cache.
+    st.affinity().write().unwrap().record(&AffinityReport {
+        message_boundaries: Arc::from(["m1".to_string()]),
+        message_ttl_ms: Some(5 * MINUTE),
+        cache_touched: false,
+        prefix_tokens: 0,
+        ..static_report("b", &[("s-tools", 400)], &standard_lane(), T + MINUTE)
+    });
+    let fresh = placement_req(
+        request(&s, Some("s2"), "claude-sonnet-5", true, &[], T + 2 * MINUTE),
+        &["m1", "m2"],
+        &["s-tools"],
+        true,
+    );
+    let SelectResult::Selected(sel) = select(&mut st, &s, &fresh, &mut rng()).0 else {
+        panic!("b lands the request by content")
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.trace.placement),
+        (
+            "b",
+            Some(Placement {
+                rung: "content",
+                depth: 1,
+                prefix_tokens: 900
+            })
+        ),
+        "the entry kept its deadline and took the report's static hash"
     );
 }
 

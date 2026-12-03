@@ -8,7 +8,7 @@
 //! `pools.thinking_diagnostics`, `pools.weekly_ceiling` and `thinking_bindings`, renames `pools.window_ceiling` to
 //! `five_hour_ceiling` and drops `session_first_seen`. Version 10 adds `lapsed_agents`. Version 11 adds
 //! `companion_agents`, `companion_facts` and `companion_sessions`, drops `keepalive_sessions` and empties
-//! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`.
+//! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`. Version 13 adds `affinity.static_hash`.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -156,7 +156,9 @@ CREATE TABLE IF NOT EXISTS "pins" (
 -- ordinal of the entry's boundary in its chain, which the routing map records at the write and the purge reports.
 -- message_id is the upstream id of the newest answer at a message boundary, so the relay's cache diagnostics member
 -- names the answer a request continues rather than the session's last one, and a static entry carries none. lane is the
--- writer's cache lane, read as on the pins.
+-- writer's cache lane, read as on the pins. static_hash, which step 13 adds, is the static hash of the request that
+-- last wrote a message entry, since the upstream reads a cached prefix only under the same tools and system prompt, and
+-- a static entry and a row stored before the step carry none.
 CREATE TABLE IF NOT EXISTS affinity (
   model TEXT NOT NULL, hash TEXT NOT NULL, chain TEXT NOT NULL,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, incarnation INTEGER NOT NULL,
@@ -438,6 +440,10 @@ DELETE FROM keepalive_agents;
 /// on a fact whose answer named none.
 const V12: &str = "ALTER TABLE thinking_bindings ADD COLUMN reason TEXT;";
 
+/// Step 13 keeps, on a message entry of the cache affinity, the static hash of the request that wrote it. Null on
+/// each row stored before the step, which places as it did, and on a static entry.
+const V13: &str = "ALTER TABLE affinity ADD COLUMN static_hash TEXT;";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or
 /// rebuild a table, so an older build refuses a newer registry rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -452,6 +458,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (10, V10),
     (11, V11),
     (12, V12),
+    (13, V13),
 ];
 
 /// The newest schema version this build knows how to read. `prepare` refuses a registry stamped past it

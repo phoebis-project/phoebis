@@ -106,6 +106,13 @@ fn rename(
     })
 }
 
+/// The thirteenth step taken back on a file this build wrote, which every case that takes a file back past version 13
+/// runs first, since the step refuses its column as a duplicate on reopen.
+fn thirteenth_step_taken_back(conn: &rusqlite::Connection) {
+    conn.execute_batch("ALTER TABLE affinity DROP COLUMN static_hash;")
+        .unwrap();
+}
+
 /// The twelfth step taken back on a file this build wrote, which a case that takes a file back past version 12 and
 /// keeps `thinking_bindings` runs first, since the step refuses its column as a duplicate on reopen. A case that takes
 /// the eighth step back drops the table with its column.
@@ -199,12 +206,13 @@ fn sixth_step_taken_back(conn: &rusqlite::Connection) {
 }
 
 /// A registry as a version-5 build left it: the build's own file with the steps past version 5 taken back through
-/// `eleventh_step_taken_back`, `tenth_step_taken_back`, `ninth_step_taken_back`, `eighth_step_taken_back`,
-/// `seventh_step_taken_back` and `sixth_step_taken_back`, the version row set to 5, then `seed`, the rows a case stands
-/// at version 5 before its reopen. Each of the sixth step's column changes keeps its take-back. Its delete needs none,
-/// since a row it removed is seeded here, after the take-back.
+/// `thirteenth_step_taken_back`, `eleventh_step_taken_back`, `tenth_step_taken_back`, `ninth_step_taken_back`,
+/// `eighth_step_taken_back`, `seventh_step_taken_back` and `sixth_step_taken_back`, the version row set to 5, then
+/// `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's column changes keeps its
+/// take-back. Its delete needs none, since a row it removed is seeded here, after the take-back.
 fn at_version_five(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
     tenth_step_taken_back(&conn);
     ninth_step_taken_back(&conn);
@@ -221,6 +229,7 @@ fn at_version_five(path: &std::path::Path, seed: &str) {
 /// left them, which a reopen that ran through to the eleventh step would empty.
 fn at_version_five_keeping_the_seventh_steps_columns(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
     tenth_step_taken_back(&conn);
     ninth_step_taken_back(&conn);
@@ -240,6 +249,7 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_at_version_
     drop(Store::open(&path, &key, wall()).unwrap());
     // The file as a version-10 build left it, holding a session and its main agent as that build saved them.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    thirteenth_step_taken_back(&conn);
     twelfth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
     conn.execute_batch(
@@ -253,7 +263,7 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_at_version_
     .unwrap();
     drop(conn);
     let store = Store::open(&path, &key, wall()).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 12);
+    assert_eq!(store.schema_version().unwrap(), 13);
     let state = store.load_engine_state().unwrap();
     assert_eq!(
         (
@@ -293,6 +303,7 @@ fn a_registry_stored_before_the_reason_loads_its_bound_facts_with_none() {
     drop(store);
     // The file as a version-11 build left it, holding one bound fact as that build stored it.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    thirteenth_step_taken_back(&conn);
     twelfth_step_taken_back(&conn);
     conn.execute_batch(
         "INSERT INTO thinking_bindings (model, account_a, account_b, bound, observed_at)
@@ -381,6 +392,7 @@ fn a_version_one_registry_opens_at_the_build_s_version_with_the_new_columns_at_t
     // The file as a version-1 build left it: the steps' columns and tables taken back, the counters' table in the
     // baseline's shape with an all-time row, and the marker at 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
     tenth_step_taken_back(&conn);
     ninth_step_taken_back(&conn);
@@ -454,6 +466,7 @@ fn a_key_with_the_old_opt_out_migrates_to_a_set_without_keepalive_and_every_key_
     // reset columns and the feature account columns gone and the marker at 4, as the file's other migration test takes
     // a file back to version 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
     tenth_step_taken_back(&conn);
     ninth_step_taken_back(&conn);
@@ -674,9 +687,11 @@ fn a_registry_before_the_eighth_step_reads_its_pools_with_the_thinking_switch_of
             })
             .unwrap();
     }
-    // The file as a version-7 build left it: the pools and the account stored, the eleventh, the tenth, the ninth and
-    // the eighth steps taken back, which leaves each pool's one ceiling in `window_ceiling`, and the marker at 7.
+    // The file as a version-7 build left it: the pools and the account stored, the thirteenth, the eleventh, the tenth,
+    // the ninth and the eighth steps taken back, which leaves each pool's one ceiling in `window_ceiling`, and the
+    // marker at 7.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
     tenth_step_taken_back(&conn);
     ninth_step_taken_back(&conn);

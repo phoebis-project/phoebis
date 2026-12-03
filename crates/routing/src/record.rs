@@ -426,8 +426,8 @@ pub struct PrefixLookup {
 }
 
 /// One entry the rung walk visited on a member: the boundary's hash as the affinity map keys it (64 lowercase hex
-/// characters), the entry's fields, and the gate that refused it (`lane`, `expired`, `incarnation`, `not_admitted`,
-/// `size_gate`, `at_cap`, `no_fit`, `winding_down`) or `None` for an accepted one.
+/// characters), the entry's fields, and the gate that refused it (`lane`, `expired`, `incarnation`, `static_chain`,
+/// `not_admitted`, `size_gate`, `at_cap`, `no_fit`, `winding_down`) or `None` for an accepted one.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct PrefixEntry {
     pub hash: String,

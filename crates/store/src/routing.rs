@@ -440,10 +440,13 @@ pub struct AffinityRow {
     /// relay's cache diagnostics member names for a request that continues the conversation here. `None` on a
     /// static row, on a row whose answer was not remembered, and on a row stored before the registry kept it.
     pub message_id: Option<String>,
+    /// The static hash of the request that last wrote a message entry: the last of its static boundaries. `None` on a
+    /// static entry, on an entry whose writer carried no static chain, and on a row stored before the registry kept it.
+    pub static_hash: Option<String>,
 }
 
 const AFFINITY_COLUMNS: &str =
-    "model, hash, chain, account_id, incarnation, written_at, ttl_ms, prefix_tokens, key_id, key_generation, root, lane, depth, message_id";
+    "model, hash, chain, account_id, incarnation, written_at, ttl_ms, prefix_tokens, key_id, key_generation, root, lane, depth, message_id, static_hash";
 
 fn affinity_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<AffinityRow> {
     Ok(AffinityRow {
@@ -461,6 +464,7 @@ fn affinity_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<AffinityRow> {
         lane: r.get(11)?,
         depth: r.get(12)?,
         message_id: r.get(13)?,
+        static_hash: r.get(14)?,
     })
 }
 
@@ -1331,7 +1335,8 @@ fn upsert_affinity_on(conn: &Connection, rows: &[AffinityRow]) -> Result<(), Sto
             row.root,
             row.lane,
             row.depth,
-            row.message_id
+            row.message_id,
+            row.static_hash
         ])?;
     }
     Ok(())
