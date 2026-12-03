@@ -40,7 +40,8 @@ the first release, 0.1.0.
   a run that wrote none. A run that ended with no clean stop wrote none, and neither did a run of 0.1.0 or 0.2.0, so the
   first start of this build answers null. `down_since` keeps naming the ledger's newest row.
 - A keepalive probe waits while its account's plan window reads spent until past the recipe's idle limit. The recipe
-  reads `spent` in that time, and a fast recipe and a pool with `migrate_when_spent` off are left out.
+  reads `spent` in that time, and a fast recipe, a window that the recipe's model does not draw and a pool with
+  `migrate_when_spent` off are left out.
 
 ## 0.2.0
 

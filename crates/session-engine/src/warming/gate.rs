@@ -42,7 +42,8 @@ pub(crate) struct RouterView {
     /// The usage-based seats at their spend cap: the gate holds a probe pinned there.
     pub spent: BTreeSet<String>,
     /// `(account, window, reset)` of each plan window that reads spent, as the router's spent rule reads it: the gate
-    /// holds a standard probe pinned there while the reset lies past its idle limit or names none.
+    /// holds a standard probe that is pinned there and whose model draws the window, while the window resets past the
+    /// recipe's idle limit or names no reset.
     pub spent_windows: Vec<(String, String, Option<i64>)>,
 }
 

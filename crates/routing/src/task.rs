@@ -2027,10 +2027,11 @@ impl RouterHandle {
     pub async fn pins_by_pool(&self) -> Result<Vec<(String, u64)>, RouterGone> {
         self.ask(|reply| Command::PinsByPool { reply }).await
     }
-    /// What the selector holds against a probe at the task's clock, by its own tests: the pool members whose spend rows
-    /// refuse them, the accounts whose usage credits block the fast lane, the accounts whose overage hold stands, the
-    /// usage-based seats at their spend cap and the plan windows that read spent, each list sorted. One ask for the
-    /// five, so a keepalive tick queues no command per recipe.
+    /// What the selector's tests read against a probe at the task's clock: the pool members whose spend rows refuse
+    /// them, the accounts whose usage credits block the fast lane, the accounts whose overage hold stands, the
+    /// usage-based seats at their spend cap and the plan windows that read spent, each list sorted. The selector itself
+    /// passes a probe on a spent plan window, which the keepalive gate holds. One ask for the five, so a keepalive tick
+    /// queues no command per recipe.
     pub async fn probe_holds(&self) -> Result<ProbeHolds, RouterGone> {
         self.ask(|reply| Command::ProbeHolds { reply }).await
     }
