@@ -52,6 +52,9 @@ the first release, 0.1.0.
 - A request sent fast is no longer refused for a spent plan window: under `never` and `prefer_plan` a fresh fast request
   for a model with a week of its own is placed on a pool whose plan windows are spent. A move of a request sent fast can
   land on a sibling whose plan window is spent, so its cold pin leaves an account that is about to end.
+- The decision record of a request that the router refused for its account's spent allowance lists that account with
+  the verdict `out` and the partition `spent`, where 0.2.0 listed it as `not_needed` with no partition. The Routing log
+  draws the account as out with `window spent`.
 - The router learns an account's organization from the upstream's answers, so an account that is paired again or moves
   to another organization is read under its present one, and an API-key account has an organization from its first
   answer on. The cut of a credit token, the reading of what a move between two accounts drops and the claim of a limit
