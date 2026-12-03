@@ -6667,8 +6667,9 @@ pub struct MoveRead {
     /// The cost the pick compares for a warm pin: the Pro share the rewrite spends on the week the pin's model
     /// draws, plus `drop_cost`. A move that the cost model prices at nothing reads 0, as where the destination holds
     /// the whole rewrite and the move drops no priced thinking. None where nothing prices the move, as for a model
-    /// with no weight and for a pin with no prompt size whose move drops no priced thinking, and on a standing read of
-    /// a pin that no round can move.
+    /// with no weight, for a pin with no prompt size whose move drops no priced thinking and for a move that drops
+    /// priced thinking where the cost model's cache writes weigh nothing, and on a standing read of a pin that no round
+    /// can move.
     pub cost: Option<f64>,
     /// The size the order divides a warm pin's burn by, in tokens: the rewrite at the destination plus `drop_size`,
     /// never under one token. None where the pin holds no prompt size.
@@ -6716,7 +6717,7 @@ pub(crate) fn move_read(
         });
     // An output share of zero weighs the drop at nothing, so the read answers none there: the pin stays in the first
     // part of the cold group, and no zero reaches `move_drop_size` or the order's division.
-    let weighed = dropped_thinking_tokens
+    let priced = dropped_thinking_tokens
         .filter(|count| *count > 0)
         .and_then(|count| {
             let as_output = share(PinUsage {
@@ -6724,10 +6725,13 @@ pub(crate) fn move_read(
                 ..PinUsage::default()
             })
             .filter(|share| *share > 0.0)?;
-            let as_write =
-                share(cache_write(count, pin.cache_ttl_ms)).filter(|share| *share > 0.0)?;
-            Some((count as f64 * as_output / as_write, as_output))
+            Some((count, as_output))
         });
+    let weighed = priced.and_then(|(count, as_output)| {
+        let as_write = share(cache_write(count, pin.cache_ttl_ms)).filter(|share| *share > 0.0)?;
+        Some((count as f64 * as_output / as_write, as_output))
+    });
+    let unpriced_drop = priced.is_some() && weighed.is_none();
     let drop_size = weighed.map(|(size, _)| size);
     let drop_cost = weighed.map(|(_, cost)| cost);
     let sized = prompt_size(ctx, pin, req, destination, now);
@@ -6736,7 +6740,11 @@ pub(crate) fn move_read(
     // A priced zero stays, since a move whose destination holds the whole rewrite costs nothing. A model with no weight
     // reads none from the pricer, and a pin with no prompt size holds no rewrite to price.
     let write = size.and_then(|_| share(cache_write(sized, pin.cache_ttl_ms)));
+    // Dropped thinking that is priced as output under a table whose cache writes weigh nothing has no weight the
+    // order could divide by, and a cost of 0 would read as a free move. The read answers no cost, as for each move
+    // that nothing prices.
     let cost = match (write, drop_cost) {
+        _ if unpriced_drop => None,
         (None, None) => None,
         (write, drop) => Some(write.unwrap_or(0.0) + drop.unwrap_or(0.0)),
     };

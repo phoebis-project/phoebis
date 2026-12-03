@@ -7559,6 +7559,102 @@ async fn a_free_move_answers_a_cost_of_zero_and_an_unpriced_move_answers_null() 
     );
 }
 
+#[tokio::test]
+async fn a_move_that_drops_priced_thinking_where_cache_writes_weigh_nothing_answers_no_cost() {
+    use common::{get, json, login, NOW};
+    let tables = phoebis_ledger::PlanTables {
+        revisions: phoebis_ledger::CostRevisions::from_yaml(FREE_WRITE_COSTS)
+            .expect("the cost model with free cache writes parses"),
+        path: None,
+        source: "test".to_string(),
+    };
+    // One warm Opus 5.5 pin on business with a last prompt of 100,000 tokens and a sum of 40,000 of business's
+    // thinking, whose pair of business and direct, the sibling a round plans its move to, the store holds bound.
+    let seed = sessions_seed(|key_generation| {
+        vec![phoebis_store::PinRow {
+            model: "claude-opus-5-5".into(),
+            lane: phoebis_routing::lane_key("claude-opus-5-5", "standard", "none", "-"),
+            last_input_tokens: 100_000,
+            thinking_sums: std::collections::BTreeMap::from([(
+                "business".to_string(),
+                phoebis_store::ThinkingSum {
+                    incarnation: 1,
+                    tokens: 40_000,
+                },
+            )]),
+            ..burning_opus_pin("s-dropped", "business", key_generation, NOW, 100.0, 145.0)
+        }]
+    })
+    .await;
+    seed.store
+        .write_routing(|tx| {
+            tx.replace_thinking_binding(&phoebis_store::ThinkingBindingRow {
+                model: "claude-opus-5-5".into(),
+                account_a: "business".into(),
+                incarnation_a: 1,
+                account_b: "direct".into(),
+                incarnation_b: 1,
+                bound: true,
+                observed_at: NOW - 3_600_000,
+                reason: None,
+            })
+        })
+        .unwrap();
+    let parts = common::admin_parts_full_on_equivalent(
+        seed.store.clone(),
+        seed.clock_cell.clone(),
+        tables,
+        phoebis_ledger::LedgerConfig::default(),
+    )
+    .await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let pins = json(get(&parts.app, "/admin/pools/main/pins", Some(&cookie)).await).await;
+    let pin = pins["pins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pin| pin["session_id"] == "s-dropped")
+        .unwrap_or_else(|| panic!("no pin of s-dropped: {pins}"));
+    // The move to direct rewrites 60,000 tokens, the last prompt less business's 40,000, which a write at the
+    // multiplier 0 prices at nothing, and it drops 40,000 tokens that output prices at the multiplier 8.
+    assert_eq!(
+        (
+            pin["move_cost"].as_f64(),
+            pin["move_drop_cost"].as_f64(),
+            pin["move_drop_size"].as_f64(),
+            pin["move_size"].as_f64()
+        ),
+        (None, None, None, Some(60_000.0)),
+        "a move that drops priced thinking under free cache writes reads no cost and no drop, at the size of its bound \
+         destination: {pin}"
+    );
+}
+
+/// A cost model that weighs Opus 5.5 at 2 units a token, an output token at a multiplier of 8 and a cache write of
+/// either lifetime at 0, so a move's rewrite prices at nothing while the thinking it drops keeps a price as output.
+const FREE_WRITE_COSTS: &str = "\
+unit: {tier: default_claude_ai, window: seven_day}
+revisions:
+  - effective: 2026-01-01
+    capacity:
+      default_claude_ai:      {five_hour: 1000000, seven_day: 10000000}
+      default_claude_max_20x: {five_hour: 20000000, seven_day: 200000000}
+    peak:
+      zone: America/Los_Angeles
+      weekdays: true
+      from_hour: 5
+      to_hour: 11
+      capacity_factor: {five_hour: 1, seven_day: 1}
+    type_multiplier: {cache_read: 0.1, cache_write_1h: 0, cache_write_5m: 0, input: 1, output: 8}
+    model_weight:
+      claude-opus-5-5: 2
+    model_windows: {}
+    overrides: {}
+    tier_order: [opus]
+    model_tier:
+      claude-opus-5-5: opus
+";
+
 /// A cost model that weighs Opus 5.5 at 2 units a token and Sonnet 5.5 at 1, and prices an output token at four times
 /// a five-minute cache write, so the thinking a move drops weighs four tokens of rewrite.
 const DROP_COSTS: &str = "\
