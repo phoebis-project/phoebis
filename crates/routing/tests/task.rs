@@ -15508,6 +15508,7 @@ async fn an_account_created_again_under_its_id_announces_a_spent_window_its_earl
         })
         .await;
     handle.samples().await.unwrap();
+    // The charges stand past the new holder's reading, as a prediction counts a charge only past the reading's instant.
     let charge = |account: &str, incarnation: u64, request_id: &str| Report::Usage {
         account_id: account.into(),
         at: 3_500,

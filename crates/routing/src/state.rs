@@ -5816,7 +5816,6 @@ mod tests {
     ) {
         let (spelled, _) = burning("s", 1.0);
         let other = PinRow {
-            session_id: "t".into(),
             model: "n".into(),
             account_id: "b".into(),
             incarnation: 2,
