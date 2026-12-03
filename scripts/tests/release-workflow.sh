@@ -93,6 +93,8 @@ block() {
   esac
 }
 
+# The two readers take the key `on` by different paths, so where the host holds both, their lists must agree: a reader
+# that takes another key or another list stops the run here, as `block` stops it for a step.
 filter() {
   local by_module by_yq
   case $arms in
