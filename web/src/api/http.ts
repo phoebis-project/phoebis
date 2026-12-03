@@ -93,6 +93,31 @@ export function quietly<T>(fn: () => T): T {
   }
 }
 
+let superseding: AbortSignal | null = null;
+
+/**
+ * Runs `fn` with `signal` as the caller's signal of each read it starts, so a hook ends the reads of a run that a
+ * newer one replaced. The window is synchronous, as `quietly`'s is, and a write started inside it takes no signal.
+ * A caller that captured no signal hands null, and the reads inside then take none.
+ */
+export function abortable<T>(signal: AbortSignal | null, fn: () => T): T {
+  const was = superseding;
+  superseding = signal;
+  try {
+    return fn();
+  } finally {
+    superseding = was;
+  }
+}
+
+/** The sessions that ended so far. A call notes it as it starts, so its 401 ends the session that sent it alone. */
+let sessionsEnded = 0;
+
+/** The session provider calls it where the operator's logout drops the session. */
+export function sessionEnded(): void {
+  sessionsEnded += 1;
+}
+
 /** The one place a failed call is reported from, so the mock build can stand in for the transport too. */
 export const reportFailure = (failure: Failure) => {
   if (!quiet) hooks.onFailure(failure);
@@ -111,19 +136,25 @@ export const reportRecovery = (path: string) => {
 const READ_DEADLINE_MS = 60_000;
 
 /**
- * Runs `read` with a signal that aborts it once `READ_DEADLINE_MS` has passed, and fails a read the deadline cut short
- * with the deadline's own words. Everything `read` waits on, the body included, counts, so a router that sends the head
- * and stalls the body fails the read the same way.
+ * Runs `read` with a signal that aborts it once `READ_DEADLINE_MS` has passed or `caller` aborts, whichever comes
+ * first, and fails a read the deadline cut short with the deadline's own words. Everything `read` waits on, the body
+ * included, counts, so a router that sends the head and stalls the body fails the read the same way.
  */
-async function withinDeadline<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const deadline = new AbortController();
-  const timer = clock.setTimeout(() => deadline.abort(), READ_DEADLINE_MS);
+async function withinDeadline<T>(read: (signal: AbortSignal) => Promise<T>, caller: AbortSignal | null): Promise<T> {
+  const controller = new AbortController();
+  const timer = clock.setTimeout(() => controller.abort(), READ_DEADLINE_MS);
+  const supersede = () => controller.abort();
+  if (caller?.aborted) supersede();
+  else caller?.addEventListener('abort', supersede);
   try {
-    return await read(deadline.signal);
+    return await read(controller.signal);
   } catch (e) {
-    throw deadline.signal.aborted ? new Error(`no answer within ${READ_DEADLINE_MS / 1_000} s`) : e;
+    if (caller?.aborted) throw new Error('superseded by a newer read', { cause: e });
+    throw controller.signal.aborted ? new Error(`no answer within ${READ_DEADLINE_MS / 1_000} s`) : e;
   } finally {
     clock.clearTimeout(timer);
+    // A run under auto reload hands each of its refreshes the same signal, so a listener left behind would add up.
+    caller?.removeEventListener('abort', supersede);
   }
 }
 
@@ -135,8 +166,11 @@ async function withinDeadline<T>(read: (signal: AbortSignal) => Promise<T>): Pro
  * login succeeds, where it would report a failure the operator has already read.
  */
 export async function call<T = unknown>(method: string, path: string, body?: unknown, { report = 'all' }: { report?: 'all' | 'none' | 'quiet' } = {}): Promise<T> {
-  // Read before the first await: the quiet window is synchronous, and the report comes after the answer.
+  // Read before the first await: the quiet and the superseding windows are synchronous, and the report comes after
+  // the answer.
   const silent = report !== 'all' || quiet;
+  const caller = method === 'GET' ? superseding : null;
+  const session = sessionsEnded;
   const answer = async (signal?: AbortSignal) => {
     const response = await fetch(path, { body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin', headers: body === undefined ? {} : { 'content-type': 'application/json' }, method, signal });
     // Every answer names the router's build, a refusal's and an empty one's among them.
@@ -148,12 +182,12 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
   try {
     // A write gets no deadline: one the router landed after the console gave up would read as failed, and the page
     // would offer to retry a write that already happened.
-    ({ response, text } = await (method === 'GET' ? withinDeadline(answer) : answer()));
+    ({ response, text } = await (method === 'GET' ? withinDeadline(answer, caller) : answer()));
   } catch (e) {
     // A router that never answered, or not within the deadline: the page below draws its error state, and the hook
-    // says which route.
+    // says which route. A superseded read reports nothing, since the newer read answers the page.
     const message = messageOf(e);
-    if (!silent) reportFailure({ message, path, status: 0 });
+    if (!silent && !caller?.aborted) reportFailure({ message, path, status: 0 });
     throw new ApiError(0, message, null, path);
   }
   if (response.status === 204) return undefined as T;
@@ -166,9 +200,15 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
   if (!response.ok) {
     const answered = parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string' ? (parsed as { error: string }).error : null;
     const message = answered ?? `${method} ${path} answered ${response.status}`;
-    if (report !== 'none') {
-      if (response.status === 401) hooks.onUnauthorized();
-      else if (response.status === 403 && !silent) hooks.onForbidden(message);
+    if (report !== 'none' && !caller?.aborted) {
+      if (response.status === 401) {
+        // The 401 ends the session it answers, so a later 401 of the same session, landing behind the next login,
+        // ends nothing.
+        if (session === sessionsEnded) {
+          sessionsEnded += 1;
+          hooks.onUnauthorized();
+        }
+      } else if (response.status === 403 && !silent) hooks.onForbidden(message);
       // A 404 is how the routes answer for a request or a body the router never kept, which the page reading
       // it draws as a state of its own; everything else is a failure the operator has to be told about.
       else if (response.status !== 404 && !silent) reportFailure({ message: answered, path, status: response.status });
@@ -278,10 +318,12 @@ export class HttpApi implements Api {
   listAccountRollups = async (from: string, to: string) => d.decodeAccountRollups(await call('GET', `/admin/analytics/accounts?range=${range(from, to)}`));
   listAccounts = async () => (await call<{ accounts: unknown[] }>('GET', '/admin/accounts')).accounts.map(d.decodeAccount);
   listCatalog = async (): Promise<CatalogModel[]> => {
+    // The caller's window closes at the await, so the catalog reads behind it take the signal captured ahead of it.
+    const caller = superseding;
     // The decoded status folds a disconnected account into 'unpaired' along with one never paired; both are
     // the accounts a catalog fetch has nothing to ask.
     const accounts = (await this.listAccounts()).filter((a) => a.status !== 'unpaired');
-    return this.listCatalogOf(accounts.map((a) => a.id));
+    return abortable(caller, () => this.listCatalogOf(accounts.map((a) => a.id)));
   };
   listCatalogOf = async (accountIds: string[]): Promise<CatalogModel[]> => catalogUnion(await Promise.all(accountIds.map((id) => this.getAccountCatalog(id).catch(() => null))));
   listFeatureCalls = async (q: FeatureCallQuery = {}) =>

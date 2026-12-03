@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type SessionInfo } from '@/api';
-import { ApiError, SessionNotKept, setHooks } from '@/api/http';
+import { ApiError, SessionNotKept, sessionEnded, setHooks } from '@/api/http';
 import { Button, Field, Input } from '@/components/ui/primitives';
 import { Mark } from '@/components/ui/Mark';
 import { messageOf } from '@/lib/format';
@@ -96,6 +96,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       await api.logout();
     } finally {
+      sessionEnded();
       setQueue([]);
       setNotice(null);
       setProbe('none');

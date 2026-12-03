@@ -156,6 +156,62 @@ test('a read the router never answers fails at the read deadline, and the next t
   }
 });
 
+test('a read that new deps replace is aborted and reports no failure, and the read for the new deps stays out', async () => {
+  frozen();
+  let failures = 0;
+  setHooks({ onFailure: () => { failures += 1; }, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => undefined });
+  const signals = [];
+  globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
+    signals.push(init.signal);
+    init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+  const Reader = ({ n }) => { useAsync(() => call('GET', `/admin/keys?n=${n}`), [n]); return null; };
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  roots.push(root);
+  act(() => root.render(h(Reader, { n: 1 })));
+  act(() => root.render(h(Reader, { n: 2 })));
+  await settled();
+  assert.deepEqual([signals.map((s) => s.aborted), failures], [[true, false], 0]);
+});
+
+test('a loader that starts a second read behind its first finds that read aborted once new deps replace the run', async () => {
+  frozen();
+  setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => undefined });
+  const second = [];
+  globalThis.fetch = (url, init) => {
+    if (String(url).includes('first')) return Promise.resolve(new Response('[]', { status: 200 }));
+    second.push(init.signal);
+    return new Promise(() => {});
+  };
+  const Reader = ({ n }) => { useAsync((signal) => call('GET', `/admin/keys?first=${n}`).then(() => fetch(`/admin/keys?second=${n}`, { signal })), [n]); return null; };
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  roots.push(root);
+  act(() => root.render(h(Reader, { n: 1 })));
+  await settled();
+  act(() => root.render(h(Reader, { n: 2 })));
+  await settled();
+  assert.equal(second[0]?.aborted ?? false, true, 'the read that the first run started behind its first one');
+});
+
+test("a refresh's read that is still out when new deps replace its run is aborted", async () => {
+  const clock = frozen();
+  setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => undefined });
+  const signals = [];
+  globalThis.fetch = (_url, init) => {
+    signals.push(init.signal);
+    return signals.length === 1 ? Promise.resolve(new Response('[]', { status: 200 })) : new Promise(() => {});
+  };
+  const Reader = ({ n }) => { useAsync(() => call('GET', `/admin/keys?n=${n}`), [n], { refreshMs: 30_000 }); return null; };
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  roots.push(root);
+  act(() => root.render(h(Reader, { n: 1 })));
+  await settled();
+  act(() => clock.tick(30_000));
+  assert.equal(signals.length, 2, 'the period starts the refresh');
+  act(() => root.render(h(Reader, { n: 2 })));
+  assert.equal(signals[1].aborted, true, "the refresh's read for the replaced deps");
+});
+
 test('a hidden document reads nothing, and reads at once when it comes back a full period after the last answer', async () => {
   const clock = frozen();
   const load = counting();

@@ -283,6 +283,8 @@ the first release, 0.1.0.
   ledger's poll of the registry writes the move ahead of the router's event. The releases 0.1.0 and 0.2.0 wrote a null
   there. The registry moves to schema 15 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it
   afterwards, so the backup taken ahead of the upgrade is the way back.
+- The console cancels a read that a newer one replaces, so a page whose filters change several times waits for the
+  last read alone. A late answer of an earlier login no longer signs the operator out.
 
 ## 0.2.0
 

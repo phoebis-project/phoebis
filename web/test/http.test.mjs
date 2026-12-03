@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ApiError, HttpApi, SessionNotKept, call, fakeClock, installClock, noteBuild, quietly, setBuildHook, setHooks, slug } from './dist/api.js';
+import { ApiError, HttpApi, SessionNotKept, abortable, call, fakeClock, installClock, noteBuild, quietly, sessionEnded, setBuildHook, setHooks, slug } from './dist/api.js';
 
 const answer = (status, body, headers = {}) => ({ headers: { get: (k) => headers[k.toLowerCase()] ?? null }, ok: status >= 200 && status < 300, status, text: async () => (body === undefined ? '' : JSON.stringify(body)), json: async () => body });
 const stub = (handler) => { const calls = []; globalThis.fetch = async (url, init = {}) => { calls.push({ init, url }); return handler(url, init); }; return calls; };
@@ -36,6 +36,32 @@ test('a 401 outside the login runs the unauthorized hook and the login 401 does 
   stub(() => answer(403, { error: 'origin is not allowed' }));
   await assert.rejects(new HttpApi().pauseAccount('a'));
   assert.equal(forbidden, 1);
+});
+
+test('a 401 that answers a read sent before a logout calls no unauthorized hook', async () => {
+  let unauthorized = 0;
+  setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => { unauthorized += 1; } });
+  let answer;
+  globalThis.fetch = () => new Promise((resolve) => { answer = resolve; });
+  const read = call('GET', '/admin/keys');
+  sessionEnded();
+  answer(new Response('{"error":"no session"}', { status: 401 }));
+  await assert.rejects(read, (e) => e instanceof ApiError && e.status === 401);
+  assert.equal(unauthorized, 0);
+});
+
+test("two 401 answers of one session's reads run the unauthorized hook once", async () => {
+  let unauthorized = 0;
+  setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => { unauthorized += 1; } });
+  const answers = [];
+  globalThis.fetch = () => new Promise((resolve) => { answers.push(resolve); });
+  const keys = call('GET', '/admin/keys');
+  const pools = call('GET', '/admin/pools');
+  answers[0](new Response('{"error":"no session"}', { status: 401 }));
+  answers[1](new Response('{"error":"no session"}', { status: 401 }));
+  await assert.rejects(keys, (e) => e instanceof ApiError && e.status === 401);
+  await assert.rejects(pools, (e) => e instanceof ApiError && e.status === 401);
+  assert.equal(unauthorized, 1, 'the second 401 answers a session the first one ended');
 });
 
 test("the login route's refusals reach the login screen alone, never the shell's toast", async () => {
@@ -708,6 +734,28 @@ test('listCatalogOf reads each named catalog once and answers the union by id, a
   const none = stub(() => answer(500));
   assert.deepEqual(await new HttpApi().listCatalogOf([]), []);
   assert.equal(none.length, 0, 'no account named, no read');
+});
+
+test("a catalog read behind the account list ends with its caller's signal", async () => {
+  // Frozen, so the held catalog read arms no live deadline timer.
+  const time = fakeClock();
+  time.freeze(0);
+  installClock(time);
+  try {
+    const catalog = [];
+    globalThis.fetch = async (url, init = {}) => {
+      if (url === '/admin/accounts') return answer(200, { accounts: [{ id: 'alpha' }] });
+      catalog.push(init.signal);
+      return new Promise(() => {});
+    };
+    const caller = new AbortController();
+    abortable(caller.signal, () => new HttpApi().listCatalog());
+    await new Promise((resolve) => setImmediate(resolve));
+    caller.abort();
+    assert.deepEqual(catalog.map((s) => s.aborted), [true], "the one paired account's catalog read");
+  } finally {
+    installClock(null);
+  }
 });
 
 test("the replay is one POST that decodes its counts, and a held writer's 503 reaches no toast, since the line draws it", async () => {

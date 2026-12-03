@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { api } from '@/api';
 import { iso } from '@/api/decode';
 import { emptyProbes, foldGroups, foldRequests, keptRows, latestGenerations, loadSessionRequests, sumGroups, type FoldOptions, type SessionRequests } from '@/api/fold';
+import { abortable } from '@/api/http';
 import { useAppSettings } from '@/app/settings';
 import type { Account, AccountRollup, AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, AnalyticsQuery, BurnGroup, BurnPoint, CacheMissReason, CostSplit, GuardrailCounts, LatencyHistograms, MemberBudget, MemberFit, PlacementRow, RefusalCategoriesAnswer, RequestLog, RewritesAnswer, Settings, SubscriptionCosts, UnusedAllowanceAnswer } from '@/api/types';
 import { MEMBER_FIT_VALUES } from '@/api/types';
@@ -369,14 +370,14 @@ export function AnalyticsPage() {
   // The load runs unscoped as well, so its reset drops the held answer there and a session view entered again walks its
   // pages again.
   const log = useAsync(
-    () => {
+    (signal) => {
       if (heldLog.current?.deps !== logDeps) heldLog.current = { answer: null, deps: logDeps };
       if (sessionId === null) return Promise.resolve({ partial: false, requests: [] as RequestLog[] });
       const held = heldLog.current.answer ?? undefined;
       return loadSessionRequests(
+        // Each page after the first starts behind the answer to the one before it, outside the hook's window.
         (cursor) =>
-          api
-            .listRequests({ accountIds: filters.accountId, agentId: sessionAgent ?? undefined, client: logClient, cursor, from: fromIso, includeProbes: true, keyIds: sessionKey && filters.keyId.length === 0 ? [sessionKey] : filters.keyId, limit: SESSION_PAGE_SIZE, models: filters.model, poolIds: filters.poolId, session: sessionId, to: toIso })
+          abortable(signal, () => api.listRequests({ accountIds: filters.accountId, agentId: sessionAgent ?? undefined, client: logClient, cursor, from: fromIso, includeProbes: true, keyIds: sessionKey && filters.keyId.length === 0 ? [sessionKey] : filters.keyId, limit: SESSION_PAGE_SIZE, models: filters.model, poolIds: filters.poolId, session: sessionId, to: toIso }))
             // The route reads one key list, so a lifetime beside a key filter is applied here as well.
             .then((page) => ({ ...page, requests: page.requests.filter((r) => sessionKey === null || (r.keyId !== null && keyLifetime(r.keyId, r.keyGeneration) === sessionKey)) })),
         SESSION_PAGE_LIMIT,

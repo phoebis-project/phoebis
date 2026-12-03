@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '@/api';
 import { iso } from '@/api/decode';
-import { ApiError, quietly, reportRecovery } from '@/api/http';
+import { ApiError, abortable, quietly, reportRecovery } from '@/api/http';
 import type { Settings } from '@/api/types';
 import type { Codec, RangeValue } from './address';
 import type { WeekReading } from './analytics';
@@ -212,7 +212,15 @@ export function armPoll(periodMs: number, read: (returned: boolean) => void, idl
   };
 }
 
-export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [], options: AsyncOptions = {}): Loaded<T> {
+// A hook's run before its first load. The load effect runs ahead of the refresh's in a commit, so no read starts under
+// it.
+const NO_RUN = { alive: false, signal: AbortSignal.abort() };
+
+/**
+ * `load` takes the signal of the run that started it, which aborts once new deps or an unmount replace the run, so a
+ * read that the loader starts behind an await ends with the run.
+ */
+export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: readonly unknown[] = [], options: AsyncOptions = {}): Loaded<T> {
   const { paused = false, refreshMs } = options;
   const [data, setData] = useState<T | null>(null);
   const [loadedFor, setLoadedFor] = useState<readonly unknown[] | null>(null);
@@ -233,7 +241,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
   const fetched = useRef<string | null>(null);
   // The load effect's run for the current deps: a refresh that lands after the deps changed or the page left is
   // dropped by it, as the load's own answer is.
-  const run = useRef({ alive: false });
+  const run = useRef(NO_RUN);
   // The hook's reads still out, the load effect's and the refreshes' alike, since a load for new deps can outlast the
   // period and a tick would read the route a second time beside it.
   const inFlight = useRef(0);
@@ -278,11 +286,12 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
       streak.current.paths.clear();
       failedFor.current = held;
     }
-    const current = { alive: true };
+    const controller = new AbortController();
+    const current = { alive: true, signal: controller.signal };
     run.current = current;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a read for new deps starts here, and the page draws its loading state until it lands
     setLoading(true);
-    const read = counted(inFlight, latest.current.load());
+    const read = counted(inFlight, abortable(current.signal, () => latest.current.load(current.signal)));
     settle(read, () => current.alive, held);
     // Chained behind settle's arms, so a reload settles once its read's answer or failure stands in the hook's state.
     const release = () => {
@@ -294,6 +303,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
     read.then(release, release);
     return () => {
       current.alive = false;
+      controller.abort();
     };
     // Callers pass load inline, a new closure each render, so it is read through `latest` and the deps alone decide
     // when the effect reads again.
@@ -306,13 +316,15 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
     const armed = { alive: true };
     const refresh = () => {
       const loadRun = run.current;
-      const { deps: answered, load: read } = latest.current;
+      const { deps: answered, load } = latest.current;
+      const read = () => abortable(loadRun.signal, () => load(loadRun.signal));
       // A refresh starts only while no read is out, and a load for new deps ends the run a refresh still out belongs
       // to, so no refresh outruns a load.
       settle(counted(inFlight, readQuiet(streak.current, read)), () => armed.alive && loadRun.alive, answered);
     };
     // The load effect runs first in a commit and counts its read, so the arm's read at once yields to a read for new
-    // deps the same render started, and that render reads once.
+    // deps the same render started, and that render reads once. A read that a change of the deps aborted leaves the
+    // count as soon as its fetch rejects, so the poll waits on the live read alone.
     const disarm = armPoll(refreshMs, () => refresh(), () => inFlight.current === 0, () => (fetched.current === null ? null : Date.parse(fetched.current)));
     return () => {
       armed.alive = false;
