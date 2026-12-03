@@ -77,7 +77,7 @@ export * from '@/lib/tokenBar';
 export * from '@/lib/trend';
 export * from '@/lib/unit';
 export * from '@/lib/windows';
-export { MockApi } from '@/mock';
+export { MockApi, installMockClock } from '@/mock';
 export { ACCOUNTS } from '@/mock/accounts';
 export { breakdownOf, burnOf, placementsOf, refusalCategoriesOf, rewritesOf } from '@/mock/analytics';
 export { windowFitOf } from '@/mock/fit';

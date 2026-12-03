@@ -1691,6 +1691,26 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
   });
 
+  test(`a used reset's drops land on the mock's clock, dated one poll interval past the use, at ${at}`, async () => {
+    const s = await story;
+    // A fresh mock, so the use leaves the story the other cases read. The wall clock stays at the use while the
+    // mock's clock stands two poll intervals past it, so a landing on the wall clock lists no drop and a drop stamped
+    // at the read's instant reads two intervals.
+    const api = new s.lib.MockApi();
+    await api.login('admin');
+    const wall = Date.now;
+    Date.now = () => s.now;
+    try {
+      await api.useLimitReset('primary', 'rg-primary-1');
+      s.lib.installMockClock({ now: () => s.now + 600_000, setTimeout: (fn, ms) => Number(setTimeout(fn, ms)) });
+      const { rows } = await api.listRoutingLog({ accountIds: ['primary'], from: iso(s.now - HOUR), kinds: ['window_dropped'], to: iso(s.now + 600_000) });
+      assert.deepEqual(rows.map((e) => [e.detail.window, Date.parse(e.at) - s.now]).sort(), [['seven_day', 300_000], ['seven_day_fable', 300_000]]);
+    } finally {
+      s.lib.installMockClock(null);
+      Date.now = wall;
+    }
+  });
+
   test(`an end before the span drops the resets after it and adds no term_ended row, at ${at}`, async () => {
     const s = await story;
     // A fresh mock, so the edit leaves the story the other cases read as it was.
