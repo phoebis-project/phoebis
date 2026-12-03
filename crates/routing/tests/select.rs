@@ -30612,6 +30612,52 @@ fn a_stretch_made_mark_on_a_spent_window_stands_with_its_stretch_under_the_thres
 }
 
 #[test]
+fn a_five_hour_mark_on_a_slowing_pool_heals_with_no_figure_where_its_account_lost_its_five_hour_reading(
+) {
+    let (_, s) = stretch_pools(1800);
+    // A poll of a that names its week alone drops the 5-hour reading `marked_s1` gave it, so the slow-down reads
+    // nothing on the window the mark names.
+    let mut st = marked_s1(4.0, 2.0, 0.80);
+    let week_alone = UtilizationSample {
+        observed_at: T,
+        poll: true,
+        ..Default::default()
+    }
+    .with(
+        SEVEN_DAY,
+        WindowReading {
+            utilization: 0.1,
+            reset: Some(T + 72 * HOUR),
+            observed_at: T,
+            source: WindowSource::Poll,
+            plan: None,
+            tier: None,
+        },
+    );
+    st.record_sample("a", week_alone, 0);
+    let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    let cleared = d
+        .record
+        .outcome
+        .mark_cleared
+        .as_ref()
+        .expect("the heal of a window no test reads");
+    assert_eq!(
+        (
+            cleared.reason,
+            cleared.marked_window.as_str(),
+            cleared.projection,
+            cleared.stretch_ms,
+            cleared.threshold_ms,
+            cleared.limit
+        ),
+        ("healed", "five_hour", None, None, None, None)
+    );
+    assert!(!marked(&st, "s1"));
+}
+
+#[test]
 fn the_four_switch_combinations_run_what_each_says() {
     let pool = |load_shedding: bool, slow_down: bool| {
         tiered(Pool {

@@ -6539,22 +6539,22 @@ pub(crate) enum Healed {
 }
 
 /// Whether a marked pin's window reads back at or under the round's test at `now`, the test the window fires on, so a
-/// mark heals in each state in which that test no longer fires. A 5-hour mark on a pool that slows its pins heals when
-/// the stretch reads at or under the threshold or the read's horizon lies nearer than the threshold, read here since
-/// the heal runs ahead of the selection's own read, and answers the demand's projection at the reset less the
-/// threshold, or the prediction where that instant has passed, since no horizon lies ahead to price. Where the stretch
-/// reads over the threshold with its horizon ahead, the mark heals when the stretch test's projection reads at or under
-/// the window's ceiling, the line that test fires over, and answers that projection with the ceiling as its limit.
-/// Every other mark heals when the projection on its window at its horizon, on the achieved burn, reads at or under the
-/// round's limit for that horizon, which the round's test passes only strictly over: the wall at the account's end or
-/// the window's own reset, where the quota left is lost, and the ceiling at the five-hour bound. On a pool that sheds
-/// on the Fable reservation, a `seven_day` mark on a pin whose model draws no model week also stands while the
-/// account's 7-day room reads under its reservation, since a mark of the reservation's round would otherwise heal on
-/// the projection alone before its pin moved. A mark heals with no figure (`Healed::Unread`) where no test reads its
-/// window on the account any more: the account holds no reading of the window, or no round reads the account, as for
-/// an API-key account, a usage-based seat, or under the stretch test an account whose tier the profile has not priced.
-/// A mark on a window that reads spent stands under both tests, since the spent rule decides its pin. `None` for a
-/// mark that stands.
+/// mark heals in each state in which that test no longer fires, but for a window that reads spent. A 5-hour mark on a
+/// pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies nearer
+/// than the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
+/// projection at the reset less the threshold, or the prediction where that instant has passed, since no horizon lies
+/// ahead to price. Where the stretch reads over the threshold with its horizon ahead, the mark heals when the stretch
+/// test's projection reads at or under the window's ceiling, the line that test fires over, and answers that projection
+/// with the ceiling as its limit. Every other mark heals when the projection on its window at its horizon, on the
+/// achieved burn, reads at or under the round's limit for that horizon, which the round's test passes only strictly
+/// over: the wall at the account's end or the window's own reset, where the quota left is lost, and the ceiling at the
+/// five-hour bound. On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no
+/// model week also stands while the account's 7-day room reads under its reservation, since a mark of the reservation's
+/// round would otherwise heal on the projection alone before its pin moved. A mark heals with no figure
+/// (`Healed::Unread`) where no test reads its window on the account any more: the account holds no reading of the
+/// window, or no round reads the account, as for an API-key account, a usage-based seat, or under the stretch test an
+/// account whose tier the profile has not priced. A mark on a window that reads spent stands under both tests, since
+/// the spent rule decides its pin. `None` for a mark that stands.
 fn healed(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -6602,8 +6602,9 @@ fn healed(
     ) else {
         return Some(Healed::Unread);
     };
-    // The projection's verdict first, so a mark it holds reads no reservation. A window that reads spent keeps its mark
-    // at a wall it reads exactly, as the stretch arm's does.
+    // The projection's verdict first, so a mark it holds reads no reservation. A window that reads spent keeps its
+    // mark, as under the stretch arm: a prediction of exactly 1.0 with nothing burning would else read at the wall and
+    // heal.
     let heals = projection.predicted < 1.0
         && projection.at_horizon <= projection.limit
         && !(window == SEVEN_DAY

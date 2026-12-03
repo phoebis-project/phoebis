@@ -69,10 +69,12 @@ the first release, 0.1.0.
   request that reads no credit keeps the token toward the account that issued it where the router knows no organization
   for that account. An operator has nothing to change.
 - A shedding round no longer fires on a window that already reads spent, under the projection's test, the stretch's or
-  the Fable reservation's. On a pool with `migrate_when_spent` off a session on a spent window stays until the upstream
-  refuses it, where an earlier build marked and moved it. A marked session whose window is back at its line reads
-  healed: a mark clears where its window reads at its line, where it had to read under it, and where no test reads the
-  window on its account any more.
+  the Fable reservation's. On a pool with `migrate_when_spent` off a session on a spent window that carries no mark
+  stays until the upstream refuses it, where an earlier build marked and moved it, and a session that an earlier round
+  marked can still move under the shed rule. An operator who wants such a session to leave a spent window for an account
+  with allowance turns `migrate_when_spent` on. A marked session whose window is back at its line reads healed: a mark
+  clears where its window reads at its line, where it had to read under it, and where no test reads the window on its
+  account any more.
 - The relay refuses a request body that its parser cannot read, such as one with bytes behind its closing brace, with
   `400 invalid_body`, and a body that carries a top-level member more than once with `400 body_shape`. The release 0.1.0
   refused an unreadable body only where it carried a billing hash, and a repeat only for `metadata`, `model`, `stream`
