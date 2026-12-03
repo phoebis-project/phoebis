@@ -1169,9 +1169,9 @@ path without its query and the key's label: at `info` where its key resolved, so
 `debug` for a call with no key and for a call that the client sends as a matter of routine and the router refuses by
 design. Those calls are the hourly policy read and the two settings reads that
 [`CLAUDE_CODE_SUBSCRIPTION_TYPE`](client.md#claude_code_subscription_type) names, the profile read and the bootstrap
-read of a start, the event report `POST /api/frame/track` and each call of the DesignSync tool. A domain check writes
-one at `debug` with its outcome in place of the code. A socket's tunnel writes one at its end, with the cause
-(`check_failed`, `client_ended`, `client_failed`, `idle`, `stopped`, `upstream_ended` or `upstream_failed`), under
+read of a start, the event report `POST /api/frame/track` and the DesignSync tool's call `POST /v1/design/mcp`. A domain
+check writes one at `debug` with its outcome in place of the code. A socket's tunnel writes one at its end, with the
+cause (`check_failed`, `client_ended`, `client_failed`, `idle`, `stopped`, `upstream_ended` or `upstream_failed`), under
 `check` the failed check (`account`, `key`, `selection` or `sign_in`) where the cause is `check_failed`, the method, the
 path, the key's label and the socket's life in milliseconds. The router writes one where a page read under one key
 returns a token that another key read, with the path and the two keys' labels, and one where it cannot scan a page
