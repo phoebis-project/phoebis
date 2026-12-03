@@ -10747,16 +10747,22 @@ await forView(['/keys', '/pools'], async () => {
   });
   const drawnExpert = ['select[aria-label="Pin sessions"]', '[aria-label="Load shedding preset"]', '[aria-label="Failover preset"]', '[data-rule-set]', 'button[role="switch"][aria-label="Add a cache marker to a request without one"]', 'button[role="switch"][aria-label="Cache diagnostics"]', 'button[role="switch"][aria-label="Migrate when spent"]'].filter((s) => dlg?.querySelector(s) !== null);
   results.push({ name: '/pools with the mode off no expert control is drawn', ok: drawnExpert.length === 0, missing: drawnExpert });
+  // Pinning is chosen first, so the line is pressed in the group that shows, as an operator presses it.
+  rail(dlg, 'pinning')?.click();
+  await p.settle(120);
   group(dlg, 'Pinning')?.querySelector('.dialog-group__more button')?.click();
   await p.settle(150);
   const expertRead = Object.fromEntries(Object.keys(EXPERT_FIELDS).map((label) => [label, labelsIn(group(dlg, label))]));
+  const pinSessions = group(dlg, 'Pinning')?.querySelector('select[aria-label="Pin sessions"]');
   results.push({
-    name: '/pools the line turns the mode on: every group draws its expert fields, and no line is left',
+    name: '/pools the line turns the mode on: every group draws its expert fields, no line is left, and the focus moves to the first field it shows',
     ok:
       localStorage.getItem('phoebis.expertView') === 'on' &&
       JSON.stringify(expertRead) === JSON.stringify(EXPERT_FIELDS) &&
-      dlg?.querySelector('.dialog-group__more') === null,
-    missing: [localStorage.getItem('phoebis.expertView'), ...Object.entries(expertRead).filter(([label, read]) => JSON.stringify(read) !== JSON.stringify(EXPERT_FIELDS[label])).map(([label, read]) => `${label}: ${JSON.stringify(read)}`)],
+      dlg?.querySelector('.dialog-group__more') === null &&
+      !!pinSessions &&
+      document.activeElement === pinSessions,
+    missing: [localStorage.getItem('phoebis.expertView'), ...Object.entries(expertRead).filter(([label, read]) => JSON.stringify(read) !== JSON.stringify(EXPERT_FIELDS[label])).map(([label, read]) => `${label}: ${JSON.stringify(read)}`), `focus ${document.activeElement?.outerHTML.slice(0, 80) ?? 'nothing'}`],
   });
   const expertHalves = halvesOf(dlg);
   results.push({
@@ -10954,6 +10960,24 @@ await forView(['/keys', '/pools'], async () => {
     ok: JSON.stringify(plainShed) === JSON.stringify(['unset', false, 'true', true]) && localStorage.getItem('phoebis.expertView') === 'on' && group(dlg, 'Auto mode')?.hidden === false && rail(dlg, 'autoMode')?.getAttribute('aria-current') === 'true',
     missing: [JSON.stringify(plainShed), localStorage.getItem('phoebis.expertView') ?? 'unset', dlg?.querySelector('section.dialog-group:not([hidden])')?.getAttribute('aria-label') ?? 'no group shown'],
   });
+  p.unmount();
+
+  // A warning links to the group of its first field. jobs keeps spent moves off, whose warning links to Failover, a
+  // group the expert view alone draws, so the link turns the mode on before it opens the group.
+  localStorage.removeItem('phoebis.expertView');
+  p = await mount('/pools');
+  dlg = await open('jobs');
+  const failoverLink = [...(dlg?.querySelectorAll('.pool-warnings button') ?? [])].find((b) => b.textContent?.trim() === 'Failover');
+  failoverLink?.click();
+  await p.settle(150);
+  const failover = group(dlg, 'Failover');
+  results.push({
+    name: "/pools with the mode off a warning's link to Failover turns the mode on, then opens the group and focuses its heading",
+    ok: !!failoverLink && localStorage.getItem('phoebis.expertView') === 'on' && rail(dlg, 'failover')?.getAttribute('aria-current') === 'true' && failover?.hidden === false && document.activeElement === failover.querySelector('h3'),
+    missing: [failoverLink ? 'the link drawn' : 'no Failover link in the warnings', localStorage.getItem('phoebis.expertView') ?? 'unset', dlg?.querySelector('section.dialog-group:not([hidden])')?.getAttribute('aria-label') ?? 'no group shown', `focus ${document.activeElement?.outerHTML.slice(0, 80) ?? 'nothing'}`],
+  });
+  foot(dlg, 'Cancel')?.click();
+  await p.settle(200);
   p.unmount();
 
   localStorage.removeItem('phoebis.expertView');

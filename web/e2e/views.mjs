@@ -3559,6 +3559,55 @@ async function poolRailFit(theme) {
 }
 
 /**
+ * The same rail on a window too short for its entries, 1280 by 700, scrolled to its end: the parent heading of the run
+ * passing the rail's top holds flush with that top, uncovered at its center, so no group shows above it. The heading's
+ * `top` takes back the rail's top padding, so an edit of one rule without the other moves the heading off the top.
+ */
+async function poolRailStickyParent(theme) {
+  const say = (what) => failures.push(`${theme} /pools dialog at 1280 by 700, expert view: ${what}`);
+  const dialog = page.locator('dialog[open]');
+  await expertView(true);
+  await page.setViewportSize({ height: 700, width: 1280 });
+  await settle();
+  await page.locator('.pool button[aria-label^="Edit pool"]').first().click();
+  await dialog.waitFor({ state: 'visible', timeout: 15_000 });
+  await settle();
+  await dialog.evaluate((el) => {
+    const rail = el.querySelector('.dialog-rail');
+    rail.scrollTop = rail.scrollHeight;
+  });
+  await settle();
+  const read = await dialog.evaluate((el) => {
+    const rail = el.querySelector('.dialog-rail');
+    const top = rail.getBoundingClientRect().top;
+    // The run passing the rail's top by more than its heading's height, so its own end has not begun to push it off.
+    const run = [...rail.querySelectorAll('.dialog-rail__run')].find((r) => {
+      const box = r.getBoundingClientRect();
+      const height = r.querySelector('.dialog-rail__parent')?.getBoundingClientRect().height ?? 0;
+      return box.top < top && box.bottom > top + height;
+    });
+    const heading = run?.querySelector('.dialog-rail__parent');
+    const at = heading?.getBoundingClientRect();
+    const hit = at ? document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2) : null;
+    return {
+      heading: heading && at ? { label: heading.dataset.parent, offset: at.top - top, uncovered: hit !== null && heading.contains(hit) } : null,
+      rail: { clientHeight: rail.clientHeight, scrollHeight: rail.scrollHeight, scrollTop: rail.scrollTop },
+    };
+  });
+  measurements.push(`${theme} /pools expert dialog rail at 1280 by 700 ${JSON.stringify(read)}`);
+  if (!read.heading) say("no run passes the rail's top once it is scrolled to its end");
+  else {
+    if (Math.abs(read.heading.offset) > 0.5) say(`the ${read.heading.label} heading sits ${read.heading.offset} px from the rail's top, not at it`);
+    if (!read.heading.uncovered) say(`the ${read.heading.label} heading is covered at its center`);
+  }
+  await closeByEscape(dialog, `${theme} /pools expert dialog rail at 1280 by 700`, say);
+  await page.setViewportSize({ height: 800, width: 1280 });
+  await settle();
+  await expertView(false);
+  await atRest();
+}
+
+/**
  * The cost reference opened from the pool dialog's Cache TTL group keeps its own fixed height, so its footer stays
  * inside the viewport with the price table drawn, while the pool dialog's inner still fills its frame under it. Load
  * shedding, Cache TTL and Keepalive open the one cost reference, so Cache TTL stands for them. The table draws once
@@ -14504,6 +14553,7 @@ try {
         if (mock) await poolReturnRange(theme);
         if (mock) await poolFeatures(theme);
         await poolRailFit(theme);
+        await poolRailStickyParent(theme);
         await poolKeyMenus(theme);
       }
       if (view.path === '/analytics') {
