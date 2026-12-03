@@ -38,9 +38,11 @@ enter_capture_namespace() { # $1 the script's name for its messages, $2 the scri
   fi
   # The tmpfs that the namespace mounts over the state root stands on this entry, and the entry's owner can rename it
   # and put another tree at the path behind the mount. Under sudo the root of the invoking user's own capture passes.
-  local root=${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture} owner
-  mkdir -p "$root"
-  owner=$(stat -c %u "$root")
+  local root=${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture} owner=
+  if [[ ! -L "$root" ]]; then
+    mkdir -p "$root"
+    owner=$(stat -c %u "$root")
+  fi
   if [[ -L "$root" || ("$owner" != "$(id -u)" && "$owner" != "${SUDO_UID:-}") ]]; then
     echo "$name: the state root $root is a symlink or another user's, refusing to mount over it" >&2
     exit 1

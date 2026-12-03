@@ -74,7 +74,7 @@ runcli oauth-first-party-again cog hi \
   _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
 stop_receiver
 
-LONG=$(python3 -c "print('word '*1400)")
+LONG=$(python3 -I -c "print('word '*1400)")
 start_receiver http_raw.py "$HTTP_PORT" "$OUT/gzip" "$SHORT_DURATION"
 runcli gzip-forced gz "$LONG" \
   ANTHROPIC_BASE_URL="$HTTP_BASE" CLAUDE_CODE_OAUTH_TOKEN="$DUMMY_OAUTH_TOKEN" \
@@ -93,7 +93,7 @@ runcli hello hello hi \
   HTTPS_PROXY="http://127.0.0.1:$CONNECT_PORT" CLAUDE_CODE_OAUTH_TOKEN="$DUMMY_OAUTH_TOKEN"
 stop_receiver
 
-python3 - "$OUT/connect.json" <<'PY'
+python3 -I - "$OUT/connect.json" <<'PY'
 import json, pathlib, sys
 recorded = json.loads(pathlib.Path(sys.argv[1]).read_text())
 hellos = [h for h in recorded if h.get("hello_len")]
