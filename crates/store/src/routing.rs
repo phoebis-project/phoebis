@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 
-use crate::accounts::set_state_if_generations_on;
+use crate::accounts::{set_organization_on, set_state_if_generations_on};
 use crate::registry::json_column;
 use crate::{AccountState, Clock, StateCause, Store, StoreError, LOCK_POISONED};
 
@@ -876,6 +876,17 @@ impl RoutingTx<'_> {
     /// names. Only from the router's batches.
     pub fn replace_thinking_binding(&mut self, row: &ThinkingBindingRow) -> Result<(), StoreError> {
         replace_thinking_binding_on(self.tx, row)
+    }
+
+    /// Names `organization`, which the upstream's answers named, in the stored identity of the account's holder of
+    /// `incarnation`. Only from the router's batches.
+    pub fn set_organization(
+        &mut self,
+        id: &str,
+        incarnation: u64,
+        organization: &str,
+    ) -> Result<(), StoreError> {
+        set_organization_on(self.tx, (self.clock)(), id, incarnation, organization)
     }
 
     pub fn set_state_if_generations(

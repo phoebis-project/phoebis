@@ -59,8 +59,10 @@ pub struct RefusedKey {
     pub key_id: Option<String>,
 }
 
-/// The registry as of one `load_registry`. Replaced whole on every write, never mutated, so a request sees one
-/// consistent registry from authentication to selection.
+/// The registry as of one `load_registry`, with the organizations that the routing task learned from the upstream's
+/// answers, which it publishes in a copy between two loads. Replaced whole on every write, never mutated, so a request
+/// sees one consistent registry from authentication to selection.
+#[derive(Clone)]
 pub struct RegistrySnapshot {
     accounts: HashMap<String, AccountRow>,
     /// Refreshed with the rest of the snapshot, so a report arriving on the hot path can be fenced without a
@@ -70,6 +72,11 @@ pub struct RegistrySnapshot {
     guardrails: CompiledGuardrails,
     keys: HashMap<String, ApiKeyRow>,
     keys_by_digest: HashMap<[u8; 32], String>,
+    /// The organization that an upstream answer named last for an account, by account id, with the incarnation it
+    /// was learned under. Each entry names its account's present holder, since the routing task takes no report of
+    /// another incarnation than the snapshot's and a reload carries an entry only where the load holds the account
+    /// under the entry's incarnation, so `organization` reads it with no test of its own.
+    learned_organizations: HashMap<String, (u64, String)>,
     pub loaded_at: i64,
     pub revision: u64,
     members: HashMap<String, Vec<PoolMember>>,
@@ -124,6 +131,7 @@ impl RegistrySnapshot {
             guardrails: CompiledGuardrails::default(),
             keys: load.keys.into_iter().map(|k| (k.id.clone(), k)).collect(),
             keys_by_digest,
+            learned_organizations: HashMap::new(),
             loaded_at,
             members,
             revision,
@@ -141,6 +149,16 @@ impl RegistrySnapshot {
     /// builds a snapshot without the compile step keeps its call and carries an empty set.
     pub fn with_guardrails(mut self, guardrails: CompiledGuardrails) -> RegistrySnapshot {
         self.guardrails = guardrails;
+        self
+    }
+
+    /// The learned organizations in place of the snapshot's own. A reload calls it on the snapshot it built, and the
+    /// routing task on a copy of the published one where an answer taught a change.
+    pub(crate) fn with_learned_organizations(
+        mut self,
+        learned: HashMap<String, (u64, String)>,
+    ) -> RegistrySnapshot {
+        self.learned_organizations = learned;
         self
     }
 
@@ -246,9 +264,13 @@ impl RegistrySnapshot {
     pub fn incarnation(&self, id: &str) -> Option<u64> {
         self.account(id).map(|account| account.incarnation)
     }
-    /// The organization id that the account's stored identity names, `None` for an account with none.
+    /// The organization id that the upstream's answers named last for the account, else the one that its stored
+    /// identity names, `None` for an account with neither.
     pub fn organization(&self, account_id: &str) -> Option<&str> {
-        self.account(account_id)?.organization()
+        match self.learned_organizations.get(account_id) {
+            Some((_, learned)) => Some(learned),
+            None => self.account(account_id)?.organization(),
+        }
     }
     /// The credential generation this snapshot was loaded with, `None` for an account holding none.
     pub fn credential_generation(&self, account_id: &str) -> Option<u64> {

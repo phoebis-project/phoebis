@@ -910,6 +910,15 @@ pub enum Report {
     },
     /// The ledger's latest read of a pool member's spend, replacing every row it names.
     MemberSpend(Vec<MemberSpend>),
+    /// The organization that an upstream answer named for the account on a leg, under the incarnation that the leg
+    /// was sent to. The value is a UUID: the relay sends no other. The relay sends it from an answer's head where the
+    /// value differs from what its snapshot answers for the account, and the loop compares again against its own. A
+    /// control fact, never coalesced.
+    Organization {
+        account_id: String,
+        incarnation: u64,
+        organization: String,
+    },
     Overage {
         account_id: String,
         evidence: OverageEvidence,
@@ -1024,6 +1033,7 @@ impl Report {
         "ended",
         "head",
         "member_spend",
+        "organization",
         "overage",
         "pin_invalidated",
         "pin_released",
@@ -1046,6 +1056,7 @@ impl Report {
             Report::Ended { .. } => "ended",
             Report::Head { .. } => "head",
             Report::MemberSpend(_) => "member_spend",
+            Report::Organization { .. } => "organization",
             Report::Overage { .. } => "overage",
             Report::PinInvalidated { .. } => "pin_invalidated",
             Report::PinReleased { .. } => "pin_released",
@@ -1176,6 +1187,7 @@ impl Report {
             | Report::Cooldown { .. }
             | Report::Ended { .. }
             | Report::Head { .. }
+            | Report::Organization { .. }
             | Report::PinInvalidated { .. }
             | Report::PinReleased { .. }
             | Report::PinRenewed { .. }
@@ -2883,6 +2895,11 @@ fn apply_in(tx: &mut RoutingTx<'_>, batch: &[StateWrite]) -> Result<Marks, Store
             StateWrite::ReplaceThinkingBinding(row) => {
                 tx.replace_thinking_binding(row)?;
             }
+            StateWrite::SetOrganization {
+                account_id,
+                incarnation,
+                organization,
+            } => tx.set_organization(account_id, *incarnation, organization)?,
             StateWrite::ShedRound {
                 pool_id,
                 account_id,
@@ -4996,6 +5013,32 @@ impl Task {
             } => {
                 self.state.clear_head_mark(&request_id, Some(attempt));
             }
+            Report::Organization {
+                account_id,
+                incarnation,
+                organization,
+            } => {
+                let snapshot = self.snapshot();
+                let Some(account) = holder(&snapshot, &account_id, incarnation) else {
+                    return;
+                };
+                // A relay that compared against an earlier snapshot can report the organization the router holds.
+                if snapshot.organization(&account_id) == Some(organization.as_str()) {
+                    return;
+                }
+                // An account with no stored identity keeps the value in memory alone, for the life of the process.
+                let stored = account.identity.is_some();
+                self.state
+                    .learn_organization(&account_id, incarnation, &organization);
+                self.republish_learned();
+                if stored {
+                    self.write(vec![StateWrite::SetOrganization {
+                        account_id,
+                        incarnation,
+                        organization,
+                    }]);
+                }
+            }
             Report::Usage {
                 account_id,
                 at,
@@ -5321,10 +5364,10 @@ impl Task {
         loaded_at: i64,
     ) {
         let previous = self.snapshot();
-        let next = Arc::new(
-            RegistrySnapshot::from_load(load, digest_key, loaded_at, previous.revision + 1)
-                .with_guardrails(guardrails),
-        );
+        let built = RegistrySnapshot::from_load(load, digest_key, loaded_at, previous.revision + 1)
+            .with_guardrails(guardrails);
+        let learned = self.state.learned_organizations_in(&built);
+        let next = Arc::new(built.with_learned_organizations(learned));
         // A pause is not a reason to cancel: `enabled` governs routing and probes only, and an admitted request
         // finishes on its account. A disconnect or a deletion takes the credential away, so its streams end,
         // and so do those of a holder deleted and created again under its id since the previous snapshot.
@@ -5353,6 +5396,16 @@ impl Task {
         // not one of them: `select` step 1 decides that per request, since a request of the hold class keeps
         // such a pin by design.
         self.purge();
+    }
+
+    /// Publishes a copy of the snapshot that holds the state's learned organizations, under the next revision.
+    fn republish_learned(&mut self) {
+        let previous = self.snapshot();
+        let mut next = (*previous)
+            .clone()
+            .with_learned_organizations(self.state.learned_organizations());
+        next.revision = previous.revision + 1;
+        *self.snapshot.write().expect("snapshot lock poisoned") = Arc::new(next);
     }
 
     fn token(&mut self, account_id: &str) -> &CancellationToken {
@@ -6152,6 +6205,8 @@ enum DeferredKey {
         window: String,
         hour: i64,
     },
+    /// An account's stored organization: a later value replaces the held one, as the store's write does.
+    Organization(String),
     Overage(String),
     Pin(PinKey),
     PurgeModelWeekHours,
@@ -6180,12 +6235,12 @@ enum DeferredKey {
 
 /// Writes the channel had no room for, the last write per row: a pin's last upsert, delete or end, a lapsed agent's
 /// record's last upsert or delete, a window's last upsert or delete, a window set's last upsert per account, a
-/// cooldown's last upsert or delete per scope, an overage, credits or account state per account, an affinity row's last
-/// upsert or delete per key, a pool's last round per account, a model week hour's last sum, a model's pair's last fact,
-/// one round purge, one hour purge, one stale-window sweep, and every rekey in order. A rekey closes the rows before it
-/// into a segment of their own, so a pin's write dated after a resolution never lands ahead of the rekey that moved its
-/// rows. A round may land on either side of the pin writes held beside it: a mark is read back only for the pin and the
-/// epoch its row names.
+/// cooldown's last upsert or delete per scope, an overage, credits, organization or account state per account, an
+/// affinity row's last upsert or delete per key, a pool's last round per account, a model week hour's last sum, a
+/// model's pair's last fact, one round purge, one hour purge, one stale-window sweep, and every rekey in order. A rekey
+/// closes the rows before it into a segment of their own, so a pin's write dated after a resolution never lands ahead
+/// of the rekey that moved its rows. A round may land on either side of the pin writes held beside it: a mark is read
+/// back only for the pin and the epoch its row names.
 #[derive(Default)]
 struct Deferred {
     /// Oldest first: each closed segment's rows and the rekey that closed it.
@@ -6317,6 +6372,9 @@ fn rows_of(write: StateWrite) -> Result<Vec<(DeferredKey, StateWrite)>, Box<Reke
             },
             write,
         ),
+        StateWrite::SetOrganization { ref account_id, .. } => {
+            one(DeferredKey::Organization(account_id.clone()), write)
+        }
         StateWrite::ShedRound {
             ref pool_id,
             ref account_id,

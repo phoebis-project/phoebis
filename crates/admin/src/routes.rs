@@ -1823,8 +1823,9 @@ async fn pairing_confirm(
                     return refusal;
                 }
             };
-            // An identity is permanent: `bump_lifecycle` clears credentials but never the binding, so a slot
-            // stays with the upstream account it was first paired to. Moving a slot elsewhere means deleting it.
+            // The binding to the upstream account is permanent: `bump_lifecycle` clears credentials but never the
+            // binding, so a slot stays with the upstream account it was first paired to, and its organization follows
+            // the upstream's answers. Moving a slot elsewhere means deleting it.
             if row
                 .identity
                 .as_ref()

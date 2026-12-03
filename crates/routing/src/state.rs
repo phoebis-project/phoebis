@@ -440,6 +440,13 @@ pub enum StateWrite {
     Rekey(RekeyWrite),
     /// A pair's fact as an observation closed it, in place of the one the pair held.
     ReplaceThinkingBinding(ThinkingBindingRow),
+    /// The organization that an upstream answer taught for an account with a stored identity, written into that
+    /// identity, fenced by the incarnation.
+    SetOrganization {
+        account_id: String,
+        incarnation: u64,
+        organization: String,
+    },
     /// A pool's shedding round on an account: the round's time, which replaces the pool's previous one on the account
     /// so the dwell survives a restart. The marks travel on the pin rows the round writes beside it.
     ShedRound {
@@ -1650,6 +1657,11 @@ pub struct RoutingState {
     /// that key's dated form once a resolution moved it. A placement of the agent reads the record in place of a fresh
     /// session's figures. Written through and loaded at the start.
     lapsed_agents: HashMap<PinKey, LapsedAgentRow>,
+    /// The organization that an upstream answer named last for each account, by account id, with the incarnation it
+    /// was learned under: what each snapshot carries in place of the stored identity's. Kept in memory, since the
+    /// routing writer stores the value in an account's stored identity, and an account with no identity learns it
+    /// again at its first answer behind a restart.
+    learned_organizations: HashMap<String, (u64, String)>,
     /// The ledger's last-answered spend per pool member and budgeted period, by `(pool_id, account_id, period)`;
     /// memory only.
     member_spend: HashMap<(String, String, BudgetPeriod), MemberSpend>,
@@ -1925,6 +1937,7 @@ impl RoutingState {
                 .into_iter()
                 .map(|record| (record.key(), record))
                 .collect(),
+            learned_organizations: HashMap::new(),
             member_spend: HashMap::new(),
             model_week_hours,
             next_epoch,
@@ -2569,13 +2582,45 @@ impl RoutingState {
         }
     }
 
+    /// Keeps `organization` as the one that the upstream's answers named last for the account's holder of
+    /// `incarnation`, in place of the entry that the id held.
+    pub(crate) fn learn_organization(
+        &mut self,
+        account_id: &str,
+        incarnation: u64,
+        organization: &str,
+    ) {
+        self.learned_organizations.insert(
+            account_id.to_string(),
+            (incarnation, organization.to_string()),
+        );
+    }
+
+    /// The learned organizations by account id, with the incarnation that each was learned under.
+    pub(crate) fn learned_organizations(&self) -> HashMap<String, (u64, String)> {
+        self.learned_organizations.clone()
+    }
+
+    /// The learned organizations whose account `snapshot` holds under the incarnation that each was learned under. Each
+    /// other entry leaves the state here, since its account left the registry or was created again under its id.
+    pub(crate) fn learned_organizations_in(
+        &mut self,
+        snapshot: &RegistrySnapshot,
+    ) -> HashMap<String, (u64, String)> {
+        self.learned_organizations
+            .retain(|account_id, (incarnation, _)| {
+                snapshot.holder(account_id, *incarnation).is_some()
+            });
+        self.learned_organizations.clone()
+    }
+
     /// Whether a move of `model`'s session between the two accounts drops the blocks that the other account produced.
     /// The pair's own fact stands above each other reading. With none, the two accounts' organization ids in `snapshot`
-    /// decide: two accounts of two organizations read bound where the model holds a bound fact for any pair, two
-    /// accounts of one organization where the model holds a bound fact with the end user's reason, and a pair with an
-    /// account that holds no stored id where the model holds a bound fact for any pair. For a model that
-    /// `BOUND_THINKING_MODELS` lists, two accounts of two organizations read bound with no fact of any pair. `false`
-    /// for each other model with no facts.
+    /// decide, each the one that the upstream's answers named last, else the stored identity's: two accounts of two
+    /// organizations read bound where the model holds a bound fact for any pair, two accounts of one organization where
+    /// the model holds a bound fact with the end user's reason, and a pair with an account of no known organization
+    /// where the model holds a bound fact for any pair. For a model that `BOUND_THINKING_MODELS` lists, two accounts of
+    /// two organizations read bound with no fact of any pair. `false` for each other model with no facts.
     pub fn bound(
         &self,
         snapshot: &RegistrySnapshot,

@@ -382,9 +382,10 @@ impl Store {
         Ok(())
     }
 
-    /// Binds the slot to an upstream account, once. A slot keeps the identity it was first paired with
-    /// across disconnects, so re-pairing restores access to that same upstream account instead of moving
-    /// the slot to another one; a second identity is `Stale` rather than an overwrite.
+    /// Binds the slot to an upstream account, once. A slot keeps the upstream account it was first paired with across
+    /// disconnects, so re-pairing restores access to that same upstream account instead of moving the slot to another
+    /// one, and a second identity is `Stale` rather than an overwrite. The identity's organization takes one more
+    /// write, the routing writer's, which follows the organization that the upstream's answers name.
     pub fn set_identity(&self, id: &str, identity: &Identity) -> Result<(), StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
         let current: Option<Option<String>> = conn
@@ -1030,6 +1031,25 @@ pub(crate) fn set_state_if_generations_on(
         )
         .optional()?;
     Ok(revision.map(|revision| (revision as u64, before)))
+}
+
+/// Writes `organization` into the stored identity of the holder of `incarnation` and changes no other member of it. A
+/// row of another holder and a row with no identity take nothing. The write moves `revision` and `updated_at`, as each
+/// write of the row does, since the registry's readers tell a changed row by its revision.
+pub(crate) fn set_organization_on(
+    conn: &rusqlite::Connection,
+    now: i64,
+    id: &str,
+    incarnation: u64,
+    organization: &str,
+) -> Result<(), StoreError> {
+    conn.prepare_cached(
+        "UPDATE accounts SET identity_json = json_set(identity_json, '$.organization_uuid', ?3), \
+         revision = revision + 1, updated_at = ?4 \
+         WHERE id = ?1 AND incarnation = ?2 AND identity_json IS NOT NULL",
+    )?
+    .execute(params![id, incarnation as i64, organization, now])?;
+    Ok(())
 }
 
 /// The revision bump for a write that changes a dispatch input without touching the account row itself.

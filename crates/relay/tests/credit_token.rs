@@ -15,7 +15,7 @@ use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_routing::{DecisionRecord, FactValue, RouterEvent};
-use phoebis_store::{Failover, NewBundle, Secret};
+use phoebis_store::{Failover, Identity, NewBundle, Secret};
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 use tower::ServiceExt;
@@ -786,6 +786,149 @@ async fn a_token_whose_issuer_was_replaced_under_its_id_is_cut() {
     assert!(
         !holds(&last_message(&up), TOKEN),
         "the account now under the issuer's id names nothing of the issuer's organization"
+    );
+    up.shutdown().await;
+}
+
+/// Two organization ids in the form the upstream's header gives them.
+const FIRST_ORGANIZATION: &str = "0a1b2c3d-4e5f-4a6b-8c7d-00000000000a";
+const SECOND_ORGANIZATION: &str = "0a1b2c3d-4e5f-4a6b-8c7d-00000000000b";
+
+/// The secret of the case's API-key account.
+const API_KEY: &str = "sk-ant-api03-CREDITKK";
+
+/// A plain answer whose head names `organization` as the one that served the request.
+fn answered_under(organization: &str) -> Respond {
+    json_200_with_headers(&[("anthropic-organization-id", organization)])
+}
+
+#[tokio::test]
+async fn an_answer_that_names_another_organization_than_the_stored_one_cuts_the_token_that_was_kept(
+) {
+    let up = upstream(refusal_stream(TOKEN)).await;
+    let h = harness(&up, &accounts(), pool()).await;
+    b_issues_the_token(&h).await;
+    set_organization(&h, "a", FIRST_ORGANIZATION).await;
+    set_organization(&h, "b", FIRST_ORGANIZATION).await;
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    assert!(
+        holds(&last_message(&up), TOKEN),
+        "both stored identities name the issuer's organization"
+    );
+
+    up.push_credential_rule(A, MESSAGES, answered_under(SECOND_ORGANIZATION));
+    assert_eq!(served(&h, bound_turn(&bound_body(""))).await.0, "a");
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    assert!(
+        !holds(&last_message(&up), TOKEN),
+        "a's answer named another organization than the issuer's"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_api_key_account_that_answered_once_under_the_issuers_organization_keeps_a_token_from_that_issuer(
+) {
+    let up = FakeUpstream::start(Vec::new()).await;
+    up.add_credential_rule(API_KEY, MESSAGES, json_200());
+    up.push_credential_rule(API_KEY, MESSAGES, rate_limited());
+    up.add_credential_rule(B, MESSAGES, json_200());
+    up.push_credential_rule(B, MESSAGES, refusal_stream(TOKEN));
+    let h = harness(&up, &[api_key("a", API_KEY, 0), oauth("b", B, 1)], pool()).await;
+    b_issues_the_token(&h).await;
+    set_organization(&h, "b", FIRST_ORGANIZATION).await;
+
+    up.push_credential_rule(API_KEY, MESSAGES, answered_under(FIRST_ORGANIZATION));
+    assert_eq!(served(&h, bound_turn(&bound_body(""))).await.0, "a");
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    assert!(
+        holds(&last_message(&up), TOKEN),
+        "the API-key account's answer named the issuer's organization"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_header_value_that_is_no_uuid_leaves_the_stored_organization() {
+    let up = upstream(refusal_stream(TOKEN)).await;
+    let h = harness(&up, &accounts(), pool()).await;
+    b_issues_the_token(&h).await;
+    set_organization(&h, "a", FIRST_ORGANIZATION).await;
+    set_organization(&h, "b", FIRST_ORGANIZATION).await;
+
+    // A UUID's length in letters, so neither the length nor the digits pass for one.
+    up.push_credential_rule(
+        A,
+        MESSAGES,
+        answered_under("abcdefghijklmnopqrstuvwxyzabcdefghij"),
+    );
+    assert_eq!(served(&h, bound_turn(&bound_body(""))).await.0, "a");
+    assert_eq!(
+        served(&h, bound_turn(&bound_body(&credit_member())))
+            .await
+            .0,
+        "a"
+    );
+    assert!(
+        holds(&last_message(&up), TOKEN),
+        "a's stored identity still names the issuer's organization"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_answer_that_teaches_an_organization_writes_it_to_the_stored_identity_and_none_for_an_account_with_no_identity(
+) {
+    let up = FakeUpstream::start(Vec::new()).await;
+    up.add_credential_rule(A, MESSAGES, answered_under(SECOND_ORGANIZATION));
+    up.push_credential_rule(A, MESSAGES, rate_limited());
+    up.add_credential_rule(API_KEY, MESSAGES, answered_under(SECOND_ORGANIZATION));
+    let h = harness(&up, &[oauth("a", A, 0), api_key("k", API_KEY, 1)], pool()).await;
+    set_organization(&h, "a", FIRST_ORGANIZATION).await;
+    let stored = h
+        .store
+        .account("a")
+        .unwrap()
+        .expect("a is paired")
+        .identity
+        .expect("an OAuth account holds an identity");
+
+    assert_eq!(
+        served(&h, turn(&fresh_session(), None)).await.0,
+        "k",
+        "a's rate limit failed the turn over to k"
+    );
+    step_past_the_cooldown(&h);
+    assert_eq!(served(&h, turn(&fresh_session(), None)).await.0, "a");
+    // The shutdown serves the reports queued ahead of it and lands each write that the routing writer holds.
+    h.router.shutdown().await.unwrap();
+    assert_eq!(
+        h.store.account("a").unwrap().expect("a stands").identity,
+        Some(Identity {
+            organization_uuid: Some(SECOND_ORGANIZATION.into()),
+            ..stored
+        }),
+        "a's identity names the organization of its answer and keeps its account and its email"
+    );
+    assert_eq!(
+        h.store.account("k").unwrap().expect("k stands").identity,
+        None,
+        "an API-key account holds no identity to write"
     );
     up.shutdown().await;
 }

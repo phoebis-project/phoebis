@@ -384,6 +384,7 @@ async fn settings_and_system_show_effective_values_ledger_health_and_gaps_withou
             "ended",
             "head",
             "member_spend",
+            "organization",
             "overage",
             "pin_invalidated",
             "pin_released",

@@ -902,6 +902,11 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
             at: 1_000,
         },
         Report::MemberSpend(Vec::new()),
+        Report::Organization {
+            account_id: "a".into(),
+            incarnation: 1,
+            organization: ORGANIZATION.into(),
+        },
         Report::Overage {
             account_id: "a".into(),
             evidence: phoebis_routing::OverageEvidence {
@@ -952,6 +957,7 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
             | Report::Ended { .. }
             | Report::Head { .. }
             | Report::MemberSpend(_)
+            | Report::Organization { .. }
             | Report::Overage { .. }
             | Report::PinInvalidated { .. }
             | Report::PinReleased { .. }
@@ -965,6 +971,41 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
         reports.iter().map(Report::kind).collect::<Vec<_>>(),
         Report::KINDS,
         "every variant's kind is listed under the same spelling, in order, and the list names nothing else"
+    );
+}
+
+/// An organization id in the form the upstream's header gives it.
+const ORGANIZATION: &str = "0a1b2c3d-4e5f-4a6b-8c7d-00000000000a";
+
+#[tokio::test]
+async fn an_organization_reported_under_an_earlier_incarnation_changes_nothing() {
+    let store = seeded(&["a"]);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    store.delete_account("a", "test").unwrap();
+    insert_account_a(&store);
+    handle.reload().await.unwrap();
+    assert_eq!(handle.snapshot().incarnation("a"), Some(2));
+    let answered = |incarnation| Report::Organization {
+        account_id: "a".into(),
+        incarnation,
+        organization: ORGANIZATION.into(),
+    };
+
+    handle.report(answered(1)).await;
+    // An ask that the loop answers behind the report, and that builds no snapshot of its own.
+    handle.cooldowns().await.unwrap();
+    assert_eq!(
+        handle.snapshot().organization("a"),
+        None,
+        "the answer of the id's first holder names nothing of the second"
+    );
+    handle.report(answered(2)).await;
+    handle.cooldowns().await.unwrap();
+    assert_eq!(
+        handle.snapshot().organization("a"),
+        Some(ORGANIZATION),
+        "the present holder's answer is taken"
     );
 }
 

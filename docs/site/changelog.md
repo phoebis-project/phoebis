@@ -52,6 +52,10 @@ the first release, 0.1.0.
 - A request sent fast is no longer refused for a spent plan window: under `never` and `prefer_plan` a fresh fast request
   for a model with a week of its own is placed on a pool whose plan windows are spent. A move of a request sent fast can
   land on a sibling whose plan window is spent, so its cold pin leaves an account that is about to end.
+- The router learns an account's organization from the upstream's answers, so an account that is paired again or moves
+  to another organization is read under its present one, and an API-key account has an organization from its first
+  answer on. The cut of a credit token, the reading of what a move between two accounts drops and the claim of a limit
+  reset follow it. `GET /admin/system` lists the report kind `organization` under `router.dropped_reports`.
 
 ## 0.2.0
 

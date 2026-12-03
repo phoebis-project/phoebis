@@ -34798,6 +34798,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "ended": 0,
           "head": 0,
           "member_spend": 0,
+          "organization": 0,
           "overage": 0,
           "pin_invalidated": 0,
           "pin_released": 0,

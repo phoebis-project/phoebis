@@ -3123,6 +3123,7 @@ impl Relay {
             &ctx.admitted.trace.request_id,
         )
         .await;
+        self.report_organization(ctx.account, &head).await;
 
         // Heads the table reads a body for are drained within the bound. A body past the bound is classified from
         // the prefix the drain read as if it were the whole body, and keeps its reader for the rest should the
@@ -4361,6 +4362,27 @@ impl Relay {
             .await;
     }
 
+    /// Hands the routing task the organization that the head names for the leg's account. The common answer names the
+    /// one that the snapshot holds already, so the compare ahead of the send keeps it to one read and no mailbox slot.
+    async fn report_organization(&self, account: &AccountRow, head: &ResponseHead) {
+        let Some(organization) = head
+            .get("anthropic-organization-id")
+            .filter(|value| is_organization_id(value))
+        else {
+            return;
+        };
+        if self.router.snapshot().organization(&account.id) == Some(organization) {
+            return;
+        }
+        self.router
+            .report(Report::Organization {
+                account_id: account.id.clone(),
+                incarnation: account.incarnation,
+                organization: organization.to_string(),
+            })
+            .await;
+    }
+
     /// Only an OAuth head with the unified headers is evidence, and everything else changes nothing. A usage-based
     /// seat's overage family is its spend window against the monthly cap, so its head reports the share and the reset
     /// and never overage evidence.
@@ -5359,6 +5381,20 @@ fn decode_all(decoder: &mut dyn Decoder, raw: &[u8]) -> Result<Vec<u8>, Transpor
 fn is_event_stream(head: &ResponseHead) -> bool {
     head.get("content-type")
         .is_some_and(|v| starts_with_ignoring_case(v, "text/event-stream"))
+}
+
+/// The form the upstream gives an organization id: lowercase hex digits in groups of 8, 4, 4, 4 and 12 joined by
+/// hyphens, the spelling of a stored identity's id, so the compare with a stored id is exact.
+fn is_organization_id(value: &str) -> bool {
+    let mut groups = value.split('-');
+    [8, 4, 4, 4, 12].into_iter().all(|len| {
+        groups.next().is_some_and(|group| {
+            group.len() == len
+                && group
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+    }) && groups.next().is_none()
 }
 
 /// Every coded body is decoded for the forward and `content-encoding` dropped, whatever the caller accepts, so the
