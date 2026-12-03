@@ -520,7 +520,7 @@ const budgetReachedAt = (pool: PoolSeed | undefined, accountId: string, at: numb
  * spend cap is raised at 11:30:12. The Overflow workspace needs funding from 11:30:12, and research spends its day's
  * budget in the pool at 12:41:07, which a request with no pool never reads.
  */
-export function servable(pool: PoolSeed | undefined, accountId: string, atMs: number, model: string, fast: boolean): boolean {
+function servable(pool: PoolSeed | undefined, accountId: string, atMs: number, model: string, fast: boolean): boolean {
   const within = (from: number, to: number) => atMs >= from && atMs < to;
   if (accountId === 'secondary') return !within(clock(14, 2, 11), clock(14, 55));
   // Primary's two spans are its seed's cooldowns: a fast scope holds a fast request, a model scope that model.
@@ -1150,7 +1150,7 @@ interface StorySeed {
   guardrails?: GuardrailMatch[];
   /**
    * A row whose records the routing log writes by hand, where it derives each other row's. `STORY_IDS` holds these
-   * rows.
+   * rows. The client gate's two refusals on ci are among them and hold no record, since the gate writes no decision.
    */
   handWritten?: true;
   held?: CohortHold;
