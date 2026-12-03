@@ -47,8 +47,8 @@ the first release, 0.1.0.
   taken ahead of the upgrade is the way back.
 - A request no longer waits for a reset on a pinned account that cannot serve after it: a paused, unready or deleted
   account, or one that another obstacle holds past the reset, moves the request or answers it at once.
-- A request placed over a live pin on an account that cannot serve keeps the session's burn, so its retry behind a
-  client error books the session's own figures, where it booked the pool's median.
+- A request placed over a live pin on an account that its pool still lists and that cannot serve keeps the session's
+  burn, so its retry behind a client error books the session's own figures, where it booked the pool's median.
 - A request sent fast is no longer refused for a spent plan window: under `never` and `prefer_plan` a fresh fast request
   for a model with a week of its own is placed on a pool whose plan windows are spent. A move of a request sent fast can
   land on a sibling whose plan window is spent, so its cold pin leaves an account that is about to end.
