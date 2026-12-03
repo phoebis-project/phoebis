@@ -1377,6 +1377,11 @@ export function Toast({ onDone, queue }: { onDone: (id: number) => void; queue: 
   const toast = (
     <div className="toast" role="status">
       {showing.message}
+      {showing.kind === 'failure' && (
+        <button type="button" className="toast__dismiss" aria-label="Dismiss" onClick={() => done.current(showing.id)}>
+          <IconX size={14} />
+        </button>
+      )}
     </div>
   );
   return topmost === null ? toast : createPortal(toast, topmost);

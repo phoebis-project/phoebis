@@ -2102,6 +2102,19 @@ textarea.input {
   transform: translateX(-50%);
 }
 
+/* A failure's toast alone holds the control. It draws as its bare icon in the toast's ink, beside the message, and its
+   focus ring is the tree's own. */
+.toast__dismiss {
+  display: inline-grid;
+  place-items: center;
+  margin-left: 12px;
+  padding: 0;
+  color: inherit;
+  vertical-align: middle;
+  background: none;
+  border: 0;
+}
+
 .page-head {
   display: flex;
   align-items: flex-end;

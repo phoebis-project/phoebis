@@ -12160,6 +12160,12 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
     ok: recorded.calls.length === 1 && id === 'laptop' && sent !== undefined && outside.length === 0 && recorded.calls[0].answer?.id === 'laptop' && closed && toast === 'Key saved' && listed('laptop'),
     missing: [`calls ${recorded.calls.length}`, `id ${id}`, `outside [${outside.join()}]`, `answer ${recorded.calls[0]?.answer?.id ?? 'none'}`, `closed ${closed}`, `toast ${toast}`, `listed ${listed('laptop')}`],
   });
+  const confirmation = page.container.querySelector('.toast');
+  results.push({
+    name: "/keys a confirmation's toast holds no button",
+    ok: confirmation?.textContent === 'Key saved' && confirmation.querySelector('button') === null,
+    missing: [`toast ${confirmation?.textContent ?? 'none'}`, `buttons ${JSON.stringify([...(confirmation?.querySelectorAll('button') ?? [])].map((b) => b.getAttribute('aria-label')))}`],
+  });
   page.unmount();
 }
 {
@@ -33695,6 +33701,28 @@ await forView(['/', '/keys'], async () => {
     name: '/ two failures of different routes show in turn',
     ok: first.length === 1 && first[0].startsWith('/admin/dashboard failed') && next.length === 1 && next[0].startsWith('/admin/sessions failed'),
     missing: [JSON.stringify(first), JSON.stringify(next)],
+  });
+
+  outage = failCalls({ getOverview: '/admin/dashboard', listSessions: '/admin/sessions' }, 'ledger locked');
+  page = await mount('/', { now: CLOCK_ORIGIN });
+  await until(page, () => toasts(page).length > 0);
+  const beforePress = toasts(page);
+  const controls = [...(page.container.querySelector('.toast')?.querySelectorAll('button') ?? [])];
+  const controlNames = controls.map((b) => b.getAttribute('aria-label'));
+  controls[0]?.click();
+  await page.settle();
+  const afterPress = toasts(page);
+  outage.restore();
+  page.unmount();
+  results.push({
+    name: "/ a failure's toast holds a Dismiss control, and a press shows the queue's next failure with no step of the clock",
+    ok:
+      beforePress.length === 1 &&
+      beforePress[0].startsWith('/admin/dashboard failed') &&
+      JSON.stringify(controlNames) === JSON.stringify(['Dismiss']) &&
+      afterPress.length === 1 &&
+      afterPress[0].startsWith('/admin/sessions failed'),
+    missing: [JSON.stringify(beforePress), `controls ${JSON.stringify(controlNames)}`, JSON.stringify(afterPress)],
   });
 
   outage = failCalls({ getOverview: '/admin/dashboard' }, 'ledger locked');
