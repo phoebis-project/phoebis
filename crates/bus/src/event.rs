@@ -124,7 +124,7 @@ pub struct Usage {
 
 /// One entry of the type `advisor_message` in an answer's `usage.iterations`: a turn that the advisor's model served
 /// inside the answer. No top-level member of the usage block holds its counts.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AdvisorIteration {
     /// The entry's place in the list, counted from 0 over each entry of the list.
     pub place: u32,
