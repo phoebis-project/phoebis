@@ -6283,7 +6283,8 @@ struct Waiting {
 /// window still under it at the horizon) where a quarter of the time to the horizon capped at the dwell fires 56 (33),
 /// falsely fires on 1 window of 32 against 11, costs 170,044 tokens of rewrites and missed wall instants against
 /// 6,990,451, and fires 2 minutes before a wall instant the horizon's quarter misses and 159 minutes before another. A
-/// window inside its wait yields to the next.
+/// window inside its wait yields to the next. Neither test fires on a window whose prediction already reads 1.0 or
+/// more, which stands in no `waiting` list either, since a round has nothing left to save there.
 ///
 /// A 5-hour window whose age `young` names, under twice the pool's burn average, fires under neither test and yields to
 /// the next window as a waiting one does, since the burn average still carries the previous window's burst over the
@@ -6304,6 +6305,11 @@ fn trigger_of(
         if window == FIVE_HOUR && slow_down(pool) {
             let limit = ceiling(pool, window);
             let read = read?;
+            // A window that already reads spent has nothing left for a round to save: from there the spent rule decides
+            // each of its pins at the pin's next request.
+            if read.utilization >= 1.0 {
+                return None;
+            }
             over_since.filter(|since| now - since >= SLOW_DOWN_WAIT_MS)?;
             let projection = read.stretch_projection(now)?;
             let horizon = read.stretch_horizon();
@@ -6324,8 +6330,11 @@ fn trigger_of(
                 speed: Some(read.speed),
             });
         }
+        // A window that already reads spent has nothing left for a round to save: from there the spent rule decides
+        // each of its pins at the pin's next request.
         let projection = projections
             .get(window)
+            .filter(|projection| projection.predicted < 1.0)
             .filter(|projection| projection.at_horizon > projection.limit)?;
         if let Some(waits) = inside_wait(pool, window, stamp(window), wall_of(projection, now), now)
         {
@@ -6477,7 +6486,8 @@ fn reservation_marked(pin: &PinRow) -> bool {
 /// account's room has read under its reservation since `since` for the projection's wait,
 /// `min((reset - since) / 4, 2 * burn_average_ms)` with `reset` the 7-day window's, the cap alone where its reading
 /// names none, else the stamp and the wait while the room reads short inside it. The round reads its window's figures
-/// off the 7-day projection as a projection round does, so an account with no 7-day projection fires nothing.
+/// off the 7-day projection as a projection round does, so an account with no 7-day projection fires nothing, and
+/// neither does one whose 7-day prediction already reads 1.0 or more, as in `trigger_of`.
 fn reservation_trigger(
     pool: &PoolRow,
     projections: &BTreeMap<String, Projection>,
@@ -6486,9 +6496,13 @@ fn reservation_trigger(
     slowed: Option<&SlowDownRead>,
     now: i64,
 ) -> (Option<Trigger>, Option<Waiting>) {
-    let (Some(read), Some(projection)) =
-        (read.filter(|read| read.over()), projections.get(SEVEN_DAY))
-    else {
+    let (Some(read), Some(projection)) = (
+        read.filter(|read| read.over()),
+        // A spent week leaves a round nothing to save, as `trigger_of` reads it.
+        projections
+            .get(SEVEN_DAY)
+            .filter(|projection| projection.predicted < 1.0),
+    ) else {
         return (None, None);
     };
     if let Some(waits) = inside_wait(pool, SEVEN_DAY, since, projection.reset, now) {
@@ -6503,8 +6517,9 @@ fn reservation_trigger(
     )
 }
 
-/// What the heal check read when it cleared a mark: the healing projection, with the stretch and the threshold where
-/// the slow-down's test healed a 5-hour mark, else the line the projection read under.
+/// What the heal check read when it cleared a mark: the healing projection, with the stretch and the threshold where a
+/// 5-hour mark healed on its stretch, else the line the projection read at or under, and no figure where no test reads
+/// the window.
 pub(crate) enum Healed {
     Stretch {
         projection: f64,
@@ -6513,23 +6528,33 @@ pub(crate) enum Healed {
     },
     Projection {
         projection: f64,
-        /// The line the healing projection read under: 1.0 where the heal's horizon was bound to the wall, the
-        /// window's ceiling where it was bound to the span.
+        /// The line the healing projection read at or under: 1.0 where the heal's horizon was bound to the wall, the
+        /// window's ceiling where it was bound to the span or where the stretch test's projection of a 5-hour mark read
+        /// at or under it.
         limit: f64,
     },
+    /// No test reads the mark's window on the account any more: the account holds no reading of it, or no round reads
+    /// the account.
+    Unread,
 }
 
-/// Whether a marked pin's window reads back under the round's test at `now`, the test the window fires on. A 5-hour
-/// mark on a pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies
-/// nearer than the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
-/// projection at the reset less the threshold, or the prediction where that instant has passed, since no horizon lies
-/// ahead to price. Every other mark heals when the projection on its window at its horizon, on the achieved burn, reads
-/// under the round's limit for that horizon, strictly, since a reading at the line leaves the pin's next turn no room:
-/// the wall at the account's end or the window's own reset, where the quota left is lost, and the ceiling at the
-/// five-hour bound. On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no
-/// model week also stands while the account's 7-day room reads under its reservation, since a mark of the reservation's
-/// round would otherwise heal on the projection alone before its pin moved. `None` for a mark that stands or whose
-/// window the account has no read of.
+/// Whether a marked pin's window reads back at or under the round's test at `now`, the test the window fires on, so a
+/// mark heals in each state in which that test no longer fires. A 5-hour mark on a pool that slows its pins heals when
+/// the stretch reads at or under the threshold or the read's horizon lies nearer than the threshold, read here since
+/// the heal runs ahead of the selection's own read, and answers the demand's projection at the reset less the
+/// threshold, or the prediction where that instant has passed, since no horizon lies ahead to price. Where the stretch
+/// reads over the threshold with its horizon ahead, the mark heals when the stretch test's projection reads at or under
+/// the window's ceiling, the line that test fires over, and answers that projection with the ceiling as its limit.
+/// Every other mark heals when the projection on its window at its horizon, on the achieved burn, reads at or under the
+/// round's limit for that horizon, which the round's test passes only strictly over: the wall at the account's end or
+/// the window's own reset, where the quota left is lost, and the ceiling at the five-hour bound. On a pool that sheds
+/// on the Fable reservation, a `seven_day` mark on a pin whose model draws no model week also stands while the
+/// account's 7-day room reads under its reservation, since a mark of the reservation's round would otherwise heal on
+/// the projection alone before its pin moved. A mark heals with no figure (`Healed::Unread`) where no test reads its
+/// window on the account any more: the account holds no reading of the window, or no round reads the account, as for
+/// an API-key account, a usage-based seat, or under the stretch test an account whose tier the profile has not priced.
+/// A mark on a window that reads spent stands under both tests, since the spent rule decides its pin. `None` for a
+/// mark that stands.
 fn healed(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -6540,11 +6565,24 @@ fn healed(
     let window = pin.mark.as_ref()?.window.as_str();
     let tier = snapshot.priced_tier(&pin.account_id).unwrap_or_default();
     if window == FIVE_HOUR && slow_down(pool) {
-        let read = slow_down_of(state, snapshot, pool, &pin.account_id, tier, now)?;
+        let Some(read) = slow_down_of(state, snapshot, pool, &pin.account_id, tier, now) else {
+            return Some(Healed::Unread);
+        };
+        // A window that already reads spent has nothing left for a round to save: from there the spent rule decides
+        // each of its pins at the pin's next request.
+        if read.utilization >= 1.0 {
+            return None;
+        }
         // With the reset nearer than the threshold the slow-down alone holds the window to its reset, as the round's
         // test reads it, so the mark has nothing left to shed.
         if read.stretch_ms > read.threshold_ms && read.stretch_horizon() > now {
-            return None;
+            // A stretch record would carry a stretch over its threshold, which the routing log words as a reset nearer
+            // than the threshold, so this heal is recorded as the projection's.
+            let limit = ceiling(pool, window);
+            return read
+                .stretch_projection(now)
+                .filter(|projection| *projection <= limit)
+                .map(|projection| Healed::Projection { projection, limit });
         }
         return Some(Healed::Stretch {
             projection: read.stretch_projection(now).unwrap_or(read.utilization),
@@ -6552,7 +6590,7 @@ fn healed(
             threshold_ms: read.threshold_ms,
         });
     }
-    let projection = projection_of(
+    let Some(projection) = projection_of(
         state,
         snapshot,
         pool,
@@ -6561,9 +6599,13 @@ fn healed(
         window,
         now,
         BurnRead::Achieved,
-    )?;
-    // The projection's verdict first, so a mark it holds reads no reservation.
-    let heals = projection.at_horizon < projection.limit
+    ) else {
+        return Some(Healed::Unread);
+    };
+    // The projection's verdict first, so a mark it holds reads no reservation. A window that reads spent keeps its mark
+    // at a wall it reads exactly, as the stretch arm's does.
+    let heals = projection.predicted < 1.0
+        && projection.at_horizon <= projection.limit
         && !(window == SEVEN_DAY
             && model_week(&pin.model).is_none()
             && reservation_shedding(pool)
@@ -6591,7 +6633,7 @@ pub(crate) fn mark_cleared_of(
         limit: None,
     };
     match heal {
-        None => facts,
+        None | Some(Healed::Unread) => facts,
         Some(&Healed::Stretch {
             projection,
             stretch_ms,
@@ -9968,9 +10010,9 @@ impl Readings<'_> {
             .as_deref()
             .and_then(|id| self.member(id));
         if let Some(member) = member {
-            // The windows the round's trigger read, in its order, the first over its round's limit named by its
-            // utilization: the trigger's own comparison, strict, so the row never names a window no round would
-            // fire on.
+            // The windows the round's trigger read, in its order, the first whose projection reads over its round's
+            // limit named by its utilization: the comparison of the trigger's projection test, strict. A window that
+            // reads spent can stand in the row though no round fires on it, and its utilization says so.
             let limits = self
                 .candidates
                 .iter()

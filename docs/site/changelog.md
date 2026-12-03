@@ -68,6 +68,11 @@ the first release, 0.1.0.
   longer remembers, and one whose body spells the token twice or under an escaped key is answered `400 body_shape`. A
   request that reads no credit keeps the token toward the account that issued it where the router knows no organization
   for that account. An operator has nothing to change.
+- A shedding round no longer fires on a window that already reads spent, under the projection's test, the stretch's or
+  the Fable reservation's. On a pool with `migrate_when_spent` off a session on a spent window stays until the upstream
+  refuses it, where an earlier build marked and moved it. A marked session whose window is back at its line reads
+  healed: a mark clears where its window reads at its line, where it had to read under it, and where no test reads the
+  window on its account any more.
 
 ## 0.2.0
 

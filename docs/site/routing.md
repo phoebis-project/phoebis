@@ -718,42 +718,45 @@ needs no allowance on the sibling, so its cold pin moves.
 
 **Shed** With the pool's `load_shedding` on (the default), a request pinned to an account starts a shedding round there
 when one of the account's plan windows crosses its trigger. No round fires on a usage-based seat, whose old plan
-readings project nothing (see **The projection**, above). The windows are tested in the order `five_hour`, `seven_day`,
-then each model week a pin of the pool on the account draws, and the first that crosses fires and is the round's window.
-A weekly window, and the 5-hour window of a pool whose `slow_down` is off, crosses when the account's projection on it
-at the window's horizon reads over the line that horizon sets (see **The projection**, above), the wall where the
-horizon is the account's end or the window's own reset and the window's own ceiling at the five-hour bound, which on a
-weekly window at the default `weekly_ceiling` of 1.0 is the wall too, at a pinned selection and still reads over it at a
-pinned selection a wait later. The 5-hour window's horizon is its reset wherever its reading names one, so on a pool
-whose `slow_down` is off that window sheds only once its projection at the reset passes the wall. The wait is a quarter
-of the time from the first reading over the window's ceiling to the window's wall instant as that selection reads it,
-and at most twice `burn_average_seconds` (an hour at the default), the cap alone while the projection's burn reads
-nothing. A burst toward a near wall instant fires early and a slow climb waits, and one large turn's charge, which moves
-the prediction before the burn average has absorbed it, fires no round at the selection it lands on, since the wait
-starts there. Where the line is the wall, the time a window reads between the ceiling and the wall counts toward its
-wait, since the wait runs from the first reading over the ceiling, which holds for the 5-hour window and for a weekly
-window of a pool that sets `weekly_ceiling` under 1.0. The routing log's record of the selection names each projected
-window's wall instant beside its horizon, `wall_seven_day` beside `horizon_seven_day` for the week, and none where the
-window's burn reads nothing. The wait's stamp, the first reading over the ceiling, belongs to the window whose reset it
-was set under, so a reading whose reset lies an hour or more from that one, earlier or later, opens a new window whose
-wait starts at that reading, while a smaller move is the upstream's drift inside one window. The wait holds the round
-back and nothing else: the request is served as before, a mark already standing moves at its pin's next real request,
-and a window inside its wait yields to the next in the order. The 5-hour window of a pool whose `slow_down` is on
-crosses when the stretch the slow-down reads has stood over `slow_down_stretch_seconds` for its safety wait, and the
-round's horizon moves earlier by the threshold (see [Slow-down](#slow-down), below). No 5-hour round fires while the
-window is younger than twice `burn_average_seconds` (an hour at the default), whatever fired the trigger, because each
-session's burn average still carries the previous window's last half hour over the reset and the projection would apply
-that rate to a horizon of up to five hours. While the hold runs, the routing log's record of the selection reads the
-shed rule `no` with the window's age (`age_five_hour`) against the hold (`hold_five_hour`), the stamp and the wait keep
-running, a weekly window past its wait fires in the 5-hour window's place, and a standing mark still moves. The weekly
-windows take no hold, since the same burst after a weekly reset is a small share of a week over a weekly horizon. A
-weekly window's horizon lies five hours ahead at most, so at the default `weekly_ceiling` of 1.0 a weekly round fires
-where the window would reach its wall inside the next five hours, near its reset or days from it, when the gate also
-stops placing new sessions there. A round runs on an account at most once per `shed_dwell_seconds`, and a selection runs
-one round at most. The excess is the burn that, removed now, lands the fired window's projection at its horizon on the
-line it crossed, the wall or the window's own ceiling, and under the slow-down the demand's projection at the moved
-horizon on `five_hour_ceiling`. The round's target is the lesser of the excess and `shed_cap` (default 0.5) of the burn
-of the round's pins on that window, so the excess sets the amount and the cap bounds it.
+readings project nothing (see **The projection**, above). No round fires on a window that already reads spent, under the
+projection's test, the stretch's or the Fable reservation's, since a round has nothing left to save there. The spent
+rule decides each of the window's pins at the pin's next request, and with `migrate_when_spent` off a session stays
+until the upstream refuses it. The windows are tested in the order `five_hour`, `seven_day`, then each model week a pin
+of the pool on the account draws, and the first that crosses fires and is the round's window. A weekly window, and the
+5-hour window of a pool whose `slow_down` is off, crosses when the account's projection on it at the window's horizon
+reads over the line that horizon sets (see **The projection**, above), the wall where the horizon is the account's end
+or the window's own reset and the window's own ceiling at the five-hour bound, which on a weekly window at the default
+`weekly_ceiling` of 1.0 is the wall too, at a pinned selection and still reads over it at a pinned selection a wait
+later. The 5-hour window's horizon is its reset wherever its reading names one, so on a pool whose `slow_down` is off
+that window sheds only once its projection at the reset passes the wall. The wait is a quarter of the time from the
+first reading over the window's ceiling to the window's wall instant as that selection reads it, and at most twice
+`burn_average_seconds` (an hour at the default), the cap alone while the projection's burn reads nothing. A burst toward
+a near wall instant fires early and a slow climb waits, and one large turn's charge, which moves the prediction before
+the burn average has absorbed it, fires no round at the selection it lands on, since the wait starts there. Where the
+line is the wall, the time a window reads between the ceiling and the wall counts toward its wait, since the wait runs
+from the first reading over the ceiling, which holds for the 5-hour window and for a weekly window of a pool that sets
+`weekly_ceiling` under 1.0. The routing log's record of the selection names each projected window's wall instant beside
+its horizon, `wall_seven_day` beside `horizon_seven_day` for the week, and none where the window's burn reads nothing.
+The wait's stamp, the first reading over the ceiling, belongs to the window whose reset it was set under, so a reading
+whose reset lies an hour or more from that one, earlier or later, opens a new window whose wait starts at that reading,
+while a smaller move is the upstream's drift inside one window. The wait holds the round back and nothing else: the
+request is served as before, a mark already standing moves at its pin's next real request, and a window inside its wait
+yields to the next in the order. The 5-hour window of a pool whose `slow_down` is on crosses when the stretch the
+slow-down reads has stood over `slow_down_stretch_seconds` for its safety wait, and the round's horizon moves earlier by
+the threshold (see [Slow-down](#slow-down), below). No 5-hour round fires while the window is younger than twice
+`burn_average_seconds` (an hour at the default), whatever fired the trigger, because each session's burn average still
+carries the previous window's last half hour over the reset and the projection would apply that rate to a horizon of up
+to five hours. While the hold runs, the routing log's record of the selection reads the shed rule `no` with the window's
+age (`age_five_hour`) against the hold (`hold_five_hour`), the stamp and the wait keep running, a weekly window past its
+wait fires in the 5-hour window's place, and a standing mark still moves. The weekly windows take no hold, since the
+same burst after a weekly reset is a small share of a week over a weekly horizon. A weekly window's horizon lies five
+hours ahead at most, so at the default `weekly_ceiling` of 1.0 a weekly round fires where the window would reach its
+wall inside the next five hours, near its reset or days from it, when the gate also stops placing new sessions there. A
+round runs on an account at most once per `shed_dwell_seconds`, and a selection runs one round at most. The excess is
+the burn that, removed now, lands the fired window's projection at its horizon on the line it crossed, the wall or the
+window's own ceiling, and under the slow-down the demand's projection at the moved horizon on `five_hour_ceiling`. The
+round's target is the lesser of the excess and `shed_cap` (default 0.5) of the burn of the round's pins on that window,
+so the excess sets the amount and the cap bounds it.
 
 With `load_shedding` off no round runs and nothing is marked, and a mark already standing is released at the session's
 next request, which renews the pin in place. The destination gate, the reservations and the two ceilings on every move
@@ -865,18 +868,20 @@ or not, is replaced rather than renewed, with `cooldown` among its reasons: the 
 it, and the placement that takes its place on another account moves the session, its mark clearing as `moved`. The round
 on the account still runs, since a cooldown can hold one model alone. An unmarked pin never moves for utilization. A
 mark holds until the pin moves, is released or expires, or its account heals: when the account's projection on the
-marked window reads under the line its horizon sets (the wall at the account's end or the window's own reset, the
+marked window reads at or under the line its horizon sets (the wall at the account's end or the window's own reset, the
 window's own ceiling at the five-hour bound) at the pin's next request, or, for a mark the stretch made, when the
 stretch reads at or under `slow_down_stretch_seconds` or the window's reset, or the account's end where it comes first,
-lies nearer than it, the mark clears and the pin stays. On a pool that sheds on the Fable reservation, a `seven_day`
-mark on a pin whose model draws no model week heals only once the account's 7-day room also reads at or above its
-reservation, so a mark of the reservation's round stands while either test reads over and does not clear on the
-projection alone before its pin moves. A later round adds its marks beside the standing ones. `shed_dwell_seconds`
-(default 900) thus has two roles, the pause between two rounds on one account and the time a shed session keeps off the
-account that shed it. The marks live on the pins' rows in the registry, beside each account's last round, so a restart
-neither forgets a mark nor starts a fresh round inside the dwell. A held request does not survive one (the relay's open
-connection closes and the client retries), and the request log lists a request that the stop cut under
-`router_shutdown`.
+lies nearer than it, or the stretch test's projection reads at or under the window's ceiling, the mark clears and the
+pin stays. A mark also heals where no test reads its window on the account any more: the account holds no reading of the
+window, or it became a usage-based seat. A mark on a window that reads spent stands, and the spent rule decides its pin.
+On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no model week heals only
+once the account's 7-day room also reads at or above its reservation, so a mark of the reservation's round stands while
+either test reads over and does not clear on the projection alone before its pin moves. A later round adds its marks
+beside the standing ones. `shed_dwell_seconds` (default 900) thus has two roles, the pause between two rounds on one
+account and the time a shed session keeps off the account that shed it. The marks live on the pins' rows in the
+registry, beside each account's last round, so a restart neither forgets a mark nor starts a fresh round inside the
+dwell. A held request does not survive one (the relay's open connection closes and the client retries), and the request
+log lists a request that the stop cut under `router_shutdown`.
 
 **Warmth** A pin stays warm while its last refresh is younger than the cache TTL in force for it. A `main`, `subagent`
 or `compaction` request ([`x-claude-code-request-class`](client.md#claude_code_gateway_hint_headers)) refreshes it, and
@@ -931,22 +936,24 @@ and a failover's move adds its `cause`: for a cooldown its `scope` (`account`, `
 its `reason` (the cooldown row's own word, such as `rate_limit`) and its `window`, and for a mark the account's `state`
 and the state's `cause`. A failover with neither, a 401 whose refresh failed with a transient error the request could
 not wait out, carries none. A mark that clears records `mark_cleared` with the reason `healed` (the account's projection
-on the marked window read under its line again, the wall at the window's reset or the account's end and the window's own
-ceiling at the five-hour bound, which the event names as `limit`, or, for a mark the stretch made, its stretch under the
-threshold or the window's reset, or the account's end where it comes first, nearer than the threshold), `moved` or
-`released`. A reservation that leaves without the usage that would have replaced it records `reservation_expired`, with
-the relay's word for a request that ended without usage (`canceled`, `exhausted`, `refused` or `transport_error`) or
-`timeout` for a booking an hour old. A pin released without a move records `pin_expired` with `reasons`, every fact the
-selection found against the account: `attempted`, `budget` (the pinned member has reached one of its spend budgets),
-`budget_unknown` (the ledger is degraded and the pinned member carries a budget), `cooldown`, `deleted`, `expired`,
-`fast_credits` (a fast request's pinned account whose `fast_credits` row stands or whose usage credits the poll reads as
-unavailable) and `fast_rate_limit` (one whose `fast` row is the blocking row that stands latest), `overage`, `paused`,
-`spent`, `subscription_ended`, `unserved`, the account's state when it cannot serve (`disconnected`, `funding_required`
-until its retry is admitted, `reauth_required`, `unpaired`), or `released` when the selection found nothing else against
-the account, as with a move whose destination emptied. A pin whose creating request was answered 400, 403 or 404, or was
-bound to its account and ended at an authentication failure that marked nothing, with no cooldown or mark on the account
-and no other turn of the session renewing it meanwhile, records the single reason `client_error`: it never served, so
-the session's next request is placed afresh rather than moved.
+on the marked window read at or under its line again, the wall at the window's reset or the account's end and the
+window's own ceiling at the five-hour bound, which the event names as `limit`, the window's ceiling too for a 5-hour
+mark of a pool that slows its pins, or, for a mark the stretch made, its stretch at or under the threshold or the
+window's reset, or the account's end where it comes first, nearer than the threshold, or no test read the window on the
+account any more), `moved` or `released`. A reservation that leaves without the usage that would have replaced it
+records `reservation_expired`, with the relay's word for a request that ended without usage (`canceled`, `exhausted`,
+`refused` or `transport_error`) or `timeout` for a booking an hour old. A pin released without a move records
+`pin_expired` with `reasons`, every fact the selection found against the account: `attempted`, `budget` (the pinned
+member has reached one of its spend budgets), `budget_unknown` (the ledger is degraded and the pinned member carries a
+budget), `cooldown`, `deleted`, `expired`, `fast_credits` (a fast request's pinned account whose `fast_credits` row
+stands or whose usage credits the poll reads as unavailable) and `fast_rate_limit` (one whose `fast` row is the blocking
+row that stands latest), `overage`, `paused`, `spent`, `subscription_ended`, `unserved`, the account's state when it
+cannot serve (`disconnected`, `funding_required` until its retry is admitted, `reauth_required`, `unpaired`), or
+`released` when the selection found nothing else against the account, as with a move whose destination emptied. A pin
+whose creating request was answered 400, 403 or 404, or was bound to its account and ended at an authentication failure
+that marked nothing, with no cooldown or mark on the account and no other turn of the session renewing it meanwhile,
+records the single reason `client_error`: it never served, so the session's next request is placed afresh rather than
+moved.
 
 A placement that replaces a live pin and lands on another account is a move as well, recorded as `pin_migrated` with the
 reason the pin left its account for (`paused`, `disconnected`, `funding_required`, `reauth_required`, `unpaired`,
@@ -1089,16 +1096,17 @@ The handover to the round: with `load_shedding` on as well, the 5-hour window's 
 projection. The round fires when the stretch has read over `slow_down_stretch_seconds` at a pinned selection and still
 reads over at a pinned selection two minutes or more later, the safety wait, during which the slow-down already runs at
 the factor the stretch implies, so the wait costs no overrun and keeps one large turn's charge from firing a round on
-its own. The round's horizon is the reset less the threshold, and its excess is the demand's projection over
-`five_hour_ceiling` at that horizon, the burn whose removal brings the remaining sessions' stretch to the threshold
-exactly: the round removes only what the slow-down cannot cover, the slow-down covers the rest, and the pins that stay
-are slowed at the account's speed. When the reset is nearer than the threshold the moved horizon lies in the past, so no
-round fires however long the stretch reads and the slow-down alone holds the window to its reset. At the default
-threshold a round moves sessions only when the demand would pass the ceiling two and a half hours before the reset, so
-inside a window's last two and a half hours the slow-down alone holds the account, and a shorter threshold, one that
-moves sessions earlier, is a pool's own setting. A mark the stretch made heals when, at the pin's next request, the
-stretch reads at or under the threshold or the window's reset, or the account's end where it comes first, lies nearer
-than the threshold. The weekly windows keep the projection trigger on the achieved burn.
+its own. No round fires once the window reads spent. The round's horizon is the reset less the threshold, and its excess
+is the demand's projection over `five_hour_ceiling` at that horizon, the burn whose removal brings the remaining
+sessions' stretch to the threshold exactly: the round removes only what the slow-down cannot cover, the slow-down covers
+the rest, and the pins that stay are slowed at the account's speed. When the reset is nearer than the threshold the
+moved horizon lies in the past, so no round fires however long the stretch reads and the slow-down alone holds the
+window to its reset. At the default threshold a round moves sessions only when the demand would pass the ceiling two and
+a half hours before the reset, so inside a window's last two and a half hours the slow-down alone holds the account, and
+a shorter threshold, one that moves sessions earlier, is a pool's own setting. A mark the stretch made heals when, at
+the pin's next request, the stretch reads at or under the threshold, the window's reset, or the account's end where it
+comes first, lies nearer than the threshold, or the stretch test's projection reads at or under the ceiling. It stands
+while the window reads spent. The weekly windows keep the projection trigger on the achieved burn.
 
 The two switches are independent. With `slow_down` on and `load_shedding` off no round runs on any window and the
 slow-down holds the line to the cap, where the ceiling's margin absorbs what the cap cannot. The chain of last resorts

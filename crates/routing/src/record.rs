@@ -573,10 +573,11 @@ pub enum MoveCause {
     },
 }
 
-/// A mark the decision cleared: `healed` when the heal check found the window back under its test at the pin's request
-/// (the projection under its round's limit, or on a 5-hour mark of a pool that slows its pins the stretch at or under
-/// the threshold or the reset nearer than the threshold), `moved` when the pin left the account the mark was made on,
-/// `released` when the pool's load shedding was off at the pin's request.
+/// A mark the decision cleared: `healed` when the heal check found the window back at its test's line at the pin's
+/// request (the projection at or under its round's limit, or on a 5-hour mark of a pool that slows its pins the stretch
+/// at or under the threshold, the reset nearer than the threshold or the stretch test's projection at or under the
+/// ceiling) or found that no test reads the window on the account any more, `moved` when the pin left the account the
+/// mark was made on, `released` when the pool's load shedding was off at the pin's request.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct MarkClearedFacts {
     pub reason: &'static str,
@@ -584,14 +585,17 @@ pub struct MarkClearedFacts {
     pub marked_on: String,
     pub marked_window: String,
     /// The healing projection, on `healed`. Where the heal read the stretch it is the demand's at the reset less the
-    /// threshold, or the prediction where that instant has passed.
+    /// threshold, or the prediction where that instant has passed. `None` where no test reads the window on the
+    /// account any more.
     pub projection: Option<f64>,
-    /// The stretch and the pool's threshold the heal read, on a `healed` mark the stretch made. None otherwise.
+    /// The stretch and the pool's threshold the heal read, on a mark that healed on its stretch. None otherwise.
     pub stretch_ms: Option<i64>,
     pub threshold_ms: Option<i64>,
-    /// The line the healing projection read under, on a mark the projection healed: 1.0 where the heal's horizon
-    /// was bound to the wall, the window's ceiling where it was bound to the span. `None` where the heal read the
-    /// stretch, whose figures `stretch_ms` and `threshold_ms` carry, and under `moved` and `released`.
+    /// The line the healing projection read at or under, on a mark the projection healed: 1.0 where the heal's
+    /// horizon was bound to the wall, the window's ceiling where it was bound to the span or where the stretch test's
+    /// projection of a 5-hour mark read at or under it. `None` where the heal read the stretch, whose figures
+    /// `stretch_ms` and `threshold_ms` carry, where no test reads the window on the account any more, and under
+    /// `moved` and `released`.
     pub limit: Option<f64>,
 }
 

@@ -1342,6 +1342,37 @@ fn a_seven_day_room_under_the_fable_reservation_fires_a_round_past_the_wait_and_
 }
 
 #[test]
+fn a_spent_week_whose_room_reads_under_the_fable_reservation_fires_no_round() {
+    // `reserving_pool`'s pool with `migrate_when_spent` off, so the spent week moves no pin ahead of the shed rule.
+    let s = tiered(Pool {
+        strategy: Strategy::Pace,
+        members: vec![("a", 0), ("b", 1)],
+        shedding: Shedding {
+            fable_reservation_shedding: true,
+            burn_average_seconds: 600,
+            migrate_when_spent: false,
+            ..Shedding::default()
+        },
+        ..Pool::default()
+    });
+    // a's week reads spent, a room of nothing under the reservation of 0.25, and the Sonnet pins' 8 tokens a second
+    // take its projection past the ceiling. Neither the projection's test nor the reservation's fires, at the first
+    // selection or at the second a wait later.
+    let mut st = reserving(1.0, reserved_pins());
+    for at in [RESERVED_AT, RESERVATION_WAITED] {
+        let d = decide(&mut st, &s, &auxiliary(&s, "s3", at), &mut rng());
+        let shed = line(&d.record, "move:shed");
+        assert!(number(fact(shed, "projection_seven_day")) > 1.0);
+        assert!(
+            no_fact(shed, "trigger"),
+            "a spent week fires nothing at {at}: {:?}",
+            shed.facts
+        );
+        assert!(d.shed_round.is_none());
+    }
+}
+
+#[test]
 fn a_short_room_fires_no_round_with_the_fable_reservation_option_off_or_on_a_pool_that_ranks_by_priority(
 ) {
     let s = reserving_pool(Strategy::Pace, false);
@@ -1686,18 +1717,24 @@ fn a_reservation_fires_no_round_over_fable_pins_alone_and_stamps_no_dwell() {
 
 #[test]
 fn a_reservation_test_that_fires_nothing_over_fable_pins_alone_still_moves_a_standing_mark() {
+    // With `migrate_when_spent` off the spent rule moves no pin ahead of the shed rule.
     let s = tiered(slowing(Pool {
         strategy: Strategy::Pace,
         members: vec![("a", 0), ("b", 1)],
         shedding: Shedding {
             fable_reservation_shedding: true,
             burn_average_seconds: 600,
+            migrate_when_spent: false,
             ..Shedding::default()
         },
         ..Pool::default()
     }));
-    let mut st = reserving(
-        0.76,
+    // `reserving`'s state with a's poll reading its 5-hour window spent, resetting 20 minutes past the reservation's
+    // wait, which keeps f1's mark while its test fires nothing. The one poll carries the window, since a later sample
+    // lands no window that the newest clean poll lacked. b's Fable week reads a tenth beside its two windows, so b fits
+    // a Fable pin's move.
+    let mut st = loaded_with_hours(
+        vec![fable_hour("a", 99, 0.05)],
         vec![
             PinRow {
                 mark: Some(PinMark {
@@ -1710,46 +1747,43 @@ fn a_reservation_test_that_fires_nothing_over_fable_pins_alone_still_moves_a_sta
             },
             fable_burning("f2", "a", 1.0, RESERVATION_WAITED),
         ],
-    );
-    // a's 5-hour window reads 0.96, over the ceiling of 0.95, and resets 20 minutes past the reservation's wait, under
-    // the half-hour stretch threshold: the stretch reads over the threshold, which keeps f1's mark, while its test
-    // projects to an instant already past and fires nothing.
-    st.record_sample(
-        "a",
-        reserved_read(0.76, RESERVED_AT).with(
-            FIVE_HOUR,
-            WindowReading {
-                utilization: 0.96,
-                reset: Some(RESERVATION_WAITED + 20 * MINUTE),
-                observed_at: RESERVED_AT,
-                source: WindowSource::Poll,
-                plan: None,
-                tier: None,
-            },
-        ),
-        0,
-    );
-    // b's Fable week at a tenth beside `reserving`'s two windows, so b fits a Fable pin's move.
-    st.record_sample(
-        "b",
-        refreshing(
-            0.1,
-            RESERVED_AT + HOUR,
-            RESERVED_AT + 24 * HOUR,
-            RESERVED_AT,
-        )
-        .with(
-            SEVEN_DAY_FABLE,
-            WindowReading {
-                utilization: 0.1,
-                reset: Some(RESERVED_AT + 24 * HOUR),
-                observed_at: RESERVED_AT,
-                source: WindowSource::Poll,
-                plan: None,
-                tier: None,
-            },
-        ),
-        0,
+        reserving_pricer(),
+        vec![
+            (
+                "a",
+                reserved_read(0.76, RESERVED_AT).with(
+                    FIVE_HOUR,
+                    WindowReading {
+                        utilization: 1.0,
+                        reset: Some(RESERVATION_WAITED + 20 * MINUTE),
+                        observed_at: RESERVED_AT,
+                        source: WindowSource::Poll,
+                        plan: None,
+                        tier: None,
+                    },
+                ),
+            ),
+            (
+                "b",
+                refreshing(
+                    0.1,
+                    RESERVED_AT + HOUR,
+                    RESERVED_AT + 24 * HOUR,
+                    RESERVED_AT,
+                )
+                .with(
+                    SEVEN_DAY_FABLE,
+                    WindowReading {
+                        utilization: 0.1,
+                        reset: Some(RESERVED_AT + 24 * HOUR),
+                        observed_at: RESERVED_AT,
+                        source: WindowSource::Poll,
+                        plan: None,
+                        tier: None,
+                    },
+                ),
+            ),
+        ],
     );
     // f2's turn stamps the short room and the stretch over its threshold, so at f1's turn a wait later neither the
     // reservation's wait nor the slow-down's safety wait holds anything back.
@@ -18221,6 +18255,51 @@ fn a_model_week_over_its_ceiling_fires_a_round_that_marks_a_fable_pin_and_leaves
     );
 }
 
+#[test]
+fn a_model_week_that_already_reads_spent_fires_no_round_though_its_projection_passes_the_ceiling() {
+    let s = tiered(shedding_pool(Shedding::default()));
+    let model_pin = |session: &str, model: &str, burn: f64, warm: bool| PinRow {
+        model: model.into(),
+        lane: lane_key(model, "standard", "none", "-"),
+        ..burning(session, "a", burn, warm, T)
+    };
+    // The request is the Opus pin's, which draws no Fable week, so the spent week moves no pin ahead of the shed rule.
+    // The Fable pins' 0.06 / 3 of their week an hour take the week's 1.0 to 1.1 at its horizon five hours out.
+    let mut st = rounding(vec![
+        model_pin("o1", "claude-opus-5", 2.0, false),
+        model_pin("f1", "claude-fable-5", 4.0, true),
+        model_pin("f2", "claude-fable-5", 2.0, true),
+    ]);
+    st.record_sample(
+        "a",
+        with_fable(sample(0.1, 0.1, T - 500), 1.0, Some(T + 96 * HOUR)),
+        0,
+    );
+    st.record_sample(
+        "b",
+        with_fable(sample(0.1, 0.1, T - 500), 0.1, Some(T + 96 * HOUR)),
+        0,
+    );
+    let req = with_facts(
+        request(&s, Some("o1"), "claude-opus-5", true, &[], T),
+        Some("quota"),
+        false,
+        None,
+        &[],
+    );
+    past_the_wait(&mut st, &s, "p", "a", T);
+    let d = decide(&mut st, &s, &req, &mut rng());
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    let shed = line(&d.record, "move:shed");
+    assert!((number(fact(shed, "projection_seven_day_fable")) - 1.1).abs() < 1e-9);
+    assert!(
+        no_fact(shed, "trigger"),
+        "a spent week fires nothing: {:?}",
+        shed.facts
+    );
+    assert!(d.shed_round.is_none());
+}
+
 /// One warm Fable pin and two cold Opus pins on `a` with the request the Opus pin `o1`'s, `a`'s Fable week at 0.93 and
 /// `b`'s at `b_fable_week`. Both shared windows read 0.1 and project under the ceiling, and the Fable pin's 0.04 / 3
 /// of its week an hour takes `a`'s week to 0.9967 at its horizon five hours out.
@@ -25666,7 +25745,7 @@ fn a_mark_holds_past_the_dwell_heals_when_the_projection_reads_under_the_wall_an
 }
 
 #[test]
-fn a_mark_on_the_week_heals_when_the_seven_day_projection_reads_under_the_ceiling_and_stands_at_it()
+fn a_mark_on_the_week_heals_when_the_seven_day_projection_reads_at_the_ceiling_and_stands_over_it()
 {
     let s = tiered(shedding_pool(Shedding::default()));
     // s1 was marked on the week 963 seconds ago by a round whose 900 second dwell has passed.
@@ -25729,20 +25808,24 @@ fn a_mark_on_the_week_heals_when_the_seven_day_projection_reads_under_the_ceilin
     assert!(!marked(&st, "s1"));
     assert_eq!(d.record.outcome.kind, "renewed");
 
-    // The week at 0.95 with pins burning nothing projects 0.95, at the ceiling: the mark stands, since the heal reads
-    // strictly under, and the trigger, strictly over, fires no round, so the pin renews in place with its mark.
+    // The week at 0.95 with pins burning nothing projects 0.95, at the ceiling, where the trigger, strictly over, fires
+    // no round: the heal clears the mark with the ceiling as its limit.
     let mut st = state(0.0);
     st.record_sample("a", sample(0.1, 0.95, T - 500), 0);
     st.record_sample("b", sample(0.1, 0.1, T - 500), 0);
     let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
     assert_eq!(landed(d.result.clone()), ("a".into(), None));
-    assert!(d.record.pin.as_ref().is_some_and(|pin| pin.marked));
-    assert_eq!(d.record.outcome.mark_cleared, None);
+    let cleared = d
+        .record
+        .outcome
+        .mark_cleared
+        .as_ref()
+        .expect("the heal at the ceiling");
     assert_eq!(
-        pinned(&st, "s1").mark.as_ref().map(|m| m.at),
-        Some(marked_at),
-        "a projection at the ceiling heals nothing"
+        (cleared.reason, cleared.projection, cleared.limit),
+        ("healed", Some(0.95), Some(0.95))
     );
+    assert!(!marked(&st, "s1"));
     let shed = line(&d.record, "move:shed");
     assert_eq!(shed.verdict, "no");
     assert!((number(fact(shed, "projection_seven_day")) - 0.95).abs() < 1e-9);
@@ -25751,6 +25834,104 @@ fn a_mark_on_the_week_heals_when_the_seven_day_projection_reads_under_the_ceilin
         "a projection at the ceiling fires nothing: {:?}",
         shed.facts
     );
+
+    // The week at 0.96 projects just over the ceiling: the mark stands, and b, over the ceiling too, fits no pin, so
+    // the pin renews in place with its mark.
+    let mut st = state(0.0);
+    st.record_sample("a", sample(0.1, 0.96, T - 500), 0);
+    st.record_sample("b", sample(0.1, 0.96, T - 500), 0);
+    let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    assert_eq!(d.record.outcome.mark_cleared, None);
+    assert_eq!(
+        pinned(&st, "s1").mark.as_ref().map(|m| m.at),
+        Some(marked_at),
+        "a projection over the ceiling heals nothing"
+    );
+}
+
+#[test]
+fn a_mark_heals_with_no_figure_where_its_account_holds_no_reading_of_its_window_and_stands_over_its_limit(
+) {
+    let s = tiered(shedding_pool(Shedding::default()));
+    // s1 was marked on the week 963 seconds ago by a round whose 900 second dwell has passed, and both pins burn 2
+    // tokens a second.
+    let marked_at = T - 963_000;
+    let state = || {
+        let mut st = RoutingState::from_load(RoutingLoad {
+            pins: vec![
+                PinRow {
+                    mark: Some(PinMark {
+                        at: marked_at,
+                        on: "a".into(),
+                        window: SEVEN_DAY.into(),
+                        source: None,
+                    }),
+                    last_used_at: marked_at,
+                    ..burning("s1", "a", 2.0, false, T)
+                },
+                burning("s0", "a", 2.0, false, T),
+            ],
+            shed_rounds: vec![ShedRoundRow {
+                pool_id: "p".into(),
+                account_id: "a".into(),
+                incarnation: 1,
+                round_at: marked_at,
+            }],
+            ..RoutingLoad::default()
+        });
+        st.set_share(hourly_pricer());
+        st.record_sample("b", sample(0.1, 0.96, T - 500), 0);
+        st
+    };
+
+    // a's newest sample reads the 5-hour window alone, so no test reads the week the mark names.
+    let mut st = state();
+    let five_hour_alone = UtilizationSample {
+        observed_at: T - 500,
+        ..Default::default()
+    }
+    .with(
+        FIVE_HOUR,
+        WindowReading {
+            utilization: 0.1,
+            reset: None,
+            observed_at: T - 500,
+            source: WindowSource::Head,
+            plan: None,
+            tier: None,
+        },
+    );
+    st.record_sample("a", five_hour_alone, 0);
+    let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    let cleared = d
+        .record
+        .outcome
+        .mark_cleared
+        .as_ref()
+        .expect("the heal of a window no test reads");
+    assert_eq!(
+        (
+            cleared.reason,
+            cleared.marked_window.as_str(),
+            cleared.projection,
+            cleared.stretch_ms,
+            cleared.threshold_ms,
+            cleared.limit
+        ),
+        ("healed", "seven_day", None, None, None, None)
+    );
+    assert!(!marked(&st, "s1"));
+
+    // The week at 0.95 takes the pins' 0.04 / 6 an hour over the five hours to its horizon to 0.9833, over the
+    // ceiling: the mark stands, and b, over the ceiling, fits no pin, so the pin renews in place with its mark.
+    let mut st = state();
+    st.record_sample("a", sample(0.1, 0.95, T - 500), 0);
+    let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    assert_eq!(d.record.outcome.mark_cleared, None);
+    assert!(marked(&st, "s1"));
 }
 
 /// The replay's weight of a cache-read token against a cache-write token. A cached read costs a small fraction of a
@@ -29772,6 +29953,47 @@ fn a_round_under_the_slow_down_fires_on_the_stretch_after_the_safety_wait_and_no
 }
 
 #[test]
+fn a_slowing_pools_five_hour_window_that_reads_spent_fires_no_round_on_its_stretch_past_the_safety_wait(
+) {
+    // `stretch_pools`' pool with `migrate_when_spent` off, so the spent window moves no pin ahead of the shed rule.
+    let s = tiered(Pool {
+        strategy: Strategy::Pace,
+        members: vec![("a", 0), ("b", 1)],
+        shedding: Shedding {
+            migrate_when_spent: false,
+            ..Shedding::default()
+        },
+        slow_down: SlowDown {
+            slow_down: true,
+            slow_down_stretch_seconds: 1800,
+            slow_down_hold_seconds: 120,
+        },
+        ..Pool::default()
+    });
+    // a reads spent with its reset an hour out, so its stretch reads the hour to the reset and more, over the half hour
+    // threshold from the first read on, and the pins' 0.42 of the window an hour take the stretch test's projection
+    // past the ceiling.
+    let mut st = rounding(vec![
+        burning("s1", "a", 16.0, false, T),
+        burning("s2", "a", 14.0, false, T),
+        burning("s3", "a", 12.0, false, T),
+    ]);
+    st.record_sample("a", refreshing(1.0, T + HOUR, T + 72 * HOUR, T), 0);
+    st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T), 0);
+    for at in [T, T + MINUTE, T + 2 * MINUTE] {
+        let d = decide(&mut st, &s, &auxiliary(&s, "s3", at), &mut rng());
+        let shed = line(&d.record, "move:shed");
+        assert!(number(fact(shed, "stretch_ms")) > 1_800_000.0);
+        assert!(
+            no_fact(shed, "trigger"),
+            "a spent window fires nothing at {at}: {:?}",
+            shed.facts
+        );
+        assert!(d.shed_round.is_none());
+    }
+}
+
+#[test]
 fn a_stretch_rounds_renewal_names_the_five_hour_window_over_the_ceiling_short_of_the_wall() {
     let (_, s) = stretch_pools(1800);
     // Two pins burn 0.06 of a's 5-hour window an hour, which from 0.9 passes the ceiling 50 minutes in, 40 minutes
@@ -30323,6 +30545,70 @@ fn a_five_hour_mark_on_a_slowing_pool_heals_inside_the_threshold_before_the_rese
     assert_eq!(landed(d.result.clone()), ("a".into(), None));
     assert_eq!(d.record.outcome.mark_cleared, None);
     assert!(marked(&st, "s1"));
+}
+
+#[test]
+fn a_stretch_made_mark_heals_where_the_stretch_tests_projection_reads_at_the_ceiling_and_stands_over_it(
+) {
+    let (_, s) = stretch_pools(1800);
+    // a at the ceiling of 0.95 with its pins burning nothing reads a stretch of the two hours to its reset, over the
+    // threshold, and the stretch test's projection reads the reading itself, 0.95: the mark heals as a projection
+    // heal with the ceiling as its limit, and the pin renews.
+    let mut st = marked_s1(0.0, 0.0, 0.95);
+    let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    let cleared = d
+        .record
+        .outcome
+        .mark_cleared
+        .clone()
+        .expect("the heal at the ceiling");
+    assert_eq!(
+        (
+            cleared.reason,
+            cleared.marked_window.as_str(),
+            cleared.projection,
+            cleared.limit,
+            cleared.stretch_ms,
+            cleared.threshold_ms
+        ),
+        ("healed", "five_hour", Some(0.95), Some(0.95), None, None)
+    );
+    assert!(!marked(&st, "s1"));
+
+    // At 0.96 the stretch test's projection reads over the ceiling: the mark stands, and b at 0.96 fits no pin, so the
+    // pin renews in place with its mark.
+    let mut st = marked_s1(0.0, 0.0, 0.96);
+    st.record_sample("b", refreshing(0.96, T + 2 * HOUR, T + 72 * HOUR, T), 0);
+    let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
+    assert_eq!(landed(d.result.clone()), ("a".into(), None));
+    assert_eq!(d.record.outcome.mark_cleared, None);
+    assert!(marked(&st, "s1"));
+}
+
+#[test]
+fn a_stretch_made_mark_on_a_spent_window_stands_with_its_stretch_under_the_threshold_and_the_spent_rule_moves_it(
+) {
+    let (_, s) = stretch_pools(1800);
+    // a reads spent with its reset 20 minutes out and its pins burning nothing, so the stretch reads the 20 minutes to
+    // the reset, under the threshold of 30. The mark stands, and the spent rule moves the pin to b, which consumes the
+    // mark as moved.
+    let mut st = marked_s1(0.0, 0.0, 0.80);
+    // Observed at T, after `marked_s1`'s reading, since a reading lands only over an older one.
+    st.record_sample("a", refreshing(1.0, T + 20 * MINUTE, T + 72 * HOUR, T), 0);
+    let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
+    assert_eq!(
+        landed(d.result.clone()),
+        ("b".into(), Some(MigrateReason::Spent))
+    );
+    assert_eq!(
+        d.record
+            .outcome
+            .mark_cleared
+            .as_ref()
+            .map(|m| (m.reason, m.stretch_ms)),
+        Some(("moved", None))
+    );
 }
 
 #[test]
