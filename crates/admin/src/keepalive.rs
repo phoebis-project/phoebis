@@ -22,7 +22,8 @@ use crate::AdminState;
 /// outside every pool lists under its own id), and the probes of those hours.
 #[derive(serde::Serialize, ToSchema)]
 pub(crate) struct KeepaliveOverview {
-    /// The agents holding a recipe, by the mod's lifecycle word `busy`, `idle` or `parked`.
+    /// The agents holding a recipe, by the mod's lifecycle word `busy`, `idle` or `parked`. A busy agent of a session
+    /// whose lease ran out with no report counts in none.
     #[schema(value_type = crate::openapi::AgentCountsView)]
     pub agents: phoebis_session_engine::AgentCounts,
     /// The times the keepalive engine found it had missed bus events.

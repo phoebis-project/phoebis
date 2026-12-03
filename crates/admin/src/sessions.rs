@@ -182,7 +182,8 @@ pub(crate) struct Session {
     pub keepalive: SessionKeepalive,
     /// Main's lifecycle word read off the session engine's state and the cache warming's cause, whether or not a recipe
     /// stands: `busy`, `idle`, `parked`, `registered`, `released` or `unknown`, where `registered` is a main busy
-    /// awaiting a real request since the mod registered it or started it again. Null where no mod reports the session.
+    /// awaiting a real request since the mod registered it or started it again. An agent that the mod last reported
+    /// busy reads `unknown` once its session's lease has run out with no report. Null where no mod reports the session.
     #[schema(example = "busy")]
     pub lifecycle: Option<String>,
     /// The seconds since main's last presence report, null before the first one.
@@ -302,7 +303,8 @@ pub(crate) struct AgentContext {
     pub move_drop_cost: Option<f64>,
     /// The agent's lifecycle word read off the session engine's state and the cache warming's cause: `busy`, `idle`,
     /// `parked`, `registered`, `released` or `unknown`, where `registered` is an agent busy awaiting a real request
-    /// since the mod registered it or started it again. Null where no mod reports it.
+    /// since the mod registered it or started it again. An agent that the mod last reported busy reads `unknown` once
+    /// its session's lease has run out with no report. Null where no mod reports it.
     #[schema(example = "idle")]
     pub lifecycle: Option<String>,
 }

@@ -699,7 +699,8 @@ Each family means what its entry below says, the text a `# HELP` line would hold
   each refused domain check among them, and a 401 and a refused domain check under the key `-`. The 401 of a socket
   request that no token admits counts under the code `socket_token_unknown`, though the answer's header reads
   `auth_missing`.
-- `phoebis_keepalive_agents` reads the agents the keepalive engine retains, one series per state.
+- `phoebis_keepalive_agents` reads the agents the keepalive engine retains, one series per state. A busy agent of a
+  session whose lease ran out with no report stands in no series.
 - `phoebis_keepalive_probes_total` counts the keepalive engine's probes, by outcome and pool.
 - `phoebis_keepalive_skipped_total` counts the due probes the keepalive engine withheld, by pool and recipe state.
 - `phoebis_ledger_behind_refusals_total` counts the requests answered `ledger_behind` because the ledger's writer

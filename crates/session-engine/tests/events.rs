@@ -4,8 +4,8 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use common::*;
 use phoebis_ledger::{list_routing_log, Direction, LogKinds, RoutingLogFilter, RoutingLogRow};
 use phoebis_session_engine::{
-    events_router, AgentState, CompanionState, Lifecycle, Reason, RecipeState, SessionCaps,
-    SessionFacts, EVENTS_PATH,
+    events_router, AgentState, CompanionState, Lifecycle, Reason, RecipeState, RecipeView,
+    SessionCaps, SessionFacts, EVENTS_PATH,
 };
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
@@ -333,9 +333,15 @@ async fn a_lapsed_lease_marks_the_session_unattended_and_a_same_instance_start_r
         "the lapse leaves the session unattended, and the mod re-registers"
     );
     // A silent companion says nothing about the recipe: the views keep reading the reason the recipe's own last
-    // probe left.
+    // probe left. Main's word turns `unknown`, since nothing reports its state any more.
     assert_eq!(r.view("main").cause, reason);
-    assert_eq!(r.engine.recipes(), armed);
+    assert_eq!(
+        r.engine.recipes(),
+        vec![RecipeView {
+            agent_state: Lifecycle::Unknown,
+            ..armed[0].clone()
+        }]
+    );
     assert_eq!(
         r.event(json!({"event": "heartbeat"})).await.unwrap_err(),
         refusal("instance_ended", 409)

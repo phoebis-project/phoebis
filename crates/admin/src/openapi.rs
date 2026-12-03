@@ -330,6 +330,7 @@ pub(crate) struct RecipeViewSchema {
     pub agent_id: String,
     /// The agent's lifecycle word: `busy`, `idle`, `parked`, `registered`, `released` or `unknown`, where
     /// `registered` is a record busy awaiting a real request since the mod registered it or started it again.
+    /// An agent that the mod last reported busy reads `unknown` once its session's lease has run out with no report.
     #[schema(example = "busy")]
     pub agent_state: String,
     /// The engine's own reason, shown beside the state (the keepalive page's five states).

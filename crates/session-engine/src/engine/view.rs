@@ -15,7 +15,8 @@ use crate::warming::guard::Guard;
 use crate::warming::view::{AgentCounts, KeepaliveSummary, RecipeState};
 
 /// An agent's lifecycle as the views word it: the engine's five states, and `Registered` for a record that is
-/// busy awaiting a real request since it registered or started again.
+/// busy awaiting a real request since it registered or started again. A busy record of a session whose lease ran out
+/// reads `Unknown` until the mod reports again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Lifecycle {
@@ -28,9 +29,11 @@ pub enum Lifecycle {
 }
 
 impl Lifecycle {
-    /// The agent's word, read off its state and its reason together, so every view words one record alike.
-    fn of(agent: &Agent, warming: &AgentWarming) -> Lifecycle {
+    /// The agent's word, read off its state and its reason together, so every view words one record alike. A busy
+    /// agent of a session whose lease ran out (`silent`) reads `Unknown`, since nothing reports its state any more.
+    fn of(agent: &Agent, warming: &AgentWarming, silent: bool) -> Lifecycle {
         match agent.state {
+            AgentState::Busy if silent => Lifecycle::Unknown,
             AgentState::Busy if warming.reason == Reason::AwaitingRequest => Lifecycle::Registered,
             AgentState::Busy => Lifecycle::Busy,
             AgentState::Idle => Lifecycle::Idle,
@@ -51,7 +54,7 @@ pub struct RecipeView {
     pub account_id: Option<String>,
     pub agent_id: String,
     /// The agent's lifecycle word, `registered` for a record busy awaiting a real request since it registered or
-    /// started again.
+    /// started again, and `unknown` for a busy record of a session whose lease ran out, until the mod reports again.
     pub agent_state: Lifecycle,
     pub cause: Reason,
     pub credited_today: u64,
@@ -96,6 +99,7 @@ pub struct SessionView {
 fn recipe_of(
     agent: &Agent,
     warming: &AgentWarming,
+    silent: bool,
     key_id: &str,
     session_id: &str,
     now: i64,
@@ -105,7 +109,7 @@ fn recipe_of(
     RecipeView {
         account_id: warming.account_id().map(str::to_owned),
         agent_id: agent.id.clone(),
-        agent_state: Lifecycle::of(agent, warming),
+        agent_state: Lifecycle::of(agent, warming, silent),
         cause: warming.reason,
         credited_today,
         deadline,
@@ -140,11 +144,14 @@ impl Engine {
                 companion_since: s.companion_since(),
                 key_id: key.0.clone(),
                 key_generation: s.key_generation,
-                keepalive: inner.warming.summary(key, s),
+                keepalive: inner.warming.summary(key, s, now),
                 lifecycles: s
                     .agents
                     .iter()
-                    .map(|(id, a)| (id.clone(), Lifecycle::of(a, inner.warming.held(key, id))))
+                    .map(|(id, a)| {
+                        let warming = inner.warming.held(key, id);
+                        (id.clone(), Lifecycle::of(a, warming, !s.attended_at(now)))
+                    })
                     .collect(),
                 presence_age_seconds: s.presence_age_seconds(now),
                 session_id: key.1.clone(),
@@ -163,13 +170,17 @@ impl Engine {
             .warming
             .with_agents(&inner.sessions)
             .filter(|(_, _, warming)| warming.last_real_at.is_some())
-            .map(|(key, a, warming)| recipe_of(a, warming, &key.0, &key.1, now))
+            .map(|(key, a, warming)| {
+                let silent = !inner.sessions.entries[key].attended_at(now);
+                recipe_of(a, warming, silent, &key.0, &key.1, now)
+            })
             .collect()
     }
 
     pub fn agent_counts(&self) -> AgentCounts {
+        let now = self.now();
         let inner = self.lock();
-        inner.warming.agent_counts(&inner.sessions)
+        inner.warming.agent_counts(&inner.sessions, now)
     }
 
     /// A closure the metrics renderer can call on every scrape without the ledger crate depending on this

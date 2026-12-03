@@ -501,6 +501,7 @@ Prometheus carries `phoebis_keepalive_agents`, the agents holding a recipe by th
 `phoebis_keepalive_chain_contradictions_total`, the [chain contradictions](#the-return-rate-by-idle-age) by client
 version, `phoebis_keepalive_probes_total` by pool and outcome (`landed`, `cold`, `failed` or `held`), and
 `phoebis_keepalive_skipped_total`, the withheld probes by pool and recipe state (see [Metrics](statistics.md#metrics)).
+A busy agent of a session whose lease ran out with no report stands in no series.
 
 ## In the console
 

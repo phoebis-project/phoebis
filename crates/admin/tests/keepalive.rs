@@ -577,7 +577,8 @@ async fn the_sessions_view_carries_the_companion_and_the_recipes() {
         recipe["next_probe_at"].as_i64()
     );
     assert_eq!(row["keepalive"]["cause"].as_str(), Some("scheduled"));
-    // Silent after the lease lapses: the recipe stays and the row says since when.
+    // Silent after the lease lapses: the recipe stays and the row says since when. Main, busy at the mod's last report,
+    // leaves the busy count, since nothing reports its state any more.
     parts
         .clock_cell
         .store(now + 91_000, std::sync::atomic::Ordering::SeqCst);
@@ -601,7 +602,7 @@ async fn the_sessions_view_carries_the_companion_and_the_recipes() {
             overview["limits"]["sessions"]["count"].as_u64(),
             overview["limits"]["agents"]["count"].as_u64()
         ),
-        (Some(1), Some(0), Some(1), Some(1))
+        (Some(0), Some(0), Some(1), Some(1))
     );
     let system = json(get(&parts.app, "/admin/system", Some(&cookie)).await).await;
     assert_eq!(system["keepalive"]["running_probes"].as_u64(), Some(0));

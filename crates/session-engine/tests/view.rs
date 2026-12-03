@@ -466,6 +466,39 @@ async fn a_parked_agent_with_a_recipe_counts_as_parked() {
     );
 }
 
+/// Main's real request arms its recipe, and the mod sends no report past the lease, so the tick behind it turns the
+/// session silent with main last reported busy. A view that words main off that report reads `busy` and counts it, and
+/// a summary that converts the reported state alone reads `busy` while the other two reads move. The count runs no
+/// sweep of its own, so a tick lapses the lease. The same-instance start is the mod's next report.
+#[tokio::test]
+async fn a_busy_agent_of_a_session_whose_lease_ran_out_reads_unknown_and_leaves_the_busy_count_until_the_next_report(
+) {
+    let mut r = rig(RigSpec::default()).await;
+    r.observe("main").await;
+    r.advance(r.lease_ms());
+    r.step().await;
+    let read = |r: &Rig| {
+        (
+            r.lifecycle("main"),
+            r.engine.agent_counts().busy,
+            serde_json::to_value(r.engine.sessions()[0].keepalive.state).unwrap(),
+        )
+    };
+    assert_eq!(
+        read(&r),
+        (Some(Lifecycle::Unknown), 0, json!("unknown")),
+        "{:?}",
+        r.engine.sessions()
+    );
+    r.reregister().await;
+    assert_eq!(
+        read(&r),
+        (Some(Lifecycle::Busy), 1, json!("busy")),
+        "{:?}",
+        r.engine.sessions()
+    );
+}
+
 /// Main's word stands on the row whether or not a recipe stands, so a registered main that reports `idle` before any
 /// request reads `idle` beside an empty summary. A state report leaves the reason at `AwaitingRequest`, so main's word
 /// reads `idle` here, where a word read from the reason alone would read `registered`.

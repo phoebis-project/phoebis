@@ -84,7 +84,8 @@ pub fn recipe_state(reason: Reason, paused: bool) -> RecipeState {
 }
 
 /// The state word of a session row's summary: the state of the agent whose recipe stands for the session, or `Ended`
-/// for a session whose own option holds the cache warming off, which holds no recipe.
+/// for a session whose own option holds the cache warming off, which holds no recipe. A busy agent of a session whose
+/// lease ran out reads `Unknown`, as its lifecycle word does.
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SummaryState {
@@ -119,6 +120,7 @@ pub struct KeepaliveSummary {
     pub agent_id: Option<String>,
     pub cause: Option<Reason>,
     pub last_guard: Option<Guard>,
+    /// The earliest due probe over the session's agents, whichever agent the summary names.
     pub next_probe_at: Option<i64>,
     pub state: Option<SummaryState>,
 }
@@ -158,7 +160,12 @@ impl AgentWarming {
 }
 
 impl WarmingState {
-    pub(crate) fn summary(&self, key: &SessionKey, session: &Session) -> KeepaliveSummary {
+    pub(crate) fn summary(
+        &self,
+        key: &SessionKey,
+        session: &Session,
+        now: i64,
+    ) -> KeepaliveSummary {
         let warming_of =
             |agent_id: &str| warming_ref(&self.agents, key, agent_id).expect(AGENT_HELD);
         // A session whose own option holds the warming off holds no recipe, so no agent stands for its
@@ -189,7 +196,10 @@ impl WarmingState {
                     .keys()
                     .filter_map(|id| warming_of(id).next_probe_at())
                     .min(),
-                state: summary.map(|(agent, _)| agent.state.into()),
+                state: summary.map(|(agent, _)| match agent.state {
+                    AgentState::Busy if !session.attended_at(now) => SummaryState::Unknown,
+                    state => state.into(),
+                }),
             }
         } else {
             KeepaliveSummary {
@@ -215,13 +225,16 @@ impl WarmingState {
         })
     }
 
-    pub(crate) fn agent_counts(&self, sessions: &SessionsState) -> AgentCounts {
+    /// Counts each agent that holds a recipe by the state the mod reported: a parked agent apart from the busy and the
+    /// idle ones, and a busy agent of a session whose lease ran out in none, since nothing reports its state any more.
+    pub(crate) fn agent_counts(&self, sessions: &SessionsState, now: i64) -> AgentCounts {
         let mut counts = AgentCounts::default();
-        for (_, agent, _) in self
+        for (key, agent, _) in self
             .with_agents(sessions)
             .filter(|(_, _, warming)| warming.holds_recipe())
         {
             match agent.state {
+                AgentState::Busy if !sessions.entries[key].attended_at(now) => {}
                 AgentState::Busy => counts.busy += 1,
                 AgentState::Idle => counts.idle += 1,
                 AgentState::Parked => counts.parked += 1,

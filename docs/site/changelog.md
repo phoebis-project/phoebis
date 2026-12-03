@@ -12,6 +12,8 @@ the first release, 0.1.0.
   upgrade is the way back.
 - The routing log lists an agent's first report to the router as an event of the kind `agent_registered`, with the
   session, the agent and the key.
+- An agent of a session whose lease ran out with no report reads `unknown` where it read `busy` or `registered`, and the
+  busy count of the Cache warming overview leaves it out, until the mod reports again.
 
 ## 0.2.0
 

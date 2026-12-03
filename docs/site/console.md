@@ -1580,7 +1580,9 @@ base and the depth, and where the list holds the base with both pins live, wheth
 another and the base's account. A click on the badge scrolls to the base's row where the list holds it. Status reads
 main's lifecycle word as a badge with its sentence on hover: `busy`, `idle`, `parked` with the park's kind and its
 deadline or wake time on hover, `registered` for a session whose main the mod registered or started again with no real
-request of it reaching the router since, `released` or `unknown`. A finished session reads `finished`, and a session no
+request of it reaching the router since, `released` or `unknown`. An agent that the mod last reported busy, a registered
+main among them, reads `unknown` once its session's [lease](keepalive.md#the-mod) has run out with no report and until
+the mod reports again, and counts as no busy agent in that time. A finished session reads `finished`, and a session no
 mod reports, or one whose main the engine holds no record of, reads `unreported` in the muted ink. Under the word, a
 companion session reads `seen 9s ago` while the mod reports, or `silent 2h 18m` in the warning ink once it went silent,
 with the companion's sentence and the instant on hover. Agents counts the session's agents less the ones the mod
@@ -1595,9 +1597,8 @@ an account reads no badge. A session whose requests name state that its account 
 skill, carries the badge `bound` on its row and on each such line of its Agents table. Its hover opens with the full
 term, Account-bound, and says that a shedding round leaves the session's pin out and that the router keeps the pin on
 that account while that state binds it. The bind's rules are on [Selection](routing.md#selection). While a Model or an
-Account filter stands,
-that column's "+N" takes the accent tone where one of the agents it names matches every Agents filter. A row with no
-account reads a dash.
+Account filter stands, that column's "+N" takes the accent tone where one of the agents it names matches every Agents
+filter. A row with no account reads a dash.
 
 Requests counts the session's client requests the retention keeps under its key, the ones the router refused before any
 account was asked left out, with its last request's age under it and the instant on hover, and "View in requests" lists

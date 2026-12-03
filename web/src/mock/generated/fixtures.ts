@@ -33429,7 +33429,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "next_probe_at": null,
             "state": null
           },
-          "lifecycle": "registered",
+          "lifecycle": "unknown",
           "presence_age_seconds": null,
           "forked_from": null,
           "fork_depth": null
