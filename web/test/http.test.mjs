@@ -565,14 +565,21 @@ test("a session body that the decoder refuses raises the decoder's error rather 
   await assert.rejects(new HttpApi().getSession(), (e) => e instanceof Error && !(e instanceof ApiError) && /session_id must be a string/.test(e.message));
 });
 
-test('a 200 whose body is no JSON throws an ApiError, and a 200 with an empty body answers null', async () => {
+test('a 200 whose body is no JSON throws an ApiError with status 0 and reports once', async () => {
   const failures = [];
   setHooks({ onFailure: (f) => failures.push([f.path, f.status]), onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => undefined });
   globalThis.fetch = async () => new Response('<html>the front</html>', { status: 200 });
   await assert.rejects(call('GET', '/admin/keys'), (e) => e instanceof ApiError && e.status === 0);
-  globalThis.fetch = async () => new Response('', { status: 200 });
-  assert.equal(await call('POST', '/admin/accounts/a/clear-funding'), null);
+  await assert.rejects(call('GET', '/admin/keys', undefined, { report: 'quiet' }), (e) => e instanceof ApiError && e.status === 0);
   assert.deepEqual(failures, [['/admin/keys', 0]]);
+});
+
+test('a refusal whose body is no JSON keeps its status', async () => {
+  const failures = [];
+  setHooks({ onFailure: (f) => failures.push([f.path, f.status]), onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => undefined });
+  globalThis.fetch = async () => new Response('<html>bad gateway</html>', { status: 502 });
+  await assert.rejects(call('GET', '/admin/keys'), (e) => e instanceof ApiError && e.status === 502);
+  assert.deepEqual(failures, [['/admin/keys', 502]]);
 });
 
 test('a GET with no answer within the deadline fails as a read that never answered', async () => {

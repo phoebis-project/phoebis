@@ -219,9 +219,10 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
   if (unparsed) {
     // A front ahead of the router can answer 2xx with a page of its own. That is no answer of the router, so it fails
     // as one that never answered, with status 0, and the login's outage card, which draws the status, meets no 2xx.
-    const message = `${method} ${path} answered ${response.status} with a body that is no JSON`;
-    if (!silent) reportFailure({ message, path, status: 0 });
-    throw new ApiError(0, message, null, path);
+    // The notice draws the route beside the report's message, and a page draws the error's message on its own.
+    const answered = `answered ${response.status} with a body that is no JSON`;
+    if (!silent) reportFailure({ message: answered, path, status: 0 });
+    throw new ApiError(0, `${method} ${path} ${answered}`, null, path);
   }
   return parsed as T;
 }
