@@ -226,7 +226,11 @@ export const decodeVerification = (v: unknown): { ok: boolean; status: number } 
 
 export function decodePairingSession(v: unknown): PairingSession {
   const p = rec(v);
-  return { authorizeUrl: str(p.authorization_url), expiresAt: isoOr(p.expires_at, epoch), id: str(p.id), redirectUri: str(p.redirect_uri), state: new URL(str(p.authorization_url), 'http://x').searchParams.get('state') ?? '' };
+  const authorizeUrl = str(p.authorization_url);
+  // The http base makes a relative link fail the compare, as an http: or a javascript: link does.
+  const link = new URL(authorizeUrl, 'http://x');
+  if (link.protocol !== 'https:') throw new Error('authorization_url must be an https URL');
+  return { authorizeUrl, expiresAt: isoOr(p.expires_at, epoch), id: str(p.id), redirectUri: str(p.redirect_uri), state: link.searchParams.get('state') ?? '' };
 }
 
 export function decodePairingConfirmed(v: unknown): PairingConfirmed {

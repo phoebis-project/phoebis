@@ -10,11 +10,13 @@ createApiReference('#app', {
   withDefaultFonts: false,
   authentication: { preferredSecurityScheme: 'bearer' },
   theme: 'default',
-  // The agent chat, the developer tools, the hosted client and the MCP generator each lead to a Scalar service.
+  // The agent chat, the developer tools, the hosted client and the MCP generator each lead to a Scalar service, and
+  // an analytics plugin of the package reports unless telemetry is off.
   agent: { disabled: true },
   hideClientButton: true,
   mcp: { disabled: true },
   showDeveloperTools: 'never',
+  telemetry: false,
   // The document's server is `/`, which the client's send label joins to a path as `//`.
   servers: [{ url: window.location.origin }],
 });

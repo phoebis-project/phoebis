@@ -3238,6 +3238,11 @@ test("a pairing's confirm decodes the account, the status and whether its first 
   assert.equal(d.decodePairingConfirmed({ account_id: 'business', first_poll_in_flight: false, status: 'confirmed' }).firstPollInFlight, false, 'the member is read, never assumed');
 });
 
+test('a pairing answer whose link is not https is refused', () => {
+  const wire = fixture('pairing_started');
+  assert.throws(() => d.decodePairingSession({ ...wire, authorization_url: wire.authorization_url.replace('https:', 'http:') }), /authorization_url/);
+});
+
 test('a session decodes its burn unit and window, and a pin the cost model cannot price reads no burn', () => {
   const rows = fixture('sessions').sessions;
   const wire = rows.find((s) => s.session_id === 's-fixture');
