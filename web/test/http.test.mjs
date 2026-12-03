@@ -210,7 +210,7 @@ test("a pool's pins are one GET under the pool's encoded id, and answer the body
   const body = JSON.parse(readFileSync(new URL('./fixtures/pool_pins.json', import.meta.url), 'utf8')).body;
   const calls = stub(() => answer(200, body));
   const pins = await new HttpApi().listPoolPins('team/a');
-  assert.deepEqual([calls.map((c) => [c.init.method ?? 'GET', c.url]), pins.length, pins[0].keyId], [[['GET', '/admin/pools/team%2Fa/pins']], 12, 'desktop']);
+  assert.deepEqual([calls.map((c) => [c.init.method ?? 'GET', c.url]), pins.length, pins[0].keyId], [[['GET', '/admin/pools/team%2Fa/pins']], 13, 'desktop']);
 });
 
 test('the accounts list is one GET, and no usage route is read', async () => {
@@ -416,7 +416,7 @@ test('the burn and rewrite reads send the range and the grouping and answer what
     [3_600, bodies['/admin/analytics/burn'].points.length, bodies['/admin/analytics/burn'].points[planned].five_hour_share, bodies['/admin/analytics/burn'].points[planned].seven_day_share],
     'both window shares read as the route answers them',
   );
-  assert.deepEqual([rewrites.moves, rewrites.points.length], [{ spent: 1 }, bodies['/admin/analytics/rewrites'].points.length]);
+  assert.deepEqual([rewrites.moves, rewrites.points.length], [{ cooldown: 1, spent: 1 }, bodies['/admin/analytics/rewrites'].points.length]);
   await api.getAnalyticsBurn(range, 'user_agent', { accountIds: ['primary'], userAgentGroups: ['a,1', 'b'] });
   const filtered = new URL(calls[2].url, 'http://x');
   assert.deepEqual(

@@ -1827,7 +1827,7 @@ test('the burn series decodes each point with its instant, both token sides, and
     fableEquivalentByTier: wire.fable_equivalent_by_tier,
     fiveHourEquivalentByTier: wire.five_hour_equivalent_by_tier,
     fiveHourShare: wire.five_hour_share,
-    group: 'business',
+    group: 'runway-plan',
     modelWeekShare: wire.model_week_share,
     planUsd: wire.plan_usd,
     sevenDayShare: wire.seven_day_share,
@@ -1871,7 +1871,7 @@ test('the rewrite series decodes with the moves by reason over the range', () =>
   const rewrites = d.decodeRewrites(body);
   assert.equal(rewrites.points.length, body.points.length);
   assert.deepEqual(rewrites.points[0], { at: new Date(body.points[0].at).toISOString(), rewriteTokens: 0 });
-  assert.deepEqual(rewrites.moves, { spent: 1 });
+  assert.deepEqual(rewrites.moves, { cooldown: 1, spent: 1 });
   // The reasons are the route's own names, so one the console does not label yet stays a key of its own.
   assert.deepEqual(d.decodeRewrites({ moves: { later_reason: 2, shed: 3 }, points: [] }).moves, { later_reason: 2, shed: 3 });
 });
@@ -1999,7 +1999,7 @@ test('a decision record decodes its six blocks and the completion', () => {
   assert.deepEqual(r.walk[5].facts[0], { accountId: null, key: 'depth', unit: 'count', value: 1 });
   assert.deepEqual(r.walk[1].facts[0], { accountId: 'business', key: 'standing', unit: null, value: 'eligible' });
   assert.deepEqual([r.outcome.kind, r.outcome.accountId, r.outcome.rung], ['placed', 'business', { depth: 1, prefixTokens: 31200, rung: 'static' }]);
-  assert.deepEqual(r.outcome.pinWritten, { action: 'created', epoch: 16, hashesStamped: true, lane: 'claude-sonnet-5|standard|none|-', refreshStamped: true });
+  assert.deepEqual(r.outcome.pinWritten, { action: 'created', epoch: 20, hashesStamped: true, lane: 'claude-sonnet-5|standard|none|-', refreshStamped: true });
   assert.deepEqual(r.outcome.pinEvents, [{ kind: 'pin_created', reason: null }]);
   assert.equal(r.outcome.completion.hit, true);
   assert.deepEqual(r.outcome.completion.cacheMapWritten, [{ accountId: 'business', depth: 1, prefixTokens: 31200, tier: 'message', ttlMs: 300_000 }]);

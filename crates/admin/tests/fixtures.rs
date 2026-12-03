@@ -563,6 +563,80 @@ async fn every_route_is_captured_and_holds_its_shape() {
             trial_ends_at: None,
         },
     ).unwrap();
+    // A Max 20x account whose 5-hour window reads past its pool's ceiling at the capture, the first member of the pool
+    // `runway`, so the session fixtures carry a bounded runway. Paired on the seed's two bound tokens with its tier
+    // named ahead of the router's start, as `slowed-plan` is, so the snapshot the router loads holds it and the mirror
+    // counts no pairing of it.
+    store
+        .insert_account(&AccountRow {
+            label: "Runway plan".into(),
+            identity: Some(Identity {
+                account_uuid: "00000000-0000-4000-8000-000000000015".into(),
+                email: "runway@example.invalid".into(),
+                organization_uuid: Some("00000000-0000-4000-8000-000000000016".into()),
+            }),
+            state_cause: StateCause::Paired,
+            ..AccountRow::for_tests("runway-plan", AccountKind::Oauth)
+        })
+        .unwrap();
+    store
+        .commit_credentials(
+            "runway-plan",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new(access_token),
+                refresh_token: Some(Secret::new(refresh_token)),
+                issued_at: common::NOW,
+                expires_at: common::NOW + 3_600_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
+    store.set_profile(
+        "runway-plan",
+        r#"{"account":{"uuid":"r","email":"runway@example.invalid","display_name":"Runway"},"organization":{"uuid":"w","name":"Runway Org","organization_type":"claude_max","billing_type":"stripe_subscription","rate_limit_tier":"default_claude_max_20x","has_extra_usage_enabled":false}}"#,
+        &SubscriptionRow {
+            tier: Some("default_claude_max_20x".into()),
+            since: None,
+            trial_ends_at: None,
+        },
+    ).unwrap();
+    // The second member of the pool `runway`, which its key's session fails over from, since an account stands in one
+    // pool alone. Paired as `runway-plan` is, with no profile: no answer on it carries usage, so no figure reads its
+    // plan.
+    store
+        .insert_account(&AccountRow {
+            label: "Spare plan".into(),
+            identity: Some(Identity {
+                account_uuid: "00000000-0000-4000-8000-000000000017".into(),
+                email: "spare@example.invalid".into(),
+                organization_uuid: Some("00000000-0000-4000-8000-000000000018".into()),
+            }),
+            state_cause: StateCause::Paired,
+            ..AccountRow::for_tests("spare-plan", AccountKind::Oauth)
+        })
+        .unwrap();
+    store
+        .commit_credentials(
+            "spare-plan",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new(access_token),
+                refresh_token: Some(Secret::new(refresh_token)),
+                issued_at: common::NOW,
+                expires_at: common::NOW + 3_600_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
     // `business` and `direct` read bound on `claude-fable-5`, the model of `s-dropped` and of no other pin, so that pin's
     // move to `direct` drops the thinking it holds of `business` and the pin fixtures carry a drop's size and cost, two
     // members that no other seed gives a value. Stored ahead of the router's start, which loads the pairs once.
@@ -2420,6 +2494,22 @@ async fn every_route_is_captured_and_holds_its_shape() {
         }),
     )
     .await;
+    // Its project is a directory below its repository's root, so its row carries a root apart from the project, where
+    // `s1` reports one path for both.
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &key_secret,
+        j!({
+            "protocol": 1,
+            "event": "session_facts",
+            "session_id": "s9-quiet",
+            "instance_id": "i-quiet",
+            "sequence": 2,
+            "project": "/home/dev/work/harbor/web",
+            "repository_root": "/home/dev/work/harbor"
+        }),
+    )
+    .await;
     parts.keepalive.observe(Event::RequestObserved(RequestObserved {
         request_id: "k-quiet".into(),
         origin: Origin::Client,
@@ -2455,6 +2545,82 @@ async fn every_route_is_captured_and_holds_its_shape() {
         fallback_digest: None,
         cache_marker: false,
     }));
+    // `s5-released`: a companion session registered nine minutes back on a clock stepped there, whose one subagent took
+    // a pin on `business` and was released a minute later, as the mod reports an agent whose work ended. Main holds no
+    // pin, so the released agent's pin stands for the row, which reads ended, and the pin placed nine minutes back
+    // reads cold. The release is the companion's last report, so the next sweep finds its lease lapsed and the row
+    // reads silent since that report. Its id sorts after `s1`, so the pool's pins keep their places, and its pin stands
+    // inside the pool's TTL at the capture's instant. The subagent's id is no wider than the `agent` heading of the
+    // router's status screen, which renders the captured rows, so that screen's columns keep their widths.
+    let released_agent = "c9d4";
+    let registered_at = now - 540_000;
+    let released_at = now - 480_000;
+    parts
+        .clock_cell
+        .store(registered_at, std::sync::atomic::Ordering::SeqCst);
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &key_secret,
+        j!({
+            "protocol": 1,
+            "event": "session_start",
+            "session_id": "s5-released",
+            "instance_id": "i-released",
+            "sequence": 1
+        }),
+    )
+    .await;
+    let subagent_started = common::report_as_the_mod(
+        &parts.keepalive,
+        &key_secret,
+        j!({
+            "protocol": 1,
+            "event": "agent_start",
+            "session_id": "s5-released",
+            "instance_id": "i-released",
+            "sequence": 2,
+            "agent_id": released_agent
+        }),
+    )
+    .await;
+    let answer = parts
+        .router
+        .select(phoebis_routing::SelectRequest {
+            agent_id: released_agent.into(),
+            parent_agent_id: Some("main".into()),
+            candidates: sonnet_on("business"),
+            now: registered_at,
+            received_at: registered_at,
+            ..asked(&parts, key_generation, "r-released", 1, Some("s5-released"))
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(&answer.result, phoebis_routing::SelectResult::Selected(_)),
+        "the released subagent's one member answers a selection"
+    );
+    drop(answer);
+    parts
+        .clock_cell
+        .store(released_at, std::sync::atomic::Ordering::SeqCst);
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &key_secret,
+        j!({
+            "protocol": 1,
+            "event": "state",
+            "session_id": "s5-released",
+            "instance_id": "i-released",
+            "sequence": 3,
+            "agent_id": released_agent,
+            "request_generation": subagent_started["request_generation"],
+            "state": "released"
+        }),
+    )
+    .await;
+    parts
+        .clock_cell
+        .store(now, std::sync::atomic::Ordering::SeqCst);
     // The route reads the stored sets, so the captured rows read landed ones.
     parts.keepalive.flush_persisted().await;
     parts.keepalive.observe(Event::RequestObserved(RequestObserved { request_id: "k1".into(), origin: Origin::Client, kind: Kind::Inference, key_id: Some("desktop".into()), key_generation, pool_id: Some("main".into()), session_id: Some("s1".into()), agent_id: Some("main".into()), parent_agent_id: None, instance_id: None, model: "claude-sonnet-5".into(), canonical_model: "claude-sonnet-5".into(), wire_model: "claude-sonnet-5".into(), stream: false, headers: vec![], body: bytes::Bytes::from(r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}"#), body_capture_hours: 0, shape: RequestShape::default(), static_hash: None, boundaries: Vec::new().into(), marked: Vec::new().into(), client: phoebis_bus::ClientFacts::default(), auto_mode: None, fork: phoebis_bus::Fork::default(), presented_retired: false, rotation_at: None, guardrail_id: None, guardrails: Vec::new(), received_at: now, fallback_digest: None, cache_marker: false }));
@@ -3063,7 +3229,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
     // `slowed-plan`, so the pool fixtures carry the switch on and the account fixtures a slowed account. Its TTL of two
     // hours keeps the account's pin, placed a minute before the routing log's hour, through the capture, and its label
     // sorts after Main's, so `main` stays the list's first pool. Its key `tablet` holds that pin.
-    let response = post(app, "/admin/pools", r#"{"id":"slowed","label":"Slowed","strategy":"priority","affinity_ttl_seconds":7200,"slow_down":true,"slow_down_stretch_seconds":600,"slow_down_hold_seconds":60,"members":[{"account_id":"slowed-plan","priority":0}]}"#, Some(&cookie)).await;
+    let response = post(app, "/admin/pools", r#"{"id":"slowed","label":"Slowed","strategy":"priority","affinity_ttl_seconds":7200,"slow_down":true,"slow_down_stretch_seconds":600,"slow_down_hold_seconds":60,"five_hour_ceiling":0.95,"burn_average_seconds":1800,"members":[{"account_id":"slowed-plan","priority":0}]}"#, Some(&cookie)).await;
     assert_eq!(response.status(), 201, "the slowed pool is created");
     let tablet = json(
         post(
@@ -3079,8 +3245,40 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .as_str()
         .expect("a created key answers its secret once")
         .to_string();
-    let planted = crate::planted(access_token, refresh_token, &[&key_secret, &tablet_secret]);
+    // The pool `runway` over `runway-plan` and `spare-plan` with its 5-hour ceiling named, and its key `laptop`,
+    // created fourteen minutes back on a clock stepped there, so the key's generation stands apart from the capture's
+    // instant. The step stays inside the admin session's idle limit of fifteen minutes, so the cookie answers again at
+    // the capture's instant. The pool's label sorts after Main's and the key's after Desktop's, so `main` and `desktop`
+    // stay their lists' first rows.
+    let response = post(app, "/admin/pools", r#"{"id":"runway","label":"Runway","strategy":"priority","five_hour_ceiling":0.95,"members":[{"account_id":"runway-plan","priority":0},{"account_id":"spare-plan","priority":1}]}"#, Some(&cookie)).await;
+    assert_eq!(response.status(), 201, "the runway pool is created");
+    parts
+        .clock_cell
+        .store(now - 840_000, std::sync::atomic::Ordering::SeqCst);
+    let laptop = json(
+        post(
+            app,
+            "/admin/keys",
+            r#"{"id":"laptop","label":"Laptop","pool_id":"runway"}"#,
+            Some(&cookie),
+        )
+        .await,
+    )
+    .await;
+    parts
+        .clock_cell
+        .store(now, std::sync::atomic::Ordering::SeqCst);
+    let laptop_secret = laptop["secret"]
+        .as_str()
+        .expect("a created key answers its secret once")
+        .to_string();
+    let planted = crate::planted(
+        access_token,
+        refresh_token,
+        &[&key_secret, &tablet_secret, &laptop_secret],
+    );
     let tablet_generation = parts.store.api_key("tablet").unwrap().unwrap().created_at;
+    let laptop_generation = parts.store.api_key("laptop").unwrap().unwrap().created_at;
     mirror_caught_up(&parts, baseline).await;
     // The seeds of a marked, a dropped, a bound and a fast pin, the members no other seed gives a value. The four pins
     // sit under `desktop` on `business`, placed 26 hours back on a clock stepped there: outside the trailing day the
@@ -3313,6 +3511,259 @@ async fn every_route_is_captured_and_holds_its_shape() {
     parts
         .clock_cell
         .store(now, std::sync::atomic::Ordering::SeqCst);
+    // `s-laptop`: the key's one session, placed on `spare-plan` a minute after the key and failed over to `runway-plan`
+    // a second later, as `s-moved` is, so the ledger holds two placements of its main at or after the key's generation.
+    // The cooldown ends 30 seconds in, and a reload's purge on a clock stepped past its end drops it, so no account
+    // answer carries it.
+    let laptop_placed_at = now - 780_000;
+    let laptop_turn = |request_id: &str, attempt: u32, account: &str, at: i64| {
+        let snapshot = parts.router.snapshot();
+        let laptop_row = snapshot
+            .key("laptop")
+            .expect("the laptop key is in the snapshot")
+            .clone();
+        phoebis_routing::SelectRequest {
+            key_id: "laptop".into(),
+            key_generation: laptop_generation,
+            attempt,
+            candidates: phoebis_routing::resolve(
+                &snapshot,
+                &laptop_row,
+                "claude-sonnet-5",
+                "claude-sonnet-5",
+            )
+            .expect("the runway pool allows claude-sonnet-5")
+            .into_iter()
+            .filter(|c| c.account_id == account)
+            .collect(),
+            now: at,
+            received_at: laptop_placed_at,
+            ..asked(
+                &parts,
+                key_generation,
+                request_id,
+                attempt,
+                Some("s-laptop"),
+            )
+        }
+    };
+    let source = parts
+        .router
+        .select(laptop_turn("r-laptop", 1, "spare-plan", laptop_placed_at))
+        .await
+        .unwrap();
+    let source_pin = match &source.result {
+        phoebis_routing::SelectResult::Selected(selection) => selection.pin.clone(),
+        other => panic!("the laptop session's first member answers a selection, not {other:?}"),
+    };
+    drop(source);
+    parts
+        .clock_cell
+        .store(laptop_placed_at + 500, std::sync::atomic::Ordering::SeqCst);
+    let spare = parts.router.snapshot();
+    let spare_row = spare
+        .account("spare-plan")
+        .expect("the spare account is in the snapshot");
+    parts
+        .router
+        .report(phoebis_routing::Report::Cooldown {
+            account_id: "spare-plan".into(),
+            row: phoebis_store::CooldownRow {
+                account_id: "spare-plan".into(),
+                scope: CooldownScope::Account,
+                until: laptop_placed_at + 30_000,
+                set_at: 0,
+                reason: "rate_limit".into(),
+                window: "five_hour".into(),
+                source_request_id: Some("r-laptop".into()),
+                incarnation: spare_row.incarnation,
+                spend_share: None,
+            },
+            refused_share: None,
+            pin: source_pin,
+            incarnation: spare_row.incarnation,
+            lifecycle_generation: spare_row.lifecycle_generation,
+            credential_generation: spare.credential_generation("spare-plan").unwrap_or(1),
+        })
+        .await;
+    let landing = parts
+        .router
+        .select(phoebis_routing::SelectRequest {
+            attempted: vec!["spare-plan".into()],
+            ..laptop_turn("r-laptop", 2, "runway-plan", laptop_placed_at + 1_000)
+        })
+        .await
+        .unwrap();
+    let laptop_pin = match &landing.result {
+        phoebis_routing::SelectResult::Selected(selection) => {
+            assert_eq!(
+                (selection.account.id.as_str(), selection.trace.moved),
+                ("runway-plan", Some("cooldown")),
+                "the laptop session's next attempt lands on the sibling as the failover's landing"
+            );
+            selection
+                .pin
+                .clone()
+                .expect("a session's selection holds a pin")
+        }
+        other => panic!("the sibling answers the laptop session's landing, not {other:?}"),
+    };
+    drop(landing);
+    parts.clock_cell.store(
+        laptop_placed_at + 31_000,
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    parts.router.reload().await.unwrap();
+    // Its later turn, renewed at its answer's end with usage, so the row's burn is decayed to the read, and a token
+    // count the client sent behind it, so the session's newest request is the count and its last turn reads earlier.
+    let laptop_turn_at = now - 420_000;
+    parts
+        .router
+        .report(phoebis_routing::Report::PinRenewed {
+            pin: laptop_pin,
+            now: laptop_turn_at + 900,
+            usage: Some(phoebis_routing::PinUsage {
+                input: 9_000,
+                ..phoebis_routing::PinUsage::default()
+            }),
+            keepalive: false,
+            cache_ttl_ms: 300_000,
+            fast: false,
+            turn_end: phoebis_routing::RenewalEnd::Turn,
+            thinking_tokens: None,
+            input_transformations: None,
+        })
+        .await;
+    parts
+        .clock_cell
+        .store(now, std::sync::atomic::Ordering::SeqCst);
+    // `runway-plan`'s 5-hour window at 0.97 with the reset two hours out, past the pool's ceiling, read after the
+    // session's turn and ahead of no selection of the account, so the pin's runway to the ceiling reads 0 and bounded.
+    parts
+        .router
+        .report(phoebis_routing::Report::Sample {
+            account_id: "runway-plan".into(),
+            sample: phoebis_routing::UtilizationSample {
+                observed_at: now - 120_000,
+                ..Default::default()
+            }
+            .with(
+                phoebis_routing::FIVE_HOUR,
+                phoebis_routing::WindowReading {
+                    utilization: 0.97,
+                    reset: Some(now + 7_200_000),
+                    observed_at: now - 120_000,
+                    source: phoebis_routing::WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+            incarnation: 1,
+            source_request_id: None,
+        })
+        .await;
+    let laptop_request = |id: &str, at: i64| RequestRecord {
+        pool_id: Some("runway".into()),
+        model: "claude-sonnet-5".into(),
+        canonical_model: "claude-sonnet-5".into(),
+        ..request(
+            laptop_generation,
+            id,
+            at,
+            "laptop",
+            "s-laptop",
+            200,
+            "succeeded",
+        )
+    };
+    parts.ledger.record(Record::Request {
+        request: RequestRecord {
+            attempts: 2,
+            ..laptop_request("r-laptop", laptop_placed_at)
+        },
+        attempts: vec![
+            AttemptRecord {
+                cooldown_scope: Some("account".into()),
+                cooldown_until: Some(laptop_placed_at + 30_000),
+                input_tokens: None,
+                output_tokens: None,
+                cache_read_tokens: None,
+                cache_write_5m_tokens: None,
+                thinking_tokens: None,
+                stop_reason: None,
+                ..attempt(
+                    "r-laptop",
+                    1,
+                    "spare-plan",
+                    429,
+                    "rate_limited",
+                    laptop_placed_at,
+                )
+            },
+            attempt(
+                "r-laptop",
+                2,
+                "runway-plan",
+                200,
+                "succeeded",
+                laptop_placed_at + 1_000,
+            ),
+        ],
+        bodies: None,
+    });
+    parts.ledger.record(Record::Request {
+        request: laptop_request("r-laptop-2", laptop_turn_at),
+        attempts: vec![attempt(
+            "r-laptop-2",
+            1,
+            "runway-plan",
+            200,
+            "succeeded",
+            laptop_turn_at,
+        )],
+        bodies: None,
+    });
+    let laptop_count_at = now - 300_000;
+    parts.ledger.record(Record::Request {
+        request: RequestRecord {
+            kind: "count_tokens".into(),
+            stream: false,
+            ..laptop_request("r-laptop-count", laptop_count_at)
+        },
+        attempts: vec![AttemptRecord {
+            output_tokens: None,
+            cache_read_tokens: None,
+            cache_write_5m_tokens: None,
+            thinking_tokens: None,
+            stop_reason: None,
+            ..attempt(
+                "r-laptop-count",
+                1,
+                "runway-plan",
+                200,
+                "succeeded",
+                laptop_count_at,
+            )
+        }],
+        bodies: None,
+    });
+    // The placements count reads the two pin events and the row the three requests, so the capture waits for both.
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        let landed = parts
+            .db
+            .read_blocking(|c| {
+                Ok(c.query_row(
+                    "SELECT (SELECT COUNT(*) FROM events WHERE session_id = 's-laptop' \
+                     AND kind IN ('pin_created', 'pin_migrated')), \
+                     (SELECT COUNT(*) FROM requests WHERE session_id = 's-laptop')",
+                    [],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+                )?)
+            })
+            .unwrap();
+        (landed == (2, 3)).then_some(())
+    })
+    .await;
     // `slowed-plan` at 0.8 of its 5-hour window with the reset two hours out, read ahead of its pin's placement, and the
     // ledger's sample of the same head, so the account's hour in the analytics carries a 5-hour peak beside its pin.
     let slowed_bucket = phoebis_ledger::bucket_of(placed_at - 60_000);
@@ -3355,12 +3806,12 @@ async fn every_route_is_captured_and_holds_its_shape() {
         )
         .unwrap();
     // Its pin `s-slowed` under `tablet`, placed a minute before the routing log's hour, its turn's 270 input tokens
-    // folded over the pool's 30-minute average to 0.15 a second, 0.15 of the window an hour at the capture's rate. Its
-    // next turn, twenty minutes before the capture's instant, reads the window reaching the ceiling of 0.95 more than an
-    // hour before its reset, a stretch past the pool's ten minutes, so the selection slows the account and opens its
-    // span there, inside the hour after which the purge drops an entry that no selection wrote again. At the capture's
-    // instant the span has stood two thirds of the 30-minute average, so its ramp reads apart from the speed of 1 that
-    // no hold moved.
+    // folded over the 30-minute average that the pool's seed sets beside its ceiling of 0.95, to 0.15 a second, 0.15 of
+    // the window an hour at the capture's rate. Its next turn, twenty minutes before the capture's instant, reads the
+    // window reaching the ceiling of 0.95 more than an hour before its reset, a stretch past the pool's ten minutes, so
+    // the selection slows the account and opens its span there, inside the hour after which the purge drops an entry
+    // that no selection wrote again. At the capture's instant the span has stood two thirds of the 30-minute average,
+    // so its ramp reads apart from the speed of 1 that no hold moved.
     let slowed_turn = |request_id: &str, at: i64| {
         let snapshot = parts.router.snapshot();
         let tablet_row = snapshot
@@ -3391,6 +3842,34 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .await
         .unwrap();
     let slowed_pin = pin_of(&answer, "the slowed session's one member");
+    drop(answer);
+    // A subagent of the session placed beside main's first turn, ahead of the span and with no usage, so the row counts
+    // two agents while no figure of the slow-down moves: its pin burns nothing, and no request of it meets a hold.
+    let worker_model = "claude-sonnet-5";
+    let worker = {
+        let snapshot = parts.router.snapshot();
+        let tablet_row = snapshot
+            .key("tablet")
+            .expect("the tablet key is in the snapshot")
+            .clone();
+        phoebis_routing::SelectRequest {
+            agent_id: "worker-1".into(),
+            parent_agent_id: Some("main".into()),
+            canonical_model: worker_model.into(),
+            folded_model: worker_model.into(),
+            candidates: phoebis_routing::resolve(
+                &snapshot,
+                &tablet_row,
+                worker_model,
+                worker_model,
+            )
+            .expect("the slowed pool allows the model"),
+            lane: lane_key(worker_model, "standard", "none", "-"),
+            ..slowed_turn("r-slowed-worker", placed_at)
+        }
+    };
+    let answer = parts.router.select(worker).await.unwrap();
+    pin_of(&answer, "the slowed session's subagent");
     drop(answer);
     let slowed_at = now - 1_200_000;
     parts

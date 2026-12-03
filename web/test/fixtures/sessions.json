@@ -1417,6 +1417,237 @@
         "fork_depth": null
       },
       {
+        "key_id": "laptop",
+        "key_generation": 1791720160000,
+        "session_id": "s-laptop",
+        "agent_id": "main",
+        "model": "claude-sonnet-5",
+        "account_id": "runway-plan",
+        "placements": 2,
+        "pinned_at": 1791720221000,
+        "last_used_at": 1791720580900,
+        "last_request_at": 1791720700000,
+        "last_inference_at": 1791720580000,
+        "first_request_at": 1791720220000,
+        "user_agent": "claude-cli/2.1.310 (external, cli)",
+        "spend": {
+          "requests": 3,
+          "usd": 0.0092,
+          "billed_usd": {},
+          "billed_usd_by_account": {},
+          "equivalent": 0.000060333333333333334,
+          "shares": {
+            "runway-plan": {
+              "five_hour": 0.000022625,
+              "seven_day": 6.033333333333334e-6
+            }
+          },
+          "probes": {
+            "requests": 0,
+            "usd": 0.0,
+            "billed_usd": {},
+            "billed_usd_by_account": {},
+            "equivalent": 0.0,
+            "shares": {}
+          }
+        },
+        "day": {
+          "requests": {
+            "other": 3
+          },
+          "usd": 0.0092,
+          "billed_usd": {},
+          "equivalent": 0.000060333333333333334
+        },
+        "pinned": true,
+        "burn": 0.00014261140982207618,
+        "burn_unit": "window_share",
+        "burn_window": "five_hour",
+        "burn_equivalent": 0.00023768568303679367,
+        "burn_usd": 0.028522281964415242,
+        "burn_at": 1791721000000,
+        "runway_ms": 0,
+        "runway_bounded": true,
+        "factor": null,
+        "speed": null,
+        "cycle_ms": null,
+        "cache_ttl_ms": 300000,
+        "warm": false,
+        "last_input_tokens": 9000,
+        "effort": null,
+        "last_refresh_at": 1791720221000,
+        "shed": {
+          "from": "spare-plan",
+          "at": 1791720221000,
+          "reason": "cooldown"
+        },
+        "mark": null,
+        "ended": false,
+        "fast": false,
+        "account_bound": false,
+        "move_cost": null,
+        "move_size": 9000.0,
+        "move_drop_size": null,
+        "move_drop_cost": null,
+        "historical": false,
+        "companion": "none",
+        "companion_since": null,
+        "agents": 1,
+        "agent_contexts": [
+          {
+            "agent_id": "main",
+            "model": "claude-sonnet-5",
+            "account_id": "runway-plan",
+            "effort": null,
+            "last_input_tokens": 9000,
+            "cache_ttl_ms": 300000,
+            "last_used_at": 1791720580900,
+            "warm": false,
+            "warm_until": 1791720521000,
+            "burn": 0.00014261140982207618,
+            "burn_unit": "window_share",
+            "burn_window": "five_hour",
+            "burn_equivalent": 0.00023768568303679367,
+            "burn_usd": 0.028522281964415242,
+            "burn_at": 1791721000000,
+            "pinned_at": 1791720221000,
+            "ended": false,
+            "fast": false,
+            "account_bound": false,
+            "move_cost": null,
+            "move_size": 9000.0,
+            "move_drop_size": null,
+            "move_drop_cost": null,
+            "lifecycle": null
+          }
+        ],
+        "agent_facts": [],
+        "agent_requests": [
+          {
+            "agent_id": "main",
+            "model": "claude-sonnet-5",
+            "agent_type": null,
+            "account_id": "runway-plan",
+            "last_request_at": 1791720700000,
+            "first_request_at": 1791720220000,
+            "spend": {
+              "requests": 3,
+              "usd": 0.0092,
+              "billed_usd": {},
+              "billed_usd_by_account": {},
+              "equivalent": 0.000060333333333333334,
+              "shares": {
+                "runway-plan": {
+                  "five_hour": 0.000022625,
+                  "seven_day": 6.033333333333334e-6
+                }
+              },
+              "probes": {
+                "requests": 0,
+                "usd": 0.0,
+                "billed_usd": {},
+                "billed_usd_by_account": {},
+                "equivalent": 0.0,
+                "shares": {}
+              }
+            }
+          }
+        ],
+        "facts": {
+          "branch": null,
+          "cwd": null,
+          "project": null,
+          "repository": null,
+          "repository_root": null,
+          "title": null
+        },
+        "keepalive": {
+          "agent_id": null,
+          "cause": null,
+          "last_guard": null,
+          "next_probe_at": null,
+          "state": null
+        },
+        "lifecycle": null,
+        "presence_age_seconds": null,
+        "forked_from": null,
+        "fork_depth": null
+      },
+      {
+        "key_id": "desktop",
+        "key_generation": 1791721000000,
+        "session_id": "s5-released",
+        "agent_id": "c9d4",
+        "model": "claude-sonnet-5",
+        "account_id": "business",
+        "placements": 0,
+        "pinned_at": 1791720460000,
+        "last_used_at": 1791720460000,
+        "last_request_at": null,
+        "last_inference_at": null,
+        "first_request_at": null,
+        "user_agent": null,
+        "spend": null,
+        "day": {
+          "requests": {},
+          "usd": 0.0,
+          "billed_usd": {},
+          "equivalent": 0.0
+        },
+        "pinned": true,
+        "burn": 0.0,
+        "burn_unit": "window_share",
+        "burn_window": "five_hour",
+        "burn_equivalent": 0.0,
+        "burn_usd": 0.0,
+        "burn_at": null,
+        "runway_ms": null,
+        "runway_bounded": null,
+        "factor": null,
+        "speed": null,
+        "cycle_ms": null,
+        "cache_ttl_ms": 300000,
+        "warm": false,
+        "last_input_tokens": 0,
+        "effort": null,
+        "last_refresh_at": 1791720460000,
+        "shed": null,
+        "mark": null,
+        "ended": true,
+        "fast": false,
+        "account_bound": false,
+        "move_cost": null,
+        "move_size": null,
+        "move_drop_size": null,
+        "move_drop_cost": null,
+        "historical": false,
+        "companion": "silent",
+        "companion_since": 1791720520000,
+        "agents": 2,
+        "agent_contexts": [],
+        "agent_facts": [],
+        "agent_requests": [],
+        "facts": {
+          "branch": null,
+          "cwd": null,
+          "project": null,
+          "repository": null,
+          "repository_root": null,
+          "title": null
+        },
+        "keepalive": {
+          "agent_id": null,
+          "cause": null,
+          "last_guard": null,
+          "next_probe_at": null,
+          "state": null
+        },
+        "lifecycle": "registered",
+        "presence_age_seconds": null,
+        "forked_from": null,
+        "fork_depth": null
+      },
+      {
         "key_id": "tablet",
         "key_generation": 1791721000000,
         "session_id": "s-slowed",
@@ -1466,7 +1697,7 @@
         "historical": false,
         "companion": "none",
         "companion_since": null,
-        "agents": 1,
+        "agents": 2,
         "agent_contexts": [
           {
             "agent_id": "main",
@@ -1781,9 +2012,9 @@
         "facts": {
           "branch": null,
           "cwd": null,
-          "project": null,
+          "project": "/home/dev/work/harbor/web",
           "repository": null,
-          "repository_root": null,
+          "repository_root": "/home/dev/work/harbor",
           "title": null
         },
         "keepalive": {

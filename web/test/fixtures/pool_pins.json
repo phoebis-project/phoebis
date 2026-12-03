@@ -257,6 +257,27 @@
         "move_size": 18500.0,
         "warm": false,
         "warm_until": 1791717640000
+      },
+      {
+        "key_id": "desktop",
+        "session_id": "s5-released",
+        "agent_id": "c9d4",
+        "model": "claude-sonnet-5",
+        "account_id": "business",
+        "account_bound": false,
+        "burn": 0.0,
+        "burn_at": null,
+        "burn_unit": "window_share",
+        "burn_window": "five_hour",
+        "ended": true,
+        "fast": false,
+        "mark": null,
+        "move_cost": null,
+        "move_drop_cost": null,
+        "move_drop_size": null,
+        "move_size": null,
+        "warm": false,
+        "warm_until": 1791720760000
       }
     ]
   }

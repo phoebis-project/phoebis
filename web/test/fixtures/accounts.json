@@ -536,6 +536,87 @@
         "spend": null
       },
       {
+        "id": "runway-plan",
+        "companion_id": "9c560af2",
+        "kind": "oauth",
+        "label": "Runway plan",
+        "enabled": true,
+        "canceled": false,
+        "plan_ended_at": null,
+        "state": "ready",
+        "funding_retry_at": null,
+        "identity": {
+          "email": "runway@example.invalid",
+          "account_uuid": "00000000-0000-4000-8000-000000000015",
+          "organization_uuid": "00000000-0000-4000-8000-000000000016"
+        },
+        "credential": {
+          "access_expires_at": 1791724600000,
+          "refresh_expires_at": null,
+          "generation": 1,
+          "last_refresh_at": null,
+          "last_error": null,
+          "quarantined": false
+        },
+        "lifecycle_generation": 1,
+        "revision": 4294967297,
+        "cooldowns": [],
+        "overage": null,
+        "profile": {
+          "billing_type": "stripe_subscription",
+          "display_name": "Runway",
+          "has_extra_usage_enabled": false,
+          "organization_name": "Runway Org",
+          "organization_type": "claude_max",
+          "plan_display_name": null,
+          "rate_limit_tier": "default_claude_max_20x"
+        },
+        "subscription": {
+          "plan": "max_20x",
+          "tier": "default_claude_max_20x",
+          "since": null,
+          "trial_ends_at": null,
+          "ends_at": null
+        },
+        "windows": [
+          {
+            "id": "five_hour",
+            "utilization": 0.97,
+            "resets_at": 1791728200000,
+            "observed_at": 1791720880000,
+            "projection": 0.97,
+            "horizon": 1791728200000,
+            "burn": 0.0,
+            "demand": 0.0,
+            "lead": 0.37
+          }
+        ],
+        "slow_down": null,
+        "fast_lane": null,
+        "feature_grants": [
+          "artifacts"
+        ],
+        "limit_resets": null,
+        "extra_usage": null,
+        "pool": {
+          "pool_id": "runway",
+          "priority": 0
+        },
+        "requests": {
+          "last_24h": 3,
+          "last_7d": 3,
+          "lifetime": 3
+        },
+        "usage": {
+          "error": null,
+          "fetched_at": 1791720880000,
+          "held_until": null,
+          "poll": null
+        },
+        "usage_based": false,
+        "spend": null
+      },
+      {
         "id": "slowed-plan",
         "companion_id": "2d886c84",
         "kind": "oauth",
@@ -619,6 +700,61 @@
         "usage": {
           "error": null,
           "fetched_at": 1791717000000,
+          "held_until": null,
+          "poll": null
+        },
+        "usage_based": false,
+        "spend": null
+      },
+      {
+        "id": "spare-plan",
+        "companion_id": "596fc7b6",
+        "kind": "oauth",
+        "label": "Spare plan",
+        "enabled": true,
+        "canceled": false,
+        "plan_ended_at": null,
+        "state": "ready",
+        "funding_retry_at": null,
+        "identity": {
+          "email": "spare@example.invalid",
+          "account_uuid": "00000000-0000-4000-8000-000000000017",
+          "organization_uuid": "00000000-0000-4000-8000-000000000018"
+        },
+        "credential": {
+          "access_expires_at": 1791724600000,
+          "refresh_expires_at": null,
+          "generation": 1,
+          "last_refresh_at": null,
+          "last_error": null,
+          "quarantined": false
+        },
+        "lifecycle_generation": 1,
+        "revision": 4294967297,
+        "cooldowns": [],
+        "overage": null,
+        "profile": null,
+        "subscription": null,
+        "windows": [],
+        "slow_down": null,
+        "fast_lane": null,
+        "feature_grants": [
+          "artifacts"
+        ],
+        "limit_resets": null,
+        "extra_usage": null,
+        "pool": {
+          "pool_id": "runway",
+          "priority": 1
+        },
+        "requests": {
+          "last_24h": 0,
+          "last_7d": 0,
+          "lifetime": 0
+        },
+        "usage": {
+          "error": "the poll has not read this account yet",
+          "fetched_at": null,
           "held_until": null,
           "poll": null
         },

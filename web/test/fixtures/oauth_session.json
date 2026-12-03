@@ -1,9 +1,9 @@
 {
-  "route": "GET /admin/oauth/sessions/4pHsXgBwBI7IrJmx53raz5CTIwH2tKt7xACuNIGC7_g",
+  "route": "GET /admin/oauth/sessions/HI6t69r9Th6rs2x1naXF8LQ_2pn1Av_R5PDXgn3PMcs",
   "body": {
     "account_id": "business",
     "expires_at": 1791721600000,
-    "id": "4pHsXgBwBI7IrJmx53raz5CTIwH2tKt7xACuNIGC7_g",
+    "id": "HI6t69r9Th6rs2x1naXF8LQ_2pn1Av_R5PDXgn3PMcs",
     "status": "pending"
   }
 }
