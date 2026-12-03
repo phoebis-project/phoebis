@@ -33,7 +33,7 @@
 # A login whose driver gives up (exit 2, on a screen it does not know, a code the client refuses, or a client that
 # exited) is logged with its screen file and the next phase runs. Any other failure of the driver stops the capture,
 # and so does a control receiver that fails to start or exits with an error, or an inference receiver that fails to
-# start.
+# start or exits with an error.
 #
 # With CAPTURE_BASELINE naming a capture directory of scripts/capture-baseline.sh (one holding clean_modes.json), the
 # script ends with `python3 -I scripts/build-fixtures.py --check --control <variant-dir> "$CAPTURE_BASELINE"` for each

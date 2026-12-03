@@ -622,9 +622,14 @@ stop_receiver
 [[ "$status" -ne 0 ]] || fail "capture-control.sh with the inference receiver's port held exited 0: $out"
 grep -qxE "capture-control.sh: inference receiver exited [1-9][0-9]*" <<<"$out" \
   || fail "capture-control.sh with the inference receiver's port held named no failed receiver: $out"
+# The stop reads the same receiver and prints the same line behind the phases, so whether the start stopped the capture
+# shows in the first login phase's recording, which that phase's control receiver writes once it listens.
+[[ ! -e "$tmp/held-inference/control/login-claude.json" ]] \
+  || fail "capture-control.sh with the inference receiver's port held ran its first login phase: $out"
 
-# Holds each port behind $1 with one listener that closes each connection it accepts, and touches $1 once all of them
-# are bound. One process holds every port, so the exit trap's stop_receiver ends it where a case fails.
+# Holds each port behind $1 with a listener per port, all in one process, which closes each connection it accepts and
+# touches $1 once every port is bound. The one process lets the exit trap's stop_receiver end each listener where a case
+# fails.
 hold_ports() { # $1=ready file, then the ports
   python3 -I - "$@" <<'PY' &
 import pathlib, socket, sys, threading
@@ -743,6 +748,10 @@ stop_receiver
 [[ "$status" -ne 0 ]] || fail "capture-through-router.sh with its receiver's port held exited 0: $out"
 grep -qxE "capture-through-router.sh: inference receiver exited [1-9][0-9]*" <<<"$out" \
   || fail "capture-through-router.sh with its receiver's port held named no failed receiver: $out"
+# The stop reads the same receiver and prints the same line behind the client runs, so whether the start stopped the
+# capture shows in the first run's config directory, which runcli makes and no case ahead of this one does.
+[[ ! -e "$PHOEBIS_CAPTURE_STATE/cfg-co" ]] \
+  || fail "capture-through-router.sh with its receiver's port held started its first client run: $out"
 
 # The script changes to the repository's root ahead of the check, so a relative PHOEBIS_CAPTURE_BASELINE has to reach
 # the check as the directory under the caller's own. A python3 ahead of the real one records the check's arguments in
