@@ -12,11 +12,13 @@
 # first-start screens, records the stub's login and refresh phases in both of its variants, with the refresh run
 # starting from the credentials the login wrote and its inference post reaching the inference receiver past the proxy,
 # moves on past a login the driver gives up on, stops in a phase whose control receiver cannot bind its port, stops
-# where its inference receiver cannot bind its own, and refuses a real token. lib.sh's runcli takes KEEP_CONFIG and
-# ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's environment, and its start_receiver runs
-# the receiver isolated. capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own
-# stands. Every case runs against a throwaway tree, never /tmp/cc-capture or ~/.claude, and reaches no host off
-# loopback.
+# where its inference receiver cannot bind its own, ends non-zero at the stop of an inference receiver that bound
+# nothing behind the start's read, removes the capture CA's keys where its exit trap reads a failed receiver, and
+# refuses a real token. capture-through-router.sh stops where its receiver cannot bind its port. lib.sh's runcli takes
+# KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's environment, and its
+# start_receiver runs the receiver isolated. capture-feature-hellos.sh stops ahead of its hosts file's bind where no
+# namespace of its own stands. Every case runs against a throwaway tree, never /tmp/cc-capture or ~/.claude, and
+# reaches no host off loopback.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -620,21 +622,146 @@ stop_receiver
 grep -qxE "capture-control.sh: inference receiver exited [1-9][0-9]*" <<<"$out" \
   || fail "capture-control.sh with the inference receiver's port held named no failed receiver: $out"
 
+# Holds each port behind $1 with one listener that closes each connection it accepts, and touches $1 once all of them
+# are bound. One process holds every port, so the exit trap's stop_receiver ends it where a case fails.
+hold_ports() { # $1=ready file, then the ports
+  python3 -I - "$@" <<'PY' &
+import pathlib, socket, sys, threading
+
+
+def serve(s):
+    while True:
+        conn, _ = s.accept()
+        conn.close()
+
+
+listeners = []
+for port in sys.argv[2:]:
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", int(port)))
+    s.listen(8)
+    listeners.append(s)
+pathlib.Path(sys.argv[1]).touch()
+for s in listeners[1:]:
+    threading.Thread(target=serve, args=(s,), daemon=True).start()
+serve(listeners[0])
+PY
+  receiver_pid=$!
+  for ((step = 0; step < 100; step++)); do
+    [[ -e "$1" ]] && return 0
+    sleep 0.1
+  done
+  fail "the listener meant to hold port ${*:2} did not start"
+}
+
+# A python3 that waits two seconds ahead of the real one keeps each receiver alive at the read behind the start's
+# one-second wait. It replaces itself with the real one, so the pid that a start takes is the receiver's own, and the
+# stop reads the receiver's status.
+slow_bin="$tmp/slow-bin"
+mkdir -p "$slow_bin"
+printf '#!/usr/bin/env bash\nsleep 2\nexec %q "$@"\n' "$(command -v python3)" >"$slow_bin/python3"
+chmod +x "$slow_bin/python3"
+
+# An inference receiver that binds nothing behind the start's read, here on a port held by a listener the test opens
+# first, ends the capture at its stop with the receiver's status, since the refresh run's post then reached no
+# receiver.
+hold_ports "$tmp/late-holder-ready" 48442
+status=0
+out=$(PATH="$slow_bin:$PATH" capture_control "$stub" "$tmp/late-inference" 2>&1) || status=$?
+stop_receiver
+[[ "$status" -ne 0 ]] \
+  || fail "capture-control.sh whose inference receiver failed behind the start's read exited 0: $out"
+grep -qxE "capture-control.sh: inference receiver exited [1-9][0-9]*" <<<"$out" \
+  || fail "capture-control.sh whose inference receiver failed behind the start's read named no failed receiver: $out"
+
+# With both receivers' ports held, the inference receiver passes the start's read and binds nothing behind it, and the
+# control receiver fails its start, so the capture exits through its trap with the inference receiver's status unread.
+# The trap's stop then answers non-zero, and the trap still removes the capture CA's keys.
+hold_ports "$tmp/both-holder-ready" 48442 48444
+status=0
+out=$(PATH="$slow_bin:$PATH" capture_control "$stub" "$tmp/both-held" 2>&1) || status=$?
+stop_receiver
+[[ "$status" -ne 0 ]] || fail "capture-control.sh with both receivers' ports held exited 0: $out"
+for key in ca.key leaf.key; do
+  [[ ! -e "$tmp/both-held/certs/$key" ]] \
+    || fail "capture-control.sh with both receivers' ports held left certs/$key behind: $out"
+done
+
+# --- capture-through-router.sh ---
+
+# The capture through the router finds a phoebis that answers its readiness probe in place of the router, and a client
+# that exits at once, since no case here reads what the router hands its upstream. The exports ahead of
+# capture_control skip the namespace and keep the client's directories in the throwaway tree, and the three secrets
+# are invented.
+router_stubs="$tmp/router-stubs"
+mkdir -p "$router_stubs"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$router_stubs/client"
+cat >"$router_stubs/phoebis" <<'EOF'
+#!/usr/bin/env -S python3 -I
+import http.server, signal, sys
+
+
+class Hello(http.server.BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.send_response(200 if self.path == "/api/hello" else 404)
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+http.server.HTTPServer(("127.0.0.1", 48317), Hello).serve_forever()
+EOF
+chmod +x "$router_stubs/client" "$router_stubs/phoebis"
+# A configuration that the rewrite accepts. Its one secret_env names the admin secret that the helper sets.
+router_config="$tmp/router-config.yaml"
+printf 'admin:\n  listen: 0.0.0.0:8081\n  secret_env: PHOEBIS_ADMIN_SECRET\nproxy:\n  listen: 0.0.0.0:8317\n' \
+  >"$router_config"
+
+# Runs capture-through-router.sh against the harness's stubs: a client, a phoebis that answers the readiness probe
+# and the configuration that the caller names, with the namespace skipped and the state root in the throwaway tree.
+# The stubs' directory goes in front of the PATH that the call inherits, so a caller with a stand-in of its own sets
+# PATH as a prefix of the call and hands no PATH assignment.
+capture_through_router() { # $1=output dir $2=configuration, then VAR=value assignments for the script's environment
+  local out=$1 config=$2
+  shift 2
+  env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u PHOEBIS_CAPTURE_BASELINE PATH="$router_stubs:$PATH" \
+    PHOEBIS_ADMIN_SECRET=capture-admin-secret PHOEBIS_CAPTURE_API_KEY=capture-api-key \
+    PHOEBIS_CAPTURE_OAUTH_KEY=capture-oauth-key "$@" \
+    "$here/scripts/capture-through-router.sh" "$router_stubs/client" "$out" "$config"
+}
+
+# A TLS receiver that cannot bind its port, here held by a listener the test opens first, exits at once, and the
+# capture stops with the receiver's line.
+hold_ports "$tmp/tls-holder-ready" 48444
+status=0
+out=$(capture_through_router "$tmp/through-held" "$router_config" 2>&1) || status=$?
+stop_receiver
+[[ "$status" -ne 0 ]] || fail "capture-through-router.sh with its receiver's port held exited 0: $out"
+grep -qxE "capture-through-router.sh: inference receiver exited [1-9][0-9]*" <<<"$out" \
+  || fail "capture-through-router.sh with its receiver's port held named no failed receiver: $out"
+
 # --- lib.sh ---
 
 # runcli resets its config directory and sets the non-essential-traffic flag unless the call's own prefix says
 # otherwise, so a KEEP_CONFIG or ALLOW_NONESSENTIAL_TRAFFIC exported in the operator's shell must not change a run of
 # the baseline or count script. start_receiver runs its receiver under python3 -I, so a PYTHONPATH or user site of
 # the operator's loads nothing into it. The harness sources lib.sh the way those scripts do, from beside a capture/
-# directory of its own, its client prints the flag it was started with, and its receiver prints its isolated flag.
+# directory of its own, its client prints the flag it was started with, and its receiver prints its isolated flag. The
+# receiver then waits for its stop, as the capture's receivers do, since the start ends a capture whose receiver is
+# already gone.
 harness="$tmp/harness"
 mkdir -p "$harness/capture"
 ln -s "$capture/lib.sh" "$harness/capture/lib.sh"
 cat >"$harness/capture/probe.py" <<'EOF'
-import sys
+import signal, sys
 
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 with open(sys.argv[2], "w") as f:
     print(f"receiver isolated {sys.flags.isolated}", file=f)
+signal.pause()
 EOF
 cat >"$harness/lib-check.sh" <<'EOF'
 source "$(dirname "$0")/capture/lib.sh"
@@ -652,8 +779,7 @@ for call in exported prefixed; do
   fi
 done
 start_receiver probe.py 0 "$OUT/probe.txt" 1
-wait "$RECEIVER_PID"
-RECEIVER_PID=
+stop_receiver
 cat "$OUT/probe.txt"
 EOF
 cat >"$harness/client" <<'EOF'

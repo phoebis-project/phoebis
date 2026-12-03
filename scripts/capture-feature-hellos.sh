@@ -38,7 +38,8 @@
 # caller. The last compare, the fetch path's hello against the one toward mcp-proxy.anthropic.com, gives the exit
 # status: 0 where the two are equal under the masks, 3 where they differ, after the two masked hellos and the first part
 # that differs, and 4 where one of the two was not recorded. Exit 1 is lib.sh's refusal, a run outside the capture's
-# namespace or a step that failed. The log ends with one verdict line.
+# namespace or a step that failed. The capture stops where its inference receiver is gone behind its start, and ends
+# non-zero where that receiver exits with a failure. The log ends with one verdict line.
 #
 # Nothing here talks to Anthropic. The recordings hold each header the client sent, its dummy token among them, and
 # stay out of the repository.
@@ -69,10 +70,10 @@ HELLO_LIB="$CAPTURE_DIR/hello_lib.py"
 PAGE="$CLIENT_CWD/capture-page.html"
 PROXY="http://127.0.0.1:$CONTROL_RECEIVER_PORT"
 
-# As in scripts/capture-control.sh: the keys go once the receiver no longer presents the leaf, and the receiver's
-# status is dropped, since a non-zero return inside the trap would skip the removal under set -e. The invented page
+# As in scripts/capture-control.sh: the keys go once the receiver no longer presents the leaf, and the receivers'
+# statuses are dropped, since a non-zero return inside the trap would skip the removal under set -e. The invented page
 # goes too, since the other captures' clients run in the same working directory.
-trap 'stop_receiver; stop_control_receiver || true; rm -f "$OUT"/certs/*.key "$PAGE"' EXIT
+trap 'stop_receiver || true; stop_control_receiver || true; rm -f "$OUT"/certs/*.key "$PAGE"' EXIT
 
 "$CAPTURE_DIR/mkcerts.sh" "$OUT"
 

@@ -54,9 +54,9 @@ RESPONSES="$ROOT/crates/profile/fixtures/responses"
 
 # The CA has no use once the run is over, and a private key in a capture directory that gets committed trips secret
 # scanners. The keys go after the receivers stop, since the control receiver presents the leaf until then. The
-# receiver's status is dropped here because under set -e a non-zero return inside the trap would skip the rest of it,
-# the key removal included, and replace the script's exit status.
-trap 'stop_receiver; stop_control_receiver || true; rm -f "$OUT"/certs/*.key' EXIT
+# receivers' statuses are dropped here because under set -e a non-zero return inside the trap would skip the rest of
+# it, the key removal included, and replace the script's exit status.
+trap 'stop_receiver || true; stop_control_receiver || true; rm -f "$OUT"/certs/*.key' EXIT
 
 "$CAPTURE_DIR/mkcerts.sh" "$OUT"
 
@@ -154,22 +154,13 @@ PY
 }
 
 capture_variant() { # $1=variant dir name $2=1 to leave the non-essential-traffic flag out
-  local dir="$OUT/$1" allow=$2 status=0
+  local dir="$OUT/$1" allow=$2
   echo "--- $1 ---"
   mkdir -p "$dir"
   # A re-run into the same directory writes no phase file for a phase it skips or whose receiver fails to start, and
   # the builder would grade the earlier run's file in its place.
   rm -f "$dir/login-claude.json" "$dir/login-console.json" "$dir/refresh.json"
   start_receiver http_raw.py "$HTTP_PORT" "$dir/inference" "$CLEAN_DURATION"
-  # The inference receiver serves the whole variant, so one gone after start_receiver's one-second wait failed to start,
-  # as on a port another loopback socket holds. The refresh run's post would then find no listener and the capture would
-  # still exit 0 with no inference recording.
-  if ! kill -0 "$RECEIVER_PID" 2>/dev/null; then
-    wait "$RECEIVER_PID" || status=$?
-    RECEIVER_PID=
-    echo "$SCRIPT_NAME: inference receiver exited $status" >&2
-    exit 1
-  fi
   login_phase "$dir" "$allow" claude
   login_phase "$dir" "$allow" console
   refresh_phase "$dir" "$allow"

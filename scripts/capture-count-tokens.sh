@@ -11,7 +11,8 @@
 #   1. oauth: OAuth token
 #   2. oauth-fp: OAuth token with the first-party override
 #   3. apikey: API key
-# then `python3 -I scripts/build-fixtures.py --count <output-dir> --check`, exiting with its status.
+# then `python3 -I scripts/build-fixtures.py --count <output-dir> --check`, exiting with its status. The capture ends
+# non-zero where its receiver exits with a failure.
 
 source "$(dirname "$0")/capture/lib.sh"
 

@@ -101,7 +101,9 @@ fi
 PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 source "$CAPTURE_DIR/lib.sh"
 enter_capture_namespace capture-through-router.sh "$SELF" "$@"
 
-STATE=/tmp/cc-capture
+# A test points PHOEBIS_CAPTURE_STATE at a throwaway tree. A real capture leaves it unset: the system prompt embeds
+# the paths of the working and config directories, and the committed fixtures were captured under /tmp/cc-capture.
+STATE=${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture}
 CLIENT_CWD="$STATE/cwd"
 TLS_PORT=48444
 ROUTER_BASE="http://127.0.0.1:48317"
@@ -123,17 +125,34 @@ RECEIVER_PID=
 ROUTER_PID=
 
 start_receiver() { # $1=output-dir $2=seconds
+  local status=0
   python3 "$CAPTURE_DIR/tls_raw.py" "$TLS_PORT" "$1" "$2" "$OUT/ca/leaf.pem" "$OUT/ca/leaf.key" &
   RECEIVER_PID=$!
   sleep 1
+  # The receiver serves the client runs that follow its start, so one gone after the one-second wait failed to start,
+  # as on a port another loopback socket holds. The router's requests would then find no listener, and the capture
+  # would go on with no recording.
+  if ! kill -0 "$RECEIVER_PID" 2>/dev/null; then
+    wait "$RECEIVER_PID" || status=$?
+    RECEIVER_PID=
+    echo "capture-through-router.sh: inference receiver exited $status" >&2
+    exit 1
+  fi
 }
 
 stop_receiver() {
   [[ -n "$RECEIVER_PID" ]] || return 0
+  local status=0
   # SIGTERM flushes the receiver's JSON, so a run stopped early keeps whatever it already captured.
   kill "$RECEIVER_PID" 2>/dev/null || true
-  wait "$RECEIVER_PID" 2>/dev/null || true
+  # The receiver exits 0 on SIGTERM, so any other status is a receiver that failed: one that bound nothing behind the
+  # start's read, or one that died in the run.
+  wait "$RECEIVER_PID" 2>/dev/null || status=$?
   RECEIVER_PID=
+  if [[ "$status" -ne 0 ]]; then
+    echo "capture-through-router.sh: inference receiver exited $status" >&2
+  fi
+  return "$status"
 }
 
 stop_router() {
@@ -144,7 +163,9 @@ stop_router() {
 }
 
 cleanup() {
-  stop_receiver
+  # Under set -e a non-zero return here would skip the router's stop, and a stop that read a failure has printed its
+  # receiver's line already.
+  stop_receiver || true
   stop_router
 }
 trap cleanup EXIT

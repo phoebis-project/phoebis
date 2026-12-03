@@ -136,18 +136,35 @@ RECEIVER_PID=
 CONTROL_RECEIVER_PID=
 
 start_receiver() { # $1=script $2=port $3=output $4=seconds, then any further arguments the receiver takes
+  local status=0
   # -I also leaves the script's own directory off sys.path, so a receiver that imports hello_lib puts it there itself.
   python3 -I "$CAPTURE_DIR/$1" "${@:2}" &
   RECEIVER_PID=$!
   sleep 1
+  # The inference receiver serves the whole variant or run, so one gone after the one-second wait failed to start, as
+  # on a port another loopback socket holds. The client's posts would then find no listener, and the capture would go
+  # on with no inference recording.
+  if ! kill -0 "$RECEIVER_PID" 2>/dev/null; then
+    wait "$RECEIVER_PID" || status=$?
+    RECEIVER_PID=
+    echo "$SCRIPT_NAME: inference receiver exited $status" >&2
+    exit 1
+  fi
 }
 
 stop_receiver() {
   [[ -n "$RECEIVER_PID" ]] || return 0
+  local status=0
   # SIGTERM flushes the receiver's JSON, so a run stopped early keeps whatever it already captured.
   kill "$RECEIVER_PID" 2>/dev/null || true
-  wait "$RECEIVER_PID" 2>/dev/null || true
+  # The receiver exits 0 on SIGTERM, so any other status is a receiver that failed: one that bound nothing behind the
+  # start's read, or one that died in the run.
+  wait "$RECEIVER_PID" 2>/dev/null || status=$?
   RECEIVER_PID=
+  if [[ "$status" -ne 0 ]]; then
+    echo "$SCRIPT_NAME: inference receiver exited $status" >&2
+  fi
+  return "$status"
 }
 
 # The control capture starts this receiver per phase, and the feature capture once, while the inference receiver of
@@ -190,8 +207,9 @@ stop_control_receiver() {
   return "$status"
 }
 
-# Under set -e a non-zero return inside the trap would replace the script's exit status, so the receiver's is dropped.
-trap 'stop_receiver; stop_control_receiver || true' EXIT
+# Under set -e a non-zero return inside the trap would end it and replace the script's exit status, so both receivers'
+# statuses are dropped. A stop that read a failure has printed its receiver's line by then.
+trap 'stop_receiver || true; stop_control_receiver || true' EXIT
 
 RUN_COUNT=0
 RUN_FAILURES=0

@@ -18,7 +18,8 @@
 # Two loopback receivers in scripts/capture/ record the traffic. http_raw.py answers each HTTP/1.1 request with a
 # canned 400 and writes <output-dir>/clean_modes.json plus one clean_body_<i>.json per request, which is the
 # layout scripts/build-fixtures.py reads. connect_capture.py answers CONNECT with a 200, records the ClientHello,
-# closes without ever connecting anywhere, and writes <output-dir>/connect.json.
+# closes without ever connecting anywhere, and writes <output-dir>/connect.json. The capture stops where a receiver is
+# gone behind its start, and ends non-zero where a receiver exits with a failure.
 #
 # The runs, in order:
 #   1. OAuth token
