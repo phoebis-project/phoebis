@@ -65,8 +65,7 @@ export function PlanRates({ costs, now, olderOpen, onToggleOlder, prices }: { co
   const tiers = [...sized.filter((tier) => tier === anchorTier(costs)), ...sized.filter((tier) => tier !== anchorTier(costs))];
   const [tier, setTier] = useState(() => anchorTier(costs));
   const regimes = regimeNames(costs);
-  // The interactive regime first where the model names it, since the interactive client is the traffic an operator
-  // runs. '' is the base, drawn as Headless.
+  // '' is the base, drawn as Headless.
   const [regime, setRegime] = useState(() => defaultRegime(regimes));
   // A revision without the chosen regime reads the base, so the control and the caption follow it.
   const drawnRegime = shownRegime(regimes, regime, BASE_REGIME);

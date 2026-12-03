@@ -10404,7 +10404,7 @@ await forView(['/accounts', '/pools'], async () => {
   let page = await mount('/accounts/reserve');
   let dlg = await deletionDialog(page);
   const reserve = usesOf(dlg);
-  // The one confirm dialog that passes children, so the one place where body shows as the closing paragraph.
+  // The one confirm dialog that passes children, so the one place where `body` closes behind them.
   const last = dlg?.querySelector('.dialog__body')?.lastElementChild;
   const closing = { tag: last?.tagName ?? null, text: last?.textContent ?? '' };
   buttonIn(dlg, 'Cancel')?.click();
@@ -12196,7 +12196,7 @@ await forView('/keys', async () => {
 });
 // A status region that mounts together with its text is not announced, so the notice on a pool move stands as an empty
 // region in the Key group from the dialog's opening and takes its text once another pool is picked. The mock's laptop,
-// whose edit is canceled.
+// whose dialog is unmounted with nothing saved.
 await forView('/keys', async () => {
   const page = await mount('/keys', { now: CLOCK_ORIGIN });
   [...page.container.querySelectorAll('.card--table tbody tr')].find((r) => r.children[0]?.querySelector('b')?.textContent?.trim() === 'laptop')?.querySelector('.menu__trigger')?.click();
@@ -26516,7 +26516,7 @@ await forView('/sessions', async () => {
 });
 await forView('/sessions', async () => {
   // The laptop session that the ledger never saw (`sessionSpec[14]` in `web/src/mock/operations.ts`): no mod registered
-  // it, its pool all warms caches and its key laptop permits the warming. It holds no line and no ledger fact of a
+  // it, its pool `all` warms caches and its key `laptop` permits the warming. It holds no line and no ledger fact of a
   // request either, so a reason for a session with no request that answered ahead of the registration's would name it.
   const listed = await api.listSessions();
   const unledgered = listed.find((s) => s.companion === 'none' && s.companionSince === null && s.lastRequestAt === null && s.lastUsedAt === null);
