@@ -62,10 +62,11 @@ async function quietly(render) {
 }
 
 /**
- * The console's routes in their shape: a page loaded through React's `lazy` over the chunk reload, inside its
- * Suspense, on a child route that carries the error element, under a parent that draws its outlet. The parent stands
- * in for the shell, which needs the session and the settings providers. The smoke run holds that the console's own
- * lazy routes carry the element. A case that throws something else passes its own page.
+ * A page loaded through React's `lazy` over the chunk reload, inside its Suspense, on a route that carries the error
+ * element, under a parent that draws its outlet. In the console that route is the layout under the shell, which holds
+ * each page route, and the parent stands in for the shell, which needs the session and the settings providers. The
+ * smoke run holds that the console's layout route carries the element. A case that throws something else passes its own
+ * page.
  */
 async function load(env, Page = lazy(reloadOnChunkFailure(missing, env))) {
   const router = createMemoryRouter(

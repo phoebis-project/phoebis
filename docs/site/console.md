@@ -59,9 +59,10 @@ card also sets, and nothing in the shell changes a router setting. On a narrow w
 over the view, and the top bar moves its controls onto a line of their own under the view title where the two do not fit
 side by side.
 
-The Accounts, Analytics and Pools views load their code on first open. A view that fails to draw tells a bundle that
-changed under the tab ("This page could not load") from an error while drawing ("This page hit an error"), each with its
-own words and a Reload button.
+The Accounts, Analytics and Pools views load their code on first open. A view that fails to draw keeps the navigation in
+place and tells a bundle that changed under the tab ("This page could not load") from an error while drawing ("This page
+hit an error"), each with its own words and a Reload button. An address of the console that names no view reads "Page
+not found" with the navigation in place.
 
 The "Unit" switch sets the unit the Dashboard, Pools, Keys, Requests, Analytics and Sessions views price a request in,
 and the unit the Sessions view's burn lines and the Burn tab's "Plan per hour" and "Spend per minute" cards read their

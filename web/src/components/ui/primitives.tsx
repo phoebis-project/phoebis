@@ -358,9 +358,10 @@ const failedChunk = (error: unknown): boolean =>
   (error.message.includes('dynamically imported module') || error.message.includes('Importing a module script failed'));
 
 /**
- * The error element of the routes whose page loads as its own chunk. It sits with the primitives rather than beside the
- * routes, since `App.tsx` builds its router as it loads, which an import of the element from there would run. A failed
- * chunk reads apart from an error while drawing, since only the former means the bundle changed under the tab.
+ * The error element of each page, which the layout route under the shell carries. It sits with the primitives rather
+ * than beside the routes, since `App.tsx` builds its router as it loads, which an import of the element from there
+ * would run. A failed chunk reads apart from an error while drawing, since only the former means the bundle changed
+ * under the tab.
  */
 export function PageLoadFailed(): JSX.Element {
   const chunk = failedChunk(useRouteError());
@@ -375,6 +376,11 @@ export function PageLoadFailed(): JSX.Element {
       action={<Button onClick={() => window.location.reload()}>Reload</Button>}
     />
   );
+}
+
+/** The page that the `*` route under the layout route draws in the shell's outlet, at an address that names no view. */
+export function PageNotFound(): JSX.Element {
+  return <EmptyState title="Page not found" body="No page of the console stands at this address." />;
 }
 
 /**

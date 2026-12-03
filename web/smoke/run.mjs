@@ -3413,16 +3413,25 @@ await forView('/', async () => {
   page.unmount();
 });
 await forView('/', async () => {
-  // A page loaded as its own chunk answers a load that fails again after the reload with its own element, drawn in the
-  // shell's outlet, and every other route keeps the router's default screen for a render error.
+  // The layout route under the shell answers a render error of each page, a chunk that fails again after the reload
+  // among them, with the page load's element, which it draws in the shell's outlet with the navigation beside it.
   const { PageLoadFailed, routes } = await import('./dist/entry.js');
-  const children = routes.find((r) => r.path === '/')?.children ?? [];
-  const carried = children.filter((r) => r.errorElement !== undefined).map((r) => [r.path, PageLoadFailed !== undefined && r.errorElement?.type === PageLoadFailed]);
+  const layouts = routes.find((r) => r.path === '/')?.children ?? [];
+  const carried = layouts.flatMap((r) => r.children ?? []).filter((r) => r.errorElement !== undefined).map((r) => r.path ?? 'index');
+  const layoutCarries = PageLoadFailed !== undefined && layouts[0]?.errorElement?.type === PageLoadFailed;
   results.push({
-    name: "the lazy pages' routes, and no other, carry the page load's error element",
-    ok: JSON.stringify(carried) === JSON.stringify([['accounts', true], ['accounts/:accountId', true], ['analytics', true], ['pools', true]]) && routes.every((r) => r.errorElement === undefined),
-    missing: [JSON.stringify(carried), `${children.length} child routes`],
+    name: "the layout route under the shell carries the page load's error element, and no page route one of its own",
+    ok: layouts.length === 1 && layoutCarries && carried.length === 0 && routes.every((r) => r.errorElement === undefined),
+    missing: [`${layouts.length} child routes of the shell`, layoutCarries ? "the first carries the page load's element" : "the first carries no page load's element", `page routes with an element: ${JSON.stringify(carried)}`],
   });
+  const lost = await mount('/no-such-view');
+  const words = lost.text();
+  results.push({
+    name: "an unknown path draws the not-found words beside the shell's navigation",
+    ok: words.includes('Page not found') && words.includes('No page of the console stands at this address.') && lost.container.querySelector('nav[aria-label="Primary"]') !== null,
+    missing: [words.slice(0, 120) || 'nothing drawn'],
+  });
+  lost.unmount();
 });
 
 // The memory router exposes no location, so the page in place is read off what the route drew: the heading, the

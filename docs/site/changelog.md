@@ -289,6 +289,8 @@ the first release, 0.1.0.
   each other poll of the console does. After an upgrade from 0.1.0 or 0.2.0 a console left in a hidden tab past the
   idle bound asks for the login again on the return, unless the login was made with "Stay logged in". Nothing has to be
   set.
+- A mistyped address reads a "Page not found" page, and a view that fails while drawing reads the console's own error
+  page on each view. Both keep the navigation in place.
 
 ## 0.2.0
 

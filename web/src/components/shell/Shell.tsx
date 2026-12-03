@@ -56,7 +56,7 @@ export function Shell() {
     setNavOpen(false);
   }
   const base = `/${pathname.split('/')[1] ?? ''}`;
-  const title = PAGE_TITLES[base] ?? 'Phoebis Router';
+  const title = PAGE_TITLES[base] ?? 'Page not found';
   // A link into a diagnostics view leaves the mode as the reader set it, so the group shows for the open view too.
   const diagnostics = expertView || DIAGNOSTICS.some((d) => pathname.startsWith(d.to));
 

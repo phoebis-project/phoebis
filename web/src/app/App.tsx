@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 import { Shell } from '@/components/shell/Shell';
-import { PageLoadFailed, Skeleton } from '@/components/ui/primitives';
+import { PageLoadFailed, PageNotFound, Skeleton } from '@/components/ui/primitives';
 import { reloadOnChunkFailure } from '@/lib/chunks';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { GuardrailsPage } from '@/pages/GuardrailsPage';
@@ -27,25 +27,31 @@ export const routes = [
     path: '/',
     element: <Shell />,
     children: [
-      { index: true, element: <DashboardPage /> },
-      // The element catches every render error on these four routes, a chunk that fails again after the reload among
-      // them, and draws it in the shell's outlet. The other routes keep the router's own screen.
-      { path: 'accounts', element: lazily(<AccountsPage />), errorElement: <PageLoadFailed /> },
-      { path: 'accounts/:accountId', element: lazily(<AccountsPage />), errorElement: <PageLoadFailed /> },
-      { path: 'analytics', element: lazily(<AnalyticsPage />), errorElement: <PageLoadFailed /> },
-      { path: 'guardrails', element: <GuardrailsPage /> },
-      // Bookmarks and links out there still point at the old path.
-      { path: 'keepalive', element: <Navigate to="/sessions" replace /> },
-      { path: 'models', element: <Navigate to="/keys" replace /> },
-      { path: 'keys', element: <KeysPage /> },
-      { path: 'pools', element: lazily(<PoolsPage />), errorElement: <PageLoadFailed /> },
-      { path: 'quota', element: <QuotaPage /> },
-      { path: 'requests', element: <RequestsPage /> },
-      { path: 'requests/:requestId', element: <RequestsPage /> },
-      { path: 'routing-log', element: <RoutingLogPage /> },
-      { path: 'meter', element: <MeterPage /> },
-      { path: 'sessions', element: <SessionsPage /> },
-      { path: 'settings', element: <SettingsPage /> },
+      {
+        // A layout with no path: its element catches a render error of each page, a chunk that fails again after the
+        // reload among them, and draws it in the shell's outlet. On the shell's own route it would replace the shell.
+        errorElement: <PageLoadFailed />,
+        children: [
+          { index: true, element: <DashboardPage /> },
+          { path: 'accounts', element: lazily(<AccountsPage />) },
+          { path: 'accounts/:accountId', element: lazily(<AccountsPage />) },
+          { path: 'analytics', element: lazily(<AnalyticsPage />) },
+          { path: 'guardrails', element: <GuardrailsPage /> },
+          // Bookmarks and links out there still point at the old path.
+          { path: 'keepalive', element: <Navigate to="/sessions" replace /> },
+          { path: 'models', element: <Navigate to="/keys" replace /> },
+          { path: 'keys', element: <KeysPage /> },
+          { path: 'pools', element: lazily(<PoolsPage />) },
+          { path: 'quota', element: <QuotaPage /> },
+          { path: 'requests', element: <RequestsPage /> },
+          { path: 'requests/:requestId', element: <RequestsPage /> },
+          { path: 'routing-log', element: <RoutingLogPage /> },
+          { path: 'meter', element: <MeterPage /> },
+          { path: 'sessions', element: <SessionsPage /> },
+          { path: 'settings', element: <SettingsPage /> },
+          { path: '*', element: <PageNotFound /> },
+        ],
+      },
     ],
   },
 ];
