@@ -1499,6 +1499,11 @@ fn spent_fence(
         return None;
     }
     let spent = spent_obstacle(state, snapshot, account_id, window, request.now);
+    // The record names the refusing account as step 6's partition names an account it passes over for the same
+    // reading. No selection reads the mark.
+    if let Some(member) = rec.candidate_mut(account_id) {
+        member.partition = Some("spent");
+    }
     Some(fenced(request, account_id, spent, rec))
 }
 

@@ -34482,7 +34482,7 @@ fn bind_pool_under(policy: OveragePolicy) -> RegistrySnapshot {
 }
 
 #[test]
-fn a_bound_request_on_an_account_whose_model_week_is_spent_is_answered_spent_under_never_and_goes_on_under_allow(
+fn a_bound_request_under_never_is_exhausted_where_a_window_it_is_judged_in_is_spent_and_keeps_its_account_otherwise(
 ) {
     let never = bind_pool_under(OveragePolicy::Never);
     let reset = T + 9 * HOUR;
@@ -34547,10 +34547,17 @@ fn a_bound_request_on_an_account_whose_model_week_is_spent_is_answered_spent_und
         "a spent 5-hour window refuses the bound request with that window's reset"
     );
     let mut st = bound_on_b(fable_row, with_fable(sample(0.2, 0.1, T - 500), 1.0, None));
+    let d = decide(&mut st, &never, &fable(&never), &mut rng());
     assert_eq!(
-        select(&mut st, &never, &fable(&never), &mut rng()).0,
+        d.result,
         SelectResult::Exhausted(Exhaustion::Untimed),
         "a spent week that names no reset refuses the bound request too"
+    );
+    let b = candidate(&d.record, "b");
+    assert_eq!(
+        (b.verdict, b.partition),
+        ("out", Some("spent")),
+        "the record lists the account that the request waited for as out under spent"
     );
     let mut st = bound_on_b(idle_on_b(), sample(1.0, 0.1, T - 500));
     let sonnet = request(&never, Some("s1"), "claude-sonnet-5", false, &[], T);
@@ -34562,7 +34569,8 @@ fn a_bound_request_on_an_account_whose_model_week_is_spent_is_answered_spent_und
 }
 
 #[test]
-fn a_live_pin_of_the_hold_class_on_a_spent_model_week_is_answered_spent_under_never() {
+fn a_live_pin_of_the_hold_class_on_a_spent_model_week_is_exhausted_under_never_and_its_count_and_probe_keep_the_account(
+) {
     let s = bind_pool_under(OveragePolicy::Never);
     let reset = T + 9 * HOUR;
     let row = PinRow {
