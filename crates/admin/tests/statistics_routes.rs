@@ -1833,7 +1833,8 @@ async fn a_companion_sessions_last_request_reads_its_newest_request_past_the_ses
 }
 
 /// Main was placed, the subagent was placed next, and main moved twice, so main's pin holds the router's fourth
-/// number. Each event stands at or after the key's generation.
+/// number. A helper call of main then placed a pin of its own, which its event's detail marks. Each event stands at or
+/// after the key's generation.
 #[tokio::test]
 async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_agents() {
     // The router loads the pins at spawn, so the pool, the key and the pins are written through one harness and
@@ -1889,11 +1890,17 @@ async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_age
     }
     let parts = common::admin_parts_full_on(seed.store.clone(), seed.clock_cell.clone()).await;
     let cookie = login(&parts.app, "admin-secret").await;
-    for (at, kind, agent) in [
-        (generation, "pin_created", "main"),
-        (generation + 100, "pin_created", "worker-1"),
-        (generation + 200, "pin_migrated", "main"),
-        (generation + 300, "pin_migrated", "main"),
+    for (at, kind, agent, detail) in [
+        (generation, "pin_created", "main", None),
+        (generation + 100, "pin_created", "worker-1", None),
+        (generation + 200, "pin_migrated", "main", None),
+        (generation + 300, "pin_migrated", "main", None),
+        (
+            generation + 400,
+            "pin_created",
+            "main",
+            Some(r#"{"auxiliary_only":true}"#),
+        ),
     ] {
         parts.ledger.record(Record::Event(EventRecord {
             at,
@@ -1902,6 +1909,7 @@ async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_age
             key_id: Some("desktop".into()),
             session_id: Some("s-placed".into()),
             agent_id: Some(agent.into()),
+            detail: detail.map(str::to_string),
             ..Default::default()
         }));
     }
@@ -1920,7 +1928,7 @@ async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_age
     assert_eq!(
         row["placements"].as_u64(),
         Some(3),
-        "main's placement and its two moves, the subagent's placement left out: {row}"
+        "main's placement and its two moves, the subagent's placement and the helper call's left out: {row}"
     );
 }
 

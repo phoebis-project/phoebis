@@ -4863,11 +4863,11 @@ fn session_identities_chunk(
 }
 
 /// Main's placements under each named session's key, keyed by the session: the count of its `pin_created` and
-/// `pin_migrated` events at or after the session's key generation and, where a live key holds the id under another
-/// generation, before that live generation, so a historical row counts its own holder's events alone. A session the
-/// ledger holds no such event of reads 0. Each named session binds four values, the key, its generation, the session
-/// and the live generation that bounds it, and seeks the events' session index, chunked as `session_identities`
-/// chunks its own.
+/// `pin_migrated` events that no helper call's placement marked, at or after the session's key generation and, where a
+/// live key holds the id under another generation, before that live generation, so a historical row counts its own
+/// holder's events alone. A session the ledger holds no such event of reads 0. Each named session binds four values,
+/// the key, its generation, the session and the live generation that bounds it, and seeks the events' session index,
+/// chunked as `session_identities` chunks its own.
 pub fn session_placements(
     conn: &Connection,
     sessions: &[SessionSpendKey],
@@ -4904,7 +4904,8 @@ fn session_placements_chunk(
                 (SELECT COUNT(*) FROM events e INDEXED BY events_session \
                   WHERE e.session_id = n.session_id AND e.at >= n.key_generation \
                     AND (n.live_generation IS NULL OR e.at < n.live_generation) \
-                    AND e.key_id = n.key_id AND e.agent_id = '{MAIN_AGENT}' AND e.kind IN ({kinds})) \
+                    AND e.key_id = n.key_id AND e.agent_id = '{MAIN_AGENT}' AND e.kind IN ({kinds}) \
+                    AND COALESCE(json_extract(e.detail, '$.auxiliary_only'), 0) = 0) \
            FROM named n"
     );
     let mut stmt = conn.prepare(&sql)?;

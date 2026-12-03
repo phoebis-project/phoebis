@@ -459,9 +459,11 @@ pub(crate) struct Event {
     /// - `model_rejected`: an account refused the model the request named.
     /// - `overage_ended`: the account left overage, with `since`, when it entered.
     /// - `overage_started`: the account entered overage.
-    /// - `pin_created`: a session's first placement on an account.
+    /// - `pin_created`: a session's first placement on an account, with `auxiliary_only`, true where a helper call
+    ///   placed the pin and no turn of the conversation has used it.
     /// - `pin_expired`: a pin left its account, with the facts that released it.
-    /// - `pin_migrated`: a pin moved to another account, with the move's reason.
+    /// - `pin_migrated`: a pin moved to another account, with the move's reason and with `auxiliary_only`, true where
+    ///   a helper call placed the pin and no turn of the conversation has used it.
     /// - `pin_released`: a stored event of a session an operator released by hand. No build emits it.
     /// - `plan_ended`: a profile read found the account's organization holding no plan, which flags the account
     ///   plan ended, with the read's `source` (`profile`, or `usage_403` where a usage 403 naming the organization's

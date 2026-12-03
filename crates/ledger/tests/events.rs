@@ -2261,6 +2261,7 @@ fn two_agents_pin_created_rows_differ_in_their_detail() {
         epoch: 1,
         pool_id: None,
         at: 1,
+        auxiliary_only: false,
     };
     let (main_row, sibling_row) = (
         event_of(&pin_created("main")).expect("a pin row"),
@@ -2371,6 +2372,7 @@ fn every_event_kind_the_router_emits_is_listed_once_in_the_kinds_alphabetically(
             epoch: 1,
             pool_id: None,
             at: 1,
+            auxiliary_only: false,
         },
         RouterEvent::PinExpired {
             pin: PinKey::new("k", "s", "main", "m"),
@@ -2392,6 +2394,7 @@ fn every_event_kind_the_router_emits_is_listed_once_in_the_kinds_alphabetically(
             cause: None,
             pool_id: None,
             at: 1,
+            auxiliary_only: false,
         },
         RouterEvent::ReservationExpired {
             account_id: "a".into(),

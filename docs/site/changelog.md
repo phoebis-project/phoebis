@@ -33,6 +33,9 @@ the first release, 0.1.0.
   script that adds up the token parts that 0.2.0 answers adds the member too. A price file that holds the cell loads
   from this build on, and 0.1.0 and 0.2.0 refuse it, so an operator who goes back to either release takes the cell out
   first.
+- A session's placements count the conversation's own placements, for sessions placed since this build: a pin that a
+  helper call placed is left out, so most rows lose their count of 2 or more. Events stored by an earlier build count as
+  they did.
 
 ## 0.2.0
 

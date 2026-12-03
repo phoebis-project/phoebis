@@ -29473,7 +29473,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "fit": "fits",
             "runway_ms": null,
             "binding": null,
-            "cause": null
+            "cause": null,
+            "auxiliary_only": false
           }
         },
         {
@@ -29543,6 +29544,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "runway_ms": null,
             "binding": null,
             "cause": null,
+            "auxiliary_only": false,
             "reasons": [
               "paused"
             ]
@@ -29587,7 +29589,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 21
+            "epoch": 21,
+            "auxiliary_only": false
           }
         },
         {
@@ -29605,7 +29608,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 20
+            "epoch": 20,
+            "auxiliary_only": false
           }
         },
         {
@@ -29623,7 +29627,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 19
+            "epoch": 19,
+            "auxiliary_only": false
           }
         },
         {
@@ -29945,7 +29950,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 2
+            "epoch": 2,
+            "auxiliary_only": false
           }
         },
         {
@@ -29963,7 +29969,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 1
+            "epoch": 1,
+            "auxiliary_only": false
           }
         },
         {
@@ -30511,7 +30518,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "c9d4",
-            "epoch": 9
+            "epoch": 9,
+            "auxiliary_only": false
           }
         },
         {
@@ -30654,7 +30662,8 @@ export const FIXTURES: Record<string, Fixture> = {
               "scope": "account",
               "reason": "rate_limit",
               "window": "five_hour"
-            }
+            },
+            "auxiliary_only": false
           }
         },
         {
@@ -30745,7 +30754,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 15
+            "epoch": 15,
+            "auxiliary_only": false
           }
         },
         {

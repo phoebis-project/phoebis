@@ -4673,6 +4673,68 @@ async fn a_pin_whose_account_left_the_pool_moves_to_the_member_under_unserved() 
     );
 }
 
+/// Main's helper call places a pin on Sonnet 5, main's turn places one on Sonnet 4.5, and once the turn's account left
+/// the pool a helper call on Sonnet 4.5 moves that pin, whose replaced row the turn left clear.
+#[tokio::test]
+async fn a_pin_event_carries_the_helper_call_flag_of_the_row_its_placement_wrote() {
+    use phoebis_routing::RouterEvent;
+    let store = seeded(&["a", "b"]);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let flag = |event: RouterEvent| match event {
+        RouterEvent::PinCreated { auxiliary_only, .. } => ("pin_created", auxiliary_only),
+        RouterEvent::PinMigrated { auxiliary_only, .. } => ("pin_migrated", auxiliary_only),
+        other => panic!("a pin event, not {other:?}"),
+    };
+    let mut events = handle.subscribe_events();
+    handle
+        .select(classed_turn(&handle, "auxiliary", false, 1_000))
+        .await
+        .unwrap();
+    next_decision(&mut events).await;
+    let helper = flag(next_event(&mut events).await);
+    let turn = handle.select(spelled(&handle, 1_100)).await.unwrap();
+    next_decision(&mut events).await;
+    let second_model = flag(next_event(&mut events).await);
+    let from = match &turn.result {
+        SelectResult::Selected(s) => s.account.id.clone(),
+        other => panic!("{other:?}"),
+    };
+    let to = if from == "a" { "b" } else { "a" };
+    store
+        .set_pool_members(
+            "p",
+            &[MemberWrite {
+                account_id: to.into(),
+                priority: 0,
+                budget_daily_usd: None,
+                budget_monthly_usd: None,
+            }],
+            "test",
+        )
+        .unwrap();
+    handle.reload().await.unwrap();
+    let mut events = handle.subscribe_events();
+    handle
+        .select(SelectRequest {
+            request_class: Some("auxiliary".into()),
+            ..spelled(&handle, 1_200)
+        })
+        .await
+        .unwrap();
+    next_decision(&mut events).await;
+    let moved = flag(next_event(&mut events).await);
+    assert_eq!(
+        [helper, second_model, moved],
+        [
+            ("pin_created", true),
+            ("pin_created", false),
+            ("pin_migrated", true)
+        ],
+        "the helper call's placement and its move carry the flag, the turn's placement does not"
+    );
+}
+
 #[tokio::test]
 async fn a_pin_on_a_paused_account_moves_to_the_sibling_under_paused_and_a_replaced_pin_on_the_same_account_names_none(
 ) {

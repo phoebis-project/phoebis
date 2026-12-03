@@ -34,7 +34,11 @@ pub(crate) struct Session {
     pub account_id: Option<String>,
     /// The placements of the session's main agent under the key: the ledger's `pin_created` and `pin_migrated` events
     /// of main, at or after `key_generation` and, on a historical row whose key id a live key holds, before that key's
-    /// generation. 0 where the ledger holds none, as for a session the engine knows from a registration alone.
+    /// generation. 0 where the ledger holds none, as for a session the engine knows from a registration alone. An event
+    /// that marks its pin as placed by a helper call, a request of a class outside the refreshing classes, is left out,
+    /// and an event from before the mark counts as it did. A pin that a helper call placed or moved and that the
+    /// conversation's next turn then takes over loses its mark with no event, so such a session reads one placement
+    /// short for each such pin.
     pub placements: u64,
     /// The instant the row's pin was written on the account it stands on, which a move sets anew. Null on a row with
     /// no pin.

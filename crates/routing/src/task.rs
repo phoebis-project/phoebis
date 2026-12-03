@@ -307,6 +307,8 @@ pub enum RouterEvent {
         /// pool the snapshot in force names for the key, `None` for a key the snapshot no longer holds.
         pool_id: Option<String>,
         at: i64,
+        /// The placed row's flag: true where a request of a class outside the refreshing classes placed the pin.
+        auxiliary_only: bool,
     },
     PinExpired {
         pin: PinKey,
@@ -345,6 +347,8 @@ pub enum RouterEvent {
         /// pool the snapshot in force names for the key, `None` for a key the snapshot no longer holds.
         pool_id: Option<String>,
         at: i64,
+        /// The placed row's flag, as on `PinCreated`.
+        auxiliary_only: bool,
     },
     /// A reservation left the account's prediction without the usage that would have replaced it: the request
     /// ended without a committed usage (`cause` the relay's word for how), or the purge gave up on it (`timeout`).
@@ -545,6 +549,7 @@ impl RouterEvent {
         epoch: u64,
         pool_id: Option<String>,
         at: i64,
+        auxiliary_only: bool,
     ) -> RouterEvent {
         RouterEvent::PinCreated {
             pin: key.clone(),
@@ -552,6 +557,7 @@ impl RouterEvent {
             epoch,
             pool_id,
             at,
+            auxiliary_only,
         }
     }
 
@@ -596,6 +602,7 @@ impl RouterEvent {
             cause,
             pool_id: Some(record.request.pool_id.clone()),
             at,
+            auxiliary_only: to.auxiliary_only,
         }
     }
 
@@ -3678,6 +3685,7 @@ impl Task {
                                 new.epoch,
                                 Some(pool_id.to_string()),
                                 now,
+                                new.auxiliary_only,
                             ));
                         }
                     },
@@ -3716,6 +3724,7 @@ impl Task {
                                         new.epoch,
                                         Some(pool_id.to_string()),
                                         now,
+                                        new.auxiliary_only,
                                     ));
                                 }
                                 (Some(reason), _) => pin_events.push(RouterEvent::pin_migrated(

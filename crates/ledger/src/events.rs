@@ -107,11 +107,15 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             epoch,
             pool_id,
             at,
+            auxiliary_only,
         } => EventRecord {
             at: *at,
             kind: PIN_CREATED.into(),
             account_id: Some(account_id.clone()),
-            detail: Some(json!({ "agent_id": pin.agent_id, "epoch": epoch }).to_string()),
+            detail: Some(
+                json!({ "agent_id": pin.agent_id, "epoch": epoch, "auxiliary_only": auxiliary_only })
+                    .to_string(),
+            ),
             ..pin_row(pin, pool_id.as_deref())
         },
         RouterEvent::PinExpired {
@@ -140,6 +144,7 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             cause,
             pool_id,
             at,
+            auxiliary_only,
         } => {
             let mut detail = json!({
                 "agent_id": pin.agent_id,
@@ -150,6 +155,7 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
                 "runway_ms": runway_ms,
                 "binding": binding,
                 "cause": cause,
+                "auxiliary_only": auxiliary_only,
             });
             // Only a replaced pin's move holds a list, so a rule's move and a failover's landing keep their detail.
             if !reasons.is_empty() {
@@ -1110,6 +1116,7 @@ mod tests {
                 cause,
                 pool_id: None,
                 at: 5,
+                auxiliary_only: false,
             })
             .expect("a pin row");
             serde_json::from_str::<serde_json::Value>(e.detail.as_deref().unwrap()).unwrap()
@@ -1139,7 +1146,8 @@ mod tests {
                 "fit",
                 "runway_ms",
                 "binding",
-                "cause"
+                "cause",
+                "auxiliary_only"
             ],
             "the cause follows the destination's fit"
         );
@@ -1166,6 +1174,7 @@ mod tests {
             cause: None,
             pool_id: None,
             at: 5,
+            auxiliary_only: false,
         })
         .expect("a pin row");
         assert_eq!(
@@ -1278,6 +1287,7 @@ mod tests {
                     epoch: 1,
                     pool_id: None,
                     at: 1,
+                    auxiliary_only: false,
                 },
                 "pin_created",
             ),

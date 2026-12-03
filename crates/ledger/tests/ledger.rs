@@ -10206,6 +10206,7 @@ fn a_pin_event_and_a_cut_stream_list_under_the_pool_they_ran_in_and_under_no_oth
         epoch: 1,
         pool_id: Some("main".into()),
         at: 100,
+        auxiliary_only: false,
     })
     .expect("a pin row");
     db.insert_event(&created).unwrap();
@@ -10258,6 +10259,7 @@ fn a_pin_move_lists_under_the_account_it_left_and_the_one_it_landed_on() {
         cause: None,
         pool_id: Some("main".into()),
         at: 100,
+        auxiliary_only: false,
     })
     .expect("a pin row");
     db.insert_event(&moved).unwrap();
@@ -10297,6 +10299,7 @@ fn a_move_between_two_named_accounts_lists_once_and_the_next_page_starts_behind_
         cause: None,
         pool_id: Some("main".into()),
         at: 100,
+        auxiliary_only: false,
     })
     .expect("a pin row");
     db.insert_event(&moved).unwrap();
