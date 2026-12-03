@@ -22350,7 +22350,8 @@ fn a_placement_over_a_live_pin_on_an_account_that_cannot_serve_carries_the_sessi
         ..burning("s1", "a", 40_000.0, true, T)
     };
     let mut st = loaded(vec![live]);
-    let req = request(&s, Some("s1"), "claude-sonnet-5", true, &[], T);
+    // A second after the burn's instant, so the row's own instant reads apart from the placement's.
+    let req = request(&s, Some("s1"), "claude-sonnet-5", true, &[], T + 1_000);
     assert_eq!(
         landed(select(&mut st, &s, &req, &mut rng()).0),
         ("b".into(), None)
@@ -22376,6 +22377,51 @@ fn a_placement_over_a_live_pin_on_an_account_that_cannot_serve_carries_the_sessi
             Some("claude-haiku-5-5"),
         ),
         "the placed row carries the live pin's six burn members over"
+    );
+}
+
+#[test]
+fn a_placement_over_a_pin_left_behind_by_its_pool_starts_with_no_burn() {
+    // a left the pool after s1's pin landed there, so the placement replaces the row on b. The request comes inside
+    // the pin's TTL, so no lapsed record stands to hand the row's burn on.
+    let s = tiered(Pool {
+        members: vec![("b", 1)],
+        ..Pool::default()
+    });
+    let left = PinRow {
+        burn_banded: input_rate(30_000.0),
+        burn_fast: input_rate(5.0),
+        burn_unmetered: input_rate(3.0),
+        burn_unmetered_model: Some("claude-haiku-5-5".into()),
+        ..burning("s1", "a", 40_000.0, true, T)
+    };
+    let mut st = loaded(vec![left]);
+    let req = request(&s, Some("s1"), "claude-sonnet-5", true, &[], T + 1_000);
+    assert_eq!(
+        landed(select(&mut st, &s, &req, &mut rng()).0),
+        ("b".into(), None)
+    );
+    let placed = pinned(&st, "s1");
+    assert_eq!(
+        (
+            placed.account_id.as_str(),
+            placed.burn,
+            placed.burn_at,
+            placed.burn_banded,
+            placed.burn_fast,
+            placed.burn_unmetered,
+            placed.burn_unmetered_model.as_deref(),
+        ),
+        (
+            "b",
+            PinBurn::default(),
+            None,
+            PinBurn::default(),
+            PinBurn::default(),
+            PinBurn::default(),
+            None,
+        ),
+        "the placed row starts with no burn"
     );
 }
 
