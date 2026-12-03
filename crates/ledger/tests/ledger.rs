@@ -7152,6 +7152,26 @@ fn a_keys_totals_add_the_fee_of_its_web_searches() {
     assert_eq!((desktop.cost_usd, desktop.billed_usd), (1.02, 1.02));
 }
 
+/// The day that holds the request reads $1 of tokens and $0.02 for its 2 searches, in its cost and in its billed
+/// dollars.
+#[test]
+fn the_dashboards_cost_of_an_hour_holds_the_fee_of_its_requests_web_searches() {
+    let (db, _dir) = common::temp_ledger();
+    let prices = PriceRevisions::from_yaml(A_SEARCH_CELL, "test").unwrap();
+    plant_searches(&db, &prices);
+    let day = db
+        .read_blocking(|c| {
+            phoebis_ledger::dashboard_on(
+                c,
+                ms(2026, 1, 15, 12, 0),
+                &prices,
+                &phoebis_ledger::test_tables::subscription_costs(),
+            )
+        })
+        .unwrap();
+    assert_eq!((day.cost_24h, day.billed_24h), (1.02, 1.02));
+}
+
 #[tokio::test]
 async fn a_subscription_members_spend_reads_its_metered_rows_alone() {
     let up = FakeUpstream::start(vec![]).await;
