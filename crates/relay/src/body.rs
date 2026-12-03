@@ -520,23 +520,26 @@ pub(crate) struct MarkerTtls {
     pub tools: Option<i64>,
     /// How many markers the walk read inside `tools[]`.
     pub tool_markers: usize,
-    /// The lifetime of each marker inside `system[]`, in the order of their offsets.
-    pub system: Vec<i64>,
+    /// The lifetime of each marker inside `system[]` with the place of the entry that holds it, counted over every
+    /// entry of the array, in the order of their offsets.
+    pub system: Vec<(usize, i64)>,
 }
 
 /// Each marker's TTL is parsed once, and a body without a marker answers before the walk for its containers.
 pub(crate) fn marker_ttls(body: &[u8]) -> MarkerTtls {
-    let spans = match phoebis_cch::cache_control_spans(body) {
+    let spans = match phoebis_cch::cache_control_spans_with_system_places(body) {
         Ok(spans) if !spans.is_empty() => spans,
         _ => return MarkerTtls::default(),
     };
-    let ttls: Vec<i64> = spans.iter().map(|&span| span_ttl_ms(body, span)).collect();
+    let ttls: Vec<i64> = spans
+        .iter()
+        .map(|&(span, _)| span_ttl_ms(body, span))
+        .collect();
     // Every marker rather than the deepest per tier: two tiers whose deepest markers agree can still hold a
     // marker at the other TTL further up, and the cache writes that prefix at that TTL.
     let uniform = ttls.iter().all(|&ttl| ttl == ttls[0]).then_some(ttls[0]);
     let members = TopLevelMembers::read(body);
     let tools = members.object_member_span("tools");
-    let system = members.object_member_span("system");
     let messages = members.object_member_span("messages");
     let within = |span: Option<(usize, usize)>, at: usize| {
         span.is_some_and(|(start, end)| (start..end).contains(&at))
@@ -550,14 +553,14 @@ pub(crate) fn marker_ttls(body: &[u8]) -> MarkerTtls {
     let mut tools_ttl = None;
     let mut tool_markers = 0;
     let mut system_ttls = Vec::new();
-    for (&(start, _), &ttl) in spans.iter().zip(&ttls) {
+    for (&((start, _), place), &ttl) in spans.iter().zip(&ttls) {
         let is_message = within(messages, start);
         let static_rank = if within(tools, start) {
             tools_ttl = Some(ttl);
             tool_markers += 1;
             Some(0)
-        } else if within(system, start) {
-            system_ttls.push(ttl);
+        } else if let Some(place) = place {
+            system_ttls.push((place, ttl));
             Some(1)
         } else if is_message {
             None

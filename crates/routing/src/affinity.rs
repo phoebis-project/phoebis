@@ -109,9 +109,10 @@ pub struct AffinityReport {
     /// without tools.
     pub static_sizes: Vec<u64>,
     /// The marked static boundaries by their index in `static_boundaries`, ascending, each with the lifetime of its
-    /// marker as sent upstream after the rewrite, or five minutes where the relay's two reads of the body disagree. A
-    /// hold takes the lifetime of the first of them at or past its own index, the marker whose entry covers it, unless
-    /// the write split proves another, and the static tier's lifetime where none stands at or past it.
+    /// marker as sent upstream after the rewrite, or five minutes where the relay's two reads of the body disagree, by
+    /// the count of the tools markers or by the place of a system marker. A hold takes the lifetime of the first of
+    /// them at or past its own index, the marker whose entry covers it, unless the write split proves another, and the
+    /// static tier's lifetime where none stands at or past it, or five minutes where the tier names none.
     pub static_hold_ttls: Vec<(usize, i64)>,
     /// The lifetime of the marker on each tier as sent upstream after the rewrite: the deepest marker inside
     /// `tools[]` or `system[]` for the static tier, the deepest inside `messages[]` for the message tier, a
@@ -395,8 +396,8 @@ impl AffinityMap {
     }
 
     /// Upserts the report's boundaries and answers the rows to persist (new or moved). A response that touched the
-    /// cache and carries a static lifetime also writes, on the report's lane, the account's hold of each static
-    /// boundary up to the deepest one that a marker covered, which no row carries.
+    /// cache also writes, on the report's lane, the account's hold of each static boundary up to the deepest marked
+    /// one, whether or not the report carries a static lifetime, and no row carries a hold.
     pub fn record(&mut self, report: &AffinityReport) -> Vec<AffinityRow> {
         let canonical_model = self.canonical(&report.canonical_model).to_string();
         let lane = self.canonical_lane(&report.lane);
@@ -471,7 +472,7 @@ impl AffinityMap {
                 .last()
                 .map(|&(at, _)| at)
                 .filter(|_| !report.static_boundaries.is_empty());
-            if let (Some(ttl_ms), Some(deepest)) = (static_ttl_ms, marked) {
+            if let Some(deepest) = marked {
                 let accounts = match self.static_holds.get_mut(&canonical_model) {
                     Some(accounts) => accounts,
                     None => self.static_holds.entry(canonical_model).or_default(),
@@ -494,7 +495,9 @@ impl AffinityMap {
                         .static_hold_ttls
                         .iter()
                         .find(|&&(at, _)| at >= index)
-                        .map_or(ttl_ms, |&(_, ttl)| static_written.unwrap_or(ttl));
+                        .map_or(static_ttl_ms.unwrap_or(FIVE_MINUTES_MS), |&(_, ttl)| {
+                            static_written.unwrap_or(ttl)
+                        });
                     let hold = StaticHold {
                         incarnation: report.incarnation,
                         written_at: report.now,

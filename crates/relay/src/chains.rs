@@ -37,14 +37,15 @@ pub struct Chains {
     /// without tools.
     pub static_sizes: Vec<u64>,
     /// Each boundary of `static_boundaries` that carries a marker where the upstream reads one, ascending: the tools
-    /// boundary where the last tool carries one, and a system block's own. Each index goes with the place of its
-    /// marker among the markers of the `system` array as the body holds them, a marker on the attribution line among
-    /// them, and `None` for the tools boundary. The last index is the deepest boundary that a cache entry covers, since
-    /// the upstream writes an entry at a marker alone. A body whose one marker is top-level marks none, as that
-    /// marker's entry ends inside `messages`.
+    /// boundary where the last tool carries one, and a system block's own. Each index goes with the place of its block
+    /// in the `system` array as the body holds it, counted over every entry, the attribution line among them, and
+    /// `None` for the tools boundary. The last index is the deepest boundary that a cache entry covers, since the
+    /// upstream writes an entry at a marker alone. A body whose one marker is top-level marks none, as that marker's
+    /// entry ends inside `messages`.
     pub static_marks: Vec<(usize, Option<usize>)>,
-    /// How many entries of the `system` array carry a marker, the attribution line among them.
-    pub system_markers: usize,
+    /// The place of each entry of the `system` array that carries a marker, ascending, the attribution line among
+    /// them.
+    pub system_marker_places: Vec<usize>,
     /// How many entries of the `tools` array carry a marker of their own.
     pub(crate) tool_markers: usize,
 }
@@ -63,7 +64,7 @@ impl Chains {
         let mut scratch = Vec::new();
         let mut previous = Sha256::digest(STATIC_SEED);
         let mut static_marks = Vec::new();
-        let (system, system_markers) = system_blocks(root.get("system"));
+        let (system, system_marker_places) = system_blocks(root.get("system"));
         let tool_markers = match tools {
             Value::Array(tools) => tools
                 .iter()
@@ -107,16 +108,21 @@ impl Chains {
             marked: marked.into(),
             static_sizes,
             static_marks,
-            system_markers,
+            system_marker_places,
             tool_markers,
         })
     }
 
     /// Each marked static boundary with the lifetime of its marker in `ttls`, the walk of the body as sent: the tools
-    /// boundary takes `ttls.tools`, a marked system boundary the lifetime at its marker's place among `ttls.system`.
-    /// Where the two reads count the markers apart, each marked boundary takes five minutes.
+    /// boundary takes `ttls.tools`, and a marked system boundary the lifetime of the marker at its own place. Where the
+    /// two reads count the tools markers apart, or a system marker of one read meets none of the other at its place,
+    /// each marked boundary takes five minutes.
     pub(crate) fn static_hold_ttls(&self, ttls: &MarkerTtls) -> Vec<(usize, i64)> {
-        let read = (ttls.system.len() == self.system_markers
+        let read = (ttls
+            .system
+            .iter()
+            .map(|&(place, _)| place)
+            .eq(self.system_marker_places.iter().copied())
             && ttls.tool_markers == self.tool_markers)
             .then(|| {
                 self.static_marks
@@ -124,7 +130,11 @@ impl Chains {
                     .map(|&(at, place)| {
                         let ttl = match place {
                             None => ttls.tools,
-                            Some(place) => ttls.system.get(place).copied(),
+                            Some(place) => ttls
+                                .system
+                                .iter()
+                                .find(|&&(marked, _)| marked == place)
+                                .map(|&(_, ttl)| ttl),
                         };
                         ttl.map(|ttl| (at, ttl))
                     })
@@ -132,9 +142,10 @@ impl Chains {
             })
             .flatten();
         // The chain parses the client's body, and the lifetimes come from a walk of the raw spans of the body as sent.
-        // The rewrite between them sets lifetimes alone, yet the two reads count apart for a key spelled twice or with
-        // an escape. Where they disagree no marker can be matched to its boundary and the walk can miss one, so each
-        // marked boundary takes five minutes, the shortest lifetime that the upstream gives an entry.
+        // The rewrite between them sets lifetimes alone, yet the two reads part for a key spelled twice or with an
+        // escape: by the count of the tools markers, or by the place of a system marker, where two disagreements can
+        // cancel in a count. Where they part no marker can be matched to its boundary and the walk can miss one, so
+        // each marked boundary takes five minutes, the shortest lifetime that the upstream gives an entry.
         read.unwrap_or_else(|| {
             let ttl = CacheTtl::FiveMinutes.ms();
             self.static_marks.iter().map(|&(at, _)| (at, ttl)).collect()
@@ -275,25 +286,25 @@ fn boundary(previous: &Link, block: &Value, scratch: &mut Vec<u8>) -> (Link, u64
 
 /// `system`'s blocks in the order the static chain hashes them: a string is one block, an array's own blocks in
 /// order with the attribution line dropped wherever it sits, an absent or otherwise-shaped member none at all. Each
-/// block comes with the count of the array's entries ahead of it that carry a marker, and the second value is that
-/// count over the whole array. Both count the attribution line's marker, since the walk of the body as sent reads it.
-fn system_blocks(system: Option<&Value>) -> (Vec<(&Value, usize)>, usize) {
+/// block comes with its place in the array, counted over every entry, and the second value is the place of each entry
+/// that carries a marker, ascending. Both count the attribution line, since the walk of the body as sent reads it.
+fn system_blocks(system: Option<&Value>) -> (Vec<(&Value, usize)>, Vec<usize>) {
     match system {
-        Some(s @ Value::String(_)) => (vec![(s, 0)], 0),
+        Some(s @ Value::String(_)) => (vec![(s, 0)], Vec::new()),
         Some(Value::Array(blocks)) => {
-            let mut markers = 0;
+            let mut marked = Vec::new();
             let mut kept = Vec::new();
-            for block in blocks {
+            for (place, block) in blocks.iter().enumerate() {
                 if !is_attribution_line(block) {
-                    kept.push((block, markers));
+                    kept.push((block, place));
                 }
                 if block.get("cache_control").is_some() {
-                    markers += 1;
+                    marked.push(place);
                 }
             }
-            (kept, markers)
+            (kept, marked)
         }
-        _ => (Vec::new(), 0),
+        _ => (Vec::new(), Vec::new()),
     }
 }
 
@@ -339,7 +350,7 @@ mod tests {
         // The members that read where the markers stand.
         let marked = Chains {
             static_marks: Vec::new(),
-            system_markers: 0,
+            system_marker_places: Vec::new(),
             ..marked
         };
         assert_eq!(plain, marked);
@@ -714,6 +725,12 @@ mod tests {
     }
 
     #[test]
+    fn the_tools_boundary_takes_the_hour_of_the_last_tools_marker_behind_a_five_minute_one() {
+        let body = br#"{"tools":[{"name":"a","cache_control":{"type":"ephemeral"}},{"name":"b","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[]}"#;
+        assert_eq!(hold_ttls(body), [(0, 3_600_000)]);
+    }
+
+    #[test]
     fn the_tools_boundary_takes_five_minutes_where_the_walk_misses_the_last_tools_escaped_marker() {
         let body = br#"{"tools":[{"name":"a","cache_control":{"type":"ephemeral","ttl":"1h"}},{"name":"b","cache_contr\u006fl":{"type":"ephemeral"}}],"messages":[]}"#;
         assert_eq!(hold_ttls(body), [(0, 300_000)]);
@@ -743,6 +760,16 @@ mod tests {
         // more than the parse, and its first marker at one hour stands at the place of the block's one parsed marker.
         let body = br#"{"tools":[{"name":"t","cache_control":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"},"cache_control":{"type":"ephemeral"}}],"messages":[]}"#;
         assert_eq!(hold_ttls(body), [(0, 300_000), (1, 300_000)]);
+    }
+
+    #[test]
+    fn two_system_marker_disagreements_that_cancel_in_the_count_leave_each_marked_boundary_on_five_minutes(
+    ) {
+        // The first block's key is spelled with an escape, which the parse reads and the raw walk does not. The second
+        // block's key is spelled twice, one hour first, which the parse reads once and the walk twice. So both reads
+        // count two system markers, and the walk's hour stands at the first block's place in a count.
+        let body = br#"{"tools":[{"name":"t","cache_control":{"type":"ephemeral","ttl":"1h"}}],"system":[{"type":"text","text":"a","cache_contr\u006fl":{"type":"ephemeral"}},{"type":"text","text":"b","cache_control":{"type":"ephemeral","ttl":"1h"},"cache_control":{"type":"ephemeral"}}],"messages":[]}"#;
+        assert_eq!(hold_ttls(body), [(0, 300_000), (1, 300_000), (2, 300_000)]);
     }
 
     #[test]

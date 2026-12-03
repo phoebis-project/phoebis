@@ -718,6 +718,14 @@ pub fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 /// tool schema, a tool input, a block nested deeper than that) is skipped with the value that holds it.
 pub fn cache_control_spans(body: &[u8]) -> Result<Vec<(usize, usize)>, CchError> {
     cache_control_walk(body, Keys::Raw)
+        .map(|spans| spans.into_iter().map(|(span, _)| span).collect())
+}
+
+/// What `cache_control_spans` answers, each span with the place of the `system[]` entry that holds it, counted over
+/// every element of the array, an element that is no object among them, and `None` for a span outside `system[]`. The
+/// relay matches the lifetime of each system marker to the block of its parse by this place.
+pub fn cache_control_spans_with_system_places(body: &[u8]) -> Result<PlacedSpans, CchError> {
+    cache_control_walk(body, Keys::Raw)
 }
 
 /// How many `cache_control` members sit where `cache_control_spans` looks once every key on the way is decoded.
@@ -751,81 +759,91 @@ fn key_name(body: &[u8], ks: usize, ke: usize, keys: Keys) -> Cow<'_, [u8]> {
     }
 }
 
-fn cache_control_walk(body: &[u8], keys: Keys) -> Result<Vec<(usize, usize)>, CchError> {
+/// A walk's spans, each with the place of the `system[]` entry that holds it, `None` outside that array.
+type PlacedSpans = Vec<((usize, usize), Option<usize>)>;
+
+fn cache_control_walk(body: &[u8], keys: Keys) -> Result<PlacedSpans, CchError> {
     let mut s = Scanner::new(body);
     let mut spans = Vec::new();
     s.ws();
     each_member(&mut s, keys, |s, key| match key {
-        b"cache_control" => s.value_span().map(|span| spans.push(span)),
-        b"system" | b"tools" => block_array(s, &mut spans, false, keys),
+        b"cache_control" => s.value_span().map(|span| spans.push((span, None))),
+        b"system" => system_array(s, &mut spans, keys),
+        b"tools" => block_array(s, &mut spans, false, keys, None),
         b"messages" => message_array(s, &mut spans, keys),
         _ => s.value(false),
     })?;
     Ok(spans)
 }
 
-/// The array behind `system` or `tools`, or a `messages[]` element's `content`: each object entry's own
-/// members are scanned for `cache_control`; anything not an array is skipped whole, as a value at that position
-/// with the wrong shape gives the scanner nothing to walk. `inner` says whether this array is already a block's
-/// own `content`, in which case its objects' `content` is skipped whole.
-fn block_array(
-    s: &mut Scanner<'_>,
-    spans: &mut Vec<(usize, usize)>,
-    inner: bool,
-    keys: Keys,
-) -> Result<(), CchError> {
-    each_object_element(s, |s| block_object(s, spans, inner, keys))
+/// `system[]`, walked as `block_array` walks `tools`, each span with the place of the entry that holds it.
+fn system_array(s: &mut Scanner<'_>, spans: &mut PlacedSpans, keys: Keys) -> Result<(), CchError> {
+    each_object_element(s, |s, place| {
+        block_object(s, spans, false, keys, Some(place))
+    })
 }
 
-/// One `system[]`, `tools[]`, or content-block object: its own `cache_control` member is recorded; its `content`
-/// member, when it is not itself inside one, is walked one level as `block_array` walks `messages[].content`;
-/// every other member is skipped whole.
-fn block_object(
+/// The array behind `tools`, or a `messages[]` element's `content`. Each object entry's own members are scanned for
+/// `cache_control`, and anything not an array is skipped whole, as a value at that position with the wrong shape gives
+/// the scanner nothing to walk. `inner` says whether this array is already a block's own `content`, in which case its
+/// objects' `content` is skipped whole. Each span takes `place`, the place of the `system[]` entry that holds the
+/// array, where one does.
+fn block_array(
     s: &mut Scanner<'_>,
-    spans: &mut Vec<(usize, usize)>,
+    spans: &mut PlacedSpans,
     inner: bool,
     keys: Keys,
+    place: Option<usize>,
+) -> Result<(), CchError> {
+    each_object_element(s, |s, _| block_object(s, spans, inner, keys, place))
+}
+
+/// One `system[]`, `tools[]`, or content-block object. Its own `cache_control` member is recorded with `place`, its
+/// `content` member, when it is not itself inside one, is walked one level as `block_array` walks
+/// `messages[].content`, and every other member is skipped whole.
+fn block_object(
+    s: &mut Scanner<'_>,
+    spans: &mut PlacedSpans,
+    inner: bool,
+    keys: Keys,
+    place: Option<usize>,
 ) -> Result<(), CchError> {
     each_member(s, keys, |s, key| match key {
-        b"cache_control" => s.value_span().map(|span| spans.push(span)),
+        b"cache_control" => s.value_span().map(|span| spans.push((span, place))),
         // A `tool_result` is the one block the API gives a `content` array of blocks, and its `type` may
         // follow `content` in body order, so the member is read on its name alone and one level only.
-        b"content" if !inner => block_array(s, spans, true, keys),
+        b"content" if !inner => block_array(s, spans, true, keys, place),
         _ => s.value(false),
     })
 }
 
-/// `messages[]`: each object element's `content` is walked as `block_array` walks `system` and `tools`, when it
-/// is an array; every other member, and a non-array `content`, is skipped whole.
-fn message_array(
-    s: &mut Scanner<'_>,
-    spans: &mut Vec<(usize, usize)>,
-    keys: Keys,
-) -> Result<(), CchError> {
-    each_object_element(s, |s| message_object(s, spans, keys))
+/// `messages[]`: each object element's `content` is walked as `block_array` walks `tools`, when it is an array.
+/// Every other member, and a non-array `content`, is skipped whole.
+fn message_array(s: &mut Scanner<'_>, spans: &mut PlacedSpans, keys: Keys) -> Result<(), CchError> {
+    each_object_element(s, |s, _| message_object(s, spans, keys))
 }
 
 fn message_object(
     s: &mut Scanner<'_>,
-    spans: &mut Vec<(usize, usize)>,
+    spans: &mut PlacedSpans,
     keys: Keys,
 ) -> Result<(), CchError> {
     each_member(s, keys, |s, key| {
         if key == b"content" {
-            block_array(s, spans, false, keys)
+            block_array(s, spans, false, keys, None)
         } else {
             s.value(false)
         }
     })
 }
 
-/// Walks the array at `s`, handing `element` each object element with `s` at its `{` and skipping every other
-/// element whole. A value at that position that is not an array is skipped whole too. The array counts toward the
-/// depth bound while the walk stands inside it, and on every way out, an error included, the depth is back where it
-/// was.
+/// Walks the array at `s`, handing `element` each object element with `s` at its `{` and the element's place in the
+/// array, counted over every element, and skipping every other element whole. A value at that position that is not an
+/// array is skipped whole too. The array counts toward the depth bound while the walk stands inside it, and on every
+/// way out, an error included, the depth is back where it was.
 fn each_object_element<'a>(
     s: &mut Scanner<'a>,
-    mut element: impl FnMut(&mut Scanner<'a>) -> Result<(), CchError>,
+    mut element: impl FnMut(&mut Scanner<'a>, usize) -> Result<(), CchError>,
 ) -> Result<(), CchError> {
     s.ws();
     if s.body.get(s.pos) != Some(&b'[') {
@@ -837,13 +855,15 @@ fn each_object_element<'a>(
         if s.eat(b']') {
             return Ok(());
         }
+        let mut place = 0;
         loop {
             s.ws();
             if s.body.get(s.pos) == Some(&b'{') {
-                element(s)?;
+                element(s, place)?;
             } else {
                 s.value(false)?;
             }
+            place += 1;
             s.ws();
             if s.eat(b',') {
                 continue;
@@ -1632,7 +1652,7 @@ mod tests {
             "one level less reads as serde reads it"
         );
         let mut s = scanner_at(&under_it, br#"{"system":"#.len(), 1);
-        block_array(&mut s, &mut Vec::new(), false, Keys::Raw).unwrap();
+        block_array(&mut s, &mut Vec::new(), false, Keys::Raw, None).unwrap();
         assert_eq!(
             s.depth, 1,
             "the walk counts back out at the closing bracket"
@@ -1647,7 +1667,8 @@ mod tests {
                     &mut scanner_at(b"[]", 0, MAX_DEPTH - 1),
                     &mut Vec::new(),
                     false,
-                    Keys::Raw
+                    Keys::Raw,
+                    None
                 ),
                 Err(CchError::TooDeep(0))
             ),
@@ -1675,7 +1696,7 @@ mod tests {
             "one level less reads as serde reads it"
         );
         let mut s = scanner_at(&under_it, br#"{"system":["#.len(), 2);
-        block_object(&mut s, &mut Vec::new(), false, Keys::Raw).unwrap();
+        block_object(&mut s, &mut Vec::new(), false, Keys::Raw, None).unwrap();
         assert_eq!(
             s.depth, 2,
             "the walk counts back out at the closing bracket"
@@ -1936,6 +1957,24 @@ mod tests {
                 br#"{"type":"ephemeral"}"#.as_slice(),
             ],
             "the tool's own marker is found, the one inside its input_schema is skipped with the schema"
+        );
+    }
+
+    #[test]
+    fn a_system_markers_place_counts_a_string_entry_ahead_of_it() {
+        let body = br#"{"tools":[{"name":"t","cache_control":{"type":"ephemeral","ttl":"1h"}}],"system":["s",{"type":"text","text":"b","cache_control":{"type":"ephemeral"}}],"messages":[]}"#;
+        let spans = cache_control_spans_with_system_places(body).unwrap();
+        let placed: Vec<(&[u8], Option<usize>)> = spans
+            .iter()
+            .map(|&((s, e), place)| (&body[s..e], place))
+            .collect();
+        assert_eq!(
+            placed,
+            vec![
+                (br#"{"type":"ephemeral","ttl":"1h"}"#.as_slice(), None),
+                (br#"{"type":"ephemeral"}"#.as_slice(), Some(1)),
+            ],
+            "the tool's marker has no place, and the block's stands at 1 behind the string"
         );
     }
 

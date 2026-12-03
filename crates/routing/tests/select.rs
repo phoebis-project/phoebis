@@ -22272,6 +22272,37 @@ fn a_static_hold_follows_the_write_that_the_answer_proves() {
 }
 
 #[test]
+fn a_report_with_marked_boundaries_and_no_static_lifetime_holds_them_for_five_minutes() {
+    // b's answer marked its last tool and its system block, and the relay's walk of the body read no static marker, so
+    // the report carries five minutes for each marked boundary and no lifetime of the tier.
+    let report = |at: i64| AffinityReport {
+        static_ttl_ms: None,
+        static_hold_ttls: vec![(0, 5 * MINUTE), (1, 5 * MINUTE)],
+        ..static_report("b", &[("t", 4_000), ("s", 6_000)], &standard_lane(), at)
+    };
+    let live = landing_rewrite_on_b(&report(T - MINUTE));
+    let lapsed = landing_rewrite_on_b(&report(T - 301_000));
+    let mut map = AffinityMap::default();
+    map.record(&report(T - MINUTE));
+    assert!(
+        close(live[FIVE_HOUR], 0.0094),
+        "the body less the 6,000 tokens up to the system block: {live:?}"
+    );
+    assert!(
+        close(lapsed[FIVE_HOUR], 0.01),
+        "the whole body once the holds' five minutes passed: {lapsed:?}"
+    );
+    assert_eq!(
+        (
+            map.entry("claude-sonnet-5", "t").map(|entry| entry.ttl_ms),
+            map.entry("claude-sonnet-5", "s").map(|entry| entry.ttl_ms)
+        ),
+        (Some(0), Some(0)),
+        "the map's static entries take no lifetime that the tier does not name"
+    );
+}
+
+#[test]
 fn a_pin_released_off_a_paused_account_books_its_body_less_the_static_prefix_that_the_destination_holds(
 ) {
     // An operator paused a, so s1's live pin there is released and the placement lands the session on b.
