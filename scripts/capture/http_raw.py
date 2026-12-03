@@ -7,7 +7,7 @@ import json, os, signal, socket, sys, tempfile, threading, time
 PORT=int(sys.argv[1]); OUT=sys.argv[2]; DUR=int(sys.argv[3]); reqs=[]; lock=threading.RLock()
 UMASK=os.umask(0); os.umask(UMASK)
 os.makedirs(OUT,exist_ok=True)
-# Moved into place whole. A write that a stop cuts short keeps .tmp, since the fixture builder reads each *.json.
+# A write that a stop cuts short keeps .tmp, a name that no reader of a capture takes.
 # mkstemp makes the file 0600, and another user can read a capture, as the router capture reads a baseline.
 def dump(*_):
     with lock:

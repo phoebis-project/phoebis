@@ -42,7 +42,7 @@ def redact(line: bytes) -> bytes:
     return line
 
 
-# Moved into place whole. A write that a stop cuts short keeps .tmp, since the fixture builder reads each *.json.
+# A write that a stop cuts short keeps .tmp, a name that no reader of a capture takes.
 # mkstemp makes the file 0600, and another user can read a capture, as the router capture reads a baseline.
 def write_whole(name, value):
     fd, tmp = tempfile.mkstemp(suffix='.tmp', dir=OUT); os.fchmod(fd, 0o666 & ~UMASK)
