@@ -15,10 +15,6 @@ import { SettingsPage } from '@/pages/SettingsPage';
 import { SessionProvider } from './session';
 import { AppSettingsProvider } from './settings';
 
-// Gated on the build variable here, not on `MOCK`: the bundler gathers dynamic imports before it folds a constant
-// imported from another module, so only a local condition keeps the fixture's chunk out of the served bundle.
-const GroupedDialogFixtureRoute = import.meta.env.VITE_PHOEBIS_MOCK === '1' ? lazy(() => import('@/mock/fixtures/GroupedDialogFixture')) : null;
-
 // The three pages that draw Recharts charts load as their own chunks, keeping the chart library out of the entry.
 const AccountsPage = lazy(reloadOnChunkFailure(() => import('@/pages/AccountsPage').then((m) => ({ default: m.AccountsPage }))));
 const AnalyticsPage = lazy(reloadOnChunkFailure(() => import('@/pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage }))));
@@ -52,19 +48,6 @@ export const routes = [
       { path: 'settings', element: <SettingsPage /> },
     ],
   },
-  // The fixture the browser pass measures; the served bundle carries neither the path nor the module.
-  ...(GroupedDialogFixtureRoute
-    ? [
-        {
-          path: '/fixtures/grouped-dialog',
-          element: (
-            <Suspense fallback={null}>
-              <GroupedDialogFixtureRoute />
-            </Suspense>
-          ),
-        },
-      ]
-    : []),
 ];
 
 const router = createBrowserRouter(routes);

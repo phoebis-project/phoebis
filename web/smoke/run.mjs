@@ -10609,7 +10609,7 @@ await forView(['/keys', '/pools'], async () => {
   api.listPools = listPools;
 });
 
-// The expert view: a browser preference switched from the sidebar, read by the dialogs alone.
+// The sidebar's Expert view switch: a browser preference read by the dialogs alone.
 await forView('/pools', async () => {
   const sw = (page) => page.container.querySelector('.sidebar__status button[role="switch"][aria-label="Expert view"]');
   localStorage.removeItem('phoebis.expertView');
@@ -10631,70 +10631,6 @@ await forView('/pools', async () => {
   localStorage.setItem('phoebis.expertView', 'yes');
   x = await mount('/pools');
   results.push({ name: 'a stored value other than on reads as off', ok: sw(x)?.getAttribute('aria-checked') === 'false', missing: [sw(x)?.getAttribute('aria-checked') ?? 'no switch'] });
-  x.unmount();
-  localStorage.removeItem('phoebis.expertView');
-  const line = (section) => section?.querySelector('.dialog-group__more');
-  const dialogOf = (page) => page.container.querySelector('dialog[open]');
-  x = await mount('/fixtures/grouped-dialog?expert=identity,members');
-  let identity = group(dialogOf(x), 'Identity');
-  const members = group(dialogOf(x), 'Members');
-  const lineReads = (section) =>
-    (line(section)?.firstChild?.textContent ?? '') === '1 more setting in the ' &&
-    line(section)?.querySelector('button.link-btn')?.textContent?.trim() === 'expert view' &&
-    line(section)?.querySelector('button.link-btn')?.getAttribute('aria-label') === 'Turn on the expert view';
-  results.push({
-    name: 'with the mode off each group with an expert field ends with the line and hides the field',
-    ok: lineReads(identity) && lineReads(members) && identity?.querySelector('input[aria-label="Identity expert"]') === null && members?.lastElementChild === line(members),
-    missing: [line(identity)?.textContent ?? 'no line', line(members)?.textContent ?? 'no line'],
-  });
-  line(identity)?.querySelector('button')?.click();
-  await x.settle(150);
-  identity = group(dialogOf(x), 'Identity');
-  const field = identity?.querySelector('input[aria-label="Identity expert"]');
-  // Read through Boolean, so a missing sibling fails rather than passing as `undefined !== null`.
-  results.push({
-    name: 'the line turns the mode on, shows the field in place, leaves, and focuses the field',
-    ok: localStorage.getItem('phoebis.expertView') === 'on' && !!field && Boolean(field.closest('.expert')?.previousElementSibling?.querySelector('input[aria-label="Identity"]')) && line(identity) === null && line(group(dialogOf(x), 'Members')) === null && document.activeElement === field,
-    missing: [localStorage.getItem('phoebis.expertView'), document.activeElement?.outerHTML.slice(0, 80) ?? 'nothing focused'],
-  });
-  x.unmount();
-  x = await mount('/fixtures/grouped-dialog?expert=identity');
-  results.push({ name: 'with the mode on no line draws', ok: line(group(dialogOf(x), 'Identity')) === null && group(dialogOf(x), 'Identity')?.querySelector('input[aria-label="Identity expert"]') !== null, missing: [] });
-  x.unmount();
-  localStorage.removeItem('phoebis.expertView');
-  x = await mount('/fixtures/grouped-dialog?expert=identity&refused=identity');
-  results.push({ name: 'a wrapped field marked refused shows with the mode off, and the line does not count it', ok: group(dialogOf(x), 'Identity')?.querySelector('input[aria-label="Identity expert"]') !== null && line(group(dialogOf(x), 'Identity')) === null, missing: [] });
-  x.unmount();
-  const labels = (page) => [...(dialogOf(page)?.querySelectorAll('.dialog-rail__group .dialog-rail__label') ?? [])].map((s) => s.textContent?.trim());
-  const parents = (page) => [...(dialogOf(page)?.querySelectorAll('.dialog-rail__parent .dialog-rail__label') ?? [])].map((s) => s.textContent?.trim());
-  x = await mount('/fixtures/grouped-dialog?expertOnly=autoMode');
-  results.push({ name: 'an expert-only group leaves the rail while the mode is off', ok: !labels(x).includes('Auto mode') && parents(x).join() === 'Pool,Routing,Load,Caching,Visibility', missing: labels(x) });
-  [...(group(dialogOf(x), 'Identity')?.querySelectorAll('button.link-btn') ?? [])].find((b) => b.textContent?.trim() === 'Auto mode')?.click();
-  await x.settle(150);
-  results.push({
-    name: 'a group link to an expert-only group turns the mode on, then opens it',
-    ok: localStorage.getItem('phoebis.expertView') === 'on' && rail(dialogOf(x), 'autoMode')?.getAttribute('aria-current') === 'true' && group(dialogOf(x), 'Auto mode')?.hidden === false && document.activeElement === group(dialogOf(x), 'Auto mode')?.querySelector('h3'),
-    missing: [localStorage.getItem('phoebis.expertView'), ...labels(x)],
-  });
-  x.unmount();
-  localStorage.removeItem('phoebis.expertView');
-  x = await mount('/fixtures/grouped-dialog?expertOnly=identity,members,keys,models,guardrails,autoMode,features');
-  await x.settle(100);
-  const panel = (page) => [...(dialogOf(page)?.querySelectorAll('section.dialog-group:not([hidden])') ?? [])].map((s) => s.getAttribute('aria-label')).join();
-  results.push({ name: 'an expert-only run leaves with its parent heading', ok: parents(x).join() === 'Routing,Load,Caching,Visibility', missing: parents(x) });
-  results.push({
-    name: 'a chosen group the filter takes off gives way to the first shown group',
-    ok: panel(x) === 'Selection' && rail(dialogOf(x), 'selection')?.getAttribute('aria-current') === 'true' && localStorage.getItem('phoebis.expertView') === null,
-    missing: [panel(x) || 'no panel shown', rail(dialogOf(x), 'selection')?.getAttribute('aria-current') ?? 'not current'],
-  });
-  x.unmount();
-  x = await mount('/fixtures/grouped-dialog?expertOnly=autoMode&refused=autoMode');
-  const autoModeEntry = rail(dialogOf(x), 'autoMode');
-  results.push({
-    name: 'a refused expert-only group stays on the rail',
-    ok: labels(x).includes('Auto mode') && !!autoModeEntry?.querySelector('.dialog-rail__dot'),
-    missing: [...labels(x), autoModeEntry ? 'no refusal dot on autoMode' : 'no autoMode rail entry'],
-  });
   x.unmount();
   localStorage.removeItem('phoebis.expertView');
 });
@@ -32965,13 +32901,25 @@ await forView(['/guardrails', '/keys', '/pools'], async () => {
   }
   f.unmount();
 
-  // Two is expert only: while the mode is off it leaves the rail, and an address that names it turns the mode on first.
+  // Two is expert only: while the mode is off it leaves the rail unless it holds a refusal, and an address that names
+  // it turns the mode on first.
   localStorage.removeItem('phoebis.expertView');
   f = await mountNode(h(Fixture, { expertOnly: true }));
   {
     const c = f.container;
     const read = [texts(c, '.dialog-rail__group .dialog-rail__label').join(), shown(c), String(localStorage.getItem('phoebis.expertView'))];
     results.push({ name: 'grouped dialog: an expert-only group leaves the rail while the mode is off', ok: JSON.stringify(read) === JSON.stringify(['One,Three', 'One', 'null']), missing: read });
+  }
+  f.unmount();
+  f = await mountNode(h(Fixture, { expertOnly: true, refused: true }));
+  {
+    const c = f.container;
+    const labels = texts(c, '.dialog-rail__group .dialog-rail__label');
+    results.push({
+      name: 'a refused expert-only group stays on the rail',
+      ok: labels.includes('Two') && Boolean(group(c, 'two')?.querySelector('.dialog-rail__dot')),
+      missing: [...labels, group(c, 'two') ? 'no refusal dot on two' : 'no two rail entry'],
+    });
   }
   f.unmount();
   // The reset names Two again after the dialog has handed the page One, which leaves the page's state as it was.

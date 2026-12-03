@@ -12,12 +12,8 @@ for one element, asserts the document title, records every console error and pag
 screenshot to `$PHOEBIS_SCREENSHOT_DIR/<theme>/<view>.png` under the default palette and to `<theme>-github/<view>.png`
 under the GitHub one, so the mock pass fills the four directories `light`, `dark`, `light-github` and `dark-github`.
 Each measurement and failure line leads with its directory's name, the bare theme or `<theme>-github`. Further layout
-assertions ride along, one function each in `views.mjs`, in the order the file defines them (the rail's two levels (the
-indent, the gaps, the hairlines, a parent's color at rest and under the pointer), the create marks with and without the
-refusal dots (a mark's size, weight and ink, 6 px after its label on the label's line and short of the dot, at the
-pass's viewport and in the 720 px strip), the expert view's discovery line (below the group's last field, in the hint's
-size and a rail parent's ink), the cell grid through an expert field's wrapper (a half cell beside the plain one, a lone
-field the grid's width), the sidebar's brand row (the mark's box 36 px square with the logo drawn 26 px square in it,
+assertions ride along, one function each in `views.mjs`, in the order the file defines them (the sidebar's brand row
+(the mark's box 36 px square with the logo drawn 26 px square in it,
 the name 17 px at weight 600 on one line and inside the sidebar's content box), the dashboard's attention line (one 22
 px row in every state, each badge and the "+N more" badge the pool card's strip badge on the row's one top edge, in the
 content box and clear of the tiles, with the story's twenty-six items folded behind the dashed "+N more" badge in the
@@ -556,7 +552,7 @@ since the mock's story has subscription accounts and no empty list on the dashbo
 the story's OAuth account, so against the router's seed that part stands down.
 
 `mock-pass.mjs` runs the pass in parts, one `views.mjs` per part, side by side against the one server: each walk
-(`light`, `dark`, `light-github` and `dark-github`) with its fixture path, and `rest`, the parts behind the walks (the
+(`light`, `dark`, `light-github` and `dark-github`) and `rest`, the parts behind the walks (the
 bare theme's measures and the browser that shows scrollbars). The mock's story lives in each page, so no part reads
 another's writes. A walk's process logs in on the screen drawn in that walk's theme and palette, the `rest` process
 logs in on a screen no measure reads, and every process writes its shots under the one `PHOEBIS_SCREENSHOT_DIR` and

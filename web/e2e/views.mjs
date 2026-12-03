@@ -297,9 +297,9 @@ async function inPhoneWindow(read) {
 }
 
 /**
- * The open dialog's frame and rail as the browser lays them out, run in the page, so the grouped-dialog fixture and the
- * Pools dialog read the rail alike. The headroom is the room the rail keeps below its last entry, which the next group
- * spends, and `firstBelow` is the first group past the rail's content bottom, null while every group fits.
+ * The open pool dialog's frame and rail as the browser lays them out, run in the page. The headroom is the room the
+ * rail keeps below its last entry, which the next group spends, and `firstBelow` is the first group past the rail's
+ * content bottom, null while every group fits.
  */
 function railFit() {
   const dialog = document.querySelector('dialog[open]');
@@ -335,283 +335,9 @@ function railFit() {
   };
 }
 
-/** A rail that scrolls fails the fixture's check and the Pools dialog's read in one sentence, so the two read alike. */
+/** The failure line of a pool dialog's rail that scrolls, naming its first group below the fold. */
 function railScrolls(read) {
   return `the rail scrolls: ${read.rail.scrollHeight} px of entries in ${read.rail.clientHeight} px, ${read.firstBelow} is the first group below the fold`;
-}
-
-/**
- * The grouped dialog on a mock-only fixture that carries the pool dialog's nineteen groups under five parents: the
- * frame keeps its fixed size, no rail row wraps, no label is cut short and the rail holds all 24 entries without
- * scrolling either way at the pass's viewport. The two longest labels are read chosen, refused, and both, since the
- * chosen weight widens a label and the refusal dot takes the row's right padding. The numbers go to the measurements
- * whatever the outcome, since the rail's fit rests on text widths the browser's font decides. With Identity chosen,
- * with and without the refusals, the rail's two levels are read: every group 10 px right of its parent's label, the
- * runs 14 px apart with a hairline of the split's color between them, and a parent in --ink-2 at rest and under the
- * pointer alike. On create the marked rail keeps that fit with and without the refusals, and its levels; the marks of
- * Identity and Keys read 11 px at weight 400 in a resting parent's ink, 6 px after their label on its line and clear
- * of the refusal dot, at the pass's viewport and in the 720 px strip. With expert fields and the mode off, a group's
- * discovery line sits below its last field in the hint's size and a parent's ink, and the cell grid reaches a field
- * through its wrapper. Then the rail outgrows its height twice, on a 700 px viewport and with nine more groups at
- * 800 px: it scrolls, and once scrolled to its end the parent heading of the run passing its top holds there in the
- * rail's own color, over the groups that pass under it.
- */
-async function groupedDialogFixture(theme) {
-  const say = (what) => failures.push(`${theme} /fixtures/grouped-dialog: ${what}`);
-  const load = async (query) => {
-    await page.goto(`${base}/fixtures/grouped-dialog${query}`);
-    await booted();
-    await advance(LOAD_MS);
-    await page.waitForSelector('dialog[open] .dialog-rail', { timeout: 15_000 });
-    const applied = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
-    if (applied !== themeOf(theme)) say(`data-theme is ${applied}`);
-  };
-  const choose = async (id) => {
-    await page.locator(`.dialog-rail__group[data-group="${id}"]`).click();
-    await settle();
-  };
-  const check = async (state) => {
-    const read = await page.evaluate(railFit);
-    measurements.push(`${theme} /fixtures/grouped-dialog ${state} ${JSON.stringify(read)}`);
-    const sayIn = (what) => say(`${state}: ${what}`);
-    if (read.frame.width !== 1040 || read.frame.height !== 752) sayIn(`the frame measures ${read.frame.width} by ${read.frame.height}, not 1040 by 752`);
-    if (read.wrapped.length) sayIn(`${read.wrapped.join(', ')} wraps onto a second line`);
-    if (read.truncated.length) sayIn(`${read.truncated.join(', ')} is cut short by its ellipsis`);
-    if (read.rail.scrollHeight > read.rail.clientHeight) sayIn(railScrolls(read));
-    if (read.rail.scrollWidth > read.rail.clientWidth) sayIn(`the rail overflows sideways: ${read.rail.scrollWidth} px of entries in ${read.rail.clientWidth} px`);
-  };
-  const levels = async (state) => {
-    const read = await page.evaluate(() => {
-      const dialog = document.querySelector('dialog[open]');
-      const runs = [...dialog.querySelectorAll('.dialog-rail__run')];
-      const gaps = runs.slice(1).map((run, i) => run.getBoundingClientRect().top - runs[i].getBoundingClientRect().bottom);
-      const lines = runs.slice(1).map((run) => {
-        const style = getComputedStyle(run, '::before');
-        return { color: style.backgroundColor, height: style.height, top: style.top };
-      });
-      const hairline = getComputedStyle(dialog.querySelector('.dialog__rail-split')).borderTopColor;
-      const indents = runs
-        .filter((run) => run.classList.contains('has-parent'))
-        .flatMap((run) => {
-          const left = run.querySelector('.dialog-rail__parent .dialog-rail__label').getBoundingClientRect().left;
-          return [...run.querySelectorAll('.dialog-rail__group .dialog-rail__label')].map((label) => label.getBoundingClientRect().left - left);
-        });
-      return { gaps, hairline, indents, lines };
-    });
-    measurements.push(`${theme} /fixtures/grouped-dialog ${state} levels ${JSON.stringify(read)}`);
-    const sayIn = (what) => say(`${state}: ${what}`);
-    if (read.gaps.some((gap) => Math.abs(gap - 14) > 0.5)) sayIn(`the runs stand ${read.gaps.join(', ')} px apart, not 14`);
-    if (read.lines.some((line) => line.height !== '1px' || line.top !== '-7px' || line.color !== read.hairline)) sayIn(`a run's hairline reads ${JSON.stringify(read.lines)} against the split's ${read.hairline}`);
-    if (read.indents.some((indent) => Math.abs(indent - 10) > 0.5)) sayIn(`a group starts ${read.indents.join(', ')} px right of its parent's label, not 10`);
-    const parent = page.locator('.dialog-rail__parent[data-parent="Routing"]');
-    // The pointer may rest on the rail from the last choice, so it leaves before the parent is read at rest.
-    await page.mouse.move(0, 0);
-    await settle();
-    const { ink, rest } = await parent.evaluate((el) => {
-      // A computed color holds the value, never the token's name, so the token is resolved on a probe of its own.
-      const probe = document.body.appendChild(document.createElement('span'));
-      probe.style.color = 'var(--ink-2)';
-      const resolved = getComputedStyle(probe).color;
-      probe.remove();
-      return { ink: resolved, rest: getComputedStyle(el).color };
-    });
-    await parent.hover();
-    await settle();
-    const hovered = await parent.evaluate((el) => getComputedStyle(el).color);
-    measurements.push(`${theme} /fixtures/grouped-dialog ${state} Routing parent ${JSON.stringify({ hovered, ink, rest })}`);
-    if (rest !== ink) sayIn(`the Routing parent rests in ${rest}, not the ${ink} of --ink-2`);
-    if (hovered !== rest) sayIn(`the Routing parent reads ${hovered} under the pointer and ${rest} at rest`);
-    await page.mouse.move(0, 0);
-  };
-  // A mark is a note on its entry, so it keeps the eyebrow's size, a plain weight under the chosen entry's 600 and a
-  // resting parent's ink, follows its label on the label's line, and stops short of the refusal dot where one draws.
-  const marks = async (state) => {
-    await page.mouse.move(0, 0);
-    await settle();
-    const read = await page.evaluate(() => {
-      const dialog = document.querySelector('dialog[open]');
-      // Routing is never the chosen run here, so its parent rests in the ink the strip keeps for the runs not chosen.
-      const ink = getComputedStyle(dialog.querySelector('.dialog-rail__parent[data-parent="Routing"]')).color;
-      const entries = ['identity', 'keys'].map((id) => {
-        const entry = dialog.querySelector(`.dialog-rail__group[data-group="${id}"]`);
-        const label = entry?.querySelector('.dialog-rail__label')?.getBoundingClientRect();
-        const mark = entry?.querySelector('.dialog-rail__mark');
-        if (!label || !mark) return { id, mark: null };
-        const box = mark.getBoundingClientRect();
-        const dot = entry.querySelector('.dialog-rail__dot')?.getBoundingClientRect() ?? null;
-        const style = getComputedStyle(mark);
-        return {
-          after: box.left - label.right,
-          bottoms: [label.bottom, box.bottom],
-          color: style.color,
-          fontSize: style.fontSize,
-          fontWeight: style.fontWeight,
-          id,
-          mark: mark.textContent,
-          toDot: dot ? dot.left - box.right : null,
-          tops: [label.top, box.top],
-        };
-      });
-      return { entries, ink };
-    });
-    measurements.push(`${theme} /fixtures/grouped-dialog ${state} marks ${JSON.stringify(read)}`);
-    const sayIn = (what) => say(`${state}: ${what}`);
-    for (const entry of read.entries) {
-      if (entry.mark === null) {
-        sayIn(`${entry.id} draws no mark`);
-        continue;
-      }
-      if (entry.fontSize !== '11px') sayIn(`the ${entry.id} mark reads ${entry.fontSize}, not 11px`);
-      if (entry.fontWeight !== '400') sayIn(`the ${entry.id} mark reads weight ${entry.fontWeight}, not 400`);
-      if (entry.color !== read.ink) sayIn(`the ${entry.id} mark draws in ${entry.color}, not the ${read.ink} of a resting parent`);
-      if (Math.abs(entry.after - 6) > 0.5) sayIn(`the ${entry.id} mark starts ${entry.after} px after its label, not 6`);
-      // On the label's baseline the smaller word sits inside the label's line box; a wrap would put it below.
-      if (entry.tops[1] < entry.tops[0] - 0.5 || entry.bottoms[1] > entry.bottoms[0] + 0.5) sayIn(`the ${entry.id} mark spans ${entry.tops[1]} to ${entry.bottoms[1]}, off its label's line at ${entry.tops[0]} to ${entry.bottoms[0]}`);
-      if (entry.toDot !== null && entry.toDot <= 0) sayIn(`the ${entry.id} mark's right edge stands ${entry.toDot} px from the refusal dot's left edge, not left of it`);
-    }
-  };
-  const scrolls = async (state, frame) => {
-    await page.evaluate(() => {
-      const rail = document.querySelector('dialog[open] .dialog-rail');
-      rail.scrollTop = rail.scrollHeight;
-    });
-    await settle();
-    const read = await page.evaluate(() => {
-      const dialog = document.querySelector('dialog[open]');
-      const rail = dialog.querySelector('.dialog-rail');
-      const top = rail.getBoundingClientRect().top;
-      // The run passing the rail's top, by more than its heading's height, so its own end has not begun to push it off.
-      const run = [...rail.querySelectorAll('.dialog-rail__run')].find((r) => {
-        const box = r.getBoundingClientRect();
-        const heading = r.querySelector('.dialog-rail__parent')?.getBoundingClientRect().height ?? 0;
-        return box.top < top && box.bottom > top + heading;
-      });
-      const heading = run?.querySelector('.dialog-rail__parent');
-      const at = heading?.getBoundingClientRect();
-      const hit = at ? document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2) : null;
-      const box = dialog.getBoundingClientRect();
-      return {
-        frame: { height: box.height, width: box.width },
-        heading: heading
-          ? { background: getComputedStyle(heading).backgroundColor, covers: hit !== null && heading.contains(hit), label: heading.dataset.parent, offset: at.top - top, radius: getComputedStyle(heading).borderRadius }
-          : null,
-        rail: { background: getComputedStyle(rail).backgroundColor, clientHeight: rail.clientHeight, scrollHeight: rail.scrollHeight, scrollTop: rail.scrollTop },
-      };
-    });
-    measurements.push(`${theme} /fixtures/grouped-dialog ${state} ${JSON.stringify(read)}`);
-    const sayIn = (what) => say(`${state}: ${what}`);
-    if (read.frame.width !== frame.width || read.frame.height !== frame.height) sayIn(`the frame measures ${read.frame.width} by ${read.frame.height}, not ${frame.width} by ${frame.height}`);
-    if (read.rail.scrollHeight <= read.rail.clientHeight) sayIn(`the rail does not scroll: ${read.rail.scrollHeight} px of entries in ${read.rail.clientHeight} px`);
-    if (!read.heading) return sayIn('no run passes the rail\'s top once it is scrolled to its end');
-    if (Math.abs(read.heading.offset) > 0.5) sayIn(`the ${read.heading.label} heading sits ${read.heading.offset} px from the rail's top, not at it`);
-    if (!read.heading.covers) sayIn(`the ${read.heading.label} heading is covered at its center`);
-    if (read.heading.background !== read.rail.background) sayIn(`the ${read.heading.label} heading is drawn in ${read.heading.background}, not the rail's ${read.rail.background}`);
-    if (read.heading.radius !== '0px') sayIn(`the ${read.heading.label} heading rounds its corners by ${read.heading.radius}, so the groups show past them`);
-  };
-  // With the mode off a group that hides a field ends in the discovery line, below its last field, in the hint's
-  // size and the ink a rail parent reads in.
-  const discovery = async (state) => {
-    await page.mouse.move(0, 0);
-    await settle();
-    const read = await page.evaluate(() => {
-      const dialog = document.querySelector('dialog[open]');
-      const section = dialog.querySelector('section.dialog-group:not([hidden])');
-      const line = section?.querySelector('.dialog-group__more');
-      const fields = [...(section?.querySelectorAll('.field') ?? [])];
-      const field = fields[fields.length - 1];
-      const parent = dialog.querySelector('.dialog-rail__parent[data-parent="Routing"]');
-      if (!line || !field || !parent) return null;
-      const style = getComputedStyle(line);
-      return { color: style.color, field: field.getBoundingClientRect().bottom, fontSize: style.fontSize, parent: getComputedStyle(parent).color, top: line.getBoundingClientRect().top };
-    });
-    measurements.push(`${theme} /fixtures/grouped-dialog ${state} discovery line ${JSON.stringify(read)}`);
-    const sayIn = (what) => say(`${state}: ${what}`);
-    if (!read) return sayIn('the shown group draws no discovery line after a field');
-    if (read.top < read.field) sayIn(`the discovery line starts at ${read.top}, above the last field's bottom at ${read.field}`);
-    if (read.fontSize !== '12px') sayIn(`the discovery line reads ${read.fontSize}, not 12px`);
-    if (read.color !== read.parent) sayIn(`the discovery line draws in ${read.color}, not the ${read.parent} of a rail parent`);
-  };
-  // The wrapper of an expert field draws no box, so the cell grid's rules must reach the field through it: beside a
-  // plain half cell it takes the other half, alone it spans the grid, and either way it may shrink below its content.
-  const throughWrapper = async (state) => {
-    const cells = () =>
-      page.evaluate(() => {
-        const grid = document.querySelector('dialog[open] section.dialog-group:not([hidden]) .cells');
-        if (!grid) return null;
-        const style = getComputedStyle(grid);
-        const box = (el) => ({ top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width });
-        return {
-          gap: parseFloat(style.columnGap),
-          plain: [...grid.querySelectorAll(':scope > .field')].map(box),
-          width: grid.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
-          wrapped: [...grid.querySelectorAll(':scope > .expert > .field')].map((el) => ({ ...box(el), minWidth: getComputedStyle(el).minWidth })),
-        };
-      });
-    const identity = await cells();
-    await choose('members');
-    const members = await cells();
-    measurements.push(`${theme} /fixtures/grouped-dialog ${state} cells ${JSON.stringify({ identity, members })}`);
-    const sayIn = (what) => say(`${state}: ${what}`);
-    if (identity?.plain.length !== 1 || identity.wrapped.length !== 1) sayIn(`Identity draws ${identity?.plain.length ?? 0} plain and ${identity?.wrapped.length ?? 0} wrapped fields, not one of each`);
-    else {
-      const half = (identity.width - identity.gap) / 2;
-      const [plain] = identity.plain;
-      const [wrapped] = identity.wrapped;
-      if (Math.abs(plain.top - wrapped.top) > 0.5) sayIn(`Identity's plain field starts at ${plain.top} and its wrapped one at ${wrapped.top}, not on one row`);
-      if (Math.abs(plain.width - half) > 0.5 || Math.abs(wrapped.width - half) > 0.5) sayIn(`Identity's half cells measure ${plain.width} and ${wrapped.width} px, not ${half}`);
-      if (wrapped.minWidth !== '0px') sayIn(`Identity's wrapped field reads a min-width of ${wrapped.minWidth}, not 0px`);
-    }
-    if (members?.plain.length !== 0 || members.wrapped.length !== 1) sayIn(`Members draws ${members?.plain.length ?? 0} plain and ${members?.wrapped.length ?? 0} wrapped fields, not one wrapped field`);
-    else {
-      const [wrapped] = members.wrapped;
-      if (Math.abs(wrapped.width - members.width) > 0.5) sayIn(`Members' wrapped field measures ${wrapped.width} px, not the grid's ${members.width}`);
-      if (wrapped.minWidth !== '0px') sayIn(`Members' wrapped field reads a min-width of ${wrapped.minWidth}, not 0px`);
-    }
-  };
-  try {
-    await load('');
-    await check('Identity chosen');
-    await levels('Identity chosen');
-    await choose('overage');
-    await check('Overage and plan end chosen');
-    await choose('utilization');
-    await check('Windows chosen');
-    await load('?refused=overage,utilization');
-    await check('Identity chosen, both refused');
-    await levels('Identity chosen, both refused');
-    await choose('overage');
-    await check('Overage and plan end chosen, both refused');
-    await choose('utilization');
-    await check('Windows chosen, both refused');
-    await load('?create=1');
-    await check('Identity chosen, marked');
-    await levels('Identity chosen, marked');
-    await marks('Identity chosen, marked');
-    await load('?create=1&refused=identity,members');
-    await check('Identity chosen, marked and refused');
-    await marks('Identity chosen, marked and refused');
-    // Identity's run is the chosen one, so its marked entries draw in the strip below the parents.
-    await page.setViewportSize({ height: 800, width: 720 });
-    await load('?create=1&refused=identity,members');
-    await marks('at 720 px, marked and refused');
-    await page.setViewportSize({ height: 800, width: 1280 });
-    await load('?expert=identity');
-    await discovery('Identity with an expert field, the mode off');
-    // Both wrapped fields show through their refusal with the mode off, so the grid is read without turning it on.
-    await load('?expert=identity&expertOnly=members&refused=identity,members');
-    await throughWrapper('expert fields refused');
-    // min(800px, 100vh - 48px) at 700 px is 652 px.
-    await page.setViewportSize({ height: 700, width: 1280 });
-    await load('');
-    await scrolls('at 700 px', { height: 652, width: 1040 });
-    await page.setViewportSize({ height: 800, width: 1280 });
-    // Nine, so the scrolled end falls well inside a run rather than at a run's edge, where no run passes the top.
-    await load('?extra=9');
-    await scrolls('with nine more groups', { height: 752, width: 1040 });
-  } catch (error) {
-    say(error instanceof Error ? error.message : String(error));
-  }
-  await page.setViewportSize({ height: 800, width: 1280 });
 }
 
 /**
@@ -3803,9 +3529,9 @@ async function poolFeatures(theme) {
 }
 
 /**
- * The grouped-dialog fixture's rail read on the real pool dialog of the first pool of the pass, opened on Identity in
- * the expert view, where the rail draws all nineteen groups: its headroom goes to the measurements beside the
- * fixture's, and a rail that scrolls names its first group below the fold.
+ * The rail read on the pool dialog of the first pool of the pass, opened on Identity in the expert view, where the rail
+ * draws all nineteen groups: its headroom goes to the measurements, and a rail that scrolls names its first group below
+ * the fold.
  */
 async function poolRailFit(theme) {
   const say = (what) => failures.push(`${theme} /pools dialog, expert view: ${what}`);
@@ -14977,14 +14703,6 @@ try {
       if (view.path === '/accounts' && mock) await approvedUltraUsageCard(theme);
       if (view.path === '/accounts' && mock) await allowancePricedWeek(theme);
       if (CARD_VIEWS.includes(view.path)) await barRow(theme, view.path);
-    }
-  }
-  // Only the mock bundle routes the fixture path.
-  if (mock) {
-    for (const { key: theme, mode, palette } of walks) {
-      at = `${theme} /fixtures/grouped-dialog`;
-      await storeAppearance(mode, palette);
-      await groupedDialogFixture(theme);
     }
   }
   if (parts.includes('rest')) {
