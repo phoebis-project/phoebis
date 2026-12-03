@@ -125,7 +125,8 @@ impl<'a> AttemptFacts<'a> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Priced {
     /// The price revision in force at `at` over the five counts at the selected cells, `None` for a model it lacks.
-    /// A client classifier call under the plan reads the zero split on any model.
+    /// A client classifier call under the plan reads the zero split on any model. A web search's fee stands in no
+    /// member of `Priced`: each reader adds it to the split that it holds.
     pub usd: Option<CostSplit>,
     /// The shares of the account tier's windows for `Funding::Plan` with an account tier the cost revision sizes,
     /// else `None`.
@@ -240,7 +241,8 @@ pub(crate) fn price_equivalent_at(
 
 /// `price_row`'s dollars alone: the counts at the price revision in force at the row's instant, `None` for a
 /// model that revision lacks, and a zero split for a client classifier call the plan paid, which is free on its
-/// account in every unit whatever the revision lists. The `/v1/usage` sums read these and no other figure.
+/// account in every unit whatever the revision lists. The `/v1/usage` sums read these and add the fee of the row's web
+/// searches beside them.
 pub(crate) fn price_usd(
     prices: &PriceRevisions,
     key: &RowKey<'_>,

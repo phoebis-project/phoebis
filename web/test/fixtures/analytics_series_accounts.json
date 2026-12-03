@@ -128,7 +128,8 @@
               "cache_write_5m": 0.0025,
               "input": 0.01,
               "output": 0.005,
-              "thinking": 0.002
+              "thinking": 0.002,
+              "web_search": 0.0
             },
             "cost_usd": 0.017625000000000002,
             "errors": {},
@@ -560,7 +561,8 @@
               "cache_write_5m": 0.0,
               "input": 0.0,
               "output": 0.0,
-              "thinking": 0.0
+              "thinking": 0.0,
+              "web_search": 0.0
             },
             "equivalent_split": {
               "input": 0.00008888888888888889,
@@ -616,7 +618,8 @@
               "cache_write_5m": 0.005500000000000001,
               "input": 0.022200000000000004,
               "output": 0.012,
-              "thinking": 0.0048000000000000004
+              "thinking": 0.0048000000000000004,
+              "web_search": 0.0
             },
             "cost_usd": 0.04125000000000001,
             "errors": {
@@ -1052,7 +1055,8 @@
               "cache_write_5m": 0.001,
               "input": 0.004,
               "output": 0.002,
-              "thinking": 0.0008
+              "thinking": 0.0008,
+              "web_search": 0.0
             },
             "equivalent_split": {
               "input": 0.00012133333333333335,
@@ -1099,7 +1103,8 @@
               "cache_write_5m": 0.0005,
               "input": 0.002,
               "output": 0.001,
-              "thinking": 0.0004
+              "thinking": 0.0004,
+              "web_search": 0.0
             },
             "cost_usd": 0.00355,
             "errors": {},
@@ -1527,7 +1532,8 @@
               "cache_write_5m": 0.0005,
               "input": 0.002,
               "output": 0.001,
-              "thinking": 0.0004
+              "thinking": 0.0004,
+              "web_search": 0.0
             },
             "equivalent_split": {
               "input": 0.0,
@@ -1574,7 +1580,8 @@
               "cache_write_5m": 0.0,
               "input": 0.0,
               "output": 0.0,
-              "thinking": 0.0
+              "thinking": 0.0,
+              "web_search": 0.0
             },
             "cost_usd": 0.0,
             "errors": {},
@@ -2003,7 +2010,8 @@
               "cache_write_5m": 0.0,
               "input": 0.0,
               "output": 0.0,
-              "thinking": 0.0
+              "thinking": 0.0,
+              "web_search": 0.0
             },
             "equivalent_split": {
               "input": 0.0,
@@ -2050,7 +2058,8 @@
               "cache_write_5m": 0.0005,
               "input": 0.002,
               "output": 0.001,
-              "thinking": 0.0004
+              "thinking": 0.0004,
+              "web_search": 0.0
             },
             "cost_usd": 0.00355,
             "errors": {},
@@ -2478,7 +2487,8 @@
               "cache_write_5m": 0.0005,
               "input": 0.002,
               "output": 0.001,
-              "thinking": 0.0004
+              "thinking": 0.0004,
+              "web_search": 0.0
             },
             "equivalent_split": {
               "input": 0.0,
@@ -2530,7 +2540,8 @@
               "cache_write_5m": 0.001,
               "input": 0.006,
               "output": 0.003,
-              "thinking": 0.0012000000000000001
+              "thinking": 0.0012000000000000001,
+              "web_search": 0.0
             },
             "cost_usd": 0.01015,
             "errors": {
@@ -2960,7 +2971,8 @@
               "cache_write_5m": 0.0,
               "input": 0.0,
               "output": 0.0,
-              "thinking": 0.0
+              "thinking": 0.0,
+              "web_search": 0.0
             },
             "equivalent_split": null
           },
@@ -2999,7 +3011,8 @@
               "cache_write_5m": 0.0005,
               "input": 0.002,
               "output": 0.001,
-              "thinking": 0.0004
+              "thinking": 0.0004,
+              "web_search": 0.0
             },
             "cost_usd": 0.0036,
             "errors": {},
@@ -3427,7 +3440,8 @@
               "cache_write_5m": 0.0005,
               "input": 0.002,
               "output": 0.001,
-              "thinking": 0.0004
+              "thinking": 0.0004,
+              "web_search": 0.0
             },
             "equivalent_split": {
               "input": 0.0,
@@ -3474,7 +3488,8 @@
               "cache_write_5m": 0.001,
               "input": 0.004,
               "output": 0.002,
-              "thinking": 0.0008
+              "thinking": 0.0008,
+              "web_search": 0.0
             },
             "cost_usd": 0.0072,
             "errors": {},
@@ -3905,7 +3920,8 @@
               "cache_write_5m": 0.0,
               "input": 0.0,
               "output": 0.0,
-              "thinking": 0.0
+              "thinking": 0.0,
+              "web_search": 0.0
             },
             "equivalent_split": {
               "input": 0.000026666666666666667,

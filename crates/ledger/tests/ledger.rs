@@ -6997,6 +6997,7 @@ async fn a_usage_based_seats_attempt_stores_its_class_folds_under_usage_based_an
             )]
             .into_iter()
             .collect(),
+            web_search: None,
         }],
         "test",
     )
@@ -7057,6 +7058,98 @@ fn member_spends_sums_the_metered_rows_alone_when_asked() {
         close(spent(true), standard + 3.0 * fast),
         "the overage row and the three fast answers; the plan's own traffic is no spend"
     );
+}
+
+/// Sonnet 5 at $1 per million tokens of each kind, and a web search at $10 per 1,000.
+const A_SEARCH_CELL: &str = "\
+revisions:
+  - effective: 2026-01-01
+    web_search: 10
+    models:
+      claude-sonnet-5: {input: 1, cache_write_5m: 1, cache_write_1h: 1, cache_read: 1, output: 1}
+";
+
+/// A succeeded request of a million uncached Sonnet 5 input tokens and 2 web searches under the key `desktop` on
+/// `main`'s API-key member `a`, received at 01:00 UTC on 2026-01-15 and folded on `prices`.
+fn plant_searches(db: &phoebis_ledger::LedgerDb, prices: &PriceRevisions) {
+    let at = ms(2026, 1, 15, 1, 0);
+    db.insert_request_at(
+        &RequestRecord {
+            id: "searched".into(),
+            received_at: at,
+            finished_at: Some(at + 500),
+            key_id: Some("desktop".into()),
+            pool_id: Some("main".into()),
+            canonical_model: "claude-sonnet-5".into(),
+            model: "claude-sonnet-5".into(),
+            kind: "inference".into(),
+            origin: "client".into(),
+            outcome: "succeeded".into(),
+            attempts: 1,
+            ..Default::default()
+        },
+        &[AttemptRecord {
+            request_id: "searched".into(),
+            attempt: 1,
+            account_id: "a".into(),
+            account_kind: AccountKind::ApiKey,
+            outcome: "succeeded".into(),
+            input_tokens: Some(1_000_000),
+            web_search_requests: Some(2),
+            ..Default::default()
+        }],
+        None,
+        prices,
+    )
+    .unwrap();
+}
+
+/// The whole hour's million input tokens read $1 and its 2 searches $0.02, which a sum of the five token columns alone
+/// leaves out.
+#[test]
+fn a_members_spend_adds_the_fee_of_its_web_searches() {
+    let (db, _dir) = common::temp_ledger();
+    let prices = PriceRevisions::from_yaml(A_SEARCH_CELL, "test").unwrap();
+    plant_searches(&db, &prices);
+    let rows = db
+        .read_blocking(|c| {
+            member_spends(
+                c,
+                &[BudgetedMember {
+                    pool_id: "main".into(),
+                    account_id: "a".into(),
+                    period: BudgetPeriod::Day,
+                    metered_only: false,
+                }],
+                ms(2026, 1, 15, 12, 0),
+                &prices,
+            )
+        })
+        .unwrap();
+    assert_eq!(rows[0].spent_usd, 1.02);
+}
+
+/// The key's one whole hour reads $1 of tokens and $0.02 for its 2 searches, in its dollars and in its billed dollars.
+#[test]
+fn a_keys_totals_add_the_fee_of_its_web_searches() {
+    let (db, _dir) = common::temp_ledger();
+    let prices = PriceRevisions::from_yaml(A_SEARCH_CELL, "test").unwrap();
+    plant_searches(&db, &prices);
+    let day = ms(2026, 1, 15, 0, 0) / 1_000;
+    let totals = db
+        .read_blocking(|c| {
+            phoebis_ledger::key_request_totals_by_generation(
+                c,
+                day,
+                day + 86_400,
+                &prices,
+                &phoebis_ledger::test_tables::subscription_costs(),
+                ms(2026, 1, 15, 12, 0),
+            )
+        })
+        .unwrap();
+    let desktop = &totals["desktop"][&0];
+    assert_eq!((desktop.cost_usd, desktop.billed_usd), (1.02, 1.02));
 }
 
 #[tokio::test]

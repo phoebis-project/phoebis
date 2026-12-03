@@ -105,6 +105,9 @@ pub struct LongContext {
 pub struct PriceTable {
     pub effective: String,
     pub models: IndexMap<String, ModelRow>,
+    /// The price of the web search tool in dollars per 1,000 searches. A revision with no cell prices no fee.
+    #[serde(default)]
+    pub web_search: Option<f64>,
 }
 
 #[derive(serde::Deserialize)]
@@ -360,7 +363,20 @@ impl PriceTable {
                 ));
             }
         }
+        if self
+            .web_search
+            .is_some_and(|cell| !cell.is_finite() || cell < 0.0)
+        {
+            return Err("cell web_search must be a finite non-negative number".to_string());
+        }
         Ok(())
+    }
+
+    /// The fee of `searches` web searches under this revision: the count times the cell over 1,000, and 0 where the
+    /// revision holds no cell.
+    pub fn web_search_fee(&self, searches: u64) -> f64 {
+        self.web_search
+            .map_or(0.0, |cell| searches as f64 * cell / 1_000.0)
     }
 
     /// The row for the id, else the row for the id with a trailing `-YYYYMMDD` removed, with the key it sits
@@ -510,6 +526,7 @@ fn split_of(counts: phoebis_routing::PinUsage, p: &ModelPrice) -> CostSplit {
         cache_write_5m_usd,
         cache_write_1h_usd,
         output_usd: at(counts.output, p.output),
+        web_search_usd: 0.0,
     }
 }
 
@@ -652,6 +669,31 @@ mod tests {
         assert_eq!(
             refusal(CELLS, None, Some(&block)),
             "pricing table: revision 2026-10-04: model m, cell long_context.input must be a finite non-negative number"
+        );
+    }
+
+    /// The refusal `from_yaml` answers for a file whose one revision holds the web search cell `cell` beside one
+    /// model.
+    fn search_refusal(cell: &str) -> String {
+        refused(&format!(
+            "revisions:\n  - effective: 2026-10-04\n    web_search: {cell}\n    models:\n      m: {{{CELLS}}}\n"
+        ))
+    }
+
+    /// A negative fee would take dollars off each request with a search, so a budget would trip later.
+    #[test]
+    fn a_negative_web_search_cell_is_refused_naming_the_cell_and_no_model() {
+        assert_eq!(
+            search_refusal("-1"),
+            "pricing table: revision 2026-10-04: cell web_search must be a finite non-negative number"
+        );
+    }
+
+    #[test]
+    fn a_web_search_cell_that_is_not_finite_is_refused_naming_the_cell_and_no_model() {
+        assert_eq!(
+            search_refusal(".nan"),
+            "pricing table: revision 2026-10-04: cell web_search must be a finite non-negative number"
         );
     }
 
@@ -1321,6 +1363,7 @@ mod tests {
         let table = PriceTable {
             effective: "2026-01-01".into(),
             models,
+            web_search: None,
         };
         assert_eq!(
             table.price("claude-sonnet-4-5-20250929").unwrap().input,
@@ -1357,6 +1400,7 @@ mod tests {
                 ("claude-haiku-4-5-20251001".to_string(), price.clone()),
                 ("claude-sonnet-4-5".to_string(), price),
             ]),
+            web_search: None,
         };
         assert_eq!(
             table.model_label("claude-sonnet-4-5-20250929"),

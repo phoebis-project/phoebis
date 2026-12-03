@@ -7673,6 +7673,7 @@ fn one_entry(model: &str, row: ModelRow) -> PriceRevisions {
         vec![PriceTable {
             effective: "2026-01-01".into(),
             models: [(model.to_string(), row)].into_iter().collect(),
+            web_search: None,
         }],
         "test",
     )
@@ -11248,6 +11249,77 @@ async fn a_plan_rows_thinking_share_prices_once_across_a_cost_entry_inside_its_h
     assert!(
         close(split.get("output"), 3_000.0) && close(split.get("thinking"), 1_000.0),
         "{all:?}"
+    );
+}
+
+/// Opus 5.5 at $5 per million input tokens with no web search cell, and from 18:30 UTC on 2026-01-15, an instant inside
+/// the 18:00 hour, at $10 per million input tokens with a web search at $10 per 1,000.
+const A_SEARCH_CELL_FROM_THE_HALF_HOUR: &str = "\
+revisions:
+  - effective: 2026-01-01
+    models:
+      claude-opus-5-5: {input: 5, cache_write_5m: 6.25, cache_write_1h: 10, cache_read: 0.5, output: 25}
+  - effective: 2026-01-15T18:30:00Z
+    web_search: 10
+    models:
+      claude-opus-5-5: {input: 10, cache_write_5m: 12.5, cache_write_1h: 20, cache_read: 1, output: 50}
+";
+
+/// Two billed requests of a million input tokens and 2 web searches each, at 18:10 and at 18:45, read $5 and $10 of
+/// tokens and a fee of $0.02: the later request's searches at the cell of the entry that prices its tokens, and the
+/// earlier request's at the earlier entry, which holds none. A fee that ignores the count reads 0, and a fee from a cell
+/// that the earlier entry lacks, from the row's whole count or at the hour's end reads $0.04.
+#[tokio::test]
+async fn each_part_of_a_split_hour_prices_its_web_searches_at_the_entry_that_prices_its_tokens() {
+    let (db, _dir) = common::temp_ledger();
+    let db = std::sync::Arc::new(db);
+    let prices = PriceRevisions::from_yaml(A_SEARCH_CELL_FROM_THE_HALF_HOUR, "test").unwrap();
+    for (id, minute) in [("early", 10), ("late", 45)] {
+        let request = RequestRecord {
+            id: id.into(),
+            received_at: ms(2026, 1, 15, 18, minute),
+            key_id: Some("desktop".into()),
+            pool_id: Some("p1".into()),
+            canonical_model: "claude-opus-5-5".into(),
+            model: "claude-opus-5-5".into(),
+            kind: "inference".into(),
+            origin: "client".into(),
+            outcome: "succeeded".into(),
+            attempts: 1,
+            ..Default::default()
+        };
+        let attempt = AttemptRecord {
+            request_id: id.into(),
+            attempt: 1,
+            account_id: "a1".into(),
+            account_kind: AccountKind::ApiKey,
+            outcome: "succeeded".into(),
+            input_tokens: Some(1_000_000),
+            web_search_requests: Some(2),
+            ..Default::default()
+        };
+        db.insert_request_at(&request, &[attempt], None, &prices)
+            .unwrap();
+    }
+    let groups = breakdown_paged(
+        &db,
+        &RollupFilter::default(),
+        &LiveKeys::default(),
+        split_hour(),
+        split_hour() + 3_600_000,
+        GroupBy::All,
+        &prices,
+        &phoebis_ledger::test_tables::subscription_costs(),
+        NOW,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        groups
+            .iter()
+            .map(|g| (g.cost.web_search, g.cost_usd))
+            .collect::<Vec<_>>(),
+        [(0.02, 15.02)]
     );
 }
 

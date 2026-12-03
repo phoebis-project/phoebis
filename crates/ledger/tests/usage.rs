@@ -285,6 +285,52 @@ fn a_window_adds_a_billed_probes_dollars_and_nothing_else_of_a_probe() {
     );
 }
 
+/// Sonnet 5.5 at $10 per million input tokens, and a web search at $10 per 1,000.
+const TEN_DOLLARS_PER_MILLION_INPUT_AND_A_SEARCH_CELL: &str = "\
+revisions:
+  - effective: 2026-01-01
+    web_search: 10
+    models:
+      claude-sonnet-5-5: {input: 10, cache_write_5m: 12.5, cache_write_1h: 20, cache_read: 1, output: 50}
+";
+
+/// A million input tokens read $10 and the request's 2 searches $0.02, which a window of the token dollars alone
+/// leaves out.
+#[test]
+fn a_window_adds_the_fee_of_its_web_searches() {
+    let (db, _dir) = common::temp_ledger();
+    let prices =
+        PriceRevisions::from_yaml(TEN_DOLLARS_PER_MILLION_INPUT_AND_A_SEARCH_CELL, "test").unwrap();
+    let attempt = AttemptRecord {
+        request_id: "r1".into(),
+        attempt: 1,
+        account_id: "a".into(),
+        account_kind: AccountKind::ApiKey,
+        outcome: "succeeded".into(),
+        input_tokens: Some(1_000_000),
+        web_search_requests: Some(2),
+        ..Default::default()
+    };
+    db.insert_request_at(
+        &request(
+            "r1",
+            "k1",
+            "claude-sonnet-5-5",
+            "inference",
+            "succeeded",
+            200,
+        ),
+        &[attempt],
+        None,
+        &prices,
+    )
+    .unwrap();
+    let (day, _) = db
+        .read_blocking(|c| key_usage_windows(c, "k1", 0, 10_000, &prices))
+        .unwrap();
+    assert_eq!(day.cost_usd, 10.02);
+}
+
 const DAY_MS: i64 = 86_400_000;
 const HOUR_MS: i64 = 3_600_000;
 

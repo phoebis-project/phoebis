@@ -42,8 +42,9 @@ pub struct Envelopes {
     pub subscription_costs: SubscriptionCostsEnvelope,
 }
 
-/// One table's envelope, its `content` the revision in force as loaded, key for key, and `revisions` every revision
-/// the file lists, ascending by the instant each takes effect, each in the shape of `content`.
+/// One table's envelope, its `content` the revision in force as loaded, with the keys that its content type names, and
+/// `revisions` every revision the file lists, ascending by the instant each takes effect, each in the shape of
+/// `content`.
 // The sentences on `content` and `revisions` sit on the type, since utoipa renders a generic field as its argument's
 // schema and drops the field's own description.
 #[derive(serde::Serialize, ToSchema)]
@@ -83,7 +84,8 @@ pub struct Revision<T: ToSchema> {
     pub content: T,
 }
 
-/// The price table's `effective` and `models`.
+/// The price table's `effective` and `models`. A revision's `web_search` cell prices the fee of each cost split and is
+/// not served here.
 #[derive(serde::Serialize, ToSchema)]
 pub struct PriceTableContent {
     /// The revision's `effective` as its file wrote it, a date `YYYY-MM-DD` or an instant `YYYY-MM-DDTHH:MM:SSZ`.

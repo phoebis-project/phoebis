@@ -741,6 +741,7 @@ model:
 | `revisions: two entries in force from the same instant, {first} and {second}` | both | two entries on one instant, whichever form each wrote |
 | ``unknown field `{key}`, expected `revisions` at line {n} column {n}`` | both | a top-level key other than `revisions` |
 | `revision {date}: model {model}, cell {cell} must be a finite non-negative number` | price table | a cell of that entry that is negative, `NaN` or infinite |
+| `revision {date}: cell web_search must be a finite non-negative number` | price table | the entry's `web_search` cell where it is negative, `NaN` or infinite |
 | `revision {date}: model {model}, cell long_context.over must be a whole number of tokens above zero` | price table | a threshold of that entry at zero |
 | `revision {date}: {key}: {rule}` | cost model | a key of that entry the cost model refuses, such as a weight at zero |
 | `revision {date}: tier_order: a list of distinct tier names` | cost model | an empty `tier_order`, or one naming a tier twice |

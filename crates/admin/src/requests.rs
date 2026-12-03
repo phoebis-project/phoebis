@@ -609,7 +609,10 @@ pub(crate) fn request_summary(
         .iter()
         .map(|a| {
             let key = RowKey::of_attempt(r, a, table, shares.now);
-            let priced = price_row(&shares.prices, &shares.tables, &key, a.usage());
+            let mut priced = price_row(&shares.prices, &shares.tables, &key, a.usage());
+            if let Some(usd) = priced.usd.as_mut() {
+                usd.web_search_usd = table.web_search_fee(a.web_search_requests.unwrap_or(0));
+            }
             (key, priced)
         })
         .collect();
@@ -1732,6 +1735,34 @@ revisions:
             ),
             (Some(&Value::Null), "0.0".to_string()),
             "no dollars, and the request sums none: {summary}"
+        );
+    }
+
+    /// Plain input tokens at $1 a million, and a web search at $10 per 1,000.
+    const A_SEARCH_CELL: &str = "\
+revisions:
+  - effective: 2026-01-01
+    web_search: 10
+    models:
+      claude-fable-5-1: {input: 1, cache_write_5m: 1, cache_write_1h: 1, cache_read: 1, output: 1}
+";
+
+    #[test]
+    fn an_attempt_s_dollars_add_the_fee_of_its_web_searches() {
+        let request = RequestRecord {
+            received_at: LAST_JANUARY_MINUTE,
+            ..request_of("claude-fable-5-1")
+        };
+        let attempt = AttemptRecord {
+            input_tokens: Some(1_000_000),
+            web_search_requests: Some(2),
+            ..attempt_of(AccountKind::ApiKey, None, None)
+        };
+        let summary = request_summary(&request, &[attempt], &priced_by(A_SEARCH_CELL));
+        assert_eq!(
+            (summary.attempts[0].estimated_usd, summary.cost_usd),
+            (Some(1.02), 1.02),
+            "a million input tokens at $1 and 2 searches at $10 per 1,000"
         );
     }
 }

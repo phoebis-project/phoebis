@@ -2298,6 +2298,7 @@ mod tests {
                 },
             )]
             .into(),
+            web_search: None,
         };
         let (db, dir) = crate::db::open_temp();
         let spends = Spends {

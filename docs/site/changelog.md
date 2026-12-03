@@ -26,6 +26,13 @@ the first release, 0.1.0.
   shows it, so the figure can move in its last digits.
 - The ledger moves to schema 10 at the first start of this build, which indexes the columns that its retention cuts by.
   The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup taken ahead of the upgrade is the way back.
+- A request with web searches costs more in each dollar figure except a session's spend and its burn, which price the
+  session's tokens alone. A price table's entry can hold `web_search`, the price per 1,000 searches, the shipped table
+  holds it, and each cost split answers the fee as `web_search`. A spend budget counts the fee. An operator's own table
+  without the cell prices no search. The members of a cost split sum to its total with `web_search` among them, so a
+  script that adds up the token parts that 0.2.0 answers adds the member too. A price file that holds the cell loads
+  from this build on, and 0.1.0 and 0.2.0 refuse it, so an operator who goes back to either release takes the cell out
+  first.
 
 ## 0.2.0
 

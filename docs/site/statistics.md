@@ -281,14 +281,18 @@ than the row, so an account deleted and created again under the same id does not
 
 ## Pricing
 
-A request's cost is an estimate at list prices per million tokens, computed from its token counts when a page or a route
-reads it: an estimate rather than a bill, since tier and batch modifiers are not known here and subscription quota is
-the rate-limit windows, never this number. The shipped price table (`crates/ledger/api_prices.yaml`) is embedded in the
-binary. `stats.api_prices_path` replaces its whole list with a file of the operator's own, Settings names each table's
-source and date on its About card, the file the router read or the shipped table, and the cost reference dialog the
-Sessions view opens draws the table ([The cost reference](console.md#the-cost-reference)). A request with usage on a
-model the entry in force does not price reads no cost estimate and is counted in `phoebis_pricing_unknown_model_total`,
-while a client classifier call the plan paid reads zero on any model.
+A request's cost is an estimate at list prices, computed from its token counts at the entry's cells per million tokens
+and from its web searches at the entry's cell per 1,000 searches when a page or a route reads it: an estimate rather
+than a bill, since tier and batch modifiers are not known here and subscription quota is the rate-limit windows, never
+this number. The shipped price table (`crates/ledger/api_prices.yaml`) is embedded in the binary. An entry of the table
+can hold `web_search`, the price of the web search tool in dollars per 1,000 searches. A request's cost then adds its
+count of web searches at that price, each cost split answers the fee as `web_search`, and an entry without the cell
+prices none. A web fetch has no price. A session's spend and its burn price its tokens alone and leave the fee out.
+`stats.api_prices_path` replaces its whole list with a file of the operator's own, Settings names each table's source
+and date on its About card, the file the router read or the shipped table, and the cost reference dialog the Sessions
+view opens draws the table ([The cost reference](console.md#the-cost-reference)). A request with usage on a model the
+entry in force does not price reads no cost estimate and is counted in `phoebis_pricing_unknown_model_total`, while a
+client classifier call the plan paid reads zero on any model.
 
 The file is a list of revisions under its one key, `revisions`: each entry carries an `effective` and the whole table in
 force from it, `models`. An `effective` is a date in `YYYY-MM-DD` form, in force from 00:00 UTC of that day, or an
@@ -343,12 +347,12 @@ answer's reported speed selects, and reads no dollars on a model the table does 
 do. On a model priced by prompt length, a probe prices at the set its own prompt selects.
 
 A price file whose cell is not a finite non-negative number is refused at start and by `check-config`, naming the
-entry's `effective`, the model and the cell (`fast.<cell>` for a fast-mode cell, `long_context.<cell>` for a cell over
-the threshold): a negative or `NaN` price would turn every estimate negative or `NaN`, which no budget trips on. A
-`long_context.over` that is not a whole number of tokens above zero is refused the same way, since a zero would price
-every prompt at the long-context cells. The list itself is refused when it is empty, when an entry's `effective` is
-neither a date in `YYYY-MM-DD` form nor an instant in `YYYY-MM-DDTHH:MM:SSZ` form, naming the entry's place in the list
-and its text, and when two entries take effect at one instant, naming both entries' texts
+entry's `effective` and the cell, and the model for a token cell (`fast.<cell>` for a fast-mode cell,
+`long_context.<cell>` for a cell over the threshold): a negative or `NaN` price would turn every estimate negative or
+`NaN`, which no budget trips on. A `long_context.over` that is not a whole number of tokens above zero is refused the
+same way, since a zero would price every prompt at the long-context cells. The list itself is refused when it is empty,
+when an entry's `effective` is neither a date in `YYYY-MM-DD` form nor an instant in `YYYY-MM-DDTHH:MM:SSZ` form, naming
+the entry's place in the list and its text, and when two entries take effect at one instant, naming both entries' texts
 ([stats](installation.md#stats) gives each message).
 
 ## Plan meter

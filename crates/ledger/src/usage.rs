@@ -112,8 +112,9 @@ pub fn key_usage_windows(
     for row in &rows {
         let mut usd = 0.0;
         for part in row_parts(row, &sides) {
-            usd += price_usd(prices, &row.price_key(part.at, now), part.usage)
-                .map_or(0.0, |usd| usd.total());
+            usd += price_usd(prices, &row.price_key(part.at, now), part.usage).map_or(0.0, |usd| {
+                usd.total() + prices.in_force(part.at).web_search_fee(part.searches)
+            });
         }
         week.add(row, usd);
         if row.hour >= day_hour {

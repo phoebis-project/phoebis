@@ -217,11 +217,17 @@ pub struct CostSplit {
     pub cache_write_1h_usd: f64,
     /// The whole output, a part of `total`.
     pub output_usd: f64,
+    /// The fee of the row's web searches, a part of `total`.
+    pub web_search_usd: f64,
 }
 
 impl CostSplit {
     pub fn total(&self) -> f64 {
-        self.input_usd + self.cache_read_usd + self.cache_write_usd + self.output_usd
+        self.input_usd
+            + self.cache_read_usd
+            + self.cache_write_usd
+            + self.output_usd
+            + self.web_search_usd
     }
 
     pub fn add(&mut self, o: &CostSplit) {
@@ -231,6 +237,7 @@ impl CostSplit {
         self.cache_write_5m_usd += o.cache_write_5m_usd;
         self.cache_write_1h_usd += o.cache_write_1h_usd;
         self.output_usd += o.output_usd;
+        self.web_search_usd += o.web_search_usd;
     }
 }
 

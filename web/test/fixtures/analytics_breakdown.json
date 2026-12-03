@@ -41,7 +41,8 @@
           "cache_write_5m": 0.010000000000000004,
           "input": 0.042200000000000015,
           "output": 0.022000000000000006,
-          "thinking": 0.0088
+          "thinking": 0.0088,
+          "web_search": 0.0
         },
         "cost_usd": 0.07617500000000002,
         "errors": {
@@ -479,7 +480,8 @@
           "cache_write_5m": 0.0025,
           "input": 0.01,
           "output": 0.005,
-          "thinking": 0.002
+          "thinking": 0.002,
+          "web_search": 0.0
         },
         "equivalent_split": null
       },
@@ -520,7 +522,8 @@
           "cache_write_5m": 0.0005,
           "input": 0.002,
           "output": 0.001,
-          "thinking": 0.0004
+          "thinking": 0.0004,
+          "web_search": 0.0
         },
         "cost_usd": 0.00355,
         "errors": {},
@@ -948,7 +951,8 @@
           "cache_write_5m": 0.0,
           "input": 0.0,
           "output": 0.0,
-          "thinking": 0.0
+          "thinking": 0.0,
+          "web_search": 0.0
         },
         "equivalent_split": {
           "input": 0.000013333333333333333,
@@ -996,7 +1000,8 @@
           "cache_write_5m": 0.001,
           "input": 0.004,
           "output": 0.002,
-          "thinking": 0.0008
+          "thinking": 0.0008,
+          "web_search": 0.0
         },
         "cost_usd": 0.0072,
         "errors": {},
@@ -1424,7 +1429,8 @@
           "cache_write_5m": 0.0,
           "input": 0.0,
           "output": 0.0,
-          "thinking": 0.0
+          "thinking": 0.0,
+          "web_search": 0.0
         },
         "equivalent_split": {
           "input": 0.000026666666666666667,

@@ -898,7 +898,7 @@ pub(crate) struct BreakdownRow {
     /// The dollars of the billed rows alone (fast mode, overage, API key accounts and usage-based seats), a part of
     /// `cost_usd`, a billed probe's among them whatever `include_probes` says.
     pub billed_usd: f64,
-    /// `billed_usd` by token kind.
+    /// `billed_usd` by token kind, with the fee of the web searches beside them.
     pub billed: CostSplitView,
     /// The plan-funded rows' Pro-week figure by token kind, null where a row priced nothing. `input`, `cache_read`,
     /// `cache_write` and `output` sum to `cost_equivalent`, and `cache_write_5m`, `cache_write_1h` and `thinking` are
@@ -939,6 +939,8 @@ pub(crate) struct CostSplitView {
     pub output: f64,
     /// The share of `output` that the thinking tokens cost.
     pub thinking: f64,
+    /// The fee of the row's web searches in dollars.
+    pub web_search: f64,
 }
 
 // Declared for the document alone, since the route answers the ledger's own type.

@@ -688,6 +688,7 @@ pub(crate) fn revisions_of(list: &[Thresholds]) -> Result<PriceRevisions, Ledger
                     )
                 })
                 .collect::<IndexMap<_, _>>(),
+            web_search: None,
         })
         .collect();
     PriceRevisions::new(tables, "mark")
