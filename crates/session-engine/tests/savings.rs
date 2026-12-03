@@ -1433,17 +1433,18 @@ async fn a_request_open_past_its_entry_keeps_its_credit_and_the_recipe_lapses_af
     assert_eq!(
         (
             inference_rows(&rows).kept_warm_requests,
-            probe_rows(&rows).wasted_probe_reasons
+            probe_rows(&rows).wasted_probe_reasons,
+            probe_rows(&rows).early_return_probes
         ),
-        (1, BTreeMap::new()),
-        "the request earned its credit and the probe it kept was answered"
+        (1, BTreeMap::new(), 0),
+        "the request earned its credit and the probe it kept was answered, with no early return"
     );
 }
 
-/// A return inside the TTL that reads the cache earns no credit, the gap being too short to need the probe, but it
-/// answers the probe all the same: nothing is settled wasted.
+/// A return inside the previous turn's own entry that reads the cache earns no credit, the gap being too short to need
+/// the probe, and the probe it kept settles as an early return: neither credited nor wasted.
 #[tokio::test]
-async fn a_warm_return_without_the_credit_answers_the_probes_it_kept() {
+async fn a_warm_return_inside_the_previous_turns_own_entry_settles_its_probe_as_an_early_return() {
     let mut r = rig(RigSpec {
         accounts: vec![api_key("a", A, 0)],
         ..RigSpec::default()
@@ -1470,9 +1471,43 @@ async fn a_warm_return_without_the_credit_answers_the_probes_it_kept() {
     assert_eq!(
         (
             inference_rows(&rows).kept_warm_requests,
-            probe_rows(&rows).wasted_probes
+            probe_rows(&rows).wasted_probes,
+            probe_rows(&rows).early_return_probes
         ),
-        (0, 0)
+        (0, 0, 1),
+        "the return arrived 280 s in, inside the first turn's entry to 300 s"
+    );
+}
+
+/// A compaction answers the probes before it by the turn's test: one that reads the cache 280 s in, inside the first
+/// turn's own entry, earns no credit, and the probe 270 s in settles as an early return.
+#[tokio::test]
+async fn a_compaction_inside_the_previous_turns_own_entry_settles_its_probe_as_an_early_return() {
+    let mut r = rig(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        ..RigSpec::default()
+    })
+    .await;
+    open_request_as(&r, "first", OTHER_CLIENT, 0, 2_000).await;
+    r.engine.observe(completed(&r, "first", 0));
+    r.advance_attended(270_000).await;
+    r.step().await;
+    assert_eq!(r.saved_unanswered("main").await, 1);
+    r.advance_attended(10_000).await;
+    r.engine
+        .observe(compaction_named(&r, "compaction", "claude-sonnet-4-5"));
+    r.engine.observe(r.selected("compaction", "a"));
+    a_warm_answer(&r, "compaction");
+    r.engine.flush_persisted().await;
+    let rows = final_rollups(&r).await;
+    assert_eq!(
+        (
+            inference_rows(&rows).kept_warm_requests,
+            probe_rows(&rows).wasted_probes,
+            probe_rows(&rows).early_return_probes
+        ),
+        (0, 0, 1),
+        "the compaction arrived 280 s in, inside the first turn's entry to 300 s"
     );
 }
 

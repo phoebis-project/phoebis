@@ -18483,6 +18483,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "pools": [
         {
           "credited_24h": 0,
+          "early_return_24h": 0,
           "idle_returns": [
             {
               "from_seconds": 0,
@@ -34550,7 +34551,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "ready": true,
       "dead": [],
       "ledger": {
-        "schema_version": 8,
+        "schema_version": 9,
         "written": 106,
         "dropped": 0,
         "write_failures": 0,

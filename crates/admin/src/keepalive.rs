@@ -67,6 +67,9 @@ pub(crate) struct Limit {
 pub(crate) struct PoolKeepalive {
     /// The requests a probe kept warm.
     pub credited_24h: u64,
+    /// The probes that settled as an early return: the next turn arrived while the previous turn's own cache entry
+    /// was still alive, so they count as neither credited nor wasted.
+    pub early_return_24h: u64,
     /// The ten buckets of the return rate by idle age (the keepalive page's section of that name), summed over the
     /// UTC days of `range`, each `from_seconds`, `reached`, `returned` and `to_seconds`.
     pub idle_returns: Vec<IdleReturn>,
@@ -167,6 +170,7 @@ pub(crate) struct OverviewQuery {
 #[derive(Default)]
 struct PoolDay {
     credited: u64,
+    early_returns: u64,
     probes: u64,
     wasted: u64,
     wasted_reasons: BTreeMap<String, u64>,
@@ -225,6 +229,7 @@ pub(crate) async fn overview(
             entry.probes += row.succeeded;
         }
         entry.wasted += row.wasted_probes;
+        entry.early_returns += row.early_return_probes;
         for (reason, count) in &row.wasted_probe_reasons {
             *entry.wasted_reasons.entry(reason.clone()).or_default() += count;
         }
@@ -256,6 +261,7 @@ pub(crate) async fn overview(
                 .collect();
             PoolKeepalive {
                 credited_24h: day.credited,
+                early_return_24h: day.early_returns,
                 idle_returns,
                 pool_id,
                 probes_24h: day.probes,

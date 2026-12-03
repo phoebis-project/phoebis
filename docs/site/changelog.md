@@ -3,6 +3,14 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- The Cache warming overview counts the probes whose next turn came back early. Each pool of
+  `GET /admin/keepalive/overview` answers `early_return_24h`: the probes whose next turn arrived while the previous
+  turn's own cache entry was still alive, which count as neither credited nor wasted. The ledger moves to schema 9 at
+  the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup taken ahead of the
+  upgrade is the way back.
+
 ## 0.2.0
 
 The first start of 0.2.0 moves the registry to schema 12 and the ledger to schema 8, and 0.1.0 opens neither of them

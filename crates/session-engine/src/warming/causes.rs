@@ -46,6 +46,15 @@ impl Wasted {
     }
 }
 
+/// How a kept probe settles: wasted under its label, or answered by a turn that came back early.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    /// The next turn read the entry the probe kept while the previous turn's own entry was still alive, so the turn
+    /// takes no kept-warm credit and the probe is no waste.
+    EarlyReturn,
+    Wasted(Wasted),
+}
+
 macro_rules! reasons {
     ($($variant:ident => $text:literal),* $(,)?) => {
         /// Every state an agent's recipe can be in, as the Go engine named them plus the router's own gates.

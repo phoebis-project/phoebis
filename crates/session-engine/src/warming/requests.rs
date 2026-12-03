@@ -640,6 +640,10 @@ impl WarmingState {
         if credit.is_some() {
             warming.count_credit(now);
         }
+        let early = compaction
+            .prior
+            .as_ref()
+            .is_some_and(|prior| prior.inside_own_entry(compaction.started));
         changes.append(self.decide_against(
             &key,
             &agent_id,
@@ -650,6 +654,7 @@ impl WarmingState {
                 model: compaction.canonical_model,
                 fast: compaction.fast,
                 read,
+                early,
             },
         ));
         // No label: a probe still in flight lands orphaned and unsettled, since nothing around a compaction reads as
@@ -724,14 +729,20 @@ impl WarmingState {
         self.drop_aside(sessions, key, agent_id);
         // Read from the observation's own snapshot of what the previous recipe had proved: a probe that ran
         // while this request was open, or a TTL this request's evidence shortens below, cannot reach into it.
-        let mut credit = {
+        let (mut credit, early) = {
             let warming = warming_ref(&self.agents, key, agent_id).expect(AGENT_HELD);
-            warming.current.as_ref().and_then(|served| {
+            let started = warming.last_real_at.unwrap_or(now);
+            let early = warming
+                .current
+                .as_ref()
+                .and_then(|served| served.prior.as_ref())
+                .is_some_and(|prior| prior.inside_own_entry(started));
+            let credit = warming.current.as_ref().and_then(|served| {
                 let prior = served.prior.as_ref()?;
                 let fast = served.recipe.fast;
                 prior
                     .credits(
-                        warming.last_real_at.unwrap_or(now),
+                        started,
                         &warming.canonical_model,
                         fast,
                         warming.account_id(),
@@ -753,15 +764,17 @@ impl WarmingState {
                         funding: served.funding,
                         client: served.row_client(),
                     })
-            })
+            });
+            (credit, early)
         };
-        // Set once the credit has read its gap from the turn before, so the next request's gap runs from this one.
+        // Set once the credit and the early return have read their gap from the turn before, so the next request's
+        // gap runs from this one.
         if (200..300).contains(&complete.status) {
             if let Some(warming) = warming_if_held_mut(&mut self.agents, sessions, key, agent_id) {
                 warming.answer_open_turn();
             }
         }
-        changes.append(self.decide_unanswered(sessions, key, agent_id, read));
+        changes.append(self.decide_unanswered(sessions, key, agent_id, read, early));
         let (ready, armed) = warming_if_held_ref(&self.agents, sessions, key, agent_id)
             .map(|a| {
                 (

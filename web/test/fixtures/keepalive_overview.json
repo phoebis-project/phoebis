@@ -27,6 +27,7 @@
     "pools": [
       {
         "credited_24h": 0,
+        "early_return_24h": 0,
         "idle_returns": [
           {
             "from_seconds": 0,

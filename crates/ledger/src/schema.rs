@@ -1,7 +1,7 @@
 //! The ledger schema at version 1: `account_rollups_hourly`, `attempts`, `bodies`, `cooldown_segments`,
 //! `cooldown_spans`, `decisions`, `events`, `extra_usage_samples`, `kept_warm_marks`, `parked_records`,
 //! `quota_samples`, `request_guardrails`, `requests`, `rollups_hourly`, `routing_conditions` and
-//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 8.
+//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 9.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -566,6 +566,12 @@ const STEP_8: &str = "\
                 ELSE 0 END) \
     WHERE first IS NOT NULL";
 
+/// An hour's probes that settled as an early return: the next turn read the entry the probe kept while the previous
+/// turn's own entry was still alive, so the probe counts as neither credited nor wasted. 0 on each hour folded before
+/// the step.
+const STEP_9: &str = "\
+    ALTER TABLE rollups_hourly ADD COLUMN early_return_probes INTEGER NOT NULL DEFAULT 0";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or rebuild a
 /// table, so an older build refuses a newer ledger rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -579,4 +585,5 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (6, STEP_6),
     (7, STEP_7),
     (8, STEP_8),
+    (9, STEP_9),
 ];

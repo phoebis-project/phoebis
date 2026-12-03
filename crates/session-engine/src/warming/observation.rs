@@ -9,7 +9,7 @@ use phoebis_routing::Holder;
 
 use crate::sessions::state::{AgentState, SessionKey, SessionsState, AGENT_HELD};
 use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref, AgentWarming};
-use crate::warming::causes::{Reason, Wasted};
+use crate::warming::causes::{Outcome, Reason, Wasted};
 use crate::warming::config::floor_ttl_ms;
 use crate::warming::recipe::Recipe;
 use crate::warming::savings::{AttemptFunding, RowClient, SavingsUnit};
@@ -55,8 +55,7 @@ impl PriorCoverage {
         account: Option<&str>,
         read: u64,
     ) -> bool {
-        let ttl = floor_ttl_ms(self.ttl_ms);
-        let gap_exceeded = request_started - self.real_at > ttl;
+        let gap_exceeded = !self.inside_own_entry(request_started);
         // The entry the probe kept has to be there when this request arrives, on the boundary the settlement and the
         // scheduler read (`answer.started` before `chain_end`, `now >= expires`): a request at or after the lapse read
         // a cache nothing the probe paid for kept, so that probe settles as expired, and a credit here would contradict
@@ -79,6 +78,11 @@ impl PriorCoverage {
             && same_account
             && read > 0
             && self.unit.is_some()
+    }
+
+    /// Whether a request that started at `request_started` arrived inside the previous turn's own entry.
+    pub(crate) fn inside_own_entry(&self, request_started: i64) -> bool {
+        request_started - self.real_at <= floor_ttl_ms(self.ttl_ms)
     }
 }
 
@@ -118,6 +122,9 @@ pub(crate) struct Answer {
     pub model: String,
     pub fast: bool,
     pub read: u64,
+    /// Whether the request arrived inside the previous turn's own entry, read from the same prior coverage and start
+    /// as the kept-warm credit.
+    pub early: bool,
 }
 
 /// A kept-warm credit a completion earned, its keys read under the lock and recorded once the lock is released. `at` is
@@ -297,14 +304,14 @@ pub(crate) struct ProbeCharge {
     pub usage: ProbeUsage,
 }
 
-/// One unanswered probe with the label that settles it as wasted. Queued under the lock and written to the ledger by
-/// the engine once the lock is released.
+/// One unanswered probe with the outcome that settles it: wasted under a label, or an early return. Queued under the
+/// lock and written to the ledger by the engine once the lock is released.
 pub(crate) struct Settlement {
     pub key: SessionKey,
     pub key_generation: i64,
     pub pool_id: String,
     pub canonical_model: String,
-    pub label: Wasted,
+    pub outcome: Outcome,
     pub charge: ProbeCharge,
 }
 
@@ -409,13 +416,13 @@ impl Kept {
         }
     }
 
-    pub(crate) fn settle(self, key: &SessionKey, label: Wasted) -> Settlement {
+    pub(crate) fn settle(self, key: &SessionKey, outcome: Outcome) -> Settlement {
         Settlement {
             key: key.clone(),
             key_generation: self.key_generation,
             pool_id: self.pool_id,
             canonical_model: self.canonical_model,
-            label,
+            outcome,
             charge: self.charge,
         }
     }
@@ -567,12 +574,13 @@ impl WarmingState {
 
     /// `discard` for a real request that supersedes the recipe: the probes the recipe leaves unanswered were paying
     /// for that request, so it keeps them until the first of these decides them: its successful completion (each
-    /// probe by its chain's last entry: a warm return on its lineage inside that entry clears it, one past it settles
-    /// it under `expired`, and any other return, on another lineage or with no read, under `cold_return`), a labeled
-    /// discard (under its label), or the agent's lapse or eviction. An eviction settles them at once, and a lapse
-    /// settles at once only those whose chain has ended and hands the rest back under `expired`. A request the engine
-    /// takes no observation of leaves them kept for whichever comes next, and one that fails hands them back for the
-    /// next turn to read or the lapse sweep to settle.
+    /// probe by its chain's last entry: a warm return on its lineage inside that entry clears it, or settles it as an
+    /// early return where the return arrived inside the previous turn's own entry, one past it settles it under
+    /// `expired`, and any other return, on another lineage or with no read, under `cold_return`), a labeled discard
+    /// (under its label), or the agent's lapse or eviction. An eviction settles them at once, and a lapse settles at
+    /// once only those whose chain has ended and hands the rest back under `expired`. A request the engine takes no
+    /// observation of leaves them kept for whichever comes next, and one that fails hands them back for the next turn
+    /// to read or the lapse sweep to settle.
     pub(crate) fn discard_keeping_unanswered(
         &mut self,
         sessions: &SessionsState,
@@ -785,13 +793,15 @@ impl WarmingState {
     /// (`chain_expires`): a warm return is one on the probe's model, speed and account, arriving before that entry
     /// expired, that read the cache. A kept-warm credit takes no shortcut here: a probe off the lineage the credited
     /// request read kept nothing it read. The model is the probe's as resolutions followed it. A probe sent while the
-    /// request was open is not among them: it pays for the request after this one.
+    /// request was open is not among them: it pays for the request after this one. `early` is `Answer::early` of the
+    /// request.
     pub(crate) fn decide_unanswered(
         &mut self,
         sessions: &SessionsState,
         key: &SessionKey,
         agent_id: &str,
         read: u64,
+        early: bool,
     ) -> Changes {
         let Some(warming) = warming_if_held_mut(&mut self.agents, sessions, key, agent_id) else {
             return Changes::default();
@@ -803,6 +813,7 @@ impl WarmingState {
             model: warming.canonical_model.clone(),
             fast: warming.fast(),
             read,
+            early,
         };
         let probes = std::mem::take(&mut warming.kept);
         self.decide_against(key, agent_id, probes, answer)
@@ -827,14 +838,17 @@ impl WarmingState {
                 && kept.charge.account == answer.account;
             // A probe whose chain's last entry was gone when the request arrived kept nothing the request could read,
             // whatever it read: `expired` is its own label, so a credited request never sits beside a cold return it
-            // contradicts.
-            let label = match answer.started {
-                Some(at) if at >= chain_end => Some(Wasted::Expired),
-                Some(_) if answer.read > 0 && lineage => None,
-                _ => Some(Wasted::ColdReturn),
+            // contradicts. A warm return inside the previous turn's own entry would have read the cache without the
+            // probe, so the probe settles as an early return.
+            let outcome = match answer.started {
+                Some(at) if at >= chain_end => Some(Outcome::Wasted(Wasted::Expired)),
+                Some(_) if answer.read > 0 && lineage => {
+                    answer.early.then_some(Outcome::EarlyReturn)
+                }
+                _ => Some(Outcome::Wasted(Wasted::ColdReturn)),
             };
-            if let Some(label) = label {
-                self.settlements_after_save.push(kept.settle(key, label));
+            if let Some(outcome) = outcome {
+                self.settlements_after_save.push(kept.settle(key, outcome));
             }
         }
         changes
@@ -955,7 +969,8 @@ impl WarmingState {
                 for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
                     match kept.pending {
                         Some(label) if chain_end <= now => {
-                            self.settlements_after_save.push(kept.settle(key, label));
+                            self.settlements_after_save
+                                .push(kept.settle(key, Outcome::Wasted(label)));
                         }
                         _ => warming.kept.push(kept),
                     }
@@ -1019,8 +1034,9 @@ impl WarmingState {
         if probes.is_empty() {
             return changes;
         }
+        let outcome = Outcome::Wasted(label);
         self.settlements_after_save
-            .extend(probes.into_iter().map(|kept| kept.settle(key, label)));
+            .extend(probes.into_iter().map(|kept| kept.settle(key, outcome)));
         changes.agent_row(key, agent_id);
         changes
     }
@@ -1139,7 +1155,7 @@ impl WarmingState {
         for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
             if chain_end <= now {
                 self.settlements_after_save
-                    .push(kept.settle(key, Wasted::Expired));
+                    .push(kept.settle(key, Outcome::Wasted(Wasted::Expired)));
             } else {
                 warming.kept.push(Kept {
                     pending: Some(Wasted::Expired),

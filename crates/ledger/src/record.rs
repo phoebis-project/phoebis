@@ -491,8 +491,9 @@ pub struct ExtraUsageSampleRecord {
     pub spend_exponent: Option<u8>,
 }
 
-/// What the keepalive engine adds to one rollup row: the credit of a kept-warm request, a skip or the settlement of a
-/// stopped recipe. Never a request counter: those come from the request rows alone.
+/// What the keepalive engine adds to one rollup row: the credit of a kept-warm request, a skip, the settlement of a
+/// stopped recipe or a probe that settled as an early return. Never a request counter: those come from the request rows
+/// alone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct KeepaliveDelta {
     /// The row's instant. On a settlement it is the probe's exchange instant rather than the settlement's clock, so
@@ -520,6 +521,9 @@ pub struct KeepaliveDelta {
     pub kept_warm_5m_tokens: u64,
     pub kept_warm_1h_tokens: u64,
     pub probes_skipped: u64,
+    /// A probe that settled as an early return: the next turn read the entry the probe kept while the previous turn's
+    /// own entry was still alive, so the probe counts as neither credited nor wasted.
+    pub early_return_probes: u64,
     pub wasted_probes: u64,
     /// The wasted probe's five token counts, what `wasted_probe_usd` priced, priced when read.
     pub wasted_input_tokens: u64,

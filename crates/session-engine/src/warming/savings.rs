@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Engine;
 use crate::sessions::state::SessionKey;
+use crate::warming::causes::Outcome;
 use crate::warming::config::ONE_HOUR_MS;
 use crate::warming::observation::{Credit, Settlement, Skipped};
 use crate::warming::state::WarmingState;
@@ -197,10 +198,10 @@ impl Engine {
         self.parts.ledger.record(Record::Keepalive(d));
     }
 
-    /// One wasted probe, filed under the funding its own cost row took: the kind and the class it was served under and
-    /// its answer's overage and speed. The row keys the probe's own exchange (its instant, its band and the account
-    /// tier it ran under) rather than the settlement's clock, so a settlement filed hours or a day later prices its
-    /// counts at the cells and the revision the probe ran at.
+    /// One settled probe, wasted or an early return, filed under the funding its own cost row took: the kind and the
+    /// class it was served under and its answer's overage and speed. The row keys the probe's own exchange (its
+    /// instant, its band and the account tier it ran under) rather than the settlement's clock, so a settlement filed
+    /// hours or a day later prices its counts at the cells and the revision the probe ran at.
     pub(crate) fn record_settlement(&self, settlement: Settlement) {
         let charge = settlement.charge;
         let mut d = delta(
@@ -217,14 +218,19 @@ impl Engine {
             charge.usage.speed == Speed::Fast,
             charge.funding,
         );
-        let counts = typed(charge.usage);
-        d.wasted_probes = 1;
-        d.wasted_input_tokens = counts.input;
-        d.wasted_cache_read_tokens = counts.cache_read;
-        d.wasted_cache_write_5m_tokens = counts.write_5m;
-        d.wasted_cache_write_1h_tokens = counts.write_1h;
-        d.wasted_output_tokens = counts.output;
-        d.wasted_probe_reasons = BTreeMap::from([(settlement.label.as_str().to_string(), 1)]);
+        match settlement.outcome {
+            Outcome::Wasted(label) => {
+                let counts = typed(charge.usage);
+                d.wasted_probes = 1;
+                d.wasted_input_tokens = counts.input;
+                d.wasted_cache_read_tokens = counts.cache_read;
+                d.wasted_cache_write_5m_tokens = counts.write_5m;
+                d.wasted_cache_write_1h_tokens = counts.write_1h;
+                d.wasted_output_tokens = counts.output;
+                d.wasted_probe_reasons = BTreeMap::from([(label.as_str().to_string(), 1)]);
+            }
+            Outcome::EarlyReturn => d.early_return_probes = 1,
+        }
         d.tier = charge.tier;
         d.band = charge.band;
         self.parts.ledger.record(Record::Keepalive(d));

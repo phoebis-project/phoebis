@@ -20,7 +20,7 @@ use crate::sessions::state::{
 };
 use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref};
 use crate::warming::breakeven::Ceilings;
-use crate::warming::causes::{Reason, Wasted};
+use crate::warming::causes::{Outcome, Reason, Wasted};
 use crate::warming::gate::Verdict;
 use crate::warming::observation::{
     note_ttl_change, Kept, ProbeCharge, Settlement, UnansweredProbe,
@@ -527,7 +527,7 @@ impl WarmingState {
                 key_generation: job.key_generation,
                 pool_id: job.pool_id.clone(),
                 canonical_model: job.canonical_model.clone(),
-                label,
+                outcome: Outcome::Wasted(label),
                 charge,
             });
             return changes;

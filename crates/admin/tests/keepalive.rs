@@ -1447,9 +1447,9 @@ fn wasted_reasons(counts: &[(&str, u64)]) -> serde_json::Value {
 }
 
 /// The overview answers the session count, the agent count and the retained bytes each beside its cap, and per pool the
-/// last 24 hours' probes, credits and wasted probes joined by pool id with the idle-age counters: a pool one source
-/// alone names lists with zeros for the other, and a row filed under no pool lists under its account, as the counters
-/// key it.
+/// last 24 hours' probes, credits, early returns and wasted probes joined by pool id with the idle-age counters: a pool
+/// one source alone names lists with zeros for the other, and a row filed under no pool lists under its account, as the
+/// counters key it.
 #[tokio::test]
 async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_and_idle_returns() {
     let parts = common::admin_parts_full().await;
@@ -1560,6 +1560,7 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
         overview["pools"],
         serde_json::json!([{
             "credited_24h": 0,
+            "early_return_24h": 0,
             "idle_returns": idle_returns(&[0]),
             "pool_id": "main",
             "probes_24h": 0,
@@ -1568,8 +1569,8 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
         }]),
         "a pool with idle-age counters and no ledger rows lists with zeros"
     );
-    // Two probes in the day, one on a pool the engine holds no counters for, one a day ago, a credit, wasted probes
-    // with their reasons, and one wasted probe and two skips filed under no pool.
+    // Two probes in the day, one on a pool the engine holds no counters for, one a day ago, a credit, early returns,
+    // wasted probes with their reasons, and one wasted probe and two skips filed under no pool.
     parts
         .db
         .write(|c| {
@@ -1619,6 +1620,7 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
             phoebis_ledger::fold_keepalive(
                 &tx,
                 &phoebis_ledger::KeepaliveDelta {
+                    early_return_probes: 2,
                     wasted_probes: 3,
                     wasted_probe_reasons: [
                         ("horizon".to_string(), 1),
@@ -1647,6 +1649,7 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
         serde_json::json!([
             {
                 "credited_24h": 1,
+                "early_return_24h": 2,
                 "idle_returns": idle_returns(&[0]),
                 "pool_id": "main",
                 "probes_24h": 1,
@@ -1655,6 +1658,7 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
             },
             {
                 "credited_24h": 0,
+                "early_return_24h": 0,
                 "idle_returns": idle_returns(&[]),
                 "pool_id": "night",
                 "probes_24h": 1,
@@ -1663,6 +1667,7 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
             },
             {
                 "credited_24h": 0,
+                "early_return_24h": 0,
                 "idle_returns": idle_returns(&[]),
                 "pool_id": "solo",
                 "probes_24h": 0,

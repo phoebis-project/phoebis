@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use phoebis_routing::Holder;
 
 use crate::sessions::state::{agent_ref, Agent, SessionKey, SessionsState, AGENT_HELD};
-use crate::warming::causes::{Reason, Wasted};
+use crate::warming::causes::{Outcome, Reason, Wasted};
 use crate::warming::config::KeepaliveTiming;
 use crate::warming::guard::Guard;
 use crate::warming::idle::{utc_day, IdleEpisode, PrefixAnchor};
@@ -187,7 +187,7 @@ impl AgentWarming {
         self.take_unanswered()
             .into_iter()
             .chain(std::mem::take(&mut self.kept))
-            .map(|kept| kept.settle(key, label))
+            .map(|kept| kept.settle(key, Outcome::Wasted(label)))
             .collect()
     }
 

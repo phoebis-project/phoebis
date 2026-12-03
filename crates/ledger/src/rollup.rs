@@ -315,6 +315,9 @@ pub struct RollupRow {
     pub wasted_output_tokens: u64,
     pub wasted_probe_reasons: BTreeMap<String, u64>,
     pub probes_skipped: u64,
+    /// The probes that settled as an early return: the next turn read the entry a probe kept while the previous turn's
+    /// own entry was still alive, so they count as neither credited nor wasted.
+    pub early_return_probes: u64,
     /// Probes the router refused with `503 ledger_behind` while its ledger caught up, sent again later; outside
     /// `failed`, since the account answered nothing.
     pub probes_held: u64,
@@ -450,6 +453,7 @@ impl RollupRow {
         );
         f(&mut self.wasted_output_tokens, o.wasted_output_tokens);
         f(&mut self.probes_skipped, o.probes_skipped);
+        f(&mut self.early_return_probes, o.early_return_probes);
         f(&mut self.probes_held, o.probes_held);
         f(&mut self.probe_unsent, o.probe_unsent);
         f(&mut self.slow_down_held_ms, o.slow_down_held_ms);
@@ -531,10 +535,10 @@ impl RollupRow {
     /// Whether every count the fold adds is zero: the request counters (`requests`, `probes_held`, `slow_down_held`),
     /// `attempts`, the five token counts, `thinking_tokens`, `web_search_requests`, `web_fetch_requests`, the keepalive
     /// counters (`kept_warm_requests`, `kept_warm_5m_tokens`, `kept_warm_1h_tokens`, `probes_skipped`,
-    /// `wasted_probes`), the five wasted counts and the refusals map, since a row of refusals alone is a row a reader
-    /// must list. `probe_unsent` stays out, since each delta that sets it sets `requests` too. `fold_request` deletes a
-    /// row it subtracted from only when this holds: a non-serving band row has `requests == 0` while another request's
-    /// attempts still sit in it.
+    /// `wasted_probes`, `early_return_probes`), the five wasted counts and the refusals map, since a row of refusals
+    /// alone is a row a reader must list. `probe_unsent` stays out, since each delta that sets it sets `requests` too.
+    /// `fold_request` deletes a row it subtracted from only when this holds: a non-serving band row has `requests == 0`
+    /// while another request's attempts still sit in it.
     pub fn holds_nothing(&self) -> bool {
         let usage = self.usage();
         let wasted = self.wasted_usage();
@@ -556,6 +560,7 @@ impl RollupRow {
             self.kept_warm_1h_tokens,
             self.probes_skipped,
             self.wasted_probes,
+            self.early_return_probes,
             wasted.input,
             wasted.cache_read,
             wasted.write_5m,
@@ -1035,9 +1040,9 @@ fn slow_down_held_ms(held: Option<&str>) -> Option<u64> {
     (!slowed.is_empty()).then(|| slowed.iter().sum())
 }
 
-/// The 16 columns of a probe or kept-warm rollup row the keepalive overview folds, which `read_overview_rollups`
+/// The 17 columns of a probe or kept-warm rollup row the keepalive overview folds, which `read_overview_rollups`
 /// answers. The overview reads a day of every row on each poll and holds a reader connection through the decode, so it
-/// reads these alone in place of all 61 a `RollupRow` decodes, the four histograms among them.
+/// reads these alone in place of all 62 a `RollupRow` decodes, the four histograms among them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OverviewRollupRow {
     pub kind: String,
@@ -1056,6 +1061,7 @@ pub struct OverviewRollupRow {
     pub kept_warm_requests: u64,
     pub wasted_probes: u64,
     pub wasted_probe_reasons: BTreeMap<String, u64>,
+    pub early_return_probes: u64,
 }
 
 impl OverviewRollupRow {
@@ -1364,12 +1370,12 @@ fn reread_utilization(
     )
 }
 
-/// The keepalive engine's own delta: one row of its key, holding a kept-warm request's credit, a skip, and the counts a
-/// stopped recipe wasted. The delta keys the client and the user agent of the probe's own request row, or of the
-/// credited request on a credit, each folded as `deltas_of` folds that row's, so the Client and User agent filters and
-/// groupings reach the keepalive's figures and a row prices under its client's regime. The row keys the delta's own
-/// instant, band and account tier, so a settlement filed after its probe sits in the probe's hour and prices at the
-/// cells and the revision the probe ran at.
+/// The keepalive engine's own delta: one row of its key, holding a kept-warm request's credit, a skip, the counts a
+/// stopped recipe wasted or a probe that settled as an early return. The delta keys the client and the user agent of
+/// the probe's own request row, or of the credited request on a credit, each folded as `deltas_of` folds that row's, so
+/// the Client and User agent filters and groupings reach the keepalive's figures and a row prices under its client's
+/// regime. The row keys the delta's own instant, band and account tier, so a settlement filed after its probe sits in
+/// the probe's hour and prices at the cells and the revision the probe ran at.
 pub fn fold_keepalive(tx: &Transaction<'_>, delta: &KeepaliveDelta) -> Result<(), LedgerError> {
     let key = RollupRow::key(
         hour_of(delta.at),
@@ -1412,6 +1418,7 @@ pub fn fold_keepalive(tx: &Transaction<'_>, delta: &KeepaliveDelta) -> Result<()
             kept_warm_5m_tokens: delta.kept_warm_5m_tokens,
             kept_warm_1h_tokens: delta.kept_warm_1h_tokens,
             probes_skipped: delta.probes_skipped,
+            early_return_probes: delta.early_return_probes,
             wasted_probes: delta.wasted_probes,
             wasted_input_tokens: delta.wasted_input_tokens,
             wasted_cache_read_tokens: delta.wasted_cache_read_tokens,
@@ -2393,7 +2400,7 @@ pub fn open_cooldown_remainders(
     Ok(remainders)
 }
 
-pub(crate) const COLUMNS: &str = "hour, key_id, key_generation, pool_id, account_id, canonical_model, kind, user_agent, client, effort, request_class, speed, funding, band, tier, requests, succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits, cache_misses, uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, thinking_tokens, web_search_requests, web_fetch_requests, kept_warm_requests, kept_warm_5m_tokens, wasted_probes, wasted_probe_reasons_json, probes_skipped, wasted_input_tokens, wasted_cache_read_tokens, wasted_cache_write_5m_tokens, wasted_cache_write_1h_tokens, wasted_output_tokens, ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json, cache_miss_reasons_json, incomplete, probes_held, slow_down_held_ms, slow_down_held, kept_warm_1h_tokens, classifier, refusals_json, client_canceled, input_transformations_json, uncacheable, probe_unsent";
+pub(crate) const COLUMNS: &str = "hour, key_id, key_generation, pool_id, account_id, canonical_model, kind, user_agent, client, effort, request_class, speed, funding, band, tier, requests, succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits, cache_misses, uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, thinking_tokens, web_search_requests, web_fetch_requests, kept_warm_requests, kept_warm_5m_tokens, wasted_probes, wasted_probe_reasons_json, probes_skipped, wasted_input_tokens, wasted_cache_read_tokens, wasted_cache_write_5m_tokens, wasted_cache_write_1h_tokens, wasted_output_tokens, ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json, cache_miss_reasons_json, incomplete, probes_held, slow_down_held_ms, slow_down_held, kept_warm_1h_tokens, classifier, refusals_json, client_canceled, input_transformations_json, uncacheable, probe_unsent, early_return_probes";
 const ACCOUNT_COLUMNS: &str = "hour, account_id, utilization_5h_max, utilization_7d_max, utilization_7d_oi_max, overage_seconds, cooldown_seconds, pins_created, pins_migrated_in, pins_migrated_out, rewrite_tokens, migrations_json, wall_early_ms";
 
 /// The rollup key, the table's primary key in its order: the upsert's conflict target, the order a read answers in and
@@ -2562,6 +2569,7 @@ pub(crate) fn write_rollup(conn: &Connection, r: &RollupRow) -> Result<(), Ledge
         map_json(&r.input_transformations),
         r.uncacheable as i64,
         r.probe_unsent as i64,
+        r.early_return_probes as i64,
     ])?;
     Ok(())
 }
@@ -2623,6 +2631,7 @@ pub(crate) fn row_to_rollup_at(
         wasted_probes: u(36)?,
         wasted_probe_reasons: counts(37)?,
         probes_skipped: u(38)?,
+        early_return_probes: u(61)?,
         wasted_input_tokens: u(39)?,
         wasted_cache_read_tokens: u(40)?,
         wasted_cache_write_5m_tokens: u(41)?,
@@ -2791,7 +2800,7 @@ pub fn read_overview_rollups(
         format!(
             "SELECT kind, kept_warm_requests, {}, funding, pool_id, account_id, succeeded, failed, rate_limited, \
              exhausted, rejected, incomplete, probes_held, probes_skipped, wasted_probes, wasted_probe_reasons_json, \
-             probe_unsent FROM rollups_hourly WHERE hour >= ?1 AND hour < ?2",
+             probe_unsent, early_return_probes FROM rollups_hourly WHERE hour >= ?1 AND hour < ?2",
             *EXPIRED_UNRELEASED
         )
     });
@@ -2824,6 +2833,7 @@ pub fn read_overview_rollups(
             kept_warm_requests,
             wasted_probes: u(14)?,
             wasted_probe_reasons: counts_at(r, 15)?,
+            early_return_probes: u(17)?,
         });
     }
     Ok((expired, kept))
@@ -4758,6 +4768,7 @@ mod tests {
             !with(|r| r.kept_warm_1h_tokens = 1),
             "an hour's kept-warm count"
         );
+        assert!(!with(|r| r.early_return_probes = 1), "an early return");
         assert!(
             !with(|r| {
                 r.attempts = 1;
