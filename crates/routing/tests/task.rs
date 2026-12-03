@@ -1010,6 +1010,40 @@ async fn an_organization_reported_under_an_earlier_incarnation_changes_nothing()
 }
 
 #[tokio::test]
+async fn a_reload_carries_a_learned_organization_and_drops_it_for_an_account_created_again() {
+    let store = seeded(&["a"]);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    handle
+        .report(Report::Organization {
+            account_id: "a".into(),
+            incarnation: 1,
+            organization: ORGANIZATION.into(),
+        })
+        .await;
+    // An ask that the loop answers behind the report, and that builds no snapshot of its own.
+    handle.cooldowns().await.unwrap();
+    assert_eq!(handle.snapshot().organization("a"), Some(ORGANIZATION));
+
+    handle.reload().await.unwrap();
+    assert_eq!(
+        handle.snapshot().organization("a"),
+        Some(ORGANIZATION),
+        "the API-key account's holder stands, so the reload keeps what its answer taught"
+    );
+
+    store.delete_account("a", "test").unwrap();
+    insert_account_a(&store);
+    handle.reload().await.unwrap();
+    assert_eq!(handle.snapshot().incarnation("a"), Some(2));
+    assert_eq!(
+        handle.snapshot().organization("a"),
+        None,
+        "the account created again under the id has answered nothing"
+    );
+}
+
+#[tokio::test]
 async fn a_state_verdict_about_a_replaced_credential_changes_nothing() {
     let store = seeded(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));

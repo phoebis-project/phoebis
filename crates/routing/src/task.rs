@@ -1776,12 +1776,13 @@ impl RouterHandle {
     /// Waits for a mailbox slot: a report is a fact about the past that must land. The relay's end-of-answer
     /// reports await after the client's answer, so a slow loop holds the request's permit and never the client;
     /// its pre-dial ones (a failover report between legs, `touch_key`) await before selection, where no client
-    /// byte has gone out yet. A replacing reading (a sample, an overage or credits state, an account state, the
-    /// member spends, the ledger's accounting) is written into the pending map under its key and a wake-up marker
-    /// try-sent: the newest reading always lands and the producer never waits. `Some(seq)` for an `Affinity`
-    /// report's number, the sequence taken once the slot is held so numbers enter the queue in order; `None`
-    /// otherwise, and for a report the closed channel refused at shutdown, the one drop left and the one the
-    /// counters still count.
+    /// byte has gone out yet. Its report of an organization awaits between the upstream's head and the client's, only
+    /// where the head names another organization than the snapshot holds, so a full mailbox holds that one answer's
+    /// head. A replacing reading (a sample, an overage or credits state, an account state, the member spends, the
+    /// ledger's accounting) is written into the pending map under its key and a wake-up marker try-sent: the newest
+    /// reading always lands and the producer never waits. `Some(seq)` for an `Affinity` report's number, the sequence
+    /// taken once the slot is held so numbers enter the queue in order; `None` otherwise, and for a report the closed
+    /// channel refused at shutdown, the one drop left and the one the counters still count.
     pub async fn report(&self, report: Report) -> Option<u64> {
         let report = self.pend(report)?;
         match self.tx.reserve().await {

@@ -1,7 +1,7 @@
 use phoebis_routing::lane_key;
 use phoebis_store::{
     AccountKind, AccountRow, AffinityChain, AffinityRow, ApiKeyRow, BindingReason,
-    CompanionPermissions, CooldownRow, CooldownScope, CreditsRow, EvidenceSource,
+    CompanionPermissions, CooldownRow, CooldownScope, CreditsRow, EvidenceSource, Identity,
     KeyFeatureAccounts, LapsedAgentRow, OverageRow, PinBurn, PinKey, PinMark, PinRow, PoolRow,
     RekeyWrite, ResolutionRow, RulesMode, ShedRoundRow, ShedStamp, StorageKey, Store, StoreError,
     ThinkingBindingRow, ThinkingSum, WindowRow, WindowSetRow,
@@ -1713,6 +1713,46 @@ fn a_pairs_fact_lands_under_the_holders_it_names_and_nowhere_once_an_id_moved_pa
         store.load_routing().unwrap().thinking_bindings,
         [bound_pair(2, 2)],
         "a fact of both second holders lands and loads with their incarnations"
+    );
+}
+
+#[test]
+fn an_organization_lands_in_the_identity_of_the_holder_it_names_and_nowhere_once_the_id_moved_past_it(
+) {
+    let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
+    let identity = Identity {
+        account_uuid: "00000000-0000-4000-8000-0000000000a1".into(),
+        email: "a@example.invalid".into(),
+        organization_uuid: Some("0a1b2c3d-4e5f-4a6b-8c7d-00000000000a".into()),
+    };
+    let paired = AccountRow {
+        identity: Some(identity.clone()),
+        ..AccountRow::for_tests("a", AccountKind::Oauth)
+    };
+    store.insert_account(&paired).unwrap();
+    store.delete_account("a", "test").unwrap();
+    store.insert_account(&paired).unwrap();
+    assert_eq!(store.account("a").unwrap().unwrap().incarnation, 2);
+
+    // An answer of the id's first holder, written after the second took the id.
+    store
+        .write_routing(|tx| tx.set_organization("a", 1, "0a1b2c3d-4e5f-4a6b-8c7d-00000000000b"))
+        .unwrap();
+    assert_eq!(
+        store.account("a").unwrap().unwrap().identity,
+        Some(identity.clone()),
+        "the first holder's organization lands nowhere"
+    );
+    store
+        .write_routing(|tx| tx.set_organization("a", 2, "0a1b2c3d-4e5f-4a6b-8c7d-00000000000b"))
+        .unwrap();
+    assert_eq!(
+        store.account("a").unwrap().unwrap().identity,
+        Some(Identity {
+            organization_uuid: Some("0a1b2c3d-4e5f-4a6b-8c7d-00000000000b".into()),
+            ..identity
+        }),
+        "the present holder's organization replaces the organization alone"
     );
 }
 

@@ -925,7 +925,7 @@ async fn a_header_value_that_is_no_uuid_leaves_the_stored_organization() {
     set_organization(&h, "a", FIRST_ORGANIZATION).await;
     set_organization(&h, "b", FIRST_ORGANIZATION).await;
 
-    // A UUID's length in letters, so neither the length nor the digits pass for one.
+    // 36 letters and no hyphen, so a check of the length alone would take the value for a UUID.
     up.push_credential_rule(
         A,
         MESSAGES,
