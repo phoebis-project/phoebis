@@ -832,7 +832,7 @@ test("a slowed member's stretch figure fires no round once the horizon less the 
 const halfSpeed = (account) => {
   const slow = { ...account, slowDown: { ...account.slowDown, speed: 0.5 } };
   const calm = { ...cool, slowDown: null };
-  const p = d.shedPreview(pool([slow, calm], { shedCap: 1, slowDown: true, slowDownStretchSeconds: 1_800 }), [slow, calm], [pin('slow', 'c', 0.015, false), pin('slow', 'w', 0.03, true)], NOW);
+  const p = d.shedPreview(pool([slow, calm], { shedCap: 1, slowDown: true }), [slow, calm], [pin('slow', 'c', 0.015, false), pin('slow', 'w', 0.03, true)], NOW);
   return [p.sessions, p.warm, p.covered.toFixed(3)];
 };
 

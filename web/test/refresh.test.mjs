@@ -471,7 +471,7 @@ test('a reload settles when its read lands and not before', async () => {
   reads.calls[1].resolve('second');
   await settled();
   await reload;
-  assert.equal(seen.at(-1).data, 'second', "the reload settles with its read's answer in the data");
+  assert.equal(seen.at(-1).data, 'second', "the reload's read lands its answer in the data");
 });
 
 const toast = (id, message, kind, path = null) => ({ id, kind, message, path });

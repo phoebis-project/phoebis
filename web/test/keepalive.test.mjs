@@ -181,7 +181,7 @@ test("an agent line reads the route's entry for its agent on its recipe's model,
 });
 
 /** A spend part with no request in it. */
-const NO_SPEND = { billedUsd: {}, equivalent: 0, requests: 0, shares: {}, usd: 0 };
+const NO_SPEND = { billedUsd: {}, billedUsdByAccount: {}, equivalent: 0, requests: 0, shares: {}, usd: 0 };
 /** A session that reports no fact, which a case spreads under the one member it sets. */
 const NO_FACTS = { branch: null, cwd: null, project: null, repository: null, repositoryRoot: null, title: null };
 /** An agent's ledger entry as the decoder answers it, with no spend unless the members hand one. */
