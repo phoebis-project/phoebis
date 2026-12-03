@@ -346,8 +346,9 @@ fn purge_slice(
                 crate::rollup::hour_of(cutoff),
                 &mut purged.session_totals,
             )?,
-            // Each of the three seeks the index that leads with its cutoff column, so a slice reads its matches and no
-            // row behind them. The rollup tables' primary keys lead with the hour, so theirs come oldest first as well.
+            // The marks', the samples' and the cooldown rows' slices each seek the index that leads with their cutoff
+            // column, so a slice reads its oldest matches and no row behind them. The rollup tables' primary keys lead
+            // with the hour, so theirs come oldest first as well.
             Family::KeptWarmMarks => {
                 cut(PURGE_KEPT_WARM_MARKS, cutoff, &mut purged.kept_warm_marks)?
             }
