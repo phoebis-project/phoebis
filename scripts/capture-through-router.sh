@@ -21,13 +21,19 @@
 #   (storage.path in <config.yaml>), and the store's lock file refuses a second process with `the data directory
 #   is locked by another process`. The lock keeps a second router off the work that the service does on that
 #   store: the cache warming's probes for the restored recipes, the refresh attempts on the accounts and the
-#   writes of the session engine's saved state, among other work. Run this as the store's owner:
-#     sudo -u phoebis env PHOEBIS_CAPTURE_OAUTH_KEY=... PHOEBIS_CAPTURE_API_KEY=... PHOEBIS_ADMIN_SECRET=... \
+#   writes of the session engine's saved state, among other work. Run this as the store's owner, with the four
+#   variables exported in the calling shell:
+#     sudo -u phoebis \
+#       --preserve-env=PHOEBIS_ADMIN_SECRET,PHOEBIS_CAPTURE_API_KEY,PHOEBIS_CAPTURE_BASELINE,PHOEBIS_CAPTURE_OAUTH_KEY \
 #       scripts/capture-through-router.sh <binary> <output-dir> <config.yaml>
-# - This script and scripts/capture-baseline.sh share the same client state root (/tmp/cc-capture), the pinning
-#   its own header documents, so they must never run at the same time: the fixture bodies embed that path (and
-#   its cfg-<name> children) in the system prompt, and a capture rooted anywhere else fails --check on every
-#   body as drift no mask touches.
+#   A value behind `env` or on a command line is readable by each local user for the length of the run, and sudo
+#   drops each variable that the list leaves out. The baseline's name leaves the list where the run names none.
+# - Each run mounts a private tmpfs over the client state root (/tmp/cc-capture), the path that
+#   scripts/capture-baseline.sh's header pins, so the fixture bodies keep that path (and its cfg-<name> children) in
+#   the system prompt, and no run reads another run's files or a file that another user placed there. A capture rooted
+#   anywhere else fails --check on every body as drift no mask touches. The capture refuses a root that is a symlink or
+#   that belongs to a user other than the caller or, under sudo, the invoking user, since the owner of that entry can
+#   move it behind the mount.
 # - Every connection the router makes toward api.anthropic.com is redirected, inside this network namespace, to
 #   a throwaway TLS receiver on loopback: scripts/capture/rewrite_config.py writes $OUT/config.yaml from the
 #   given <config.yaml>, moving the admin, proxy, and metrics listeners to loopback ports this capture owns and
@@ -115,24 +121,13 @@ TLS_PORT=48444
 ROUTER_BASE="http://127.0.0.1:48317"
 CLEAN_DURATION=400
 SHORT_DURATION=120
-mkdir -p "$OUT/ca" "$CLIENT_CWD"
-
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=capture-ca \
-  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
-  -keyout "$OUT/ca/ca.key" -out "$OUT/ca/ca.pem" -days 1 >/dev/null 2>&1
-openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=api.anthropic.com \
-  -addext subjectAltName=DNS:api.anthropic.com -keyout "$OUT/ca/leaf.key" -out "$OUT/ca/leaf.csr" >/dev/null 2>&1
-openssl x509 -req -CA "$OUT/ca/ca.pem" -CAkey "$OUT/ca/ca.key" -copy_extensions copy \
-  -in "$OUT/ca/leaf.csr" -out "$OUT/ca/leaf.pem" -days 1 -CAcreateserial >/dev/null 2>&1
-
-python3 "$CAPTURE_DIR/rewrite_config.py" "$CONFIG_IN" "$OUT/config.yaml" "$TLS_PORT" "$OUT/ca/ca.pem"
 
 RECEIVER_PID=
 ROUTER_PID=
 
 start_receiver() { # $1=output-dir $2=seconds
   local status=0
-  python3 "$CAPTURE_DIR/tls_raw.py" "$TLS_PORT" "$1" "$2" "$OUT/ca/leaf.pem" "$OUT/ca/leaf.key" &
+  python3 -I "$CAPTURE_DIR/tls_raw.py" "$TLS_PORT" "$1" "$2" "$OUT/ca/leaf.pem" "$OUT/ca/leaf.key" &
   RECEIVER_PID=$!
   sleep 1
   # The receiver serves the client runs that follow its start, so one gone after the one-second wait failed to start,
@@ -169,12 +164,27 @@ stop_router() {
 }
 
 cleanup() {
-  # Under set -e a non-zero return here would skip the router's stop, and a stop that read a failure has printed its
-  # receiver's line already.
+  # The capture CA's keys have no use once the run is over, and they go once the receiver no longer presents the leaf.
+  # Under set -e a non-zero return of the receiver's stop would skip the rest, and a stop that read a failure has
+  # printed its receiver's line already.
   stop_receiver || true
   stop_router
+  rm -f "$OUT/ca/ca.key" "$OUT/ca/leaf.key"
 }
+# Armed ahead of the keys' creation, so a run that stops at the signing or at the rewrite leaves neither key.
 trap cleanup EXIT
+
+mkdir -p "$OUT/ca" "$CLIENT_CWD"
+
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=capture-ca \
+  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+  -keyout "$OUT/ca/ca.key" -out "$OUT/ca/ca.pem" -days 1 >/dev/null 2>&1
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=api.anthropic.com \
+  -addext subjectAltName=DNS:api.anthropic.com -keyout "$OUT/ca/leaf.key" -out "$OUT/ca/leaf.csr" >/dev/null 2>&1
+openssl x509 -req -CA "$OUT/ca/ca.pem" -CAkey "$OUT/ca/ca.key" -copy_extensions copy \
+  -in "$OUT/ca/leaf.csr" -out "$OUT/ca/leaf.pem" -days 1 -CAcreateserial >/dev/null 2>&1
+
+python3 -I "$CAPTURE_DIR/rewrite_config.py" "$CONFIG_IN" "$OUT/config.yaml" "$TLS_PORT" "$OUT/ca/ca.pem"
 
 # admin.secret_env names the environment variable the config loader resolves; an empty or unset one makes
 # phoebis exit at load, before it ever opens a socket, which the readiness poll below would otherwise misreport
@@ -267,7 +277,7 @@ stop_receiver
 # Its request is evidence only, so it is recorded into $OUT/gzip/ and its modes file moved to
 # $OUT/gzip_modes.json, out of clean_modes.json, exactly as capture-baseline.sh keeps it out of the four
 # fixture-bound runs there.
-LONG=$(python3 -c "print('word '*1400)")
+LONG=$(python3 -I -c "print('word '*1400)")
 start_receiver "$OUT/gzip" "$SHORT_DURATION"
 runcli gzip-forced gz "$LONG" \
   ANTHROPIC_BASE_URL="$ROUTER_BASE" CLAUDE_CODE_OAUTH_TOKEN="$PHOEBIS_CAPTURE_OAUTH_KEY" \
@@ -278,7 +288,8 @@ mv "$OUT/gzip/clean_modes.json" "$OUT/gzip_modes.json"
 echo "ran $RUN_COUNT runs, $RUN_FAILURES exited non-zero"
 echo "capture written under $OUT: clean_modes.json, clean_body_<i>.json, gzip_modes.json"
 
-stop_router
+# The builder's exec runs no exit trap, so the router's stop and the keys' removal come here.
+cleanup
 trap - EXIT
 cd "$ROOT"
 baseline_args=()

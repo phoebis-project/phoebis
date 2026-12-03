@@ -17,9 +17,11 @@
 # refuses a real token. capture-through-router.sh stops where its receiver cannot bind its port and hands the check a
 # relative baseline as the directory under the caller's own, and the self-test of rewrite_config.py passes. lib.sh's
 # runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's
-# environment, and its start_receiver runs the receiver isolated. capture-feature-hellos.sh stops ahead of its hosts
-# file's bind where no namespace of its own stands. Every case runs against a throwaway tree, never /tmp/cc-capture or
-# ~/.claude, and reaches no host off loopback.
+# environment, its start_receiver runs the receiver isolated, its namespace hides from the client a file that stood in
+# the state root before the run, and it refuses a state root that is a symlink. capture-through-router.sh removes the
+# capture CA's keys by the end of a run that reaches its last line, and where the rewrite refuses its configuration.
+# capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own stands. Every case runs
+# against a throwaway tree, never /tmp/cc-capture or ~/.claude, and reaches no host off loopback.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -844,6 +846,71 @@ out=$(env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN KEEP_CONFIG=1 ALLOW_NO
   || status=$?
 [[ "$status" -eq 0 ]] || fail "the lib.sh harness exited $status, want 0: $out"
 [[ "$out" == "$want" ]] || fail "the lib.sh harness with both switches exported printed: $out"
+
+# The capture's namespace mounts a tmpfs of its own over the state root, so its client sees no file that stood there
+# before the run, such as one that another user planted at the shared path. A root that is a symlink is refused ahead of
+# the mount, since the owner of that entry could repoint it behind the mount. Both cases build the namespace itself, so
+# they run where its probe holds. The client prints a line of its own beside its listing, so a capture that stopped
+# ahead of the client fails the first case too.
+if unshare -rnm true 2>/dev/null; then
+  cat >"$harness/root-check.sh" <<'EOF'
+source "$(dirname "$0")/capture/lib.sh"
+runcli root root hi
+EOF
+  cat >"$harness/root-client" <<'EOF'
+#!/usr/bin/env bash
+echo "the root client ran"
+ls -A
+EOF
+  chmod +x "$harness/root-client"
+  capture_in_namespace() { # $1=state root $2=output dir
+    env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u PHOEBIS_CAPTURE_NETNS PHOEBIS_CAPTURE_STATE="$1" \
+      bash "$harness/root-check.sh" "$harness/root-client" "$2"
+  }
+  mkdir -p "$tmp/root/cwd"
+  touch "$tmp/root/cwd/planted-before-the-run"
+  status=0
+  out=$(capture_in_namespace "$tmp/root" "$tmp/root-out" 2>&1) || status=$?
+  [[ "$out" == *"the root client ran"* ]] \
+    || fail "the capture over a planted state root exited $status ahead of its client: $out"
+  [[ "$out" != *planted-before-the-run* ]] \
+    || fail "the capture's client listed a file that stood in its state root before the run: $out"
+
+  mkdir -p "$tmp/root-target"
+  ln -s "$tmp/root-target" "$tmp/root-link"
+  status=0
+  out=$(capture_in_namespace "$tmp/root-link" "$tmp/root-link-out" 2>&1) || status=$?
+  [[ "$status" -ne 0 ]] || fail "the capture over a state root that is a symlink exited 0: $out"
+  [[ "$out" != *"the root client ran"* ]] || fail "the capture over a state root that is a symlink ran its client: $out"
+else
+  echo "capture-tooling: unshare -rnm does not work here, the cases of the state root did not run"
+fi
+
+# --- capture-through-router.sh's keys ---
+
+# The capture CA's keys have no use once the run is over, and a capture directory may be committed. The end of the
+# script resets its exit trap ahead of the builder's exec, so a run that reaches its last line, here under the python3
+# of the baseline case, whose builder exits 0, shows a removal that stands in the trap alone.
+status=0
+out=$(PATH="$check_bin:$PATH" capture_through_router "$tmp/through-end" "$router_config" 2>&1) || status=$?
+[[ "$status" -eq 0 ]] || fail "capture-through-router.sh run to its end exited $status, want 0: $out"
+for key in ca.key leaf.key; do
+  [[ ! -e "$tmp/through-end/ca/$key" ]] || fail "capture-through-router.sh run to its end left ca/$key behind: $out"
+done
+
+# The rewrite refuses a configuration that names one section twice, and it runs behind the keys' creation, so only a
+# trap armed ahead of the keys removes them.
+twice="$tmp/router-config-twice.yaml"
+printf 'admin:\n  listen: 0.0.0.0:8081\nadmin:\n  secret_env: PHOEBIS_ADMIN_SECRET\n' >"$twice"
+status=0
+out=$(capture_through_router "$tmp/through-twice" "$twice" 2>&1) || status=$?
+[[ "$status" -ne 0 ]] || fail "capture-through-router.sh with a section named twice exited 0: $out"
+[[ -s "$tmp/through-twice/ca/ca.pem" ]] \
+  || fail "capture-through-router.sh with a section named twice stopped ahead of the capture CA: $out"
+for key in ca.key leaf.key; do
+  [[ ! -e "$tmp/through-twice/ca/$key" ]] \
+    || fail "capture-through-router.sh with a section named twice left ca/$key behind: $out"
+done
 
 # --- capture-feature-hellos.sh ---
 

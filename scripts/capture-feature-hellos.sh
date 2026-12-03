@@ -71,9 +71,8 @@ PAGE="$CLIENT_CWD/capture-page.html"
 PROXY="http://127.0.0.1:$CONTROL_RECEIVER_PORT"
 
 # As in scripts/capture-control.sh: the keys go once the receiver no longer presents the leaf, and the receivers'
-# statuses are dropped, since a non-zero return inside the trap would skip the removal under set -e. The invented page
-# goes too, since the other captures' clients run in the same working directory.
-trap 'stop_receiver || true; stop_control_receiver || true; rm -f "$OUT"/certs/*.key "$PAGE"' EXIT
+# statuses are dropped, since a non-zero return inside the trap would skip the removal under set -e.
+trap 'stop_receiver || true; stop_control_receiver || true; rm -f "$OUT"/certs/*.key' EXIT
 
 "$CAPTURE_DIR/mkcerts.sh" "$OUT"
 

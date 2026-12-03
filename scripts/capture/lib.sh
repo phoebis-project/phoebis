@@ -36,11 +36,22 @@ enter_capture_namespace() { # $1 the script's name for its messages, $2 the scri
     echo "$name: unshare -rnm does not work here, refusing to capture with the internet reachable" >&2
     exit 1
   fi
+  # The tmpfs that the namespace mounts over the state root stands on this entry, and the entry's owner can rename it
+  # and put another tree at the path behind the mount. Under sudo the root of the invoking user's own capture passes.
+  local root=${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture} owner
+  mkdir -p "$root"
+  owner=$(stat -c %u "$root")
+  if [[ -L "$root" || ("$owner" != "$(id -u)" && "$owner" != "${SUDO_UID:-}") ]]; then
+    echo "$name: the state root $root is a symlink or another user's, refusing to mount over it" >&2
+    exit 1
+  fi
   export PHOEBIS_CAPTURE_NETNS=1
   # The mounts and the check run in the namespace's own shell ahead of the script, so a caller's
   # PHOEBIS_CAPTURE_NETNS=1 skips them with the namespace. The bind closes every resolver path the host's
   # nsswitch.conf names, and the tmpfs, where the bind is refused, hides resolved's socket and the stub resolv.conf.
-  # unshare -m keeps both mounts off the host's mount table, and the bind holds its file after the directory goes.
+  # A tmpfs over the state root, which holds the client's working and config directories, keeps from the client each
+  # file that stood there, another user's or an earlier run's. unshare -m keeps each of these mounts off the host's
+  # mount table, and the bind holds its file after the directory goes.
   # shellcheck disable=SC2016 # the inner shell expands its own variables
   exec unshare -rnm bash -c '
     set -eu
@@ -73,6 +84,7 @@ enter_capture_namespace() { # $1 the script's name for its messages, $2 the scri
       exit 1
     fi
     echo "capture namespace: name lookups kept to the hosts file through $PHOEBIS_CAPTURE_RESOLVER" >&2
+    mount -t tmpfs tmpfs "${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture}"
     exec bash "$self" "$@"
   ' "$name" "$self" "$@"
 }

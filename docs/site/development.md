@@ -392,25 +392,29 @@ refused until the router runs a build re-pinned to the client. To re-pin the pro
    lands, the router is measured against the one profile this build carries.
 6. `scripts/capture-through-router.sh` captures what the router hands its own upstream from a real paired account and
    grades it with `--through-router`. With the service stopped, take a fresh native capture on the same host and the
-   same day as in step 1, then run `PHOEBIS_CAPTURE_OAUTH_KEY=<router key> PHOEBIS_CAPTURE_API_KEY=<router key>
-   PHOEBIS_ADMIN_SECRET=<secret> PHOEBIS_CAPTURE_BASELINE=<baseline-dir> scripts/capture-through-router.sh
-   <path-to-claude-binary> <output-dir> <config.yaml>` as the store's owner (`sudo -u phoebis env ...`). The first key
-   names a pool holding exactly one paired OAuth account and the second a pool holding one API-key account toward
-   `api.anthropic.com`, both router keys minted through the admin API ahead of time and never Anthropic credentials.
-   The service must be stopped while it runs, since the capture instance opens the same store, and the store's lock file
-   refuses a second process with `the data directory is locked by another process`. The lock keeps a second router off
-   the work that the service does on that store: the cache warming's probes for the restored recipes, the refresh
-   attempts on the accounts and the writes of the session engine's saved state, among other work. The script shares its
-   client state root with the baseline capture, so the two scripts never run at the same time. The script ends with
-   `python3 -I scripts/build-fixtures.py --check --through-router --baseline <baseline-dir> <output-dir>`, which must
-   print `fixtures match`. The `Content-Length` and `account_uuid` masks are the only differences the check allows, and
-   it treats the billing fields and the `x-client-request-id` the relay restores on a reduced-shape request as absent
-   rather than masking them, since a field moving from absent to present is the restoration at work. The fresh capture
-   is the baseline because a client run stamps today's date into its own system reminder, which no mask touches. The
-   check re-signs every captured body through `cargo run -p phoebis-cch --example resign` unless `--skip-hash-check` is
-   added by hand, so cargo must be on the host. Pair the account right before a run: the receiver's throwaway
-   certificate carries `api.anthropic.com` alone, so a token refresh the router attempts mid-run fails at the TLS
-   handshake and the capture fails with it.
+   same day as in step 1, export `PHOEBIS_ADMIN_SECRET=<secret>`, `PHOEBIS_CAPTURE_API_KEY=<router key>`,
+   `PHOEBIS_CAPTURE_BASELINE=<baseline-dir>` and `PHOEBIS_CAPTURE_OAUTH_KEY=<router key>`, then run
+   `scripts/capture-through-router.sh <path-to-claude-binary> <output-dir> <config.yaml>` as the store's owner
+   (`sudo -u phoebis
+   --preserve-env=PHOEBIS_ADMIN_SECRET,PHOEBIS_CAPTURE_API_KEY,PHOEBIS_CAPTURE_BASELINE,PHOEBIS_CAPTURE_OAUTH_KEY ...`),
+   so that no secret stands on an argument list. `PHOEBIS_CAPTURE_OAUTH_KEY` names a pool holding exactly one paired
+   OAuth account and `PHOEBIS_CAPTURE_API_KEY` a pool holding one API-key account toward `api.anthropic.com`, both
+   router keys minted through the admin API ahead of time and never Anthropic credentials. The service must be stopped
+   while it runs, since the capture instance opens the same store, and the store's lock file refuses a second process
+   with `the data directory is locked by another process`. The lock keeps a second router off the work that the service
+   does on that store: the cache warming's probes for the restored recipes, the refresh attempts on the accounts and the
+   writes of the session engine's saved state, among other work. Each run mounts a private tmpfs over the client state
+   root `/tmp/cc-capture`, so the fixture bodies keep that path and no run reads another run's files or a file that
+   another user placed there. The script refuses a root that is a symlink or that belongs to a user other than the
+   caller or, under `sudo`, the invoking user. The script ends with `python3 -I scripts/build-fixtures.py --check
+   --through-router --baseline <baseline-dir> <output-dir>`, which must print `fixtures match`. The `Content-Length` and
+   `account_uuid` masks are the only differences the check allows, and it treats the billing fields and the
+   `x-client-request-id` the relay restores on a reduced-shape request as absent rather than masking them, since a field
+   moving from absent to present is the restoration at work. The fresh capture is the baseline because a client run
+   stamps today's date into its own system reminder, which no mask touches. The check re-signs every captured body
+   through `cargo run -p phoebis-cch --example resign` unless `--skip-hash-check` is added by hand, so cargo must be on
+   the host. Pair the account right before a run: the receiver's throwaway certificate carries `api.anthropic.com`
+   alone, so a token refresh the router attempts mid-run fails at the TLS handshake and the capture fails with it.
 7. `scripts/capture-count-tokens.sh <path-to-claude-binary> <output-dir>` records the client's own token count in each
    credential mode, inside the same namespace and past a receiver that answers the first request with a canned tool
    call, so the count the Read tool sends before a large file reaches the wire. `python3 -I scripts/build-fixtures.py
