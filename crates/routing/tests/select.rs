@@ -24191,6 +24191,125 @@ fn a_spent_pins_wait_runs_to_the_end_of_a_cooldown_that_outlasts_the_reset() {
 }
 
 #[test]
+fn a_paused_pinned_account_whose_spent_window_resets_inside_the_retry_bound_holds_no_request() {
+    // The operator paused a, so a wait for its reset 30 s out would end on an account that serves nothing.
+    let mut load = load_of(
+        Pool {
+            members: vec![("a", 0), ("b", 1)],
+            ..Pool::default()
+        },
+        &[("a", false, AccountState::Ready)],
+    );
+    load.terms = tier_terms(&["a", "b"]);
+    let s = RegistrySnapshot::from_load(load, [0; 32], 0, 1);
+    let mut st = priced(vec![gated_pin("s1", "a", 100.0)]);
+    st.record_sample("a", refreshing(1.0, T + 30_000, T + 72 * HOUR, T - 500), 0);
+    st.record_sample(
+        "b",
+        refreshing(0.3, T + 3 * HOUR, T + 72 * HOUR, T - 500),
+        0,
+    );
+    let d = decide(
+        &mut st,
+        &s,
+        &request(&s, Some("s1"), "claude-sonnet-5", true, &[], T),
+        &mut rng(),
+    );
+    assert_eq!(
+        landed(d.result.clone()),
+        ("b".into(), Some(MigrateReason::Spent))
+    );
+    assert_eq!(line(&d.record, "move:spent").verdict, "fired");
+}
+
+#[test]
+fn under_never_an_overage_that_ends_at_the_reset_keeps_the_wait_and_one_past_it_moves_the_pin() {
+    let s = tiered(Pool {
+        policy: OveragePolicy::Never,
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let spent = |overage_reset: i64| {
+        let mut st = priced(vec![gated_pin("s1", "a", 100.0)]);
+        st.record_sample("a", refreshing(1.0, T + 30_000, T + 72 * HOUR, T - 500), 0);
+        st.record_sample(
+            "b",
+            refreshing(0.3, T + 3 * HOUR, T + 72 * HOUR, T - 500),
+            0,
+        );
+        st.record_overage("a", overage(true, T - 500, Some(overage_reset)));
+        st
+    };
+    // The overage ends with the window at its reset 30 s out, so a serves once the wait has run.
+    let mut st = spent(T + 30_000);
+    let SelectResult::Held(hold) = select(
+        &mut st,
+        &s,
+        &request(&s, Some("s1"), "claude-sonnet-5", true, &[], T),
+        &mut rng(),
+    )
+    .0
+    else {
+        panic!("an overage that ends at the reset holds the request")
+    };
+    assert_eq!(
+        (hold.account_id.as_str(), hold.reason, hold.until),
+        ("a", HoldReason::Reset, Some(T + 30_000))
+    );
+    // An overage that ends a second past the reset outlasts the wait, so the pin moves at once.
+    let mut st = spent(T + 31_000);
+    assert_eq!(
+        landed(
+            select(
+                &mut st,
+                &s,
+                &request(&s, Some("s1"), "claude-sonnet-5", true, &[], T),
+                &mut rng()
+            )
+            .0
+        ),
+        ("b".into(), Some(MigrateReason::Spent))
+    );
+}
+
+#[test]
+fn under_never_a_pinned_account_cooled_by_its_429_and_in_overage_past_the_reset_holds_no_request() {
+    let s = tiered(Pool {
+        policy: OveragePolicy::Never,
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = priced(vec![gated_pin("s1", "a", 100.0)]);
+    st.record_sample("a", refreshing(1.0, T + 30_000, T + 72 * HOUR, T - 500), 0);
+    st.record_sample(
+        "b",
+        refreshing(0.3, T + 3 * HOUR, T + 72 * HOUR, T - 500),
+        0,
+    );
+    // The 429's cooldown ends inside the bound, and the overage an hour past the reset.
+    st.record_cooldown(cooled(
+        "a",
+        "account",
+        T + 45_000,
+        "five_hour",
+        "rate_limit",
+    ));
+    st.record_overage("a", overage(true, T - 500, Some(T + HOUR)));
+    assert_eq!(
+        landed(
+            select(
+                &mut st,
+                &s,
+                &request(&s, Some("s1"), "claude-sonnet-5", true, &[], T),
+                &mut rng()
+            )
+            .0
+        ),
+        ("b".into(), Some(MigrateReason::Spent))
+    );
+}
+
+#[test]
 fn a_moved_row_reads_the_fired_rules_fit_step_when_an_earlier_rule_read_the_gate_too() {
     // b is inside its wind-down and c holds no reading: the spent rule's keep admits b alone, which the gate reads
     // ending, and the overage rule's keep admits both, where c reads least bad and takes the move.

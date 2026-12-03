@@ -5163,6 +5163,24 @@ fn move_of<'a>(
                     )
                 })
                 .filter(|(_, _, until)| *until <= bound)
+                // The wait is worth its time only where the account can serve behind it: no obstacle of its own, or
+                // one that ends no later than the wait. A paused, unready or deleted account and an unknown budget
+                // name no end, so the rule goes on to its move or to the exhaustion at once. The cooldown is left out
+                // of the read, since the wait's end holds it already.
+                .filter(|(_, _, until)| {
+                    obstacle(
+                        ctx.state,
+                        ctx.snapshot,
+                        pool,
+                        &current.account_id,
+                        None,
+                        &[],
+                        now,
+                        request.fallback_ms,
+                        request.fast,
+                    )
+                    .is_none_or(|obstacle| obstacle.until().is_some_and(|end| end <= *until))
+                })
         {
             let wait_ms = until - now;
             rec.step(

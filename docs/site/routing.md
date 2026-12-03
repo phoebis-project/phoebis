@@ -679,7 +679,10 @@ the one its rewrite fits with the longest runway, else on the least bad. When ev
 reset within `retry_in_place_seconds`, the request waits in place for the reset instead of moving cold, once per
 account, and the decision reads held for the reset. The wait runs to the later of the reset and the end of any cooldown
 the 429 set, so the request does not select again on a cooling account, and it holds only when that later instant falls
-within the bound and the request's own deadline. The router has to know the sibling's allowance: an API-key account or a
+within the bound and the request's own deadline. It holds only where the pinned account can serve once that instant has
+passed. An account that is paused, not ready or deleted, one whose budget is unknown and one that another obstacle holds
+past that instant send the request to the move or to the pool's answer at once, and the overage of a pool under `never`,
+which ends at the reset, keeps the wait. The router has to know the sibling's allowance: an API-key account or a
 usage-based seat has no plan window to spend, and any other sibling needs a reading of each of those windows, from a
 head, the poll or the windows kept across restarts, carried forward as the windows passage says. A sibling with none
 stays out of the choice. Under `prefer_plan` a sibling in overage does not receive a spent pin, since the overage move

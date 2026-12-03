@@ -45,6 +45,8 @@ the first release, 0.1.0.
   request's own cost and its session's figures include its advisor's turns, and a spend budget counts them. The ledger
   moves to schema 11 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup
   taken ahead of the upgrade is the way back.
+- A request no longer waits for a reset on a pinned account that cannot serve after it: a paused, unready or deleted
+  account, or one that another obstacle holds past the reset, moves the request or answers it at once.
 
 ## 0.2.0
 
