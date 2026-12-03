@@ -3609,11 +3609,12 @@ expect('/accounts (lands on the first)', m.text(), ['operator@example.com', 'Ide
   }
   {
     // primary's extra usage reading is a poll's, with its amounts, and nightly's the heads', which carry none: its line
-    // reads the label and the in use badge alone, with no amounts and no meter.
+    // reads the label and the in use badge alone, with no amounts and no meter. The absent track carries the meter's
+    // class too, so the read counts the meter's role.
     const lineOf = async (id) => {
       const page = await mount(`/accounts/${id}`, { now: CLOCK_ORIGIN });
       const line = [...page.container.querySelectorAll('.detail .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Usage')?.querySelector('.extra-usage');
-      const read = { meter: line?.querySelectorAll('.meter').length ?? -1, text: line?.querySelector('.wbar__head')?.textContent ?? null };
+      const read = { meter: line?.querySelectorAll('[role="meter"]').length ?? -1, text: line?.querySelector('.wbar__head')?.textContent ?? null };
       page.unmount();
       return read;
     };
