@@ -4674,8 +4674,9 @@ async fn a_pin_whose_account_left_the_pool_moves_to_the_member_under_unserved() 
 }
 
 /// Main's helper call places a pin on Sonnet 5, main's turn places one on Sonnet 4.5, and once the turn's account left
-/// the pool a helper call on Sonnet 4.5 moves that pin, whose replaced row the turn left clear. Past the pin's TTL a
-/// helper call replaces it on its own account.
+/// the pool a helper call on Sonnet 4.5 moves that pin, whose replaced row the turn left clear. A request that names no
+/// class places main's pin of a second session, and past that pin's TTL a helper call replaces it on its own account,
+/// so the replaced row reads clear where the placed one reads marked.
 #[tokio::test]
 async fn a_pin_event_carries_the_helper_call_flag_of_the_row_its_placement_wrote() {
     use phoebis_routing::RouterEvent;
@@ -4734,11 +4735,21 @@ async fn a_pin_event_carries_the_helper_call_flag_of_the_row_its_placement_wrote
         .unwrap();
     next_decision(&mut events).await;
     let moved = flag(next_event(&mut events).await);
+    handle
+        .select(request(&handle, Some("s2"), 1_300))
+        .await
+        .unwrap();
+    next_decision(&mut events).await;
+    let unclassed = next_event(&mut events).await;
+    assert!(
+        matches!(unclassed, RouterEvent::PinCreated { .. }),
+        "the second session's pin is placed: {unclassed:?}"
+    );
     // One millisecond past the pool's hour-long affinity TTL.
     handle
         .select(SelectRequest {
             request_class: Some("auxiliary".into()),
-            ..spelled(&handle, 1_200 + HOUR + 1)
+            ..request(&handle, Some("s2"), 1_300 + HOUR + 1)
         })
         .await
         .unwrap();
