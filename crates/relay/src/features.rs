@@ -483,7 +483,8 @@ fn request_host(headers: &HeaderMap) -> Option<String> {
 /// last form's part ahead of its first `?` or `#`, with each empty segment left out, have to go on behind a row's
 /// prefix too, and an excepted path holds where they spell it. A row that holds an exception for the request's method
 /// matches no path whose last form holds a byte outside ASCII, since an upstream could fold the character that such
-/// bytes spell to a letter of the excepted path.
+/// bytes spell to a letter of the excepted path, and none whose last form's visible ASCII characters spell `%u` or `%U`
+/// with four hex digits, since an upstream that decodes that form could read such a letter.
 fn matched(
     table: &'static FeatureTable,
     method: &str,
@@ -495,8 +496,16 @@ fn matched(
     let mut call = plain_path(path)?;
     // An upstream that folds a character outside ASCII to a letter (the Kelvin sign to `k`), a compatibility form to
     // its plain letters or an overlong sequence to its short form would read the excepted call, and no such form can be
-    // listed, so the row matches no path that holds a byte outside ASCII under a method it excepts.
-    let outside_ascii = !call.is_ascii();
+    // listed, so the row matches no path that holds a byte outside ASCII under a method it excepts. An escape of `%u`
+    // or `%U` with four hex digits is no percent escape, so no decode here reads it, and an upstream that decodes it
+    // would read a character that no check here read, a letter of the excepted path among them.
+    let visible: Vec<u8> = call.iter().copied().filter(u8::is_ascii_graphic).collect();
+    let outside_ascii = !call.is_ascii()
+        || visible.windows(6).any(|six| {
+            six[0] == b'%'
+                && six[1].eq_ignore_ascii_case(&b'u')
+                && six[2..].iter().all(u8::is_ascii_hexdigit)
+        });
     // An upstream that decodes a path and then cuts it at a `?` or a `#` would read the part ahead of the mark as the
     // path, so each form's part keeps the segment rules. The cut can change the last segment of a part alone, and the
     // marks of the last form stand in for each form's: an empty segment or a dot segment by its visible characters

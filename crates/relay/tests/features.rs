@@ -533,6 +533,51 @@ async fn a_post_under_the_excepted_prefix_with_a_byte_outside_ascii_is_refused()
 }
 
 #[tokio::test]
+async fn a_post_under_the_frame_prefix_whose_path_holds_a_u_escape_is_refused() {
+    let up = fake(vec![("/api/frame/", json_200())]).await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    let mut answers = Vec::new();
+    for request_line in [
+        "POST /api/frame/trac%u212A",
+        "POST /api/frame/trac%U212A",
+        "POST /api/frame/trac%25u212A",
+        "POST /api/frame/trac%u%20212A",
+    ] {
+        let (status, headers, _) = listener.send(API, &keyed(request_line, API, "", b"")).await;
+        let (status, code, _) = refusal_of(status, &headers);
+        answers.push((request_line, status, code.to_owned()));
+    }
+    assert_eq!(
+        answers,
+        [
+            (
+                "POST /api/frame/trac%u212A",
+                403,
+                "feature_not_allowed".to_owned()
+            ),
+            (
+                "POST /api/frame/trac%U212A",
+                403,
+                "feature_not_allowed".to_owned()
+            ),
+            (
+                "POST /api/frame/trac%25u212A",
+                403,
+                "feature_not_allowed".to_owned()
+            ),
+            (
+                "POST /api/frame/trac%u%20212A",
+                403,
+                "feature_not_allowed".to_owned()
+            ),
+        ]
+    );
+    assert_eq!(feature_lines(&up), Vec::<String>::new());
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_get_of_the_path_excepted_for_post_goes_upstream() {
     let up = fake(vec![("/api/frame/", json_200())]).await;
     let h = features_harness(&up, both_features_at_a()).await;
@@ -780,6 +825,16 @@ async fn a_refused_call_writes_the_default_log_for_a_known_key_alone() {
         captured.text()
     );
     assert!(lines[0].contains(" INFO "), "{lines:?}");
+    let (status, headers, _) = listener
+        .send(API, &keyed("GET /api/claude_cli/bootstrap", API, "", b""))
+        .await;
+    assert_eq!(status, 403, "{headers:?}");
+    assert_eq!(
+        refused().len(),
+        1,
+        "a refusal the table lists as routine wrote the default log: {}",
+        captured.text()
+    );
     up.shutdown().await;
 }
 

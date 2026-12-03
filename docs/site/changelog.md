@@ -92,6 +92,8 @@ the first release, 0.1.0.
   shared env file and its CA bundle whole, and each start sets its state directory to mode `0700` and removes its own
   names there, and a link at one of its three shared files, ahead of its writes. Each user copies the script from the
   page again.
+- A `POST` under `/api/frame/` whose path holds a `%u` escape, in either case, with four hex digits is refused with
+  `403 feature_not_allowed`.
 
 ## 0.2.0
 
