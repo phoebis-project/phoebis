@@ -15076,10 +15076,10 @@ const column = (p, head) => {
   return [...p.container.querySelectorAll('.requests__table tbody tr')].map((tr) => ({ id: requestRowId(tr), text: at < 0 ? null : (tr.children[at]?.firstChild?.textContent?.trim() ?? null) }));
 };
 
-// The Requests view's Sort control. The ci key's day fits one page: its 24 rows in `web/src/mock/requests.ts`, the
-// drawn ones and the request that crossed research's budget (BUDGET_CROSSING_ID), eight of them with no TTFB. Time
-// stands descending at rest, TTFB orders the rows by the figure from its pick with the eight last, and Ascending flips
-// the rows with a figure and keeps the eight last, each run by id in the direction. The read sends the key's order word
+// The Requests view's Sort control. The ci key's day fits one page: its 23 rows in `web/src/mock/requests.ts`, the
+// drawn ones and the request that crossed research's budget (BUDGET_CROSSING_ID), seven of them with no TTFB. Time
+// stands descending at rest, TTFB orders the rows by the figure from its pick with the seven last, and Ascending flips
+// the rows with a figure and keeps the seven last, each run by id in the direction. The read sends the key's order word
 // and the direction, the address carries the pick and a reload reads it back, and the Duration column turns on through
 // the Columns control and reads the crossing's 9-second attempt.
 await forView('/requests', async () => {
@@ -15138,12 +15138,12 @@ await forView('/requests', async () => {
     recorded.restore();
   }
   const shown = (arrow, search, word, timed, untimed) => ({ arrow, search, text: 'Sort: TTFB', title: `Sorted by TTFB, ${word}`, timed, untimed });
-  const wantAscending = shown('up', '?keys=ci&sort=ttfb&dir=asc', 'ascending', ['req_d6629ea6-025', 'req_3546fede-0e5'], ['req_0739aa56-cac', 'req_bacc2d06-4d8', 8]);
+  const wantAscending = shown('up', '?keys=ci&sort=ttfb&dir=asc', 'ascending', ['req_d6629ea6-025', 'req_3546fede-0e5'], ['req_0739aa56-cac', 'req_bacc2d06-4d8', 7]);
   results.push({
     name,
     ok:
-      JSON.stringify(bare) === JSON.stringify({ arrow: 'down', search: '?keys=ci', text: 'Sort: Time', title: 'Sorted by Time, descending', rows: 24 }) &&
-      JSON.stringify(ttfb) === JSON.stringify({ ...shown('down', '?keys=ci&sort=ttfb', 'descending', ['req_3546fede-0e5', 'req_d6629ea6-025'], ['req_bacc2d06-4d8', 'req_0739aa56-cac', 8]), sent: { dir: 'desc', order: 'ttfb_ms' } }) &&
+      JSON.stringify(bare) === JSON.stringify({ arrow: 'down', search: '?keys=ci', text: 'Sort: Time', title: 'Sorted by Time, descending', rows: 23 }) &&
+      JSON.stringify(ttfb) === JSON.stringify({ ...shown('down', '?keys=ci&sort=ttfb', 'descending', ['req_3546fede-0e5', 'req_d6629ea6-025'], ['req_bacc2d06-4d8', 'req_0739aa56-cac', 7]), sent: { dir: 'desc', order: 'ttfb_ms' } }) &&
       JSON.stringify(ascending) === JSON.stringify({ ...wantAscending, sent: { dir: 'asc', order: 'ttfb_ms' } }) &&
       JSON.stringify(reloaded) === JSON.stringify(wantAscending),
     missing: [`bare ${JSON.stringify(bare)}`, `ttfb ${JSON.stringify(ttfb)}`, `ascending ${JSON.stringify(ascending)}`, `reloaded ${JSON.stringify(reloaded)}`],
@@ -15156,14 +15156,13 @@ await forView('/requests', async () => {
 });
 
 // The two token keys on the ci key's requests at ten rows a page, each picked with its column on and read across the
-// three pages its cursors reach. Sixteen of the 24 rows carry the serving attempt's counts. The other eight stand last
+// three pages its cursors reach. Sixteen of the 23 rows carry the serving attempt's counts. The other seven stand last
 // with a dash, by id descending: the day's three drawn token counts, for which the router stores no usage
 // (req_bacc2d06-4d8, req_9de1cc62-954 and req_0739aa56-cac), the drawn req_b68906d8-252, whose one attempt answered
-// 429, and the story's four rows with no attempt (req_9b4f1c62-a07, req_6c3a9e27-5b1, req_51d0e2b8-7a0 and
-// req_2d8e5b13-f40 in `web/src/mock/requests.ts`). The fourth of the eight, req_9b4f1c62-a07, is the twentieth row,
-// so the third page's cursor carries no figure. Uncached input reads req_d6629ea6-025's 12,307 first and
-// req_30bc648a-338's 63 last. Output tokens reads the crossing's 2,900 first (BUDGET_CROSSING_ID) and
-// req_d6629ea6-025's 140 last.
+// 429, and the story's three rows with no attempt (req_9b4f1c62-a07, req_51d0e2b8-7a0 and req_2d8e5b13-f40 in
+// `web/src/mock/requests.ts`). The fourth of the seven, req_9b4f1c62-a07, is the twentieth row, so the third page's
+// cursor carries no figure. Uncached input reads req_d6629ea6-025's 12,307 first and req_30bc648a-338's 63 last. Output
+// tokens reads the crossing's 2,900 first (BUDGET_CROSSING_ID) and req_d6629ea6-025's 140 last.
 await forView('/requests', async () => {
   const read = async (label) => {
     const recorded = recordedCalls('listRequests');
@@ -15210,7 +15209,7 @@ await forView('/requests', async () => {
     }
   };
   const sentUnder = (order, cursor) => [null, cursor, ':req_9b4f1c62-a07'].map((c) => ({ cursor: c, dir: 'desc', order }));
-  const without = ['req_bacc2d06-4d8', 'req_0739aa56-cac', 8];
+  const without = ['req_bacc2d06-4d8', 'req_0739aa56-cac', 7];
   const input = await read('Uncached input');
   results.push({
     name: '/requests a pick of Uncached input with its column on pages by the serving count descending, the rows without one last with a dash, and the read sends input_tokens',
@@ -17914,7 +17913,7 @@ await forView('/routing-log', async () => {
   {
     // The default page draws the hour's newest 25 rows, so a kind it misses is read on a story request's own page.
     const tones = { exhausted: 'critical', held: 'warning', moved: 'warning', placed: 'good', refused: 'critical', renewed: 'good' };
-    const stories = { exhausted: 'req_51d0e2b8-7a0', held: 'req_69e30548-32e', moved: 'req_868264bc-611', placed: 'req_ef099b34-453', refused: 'req_6c3a9e27-5b1', renewed: 'req_f8085653-422' };
+    const stories = { exhausted: 'req_51d0e2b8-7a0', held: 'req_69e30548-32e', moved: 'req_868264bc-611', placed: 'req_ef099b34-453', refused: 'req_e0a4c6f2-118', renewed: 'req_f8085653-422' };
     const seen = new Set();
     const wrong = [];
     const read = (page) => {
@@ -18547,28 +18546,16 @@ await forView('/routing-log', async () => {
       if (!all(cell(tr, 'link'), ['request'])) say(`details ${hrefs(cell(tr, 'link'))}`);
     }
     const links = [...m.container.querySelectorAll('.routing-log__table tbody a')].map((a) => a.getAttribute('href') ?? '');
-    // Studio's wall and its clear of 14:20 and 14:29:20 take the hour's first page past the key refusal of 14:18:05, so
-    // the hour's refusals are read on a page of their own, which names the revoked key in a refusal's Fact.
-    const refusals = await mount('/routing-log?kinds=refused', { now: CLOCK_ORIGIN });
+    // The hour's two refusals name a client in their Fact, which draws no link, so the refusals are read on a page of
+    // their own over six hours. It holds the guardrail's block of 12:52:20 (`req_a8f3c6d0-e17`), whose Fact names its
+    // key.
+    const refusals = await mount('/routing-log?kinds=refused&range=6h', { now: CLOCK_ORIGIN });
     const factLinks = [...refusals.container.querySelectorAll('.routing-log__fact .fact__value a')].map((a) => a.getAttribute('href'));
+    refusals.unmount();
     results.push({
       name: '/routing-log every entity in a row is a link with the route of its kind',
       ok: wrong.length === 0 && links.length > 50 && links.every((h) => Object.values(ROUTE).some((r) => r.test(h))) && factLinks.length > 0,
       missing: [`${links.length} links`, ...wrong.slice(0, 8), ...factLinks.slice(0, 3)],
-    });
-    // The router records an empty model for the request it refused before it resolved one, `req_6c3a9e27-5b1` in
-    // `web/src/mock/requests.ts`.
-    const refused = trs(refusals).find((tr) => tr.getAttribute('data-row') === 'req_6c3a9e27-5b1/1');
-    const refusedRead = {
-      dash: cell(refused, 'model')?.querySelector('.muted')?.textContent ?? null,
-      modelLinks: [...(refused?.querySelectorAll('a') ?? [])].filter((a) => (a.getAttribute('href') ?? '').startsWith('/routing-log?models=')).length,
-      under: refused?.querySelector('.routing-log__model-under') ? 1 : 0,
-    };
-    refusals.unmount();
-    results.push({
-      name: '/routing-log a request refused before it resolved a model reads a dash in its Model cell and draws no model link',
-      ok: refused !== undefined && JSON.stringify(refusedRead) === JSON.stringify({ dash: '-', modelLinks: 0, under: 0 }),
-      missing: [refused ? JSON.stringify(refusedRead) : 'no row for req_6c3a9e27-5b1'],
     });
   }
   {
@@ -21916,8 +21903,8 @@ expect('/analytics', m.text(), ['Custom', 'Group by', 'Add filter', 'Traffic', '
   });
 }
 {
-  // The story's refusals by key: the earlier runner's two sends the gate refused and the runner's send after its key's
-  // revocation on ci, the three guardrail blocks on desktop, and the drift and the contract refusals on laptop. Each
+  // The story's refusals by key: the earlier runner's two sends the gate refused on ci, the three guardrail blocks on
+  // desktop, and the drift and the contract refusals on laptop. The send after the revocation of ci names no key. Each
   // key's Failed leaves them out, as the Traffic line does. Laptop's Failed and the line's errors count the two rows
   // the router's own stop cut, `req_7a2c4e91-d03` and `req_c58d1f3a-e67`, and the line's requests the tie's failover
   // `req_8c41f2d7-a93`, which answered on its second attempt, the contract seat's three rows on fleet, the approved
@@ -21949,7 +21936,7 @@ expect('/analytics', m.text(), ['Custom', 'Group by', 'Add filter', 'Traffic', '
   results.push({
     name: "/analytics the Refused and Failed cells by key, the Refusals by code card and the Traffic line read the story's refusals apart from the counts",
     ok:
-      JSON.stringify(keys) === JSON.stringify([['desktop', '16', '3'], ['ci', '0', '3'], ['laptop', '7', '2']]) &&
+      JSON.stringify(keys) === JSON.stringify([['desktop', '16', '3'], ['ci', '0', '2'], ['laptop', '7', '2']]) &&
       JSON.stringify(codes) === JSON.stringify([['guardrail_blocked', '3'], ['client_not_allowed', '2'], ['auth_unknown', '1'], ['client_contract', '1'], ['client_drift', '1']]) &&
       line === '275 requests, 14.2% errors',
     missing: [JSON.stringify(keys), JSON.stringify(codes), line ?? 'no line'],
@@ -25793,10 +25780,11 @@ await forView('/analytics', async () => {
 
 // The bar's Sort control over the open tab's group table. The key tables read the story's requests over the default
 // day (`REQUESTS` in `web/src/mock/requests.ts`, folded per key by the mock's breakdown, which answers the groups by
-// label): desktop 113, laptop 58, ci 21, notebook 18, the deleted desktop lifetime 11, fleet 3 and bench 2, no group
-// without requests and no percentile without a sample. Under the model grouping the requests refused before they
-// resolved a model form the "no model" group with no requests, so its Error rate reads a dash, and three models
-// answered every request.
+// label): desktop 113, laptop 58, ci 21, notebook 18, the deleted desktop lifetime 11, fleet 3 and bench 2, and no
+// percentile without a sample. Traffic adds the unattributed group with no requests, which holds the send that the
+// relay refused at the revoked key, and the Latency and Cache tables leave it out. Under the model grouping the
+// requests refused before they resolved a model form the "no model" group with no requests, so its Error rate reads a
+// dash, and three models answered every request.
 await forView('/analytics', async () => {
   const DELETED = earlierHolderLabel('desktop', DELETED_HOLDER_GENERATION);
   const button = (p) => p.container.querySelector('.filter-bar button[aria-label="Sort"]');
@@ -25843,10 +25831,10 @@ await forView('/analytics', async () => {
     const burnOpen = box() !== null;
     again.unmount();
     const want = {
-      bare: shown('up', BY_NAME, '', 'Name', 'ascending'),
-      most: { ...shown('down', MOST, '?sort=requests', 'Requests', 'descending'), open: false },
-      fewest: shown('up', FEWEST, '?sort=requests&dir=asc', 'Requests', 'ascending'),
-      reloaded: shown('up', FEWEST, '?sort=requests&dir=asc', 'Requests', 'ascending'),
+      bare: shown('up', [...BY_NAME, 'unattributed'], '', 'Name', 'ascending'),
+      most: { ...shown('down', [...MOST, 'unattributed'], '?sort=requests', 'Requests', 'descending'), open: false },
+      fewest: shown('up', ['unattributed', ...FEWEST], '?sort=requests&dir=asc', 'Requests', 'ascending'),
+      reloaded: shown('up', ['unattributed', ...FEWEST], '?sort=requests&dir=asc', 'Requests', 'ascending'),
       latency: shown('up', FEWEST, '?sort=requests&dir=asc', 'Requests', 'ascending'),
       cache: shown('up', BY_NAME, '?sort=requests&dir=asc', 'Name', 'ascending'),
       burn: { disabled: true, search: '?sort=requests&dir=asc', text: 'Sort: Name', title: "This tab's tables keep their own order" },

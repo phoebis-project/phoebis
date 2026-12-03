@@ -71,8 +71,8 @@ const longestTtlOf = (s, r) => {
 
 /**
  * The story's refusals, each seed flagged as the ledger's landing would flag it: the earlier runner's two sends on ci
- * the gate refused, the runner's send on ci after its key's revocation, the three guardrail blocks on desktop, and the
- * contract and the drift refusals on laptop.
+ * the gate refused, the runner's send after its key's revocation, which carries no key, the three guardrail blocks on
+ * desktop, and the contract and the drift refusals on laptop.
  */
 const REFUSED_IDS = ['req_0c4e7a91-b5d', 'req_2d8e5b13-f40', 'req_5d1b8e2f-c64', 'req_6c3a9e27-5b1', 'req_9b4f1c62-a07', 'req_a8f3c6d0-e17', 'req_e0a4c6f2-118', 'req_f1c8e3a5-29d'];
 
@@ -380,8 +380,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const attempts = s.requests.flatMap((r) => r.attempts);
     for (const r of s.requests) {
       if (r.accountId !== null) named(accountLabel, r.accountId, `request ${r.id}`);
-      named(keyName, r.keyId, `request ${r.id}`);
-      named(poolName, r.poolId, `request ${r.id}`);
+      // The relay records a request whose key it refused at authentication with no key and no pool.
+      if (r.errorCode !== 'auth_unknown') {
+        named(keyName, r.keyId, `request ${r.id}`);
+        named(poolName, r.poolId, `request ${r.id}`);
+      }
       for (const id of r.held?.waitedOn ?? []) named(accountLabel, id, `request ${r.id}'s hold`);
     }
     for (const a of attempts) {
@@ -1106,15 +1109,15 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   test(`the ci key's last use is its newest admitted request, its revocation follows, and its pool's exhaustion starts at the first request the spent member could not take, at ${at}`, async () => {
     const s = await story;
     const ci = s.keys.find((k) => k.id === 'ci');
-    // The rows run newest first. A send on the key after its revocation is refused as an unknown key and uses nothing.
-    const rows = s.requests.filter((r) => r.keyId === 'ci');
-    const admitted = rows.filter((r) => r.errorCode !== 'auth_unknown');
+    // The rows run newest first. A send on the key behind its revocation carries no key, so each of the key's rows was
+    // admitted.
+    const admitted = s.requests.filter((r) => r.keyId === 'ci');
     const revokedAt = Date.parse(ci.updatedAt);
     assert.equal(ci.status, 'revoked');
     assert.ok(admitted.length > 0, 'the key has requests');
     assert.ok(Date.parse(ci.lastUsedAt) >= Date.parse(admitted[0].at), `last used at ${ci.lastUsedAt}, before its request of ${admitted[0].at}`);
     assert.ok(revokedAt > Date.parse(admitted[0].at), `revoked at ${ci.updatedAt}, before its request of ${admitted[0].at}`);
-    for (const r of rows.filter((x) => Date.parse(x.at) > revokedAt)) assert.deepEqual([r.status, r.errorCode], [401, 'auth_unknown'], `the send of ${r.at} after the revocation`);
+    assert.deepEqual(admitted.filter((r) => Date.parse(r.at) > revokedAt).map((r) => r.id), [], "the key's rows behind its revocation");
     // The attention reader dates an exhaustion from the first exhausted answer after the pool's last success, under
     // that request's key, and a success clears it.
     const pooled = s.requests.filter((r) => r.poolId === ci.poolId);
@@ -2094,7 +2097,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const s = await story;
     const summaries = (await logOf(s)).filter((x) => x.type === 'decision' && x.kind === 'refused');
     const refused = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'refused');
-    assert.deepEqual(refused.map((r) => `${r.outcome.refusal.kind} ${r.outcome.refusal.code}`).sort(), ['client contract', 'client drift', 'guardrail guardrail_blocked', 'key revoked']);
+    assert.deepEqual(refused.map((r) => `${r.outcome.refusal.kind} ${r.outcome.refusal.code}`).sort(), ['client contract', 'client drift', 'guardrail guardrail_blocked']);
     for (const r of refused) {
       const id = `${r.requestId}/${r.seq}`;
       assert.equal(summaries.find((x) => x.requestId === r.requestId && x.seq === r.seq)?.refusal?.code, r.outcome.refusal.code, `${id}'s row`);
@@ -3708,8 +3711,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     // The story's rows run under the latest entry, each priced to the hundredth of a cent: the fleet's first turn on
     // Sonnet 5.5, 2,900 input, 12,400 cache read, 6,200 5-minute write and 1,120 output tokens at $2, $0.10, $2.50 and
     // $10 a million, its Opus 5.5 turn, 2,400, 20,000, 2,200 and 1,540 at $4, $0.20, $5 and $20, and the slowed
-    // session's first turn on Sonnet 5.5, 2,400 input, 64,000 1-hour write and 910 output at $2, $4 and $10. The ci
-    // key's three refusals named no model, which the entry lacks.
+    // session's first turn on Sonnet 5.5, 2,400 input, 64,000 1-hour write and 910 output at $2, $4 and $10. The client
+    // gate's two refusals on ci and the refusal of the revoked key named no model, which the entry lacks.
     const named = ['req_c94d1e07-b35', 'req_3f6a9c21-d48', 'req_c5d8e2b7-e95', 'req_6c3a9e27-5b1', 'req_9b4f1c62-a07', 'req_2d8e5b13-f40'];
     const costOf = (id) => s.requests.find((r) => r.id === id)?.costUsd;
     assert.deepEqual(named.map(costOf), [0.0337, 0.0554, 0.2699, 0, 0, 0]);
@@ -4257,7 +4260,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
         map[code] = (map[code] ?? 0) + n;
       }
     }
-    assert.deepEqual(byKey, { ci: { auth_unknown: 1, client_not_allowed: 2 }, desktop: { guardrail_blocked: 3 }, laptop: { client_contract: 1, client_drift: 1 } });
+    assert.deepEqual(byKey, { '-': { auth_unknown: 1 }, ci: { client_not_allowed: 2 }, desktop: { guardrail_blocked: 3 }, laptop: { client_contract: 1, client_drift: 1 } });
   });
 
   test(`the_breakdowns_refused_column_agrees_with_the_map_and_the_guardrails_cards_blocked_count_on_desktop at ${at}`, async () => {
@@ -4267,14 +4270,15 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const desktop = groups.find((g) => g.key === 'desktop');
     const blocked = (await s.api.getAnalyticsGuardrails(range)).guardrails.find((c) => c.id === 'large-auxiliary')?.blocked;
     assert.deepEqual([desktop?.refused, desktop?.refusals.guardrail_blocked, blocked], [3, 3, 3], "desktop's Refused, its map and the card's blocked count");
-    // The day's refused rows by the group the route files them under, a live key's by its bare id.
+    // The day's refused rows by the group the route files them under, a live key's by its bare id and a row with no key
+    // under `-`.
     const live = new Map(s.keys.map((k) => [k.id, Date.parse(k.createdAt)]));
     const want = {};
     for (const r of s.requests.filter((x) => x.refused && startOfHour(Date.parse(x.at)) >= s.now - DAY)) {
-      const map = (want[live.get(r.keyId) === r.keyGeneration ? r.keyId : `${r.keyId}@${r.keyGeneration}`] ??= {});
+      const map = (want[r.keyId === null ? '-' : live.get(r.keyId) === r.keyGeneration ? r.keyId : `${r.keyId}@${r.keyGeneration}`] ??= {});
       map[r.errorCode] = (map[r.errorCode] ?? 0) + 1;
     }
-    assert.deepEqual(want, { ci: { auth_unknown: 1, client_not_allowed: 2 }, desktop: { guardrail_blocked: 3 }, laptop: { client_contract: 1, client_drift: 1 } }, "the day's refused rows by key");
+    assert.deepEqual(want, { '-': { auth_unknown: 1 }, ci: { client_not_allowed: 2 }, desktop: { guardrail_blocked: 3 }, laptop: { client_contract: 1, client_drift: 1 } }, "the day's refused rows by key");
     for (const g of groups) {
       const map = want[g.key] ?? {};
       assert.deepEqual([g.refused, { ...g.refusals }], [sum(Object.values(map), (n) => n), map], `${g.key}'s Refused and its map read its refused rows`);

@@ -1155,7 +1155,8 @@ interface StorySeed {
   handWritten?: true;
   held?: CohortHold;
   id: string;
-  keyId: string;
+  /** The key the relay admitted the request under, null for a request it refused as it authenticated the key. */
+  keyId: string | null;
   kind?: RequestKind;
   model: string;
   outcome?: RequestOutcome;
@@ -1348,7 +1349,9 @@ export const RELEASED_AT_REQUEST: ReadonlySet<string> = releasedAtRequest;
 const sessionOf = (prefix: string) => SESSION_IDS.find((id) => id.startsWith(prefix)) ?? prefix;
 
 function storyRow(seed: StorySeed): RequestLog {
-  const poolId = keyById.get(seed.keyId)!.poolId;
+  // The relay observes a request whose key it refused with no key, so the row reads no pool and the generation 0.
+  const key = seed.keyId === null ? null : keyById.get(seed.keyId)!;
+  const poolId = key?.poolId ?? null;
   const last = seed.attempts[seed.attempts.length - 1];
   const answered = last?.status === 200;
   const usage: Usage = { input: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 0, ...NO_ANSWER_FACTS, ...(answered ? seed.usage : {}) };
@@ -1430,7 +1433,7 @@ function storyRow(seed: StorySeed): RequestLog {
     canonicalModel: seed.canonical ?? seed.model,
     capturedBodies: seed.capturedBodies ?? seed.keyId === 'laptop',
     classifier: seed.classifier ?? null,
-    client: seed.client === undefined ? (CLIENTS[seed.keyId] ?? null) : seed.client,
+    client: seed.client === undefined ? (CLIENTS[seed.keyId ?? ''] ?? null) : seed.client,
     clientContract: seed.clientContract ?? null,
     clientDrift: seed.clientDrift ?? null,
     compaction: null,
@@ -1446,7 +1449,7 @@ function storyRow(seed: StorySeed): RequestLog {
     guardrails: seed.guardrails ?? [],
     held: seed.held ?? null,
     id: seed.id,
-    keyGeneration: Date.parse(keyById.get(seed.keyId)!.createdAt),
+    keyGeneration: key === null ? 0 : Date.parse(key.createdAt),
     keyId: seed.keyId,
     kind,
     model: seed.model,
@@ -1462,9 +1465,10 @@ function storyRow(seed: StorySeed): RequestLog {
     transport: kind === 'inference' ? 'sse' : 'json',
     ttfbMs,
     ttftMs,
-    turnOrigin: seed.keyId === 'ci' ? null : 'human',
+    // The router reads the origin off the body, which a refusal on the head never reads.
+    turnOrigin: beforeRead || seed.keyId === 'ci' ? null : 'human',
     usage,
-    userAgent: seed.userAgent ?? USER_AGENTS[seed.keyId] ?? null,
+    userAgent: seed.userAgent ?? USER_AGENTS[seed.keyId ?? ''] ?? null,
   };
 }
 
@@ -1567,9 +1571,10 @@ function storySeeds(): StorySeed[] {
       usage: { input: 19_600, output: 820 },
     },
     answered('primary', t(14, 19, 2), 7_100, { agentId: 'main', errorCode: 'overloaded_error', handWritten: true, id: 'req_9a07c4e1-d55', outcome: 'failed', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', usage: { cacheRead: 44_900, cacheWrite1h: 1_800, input: 2_600, output: 960 } }),
-    // The runner sends again on its key after its revocation at 14:17:30, which the selection refuses. Refused before
-    // it resolved a model, the request carries no model, as the router records it.
-    { agentId: null, at: t(14, 18, 5), attempts: [], errorCode: 'auth_unknown', handWritten: true, id: 'req_6c3a9e27-5b1', keyId: 'ci', model: '', outcome: 'rejected', refused: true, requestClass: 'main', session: 'cd9a5904', status: 401 },
+    // The runner sends again on its key after its revocation at 14:17:30. The relay refuses the key as it authenticates
+    // the request, ahead of the body, so the request carries no key, no pool, no session and no model, as the router
+    // records it.
+    { agentId: null, at: t(14, 18, 5), attempts: [], client: CLIENTS.ci, errorCode: 'auth_unknown', handWritten: true, id: 'req_6c3a9e27-5b1', keyId: null, model: '', outcome: 'rejected', refused: true, requestClass: 'main', session: null, status: 401, userAgent: USER_AGENTS.ci },
     // A compacted conversation renews its pin cold and writes its prefix afresh.
     answered('primary', t(14, 17, 52), 3_300, { agentId: 'main', contextCompacted: 'auto', errorCode: 'stream_incomplete', handWritten: true, id: 'req_31f0b7c2-6e1', outcome: 'incomplete', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: '4ef130f1', usage: { cacheWrite5m: 22_900, input: 1_100, output: 410 } }),
     { agentId: 'main', at: t(14, 16, 40), attempts: [], cacheMarker: false, errorCode: 'accounts_exhausted', handWritten: true, id: 'req_51d0e2b8-7a0', keyId: 'ci', model: HAIKU, outcome: 'exhausted', requestClass: 'main', session: 'cd9a5904', status: 429 },
@@ -2227,9 +2232,9 @@ export function landedAt(row: RequestLog): number {
   return landings.get(row.id) ?? Date.parse(row.at) + (row.durationMs ?? 0);
 }
 
-// A key whose seed leaves its last use to the rows reads its newest request the key check let through: the ci send
-// after the revocation is refused as an unknown key and uses nothing.
-for (const k of keyById.values()) if (k.lastUsedAt === null) k.lastUsedAt = REQUESTS.find((r) => r.keyId === k.id && r.errorCode !== 'auth_unknown')?.at ?? null;
+// A key whose seed leaves its last use to the rows reads its newest request, since a send that the key check refuses
+// carries no key.
+for (const k of keyById.values()) if (k.lastUsedAt === null) k.lastUsedAt = REQUESTS.find((r) => r.keyId === k.id)?.at ?? null;
 
 /** Whether an account serves the model: secondary serves Sonnet 4.5 alone. */
 const serves = (accountId: string, model: string) => accountId !== UNPRICED_ACCOUNT || model === 'claude-sonnet-4-5';
@@ -3343,11 +3348,12 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
   const behindRollups = new Set<HourlyRollup>();
   for (const r of [...rows.filter((x) => !behind(x)), ...rows.filter(behind)]) {
     const hour = iso(startOfHour(Date.parse(r.at)));
-    // A request answered at the cap before any account served it files under `-`, as the ledger files what it could
-    // not attribute. The funding is part of the key, so a lane-hour on both sides of nightly's overage raise splits.
-    // The model is the one the router resolved, as the ledger keys it, so an alias files under its resolved id. The
-    // client and the agent are the request's own, so a refusal the gate answered under another agent files apart.
-    const key = [hour, r.keyId, r.poolId, r.accountId ?? '-', r.canonicalModel, r.kind, r.sessionId, fundingKey(r), r.client ?? '-', agentTokenOf(r.userAgent)].join('|');
+    // A request answered at the cap before any account served it files its account under `-`, and one the relay refused
+    // as it authenticated the key files its key and its pool there too, as the ledger files what it could not
+    // attribute. The funding is part of the key, so a lane-hour on both sides of nightly's overage raise splits. The
+    // model is the one the router resolved, as the ledger keys it, so an alias files under its resolved id. The client
+    // and the agent are the request's own, so a refusal the gate answered under another agent files apart.
+    const key = [hour, r.keyId ?? '-', r.poolId ?? '-', r.accountId ?? '-', r.canonicalModel, r.kind, r.sessionId, fundingKey(r), r.client ?? '-', agentTokenOf(r.userAgent)].join('|');
     const list = groups.get(key) ?? [];
     list.push(r);
     groups.set(key, list);

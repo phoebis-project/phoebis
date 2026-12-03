@@ -2570,7 +2570,6 @@ function storySpecs(): Spec[] {
       },
       rung: placedStatic,
     }),
-    at('req_6c3a9e27-5b1', 1, 1, t(14, 18, 5), 'refused', null, { pin: 'not_looked_up', refusal: { code: 'revoked', kind: 'key', reason: 'the key was revoked' } }),
     at('req_e0a4c6f2-118', 1, 1, t(14, 14, 2), 'refused', null, { pin: 'not_looked_up', refusal: { code: 'drift', kind: 'client', reason: 'hash' } }),
     at('req_f1c8e3a5-29d', 1, 1, t(14, 14, 20), 'refused', null, { pin: 'not_looked_up', refusal: { code: 'contract', kind: 'client', reason: 'class_header' } }),
     // The desktop key's own guardrail refused the day's last auxiliary fork on it.
