@@ -4320,6 +4320,13 @@ impl RoutingState {
                 rekey.upsert_pins.push(moved);
             }
         }
+        // A turn end names its pin by key, so the key follows the row under the dated id, or `latest_turn_end` would
+        // find no pin there. The account and the incarnation stay the turn's own.
+        for end in self.turn_ends.values_mut() {
+            if end.key.model == spelling {
+                end.key.model = dated_id.to_string();
+            }
+        }
         // A lapsed agent's return selects under the dated key, so a record left under the spelling would hand on no
         // burn, no sums and no bind. One whose dated key holds a pin lands nowhere, since the agent's pin stands.
         let moved_records: Vec<(PinKey, LapsedAgentRow)> = self
@@ -5802,6 +5809,40 @@ mod tests {
             "the pace moved with it"
         );
         assert!(state.pin_pace(&pin.key()).is_none());
+    }
+
+    #[test]
+    fn a_turn_end_under_the_spelling_and_one_under_another_model_both_answer_their_turns_account_and_incarnation_behind_the_resolution(
+    ) {
+        let (spelled, _) = burning("s", 1.0);
+        let other = PinRow {
+            session_id: "t".into(),
+            model: "n".into(),
+            account_id: "b".into(),
+            incarnation: 2,
+            ..burning("t", 1.0).0
+        };
+        let mut state = RoutingState::from_load(RoutingLoad {
+            pins: vec![spelled.clone(), other.clone()],
+            ..RoutingLoad::default()
+        });
+        state.note_turn_end(&spelled.key(), "a", 1);
+        state.note_turn_end(&other.key(), "b", 2);
+        let ends = |state: &RoutingState| {
+            ["s", "t"].map(|session| {
+                state
+                    .latest_turn_end("k", session)
+                    .map(|end| (end.account_id.clone(), end.incarnation))
+            })
+        };
+        let recorded = [Some(("a".to_string(), 1)), Some(("b".to_string(), 2))];
+        assert_eq!(ends(&state), recorded);
+        state.rekey("m", "m-20260101", 0);
+        assert_eq!(
+            ends(&state),
+            recorded,
+            "the turn under the spelling follows its pin to the dated id, and the turn under another model stays"
+        );
     }
 
     /// A pin of session `s`'s main agent under `model` on `account`, placed at `created_at` and used last at

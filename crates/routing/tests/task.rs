@@ -15433,6 +15433,112 @@ async fn a_charge_or_a_reservation_that_predicts_a_spent_window_emits_window_spe
 }
 
 #[tokio::test]
+async fn an_account_created_again_under_its_id_announces_a_spent_window_its_earlier_holder_had_announced_while_a_holder_that_stays_announces_its_wall_once(
+) {
+    use phoebis_routing::RouterEvent;
+    // `b` alone serves the pool, so the selection books on it, and `a` takes the case's reports alone.
+    let store = seeded_oauth(&["b"]);
+    store
+        .insert_account(&AccountRow::for_tests("a", AccountKind::Oauth))
+        .unwrap();
+    with_tier(&store, "a");
+    with_tier(&store, "b");
+    let now = Arc::new(AtomicI64::new(2_000));
+    let handle = spawn(
+        store.clone(),
+        clock(&now),
+        RouterConfig {
+            share: a_tenth_per_million_written(),
+            ..RouterConfig::default()
+        },
+    )
+    .unwrap();
+    let mut events = handle.subscribe_events();
+    let reset = 10 * HOUR;
+    for account in ["a", "b"] {
+        handle
+            .report(observed(
+                account,
+                sample_with(1_000, FIVE_HOUR, 0.99, Some(reset)),
+            ))
+            .await;
+    }
+    handle.samples().await.unwrap();
+    let spent_of = |event: RouterEvent| match event {
+        RouterEvent::WindowSpent {
+            account_id,
+            reset: spent_reset,
+            source_request_id,
+            ..
+        } => (account_id, spent_reset, source_request_id),
+        other => panic!("{other:?}"),
+    };
+    // The first holder's charge of 0.1 takes its 0.99 past the wall, and the 200 000 token body that the selection
+    // books takes `b`'s 0.99 past it.
+    handle.report(usage_of("r-1", 1, 2_000)).await;
+    handle.samples().await.unwrap();
+    handle
+        .select(placement(&handle, "r-2", "s1", 2_000))
+        .await
+        .unwrap();
+    assert_eq!(
+        spent_of(next_spent(&mut events).await),
+        ("a".to_string(), Some(reset), Some("r-1".to_string()))
+    );
+    assert_eq!(
+        spent_of(next_spent(&mut events).await),
+        ("b".to_string(), Some(reset), Some("r-2".to_string()))
+    );
+
+    store.delete_account("a", "test").unwrap();
+    store
+        .insert_account(&AccountRow::for_tests("a", AccountKind::Oauth))
+        .unwrap();
+    with_tier(&store, "a");
+    handle.reload().await.unwrap();
+    assert_eq!(handle.snapshot().incarnation("a"), Some(2));
+    // The new holder reads 0.99 under a reset half a minute off the one its earlier holder's wall was announced for.
+    now.store(3_000, Ordering::SeqCst);
+    handle
+        .report(Report::Sample {
+            account_id: "a".into(),
+            sample: sample_with(3_000, FIVE_HOUR, 0.99, Some(reset + 30_000)),
+            incarnation: 2,
+            source_request_id: None,
+        })
+        .await;
+    handle.samples().await.unwrap();
+    let charge = |account: &str, incarnation: u64, request_id: &str| Report::Usage {
+        account_id: account.into(),
+        at: 3_500,
+        canonical_model: "claude-sonnet-5".into(),
+        incarnation,
+        usage: PinUsage {
+            input: 1_000_000,
+            ..PinUsage::default()
+        },
+        fast: false,
+        judged: None,
+        request_id: request_id.into(),
+        attempt: 1,
+        entrypoint: None,
+    };
+    // `b`'s usage replaces its booking, and its charge crosses the wall again inside the announced cycle. The new
+    // holder's charge goes in behind it.
+    handle.report(charge("b", 1, "r-2")).await;
+    handle.report(charge("a", 2, "r-3")).await;
+    assert_eq!(
+        spent_of(next_spent(&mut events).await),
+        (
+            "a".to_string(),
+            Some(reset + 30_000),
+            Some("r-3".to_string())
+        ),
+        "the holder created again announces its own wall, and `b` announces its cycle's wall no second time"
+    );
+}
+
+#[tokio::test]
 async fn a_pin_migrated_event_carries_the_destinations_fit_runway_and_binding() {
     use phoebis_routing::{FactValue, MigrateReason, RouterEvent};
     let store = shedding_store(&["a", "b"]);

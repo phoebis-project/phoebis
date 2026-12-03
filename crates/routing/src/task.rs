@@ -5375,7 +5375,8 @@ impl Task {
         // A pause is not a reason to cancel: `enabled` governs routing and probes only, and an admitted request
         // finishes on its account. A disconnect or a deletion takes the credential away, so its streams end,
         // and so do those of a holder deleted and created again under its id since the previous snapshot.
-        // Samples, charges and pending drops are keyed by id alone, so a moved holder's go here, before the purge.
+        // Samples, charges, pending drops and spent announcements are keyed by id alone, so a moved holder's go here,
+        // before the purge.
         for account in previous.accounts() {
             let held = next.holder(&account.id, account.incarnation);
             let moved = held.is_none();
@@ -5390,6 +5391,7 @@ impl Task {
             if moved {
                 self.state.forget_sample(&account.id);
                 self.pending_drops.retain(|(id, _), _| *id != account.id);
+                self.spent_announced.retain(|(id, _), _| *id != account.id);
             }
         }
         // The operator's Clear reaches the router as a store write and a reload, never as a report.
