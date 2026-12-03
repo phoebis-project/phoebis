@@ -14168,10 +14168,11 @@ await m.navigate(`/requests/${laptopRow.id}`);
     const dialog = await openWide(m, block);
     const wide = { pretty: pretty(dialog) !== undefined, text: drawnRows(dialog?.querySelector('.body-block__pre')).join('\n') };
     await closeWide(m);
+    // The stubbed body indents to nine lines, fewer than the window draws, so the dialog holds the whole copied text.
     results.push({
       name: largeCheck,
-      ok: head.drawn === 0 && !head.pretty && copied.length > 300_000 && copied.includes('\n  "') && !wide.pretty && wide.text === firstRows(copied, wide.text) && wide.text.includes('\n  "'),
-      missing: [`drawer: ${head.drawn} drawn${head.pretty ? ', with Pretty-print' : ''}`, `copied ${copied.length} characters, ${copied.includes('\n  "') ? 'indented' : 'compact'}`, `wide: ${wide.pretty ? 'with Pretty-print, ' : ''}${wide.text === firstRows(copied, wide.text) ? "the copied text's first rows" : 'other rows'}`],
+      ok: head.drawn === 0 && !head.pretty && copied.length > 300_000 && copied.includes('\n  "') && !wide.pretty && wide.text === copied && wide.text.includes('\n  "'),
+      missing: [`drawer: ${head.drawn} drawn${head.pretty ? ', with Pretty-print' : ''}`, `copied ${copied.length} characters, ${copied.includes('\n  "') ? 'indented' : 'compact'}`, `wide: ${wide.pretty ? 'with Pretty-print, ' : ''}${wide.text === copied ? 'the copied text' : 'other text'}`],
     });
   }
 
