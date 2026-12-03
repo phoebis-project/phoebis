@@ -733,8 +733,10 @@ impl FoldRules {
 /// `failovers`, the cache figures, the histograms and the errors sit on the serving attempt's delta alone (its band,
 /// its speed, its funding). A request with no attempt with usage files one delta under `STANDARD_BAND` keyed by the
 /// serving attempt's speed and funding. The tier is the serving attempt's on every delta, so a fast retry beside a
-/// standard answer prices at the fast cells and a standard one at the standard cells. The samples follow every fold
-/// rule, as the landing folds them.
+/// standard answer prices at the fast cells and a standard one at the standard cells. Each advisor turn of an attempt
+/// adds a delta of its own under the turn's model, at the band of the turn's own prompt and the speed of the attempt
+/// that carries it, with the serving attempt's funding, holding the turn's five counts and no request, attempt or
+/// outcome. The samples follow every fold rule, as the landing folds them.
 pub fn deltas_of(
     request: &RequestRecord,
     attempts: &[AttemptRecord],
@@ -954,6 +956,28 @@ pub(crate) fn deltas_under(
         }
         if let Some(code) = request.error_code.as_ref().filter(|_| !client_left) {
             count_one(&mut d.errors, code);
+        }
+    }
+    // Pushed behind every lookup of `delta_for`, which matches a delta by its band, speed and funding and would take an
+    // advisor's delta for one of the request's own model.
+    for a in attempts {
+        for iteration in &a.iterations {
+            let usage = iteration.usage();
+            deltas.push(RollupRow {
+                canonical_model: iteration.canonical_model.clone(),
+                speed: answered_speed(a).into(),
+                funding: funding_word(last).into(),
+                band: table
+                    .band_of(&iteration.canonical_model, usage.prompt_tokens())
+                    .as_str()
+                    .into(),
+                input_tokens: usage.input,
+                cache_read_tokens: usage.cache_read,
+                cache_write_5m_tokens: usage.write_5m,
+                cache_write_1h_tokens: usage.write_1h,
+                output_tokens: usage.output,
+                ..base.clone()
+            });
         }
     }
     deltas

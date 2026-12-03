@@ -13,7 +13,7 @@ use phoebis_bus::{
 use phoebis_oauth::Clock;
 use phoebis_relay::UnifiedHeaders;
 use phoebis_routing::{LoadCounts, HOUR_MS, MODEL_REJECTED_REASON};
-use phoebis_store::AccountKind;
+use phoebis_store::{canonical_id, AccountKind};
 use serde_json::json;
 
 use crate::bodies::MAX_CAPTURED_BODY;
@@ -21,7 +21,8 @@ use crate::query::{LEDGER_GAP, MODEL_PERMITTED, MODEL_REJECTED, STREAM_INTERRUPT
 use crate::quota::samples_from_unified;
 use crate::record::{
     AttemptRecord, BodyRecord, CacheMapWrite, DecisionRow, EventRecord, ExtraUsageSampleRecord,
-    GuardrailMatchRecord, KeepaliveDelta, QuotaSampleRecord, RequestRecord, ServingFacts,
+    GuardrailMatchRecord, IterationRecord, KeepaliveDelta, QuotaSampleRecord, RequestRecord,
+    ServingFacts,
 };
 
 /// A completion is published on every path, the handler's drop guard included, so an entry silent this long belongs
@@ -509,6 +510,20 @@ fn finish(entry: InFlight, mut complete: RequestComplete, now: i64) -> Vec<Recor
             last.thinking_tokens = usage.thinking_tokens;
             last.web_search_requests = usage.web_search_requests;
             last.web_fetch_requests = usage.web_fetch_requests;
+            // Folded here, so the rollups, the session's sums and the stored row file one turn under one id.
+            last.iterations = usage
+                .advisor_iterations
+                .into_iter()
+                .map(|turn| IterationRecord {
+                    place: turn.place,
+                    canonical_model: canonical_id(&turn.model),
+                    input_tokens: turn.input_tokens,
+                    output_tokens: turn.output_tokens,
+                    cache_read_tokens: turn.cache_read_tokens,
+                    cache_write_5m_tokens: turn.cache_write_5m_tokens,
+                    cache_write_1h_tokens: turn.cache_write_1h_tokens,
+                })
+                .collect();
             // The trace crossed the bus at selection, before the response reported what it cached; folded in
             // here so the request drawer reads one object rather than joining the attempt's own token column.
             // `as_object_mut` rather than indexing: the relay always serializes an object, but a stored trace

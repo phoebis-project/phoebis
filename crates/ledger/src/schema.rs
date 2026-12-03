@@ -1,7 +1,7 @@
 //! The ledger schema at version 1: `account_rollups_hourly`, `attempts`, `bodies`, `cooldown_segments`,
 //! `cooldown_spans`, `decisions`, `events`, `extra_usage_samples`, `kept_warm_marks`, `parked_records`,
 //! `quota_samples`, `request_guardrails`, `requests`, `rollups_hourly`, `routing_conditions` and
-//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 10.
+//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 11.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -582,6 +582,22 @@ const STEP_10: &str = "\
     CREATE INDEX cooldown_spans_until ON cooldown_spans (until); \
     CREATE INDEX cooldown_segments_hour ON cooldown_segments (hour)";
 
+/// Step 11 adds the table of an answer's advisor iterations: one row per entry of the type `advisor_message` in the
+/// answer's usage, keyed by its request, its attempt and its place in the list, with the advisor's model in its
+/// canonical form and the entry's five token counts. A request that landed before the step holds no row.
+const STEP_11: &str = "\
+    CREATE TABLE attempt_iterations ( \
+      request_id TEXT NOT NULL, \
+      attempt INTEGER NOT NULL, \
+      place INTEGER NOT NULL, \
+      canonical_model TEXT NOT NULL, \
+      input_tokens INTEGER NOT NULL, \
+      cache_read_tokens INTEGER NOT NULL, \
+      cache_write_5m_tokens INTEGER NOT NULL, \
+      cache_write_1h_tokens INTEGER NOT NULL, \
+      output_tokens INTEGER NOT NULL, \
+      PRIMARY KEY (request_id, attempt, place))";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or rebuild a
 /// table, so an older build refuses a newer ledger rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -597,4 +613,5 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (8, STEP_8),
     (9, STEP_9),
     (10, STEP_10),
+    (11, STEP_11),
 ];

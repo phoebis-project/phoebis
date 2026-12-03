@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::db::{
-    event_select, fill_guardrails, opt_u64, request_guardrails, row_to_event,
+    attempt_iterations, event_select, fill_guardrails, opt_u64, request_guardrails, row_to_event,
     row_to_extra_usage_sample, row_to_landed_request, row_to_quota_sample, row_to_request,
     with_attempts, LandedRequest, LedgerDb, REQUEST_COLUMNS, REQUEST_SELECT,
 };
@@ -6382,7 +6382,7 @@ pub use phoebis_store::SessionRowKey as SessionSpendKey;
 const SESSION_SPEND_COLUMNS: &str =
     "r.session_id, r.key_id, r.key_generation, r.id, r.agent_id, r.agent_type, \
      r.user_agent, r.request_class, a.account_id, r.kind, r.refused, r.requested_speed, \
-     r.presented_retired, r.rotation_at";
+     r.presented_retired, r.rotation_at, a.attempt";
 
 /// The column `PRICED_ATTEMPT_COLUMNS` starts at in the session reads.
 const SESSION_SPEND_PRICED_FROM: usize = column_count(SESSION_SPEND_COLUMNS);
@@ -6485,9 +6485,9 @@ pub(crate) fn session_hour_statement(
     (sql, binds)
 }
 
-/// The requests a statement of `session_spend_of_statement`'s columns answers, as a session's totals read them. A
-/// missing token count stays `None`, since a serving attempt that answered with none files under the standard band
-/// and the asked speed.
+/// The requests a statement of `session_spend_of_statement`'s columns answers, as a session's totals read them, each
+/// serving attempt with its advisor turns. A missing token count stays `None`, since a serving attempt that answered
+/// with none files under the standard band and the asked speed.
 pub(crate) fn session_requests_of(
     conn: &Connection,
     sql: &str,
@@ -6495,10 +6495,20 @@ pub(crate) fn session_requests_of(
 ) -> Result<Vec<SessionRequest>, LedgerError> {
     let mut stmt = conn.prepare_cached(sql)?;
     let rows = stmt.query_map(params_from_iter(binds), session_request_of)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    let mut requests = Vec::new();
+    for row in rows {
+        let (mut request, attempt) = row?;
+        if let (Some(serving), Some(attempt)) = (request.serving.as_mut(), attempt) {
+            serving.iterations = attempt_iterations(conn, &request.id, attempt)?;
+        }
+        requests.push(request);
+    }
+    Ok(requests)
 }
 
-fn session_request_of(row: &Row) -> rusqlite::Result<SessionRequest> {
+/// The request of one row of the session reads, with its serving attempt's number, `None` for a request no attempt
+/// served.
+fn session_request_of(row: &Row) -> rusqlite::Result<(SessionRequest, Option<u32>)> {
     let first = SESSION_SPEND_PRICED_FROM;
     let tokens = |i: usize| -> rusqlite::Result<Option<u64>> {
         Ok(row
@@ -6526,11 +6536,13 @@ fn session_request_of(row: &Row) -> rusqlite::Result<SessionRequest> {
                     write_1h: counts[3].unwrap_or(0),
                     output: counts[4].unwrap_or(0),
                 },
+                // The turns stand in `attempt_iterations`, which `session_requests_of` reads behind the row.
+                iterations: Vec::new(),
             })
         }
         None => None,
     };
-    Ok(SessionRequest {
+    let request = SessionRequest {
         key: Some(SessionSpendKey {
             key_id: row.get(1)?,
             key_generation: row.get(2)?,
@@ -6551,7 +6563,8 @@ fn session_request_of(row: &Row) -> rusqlite::Result<SessionRequest> {
         presented_retired: row.get(12)?,
         rotation_at: row.get(13)?,
         serving,
-    })
+    };
+    Ok((request, row.get(14)?))
 }
 
 /// The twenty sessions with the most tokens over the filter's range, each priced per bucket the way

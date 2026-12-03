@@ -270,6 +270,10 @@ const PURGE_ATTEMPTS: &str = "DELETE FROM attempts WHERE request_id IN (SELECT i
 /// whole on every slice.
 const PURGE_REQUEST_GUARDRAILS: &str = "DELETE FROM request_guardrails INDEXED BY sqlite_autoindex_request_guardrails_1 WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
 
+/// The advisor turns of the attempts that `PURGE_ATTEMPTS` takes, in the same slice, so no turn outlives its attempt.
+/// The primary key is named for the reason `PURGE_REQUEST_GUARDRAILS` names it.
+const PURGE_ATTEMPT_ITERATIONS: &str = "DELETE FROM attempt_iterations INDEXED BY sqlite_autoindex_attempt_iterations_1 WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
+
 const PURGE_REQUESTS: &str = "DELETE FROM requests WHERE rowid IN (SELECT rowid FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
 
 /// The sums rows of each receipt hour before `?1`, the hour the requests' cutoff falls in, so every hour the slices
@@ -330,6 +334,7 @@ fn purge_slice(
             }
             Family::Requests => {
                 tx.execute(PURGE_REQUEST_GUARDRAILS, params![cutoff, slice])?;
+                tx.execute(PURGE_ATTEMPT_ITERATIONS, params![cutoff, slice])?;
                 let attempts = tx.execute(PURGE_ATTEMPTS, params![cutoff, slice])?;
                 let requests = tx.execute(PURGE_REQUESTS, params![cutoff, slice])?;
                 // The request rows the slice deleted can be the older requests of a session that resumed above the
@@ -462,6 +467,7 @@ mod tests {
         for (sql, index) in [
             (EXPIRED_BODY_BYTES, "INDEX bodies_expires"),
             (PURGE_ATTEMPTS, "INDEX requests_received"),
+            (PURGE_ATTEMPT_ITERATIONS, "INDEX requests_received"),
             (PURGE_REQUESTS, "INDEX requests_received"),
             (&*PURGE_SESSION_SUMS, "INDEX session_sums_received_hour"),
             (PURGE_DECISIONS, "INDEX decisions_at"),

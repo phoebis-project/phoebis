@@ -340,6 +340,14 @@ reports them. A fast answer prices at the fast cells whatever its prompt. The sh
 both sets. The band an attempt's prompt selects is a dimension of the hourly rollups, so a range read from them prices
 each band at its own cells.
 
+An answer of several turns reports its usage per turn in `usage.iterations`. The router counts an attempt's two cache
+write tiers as the sums over the entries of the type `message`, and keeps the split of the answer's own usage block
+where one of those entries reports a write with no tier. An advisor's turn is recorded as a row of its own under the
+advisor's model, priced at that model's cells and at the band of its own prompt. It counts as no request, so a model's
+row can hold tokens and dollars beside 0 requests. A request's own cost and its session's figures include its advisor's
+turns, and a spend budget counts them. The usage that the router books against an account's windows holds the executor's
+tokens alone.
+
 A keepalive probe's own row is priced from the table in dollars, whatever the account's funding, at the cells the
 answer's reported speed selects, and reads no dollars on a model the table does not list, as the model's other requests
 do. On a model priced by prompt length, a probe prices at the set its own prompt selects.

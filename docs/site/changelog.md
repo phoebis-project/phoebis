@@ -24,8 +24,6 @@ the first release, 0.1.0.
   under a cost model whose cache writes weigh nothing, as 0.1.0 did, where 0.2.0 answers 0.
 - The analytics routes answer the `thinking` part of a group's `equivalent_split` as the thinking tokens' share of the
   group's output figure, as `cost` and `billed` show it, so the figure can move in its last digits.
-- The ledger moves to schema 10 at the first start of this build, which indexes the columns that its retention cuts by.
-  The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup taken ahead of the upgrade is the way back.
 - A request with web searches costs more in each dollar figure except a session's spend and its burn, which price the
   session's tokens alone. A price table's entry can hold `web_search`, the price per 1,000 searches, the shipped table
   holds it, and each cost split answers the fee as `web_search`. A spend budget counts the fee. An operator's own table
@@ -42,6 +40,11 @@ the first release, 0.1.0.
 - A keepalive probe waits while its account's plan window reads spent until past the recipe's idle limit. The recipe
   reads `spent` in that time, and a fast recipe, a window that the recipe's model does not draw and a pool with
   `migrate_when_spent` off are left out.
+- The cache writes of an answer of several turns are counted per tier, and an advisor's tokens are recorded and priced
+  under the advisor's model. The advisor model's analytics row can then hold tokens and dollars beside 0 requests. A
+  request's own cost and its session's figures include its advisor's turns, and a spend budget counts them. The ledger
+  moves to schema 11 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup
+  taken ahead of the upgrade is the way back.
 
 ## 0.2.0
 

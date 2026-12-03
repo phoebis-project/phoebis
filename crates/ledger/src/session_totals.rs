@@ -32,13 +32,14 @@ use crate::query::{
     session_sums_statement, usage_sum, RequestPrice, SessionSpendKey, SERVING_ATTEMPT_JOIN,
     SESSION_IDENTITY_CHUNK,
 };
-use crate::record::{AttemptRecord, RequestRecord};
+use crate::record::{AttemptRecord, IterationRecord, RequestRecord};
 use crate::refold::{
     delete_meta, first_difference, read_meta, revisions_of, thresholds_of, write_meta, Thresholds,
 };
 use crate::rollup::{
     fold_identifier_of, hour_of, last_millisecond, numbered_marks, serving_speed,
-    trailing_day_hours, StoredWords, NO_CLASS, PLAN_FUNDING, STANDARD_BAND, UNATTRIBUTED,
+    trailing_day_hours, StoredWords, NO_CLASS, PLAN_FUNDING, STANDARD_BAND, STANDARD_SPEED,
+    UNATTRIBUTED,
 };
 use crate::{LedgerDb, LedgerError};
 
@@ -100,6 +101,8 @@ pub(crate) struct Serving {
     pub(crate) answered: bool,
     /// The five counts, a missing one read as 0.
     pub(crate) usage: PinUsage,
+    /// The advisor turns of the attempt's answer.
+    pub(crate) iterations: Vec<IterationRecord>,
 }
 
 impl SessionRequest {
@@ -143,6 +146,7 @@ impl SessionRequest {
                     .unwrap_or(a.started_at),
                 answered: a.has_usage(),
                 usage: a.usage(),
+                iterations: a.iterations.clone(),
             }),
         }
     }
@@ -205,18 +209,17 @@ impl Counts {
     }
 }
 
-/// The sums key and the counts `request` adds to its session's totals, `None` for a refused request and a request
-/// with no key or no session, which add to no sums row. The landing, the unfold of a request landed again, the fill
-/// and the purge's split hour each read a request through this one function. The key holds the words `deltas_of`
-/// folds for the hourly key, the funding's rollup word and the band of the serving attempt's own prompt at the
-/// thresholds of `prices` in force at the receipt, and the counts the serving attempt's five token counts, a missing
-/// count read as 0. A request no account served keys the reserved account and its receipt's hour as its completion's.
-pub(crate) fn sums_of(
-    request: &SessionRequest,
-    prices: &PriceRevisions,
-) -> Option<(SumsKey, Counts)> {
+/// The sums keys and the counts `request` adds to its session's totals, none for a refused request and a request with
+/// no key or no session, which add to no sums row. The landing, the unfold of a request landed again, the fill and the
+/// purge's split hour each read a request through this one function. The request's own key holds the words
+/// `deltas_of` folds for the hourly key, the funding's rollup word and the band of the serving attempt's own prompt at
+/// the thresholds of `prices` in force at the receipt, and its counts the serving attempt's five token counts, a
+/// missing count read as 0. A request no account served keys the reserved account and its receipt's hour as its
+/// completion's. Each advisor turn of the serving attempt adds a row keyed as the request's, with the turn's model,
+/// the band of the turn's own prompt and the attempt's own speed, holding the turn's five counts and no request.
+pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<(SumsKey, Counts)> {
     if request.key.is_none() || request.refused {
-        return None;
+        return Vec::new();
     }
     let serving = request.serving.as_ref();
     let answered = serving.filter(|s| s.answered);
@@ -261,13 +264,30 @@ pub(crate) fn sums_of(
         received_hour: hour_of(request.received_at),
         completed_hour: hour_of(request.completed_at()),
     };
-    Some((
-        key,
+    let mut rows = vec![(
+        key.clone(),
         Counts {
             requests: 1,
             usage: serving.map(|s| s.usage).unwrap_or_default(),
         },
-    ))
+    )];
+    if let Some(s) = serving {
+        for iteration in &s.iterations {
+            let usage = iteration.usage();
+            let sums = SumsKey {
+                canonical_model: iteration.canonical_model.clone(),
+                speed: s.speed.as_deref().unwrap_or(STANDARD_SPEED).to_string(),
+                band: prices
+                    .in_force(request.received_at)
+                    .band_of(&iteration.canonical_model, usage.prompt_tokens())
+                    .as_str()
+                    .to_string(),
+                ..key.clone()
+            };
+            rows.push((sums, Counts { requests: 0, usage }));
+        }
+    }
+    rows
 }
 
 /// One `session_facts` row's columns beside its key. The session's own row holds the first three, an agent's row the
@@ -468,7 +488,7 @@ impl Totals {
                 .or_default()
                 .add_to_agent(request);
         }
-        if let Some((sums, counts)) = sums_of(request, prices) {
+        for (sums, counts) in sums_of(request, prices) {
             self.sums.entry(sums).or_default().add(counts);
         }
     }
@@ -520,7 +540,7 @@ pub(crate) fn land(
         }
         return Ok(());
     };
-    if let Some((sums, counts)) = sums_of(&new, prices) {
+    for (sums, counts) in sums_of(&new, prices) {
         add_sums(tx, key, &sums, counts)?;
     }
     // A probe moves no pick of the session's own row.
@@ -553,7 +573,7 @@ fn leave(
     let Some(own) = read_facts(tx, key, RESERVED_ID)? else {
         return Ok(());
     };
-    if let Some((sums, counts)) = sums_of(&old, prices) {
+    for (sums, counts) in sums_of(&old, prices) {
         take_sums(tx, key, &sums, counts)?;
     }
     let held = |facts: &Facts, pick| facts.held(pick, &old);
@@ -817,7 +837,7 @@ fn sum_hour_again(
     let (sql, binds) = session_hour_statement(key, hour);
     let mut summed: BTreeMap<SumsKey, Counts> = BTreeMap::new();
     for request in session_requests_of(tx, &sql, binds)? {
-        if let Some((sums, counts)) = sums_of(&request, prices) {
+        for (sums, counts) in sums_of(&request, prices) {
             summed.entry(sums).or_default().add(counts);
         }
     }
@@ -932,9 +952,11 @@ static TAKE_SUMS: LazyLock<String> = LazyLock::new(|| {
 static DELETE_SUMS: LazyLock<String> =
     LazyLock::new(|| format!("DELETE FROM session_sums WHERE {}", *SUMS_ROW_KEY));
 
+/// A row that counts no request can hold an advisor turn's tokens, so a row leaves once each of its counts reads 0.
 static EMPTIED_SUMS: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "DELETE FROM session_sums WHERE {} AND requests = 0",
+        "DELETE FROM session_sums WHERE {} AND requests = 0 AND input_tokens = 0 AND cache_read_tokens = 0 \
+         AND cache_write_5m_tokens = 0 AND cache_write_1h_tokens = 0 AND output_tokens = 0",
         *SUMS_ROW_KEY
     )
 });
@@ -1102,7 +1124,7 @@ fn put_sums(
     Ok(())
 }
 
-/// Takes `counts` back out of the row `sums` names, and deletes a row whose requests reach 0.
+/// Takes `counts` back out of the row `sums` names, and deletes a row whose counts all reach 0.
 fn take_sums(
     tx: &Transaction<'_>,
     key: &SessionSpendKey,
@@ -1725,24 +1747,23 @@ fn priced(
     for hour in &split {
         let (sql, binds) = session_hour_statement(key, *hour);
         for request in session_requests_of(conn, &sql, binds)? {
-            let Some((sums, counts)) = sums_of(&request, prices) else {
-                continue;
-            };
-            if !boundary_row(prices, tables, &sums) {
-                continue;
-            }
-            let parts = PriceParts::of(&sums);
-            let price = price_request(
-                prices,
-                tables,
-                parts.key(request.received_at, request.completed_at(), now),
-                counts.usage,
-            );
-            for target in targets(&sums, in_day(sums.received_hour)) {
-                if target == Target::Day {
-                    accrued.count_day(&sums.request_class, 1);
+            for (sums, counts) in sums_of(&request, prices) {
+                if !boundary_row(prices, tables, &sums) {
+                    continue;
                 }
-                accrued.add(&target, 1, price.as_ref());
+                let parts = PriceParts::of(&sums);
+                let price = price_request(
+                    prices,
+                    tables,
+                    parts.key(request.received_at, request.completed_at(), now),
+                    counts.usage,
+                );
+                for target in targets(&sums, in_day(sums.received_hour)) {
+                    if target == Target::Day {
+                        accrued.count_day(&sums.request_class, counts.requests);
+                    }
+                    accrued.add(&target, counts.requests, price.as_ref());
+                }
             }
         }
     }

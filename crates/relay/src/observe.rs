@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use axum::http::{header, HeaderMap};
-use phoebis_bus::{header_published, InputTransformation, ResponseFacts, Usage};
+use phoebis_bus::{header_published, AdvisorIteration, InputTransformation, ResponseFacts, Usage};
 use serde_json::Value;
 
 use crate::credit::{digest_of, hex_of, CreditDigest};
@@ -99,6 +99,7 @@ pub(crate) fn answer_from_json(body: &[u8], path: &[&str], named: bool) -> Answe
         let tools = block.get("server_tool_use");
         usage.web_search_requests = count(tools.and_then(|t| t.get("web_search_requests")));
         usage.web_fetch_requests = count(tools.and_then(|t| t.get("web_fetch_requests")));
+        read_iterations(block, &mut usage);
     }
     usage.cache_miss_reason = match at.get("diagnostics") {
         None => None,
@@ -150,6 +151,71 @@ pub(crate) fn answer_from_json(body: &[u8], path: &[&str], named: bool) -> Answe
         response,
         credit_digest,
         message_id: text(at.get("id")),
+    }
+}
+
+/// The usage block's `iterations` list, one entry per turn of an answer of several turns, read behind the block's own
+/// members. The block's write total of such an answer carries no split, so the entries of the type `message` give the
+/// two write counts as their sums per tier, a turn that wrote nothing adding to neither. Each entry of the type
+/// `advisor_message` that names a model is carried as an advisor iteration, its write filed as a 5-minute one where it
+/// holds no split object. An entry of another type, an entry that is no object and a list that is no array add no
+/// count.
+fn read_iterations(block: &Value, usage: &mut Usage) {
+    let Some(entries) = block.get("iterations").and_then(Value::as_array) else {
+        return;
+    };
+    let count = |v: Option<&Value>| v.and_then(Value::as_u64).unwrap_or(0);
+    let mut turns = false;
+    let mut unknown_tier = false;
+    let (mut five_minute, mut hour) = (0, 0);
+    for (place, entry) in entries.iter().enumerate() {
+        let total = count(entry.get("cache_creation_input_tokens"));
+        let split = entry
+            .get("cache_creation")
+            .filter(|split| split.is_object());
+        match entry.get("type").and_then(Value::as_str) {
+            Some("message") => {
+                turns = true;
+                if total == 0 {
+                    continue;
+                }
+                match split {
+                    Some(split) => {
+                        five_minute += count(split.get("ephemeral_5m_input_tokens"));
+                        hour += count(split.get("ephemeral_1h_input_tokens"));
+                    }
+                    // The turn's write names no tier, so the sums would leave it out or guess its tier, and the
+                    // block's own split stands.
+                    None => unknown_tier = true,
+                }
+            }
+            Some("advisor_message") => {
+                let Some(model) = entry.get("model").and_then(Value::as_str) else {
+                    continue;
+                };
+                let (write_5m, write_1h) = match split {
+                    Some(split) => (
+                        count(split.get("ephemeral_5m_input_tokens")),
+                        count(split.get("ephemeral_1h_input_tokens")),
+                    ),
+                    None => (total, 0),
+                };
+                usage.advisor_iterations.push(AdvisorIteration {
+                    place: place as u32,
+                    model: model.to_string(),
+                    input_tokens: count(entry.get("input_tokens")),
+                    output_tokens: count(entry.get("output_tokens")),
+                    cache_read_tokens: count(entry.get("cache_read_input_tokens")),
+                    cache_write_5m_tokens: write_5m,
+                    cache_write_1h_tokens: write_1h,
+                });
+            }
+            _ => {}
+        }
+    }
+    if turns && !unknown_tier {
+        usage.cache_write_5m_tokens = Some(five_minute);
+        usage.cache_write_1h_tokens = Some(hour);
     }
 }
 

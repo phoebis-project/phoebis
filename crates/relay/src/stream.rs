@@ -349,6 +349,7 @@ impl AffinityFacts {
         }
         let mut usage_sent = false;
         if let Some(counted) = usage.filter(|u| !u.is_empty()) {
+            // The report names the executor's model alone, so no burn takes an advisor's tokens.
             waiting.send(
                 &self.router,
                 Report::Usage {

@@ -17,10 +17,10 @@ use phoebis_ledger::{
     apply_filter, breakdown, breakdown_paged, list_requests, member_spends, parked_count,
     parked_summary, read_rollups, run_retention, Assembler, AttemptRecord, AttentionGauges,
     BodyRecord, BudgetedMember, CacheMapWrite, DecisionRow, Direction, EventRecord, GroupBy,
-    InputTransformation, LedgerConfig, LedgerDb, LedgerError, LiveKeys, LogKinds, ParkedSummary,
-    PlanTables, PriceRevisions, Purged, Record, Replayed, RequestCursor, RequestFilter,
-    RequestOrder, RequestRecord, RollupFilter, RollupSelect, Speed, WriterRead, BATCH_RETRY_DELAYS,
-    BATCH_RETRY_HOLD, LEDGER_BEHIND_DEPTH,
+    InputTransformation, IterationRecord, LedgerConfig, LedgerDb, LedgerError, LiveKeys, LogKinds,
+    ParkedSummary, PlanTables, PriceRevisions, Purged, Record, Replayed, RequestCursor,
+    RequestFilter, RequestOrder, RequestRecord, RollupFilter, RollupSelect, Speed, WriterRead,
+    BATCH_RETRY_DELAYS, BATCH_RETRY_HOLD, LEDGER_BEHIND_DEPTH,
 };
 use phoebis_profile::fixtures::BodyFixture;
 use phoebis_store::{
@@ -859,6 +859,214 @@ async fn the_answers_thinking_tool_counts_and_facts_reach_the_attempt_row_and_th
         (1, 1, 0, "none")
     );
     up.shutdown().await;
+}
+
+/// The advisor cases' own price list: the advisor's model, Fable 5.2, priced by prompt length past 1,000 tokens, and
+/// the executor's model, Sonnet 5, at one set of cells.
+fn advisor_prices() -> PriceRevisions {
+    PriceRevisions::from_yaml(
+        "revisions:\n  - effective: 2026-01-01\n    web_search: 10\n    models:\n      \
+         claude-fable-5-2: {input: 5, cache_write_5m: 6.25, cache_write_1h: 10, cache_read: 0.5, output: 25, \
+         long_context: {over: 1000, input: 10, cache_write_5m: 12.5, cache_write_1h: 20, cache_read: 1, output: 37.5}}\n      \
+         claude-sonnet-5: {input: 3, cache_write_5m: 3.75, cache_write_1h: 6, cache_read: 0.3, output: 15}\n",
+        "test",
+    )
+    .expect("the case's price list parses")
+}
+
+/// One turn of Fable 5.2 whose prompt of 14,000 tokens passes the threshold of `advisor_prices`: at the long-context
+/// cells $0.02 of input, $0.01 of cache reads, $0.0125 and $0.02 of the two writes and $0.15 of output, $0.2125.
+fn advisor_turn() -> IterationRecord {
+    IterationRecord {
+        place: 1,
+        canonical_model: "claude-fable-5-2".into(),
+        input_tokens: 2_000,
+        output_tokens: 4_000,
+        cache_read_tokens: 10_000,
+        cache_write_5m_tokens: 1_000,
+        cache_write_1h_tokens: 1_000,
+    }
+}
+
+/// The hourly rows of `model` on `db`, each as its band, requests, attempts and five token counts.
+fn rows_of_model(db: &LedgerDb, model: &str) -> Vec<(String, u64, u64, [u64; 5])> {
+    db.read_blocking(|c| read_rollups(c, 0, i64::MAX, &RollupSelect::default()))
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.canonical_model == model)
+        .map(|row| {
+            (
+                row.band,
+                row.requests,
+                row.attempts,
+                [
+                    row.input_tokens,
+                    row.cache_read_tokens,
+                    row.cache_write_5m_tokens,
+                    row.cache_write_1h_tokens,
+                    row.output_tokens,
+                ],
+            )
+        })
+        .collect()
+}
+
+/// A request of Sonnet 5 whose attempt carries one turn of Fable 5.2: the advisor's model holds a row of the turn's
+/// counts banded at its own threshold and counting no request and no attempt, and the executor's row keeps the
+/// attempt's own counts and the request.
+#[test]
+fn an_advisor_iteration_of_another_model_is_booked_under_the_advisors_model_and_counts_no_request()
+{
+    let (db, _dir) = common::temp_ledger();
+    let at = phoebis_ledger::test_tables::JANUARY_2026;
+    let attempt = AttemptRecord {
+        iterations: vec![advisor_turn()],
+        ..answered("r1", 1, "a", at, 100_000)
+    };
+    db.insert_request_at(
+        &session_request("r1", "s", at),
+        &[attempt],
+        None,
+        &advisor_prices(),
+    )
+    .unwrap();
+    assert_eq!(
+        rows_of_model(&db, "claude-fable-5-2"),
+        [(
+            "long".to_string(),
+            0,
+            0,
+            [2_000, 10_000, 1_000, 1_000, 4_000]
+        )],
+        "the advisor's prompt of 14,000 tokens passes its own model's threshold"
+    );
+    assert_eq!(
+        rows_of_model(&db, "claude-sonnet-5"),
+        [("standard".to_string(), 1, 1, [100_000, 0, 0, 0, 0])]
+    );
+}
+
+/// An advisor's turn of an upstream answer reaches the rollups under the advisor model's canonical id: the answer
+/// spells the advisor's model in capitals, and the hour holds the turn's counts under the lowercase id alone.
+#[tokio::test]
+async fn an_advisors_turn_of_an_upstream_answer_reaches_the_rollups_under_the_advisor_models_canonical_id(
+) {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"id":"msg_1","type":"message","model":"claude-sonnet-4-5","stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":120,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"iterations":[{"type":"message","input_tokens":3,"output_tokens":120,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":null,"model":null},{"type":"advisor_message","model":"Claude-Fable-5-2","input_tokens":40,"output_tokens":250,"cache_read_input_tokens":3500,"cache_creation_input_tokens":700,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":700}}]}}"#
+                .to_vec(),
+        },
+    }])
+    .await;
+    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s-advisor"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let id = request_id(&resp);
+    let _ = resp.into_body().collect().await.unwrap();
+    ledgered(&h, &id).await;
+    let rows =
+        h.db.read(|c| read_rollups(c, 0, i64::MAX, &RollupSelect::default()))
+            .await
+            .unwrap();
+    let counts_of = |model: &str| -> Vec<(u64, u64, [u64; 5])> {
+        rows.iter()
+            .filter(|row| row.canonical_model == model)
+            .map(|row| {
+                (
+                    row.requests,
+                    row.attempts,
+                    [
+                        row.input_tokens,
+                        row.cache_read_tokens,
+                        row.cache_write_5m_tokens,
+                        row.cache_write_1h_tokens,
+                        row.output_tokens,
+                    ],
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        counts_of("claude-fable-5-2"),
+        [(0, 0, [40, 3_500, 0, 700, 250])]
+    );
+    assert!(
+        counts_of("Claude-Fable-5-2").is_empty(),
+        "no row keeps the answer's spelling"
+    );
+    up.shutdown().await;
+}
+
+/// A session's figures hold its request's advisor iteration at the advisor model's cells, with the session's request
+/// count unchanged: the attempt's 100,000 input tokens of Sonnet 5 at $3 a million, $0.30, and the advisor's turn at
+/// Fable 5.2's long-context cells, $0.2125.
+#[test]
+fn a_sessions_figures_hold_its_requests_advisor_iteration_at_the_advisor_models_cells() {
+    let (db, _dir) = common::temp_ledger();
+    let at = phoebis_ledger::test_tables::JANUARY_2026;
+    let prices = advisor_prices();
+    let attempt = AttemptRecord {
+        iterations: vec![advisor_turn()],
+        ..answered("r1", 1, "a", at, 100_000)
+    };
+    db.insert_request_at(&session_request("r1", "s", at), &[attempt], None, &prices)
+        .unwrap();
+    let figures = figures_of(
+        &db,
+        &prices,
+        &phoebis_ledger::test_tables::subscription_costs(),
+        at,
+    );
+    let (requests, usd) = (figures.spend.requests, figures.spend.money.usd);
+    assert!(
+        requests == 1 && (usd - 0.5125).abs() < 1e-12,
+        "{requests} requests and ${usd}"
+    );
+}
+
+/// The request of `a_sessions_figures_hold_its_requests_advisor_iteration_at_the_advisor_models_cells`, its rows
+/// written with no sums row and no mark, as a ledger holds a session that the fill has not reached: the read sums the
+/// session from its stored rows, the advisor's turn among them, to the same $0.5125.
+#[test]
+fn a_session_whose_requests_are_read_from_the_stored_rows_holds_its_advisor_iteration_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ledger.sqlite");
+    let db = LedgerDb::open(&path).unwrap();
+    let at = phoebis_ledger::test_tables::JANUARY_2026;
+    write_raw(
+        &path,
+        &format!(
+            "INSERT INTO requests (id, received_at, model, canonical_model, stream, kind, origin, outcome, attempts, \
+             key_id, session_id, agent_id) VALUES \
+             ('r1', {at}, 'claude-sonnet-5', 'claude-sonnet-5', 0, 'inference', 'client', 'succeeded', 1, \
+              'desktop', 's', 'g'); \
+             INSERT INTO attempts (request_id, attempt, account_id, account_kind, started_at, outcome, input_tokens) \
+             VALUES ('r1', 1, 'a', 'oauth', {at}, 'succeeded', 100000); \
+             INSERT INTO attempt_iterations (request_id, attempt, place, canonical_model, input_tokens, \
+             cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens) \
+             VALUES ('r1', 1, 1, 'claude-fable-5-2', 2000, 10000, 1000, 1000, 4000);"
+        ),
+    );
+    let figures = figures_of(
+        &db,
+        &advisor_prices(),
+        &phoebis_ledger::test_tables::subscription_costs(),
+        at,
+    );
+    assert!(!session_marked(&path, "s"), "the read writes no mark");
+    let (requests, usd) = (figures.spend.requests, figures.spend.money.usd);
+    assert!(
+        requests == 1 && (usd - 0.5125).abs() < 1e-12,
+        "{requests} requests and ${usd}"
+    );
 }
 
 /// The one case needing a body already edited by hand: the head-and-header wiring `request_for_fixture` uses,
@@ -1764,7 +1972,7 @@ fn session_sums(path: &std::path::Path, session: &str) -> Vec<(String, String, S
         .unwrap()
         .prepare(
             "SELECT agent_id, account_id, band, requests, input_tokens FROM session_sums WHERE session_id = ?1 \
-             ORDER BY agent_id, account_id, received_hour",
+             ORDER BY agent_id, account_id, received_hour, canonical_model",
         )
         .unwrap()
         .query_map([session], |r| {
@@ -1833,7 +2041,8 @@ fn write_raw(path: &std::path::Path, sql: &str) {
 /// A request landed again leaves the sums row its first landing added and counts its serving attempt's tokens alone,
 /// though the trail's earlier attempt on `a` answered with tokens too and the trail lists it last. The first landing
 /// found the session holding no other request, so it marked it, and the agent's newest request names the replacement's
-/// account.
+/// account. Each landing's serving attempt carries one turn of an advisor's model, and the advisor's hourly row and the
+/// session's sums hold the second landing's turn alone.
 #[test]
 fn a_request_landed_again_counts_once_by_its_serving_attempt_in_the_session_its_first_landing_marked(
 ) {
@@ -1843,14 +2052,28 @@ fn a_request_landed_again_counts_once_by_its_serving_attempt_in_the_session_its_
     let prices = PriceRevisions::shipped();
     let at = phoebis_ledger::test_tables::JANUARY_2026;
     let request = session_request("r1", "s", at);
-    db.insert_request_at(&request, &[answered("r1", 1, "a", at, 100)], None, &prices)
+    let turn = |input_tokens: u64, output_tokens: u64, cache_read_tokens: u64| IterationRecord {
+        place: 1,
+        canonical_model: "claude-fable-5-2".into(),
+        input_tokens,
+        output_tokens,
+        cache_read_tokens,
+        cache_write_5m_tokens: 0,
+        cache_write_1h_tokens: 0,
+    };
+    let first = AttemptRecord {
+        iterations: vec![turn(7, 5, 0)],
+        ..answered("r1", 1, "a", at, 100)
+    };
+    db.insert_request_at(&request, &[first], None, &prices)
         .unwrap();
+    let serving = AttemptRecord {
+        iterations: vec![turn(11, 13, 17)],
+        ..answered("r1", 2, "b", at, 300)
+    };
     db.insert_request_at(
         &request,
-        &[
-            answered("r1", 2, "b", at, 300),
-            answered("r1", 1, "a", at, 100),
-        ],
+        &[serving, answered("r1", 1, "a", at, 100)],
         None,
         &prices,
     )
@@ -1862,10 +2085,21 @@ fn a_request_landed_again_counts_once_by_its_serving_attempt_in_the_session_its_
             agent_facts(&path, "s", "g").2
         ),
         (
-            vec![("g".into(), "b".into(), "standard".into(), 1, 300)],
+            vec![
+                ("g".into(), "b".into(), "standard".into(), 0, 11),
+                ("g".into(), "b".into(), "standard".into(), 1, 300)
+            ],
             true,
             Some("b".into())
         )
+    );
+    assert_eq!(
+        rows_of_model(&db, "claude-fable-5-2")
+            .into_iter()
+            .map(|(_, requests, attempts, counts)| (requests, attempts, counts))
+            .collect::<Vec<_>>(),
+        [(0, 0, [11, 17, 0, 0, 13])],
+        "the first landing's turn left the advisor's row"
     );
 }
 

@@ -117,6 +117,24 @@ pub struct Usage {
     pub web_fetch_requests: Option<u64>,
     pub service_tier: Option<String>,
     pub cache_miss_reason: Option<String>,
+    /// The answer's turns that an advisor's model served, in the order of `usage.iterations`. Empty for an answer
+    /// that lists none.
+    pub advisor_iterations: Vec<AdvisorIteration>,
+}
+
+/// One entry of the type `advisor_message` in an answer's `usage.iterations`: a turn that the advisor's model served
+/// inside the answer. No top-level member of the usage block holds its counts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AdvisorIteration {
+    /// The entry's place in the list, counted from 0 over each entry of the list.
+    pub place: u32,
+    /// The model as the entry names it.
+    pub model: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_5m_tokens: u64,
+    pub cache_write_1h_tokens: u64,
 }
 
 impl Usage {
@@ -124,7 +142,8 @@ impl Usage {
     /// earlier one field by field and a field only `message_start` carried survives. The write columns are
     /// the exception: a read that names the 5-minute column alone carries the bare total of the older wire
     /// shape, and a delta repeats that total for an answer whose start already gave the split, so the split
-    /// stands or a 1-hour write would be counted a second time as a 5-minute one.
+    /// stands or a 1-hour write would be counted a second time as a 5-minute one. A later read that lists advisor
+    /// iterations replaces the earlier list whole, since one read carries the answer's whole list.
     pub fn merge(&mut self, later: &Usage) {
         overlay(&mut self.input_tokens, &later.input_tokens);
         overlay(&mut self.output_tokens, &later.output_tokens);
@@ -144,6 +163,9 @@ impl Usage {
         overlay(&mut self.web_fetch_requests, &later.web_fetch_requests);
         overlay(&mut self.service_tier, &later.service_tier);
         overlay(&mut self.cache_miss_reason, &later.cache_miss_reason);
+        if !later.advisor_iterations.is_empty() {
+            self.advisor_iterations = later.advisor_iterations.clone();
+        }
     }
 
     pub fn is_empty(&self) -> bool {

@@ -266,6 +266,37 @@ pub struct AttemptRecord {
     /// Whether the pin carried `ended` when the routing task took the request, as the selection handed it on beside the
     /// size. `None` where it handed no size on and for an attempt from before the column.
     pub agent_released: Option<bool>,
+    /// The advisor's turns of the attempt's answer, in their order in the answer's list. Empty for an answer with none
+    /// and for an attempt that landed before the ledger kept them.
+    pub iterations: Vec<IterationRecord>,
+}
+
+/// One turn that an advisor's model served inside an attempt's answer: a row of `attempt_iterations`. Its counts stand
+/// beside the attempt's own and are not part of them.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct IterationRecord {
+    /// The entry's place in the answer's list, counted over each entry of the list.
+    pub place: u32,
+    /// The advisor's model in the form `canonical_id` answers.
+    pub canonical_model: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_5m_tokens: u64,
+    pub cache_write_1h_tokens: u64,
+}
+
+impl IterationRecord {
+    /// The five priced counts as the usage the pricing reads take.
+    pub fn usage(&self) -> PinUsage {
+        PinUsage {
+            input: self.input_tokens,
+            cache_read: self.cache_read_tokens,
+            write_5m: self.cache_write_5m_tokens,
+            write_1h: self.cache_write_1h_tokens,
+            output: self.output_tokens,
+        }
+    }
 }
 
 impl AttemptRecord {

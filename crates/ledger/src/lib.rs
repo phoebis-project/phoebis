@@ -96,8 +96,8 @@ pub use reconcile::{
 pub use reconcile::{reconcile_read, reconcile_write};
 pub use record::{
     AttemptRecord, BodyRecord, CacheMapWrite, DecisionRow, EventRecord, ExtraUsageSampleRecord,
-    GuardrailMatchRecord, InputTransformation, KeepaliveDelta, ParkedRecord, QuotaSampleRecord,
-    RequestRecord, SampleSource, ServingFacts,
+    GuardrailMatchRecord, InputTransformation, IterationRecord, KeepaliveDelta, ParkedRecord,
+    QuotaSampleRecord, RequestRecord, SampleSource, ServingFacts,
 };
 pub use refold::{mark_fold_rules, refold_bands, refold_rules};
 pub use rollup::{

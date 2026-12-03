@@ -10,8 +10,8 @@ use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{
-    AttemptOutcome, Bus, ClientFacts, Delivery, DiagnosticsSource, Event, Fork, Outcome, Phase,
-    RequestComplete, ResponseChunk, Subscriber,
+    AdvisorIteration, AttemptOutcome, Bus, ClientFacts, Delivery, DiagnosticsSource, Event, Fork,
+    Outcome, Phase, RequestComplete, ResponseChunk, Subscriber,
 };
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_relay::{Limits, ProbeObstacle};
@@ -2623,6 +2623,135 @@ async fn a_deltas_bare_write_total_does_not_double_the_starts_split() {
         ),
         (Some(2), Some(50_363), Some(0), Some(11_285), Some(90)),
         "the 1-hour write is not copied into the 5-minute column"
+    );
+    up.shutdown().await;
+}
+
+/// A streamed answer of two turns that wrote cache, with a turn between them that wrote none: the start carries the
+/// first turn's 1-hour split, and the delta the bare total of both writes with the answer's three turns listed. The
+/// attempt reads each turn's write under its own tier, the middle turn adding nothing to either.
+#[tokio::test]
+async fn a_streamed_answer_of_two_message_turns_counts_each_turns_cache_write_under_its_own_tier() {
+    let events = vec![
+        ev(
+            "message_start",
+            r#"{"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":1180,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1180},"output_tokens":1}}}"#,
+        ),
+        ev(
+            "content_block_delta",
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}"#,
+        ),
+        ev(
+            "message_delta",
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":6,"cache_read_input_tokens":2360,"cache_creation_input_tokens":2385,"output_tokens":90,"iterations":[{"type":"message","input_tokens":2,"output_tokens":30,"cache_read_input_tokens":0,"cache_creation_input_tokens":1180,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1180},"model":null},{"type":"message","input_tokens":2,"output_tokens":30,"cache_read_input_tokens":1180,"cache_creation_input_tokens":0,"cache_creation":null,"model":null},{"type":"message","input_tokens":2,"output_tokens":30,"cache_read_input_tokens":1180,"cache_creation_input_tokens":1205,"cache_creation":{"ephemeral_5m_input_tokens":1205,"ephemeral_1h_input_tokens":0},"model":null}]}}"#,
+        ),
+        ev("message_stop", r#"{"type":"message_stop"}"#),
+    ];
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Sse {
+            status: 200,
+            headers: vec![],
+            events,
+            delay_between: Duration::from_millis(2),
+        },
+    }])
+    .await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
+    let (status, complete) = completion_of(&h, &mut sub, stream_request(KEY)).await;
+    assert_eq!(status, 200);
+    let usage = complete.usage.as_ref().unwrap();
+    assert_eq!(
+        (usage.cache_write_5m_tokens, usage.cache_write_1h_tokens),
+        (Some(1_205), Some(1_180)),
+        "the third turn's write is a 5-minute one and the first turn's a 1-hour one"
+    );
+    up.shutdown().await;
+}
+
+/// An answer whose executor turn is followed by one turn of an advisor's model, whose write holds no split: the
+/// advisor's turn is carried at its place in the list with its own counts, its write filed as a 5-minute one, and the
+/// executor's counts read the usage block's own members.
+#[tokio::test]
+async fn an_answer_with_an_advisor_entry_of_another_model_carries_that_entry_beside_the_executors_own_counts(
+) {
+    let up = FakeUpstream::start(vec![]).await;
+    up.push_credential_rule(
+        A,
+        "/v1/messages",
+        json_answer(
+            200,
+            r#"{"id":"msg_1","type":"message","model":"claude-sonnet-4-5","stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":120,"cache_read_input_tokens":4000,"cache_creation_input_tokens":600,"cache_creation":{"ephemeral_5m_input_tokens":600,"ephemeral_1h_input_tokens":0},"iterations":[{"type":"message","input_tokens":3,"output_tokens":120,"cache_read_input_tokens":4000,"cache_creation_input_tokens":600,"cache_creation":{"ephemeral_5m_input_tokens":600,"ephemeral_1h_input_tokens":0},"model":null},{"type":"advisor_message","model":"claude-fable-5-2","input_tokens":40,"output_tokens":250,"cache_read_input_tokens":3500,"cache_creation_input_tokens":700,"cache_creation":null}]}}"#,
+        ),
+    );
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
+    let (status, complete) = completion_of(
+        &h,
+        &mut sub,
+        request_for(KEY, "claude-sonnet-4-5", "s-advisor"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let usage = complete.usage.as_ref().unwrap();
+    assert_eq!(
+        usage.advisor_iterations,
+        vec![AdvisorIteration {
+            place: 1,
+            model: "claude-fable-5-2".into(),
+            input_tokens: 40,
+            output_tokens: 250,
+            cache_read_tokens: 3_500,
+            cache_write_5m_tokens: 700,
+            cache_write_1h_tokens: 0,
+        }]
+    );
+    assert_eq!(
+        (
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.cache_read_tokens,
+            usage.cache_write_5m_tokens,
+            usage.cache_write_1h_tokens
+        ),
+        (Some(3), Some(120), Some(4_000), Some(600), Some(0)),
+        "the advisor's tokens stay out of the executor's counts"
+    );
+    up.shutdown().await;
+}
+
+/// A JSON answer of two turns whose second turn reports a write of 500 tokens with no split: the turns cannot say
+/// which tier that write took, so the attempt keeps the split of the usage block, 500 five-minute tokens beside the
+/// first turn's 1,180 one-hour tokens.
+#[tokio::test]
+async fn a_json_answer_whose_second_message_turn_holds_an_unsplit_write_keeps_the_top_level_split()
+{
+    let up = FakeUpstream::start(vec![]).await;
+    up.push_credential_rule(
+        A,
+        "/v1/messages",
+        json_answer(
+            200,
+            r#"{"id":"msg_1","type":"message","model":"claude-sonnet-4-5","stop_reason":"end_turn","usage":{"input_tokens":4,"output_tokens":50,"cache_read_input_tokens":1180,"cache_creation_input_tokens":1680,"cache_creation":{"ephemeral_5m_input_tokens":500,"ephemeral_1h_input_tokens":1180},"iterations":[{"type":"message","input_tokens":2,"output_tokens":25,"cache_read_input_tokens":0,"cache_creation_input_tokens":1180,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1180},"model":null},{"type":"message","input_tokens":2,"output_tokens":25,"cache_read_input_tokens":1180,"cache_creation_input_tokens":500,"cache_creation":null,"model":null}]}}"#,
+        ),
+    );
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
+    let (status, complete) = completion_of(
+        &h,
+        &mut sub,
+        request_for(KEY, "claude-sonnet-4-5", "s-unsplit"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let usage = complete.usage.as_ref().unwrap();
+    assert_eq!(
+        (usage.cache_write_5m_tokens, usage.cache_write_1h_tokens),
+        (Some(500), Some(1_180))
     );
     up.shutdown().await;
 }

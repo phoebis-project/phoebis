@@ -626,6 +626,26 @@ pub(crate) fn request_summary(
         .zip(&priced)
         .map(|(a, (_, priced))| attempt_json(a, estimated_usd(a, priced)))
         .collect();
+    // An advisor's turn joins the request's dollars alone, at its own model's cells and the band of its own prompt,
+    // under the funding, tier and speed of the attempt that carries it. The attempt's own figures read its own counts.
+    let advisors_usd = attempts
+        .iter()
+        .zip(&priced)
+        .flat_map(|(a, (attempt_key, _))| {
+            a.iterations.iter().filter_map(move |turn| {
+                let usage = turn.usage();
+                let key = RowKey {
+                    model: &turn.canonical_model,
+                    band: table.band_of(&turn.canonical_model, usage.prompt_tokens()),
+                    ..*attempt_key
+                };
+                price_row(&shares.prices, &shares.tables, &key, usage)
+                    .usd
+                    .as_ref()
+                    .map(CostSplit::total)
+            })
+        })
+        .fold(0.0, |a, b| a + b);
     // The serving attempt's figures, `None` for a request no subscription window paid: no attempt, or a serving
     // attempt whose funding is not plan.
     let plan = last
@@ -680,7 +700,7 @@ pub(crate) fn request_summary(
         cost_usd: trail
             .iter()
             .filter_map(|a| a.estimated_usd)
-            .fold(0.0, |a, b| a + b),
+            .fold(advisors_usd, |a, b| a + b),
         cost_shares: plan.map(|(_, (key, priced))| cost_shares_json(key, priced)),
         cost_equivalent: plan.and_then(|(_, (_, priced))| priced.equivalent),
         share_reason: plan.and_then(|(_, (_, priced))| priced.share_reason.map(str::to_string)),

@@ -1,7 +1,9 @@
 //! The analytics, request-log, and dashboard routes over rows written straight into the ledger.
 mod common;
 use common::{get, json, login, patch, post, wait_json};
-use phoebis_ledger::{AttemptRecord, BodyRecord, EventRecord, Record, RequestRecord};
+use phoebis_ledger::{
+    AttemptRecord, BodyRecord, EventRecord, IterationRecord, Record, RequestRecord,
+};
 use phoebis_store::AccountKind;
 
 const HOUR: i64 = 3_600_000;
@@ -1513,6 +1515,57 @@ async fn the_request_log_reads_no_dollars_for_a_probe_on_a_model_the_price_list_
         Some(&serde_json::Value::Null),
         "{shown}"
     );
+}
+
+/// The test's own price list: the advisor's model, Fable 5.2, priced by prompt length past 1,000 tokens, and Sonnet 5
+/// at one set of cells.
+const ADVISOR_PRICES: &str = "\
+revisions:
+  - effective: 2026-01-01
+    web_search: 10
+    models:
+      claude-fable-5-2: {input: 5, cache_write_5m: 6.25, cache_write_1h: 10, cache_read: 0.5, output: 25, long_context: {over: 1000, input: 10, cache_write_5m: 12.5, cache_write_1h: 20, cache_read: 1, output: 37.5}}
+      claude-sonnet-5: {input: 3, cache_write_5m: 3.75, cache_write_1h: 6, cache_read: 0.3, output: 15}
+";
+
+/// A request's own cost holds its advisor iteration at the advisor model's cells: the attempt's 100 input tokens, 40
+/// cache reads and 10 output tokens of Sonnet 5 at $3, $0.30 and $15 a million, $0.000462, and the advisor's turn,
+/// whose prompt of 14,000 tokens passes Fable 5.2's threshold, at its long-context cells, $0.2125.
+#[tokio::test]
+async fn a_requests_own_cost_holds_its_advisor_iteration_at_the_advisor_models_cells() {
+    let parts = common::admin_parts_full_priced(
+        phoebis_ledger::PriceRevisions::from_yaml(ADVISOR_PRICES, "test")
+            .expect("the price list parses"),
+    )
+    .await;
+    let row = request(
+        "r-advisor",
+        common::NOW - HOUR,
+        Some("desktop"),
+        "claude-sonnet-5",
+        "succeeded",
+        200,
+        "inference",
+    );
+    let served = AttemptRecord {
+        iterations: vec![IterationRecord {
+            place: 1,
+            canonical_model: "claude-fable-5-2".into(),
+            input_tokens: 2_000,
+            output_tokens: 4_000,
+            cache_read_tokens: 10_000,
+            cache_write_5m_tokens: 1_000,
+            cache_write_1h_tokens: 1_000,
+        }],
+        ..attempt("r-advisor", "business", 200)
+    };
+    parts.db.insert_request(&row, &[served], None).unwrap();
+    let cookie = login(&parts.app, "admin-secret").await;
+    let shown = json(get(&parts.app, "/admin/requests/r-advisor", Some(&cookie)).await).await
+        ["request"]
+        .clone();
+    let cost = shown["cost_usd"].as_f64().unwrap();
+    assert!((cost - 0.212_962).abs() < 1e-12, "{shown}");
 }
 
 /// The breakdown answers the shares only where a filter names one account, so the grouped read without one asserts

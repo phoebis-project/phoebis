@@ -24,8 +24,8 @@ use crate::pricing::PriceRevisions;
 use crate::query::{bind_all, request_by_id, request_with_stamp, RequestWithAttempts};
 use crate::record::{
     AttemptRecord, BodyRecord, CacheMapWrite, DecisionRow, EventRecord, ExtraUsageSampleRecord,
-    GuardrailMatchRecord, InputTransformation, QuotaSampleRecord, RequestRecord, SampleSource,
-    ServingFacts,
+    GuardrailMatchRecord, InputTransformation, IterationRecord, QuotaSampleRecord, RequestRecord,
+    SampleSource, ServingFacts,
 };
 use crate::{schema, LedgerError};
 
@@ -1000,6 +1000,32 @@ pub(crate) fn insert_request_in(
             a.entry_expired, a.agent_released,
         ])?;
     }
+    // A first landing finds no advisor turn to clear, so it pays no statement. The replaced attempts that `previous`
+    // answers carry their turns, which the fold and the session's sums take back out.
+    if previous.is_some() {
+        tx.prepare_cached("DELETE FROM attempt_iterations WHERE request_id = ?1")?
+            .execute(params![request.id])?;
+    }
+    for a in attempts {
+        for i in &a.iterations {
+            tx.prepare_cached(
+                "INSERT INTO attempt_iterations (request_id, attempt, place, canonical_model, input_tokens, \
+                 cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?
+            .execute(params![
+                a.request_id,
+                a.attempt,
+                i.place,
+                i.canonical_model,
+                i.input_tokens as i64,
+                i.cache_read_tokens as i64,
+                i.cache_write_5m_tokens as i64,
+                i.cache_write_1h_tokens as i64,
+                i.output_tokens as i64,
+            ])?;
+        }
+    }
     // A new row with no match has no child row to clear, so it pays no statement. A replaced row keeps the delete
     // so a stale match never survives a re-landing.
     if previous.is_some() || !request.guardrails.is_empty() {
@@ -1438,11 +1464,51 @@ pub(crate) fn row_to_attempt(r: &rusqlite::Row<'_>) -> rusqlite::Result<AttemptR
         previous_input_tokens: opt_u64(r, 48)?,
         entry_expired: r.get(49)?,
         agent_released: r.get(50)?,
+        // The rows of `attempt_iterations`, which `with_attempts` fills beside the attempts.
+        iterations: Vec::new(),
     })
 }
 
-/// Each of `requests` with its attempts in attempt order, the requests' own order kept, through one statement over the
-/// page's ids rather than one per request.
+/// The `attempt_iterations` columns behind its key's first two, in the order `row_to_iteration` reads them, a literal so
+/// a constant statement can `concat!` it.
+macro_rules! iteration_columns {
+    () => {
+        "place, canonical_model, input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens"
+    };
+}
+
+/// An advisor turn from `iteration_columns!` read from column `first` on.
+fn row_to_iteration(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<IterationRecord> {
+    let count =
+        |i: usize| -> rusqlite::Result<u64> { Ok(r.get::<_, i64>(first + i)?.max(0) as u64) };
+    Ok(IterationRecord {
+        place: r.get(first)?,
+        canonical_model: r.get(first + 1)?,
+        input_tokens: count(2)?,
+        output_tokens: count(3)?,
+        cache_read_tokens: count(4)?,
+        cache_write_5m_tokens: count(5)?,
+        cache_write_1h_tokens: count(6)?,
+    })
+}
+
+/// The advisor turns of attempt `attempt` of request `request_id`, in their order in the answer's list.
+pub(crate) fn attempt_iterations(
+    conn: &Connection,
+    request_id: &str,
+    attempt: u32,
+) -> Result<Vec<IterationRecord>, LedgerError> {
+    let mut stmt = conn.prepare_cached(concat!(
+        "SELECT ",
+        iteration_columns!(),
+        " FROM attempt_iterations WHERE request_id = ?1 AND attempt = ?2 ORDER BY place"
+    ))?;
+    let rows = stmt.query_map(params![request_id, attempt], |r| row_to_iteration(r, 0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Each of `requests` with its attempts in attempt order and each attempt's advisor turns, the requests' own order kept,
+/// through one statement per table over the page's ids rather than one per request.
 pub(crate) fn with_attempts(
     conn: &Connection,
     requests: Vec<RequestRecord>,
@@ -1473,6 +1539,35 @@ pub(crate) fn with_attempts(
     } else {
         file(&mut conn.prepare(&sql)?)?
     };
+    let sql = format!(
+        "SELECT request_id, attempt, {} FROM attempt_iterations WHERE request_id IN ({marks}) \
+         ORDER BY request_id, attempt, place",
+        iteration_columns!()
+    );
+    let mut place_turns = |stmt: &mut Statement<'_>| -> Result<(), LedgerError> {
+        let rows = stmt.query_map(params_from_iter(&args), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, u32>(1)?,
+                row_to_iteration(r, 2)?,
+            ))
+        })?;
+        for row in rows {
+            let (request_id, attempt, iteration) = row?;
+            if let Some(a) = filed
+                .get_mut(&request_id)
+                .and_then(|attempts| attempts.iter_mut().find(|a| a.attempt == attempt))
+            {
+                a.iterations.push(iteration);
+            }
+        }
+        Ok(())
+    };
+    if ids.len() == 1 {
+        place_turns(&mut *conn.prepare_cached(&sql)?)?;
+    } else {
+        place_turns(&mut conn.prepare(&sql)?)?;
+    }
     Ok(requests
         .into_iter()
         .map(|request| {
@@ -1787,6 +1882,7 @@ mod tests {
             previous_input_tokens: None,
             entry_expired: Some(true),
             agent_released: Some(false),
+            iterations: Vec::new(),
         }
     }
 
