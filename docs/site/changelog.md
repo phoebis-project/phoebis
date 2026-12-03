@@ -90,7 +90,8 @@ the first release, 0.1.0.
   operator can read `evicted` on a recipe of a busy or parked agent.
 - The launch script on the claude.ai features page changed: its second run checks the file that it reads, it writes its
   shared env file and its CA bundle whole, and each start sets its state directory to mode `0700` and removes its own
-  names there ahead of its writes. Each user copies the script from the page again.
+  names there, and a link at one of its three shared files, ahead of its writes. Each user copies the script from the
+  page again.
 
 ## 0.2.0
 

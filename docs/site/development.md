@@ -514,15 +514,16 @@ a leaf under that CA. Loopback stubs play the router's download of that CA's cer
 address, a proxy that reaches a TLS stub under the CA, and a stand-in of the router's feature listener, which also
 answers on `::1`, at the download's port and at its own. The three states are a port where nothing listens, a proxy that
 answers the `CONNECT` with `403`, and a proxy whose upstream is down, and in each of them the script has to stop with
-the message of that state and print no other line. Five more cases show that a sound proxy gets the script as far as the
-client's start, that a fingerprint of another value stops the start at the compare, that an empty `ROUTER_KEY` stops it
-ahead of the fetch, that a `.curlrc` in the user's home leads no probe, and that a start sets a state directory that
-stood at mode `0755` to `0700`. One more shows that a redirect stops the start where one address family reaches the
-router and the other reaches another peer. Another shows that a redirect under `PRIVATE_HOSTS=no` names the family over
-which nothing answered, `ipv4` or `ipv6`, in a notice and still starts the client, and that a start whose two families
-reach the router prints the client's line alone. The script's curl calls read no `.curlrc`, so the test leads curl
-through a stand-in that adds the test's `--connect-to` rules and stops where they lack the rule that keeps a connection
-on loopback, and no connection leaves loopback.
+the message of that state and print no other line. Seven more cases show that a sound proxy gets the script as far as
+the client's start, that a fingerprint of another value stops the start at the compare, that an empty `ROUTER_KEY` stops
+it ahead of the fetch, that a `.curlrc` in the user's home leads no probe, that a start sets a state directory that
+stood at mode `0755` to `0700`, that a start writes nothing through a link at a name that carries its process id, and
+that a start puts the env file in place of a link at `claude-env.sh` that leads to a directory. One more shows that a
+redirect stops the start where one address family reaches the router and the other reaches another peer. Another shows
+that a redirect under `PRIVATE_HOSTS=no` names the family over which nothing answered, `ipv4` or `ipv6`, in a notice and
+still starts the client, and that a start whose two families reach the router prints the client's line alone. The
+script's curl calls read no `.curlrc`, so the test leads curl through a stand-in that adds the test's `--connect-to`
+rules and stops where they lack the rule that keeps a connection on loopback, and no connection leaves loopback.
 
 Under `PRIVATE_HOSTS=yes` the script meets stand-ins of `sudo`, `unshare`, `mount` and `setpriv`. The test stops ahead
 of its first case where the `PATH` it hands the script finds one of the four tools ahead of its stand-in, since a `sudo`
@@ -533,10 +534,11 @@ input, that the private hosts file holds the machine's lines less the two featur
 outside that road reads no file, that a start with the marker word beside a file outside the state directory stops and
 leaves the file unread and in place, that a file of another owner behind a link of the state file's form stops the start
 the same way, and that no variable of the calling shell makes the second run remove a file. The case of the other peer,
-and the sides of the notice's case where IPv6 reaches the router, need `::1` on the loopback interface, and the case of
-the private file needs a user namespace that the host grants to a user without privileges. On a host that lacks what it
-needs, each of the three prints one line and does not run. With `LAUNCH_SCRIPT_REQUIRE_NAMESPACE=1` in its environment,
-as the `Documentation` workflow sets it, the test fails where the case of the private file did not run.
+and the sides of the notice's case where IPv6 reaches the router, need `::1` on the loopback interface, the case of the
+private file needs a user namespace that the host grants to a user without privileges, and the case of a file of another
+owner needs a harness user that does not own `/etc/hostname`, as root does. Where a run lacks what one of the four
+needs, that case prints one line and does not run. With `LAUNCH_SCRIPT_REQUIRE_NAMESPACE=1` in its environment, as the
+`Documentation` workflow sets it, the test fails where the case of the private file did not run.
 
 ### Links to another product
 

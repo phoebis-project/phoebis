@@ -377,8 +377,8 @@ stop() { echo "phoebis: $1" >&2; exit 1; }
 # first run wrote: the exported variables, the umask and a set line with the file's own path and then the caller's
 # arguments. The run removes the file by that word and by no variable, since a variable the file restores could name
 # another file. The two inputs above decide whether a run reads the file, so no variable it inherited does. Ahead of
-# the read the run checks that the path names a state file of this user: a regular file named shell-env and digits in
-# a folder named phoebis, the file and the folder this user's own, which no other user of the machine can make.
+# the read the run checks that the path names a state file of this user: a regular file named shell-env.<digits> in a
+# folder named phoebis, the file and the folder this user's own, which no other user of the machine can make.
 entered=no
 if [ "$SETUP" = redirect ] && [ "$PRIVATE_HOSTS" = yes ] && [ "${1-}" = phoebis-private-hosts ]; then
   case ${2-} in
@@ -423,9 +423,12 @@ shell_umask=$(umask)
 umask 077
 mkdir -p "$state"
 # The mode closes the directory to each other user from here on, and it leaves each entry that stands. A link that
-# another user placed at one of this start's names while the directory stood open would take the start's write.
+# another user placed at one of this start's names while the directory stood open would take the start's write. A link
+# at one of the three shared names goes too: where it leads to a directory, mv would put the file into that directory
+# and leave the link.
 chmod 700 "$state"
 rm -f "$state/shell-env.$$" "$new_ca" "$new_env" "$new_bundle" "$head_file"
+for shared in "$ca" "$env_file" "$state/ca-bundle.pem"; do [ ! -L "$shared" ] || rm -f "$shared"; done
 trap 'rm -f "$new_ca" "$new_env" "$new_bundle" "$head_file" "$hosts" "$saved"' EXIT
 # Some shells run the exit trap for a signal only where the signal has a trap of its own.
 trap 'exit 1' HUP INT TERM
@@ -669,8 +672,9 @@ would reach each Bash command of the session as the shell's own value.
 Ahead of the fetch the script stops where `ROUTER_KEY` or `PHOEBIS_FEATURE_CA_SHA256` is empty or still reads its
 placeholder, where `SETUP` is neither `proxy` nor `redirect`, where `PRIVATE_HOSTS` is neither `no` nor `yes` under
 `SETUP=redirect`, and where `PLAN` is neither `max` nor `pro`. Under `PRIVATE_HOSTS=yes` it also stops there where the
-machine lacks `setpriv`, `sudo` or `unshare`, and where the namespace or the bind fails. An empty key would start the
-client with an empty token, and a client with a login of its own can then fall back to that login.
+machine lacks `setpriv`, `sudo` or `unshare`, where the namespace or the bind fails, and where a run behind the marker
+word `phoebis-private-hosts` names no state file of the user. An empty key would start the client with an empty token,
+and a client with a login of its own can then fall back to that login.
 
 The script keeps its files under `${XDG_STATE_HOME:-$HOME/.local/state}/phoebis`, readable by the user alone:
 `feature-ca.pem`, `claude-env.sh`, and `ca-bundle.pem` where two CAs share one file. Each start sets that directory to
@@ -682,15 +686,17 @@ process id in their names and go at each exit, so two starts at one time share n
 names a file, and under `PRIVATE_HOSTS=yes` two more: `hosts.<pid>`, the private hosts file at mode `0644`, and
 `shell-env.<pid>`, which the second run reads and removes as it starts. Behind the mode a start removes each of these
 names ahead of its writes, since a link that another user placed at one of them while the directory stood open would
-take the write. The start builds `claude-env.sh` and `ca-bundle.pem` whole under the names that carry its process id
-and moves them into place, as it moves the fetched CA to `feature-ca.pem`, so a session that reads one of them during a
-start reads the earlier file or the new one whole. Each curl call gives up after 10 seconds without a connection and
-after 30 seconds in all, so a name that leads to an address which drops packets does not hold the start for the
-system's own timeout. The probe through the proxy waits up to 15 seconds for its connection, past the proxy's ten
-seconds for its own, inside the same 30 seconds, so the proxy's `502` picks the stop where the router's address drops
-packets: measured against such an address, the script stopped after 10.0 seconds with `the proxy at {PROXY_URL} does
-not reach the router's feature listener`. Each curl call opens with `-q`, so curl reads no configuration file of the
-user, and a line of a `.curlrc` leads neither the fetch nor a probe along another road than the client's.
+take the write. It removes a link at `ca-bundle.pem`, `claude-env.sh` or `feature-ca.pem` too, since `mv` puts a file
+into the directory that such a link leads to and leaves the link. The start builds `claude-env.sh` and `ca-bundle.pem`
+whole under the names that carry its process id and moves them into place, as it moves the fetched CA to
+`feature-ca.pem`, so a session that reads one of them during a start reads the earlier file or the new one whole. Each
+curl call gives up after 10 seconds without a connection and after 30 seconds in all, so a name that leads to an address
+which drops packets does not hold the start for the system's own timeout. The probe through the proxy waits up to 15
+seconds for its connection, past the proxy's ten seconds for its own, inside the same 30 seconds, so the proxy's `502`
+picks the stop where the router's address drops packets: measured against such an address, the script stopped after 10.0
+seconds with `the proxy at {PROXY_URL} does not reach the router's feature listener`. Each curl call opens with `-q`, so
+curl reads no configuration file of the user, and a line of a `.curlrc` leads neither the fetch nor a probe along
+another road than the client's.
 
 ### The fetch, the compare and the check
 
@@ -734,7 +740,7 @@ script's order:
 
 | Message | What it means |
 | --- | --- |
-| `the second run's file is not this user's state file` | Under `SETUP=redirect` and `PRIVATE_HOSTS=yes`, the script was started with the second run's marker word by hand, or the file that the first run wrote was replaced. Behind a replaced file the next stop follows. |
+| `the second run's file is not this user's state file` | Under `SETUP=redirect` and `PRIVATE_HOSTS=yes`, the script was started with the second run's marker word by hand, or the file that the first run wrote was replaced. Behind a replaced file the stop `the private hosts file could not be put in place (exit 1)` follows. |
 | `ROUTER_KEY holds no key. Set it to the key the router's operator handed over` | The input is empty or still reads `<key>`. |
 | `PHOEBIS_FEATURE_CA_SHA256 holds no fingerprint. Set it to the operator's` | The input is empty or still reads `<fingerprint>`. |
 | `SETUP is neither proxy nor redirect` | The input holds another word. |

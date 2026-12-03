@@ -463,6 +463,34 @@ launch
 [[ "$(stat -c %a "$tmp/home/.local/state/phoebis")" == 700 ]] \
   || fail "a start left its state directory at mode $(stat -c %a "$tmp/home/.local/state/phoebis") (exit $status): $out"
 
+# A link that stood at a name of the start's own process id would take that name's first write. The shell that places
+# the link execs the script, which keeps its process id.
+fill SETUP proxy
+fill PROXY_URL "http://127.0.0.1:$good"
+fill PRIVATE_HOSTS no
+echo 'the file that the link leads to' > "$tmp/linked"
+status=0
+out=$(env -i HOME="$tmp/home" PATH="$tmp/bin:$PATH" sh -c 'ln -s "$1" "$2/check-head.$$" && exec sh "$3"' sh \
+  "$tmp/linked" "$tmp/home/.local/state/phoebis" "$tmp/launch.sh" 2>&1) || status=$?
+[[ "$out" == "the launch script started the client" ]] \
+  || fail "a start behind a link at its own check-head name did not reach the client's start (exit $status): $out"
+[[ "$(cat "$tmp/linked")" == 'the file that the link leads to' ]] \
+  || fail "a start wrote through a link at a name that carries its process id: $(cat "$tmp/linked")"
+
+# mv puts a file into the directory that a link at its target leads to and keeps the link, so a link that another user
+# placed at a shared name would decide where the env file lands.
+fill SETUP proxy
+fill PROXY_URL "http://127.0.0.1:$good"
+fill PRIVATE_HOSTS no
+mkdir "$tmp/linked-dir"
+rm -f "$tmp/home/.local/state/phoebis/claude-env.sh"
+ln -s "$tmp/linked-dir" "$tmp/home/.local/state/phoebis/claude-env.sh"
+launch
+[[ -f "$tmp/home/.local/state/phoebis/claude-env.sh" && ! -L "$tmp/home/.local/state/phoebis/claude-env.sh" ]] \
+  || fail "a start left a link at claude-env.sh that leads to a directory (exit $status): $out"
+[[ -z "$(ls -A "$tmp/linked-dir")" ]] \
+  || fail "a start moved its env file into the directory behind a link at claude-env.sh: $(ls -A "$tmp/linked-dir")"
+
 # sudo writes each command line it runs to the system's log, so the caller's arguments cross to the second run in the
 # saved file, and each has to reach the client as typed: an option, two blanks in a row with a quote, an empty one and a
 # line break.
