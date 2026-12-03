@@ -50,10 +50,13 @@ jobs:
       - id: decide
         env:
           EVENT: ${{ github.event_name }}
+          # The form's ranges and the length below read bytes on each runner, whatever its locale.
+          LC_ALL: C
           PRERELEASE: ${{ github.event.release.prerelease }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          version=$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\([^"]*\)"$/\1/p}' Cargo.toml)
+          # Cargo builds a manifest with CRLF line endings, so a carriage return at a line's end is dropped first.
+          version=$(sed -n -e 's/\r$//' -e '/^\[workspace\.package\]/,/^\[/{s/^version = "\([^"]*\)"$/\1/p}' Cargo.toml)
           if ! { [ -n "$version" ] && [ "$(printf '%s\n' "$version" | wc -l)" = 1 ]; }; then
             echo "Cargo.toml has no single workspace version"
             exit 1
@@ -66,6 +69,10 @@ jobs:
           form="^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-$part(\.$part)*)?\$"
           printf '%s' "$version" | grep -Eq "$form" \
             || { echo "Cargo.toml states a workspace version that is not X.Y.Z or X.Y.Z-suffix"; exit 1; }
+          # The publish job writes the version as an image tag, and a tag holds 128 bytes at most. The check stands
+          # behind the form, so a longer text of another form is refused for its form.
+          [ "${#version}" -le 128 ] \
+            || { echo "Cargo.toml states a version of more than 128 bytes, which an image tag cannot hold"; exit 1; }
           # The heading is compared as fixed text and never as a pattern: a line matches where it is the heading or
           # goes on behind it with a space. A carriage return at a line's end is dropped first, so a page with CRLF
           # line endings reads the same.
@@ -136,7 +143,8 @@ jobs:
         include: ${{ fromJSON(needs.guard.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     # A release pushes each platform's image by digest from here. A job's permissions cannot follow the event, so a
-    # pull request's build holds the scope on a path that never pushes.
+    # pull request's build holds the scope on a path that never pushes, and a pull request from a fork gets a read-only
+    # token whatever the job declares.
     permissions:
       contents: read
       packages: write
@@ -491,7 +499,7 @@ jobs:
           # directly ahead of the first write, so the job tags nothing for a release that is deleted, drafted, marked
           # again or moved. The seconds between the reads and the write stay open.
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" 2> /dev/null) \
-            || { echo "the release of '$EVENT_TAG' is gone"; exit 1; }
+            || { echo "the read of the release of '$EVENT_TAG' failed, or the release is gone"; exit 1; }
           [ "$(jq -r '.draft' <<< "$release")" = false ] \
             || { echo "the release of '$EVENT_TAG' is a draft again"; exit 1; }
           [ "$(jq -r '.tag_name' <<< "$release")" = "$EVENT_TAG" ] \
@@ -500,7 +508,7 @@ jobs:
             || { echo "the prerelease mark of the release '$EVENT_TAG' changed behind its publication"; exit 1; }
           tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$EVENT_TAG" 2> /dev/null) || tagged='{}'
           [ "$(jq -r '.sha // empty' <<< "$tagged")" = "$GITHUB_SHA" ] \
-            || { echo "the tag '$EVENT_TAG' no longer names the commit of this run"; exit 1; }
+            || { echo "the read of the tag '$EVENT_TAG' failed, or the tag no longer names the commit of this run"; exit 1; }
           docker buildx imagetools create "${args[@]}" "${refs[@]}"
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

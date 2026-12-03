@@ -644,8 +644,9 @@ its release build with the next dry run or release, and `Tests` covers it until 
    the release of a version with a suffix as a prerelease. Publishing it starts the workflow.
 4. On each event the workflow's guard refuses a workspace version that is not `X.Y.Z` or `X.Y.Z-suffix`, a number with a
    leading zero and a suffix with an empty part among them
-   (`Cargo.toml states a workspace version that is not X.Y.Z or X.Y.Z-suffix`). On a pull request and on a dry run it
-   refuses a changelog with no section for that version
+   (`Cargo.toml states a workspace version that is not X.Y.Z or X.Y.Z-suffix`). It refuses a version of that form past
+   128 bytes too (`Cargo.toml states a version of more than 128 bytes, which an image tag cannot hold`). On a pull
+   request and on a dry run it refuses a changelog with no section for that version
    (`docs/site/changelog.md has no '## {version}' section for the workspace version`), so the dry run of step 3 shows a
    missed heading before the release exists. On a release it refuses the release before anything builds when the tag has
    another form (`release tag '{TAG}' is not X.Y.Z or X.Y.Z-suffix`), differs from the workspace version

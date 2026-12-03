@@ -149,6 +149,15 @@ expect_output() {
   grep -Fqx -- "$2" "$tmp/output" || fail "$1 wrote no line $2"
 }
 
+# FAIL <case> where $tmp/block.log holds no line equal to <line>. The log goes to the error stream ahead of the FAIL
+# line, since a run on a runner shows nothing else of the block's output.
+expect_log() {
+  if ! grep -Fqx -- "$2" "$tmp/block.log"; then
+    cat "$tmp/block.log" >&2
+    fail "$1 printed no line $2"
+  fi
+}
+
 # The job publish of the version 0.1.0 under the image name that the guard derives from run_block's repository, the hex
 # digests of the run's two members, the tags that the job writes for that version and run_commit, the run's commit,
 # which the release's tag names. The name holds the registry's host because buildx prints the reference of an absent tag
@@ -297,6 +306,25 @@ expect_status "a dispatch of 0.1.0-rc-1" 0
 tree=$(new_tree 0.1.0-1-rc 0.1.0-1-rc)
 run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
 expect_status "a dispatch of 0.1.0-1-rc" 0
+
+# The publish job writes the version as an image tag, which holds 128 bytes at most. Each stop of the step ends with
+# status 1, so the case of 129 bytes reads the length's own line too.
+printf -v letters '%*s' 122 ''
+letters=${letters// /a}
+tree=$(new_tree "0.1.0-${letters}a" "0.1.0-${letters}a")
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
+expect_status "a dispatch of a version of 129 bytes" 1
+expect_log "a dispatch of a version of 129 bytes" \
+  "Cargo.toml states a version of more than 128 bytes, which an image tag cannot hold"
+tree=$(new_tree "0.1.0-$letters" "0.1.0-$letters")
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
+expect_status "a dispatch of a version of 128 bytes" 0
+
+tree=$(new_tree 0.1.0 0.1.0)
+printf '[workspace.package]\r\nversion = "0.1.0"\r\n' > "$tree/Cargo.toml"
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch
+expect_status "a dispatch over a Cargo.toml with CRLF line endings" 0
+expect_output "a dispatch over a Cargo.toml with CRLF line endings" version=0.1.0
 
 # The job publish requires the archive of each target of the guard's matrix ahead of the tags. The block runs in an
 # empty directory beside assets/, since its step takes no working-directory: a block that read the archives by a path
