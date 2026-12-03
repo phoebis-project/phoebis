@@ -2,11 +2,12 @@
 # Takes the run block of one step out of .github/workflows/release.yml as the file holds it and runs it under bash -e
 # against a throwaway tree, with the event's values in its environment and a GITHUB_OUTPUT file of its own. The cases
 # pin the refusals of the release arm of the guard's step, which no run short of a release reaches, and the changelog
-# section check of its other arm, which no run over the real tree can fail, since the real changelog holds the
-# version's section. The cases of the job publish pin the checks ahead of its tags, which no run short of a release
-# reaches either. A step is selected by its id or by a text of its block, so no step needs an id for a case. The yaml
-# module of python3 reads the workflow where it loads, and yq otherwise, since a host or a runner image can hold one of
-# the two alone.
+# section check of its other arm, which no run over the real tree can fail, since the real changelog holds the version's
+# section. The cases of the version's form pin which versions the guard's step refuses for their form and which it
+# admits, where a run over the real tree reads its one version alone. The cases of the job publish pin the checks ahead
+# of its tags, which no run short of a release reaches either. A step is selected by its id or by a text of its block,
+# so no step needs an id for a case. The yaml module of python3 and yq each read the workflow where the host holds them,
+# yq only in the dialect whose strenv the filters read, and a host that holds both reads each block through both.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -15,12 +16,20 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL $1" >&2; exit 1; }
 
-# Prints the run block of one step of a job. The selector is the step's id, or ~<text> for the one run block of the
-# job that holds the text. Fails where the job holds no such block or more than one.
-block() {
+# The readers that this host holds. yq is one where it speaks the dialect of github.com/mikefarah/yq, whose strenv the
+# filters below read their values through: a jq wrapper of the same name, such as the one that Debian's package
+# installs, has no strenv, so it reads nothing here. Where the host holds both, each block is read through both, so a
+# yq filter that selects another block or none stops the run on a host whose python3 loads the module too.
+arms=
+if python3 -I -c 'import yaml' 2> /dev/null; then arms=module; fi
+if command -v yq > /dev/null && [ "$(probe=ok yq -n 'strenv(probe)' 2> /dev/null)" = ok ]; then
+  arms=${arms:+$arms and }yq
+fi
+[ -n "$arms" ] || fail "neither the yaml module of python3 nor a yq that reads strenv reads the workflow"
+
+block_module() {
   local job=$1 step=$2
-  if python3 -I -c 'import yaml' 2> /dev/null; then
-    python3 -I - "$workflow" "$job" "$step" <<'PY'
+  python3 -I - "$workflow" "$job" "$step" <<'PY'
 import sys
 
 import yaml
@@ -36,21 +45,37 @@ if len(blocks) != 1:
     sys.exit(f"{file}: the job {job} holds {len(blocks)} run blocks for {step}")
 sys.stdout.write(blocks[0])
 PY
-  elif command -v yq > /dev/null; then
-    # The values reach yq through the environment, so no text of a selector is read as part of the expression. A step
-    # with no run is left out ahead of contains, since the manual does not say what contains answers for a null.
-    local filter count
-    if [[ $step == "~"* ]]; then
-      filter='select(has("run")) | select(.run | contains(strenv(text)))'
-    else
-      filter='select(has("run") and .id == strenv(step))'
-    fi
-    count=$(job=$job step=$step text=${step:1} yq "[.jobs[strenv(job)].steps[] | $filter] | length" "$workflow")
-    [ "$count" = 1 ] || fail "$workflow: the job $job holds $count run blocks for $step"
-    job=$job step=$step text=${step:1} yq ".jobs[strenv(job)].steps[] | $filter | .run" "$workflow"
+}
+
+block_yq() {
+  local job=$1 step=$2
+  # The values reach yq through the environment, so no text of a selector is read as part of the expression. A step
+  # with no run is left out ahead of contains, since the manual does not say what contains answers for a null.
+  local filter count
+  if [[ $step == "~"* ]]; then
+    filter='select(has("run")) | select(.run | contains(strenv(text)))'
   else
-    fail "neither the yaml module of python3 nor yq reads the workflow"
+    filter='select(has("run") and .id == strenv(step))'
   fi
+  count=$(job=$job step=$step text=${step:1} yq "[.jobs[strenv(job)].steps[] | $filter] | length" "$workflow")
+  [ "$count" = 1 ] || fail "$workflow: the job $job holds $count run blocks for $step"
+  job=$job step=$step text=${step:1} yq ".jobs[strenv(job)].steps[] | $filter | .run" "$workflow"
+}
+
+# Prints the run block of one step of a job. The selector is the step's id, or ~<text> for the one run block of the
+# job that holds the text. Fails where the job holds no such block or more than one.
+block() {
+  local job=$1 step=$2 by_module by_yq
+  case $arms in
+    module) block_module "$job" "$step" ;;
+    yq) block_yq "$job" "$step" ;;
+    *)
+      by_module=$(block_module "$job" "$step")
+      by_yq=$(block_yq "$job" "$step")
+      [ "$by_module" = "$by_yq" ] || fail "the two readers differ on the block $step of the job $job"
+      printf '%s\n' "$by_module"
+      ;;
+  esac
 }
 
 # Makes a throwaway tree and prints its path: a Cargo.toml whose [workspace.package] states the version, and a
@@ -93,10 +118,10 @@ expect_output() {
   grep -Fqx -- "$2" "$tmp/output" || fail "$1 wrote no line $2"
 }
 
-# The job publish of the version 0.1.0 under the image name that the guard derives from run_block's repository, the
-# hex digests of the run's two members and the tags that the job writes for that version. The name holds the
-# registry's host, since buildx prints an absent tag's reference normalized, which reads as the block wrote it only for
-# a name with a host.
+# The job publish of the version 0.1.0 under the image name that the guard derives from run_block's repository, the hex
+# digests of the run's two members, the tags that the job writes for that version and run_commit, the run's commit,
+# which the release's tag names. The name holds the registry's host because buildx prints the reference of an absent tag
+# in its normalized form, and that form equals the block's own text only for a name with a host.
 image=ghcr.io/example-owner/example
 amd64_member=1111111111111111111111111111111111111111111111111111111111111111
 arm64_member=2222222222222222222222222222222222222222222222222222222222222222
@@ -106,10 +131,10 @@ $image:latest
 $image:sha-0123456"
 run_commit=0123456789abcdef0123456789abcdef01234567
 
-# Makes the directory of one case of the job publish and prints its path: digests/ with one empty file per member of
-# the run's list, named by the member's hex digest, registry/ in the layout that the stand-in for docker reads, with
-# the two members, an empty tags/ and no tag, and assets/, which is empty. It also writes github/ in the layout that
-# the stand-in for gh reads, with the release and its tag as published: release.json as
+# Makes the directory of one case of the job publish and prints its path: digests/ with one empty file per member of the
+# run's list, named by the member's hex digest, registry/ in the layout that the stand-in for docker reads, with the two
+# members, an empty tags/ and no tag, and assets/, which is empty. It also writes github/ in the layout that the
+# stand-in for gh reads, with the release and its tag as published: release.json as
 # {"draft":false,"prerelease":false,"tag_name":"0.1.0"} and tag.json with the run's commit.
 new_publish_case() {
   local dir
@@ -277,9 +302,9 @@ run_tag_step "$dir"
 expect_status "a publish whose read of the version tag fails" 1
 expect_tags_unmoved "a publish whose read of the version tag fails" "$dir"
 
-# The release and its tag can change while the run builds, so the job reads both again directly ahead of the tags.
-# The case "a publish with no version tag in the registry" above has each answer as published, and each case below
-# changes one answer, so that its own stop alone can end it.
+# The release and its tag can change while the run builds, so the job reads both again directly ahead of the tags. The
+# case "a publish with no version tag in the registry" above has each answer as published, and each case below changes
+# one answer, so that its own stop alone can end it.
 dir=$(new_publish_case)
 rm "$dir/github/release.json"
 run_tag_step "$dir"
@@ -315,3 +340,5 @@ rm "$dir/github/tag.json"
 run_tag_step "$dir"
 expect_status "a publish whose tag is gone" 1
 expect_tags_unmoved "a publish whose tag is gone" "$dir"
+
+echo "release-workflow: ok (${arms/module/python3 yaml})"
