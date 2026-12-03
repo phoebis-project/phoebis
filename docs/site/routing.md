@@ -682,8 +682,8 @@ account, and the decision reads held for the reset. The wait runs to the later o
 the 429 set, so the request does not select again on a cooling account, and it holds only when that later instant falls
 within the bound and the request's own deadline. It holds only where the pinned account can serve once that instant has
 passed. An account that is paused, not ready or deleted, one whose budget is unknown and one that another obstacle holds
-past that instant send the request to the move or to the pool's answer at once, and the overage of a pool under `never`,
-which ends at the reset, keeps the wait. The router has to know the sibling's allowance: an API-key account or a
+past that instant send the request to the move or to the pool's answer at once, and an overage of a pool under `never`
+that ends by that instant keeps the wait. The router has to know the sibling's allowance: an API-key account or a
 usage-based seat has no plan window to spend, and any other sibling needs a reading of each of those windows, from a
 head, the poll or the windows kept across restarts, carried forward as the windows passage says. A sibling with none
 stays out of the choice. Under `prefer_plan` a sibling in overage does not receive a spent pin, since the overage move
