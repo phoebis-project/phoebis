@@ -347,7 +347,7 @@ mod tests {
             "tools": [{"name": "a", "input_schema": {"type": "object", "cache_control": {"type": "ephemeral"}}}],
             "messages": [{"role": "user", "content": "hi", "cache_control": {"type": "ephemeral"}}],
         }));
-        // The members that read where the markers stand.
+        // `static_marks` and `system_marker_places` read the static markers, which this case does not compare.
         let marked = Chains {
             static_marks: Vec::new(),
             system_marker_places: Vec::new(),
