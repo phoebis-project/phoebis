@@ -33,7 +33,8 @@ The other scripts:
   run. A run that holds several views starts one runner per view side by side and prints each view's lines together.
   `SMOKE_JOBS` caps the runners, one per core by default, and `SMOKE_JOBS=1` keeps the run in one process.
 - `npm run sync-mock` regenerates the mock's fixture module from the admin fixtures (see below).
-- `npm test` builds the test bundle and runs the unit tests under `test/`.
+- `npm test` type checks the TypeScript files under `smoke/` and `test/`, builds the test bundle and runs the unit tests
+  under `test/`.
 
 Node 26 or later, and npm 9 or newer (`.nvmrc` and the `engines` field say so). The dependency list is React 18,
 react-router-dom 7, and Recharts. The styling is plain CSS with custom properties.
