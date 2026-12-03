@@ -119,8 +119,8 @@ export function DashboardPage() {
   }, [o]);
   const hours = o ? hoursCovered(o, overview.fetchedAt) : null;
   const costTile = useMemo(() => (o ? costTileOf(unit, o, reading, hours) : null), [hours, o, reading, unit]);
-  const accountsFailure = failedFirst(accounts) ? <ErrorState title="Could not load the accounts" body={accounts.error} retry={accounts.reload} /> : null;
-  const ringFailure = accountsFailure ?? (failedFirst(settings) ? <ErrorState title="Could not load the settings" body={settings.error} retry={settings.reload} /> : null);
+  const accountsFailure = failedFirst(accounts) ? <ErrorState title="Could not load the accounts" body={accounts.error} retry={() => void accounts.reload()} /> : null;
+  const ringFailure = accountsFailure ?? (failedFirst(settings) ? <ErrorState title="Could not load the settings" body={settings.error} retry={() => void settings.reload()} /> : null);
   const ringUnpriced = reading.failure?.unpriced ? reading.failure.text : null;
   const overviewFailed = failedFirst(overview);
   const asOf = asOfLine(
@@ -136,15 +136,15 @@ export function DashboardPage() {
     now,
   );
   const retrySessions = () => {
-    if (overviewFailed) overview.reload();
-    if (failedFirst(sessions)) sessions.reload();
+    if (overviewFailed) void overview.reload();
+    if (failedFirst(sessions)) void sessions.reload();
   };
 
   return (
     <div className="stack">
       <AttentionLine items={attention.items} error={attention.error} loadedAt={attention.loadedAt} now={now} refresh={refreshAttention} />
       {overviewFailed ? (
-        <ErrorState title="Could not load the 24-hour figures" body={overview.error} retry={overview.reload} />
+        <ErrorState title="Could not load the 24-hour figures" body={overview.error} retry={() => void overview.reload()} />
       ) : (
         <div className="stat-grid stat-grid--day">
           <StatTile label="Requests, 24h" value={o ? fmtInt(o.requests24h) : null} note={o && hours !== null ? `${(o.requests24h / hours).toFixed(1)} per hour` : null} spark={sparks.requests} title="Requests the router asked an account for. The refused requests are in the Refused tile." color={ink.series[0]} />
@@ -458,7 +458,7 @@ function SessionsSummary({ activePins, busGaps, expired, keepalive, now, recipes
         <span className="stat__value">{activePins}</span>
         <span className="stat__note">active pins across {new Set(sessions.filter((p) => p.pinned).map((p) => p.accountId)).size} accounts</span>
       </div>
-      {recipesFailed && <ReadNotice className="sess-summary__notice" error={recipes.error} name="recipes" retry={recipes.reload} />}
+      {recipesFailed && <ReadNotice className="sess-summary__notice" error={recipes.error} name="recipes" retry={() => void recipes.reload()} />}
       <dl className="sess-summary__grid">
         {SUMMARY_FIGURES.map(([label, key]) => (
           <div key={key}>
@@ -488,7 +488,7 @@ function KeepaliveEngine({ busGaps, expired, now, read }: { busGaps: boolean; ex
   return (
     <section className="sess-summary__engine">
       <h3 className="section-title">Engine caps</h3>
-      {failed && <ReadNotice className="sess-summary__notice" error={read.error} name="keepalive overview" retry={read.reload} />}
+      {failed && <ReadNotice className="sess-summary__notice" error={read.error} name="keepalive overview" retry={() => void read.reload()} />}
       <dl className="sess-summary__caps">
         <div>
           <dt>Sessions</dt>

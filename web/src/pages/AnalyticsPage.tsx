@@ -549,8 +549,8 @@ export function AnalyticsPage() {
   const retry = () => {
     setNow(clock.now());
     setGeneration((g) => g + 1);
-    budgets.reload();
-    costSettings.reload();
+    void budgets.reload();
+    void costSettings.reload();
   };
   // The memos below key on a read's current answer through a local, since the hooks lint takes a `.current` in a
   // dependency list for a ref's.
@@ -814,7 +814,7 @@ export function AnalyticsPage() {
                 subtitle={sentences(['Answers the upstream refused in range, by model and category, each a request that succeeded', refusalCategories.current === null ? null : `${plural(refusalCategories.current.fallbacks, 'request')} presented a fallback token`, ignoredNote('refusals', inForce)])}
               >
                 {refusalCategories.error !== null ? (
-                  <ErrorState title="Could not load refusals by category" body={refusalCategories.error} retry={refusalCategories.reload} />
+                  <ErrorState title="Could not load refusals by category" body={refusalCategories.error} retry={() => void refusalCategories.reload()} />
                 ) : refusalCategories.current === null ? (
                   <Skeleton height={90} />
                 ) : (

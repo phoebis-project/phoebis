@@ -141,10 +141,10 @@ export function GuardrailsPage(): JSX.Element {
   const stampOf = (g: Guardrail): { at: string; word: string } | null => (filters.sort === 'created' ? { at: g.createdAt, word: 'created' } : filters.sort === 'updated' ? { at: g.updatedAt, word: 'updated' } : null);
 
   const reload = () => {
-    guardrails.reload();
-    counts.reload();
-    pools.reload();
-    keys.reload();
+    void guardrails.reload();
+    void counts.reload();
+    void pools.reload();
+    void keys.reload();
   };
   const run = useRun(reload);
 
@@ -155,7 +155,7 @@ export function GuardrailsPage(): JSX.Element {
   );
   const body = !list
     ? guardrails.error
-      ? <ErrorRow colSpan={7} error={guardrails.error} errorTitle="Could not load the guardrails" retry={guardrails.reload} />
+      ? <ErrorRow colSpan={7} error={guardrails.error} errorTitle="Could not load the guardrails" retry={() => void guardrails.reload()} />
       : [0, 1].map((i) => row(<Skeleton />, i))
     : list.length === 0
       ? row(

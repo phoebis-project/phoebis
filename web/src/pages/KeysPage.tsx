@@ -179,7 +179,7 @@ export function KeysPage() {
   const lifetimeTile = totals ? sumTileOf(unit, totals.lifetime, reading) : null;
   const named = namedCostLabel(unit);
 
-  const run = useRun(keys.reload);
+  const run = useRun(() => void keys.reload());
 
   return (
     <PopoverHost.Provider value={host}>
@@ -196,9 +196,9 @@ export function KeysPage() {
             intervalMs,
             onIntervalChange: setIntervalMs,
             onRefresh: () => {
-              keys.reload();
-              pools.reload();
-              settings.reload();
+              void keys.reload();
+              void pools.reload();
+              void settings.reload();
             },
             paused: pauseCause,
             refreshTitle: 'Reads the list again now',
@@ -264,7 +264,7 @@ export function KeysPage() {
                 <tbody>
                   {!keys.data
                     ? keys.error
-                      ? <ErrorRow colSpan={8} error={keys.error} errorTitle="Could not load the keys" retry={keys.reload} />
+                      ? <ErrorRow colSpan={8} error={keys.error} errorTitle="Could not load the keys" retry={() => void keys.reload()} />
                       : <SkeletonRows count={3} colSpan={8} />
                     : ordered.map((k) => {
                         const captureHours = effectiveCaptureHours(k, poolById.get(k.poolId) ?? null);
@@ -392,19 +392,19 @@ export function KeysPage() {
           onClose={() => setDialog(null)}
           onReload={() => {
             setDialog(null);
-            keys.reload();
+            void keys.reload();
           }}
           pools={poolList}
           existingIds={keyIds}
           onCreated={(c) => {
             setDialog(null);
             setCreated({ key: c, title: 'Key created' });
-            keys.reload();
+            void keys.reload();
           }}
           onUpdated={() => {
             setDialog(null);
             notify('Key saved');
-            keys.reload();
+            void keys.reload();
           }}
         />
         <SecretDialog secret={created?.key.secret ?? null} title={created?.title ?? 'Key created'} onClose={() => setCreated(null)}>

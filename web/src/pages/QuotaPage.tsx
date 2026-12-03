@@ -67,7 +67,9 @@ export function QuotaPage() {
   const total = subscriptions.length;
   const attention = [...snapById.values()].filter((s) => Boolean(s.error) || needsAttention(s.poll)).length;
 
-  const reload = () => accounts.reload();
+  const reload = () => {
+    void accounts.reload();
+  };
   // The route reads through the poll's path, so a refresh inside the account's hold changes nothing.
   const refreshHint = 'reads the endpoint now unless the account is backing off, and records the reading as the scheduled poll does';
   const refreshAll = async () => {

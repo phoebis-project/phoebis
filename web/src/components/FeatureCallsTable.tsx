@@ -183,7 +183,7 @@ export function FeatureCallsTable({
                 <tr className="table__detail">
                   <td colSpan={COLUMNS}>
                     {calls.error ? (
-                      <ErrorState title="Could not load the feature calls" body={calls.error} retry={calls.reload} />
+                      <ErrorState title="Could not load the feature calls" body={calls.error} retry={() => void calls.reload()} />
                     ) : filtered ? (
                       <EmptyState title="No feature calls match" body="Widen the range or clear a filter." />
                     ) : (

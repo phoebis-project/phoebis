@@ -438,13 +438,13 @@ export function useQueryFilters<F>(codec: Codec<F>, options: { keep?: readonly s
       const value = searchParams.get(name);
       if (value !== null) params.set(name, value);
     }
-    navigate(addressTo(location.hash, location.pathname, params), { flushSync: true, replace: true });
+    void navigate(addressTo(location.hash, location.pathname, params), { flushSync: true, replace: true });
   };
   // An effect's write: `replace` flushes at once, which React cannot do inside an effect. It writes the codec's keys
   // alone, since a kept parameter could restore the one-shot parameter an effect drops in the same commit.
   const replaceLater = useCallback(
     (next: F) => {
-      navigate(addressTo(location.hash, location.pathname, codec.toParams(next)), { replace: true });
+      void navigate(addressTo(location.hash, location.pathname, codec.toParams(next)), { replace: true });
     },
     [codec, location.hash, location.pathname, navigate],
   );
@@ -464,7 +464,7 @@ export function useHashSection<T extends string>(sections: readonly { id: T }[],
     return sections.find((s) => s.id === id)?.id ?? fallback;
   }, [fallback, location.hash, sections]);
   const choose = (id: T) => {
-    navigate({ hash: `#${id}`, pathname: location.pathname, search: location.search }, { replace: true });
+    void navigate({ hash: `#${id}`, pathname: location.pathname, search: location.search }, { replace: true });
     document.scrollingElement?.scrollTo?.({ top: 0 });
   };
   return [shown, choose];

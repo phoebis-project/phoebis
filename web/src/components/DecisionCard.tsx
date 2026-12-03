@@ -60,7 +60,7 @@ export function DecisionCard({ now, onWiden, row }: { now: number; onWiden: (lin
   if (failedFirst(loaded)) {
     return (
       <div className="decision-card">
-        <ErrorState title="Could not load the record" body={loaded.error} retry={loaded.reload} />
+        <ErrorState title="Could not load the record" body={loaded.error} retry={() => void loaded.reload()} />
       </div>
     );
   }

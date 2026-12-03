@@ -233,8 +233,8 @@ export function MeterPage(): JSX.Element {
             intervalMs,
             onIntervalChange: setIntervalMs,
             onRefresh: () => {
-              accounts.reload();
-              read.reload();
+              void accounts.reload();
+              void read.reload();
             },
             paused: pauseCause,
             refreshTitle: 'Reads the windows again now',

@@ -67,7 +67,7 @@ export function RoutingLogPage() {
   if (opened.for !== pageKey) setOpened({ for: pageKey, ids: new Set() });
   const open = opened.for === pageKey ? opened.ids : new Set<string>();
   const toggle = (id: string) => setOpened((o) => ({ for: pageKey, ids: toggled(o.for === pageKey ? o.ids : new Set(), id) }));
-  const widen = (link: LogLink) => navigate(logHref(link));
+  const widen = (link: LogLink) => void navigate(logHref(link));
   // The last hour ends where the list was loaded, so a cursor page is read against the window its cursor came from.
   // Refresh moves the end to now.
   const [loadedAt, setLoadedAt] = useState(() => clock.now());
@@ -115,8 +115,8 @@ export function RoutingLogPage() {
     resetPaging();
     setFollowed(null);
     setLoadedAt(clock.now());
-    log.reload();
-    settings.reload();
+    void log.reload();
+    void settings.reload();
   };
 
   const now = clock.now();
@@ -212,7 +212,7 @@ export function RoutingLogPage() {
                 {!log.loading &&
                   rows.length === 0 &&
                   (error ? (
-                    <ErrorRow colSpan={9} error={error} errorTitle="Could not load the routing log" retry={log.reload} />
+                    <ErrorRow colSpan={9} error={error} errorTitle="Could not load the routing log" retry={() => void log.reload()} />
                   ) : (
                     <tr>
                       <td colSpan={9}>

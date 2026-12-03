@@ -48,7 +48,7 @@ export function CatalogDialog({ accountId, label, now, onClose, open }: { accoun
           disabled={read.loading}
           onClick={() => {
             refreshNext.current = true;
-            read.reload();
+            void read.reload();
           }}
         >
           Refresh

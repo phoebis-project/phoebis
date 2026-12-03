@@ -22,7 +22,7 @@ export function useAddressEdit<T extends { id: string }>(items: readonly T[] | n
     const group = params.get(GROUP_PARAM);
     params.delete(EDIT_PARAM);
     params.delete(GROUP_PARAM);
-    navigate(addressTo(location.hash, location.pathname, params), { replace: true });
+    void navigate(addressTo(location.hash, location.pathname, params), { replace: true });
     const item = items.find((x) => x.id === edit);
     if (!item) {
       notify(`${noun} ${edit} not found`);

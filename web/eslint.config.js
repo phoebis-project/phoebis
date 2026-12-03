@@ -37,4 +37,26 @@ export default defineConfig([
     ],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },
+  // The type-aware rules whose findings are code that misbehaves at run time, such as a promise that nothing awaits or
+  // catches. The parser reads each file through the project that type checks it, since the files under smoke and test
+  // stand in tsconfig.test.json and the others in tsconfig.json.
+  {
+    files: ['api-reference/**/*.ts', 'smoke/**/*.{ts,tsx}', 'src/**/*.{ts,tsx}', 'test/**/*.ts'],
+    languageOptions: {
+      parserOptions: { project: ['./tsconfig.json', './tsconfig.test.json'], tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      '@typescript-eslint/await-thenable': 'error',
+      '@typescript-eslint/no-array-delete': 'error',
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-for-in-array': 'error',
+      '@typescript-eslint/no-implied-eval': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/no-unsafe-unary-minus': 'error',
+      '@typescript-eslint/require-array-sort-compare': 'error',
+      '@typescript-eslint/restrict-plus-operands': 'error',
+      '@typescript-eslint/restrict-template-expressions': 'error',
+      '@typescript-eslint/return-await': 'error',
+    },
+  },
 ]);

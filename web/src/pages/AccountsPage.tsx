@@ -73,7 +73,7 @@ export function AccountsPage() {
   const { notify } = useSession();
   const refresh = () => {
     setGeneration((g) => g + 1);
-    accounts.reload();
+    void accounts.reload();
   };
 
   // The row that this page's delete removed, by its id and its revision, and whether the address has left that id. A
@@ -128,7 +128,7 @@ export function AccountsPage() {
     const from = clock.now();
     let timer = 0;
     const step = () => {
-      if (!reread.current.paused && !reread.current.loading) reread.current.reload();
+      if (!reread.current.paused && !reread.current.loading) void reread.current.reload();
       if (clock.now() - from < FIRST_READING_FOR_MS) timer = clock.setTimeout(step, FIRST_READING_EVERY_MS);
     };
     timer = clock.setTimeout(step, FIRST_READING_EVERY_MS);
@@ -139,13 +139,24 @@ export function AccountsPage() {
   // any other id the list lacks keeps its URL for the note.
   const first = loaded?.find((a) => list.includes(a)) ?? loaded?.[0];
   useEffect(() => {
-    if (accountId === undefined && first !== undefined) navigate(accountAt(location, first.id), { replace: true });
+    if (accountId === undefined && first !== undefined) void navigate(accountAt(location, first.id), { replace: true });
   }, [accountId, first, location, navigate]);
   // A delete's and a pairing's moves wait for the list read, so each reads where the operator stands once the read has
   // answered: an account opened or a filter changed in between stands.
   const here = useLatest({ accountId, location });
   const leaveDeleted = (id: string) => {
-    if (here.current.accountId === id) navigate('/accounts');
+    if (here.current.accountId === id) void navigate('/accounts');
+  };
+  const paired = async (preview: PairingPreview, confirmed: PairingConfirmed) => {
+    const start = pairing?.start ?? null;
+    // The account open at the confirm. Behind the read the page moves only while the operator still stands there,
+    // or from the bare address of an empty registry.
+    const from = here.current.accountId;
+    setPairing(null);
+    notify(`Paired ${preview.email}`);
+    if (confirmed.firstPollInFlight) setAwaiting({ id: confirmed.accountId, listed: false });
+    await accounts.reload();
+    if (start !== null && 'id' in start && (from === undefined || here.current.accountId === from)) void navigate(accountAt(here.current.location, start.id));
   };
 
   return (
@@ -172,7 +183,7 @@ export function AccountsPage() {
               ? accounts.error
                 ? (
                     <li>
-                      <ErrorState title="Could not load the accounts" body={accounts.error} retry={accounts.reload} />
+                      <ErrorState title="Could not load the accounts" body={accounts.error} retry={() => void accounts.reload()} />
                     </li>
                   )
                 : [0, 1, 2].map((i) => (
@@ -236,7 +247,7 @@ export function AccountsPage() {
             // An OAuth account is written when its pairing confirms, so there is nothing to reload yet.
             if (done.kind === 'oauth') setPairing({ start: { id: done.id, session: done.session }, label: done.label, repair: false });
             else {
-              accounts.reload();
+              void accounts.reload();
               notify('API key added');
             }
           }}
@@ -244,17 +255,7 @@ export function AccountsPage() {
         <PairingDialog
           pairing={pairing}
           onClose={() => setPairing(null)}
-          onPaired={async (preview, confirmed) => {
-            const start = pairing?.start ?? null;
-            // The account open at the confirm. Behind the read the page moves only while the operator still stands there,
-            // or from the bare address of an empty registry.
-            const from = here.current.accountId;
-            setPairing(null);
-            notify(`Paired ${preview.email}`);
-            if (confirmed.firstPollInFlight) setAwaiting({ id: confirmed.accountId, listed: false });
-            await accounts.reload();
-            if (start !== null && 'id' in start && (from === undefined || here.current.accountId === from)) navigate(accountAt(here.current.location, start.id));
-          }}
+          onPaired={(preview, confirmed) => void paired(preview, confirmed)}
         />
       </div>
     </PopoverHost.Provider>
@@ -363,7 +364,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
     try {
       const answer = await action();
       onToast(typeof done === 'string' ? done : done(answer));
-      if (next === undefined) onChanged();
+      if (next === undefined) void onChanged();
       else {
         await onChanged();
         next();
@@ -410,12 +411,12 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
   };
   const cancelLabel = () => {
     setEditing(false);
-    if (labelRefused?.stale) onChanged();
+    if (labelRefused?.stale) void onChanged();
     setLabelRefused(null);
   };
   const cancelEnd = () => {
     setEndForm(null);
-    if (endRefused?.stale) onChanged();
+    if (endRefused?.stale) void onChanged();
     setEndRefused(null);
   };
   // The two editors' refusal callouts. A stale one offers Reload, the editor's Cancel, which reads the lists again.
@@ -712,12 +713,12 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
             error={allowance.error ?? settings.error}
             holder={account}
             onRetry={() => {
-              allowance.reload();
-              settings.reload();
+              void allowance.reload();
+              void settings.reload();
             }}
             week={week}
           />
-          <DriftCard accountId={account.id} answer={drift.data} error={drift.error} onRetry={drift.reload} />
+          <DriftCard accountId={account.id} answer={drift.data} error={drift.error} onRetry={() => void drift.reload()} />
         </div>
       )}
 
@@ -839,8 +840,8 @@ function DeleteAccountDialog({ account, onClose, onDelete, open }: { account: Ac
   const uses = pools.current !== null && keys.current !== null ? accountUses(account.id, pools.current, keys.current) : null;
   const error = pools.error ?? keys.error;
   const retry = () => {
-    if (pools.error !== null) pools.reload();
-    if (keys.error !== null) keys.reload();
+    if (pools.error !== null) void pools.reload();
+    if (keys.error !== null) void keys.reload();
   };
   return (
     <ConfirmDialog
@@ -1312,15 +1313,15 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
             Cancel
           </Button>
           {step === 1 ? (
-            <Button variant="primary" disabled={!session || !callback.trim() || busy || expired} onClick={submit}>
+            <Button variant="primary" disabled={!session || !callback.trim() || busy || expired} onClick={() => void submit()}>
               {busy ? 'Checking…' : 'Submit'}
             </Button>
           ) : sealed ? (
-            <Button variant="danger" disabled={busy} onClick={disconnect}>
+            <Button variant="danger" disabled={busy} onClick={() => void disconnect()}>
               Disconnect
             </Button>
           ) : (
-            <Button variant="primary" disabled={busy} onClick={confirm}>
+            <Button variant="primary" disabled={busy} onClick={() => void confirm()}>
               {busy ? 'Saving…' : 'Confirm'}
             </Button>
           )}

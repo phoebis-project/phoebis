@@ -148,7 +148,7 @@ export function SettingsPage() {
   const s = settings.data;
   const snippet = snippetFor(setup, s?.listeners ?? null, s?.features ?? null);
   const featureSetup = setup !== 'base';
-  const settingsPending = settings.error ? <ErrorState title="Could not load the settings" body={settings.error} retry={settings.reload} /> : <Skeleton height={60} />;
+  const settingsPending = settings.error ? <ErrorState title="Could not load the settings" body={settings.error} retry={() => void settings.reload()} /> : <Skeleton height={60} />;
 
   return (
     <div className="settings">

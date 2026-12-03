@@ -295,8 +295,8 @@ export function PoolsPage() {
     } catch (e) {
       notify(e instanceof ApiError && e.status === 409 ? 'Move or revoke its keys first' : messageOf(e));
     }
-    pools.reload();
-    keys.reload();
+    void pools.reload();
+    void keys.reload();
   };
   // `useAsync` keeps the last list through a reload and after a failed one, so the read's state decides rather than the
   // list: during a refresh the old list lacks the key just created, and a failed refresh leaves it standing.
@@ -330,11 +330,11 @@ export function PoolsPage() {
             intervalMs,
             onIntervalChange: setIntervalMs,
             onRefresh: () => {
-              pools.reload();
-              accounts.reload();
-              keys.reload();
-              catalog.reload();
-              settings.reload();
+              void pools.reload();
+              void accounts.reload();
+              void keys.reload();
+              void catalog.reload();
+              void settings.reload();
             },
             paused: pauseCause,
             refreshTitle: 'Reads the list again now',
@@ -376,7 +376,7 @@ export function PoolsPage() {
                 />
               ))
             : pools.error
-              ? <ErrorState title="Could not load the pools" body={pools.error} retry={pools.reload} />
+              ? <ErrorState title="Could not load the pools" body={pools.error} retry={() => void pools.reload()} />
               : [0, 1].map((i) => <Skeleton key={i} height={360} />)}
         </div>
         <PoolDialog
@@ -387,8 +387,8 @@ export function PoolsPage() {
           onClose={(reload) => {
             setDialog(null);
             if (reload) {
-              pools.reload();
-              keys.reload();
+              void pools.reload();
+              void keys.reload();
             }
           }}
           accounts={accounts}
@@ -398,14 +398,14 @@ export function PoolsPage() {
           onSaved={(created) => {
             setDialog(null);
             notify(created ? 'Pool created' : 'Pool saved');
-            pools.reload();
-            keys.reload();
+            void pools.reload();
+            void keys.reload();
           }}
           // The pool route lists its keys, so a key created, moved or revoked from the dialog changes the card's
           // warning too.
           onKeysChanged={() => {
-            keys.reload();
-            pools.reload();
+            void keys.reload();
+            void pools.reload();
           }}
         />
         <ConfirmDialog
@@ -1268,7 +1268,7 @@ export function PoolDialog({
   // The Members group names a read that never answered in place of the table.
   const accountsFailed = failedFirst(accountsRead) ? accountsRead.error : null;
   const accountsState = accountListState(accountsFailed, accountsRead.data);
-  const onRetryAccounts = accountsRead.reload;
+  const onRetryAccounts = () => void accountsRead.reload();
   const now = useNow(undefined, open);
   const [form, setForm] = useState<PoolForm>(blankForm);
   // The values the dialog opened with, which the discard question compares the form against.
@@ -1301,7 +1301,7 @@ export function PoolDialog({
     error: overview.loading ? null : overview.error,
     loading: answer === null && overview.loading,
     onRange: setReturnRange,
-    onRetry: overview.reload,
+    onRetry: () => void overview.reload(),
     range: returnRange,
   };
   // The flag `GroupedDialog` hands its expert wrappers, whose registry the bodies built here cannot reach: a half cell
@@ -1456,8 +1456,8 @@ export function PoolDialog({
 
   const keysChanged = () => {
     onKeysChanged();
-    pinsRead.reload();
-    overview.reload();
+    void pinsRead.reload();
+    void overview.reload();
   };
 
   const startMove = (k: ApiKey) => {
@@ -2109,7 +2109,7 @@ export function PoolDialog({
                     current one alone and draws no count without it. */}
                 {pool !== null && pinsRead.current === null ? (
                   pinsRead.error !== null && !pinsRead.loading ? (
-                    <ReadNotice className="muted" name="pool's pins" error={pinsRead.error} retry={pinsRead.reload} />
+                    <ReadNotice className="muted" name="pool's pins" error={pinsRead.error} retry={() => void pinsRead.reload()} />
                   ) : (
                     <Skeleton height={28} />
                   )
@@ -2538,7 +2538,7 @@ export function PoolDialog({
             <Button variant="ghost" onClick={() => onClose(attempted)}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={!valid || busy} onClick={submit}>
+            <Button variant="primary" disabled={!valid || busy} onClick={() => void submit()}>
               {busy ? 'Saving…' : pool ? 'Save pool' : 'Create pool'}
             </Button>
           </>
@@ -2575,7 +2575,7 @@ export function PoolDialog({
             <Button variant="ghost" disabled={moveBusy} onClick={() => setMoving(null)}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={!moveTo || moveBusy} onClick={moveKey}>
+            <Button variant="primary" disabled={!moveTo || moveBusy} onClick={() => void moveKey()}>
               Move key
             </Button>
           </>

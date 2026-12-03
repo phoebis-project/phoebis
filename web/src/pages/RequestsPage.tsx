@@ -341,7 +341,7 @@ export function RequestsPage() {
     resetPaging();
     setFollowed(null);
     setLoadedAt(clock.now());
-    settings.reload();
+    void settings.reload();
   };
   // The page size and the order are how the operator reads the log rather than what it narrows to, so Reset filters
   // keeps them.
@@ -383,7 +383,7 @@ export function RequestsPage() {
   const shown = requestId ? new Set<ColumnId>(COMPACT) : visible;
   const fills = COLUMNS.some((c) => shown.has(c.id) && 'fill' in c && c.fill);
   const detailTo = (id: string) => ({ pathname: requestHref(id), search: location.search });
-  const closeDrawer = () => navigate({ pathname: '/requests', search: location.search });
+  const closeDrawer = () => void navigate({ pathname: '/requests', search: location.search });
 
   return (
     <PopoverHost.Provider value={host}>
@@ -460,7 +460,7 @@ export function RequestsPage() {
                               key={r.id}
                               className={[r.id === requestId ? 'is-selected' : '', fresh.has(r.id) ? 'is-new' : ''].filter(Boolean).join(' ')}
                               tabIndex={0}
-                              {...toggleRow(() => (r.id === requestId ? closeDrawer() : navigate(detailTo(r.id))))}
+                              {...toggleRow(() => void (r.id === requestId ? closeDrawer() : navigate(detailTo(r.id))))}
                             >
                               {shown.has('time') && (
                                 <td className="num requests__time col-fill" title={fmtAbsolute(r.at)}>
@@ -545,7 +545,7 @@ export function RequestsPage() {
                         <tr className="table__detail">
                           <td colSpan={shown.size + 1}>
                             {error ? (
-                              <ErrorState title="Could not load the request log" body={error} retry={requests.reload} />
+                              <ErrorState title="Could not load the request log" body={error} retry={() => void requests.reload()} />
                             ) : (
                               <EmptyState title="No requests match" body="Widen the range or clear a filter." action={<Button onClick={reset}>Reset filters</Button>} />
                             )}
@@ -660,7 +660,7 @@ function RequestDrawer({ context, guardrails, request, requestId, now, onClose, 
         detail.loading ? (
           <Skeleton height={200} />
         ) : detail.error !== null ? (
-          <ErrorState title="Could not load the request" body={detail.error} retry={detail.reload} />
+          <ErrorState title="Could not load the request" body={detail.error} retry={() => void detail.reload()} />
         ) : (
           <EmptyState title="Request not found" body="It may have aged out of the ledger." />
         )
@@ -806,7 +806,7 @@ function RequestDrawer({ context, guardrails, request, requestId, now, onClose, 
             {!r.capturedBodies ? (
               <p className="muted">Not captured for this key. Enable body capture on the key to record the exchange.</p>
             ) : bodies.error ? (
-              <ErrorState title="Could not load the captured bodies" body={bodies.error} retry={bodies.reload} />
+              <ErrorState title="Could not load the captured bodies" body={bodies.error} retry={() => void bodies.reload()} />
             ) : bodies.loading || otherRequestsBodies ? (
               <Skeleton height={120} />
             ) : bodies.data ? (

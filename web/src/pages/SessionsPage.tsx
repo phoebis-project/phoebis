@@ -489,9 +489,9 @@ export function SessionsPage() {
             intervalMs,
             onIntervalChange: setIntervalMs,
             onRefresh: () => {
-              accounts.reload();
-              recipes.reload();
-              sessions.reload();
+              void accounts.reload();
+              void recipes.reload();
+              void sessions.reload();
             },
             paused: pauseCause,
             refreshTitle: 'Reads the list again now',
@@ -502,8 +502,8 @@ export function SessionsPage() {
           <GroupBy onChange={(by) => update({ by })} options={GROUP_OPTIONS} value={filters.by} />
           <SortControl keys={SESSION_SORT_KEYS} onChange={update} value={filters} />
         </FilterBar>
-        {firstFailed !== null && <ReadNotice className="sessions__notice" error={reads[firstFailed].error} name={firstFailed} retry={reads[firstFailed].reload} />}
-        {failedFirst(accounts) && <ReadNotice className="sessions__notice" error={accounts.error} name="accounts" retry={accounts.reload} />}
+        {firstFailed !== null && <ReadNotice className="sessions__notice" error={reads[firstFailed].error} name={firstFailed} retry={() => void reads[firstFailed].reload()} />}
+        {failedFirst(accounts) && <ReadNotice className="sessions__notice" error={accounts.error} name="accounts" retry={() => void accounts.reload()} />}
         <div className="page-head">
           <div className="page-head__lead">
             <p className="page-head__meta">
@@ -585,9 +585,9 @@ export function SessionsPage() {
                   title="Could not load the sessions"
                   body={reads.sessions.error}
                   retry={() => {
-                    sessions.reload();
-                    keys.reload();
-                    recipes.reload();
+                    void sessions.reload();
+                    void keys.reload();
+                    void recipes.reload();
                   }}
                 />
               ) : rows === null ? (
@@ -1106,10 +1106,10 @@ function SessionRows({
           <Menu
             label={`Actions for session ${withId(label, shortSession)}${session.historical ? ', deleted holder' : ''}`}
             items={[
-              ...ledgerItems(session, navigate),
+              ...ledgerItems(session, (path) => void navigate(path)),
               // The routing log reads the decisions, which exist once a pin does, so it needs no ledgered request and
               // opens an hour either side of the session's last activity.
-              { label: 'View in routing log', disabled: !session.sessionId, onClick: () => navigate(routingLogTo()) },
+              { label: 'View in routing log', disabled: !session.sessionId, onClick: () => void navigate(routingLogTo()) },
             ]}
           />
         </td>
@@ -1593,9 +1593,9 @@ function AgentRow({
         <Menu
           label={`Actions for agent ${withId(label, agentId)}`}
           items={[
-            ...ledgerItems(session, navigate, linked),
+            ...ledgerItems(session, (path) => void navigate(path), linked),
             // An hour either side of the agent's last request, read when the item is chosen.
-            { label: 'View in routing log', onClick: () => navigate(logHref({ agentId, session: session.sessionId, ...aroundSubject(lastRequestAt === null ? null : Date.parse(lastRequestAt), now) })) },
+            { label: 'View in routing log', onClick: () => void navigate(logHref({ agentId, session: session.sessionId, ...aroundSubject(lastRequestAt === null ? null : Date.parse(lastRequestAt), now) })) },
           ]}
         />
       </td>
