@@ -2966,10 +2966,10 @@ function phaseRequests() {
  * request's first selection reads the row as `pinReadAt` does, and a row a sweep has taken is gone, so a pool that pins
  * nothing holds none. A first attempt takes its previous size as the selection hands it on: the row's size, live or
  * idle past the window, where the attempt lands on the row's account, a token count's renewal among them, and none on a
- * compacted turn, on a row whose last report was empty or absent, off that account and on a request with no row. A
- * probe's usage is the keepalive's cost and renews no size, and a token count stores no report. A failover's leg finds
- * no row of its own, since the failover took it, so it takes no size, and a resend in place goes out under the decision
- * of the attempt it repeats, its size and the account it left included.
+ * turn or a probe under the compacted header, on a row whose last report was empty or absent, off that account and on a
+ * request with no row. A probe's usage is the keepalive's cost and renews no size, and a token count stores no report.
+ * A failover's leg finds no row of its own, since the failover took it, so it takes no size, and a resend in place goes
+ * out under the decision of the attempt it repeats, its size and the account it left included.
  *
  * An attempt that takes a size takes beside it whether the row's entry was past its lifetime at the selection: at or
  * past the row's last refresh, or its last use for a row only auxiliary requests used, plus the session's cache TTL
