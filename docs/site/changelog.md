@@ -133,6 +133,9 @@ the first release, 0.1.0.
   value outside visible ASCII as its text, where the releases read the first line alone and such a value as absent. A
   guardrail on `absent` for such a header therefore no longer blocks a request that carries a line under it which the
   relay reads as text, and an operator who relies on that block adds a condition on the value.
+- `GET /v1/models` with both `after_id` and `before_id` answers the rows strictly between the two ids, the last `limit`
+  of them. The releases 0.1.0 and 0.2.0 answered such a request with the last `limit` rows after `after_id`, and the
+  page did not end at `before_id`.
 
 ## 0.2.0
 

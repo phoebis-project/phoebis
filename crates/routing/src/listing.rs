@@ -104,7 +104,8 @@ pub fn listing(
 }
 
 /// One page of a sorted listing in the Anthropic shape's terms: `after_id` starts past the named id, `before_id`
-/// ends before it and takes the last `limit` rows, `limit` bounds the page.
+/// ends before it and takes the last `limit` rows, `limit` bounds the page. With both, the page holds the rows
+/// strictly between the two ids, the last `limit` of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
     pub data: Vec<CatalogRow>,
@@ -122,7 +123,8 @@ pub fn page(
     let candidates: Vec<CatalogRow> = listing
         .iter()
         .filter(|row| match (after_id, before_id) {
-            (Some(after), _) => row.id.as_str() > after,
+            (Some(after), Some(before)) => row.id.as_str() > after && row.id.as_str() < before,
+            (Some(after), None) => row.id.as_str() > after,
             (None, Some(before)) => row.id.as_str() < before,
             (None, None) => true,
         })

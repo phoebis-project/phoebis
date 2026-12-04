@@ -421,8 +421,9 @@ key's [model rules](routing.md#model-rules) are applied to each id, one row is k
 priority order that lists it), and the rows are sorted by id. The shape is the API's own: `data[]` of `id`, `type`,
 `display_name`, `created_at`, `max_input_tokens` and `max_tokens` as the upstream reports them, with `first_id`,
 `last_id` and `has_more`. `limit` (1 to 1000, default 20), `after_id` and `before_id` page it, and a `limit` outside its
-range is refused `400` `invalid_limit`. The listing answers any user agent that holds a key. An account whose fetch
-failed contributes nothing until the next fetch, and a model that is cooling down on an account still lists. `GET
+range is refused `400` `invalid_limit`. A request that names both `after_id` and `before_id` gets the rows strictly
+between the two ids, the last `limit` of them. The listing answers any user agent that holds a key. An account whose
+fetch failed contributes nothing until the next fetch, and a model that is cooling down on an account still lists. `GET
 /v1/models/{id}` answers the one row, or `404` `model_not_found` with the message `model: {id}`. An id with a slash may
 be sent as is or percent-encoded.
 

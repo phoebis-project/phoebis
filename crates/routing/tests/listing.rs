@@ -96,6 +96,33 @@ fn the_page_honours_limit_and_the_two_cursors() {
 }
 
 #[test]
+fn both_cursors_answer_the_rows_strictly_between_them() {
+    let listed = vec![
+        row("a", 1_000),
+        row("b", 1_000),
+        row("c", 1_000),
+        row("d", 1_000),
+        row("e", 1_000),
+    ];
+
+    let last_two_between = page(&listed, 2, Some("a"), Some("e"));
+    assert_eq!(
+        last_two_between.data,
+        listed[2..4],
+        "b, c and d lie between the cursors, and the page takes the last two of them"
+    );
+    assert!(last_two_between.has_more);
+
+    let all_between = page(&listed, 3, Some("b"), Some("e"));
+    assert_eq!(
+        all_between.data,
+        listed[2..4],
+        "c and d lie between the cursors, and the page holds neither cursor's row"
+    );
+    assert!(!all_between.has_more);
+}
+
+#[test]
 fn find_matches_an_id_and_a_twin_case_insensitively() {
     let sonnet = row("claude-sonnet-4-5-20250929", 1_000_000);
     let processed = process(&[], RulesMode::Extend, &[]);
