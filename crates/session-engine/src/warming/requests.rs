@@ -174,7 +174,7 @@ impl WarmingState {
         if agent_id == MAIN_AGENT {
             warming.last_prefix = observed
                 .static_hash
-                .clone()
+                .as_ref()
                 .zip(observed.boundaries.last().cloned())
                 .map(|(_, last)| PrefixAnchor {
                     last,

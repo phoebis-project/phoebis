@@ -1,7 +1,6 @@
 //! The recipe builder's shape checks, the TTL evidence rules, and usage parsing; the Go recipe and usage suites.
 use phoebis_session_engine::{
-    make_recipe, request_ttl_ms, ProbeUsage, Reason, Recipe, FIVE_MINUTES_MS, MAX_USAGE_BYTES,
-    ONE_HOUR_MS,
+    make_recipe, ProbeUsage, Reason, Recipe, FIVE_MINUTES_MS, MAX_USAGE_BYTES, ONE_HOUR_MS,
 };
 use serde_json::{json, Value};
 
@@ -494,17 +493,15 @@ fn ttl_is_read_only_evidence_and_mixed_markers_take_the_shorter() {
         mixed.ttl_ms, FIVE_MINUTES_MS,
         "mixed markers keep the entry for five minutes"
     );
-    assert_eq!(
-        request_ttl_ms(&serde_json::from_str::<Value>(r#"{"messages":[]}"#).unwrap()),
-        Some(0),
-        "no marker requests nothing"
-    );
-    assert_eq!(
-        request_ttl_ms(
-            &json!({"cache_control": {"type": "ephemeral", "ttl": "1h"}, "tools": [{"cache_control": {"type": "ephemeral", "ttl": "1h"}}]})
-        ),
-        Some(ONE_HOUR_MS)
-    );
+    let unmarked = with("system", json!([{"type": "text", "text": "p"}]));
+    let none = make_recipe(&headers(), &unmarked, "m", 1 << 20).unwrap();
+    assert_eq!(none.ttl_ms, 0, "no marker requests nothing");
+    root = serde_json::from_slice(&unmarked).unwrap();
+    root["cache_control"] = json!({"type": "ephemeral", "ttl": "1h"});
+    root["tools"] = json!([{"name": "t", "cache_control": {"type": "ephemeral", "ttl": "1h"}}]);
+    body = serde_json::to_vec(&root).unwrap();
+    let hour = make_recipe(&headers(), &body, "m", 1 << 20).unwrap();
+    assert_eq!(hour.ttl_ms, ONE_HOUR_MS);
 }
 
 #[test]

@@ -252,12 +252,6 @@ pub fn make_recipe(
     })
 }
 
-/// The shortest TTL any cache marker in the body asks for: `Some(0)` when there is none, `None` when a marker
-/// is not an ephemeral one with a known TTL.
-pub fn request_ttl_ms(root: &Value) -> Option<i64> {
-    marker_ttls(root)
-}
-
 /// The shortest TTL the body's cache markers ask for, `Some(0)` with none and `None` when a marker is not an ephemeral
 /// one with a known TTL. The markers are the ones the relay's TTL rewrite edits, so a recipe's TTL and the rewrite read
 /// one set of positions.
