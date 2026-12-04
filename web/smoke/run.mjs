@@ -12440,6 +12440,72 @@ await forView('/keys', async () => {
     missing: [JSON.stringify(read)],
   });
 });
+// The key dialog's Inherit options under the state of the Keys page's pools read. The mock's laptop, whose pool all
+// selects studio for Artifacts and reserve for Connectors, and whose edit is canceled.
+await forView('/keys', async () => {
+  /** The first option of the laptop's Artifacts and of its Connectors select. */
+  const firstOptions = async (page) => {
+    [...page.container.querySelectorAll('.card--table tbody tr')].find((r) => r.children[0]?.querySelector('b')?.textContent?.trim() === 'laptop')?.querySelector('.menu__trigger')?.click();
+    await page.settle(120);
+    [...page.container.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === 'Edit')?.click();
+    await page.settle(400);
+    const dlg = openDialogs(page).pop() ?? null;
+    rail(dlg, 'features')?.click();
+    await page.settle(100);
+    const first = ['Artifacts', 'Connectors'].map((label) => group(dlg, 'claude.ai features')?.querySelector(`select[aria-label="${label}"]`)?.options[0]?.textContent ?? null);
+    buttonIn(dlg, 'Cancel')?.click();
+    await page.settle(200);
+    return first;
+  };
+
+  // Armed ahead of the mount, so the hold meets the page's first pools read.
+  const held = deferNextCall('listPools');
+  const page = await mount('/keys', { now: CLOCK_ORIGIN });
+  let waiting;
+  try {
+    waiting = await firstOptions(page);
+  } finally {
+    held.release();
+    held.restore();
+  }
+  page.unmount();
+  results.push({
+    name: "/keys the key dialog's Inherit options wait for the pool list while the page's first pools read is out",
+    ok: held.calls.length === 1 && JSON.stringify(waiting) === JSON.stringify(['Inherit (waiting for the pool list)', 'Inherit (waiting for the pool list)']),
+    missing: [`listPools held ${held.calls.length}`, JSON.stringify(waiting ?? null)],
+  });
+
+  failNextCall('listPools', '/admin/pools', 'the pool store is unavailable');
+  const failed = await mount('/keys', { now: CLOCK_ORIGIN });
+  const unread = await firstOptions(failed);
+  failed.unmount();
+  results.push({
+    name: "/keys the key dialog's Inherit options name no selection behind a failed first pools read",
+    ok: JSON.stringify(unread) === JSON.stringify(['Inherit', 'Inherit']),
+    missing: [JSON.stringify(unread)],
+  });
+
+  // The outage fails each read of the pools from the first poll on, so the list that the mount read stays drawn
+  // behind a failed read when the dialog opens.
+  const later = await mount('/keys', { now: CLOCK_ORIGIN });
+  const outage = failCalls({ listPools: '/admin/pools' }, 'the pool store is unavailable');
+  const polls = countCalls('listPools');
+  let kept;
+  try {
+    tick(5_000);
+    await later.settle();
+    kept = await firstOptions(later);
+  } finally {
+    polls.restore();
+    outage.restore();
+  }
+  later.unmount();
+  results.push({
+    name: "/keys the key dialog's Inherit option names the pool's selection behind a failed later pools read",
+    ok: polls.calls.length > 0 && kept?.[0] === 'Inherit (studio)',
+    missing: [`listPools failed ${polls.calls.length}`, JSON.stringify(kept ?? null)],
+  });
+});
 await forView('/keys', async () => {
   const page = await mount('/keys', { now: CLOCK_ORIGIN });
   const spy = countCalls('listKeys');

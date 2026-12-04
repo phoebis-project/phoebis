@@ -923,13 +923,14 @@ key's choice, which follows the pool's selection and names its account, or `Inhe
 selects none, then "None (refused)", which refuses the feature's calls for this key, then the accounts the pool dialog's
 group lists, in its order and with its disabled options. The first option follows the pool the dialog shows, so a change
 of Pool changes that text and no choice, and a key moved to another pool keeps an account it names and a "None
-(refused)". The selects wait for the account list and for the key's pool, a failed read of the account list draws "The
-account list did not load" with "Try again", and a named account reads `{id} (waiting for the account list)` and a
-pool's account `Inherit ({id}, waiting for the account list)` until the list lands. Once it has landed, an account that
-it does not hold reads `{id} (not listed)` or `Inherit ({id}, not listed)`, and under a failed read a named account
-reads `{id}` and a pool's account `Inherit ({id})`. None of these draws a line under it. Under a named account, and
-under Inherit for the pool's account, the line of the pool dialog's group names the account's state: why it cannot
-serve, or that its features keep working while it is paused. Each save sends both choices.
+(refused)". The selects wait for the account list and for the key's pool, and the first option reads `Inherit (waiting
+for the pool list)` while the view's pool list is out. A failed read of the account list draws "The account list did not
+load" with "Try again", and a named account reads `{id} (waiting for the account list)` and a pool's account `Inherit
+({id}, waiting for the account list)` until the list lands. Once it has landed, an account that it does not hold reads
+`{id} (not listed)` or `Inherit ({id}, not listed)`, and under a failed read a named account reads `{id}` and a pool's
+account `Inherit ({id})`. None of these draws a line under it. Under a named account, and under Inherit for the pool's
+account, the line of the pool dialog's group names the account's state: why it cannot serve, or that its features keep
+working while it is paused. Each save sends both choices.
 
 A saved key's dialog shows its Effective list under the Models group: the list the key is judged by, top to bottom, with
 the level each entry comes from and, where accounts cool for a model the entry names, a cooling count whose hover names

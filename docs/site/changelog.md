@@ -305,6 +305,8 @@ the first release, 0.1.0.
 - The Tab key stops once on a tab list, on its selected tab, and the arrow keys, Home and End move between the tabs.
 - The 6-second notice of a failed call carries a Dismiss control, so it no longer has to stand its whole time over the
   buttons under it.
+- The key dialog's Inherit option reads `Inherit (waiting for the pool list)` while the view's pool list is out, where
+  it read `Inherit (None (refused))` for a pool that the dialog had not read yet.
 
 ## 0.2.0
 

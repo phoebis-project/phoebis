@@ -21,7 +21,7 @@ import { dollarsUnder, fundedRankOf, namedCostLabel, nativeSidesOf, sidesLine, s
 import { effectiveCaptureHours } from '@/lib/capture';
 import { KEYS_DIMENSIONS, notLoadedReason } from '@/lib/filterBar';
 import { fmtAbsolute, fmtCompact, fmtDate, fmtInt, fmtRelative, fmtUsd, noun, plural } from '@/lib/format';
-import { KEY_GROUPS, type KeyGroup } from '@/lib/forms';
+import { accountListState, KEY_GROUPS, type KeyGroup } from '@/lib/forms';
 import { useAsync, useNow, useQueryFilters, useWeekReading } from '@/lib/hooks';
 import { orderRows, type SortFigure } from '@/lib/sort';
 import type { UnitPosition } from '@/lib/unit';
@@ -395,6 +395,7 @@ export function KeysPage() {
             void keys.reload();
           }}
           pools={poolList}
+          poolsState={accountListState(pools.data === null ? pools.error : null, pools.data)}
           existingIds={keyIds}
           onCreated={(c) => {
             setDialog(null);

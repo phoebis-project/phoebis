@@ -335,9 +335,9 @@ export interface FeatureAccountOption {
 /** What a dialog knows of the account list: no read has landed, one landed, or the first read failed. */
 export type AccountListState = 'failed' | 'landed' | 'waiting';
 
-/** The state of a dialog's account read: `failed` the error of a first read that never answered, `list` the read's
- *  accounts or null. */
-export const accountListState = (failed: string | null, list: readonly Account[] | null): AccountListState => (failed !== null ? 'failed' : list === null ? 'waiting' : 'landed');
+/** The state of a dialog's read of a list: `failed` the error of a first read that never answered, `list` the read's
+ *  rows or null. */
+export const accountListState = (failed: string | null, list: readonly unknown[] | null): AccountListState => (failed !== null ? 'failed' : list === null ? 'waiting' : 'landed');
 
 /**
  * The words behind a stored account's id where the options lack it. Null under a failed read, where the error state
@@ -345,6 +345,13 @@ export const accountListState = (failed: string | null, list: readonly Account[]
  */
 export function unlistedWords(list: AccountListState): string | null {
   return list === 'waiting' ? 'waiting for the account list' : list === 'landed' ? 'not listed' : null;
+}
+
+/**
+ * The words of the Inherit option while the dialog holds no pool list: null behind a failed read and for a landed list.
+ */
+export function poolListWords(list: AccountListState): string | null {
+  return list === 'waiting' ? 'waiting for the pool list' : null;
 }
 
 /** The accounts a feature's selection can name: each OAuth account in the order of the labels, with its pool

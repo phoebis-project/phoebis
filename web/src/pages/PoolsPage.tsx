@@ -2549,6 +2549,8 @@ export function PoolDialog({
         captureMaxHours={captureMaxHours}
         onClose={() => setKeyOpen(false)}
         pools={keyDialogPools}
+        // Create key waits for a saved pool, whose dialog opens behind a landed pool list.
+        poolsState="landed"
         existingIds={keyIds}
         initialPoolId={pool ? pool.id : draftPoolId}
         lockPool

@@ -186,7 +186,7 @@ test("a key's named feature account the list lacks stays shown and marked", asyn
   assert.ok(desktop, 'the mock holds the desktop key');
   const key = { ...desktop, featureAccounts: { ...desktop.featureAccounts, artifacts: { accountId: 'retired', mode: 'account' } } };
   const { container, draw } = mount();
-  await draw(h(KeyDialog, { existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools }));
+  await draw(h(KeyDialog, { existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools, poolsState: 'landed' }));
   const select = fieldIn(container, 'Artifacts')?.querySelector('select');
   assert.equal(select?.value, 'account:retired', 'the named choice, never Inherit');
   const option = [...(select?.options ?? [])].find((o) => o.value === 'account:retired');
@@ -205,7 +205,7 @@ test('a key that inherits an account that cannot serve draws the line under Inhe
   const key = { ...desktop, featureAccounts: { artifacts: inherit, connectors: inherit }, poolId: pool.id };
   api.listAccounts = async () => [serving, signedOut];
   const { container, draw } = mount();
-  await draw(h(KeyDialog, { existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools: [pool] }));
+  await draw(h(KeyDialog, { existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools: [pool], poolsState: 'landed' }));
   const connectors = fieldIn(container, 'Connectors')?.querySelector('.field__hint')?.textContent ?? null;
   assert.ok(connectors?.includes('Signed out'), `the line under Connectors reads ${JSON.stringify(connectors)}`);
   const artifacts = fieldIn(container, 'Artifacts');
@@ -221,7 +221,7 @@ test("a key's named feature account and its inherited one read as waiting while 
   assert.ok(desktop, 'the mock holds the desktop key');
   const key = { ...desktop, featureAccounts: { artifacts: { accountId: 'contract', mode: 'account' }, connectors: { accountId: null, mode: 'inherit' } }, poolId: pool.id };
   const { container, draw } = mount();
-  await draw(h(KeyDialog, { existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools: [pool] }));
+  await draw(h(KeyDialog, { existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools: [pool], poolsState: 'landed' }));
   const artifacts = fieldIn(container, 'Artifacts')?.querySelector('select');
   const connectors = fieldIn(container, 'Connectors')?.querySelector('select');
   assert.deepEqual(
@@ -258,7 +258,7 @@ test("the key override is unbounded with the floor's sentence until the page han
   assert.ok(key, 'the mock holds the desktop key');
   const keyPools = pools.map((p) => ({ autoModeServer: p.autoModeServer, bodyCaptureHours: p.bodyCaptureHours, featureAccounts: p.featureAccounts, id: p.id, members: p.members.map((m) => ({ accountId: m.accountId })), modelRules: p.modelRules, name: p.name }));
   const { container, draw } = mount();
-  const keyDialog = (captureMaxHours) => h(KeyDialog, { captureMaxHours, existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools: keyPools });
+  const keyDialog = (captureMaxHours) => h(KeyDialog, { captureMaxHours, existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools: keyPools, poolsState: 'landed' });
   await draw(keyDialog(undefined));
   const capture = () => [...container.querySelectorAll('dialog[open] section.dialog-group')].find((s) => s.getAttribute('aria-label') === 'Capture');
   const field = () => capture()?.querySelector('input[aria-label="Capture hours for this key"]');
@@ -280,7 +280,7 @@ test("a key dialog keeps a failed save's words while a field is written again un
     throw new ApiError(422, 'The pool refused the key', null);
   };
   const { container, draw } = mount();
-  await draw(h(KeyDialog, { captureMaxHours: LIMIT, existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools }));
+  await draw(h(KeyDialog, { captureMaxHours: LIMIT, existing: key, existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools, poolsState: 'landed' }));
   act(() => [...container.querySelectorAll('dialog[open] .dialog__actions button')].find((b) => b.textContent?.trim() === 'Save')?.click());
   await settled();
   assert.equal(statusOf(container), 'The pool refused the key');

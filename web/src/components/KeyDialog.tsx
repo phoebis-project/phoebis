@@ -10,7 +10,7 @@ import { IconPlus } from '@/components/ui/icons';
 import { Badge, Button, CopyButton, Dialog, ErrorState, Expert, Field, GroupedDialog, Input, NumberInput, PageLink, ReadNotice, Refusal, RowActions, Segmented, Select, Skeleton, StaleRefusal, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { clock } from '@/lib/clock';
 import { messageOf, plural } from '@/lib/format';
-import { accountListState, FEATURE_LABEL, FEATURE_NONE, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailsChange, KEY_GROUPS, keyFeatureChoice, keyFeatureValue, keyFormOf, keyInputOf, keyRefusals, refusalsView, sameValues, saveStatus, unlistedWords, type AutoModeOverride, type KeyForm, type KeyGroup } from '@/lib/forms';
+import { accountListState, FEATURE_LABEL, FEATURE_NONE, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailsChange, KEY_GROUPS, keyFeatureChoice, keyFeatureValue, keyFormOf, keyInputOf, keyRefusals, poolListWords, refusalsView, sameValues, saveStatus, unlistedWords, type AccountListState, type AutoModeOverride, type KeyForm, type KeyGroup } from '@/lib/forms';
 import { MODE_TONE } from '@/lib/guardrails';
 import { failedFirst, useAsync, useNow, type Loaded } from '@/lib/hooks';
 
@@ -154,7 +154,7 @@ export function GuardrailList({ inherited = [], onChange, pending, refs, registr
  * the dialog is opened from inside a pool's own dialog. `existingIds` are the listed keys' ids, which a new key's
  * derived id is checked against before the create.
  */
-export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools, captureMaxHours, existing = null, existingIds, initialGroup = null, initialPoolId, lockPool = false }: { /** The bootstrap's body capture limit from the host page's settings read, undefined while that read is out. */ captureMaxHours?: number; existing?: ApiKey | null; existingIds: ReadonlySet<string>; initialGroup?: KeyGroup | null; initialPoolId?: string; lockPool?: boolean; onClose: () => void; onCreated: (c: CreatedApiKey) => void; /** The stale save's Reload: closes the dialog and reads the keys again. */ onReload?: () => void; onUpdated?: (k: ApiKey) => void; open: boolean; pools: KeyDialogPool[] }) {
+export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools, poolsState, captureMaxHours, existing = null, existingIds, initialGroup = null, initialPoolId, lockPool = false }: { /** The bootstrap's body capture limit from the host page's settings read, undefined while that read is out. */ captureMaxHours?: number; existing?: ApiKey | null; existingIds: ReadonlySet<string>; initialGroup?: KeyGroup | null; initialPoolId?: string; lockPool?: boolean; onClose: () => void; onCreated: (c: CreatedApiKey) => void; /** The stale save's Reload: closes the dialog and reads the keys again. */ onReload?: () => void; onUpdated?: (k: ApiKey) => void; open: boolean; pools: KeyDialogPool[]; /** The state of the host's read of `pools`, in the three states of the account list. */ poolsState: AccountListState }) {
   const [chosen, setChosen] = useState<KeyGroup>('key');
   const [form, setForm] = useState<KeyForm>(() => keyFormOf(null, ''));
   // A field written again unchanged, as the override's focus writes its mode, keeps the form, so it keeps the server's
@@ -170,6 +170,8 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
   const accounts = accountsRead.current ?? [];
   const accountsFailed = failedFirst(accountsRead) ? accountsRead.error : null;
   const accountsState = accountListState(accountsFailed, accountsRead.current);
+  const inheritedWords = unlistedWords(accountsState);
+  const waitingWords = poolListWords(poolsState);
   const pool = pools.find((p) => p.id === poolId) ?? null;
   const poolName = pool?.name ?? poolId;
   const poolHours = pool?.bodyCaptureHours ?? 0;
@@ -379,7 +381,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
           // The selection of the pool the form names, so a key moved in this dialog reads the pool it lands in.
           const inherited = pool?.featureAccounts[feature] ?? null;
           const inheritedAccount = inherited === null ? undefined : accounts.find((a) => a.id === inherited);
-          const inheritedWords = unlistedWords(accountsState);
+          const selection = poolsState === 'landed' ? (inherited === null ? FEATURE_NONE : (inheritedAccount?.label ?? (inheritedWords === null ? inherited : `${inherited}, ${inheritedWords}`))) : waitingWords;
           const lineAccount = choice.mode === 'account' ? accounts.find((a) => a.id === named) : choice.mode === 'inherit' ? inheritedAccount : undefined;
           return (
             <Field key={feature} label={FEATURE_LABEL[feature]} hint={lineAccount && featureStandingLine(lineAccount, now)}>
@@ -394,7 +396,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
                 }}
                 aria-label={FEATURE_LABEL[feature]}
               >
-                <option value="inherit">Inherit ({inherited === null ? FEATURE_NONE : (inheritedAccount?.label ?? (inheritedWords === null ? inherited : `${inherited}, ${inheritedWords}`))})</option>
+                <option value="inherit">{selection === null ? 'Inherit' : `Inherit (${selection})`}</option>
                 <option value="none">{FEATURE_NONE}</option>
                 {options.map((o) => (
                   <option key={o.accountId} value={featureAccountValue(o.accountId)} disabled={o.disabled}>
