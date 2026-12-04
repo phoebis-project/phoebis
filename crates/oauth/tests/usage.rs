@@ -1662,6 +1662,36 @@ mod service {
         up.shutdown().await;
     }
 
+    /// The fake drops the first connection before it reads a byte, so the first try fails at the handshake, ahead of
+    /// the request's write.
+    #[tokio::test]
+    async fn a_usage_read_whose_first_connection_fails_before_the_request_is_sent_yields_the_sample_from_a_second_try(
+    ) {
+        let now = Arc::new(AtomicI64::new(1_000_000));
+        let up = FakeUpstream::start(vec![Rule {
+            path_prefix: "/api/oauth/usage".into(),
+            respond: Respond::CloseImmediately,
+        }])
+        .await;
+        up.set_rule_after_connections(1, "/api/oauth/usage", answering_with(200, USAGE_BODY));
+        let service = service_for(&up, store_with_valid_bundle(), &now);
+        let (snapshot, issue) = service.poll_reporting("a").await.unwrap();
+        assert_eq!(issue, None, "the second try's answer is a clean read");
+        assert_eq!(
+            (
+                snapshot.error,
+                snapshot
+                    .windows
+                    .iter()
+                    .find(|window| window.key == "five_hour")
+                    .and_then(|window| window.utilization)
+            ),
+            (None, Some(12.5)),
+            "the sample is the second try's answer"
+        );
+        up.shutdown().await;
+    }
+
     /// The usage endpoint's 403 for an organization that holds no plan, as the live read of an ended plan answered it.
     const PLAN_REFUSED_BODY: &[u8] = br#"{"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization","error_visibility":"user_facing"}}}"#;
 

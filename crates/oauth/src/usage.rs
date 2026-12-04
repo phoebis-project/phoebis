@@ -34,7 +34,7 @@ use crate::random;
 const LOCK_POISONED: &str = "usage service mutex poisoned by a prior panic";
 
 /// A usage response is a small JSON document, so 5 s covers a slow upstream without holding a concurrency
-/// slot for long.
+/// slot for long. Each of the two tries of a read runs under it.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The bound the client puts on a claim's request. Nothing sends a claim twice, so its one answer gets a longer wait
@@ -1788,17 +1788,23 @@ impl Inner {
         bearer: &str,
         permit: SemaphorePermit<'_>,
     ) -> Result<(ResponseHead, Bytes), PollFault> {
-        let request = control_request(self.profile, kind, Some(bearer), None);
-        let sent = self
-            .control
-            .send(request, kind.host(self.profile), FETCH_TIMEOUT)
-            .await;
+        let send = || {
+            let request = control_request(self.profile, kind, Some(bearer), None);
+            self.control
+                .send(request, kind.host(self.profile), FETCH_TIMEOUT)
+        };
+        let sent = match send().await {
+            // The whole request did not leave on the first try, so the endpoint counted none and a second try doubles
+            // none.
+            Err(TransportError::Unreachable(_)) => send().await,
+            sent => sent,
+        };
         drop(permit);
         sent.map_err(|error| transport_fault(endpoint, &error.to_string()))
     }
 
     /// A profile read or a limit resets read under the account's shared backoff, with `before_send` run once the token
-    /// and the permit are held, as the request goes out.
+    /// and the permit are held, ahead of the read's first try.
     async fn read_control<T>(
         &self,
         account_id: &str,
@@ -1850,8 +1856,10 @@ impl Inner {
 
     /// The attempt's instant with its result: the send's, read once the credential and the concurrency permit
     /// are held, since a request that completes during those waits is already in what the endpoint answers and
-    /// the router drops a charge only up to the reading's instant, and the failure's own when no request went out. A
-    /// 401 is fenced on `lineage`, the account's at the fetch's start, and the acquired token's generation.
+    /// the router drops a charge only up to the reading's instant, and the failure's own when no request went out. The
+    /// instant is the first try's, so a charge that lands ahead of a second try stays beside an answer that holds it,
+    /// until the next reading. A 401 is fenced on `lineage`, the account's at the fetch's start, and the acquired
+    /// token's generation.
     async fn fetch(
         &self,
         account_id: &str,

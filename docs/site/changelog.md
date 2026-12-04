@@ -122,6 +122,8 @@ the first release, 0.1.0.
 - A caller's repeated `Connection` line on an inference request goes upstream as one `connection: keep-alive` line. The
   relay reuses no upstream connection whose answer holds the token `close` on any `Connection` line, whose
   `Content-Length` lines do not name one number, or whose body left bytes behind it.
+- A read of an account's usage, its profile or its limit resets that fails before the whole request left the router is
+  tried once more.
 
 ## 0.2.0
 
