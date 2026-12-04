@@ -422,9 +422,12 @@ jobs:
     needs: [guard, smoke, binary-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # The one job that writes the repository's contents: it uploads the release's archives.
+    # The one job that writes the repository's contents: it uploads the release's archives. The two attestation scopes
+    # let it sign the archives' provenance under the run's own identity, and no pull request reaches the job.
     permissions:
+      attestations: write
       contents: write
+      id-token: write
       packages: write
     env:
       IMAGE: ${{ needs.guard.outputs.registry_image }}
@@ -453,6 +456,12 @@ jobs:
             [ -f "$RUNNER_TEMP/assets/$archive" ] || { echo "the archive $archive is missing"; missing=1; }
           done
           [ "$missing" = 0 ]
+      # Ahead of the tags, so a failed attestation writes no tag, and ahead of the upload, so no archive reaches the
+      # release without its attestation. An attestation of archives that the tag step's reads then refuse names files
+      # that no release carries.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/assets/phoebis-*.tar.gz
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:

@@ -26,6 +26,13 @@ at the end of its workflow run. Once that run has ended, the one release that ca
 failed for a reason in its commit: it stays published with its tag, can carry some of its binaries or none, and its
 correction is the next patch version ([Releasing](development.md#releasing)).
 
+The archives of each release after 0.2.0 carry a provenance attestation: a signed statement that the `Release` workflow
+of this repository built the file from the release's commit. The GitHub CLI verifies a downloaded archive against it:
+
+```sh
+gh attestation verify phoebis-<version>-x86_64-unknown-linux-musl.tar.gz -R phoebis-project/phoebis
+```
+
 An operator who builds from source follows [Build](#build) instead.
 
 ## Build

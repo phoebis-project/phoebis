@@ -96,6 +96,8 @@ the first release, 0.1.0.
   `403 feature_not_allowed`.
 - A source build whose console step fails ends in an error, where 0.1.0 and 0.2.0 printed a warning and built a router
   with the placeholder page. A builder who wants the router without the console sets `PHOEBIS_SKIP_UI_BUILD=1`.
+- From this release on the release archives carry a provenance attestation, and the Installation page gives the command
+  that verifies one.
 
 ## 0.2.0
 

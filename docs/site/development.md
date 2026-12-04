@@ -576,12 +576,15 @@ run past the `web` job's cap. A newer push to a pull request cancels its older r
 compare a page with the code and calls the build workflow of the documentation repository, which builds the site with
 this repository's pages at the run's commit ([Publishing the site](#publishing-the-site)). The third workflow,
 `Release`, runs on a release, a manual dispatch, and a pull request that touches the image's or the binary's inputs
-([Releasing](#releasing)). The three are separate workflows, so a failed test never blocks the site's build.
+([Releasing](#releasing)). A fourth workflow, `Audit`, checks `Cargo.lock` and `web/package-lock.json` against the
+published advisories on a weekly schedule and on a change of either file, and it is no check that `main` requires. The
+four are separate workflows, so a failed test never blocks the site's build.
 
 The release workflow's jobs run with a read-only token except `build`, which writes packages, `publish`, which writes
-packages and the release's archives, and `smoke`, which reads packages. The `Tests` jobs read alone, and so do the jobs
-of `Documentation`. Its last job starts the deploy with a GitHub App's token that is scoped to the Actions of the
-documentation repository, and the job that writes to Pages runs in that repository.
+packages, the release's archives and their attestations under the run's own identity, and `smoke`, which reads packages.
+The `Audit` and `Tests` jobs read alone, and so do the jobs of `Documentation`. Its last job starts the deploy with a
+GitHub App's token that is scoped to the Actions of the documentation repository, and the job that writes to Pages runs
+in that repository.
 
 ## Publishing the site
 
@@ -676,11 +679,13 @@ its release build with the next dry run or release, and `Tests` covers it until 
    checks fails. It writes no tag either where the version's tag holds another list in the registry, so a second run
    that built the images again leaves a released version as it is. Directly ahead of the tags it reads the release
    again, and it writes no tag where the release is gone or a draft, where its tag or its mark differs from the
-   published one's, or where the tag is gone or names another commit than the run's. It then publishes the run's list at
-   `ghcr.io/phoebis-project/phoebis` under `X.Y.Z`, `X.Y`, `X` (from major 1), `latest` and `sha-<short sha>`, with none
-   of `X.Y`, `X` and `latest` for a prerelease, and uploads the two archives with `SHA256SUMS` to the release. The
-   Dockerfile pins the image's node stage, its builder stage and its runtime base by digest, each with its tag and the
-   day it was resolved in the comment above its `FROM` line.
+   published one's, or where the tag is gone or names another commit than the run's. Behind the check of the archives
+   and ahead of each other check, it attests the provenance of both archives, so a failed attestation leaves no tag and
+   no archive on the release. It then publishes the run's list at `ghcr.io/phoebis-project/phoebis` under `X.Y.Z`,
+   `X.Y`, `X` (from major 1), `latest` and `sha-<short sha>`, with none of `X.Y`, `X` and `latest` for a prerelease, and
+   uploads the two archives with `SHA256SUMS` to the release. The Dockerfile pins the image's node stage, its builder
+   stage and its runtime base by digest, each with its tag and the day it was resolved in the comment above its `FROM`
+   line.
 
 A failed smoke, of the image or of a binary, or a failed bundle check leaves untagged digests in the registry, no tag
 and no archive on the release. A failed guard builds nothing and pushes nothing, and on a release the published release
