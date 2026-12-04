@@ -8378,7 +8378,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     });
     expect('/pools the overage group states the grace and the wind down', card('Overage and plan end')?.textContent ?? '', [
       'Under Prefer plan quota, a session stays on an account in overage while its window resets within this many minutes. At 0 it moves at once.',
-      'This long before a canceled subscription ends, its account takes new sessions only as the last resort and cold sessions move off. Inside it the account is no destination for a move. The end is set on the Accounts page',
+      'This long before a canceled subscription ends, its account takes new sessions only as the last resort and cold sessions move off once another account can serve. Inside it the account is no destination for a move. The end is set on the Accounts page',
     ]);
     {
       // The return dwell is the one Always reads, so the other two modes draw it disabled.

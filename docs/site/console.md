@@ -778,8 +778,8 @@ before it returns. 0 returns it at once.", is enabled under Always. Under When c
 value is one the dialog refuses (not a whole number from 0 to 86400, which holds the save as typed) and while it holds
 the focus, so the keystroke that brings a refused value back in bounds leaves it editable until the focus leaves.
 `Wind down (min)` carries the hint "This long before a canceled subscription ends, its account takes new sessions only
-as the last resort and cold sessions move off. Inside it the account is no destination for a move. The end is set on the
-Accounts page." The rules are on [Moves](routing.md#moves).
+as the last resort and cold sessions move off once another account can serve. Inside it the account is no destination
+for a move. The end is set on the Accounts page." The rules are on [Moves](routing.md#moves).
 
 The pool routes answer each pool with its warnings on every list, create and save: static checks on settings that work
 against each other, none of which blocks a save. The dialog draws the saved pool's warnings above its groups, one line

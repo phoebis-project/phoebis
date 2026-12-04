@@ -2267,7 +2267,7 @@ export function PoolDialog({
               label={ENGINE_FIELD_LABELS.windDownMinutes}
               hint={
                 <>
-                  This long before a canceled subscription ends, its account takes new sessions only as the last resort and cold sessions move off. Inside it the account is no destination for a move. The end is set on the <PageLink to="/accounts">Accounts page</PageLink>.
+                  This long before a canceled subscription ends, its account takes new sessions only as the last resort and cold sessions move off once another account can serve. Inside it the account is no destination for a move. The end is set on the <PageLink to="/accounts">Accounts page</PageLink>.
                 </>
               }
             >
