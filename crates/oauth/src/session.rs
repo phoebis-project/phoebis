@@ -25,8 +25,8 @@ pub struct PairingSession {
     pub redirect_uri: String,
     pub deadline: i64,
     pub status: PairingStatus,
-    /// When the status moved to `Confirmed`, `Canceled`, `Expired` or `Failed`. The sweep keeps an ended session
-    /// readable for one lifetime past it.
+    /// When the session ended: the instant its status moved to `Confirmed`, `Canceled` or `Failed`, or the deadline of
+    /// a session that expired. The sweep keeps an ended session readable for one lifetime past it.
     pub ended_at: Option<i64>,
 }
 
@@ -377,15 +377,17 @@ fn is_in_flight(status: &PairingStatus) -> bool {
 /// re-checks the deadline against the caller's `now` and flips a stale in-flight session to `Expired` on the spot.
 fn expire_if_stale(session: &mut PairingSession, now: i64) {
     if is_in_flight(&session.status) && now > session.deadline {
-        end(session, PairingStatus::Expired, now);
+        // Stamped at the deadline and not at this read, so a session that is first read late leaves one lifetime behind
+        // its deadline, as one that nobody read past its deadline does.
+        end(session, PairingStatus::Expired, session.deadline);
     }
 }
 
 /// Keeps the first end's stamp, which the sweep counts a session's lifetime from. Every caller ends a session still
 /// in flight, and `cancel` refuses one that has ended.
-fn end(session: &mut PairingSession, status: PairingStatus, now: i64) {
+fn end(session: &mut PairingSession, status: PairingStatus, at: i64) {
     session.status = status;
-    session.ended_at.get_or_insert(now);
+    session.ended_at.get_or_insert(at);
 }
 
 fn extract_code(url: &str, redirect_uri: &str, state: &str) -> Result<String, PairingError> {
@@ -439,5 +441,20 @@ mod tests {
         assert!(sessions
             .get(&abandoned.id, "admin", SESSION_TTL_MS * 2)
             .is_none());
+    }
+
+    #[test]
+    fn a_stale_session_first_read_behind_its_deadline_is_swept_one_lifetime_behind_that_deadline() {
+        let sessions = PairingSessions::new();
+        let redirect = "http://localhost:1/callback";
+        let stale = sessions.start("a", "admin", redirect, 0).unwrap().session;
+        let read = sessions.get(&stale.id, "admin", 900_000).unwrap();
+        assert!(matches!(read.status, PairingStatus::Expired));
+        assert_eq!(
+            sessions.sweep(1_199_999),
+            0,
+            "the expired one stays readable until one lifetime behind its deadline"
+        );
+        assert_eq!(sessions.sweep(1_200_000), 1);
     }
 }
