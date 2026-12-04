@@ -748,7 +748,7 @@ impl Engine {
             let subject = phoebis_bus::version_subject(complete.client_version.as_deref());
             self.parts.metrics.observe_chain_contradiction(subject);
             if inner.warming.note_chain_warning(subject, now) {
-                let version = complete.client_version.as_deref().unwrap_or("unknown");
+                let version = complete.client_version.as_deref().unwrap_or(subject);
                 tracing::warn!(
                     client_version = %version,
                     session = %mark.session.1,
