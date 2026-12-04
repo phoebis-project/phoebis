@@ -899,7 +899,9 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
             // caller sees the end of the body, which is the only ordering a sequential caller can observe.
             BodyEnd::Complete => {
                 if keep_alive {
-                    checkin.put(reader.into_inner());
+                    if let Some(conn) = reader.into_inner() {
+                        checkin.put(conn);
+                    }
                 }
             }
         }
@@ -1032,9 +1034,10 @@ pub(crate) enum Drained {
     TooLarge(Bytes),
 }
 
-/// Reads a response body into memory until it ends or outgrows the bound. The reader stays with the caller
-/// either way: after a clean end it hands back the connection, and after an overrun it is the only thing that
-/// can produce the rest of the body, whatever framing the upstream chose.
+/// Reads a response body into memory until it ends or outgrows the bound. The reader stays with the caller either way:
+/// after a clean end it hands back the connection where no byte stands behind the body and the head lets it be kept,
+/// and after an overrun it is the only thing that can produce the rest of the body, whatever framing the upstream
+/// chose.
 pub(crate) async fn drain_bounded<C: AsyncRead + Unpin>(
     reader: &mut BodyReader<C>,
     idle_timeout: Duration,

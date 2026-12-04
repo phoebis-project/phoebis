@@ -23,6 +23,14 @@ impl ResponseHead {
     pub fn get(&self, name: &str) -> Option<&str> {
         header(&self.headers, name)
     }
+
+    /// Each value under `name` in the head, matched without regard to case.
+    fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.headers
+            .iter()
+            .filter(move |(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
 }
 
 /// The first value under `name` in a recorded header list, matched without regard to case, for every head the
@@ -109,9 +117,9 @@ pub fn framing(head: &ResponseHead) -> Framing {
         return Framing::ContentLength(0);
     }
     if head
-        .get("transfer-encoding")
-        .map(|v| v.to_ascii_lowercase().contains("chunked"))
-        .unwrap_or(false)
+        .all("transfer-encoding")
+        .flat_map(|v| v.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case("chunked"))
     {
         return Framing::Chunked;
     }
@@ -124,12 +132,25 @@ pub fn framing(head: &ResponseHead) -> Framing {
     Framing::UntilClose
 }
 
+/// Whether the connection can carry a further request: the answer is framed, its `content-length` lines name one
+/// number, and no `connection` line holds the token `close`.
 pub fn keep_alive(head: &ResponseHead, framing: &Framing) -> bool {
+    // `framing` takes the first length line. Where the lines do not name one number, a body framed by the first can
+    // end with an empty buffer while the bytes of a longer length are still on their way, and the check-in behind the
+    // body would pool the socket with those bytes ahead of its next answer.
+    let mut lengths = head
+        .all("content-length")
+        .map(|v| v.trim().parse::<u64>().ok());
+    let one_length = match lengths.next() {
+        None => true,
+        Some(first) => first.is_some() && lengths.all(|length| length == first),
+    };
     !matches!(framing, Framing::UntilClose)
+        && one_length
         && !head
-            .get("connection")
-            .map(|v| v.eq_ignore_ascii_case("close"))
-            .unwrap_or(false)
+            .all("connection")
+            .flat_map(|v| v.split(','))
+            .any(|token| token.trim().eq_ignore_ascii_case("close"))
 }
 
 /// Reads more into `buf` and answers whether any bytes arrived. Free rather than a method, since
@@ -164,10 +185,11 @@ impl<R: AsyncRead + Unpin> BodyReader<R> {
         }
     }
 
-    /// Gives the source back once the body has ended, so a caller that owns a pooled connection can return it.
-    /// Calling this earlier hands back a stream still positioned inside the body.
-    pub fn into_inner(self) -> R {
-        self.r
+    /// Gives the source back where the body has ended and the reader holds no byte behind it, so a caller that owns a
+    /// pooled connection can return it. `None` otherwise: the stream stands inside the body or inside the next message,
+    /// and dropping it closes the connection.
+    pub fn into_inner(self) -> Option<R> {
+        (self.done && self.buf.is_empty()).then_some(self.r)
     }
 
     pub async fn next_chunk(&mut self) -> Result<Option<Bytes>, TransportError> {

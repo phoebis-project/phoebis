@@ -95,6 +95,7 @@ pub fn outbound_headers(
     // both lines, and a slot whose value the relay owns would then be written twice upstream.
     let (mut saw_app, mut saw_beta, mut saw_credential, mut saw_host, mut saw_length) =
         (false, false, false, false, false);
+    let mut saw_connection = false;
     let mut saw_encoding = false;
     for (name, value) in sent {
         let lower = name.to_ascii_lowercase();
@@ -128,7 +129,10 @@ pub fn outbound_headers(
             // The relay's upstream connection is pooled and independent of the caller's, so it declares its
             // own hop rather than repeating what the caller said about a connection that ends here.
             "connection" => {
-                out.push((name.into(), "keep-alive".into()));
+                if !saw_connection {
+                    saw_connection = true;
+                    out.push((name.into(), "keep-alive".into()));
+                }
             }
             "content-encoding" => {
                 if !saw_encoding {
@@ -632,6 +636,22 @@ mod tests {
         assert_eq!(ids(&emitted), 1, "two x-app lines, one id: {emitted:?}");
         assert_eq!(emitted[1].0, "x-app");
         assert_eq!(emitted[2].0, "x-client-request-id");
+    }
+
+    #[test]
+    fn two_connection_lines_of_a_caller_give_one_upstream_line_on_the_model_path() {
+        let caller = head(&[
+            ("Authorization", "Bearer phoebis-testkey"),
+            ("Connection", "keep-alive"),
+            ("Connection", "close"),
+        ]);
+        let emitted = emit(&caller, &api_key());
+        let lines: Vec<&str> = emitted
+            .iter()
+            .filter(|(n, _)| n.eq_ignore_ascii_case("connection"))
+            .map(|(_, v)| v.as_str())
+            .collect();
+        assert_eq!(lines, ["keep-alive"], "{emitted:?}");
     }
 
     /// An API-key credential, so the OAuth claim `betas` would otherwise insert into an empty list never

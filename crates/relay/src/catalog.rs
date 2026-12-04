@@ -893,6 +893,7 @@ async fn exchange<C: AsyncRead + AsyncWrite + Unpin>(
             .feed_into(&mut out, &chunk, MAX_BODY)
             .map_err(|e| DiscoveryError::Malformed(e.to_string()))?;
     }
+    let reusable = reusable && reader.into_inner().is_some();
     decoder
         .finish_into(&mut out, MAX_BODY)
         .map_err(|e| DiscoveryError::Malformed(e.to_string()))?;

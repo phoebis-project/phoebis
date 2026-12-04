@@ -327,7 +327,7 @@ impl Held {
     }
 
     /// The answer handed back under `ending` and through `tee`, whichever plane it came on. A pooled connection goes
-    /// back to the pool once the body ended and the head lets it be kept.
+    /// back to the pool where the body ended with no byte behind it and the head lets it be kept.
     fn streamed(self, ending: Ending, tee: Option<Tee>) -> Response {
         let (head, body, kept) = match self {
             Held::Control(ControlAnswer { head, body }) => (head, body, None),
@@ -416,13 +416,14 @@ async fn pooled(
 
 /// The answer with each piece of its body passed on as it arrives and no bound between two, since a session's event
 /// stream idles between its events. A read that fails behind the head ends the stream with an error, which ends the
-/// caller's connection, and so does a read still waiting at `deadline` where the call has one. `kept` takes the pooled
-/// connection back once the body ended whole. It goes with the stream where the caller left or a read failed, since a
-/// half-read connection would hand the account's next call the rest of this one. `ending` takes the head's status and
-/// ends with the stream: `forwarded` at the body's end, `failed` at a failed read, and `canceled` where the caller left
-/// first. An answer whose framing holds no body ends `forwarded` here, since the server drops such a body unpolled.
-/// `tee` sees each piece beside the caller and the body's clean end ahead of the call's, so the token it found stands
-/// before the caller can read the last chunk. A failed read and a caller that left drop it.
+/// caller's connection, and so does a read still waiting at `deadline` where the call has one. `kept`, the pool of a
+/// connection that the head lets be kept, takes the connection back where the body ended with no byte behind it. It
+/// goes with the stream where the caller left or a read failed, since a half-read connection would hand the account's
+/// next call the rest of this one. `ending` takes the head's status and ends with the stream: `forwarded` at the body's
+/// end, `failed` at a failed read, and `canceled` where the caller left first. An answer whose framing holds no body
+/// ends `forwarded` here, since the server drops such a body unpolled. `tee` sees each piece beside the caller and the
+/// body's clean end ahead of the call's, so the token it found stands before the caller can read the last chunk. A
+/// failed read and a caller that left drop it.
 pub(super) fn answered(
     head: ResponseHead,
     body: BodyReader<Conn>,
@@ -452,8 +453,8 @@ pub(super) fn answered(
                 Some((Ok(piece), Some((reader, kept, ending, tee))))
             }
             Ok(None) => {
-                if let Some(checkin) = kept {
-                    checkin.put(reader.into_inner());
+                if let (Some(checkin), Some(conn)) = (kept, reader.into_inner()) {
+                    checkin.put(conn);
                 }
                 if let Some(tee) = tee {
                     tee.end();

@@ -3168,7 +3168,8 @@ impl Relay {
 
         // Heads the table reads a body for are drained within the bound. A body past the bound is classified from
         // the prefix the drain read as if it were the whole body, and keeps its reader for the rest should the
-        // verdict forward it; a body drained whole has already handed its connection back to the pool.
+        // verdict forward it. A body drained whole has already handed its connection back to the pool where it ended
+        // with no byte behind it and the head lets the connection be kept.
         let (buffered, mut reader, cut) = if matches!(head.status, 400 | 401 | 403 | 404 | 429) {
             let Some(drained) = until_canceled(
                 drain_bounded(&mut reader, self.limits.idle_timeout),
@@ -3181,7 +3182,9 @@ impl Relay {
             match drained {
                 Ok(Drained::Complete(buffered)) => {
                     if reusable {
-                        checkin.clone().put(reader.into_inner());
+                        if let Some(conn) = reader.into_inner() {
+                            checkin.clone().put(conn);
+                        }
                     }
                     (Some(buffered), None, false)
                 }

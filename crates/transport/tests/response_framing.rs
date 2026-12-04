@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use bytes::BytesMut;
-use phoebis_transport::response::{framing, read_head, BodyReader, Framing};
+use phoebis_transport::response::{
+    framing, keep_alive, read_head, BodyReader, Framing, ResponseHead,
+};
 use tokio::io::duplex;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Notify;
@@ -20,6 +22,22 @@ async fn collect(raw: &'static [u8]) -> Vec<Vec<u8>> {
         chunks.push(c.to_vec());
     }
     chunks
+}
+
+/// A 200 head that holds `lines` in their order.
+fn head(lines: &[(&str, &str)]) -> ResponseHead {
+    ResponseHead {
+        status: 200,
+        headers: lines
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect(),
+    }
+}
+
+/// `keep_alive` under the framing that `head` itself gives, as each caller reads it.
+fn kept(head: &ResponseHead) -> bool {
+    keep_alive(head, &framing(head))
 }
 
 #[tokio::test]
@@ -72,4 +90,85 @@ fn framing_prefers_chunked_over_content_length() {
         ],
     };
     assert!(matches!(framing(&head), Framing::Chunked));
+}
+
+#[test]
+fn chunked_is_read_as_a_token_of_any_transfer_encoding_line() {
+    let on_a_second_line = head(&[
+        ("Transfer-Encoding", "gzip"),
+        ("Transfer-Encoding", "chunked"),
+    ]);
+    assert!(
+        matches!(framing(&on_a_second_line), Framing::Chunked),
+        "chunked on the second line"
+    );
+    let inside_a_token = head(&[("Transfer-Encoding", "x-chunked"), ("Content-Length", "5")]);
+    assert!(
+        matches!(framing(&inside_a_token), Framing::ContentLength(5)),
+        "the word inside another token"
+    );
+}
+
+#[test]
+fn a_close_token_on_any_connection_line_keeps_no_connection() {
+    let in_a_list = head(&[("Content-Length", "0"), ("Connection", "keep-alive, close")]);
+    assert!(!kept(&in_a_list), "close beside keep-alive on one line");
+    let on_a_second_line = head(&[
+        ("Content-Length", "0"),
+        ("Connection", "keep-alive"),
+        ("Connection", "close"),
+    ]);
+    assert!(!kept(&on_a_second_line), "close on the second line");
+    let keep_alive_alone = head(&[("Content-Length", "0"), ("Connection", "keep-alive")]);
+    assert!(kept(&keep_alive_alone), "keep-alive alone");
+}
+
+#[test]
+fn two_content_length_lines_that_disagree_keep_no_connection() {
+    let two_numbers = head(&[("Content-Length", "5"), ("Content-Length", "10")]);
+    assert!(
+        matches!(framing(&two_numbers), Framing::ContentLength(5)),
+        "the first line frames the body"
+    );
+    assert!(!kept(&two_numbers), "two numbers");
+    let no_number_beside_one = head(&[("Content-Length", "5"), ("Content-Length", "ten")]);
+    assert!(
+        !kept(&no_number_beside_one),
+        "a line that is no number beside one that is"
+    );
+    let one_number_twice = head(&[("Content-Length", "5"), ("Content-Length", "5")]);
+    assert!(kept(&one_number_twice), "one number twice");
+}
+
+#[tokio::test]
+async fn a_reader_with_bytes_behind_its_ended_body_hands_no_connection_back() {
+    let mut behind = BodyReader::new(
+        tokio::io::empty(),
+        BytesMut::from(&b"helloHT"[..]),
+        Framing::ContentLength(5),
+    );
+    assert_eq!(
+        behind.next_chunk().await.unwrap().as_deref(),
+        Some(&b"hello"[..])
+    );
+    assert!(behind.next_chunk().await.unwrap().is_none());
+    assert!(
+        behind.into_inner().is_none(),
+        "two bytes of the next message stand in the reader"
+    );
+
+    let mut exact = BodyReader::new(
+        tokio::io::empty(),
+        BytesMut::from(&b"hello"[..]),
+        Framing::ContentLength(5),
+    );
+    assert_eq!(
+        exact.next_chunk().await.unwrap().as_deref(),
+        Some(&b"hello"[..])
+    );
+    assert!(exact.next_chunk().await.unwrap().is_none());
+    assert!(
+        exact.into_inner().is_some(),
+        "the body ended with nothing behind it"
+    );
 }
