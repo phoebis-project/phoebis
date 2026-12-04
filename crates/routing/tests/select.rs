@@ -13566,6 +13566,63 @@ fn a_refresh_with_no_cache_evidence_under_another_static_chain_leaves_the_messag
 }
 
 #[test]
+fn a_message_entry_that_a_confirmed_refresh_relabeled_keeps_its_warmth_through_a_refresh_with_no_cache_evidence_under_the_same_chain(
+) {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    // b's answer read 900 tokens of the conversation m1, m2 under the static chain that ends at s-tools, its next
+    // answer read 1,200 under s-new-tools, and the answer behind it under s-new-tools touched no cache.
+    st.affinity().write().unwrap().record(&AffinityReport {
+        message_boundaries: Arc::from(["m1".to_string(), "m2".to_string()]),
+        message_ttl_ms: Some(5 * MINUTE),
+        prefix_tokens: 900,
+        ..static_report("b", &[("s-tools", 400)], &standard_lane(), T)
+    });
+    st.affinity().write().unwrap().record(&AffinityReport {
+        message_boundaries: Arc::from(["m1".to_string(), "m2".to_string()]),
+        message_ttl_ms: Some(5 * MINUTE),
+        prefix_tokens: 1_200,
+        ..static_report("b", &[("s-new-tools", 400)], &standard_lane(), T + MINUTE)
+    });
+    st.affinity().write().unwrap().record(&AffinityReport {
+        message_boundaries: Arc::from(["m1".to_string(), "m2".to_string()]),
+        message_ttl_ms: Some(5 * MINUTE),
+        cache_touched: false,
+        prefix_tokens: 0,
+        ..static_report(
+            "b",
+            &[("s-new-tools", 400)],
+            &standard_lane(),
+            T + 2 * MINUTE,
+        )
+    });
+    let fresh = placement_req(
+        request(&s, Some("s2"), "claude-sonnet-5", true, &[], T + 3 * MINUTE),
+        &["m1", "m2", "m3"],
+        &["s-new-tools"],
+        true,
+    );
+    let SelectResult::Selected(sel) = select(&mut st, &s, &fresh, &mut rng()).0 else {
+        panic!("b lands the request by content")
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.trace.placement),
+        (
+            "b",
+            Some(Placement {
+                rung: "content",
+                depth: 2,
+                prefix_tokens: 1_200
+            })
+        ),
+        "the confirmed refresh stored s-new-tools, so the refresh behind it under that chain keeps its deadline"
+    );
+}
+
+#[test]
 fn a_message_entry_with_no_stored_hash_keeps_its_warmth_through_a_refresh_with_no_cache_evidence() {
     let s = snapshot(Pool {
         members: vec![("a", 0), ("b", 1)],
@@ -13614,7 +13671,56 @@ fn a_message_entry_with_no_stored_hash_keeps_its_warmth_through_a_refresh_with_n
                 prefix_tokens: 900
             })
         ),
-        "the entry kept its deadline and took the report's static hash"
+        "the entry holds no stored hash, so the refresh keeps its deadline"
+    );
+}
+
+#[test]
+fn a_static_entry_that_a_report_wrote_places_a_subagent_whose_static_chain_shares_its_prefix_and_ends_elsewhere(
+) {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    // b's answer read the static chain s1, s2 from the cache, whose blocks the relay estimated at 1,000 tokens up to s1
+    // and 5,000 up to s2.
+    st.affinity().write().unwrap().record(&static_report(
+        "b",
+        &[("s1", 1_000), ("s2", 5_000)],
+        &standard_lane(),
+        T,
+    ));
+    let worker = subagent(
+        placement_req(
+            request(
+                &s,
+                Some("s-cohort"),
+                "claude-sonnet-5",
+                true,
+                &[],
+                T + MINUTE,
+            ),
+            &[],
+            &["s1", "s3"],
+            true,
+        ),
+        "worker",
+    );
+    let SelectResult::Selected(sel) = select(&mut st, &s, &worker, &mut rng()).0 else {
+        panic!("b lands the subagent by its static prefix")
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.trace.placement),
+        (
+            "b",
+            Some(Placement {
+                rung: "static",
+                depth: 1,
+                prefix_tokens: 1_000
+            })
+        ),
+        "a static entry keeps no static hash, so the shared prefix up to s1 places the subagent"
     );
 }
 
