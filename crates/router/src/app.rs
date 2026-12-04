@@ -915,21 +915,7 @@ fn router_config(
         .with_band_segments(move |window, entrypoint, from, to| {
             segment_tables.band_segments(window, entrypoint, from, to)
         })
-        .with_regimes(move |at| {
-            let mut regimes: Vec<(String, Vec<String>)> = regime_tables
-                .revisions
-                .in_force(at)
-                .regimes
-                .iter()
-                .map(|(name, regime)| {
-                    let mut entrypoints = regime.entrypoints.clone();
-                    entrypoints.sort();
-                    (name.clone(), entrypoints)
-                })
-                .collect();
-            regimes.sort();
-            regimes
-        }),
+        .with_regimes(move |at| regime_tables.regimes_at(at)),
         cooldown_fallback: Duration::from_secs(routing.cooldown_fallback_seconds),
         funding_retry: Duration::from_secs(300.min(routing.model_rejection_seconds)),
         // Released once the ledger's mirror subscribed and the start row is recorded, below.

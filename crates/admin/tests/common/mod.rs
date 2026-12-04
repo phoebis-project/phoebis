@@ -37,7 +37,6 @@ use phoebis_transport::{
     pool::Pool,
     trust_extra_ca, Plane,
 };
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -156,7 +155,6 @@ pub async fn admin_parts_full_with_session_caps(caps: SessionCaps) -> Full {
             LedgerConfig::default(),
             Duration::from_secs(86_400),
             Duration::from_secs(3_600),
-            None,
             None,
             false,
             caps,
@@ -294,25 +292,7 @@ async fn full_on_equivalent(
         .with_equivalent(move |window, entrypoint, model, usage, at| {
             tables.equivalent_at(window, entrypoint, model, usage, at, at, at)
         })
-        .with_regimes(move |at| {
-            let rates = regime_tables.regime_rates(phoebis_routing::FIVE_HOUR, at);
-            let mut regimes: Vec<(String, Vec<String>)> = rates
-                .regimes
-                .into_keys()
-                .map(|name| {
-                    let mut entrypoints: Vec<String> = rates
-                        .entrypoints
-                        .iter()
-                        .filter(|(_, regime)| **regime == name)
-                        .map(|(entrypoint, _)| entrypoint.clone())
-                        .collect();
-                    entrypoints.sort();
-                    (name, entrypoints)
-                })
-                .collect();
-            regimes.sort();
-            regimes
-        });
+        .with_regimes(move |at| regime_tables.regimes_at(at));
     let share = match factor {
         Some(factor) => share.with_week_factor(move |window, _| {
             (window == phoebis_routing::SEVEN_DAY_FABLE).then_some(factor)
@@ -340,7 +320,6 @@ async fn full_on_equivalent(
             ledger_config,
             Duration::from_secs(86_400),
             Duration::from_secs(3_600),
-            None,
             None,
             true,
             SessionCaps::default(),
@@ -568,7 +547,6 @@ pub async fn admin_parts_full_on_bounded(
             session_expiry,
             non_companion_idle,
             None,
-            None,
             false,
             SessionCaps::default(),
         )
@@ -593,7 +571,6 @@ pub async fn admin_parts_full_with_pairs(pairs: Arc<dyn TlsPairs>) -> Full {
             LedgerConfig::default(),
             Duration::from_secs(86_400),
             Duration::from_secs(3_600),
-            None,
             Some(pairs),
             false,
             SessionCaps::default(),
@@ -1373,7 +1350,6 @@ async fn build_app_routed(
         Duration::from_secs(86_400),
         Duration::from_secs(3_600),
         None,
-        None,
         false,
         SessionCaps::default(),
     )
@@ -1433,9 +1409,9 @@ pub fn seed_accounts(store: &Store, identity: Option<Identity>) {
 }
 
 /// `build_app_routed` with the sessions route bounded by `session_expiry` and `non_companion_idle`, which the settings
-/// view mirrors, and the ledger on the file at `ledger_path` where one is given, on a file under a temporary directory
-/// otherwise. `features` gives the settings answer a feature listener, which a router without the `features` block
-/// answers as null, and the engine holds its sessions under `session_caps`.
+/// view mirrors, and the ledger on a file under a temporary directory. `features` gives the settings answer a feature
+/// listener, which a router without the `features` block answers as null, and the engine holds its sessions under
+/// `session_caps`.
 #[allow(clippy::too_many_arguments)]
 async fn build_app_bounded(
     identity: Option<Identity>,
@@ -1450,7 +1426,6 @@ async fn build_app_bounded(
     ledger_config: LedgerConfig,
     session_expiry: Duration,
     non_companion_idle: Duration,
-    ledger_path: Option<PathBuf>,
     pairs: Option<Arc<dyn TlsPairs>>,
     features: bool,
     session_caps: SessionCaps,
@@ -1518,19 +1493,13 @@ async fn build_app_bounded(
         Duration::from_secs(5),
     ));
     let bus = Bus::new();
-    let db = Arc::new(match ledger_path {
-        Some(path) => LedgerDb::open(&path).unwrap(),
-        None => {
-            let dir = tempfile::tempdir().unwrap();
-            let db = LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap();
-            // The ledger's own tasks hold the file until the runtime ends, while most helpers answer a few of the
-            // parts and drop the rest, so a task of the same runtime holds the directory as long.
-            tokio::spawn(async move {
-                let _dir = dir;
-                std::future::pending::<()>().await
-            });
-            db
-        }
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap());
+    // The ledger's own tasks hold the file until the runtime ends, while most helpers answer a few of the
+    // parts and drop the rest, so a task of the same runtime holds the directory as long.
+    tokio::spawn(async move {
+        let _dir = dir;
+        std::future::pending::<()>().await
     });
     let pricing = Arc::new(Pricing::new(prices.unwrap_or_else(PriceRevisions::shipped)));
     let metrics = Arc::new(Metrics::new());

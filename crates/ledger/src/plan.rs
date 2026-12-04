@@ -1289,6 +1289,25 @@ impl PlanTables {
         }
     }
 
+    /// The regimes that the revision in force at `at` names, each with its entrypoints, the entrypoints and the list
+    /// sorted. The router's share pricer and the admin suite's harness both read it, so the suite reads the list that
+    /// the router reads.
+    pub fn regimes_at(&self, at: i64) -> Vec<(String, Vec<String>)> {
+        let mut regimes: Vec<(String, Vec<String>)> = self
+            .revisions
+            .in_force(at)
+            .regimes
+            .iter()
+            .map(|(name, regime)| {
+                let mut entrypoints = regime.entrypoints.clone();
+                entrypoints.sort();
+                (name.clone(), entrypoints)
+            })
+            .collect();
+        regimes.sort();
+        regimes
+    }
+
     /// The four rate tables that a pin's burn is priced through at `at`: the dollar and fast cells of `prices`, and the
     /// regime rates of the two windows in force at `at`.
     pub fn burn_rates(&self, prices: &PriceTable, at: i64) -> phoebis_routing::BurnRates {
