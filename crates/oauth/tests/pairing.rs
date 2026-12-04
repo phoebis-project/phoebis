@@ -46,7 +46,7 @@ fn a_generated_verifier_has_the_rfc_length_and_debug_hides_it_and_two_states_dif
     let p = generate_pkce();
     assert!(p.verifier.len() >= 43 && p.verifier.len() <= 128);
     assert_ne!(generate_state(), generate_state());
-    assert!(!format!("{p:?}").contains(&p.verifier));
+    assert!(!format!("{p:?}").contains(p.verifier.as_str()));
 }
 
 #[test]

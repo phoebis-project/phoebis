@@ -445,12 +445,19 @@ impl StorageKey {
     }
 
     /// Reads a key file holding exactly 32 raw bytes, or 64 ASCII hex characters with at most one trailing `\n`
-    /// or `\r\n`.
+    /// or `\r\n`. The read stops one byte past the longest form, so a longer file is refused without being read
+    /// whole, and the buffer is zeroed when dropped.
     pub fn from_file(path: &Path) -> Result<Self, StoreError> {
-        for warning in permissions::check_private_file(path, 0o600) {
+        use std::io::Read;
+
+        const READ_BOUND: usize = 64 + "\r\n".len() + 1;
+        let file = std::fs::File::open(path)?;
+        for warning in permissions::check_private_open_file(&file, path, 0o600)? {
             tracing::warn!("{warning}");
         }
-        let raw = std::fs::read(path)?;
+        // Sized up front, so the read never reallocates and leaves an unzeroed copy of the key behind.
+        let mut raw = Zeroizing::new(Vec::with_capacity(READ_BOUND));
+        file.take(READ_BOUND as u64).read_to_end(&mut raw)?;
         if raw.len() == 32 {
             let mut bytes = [0u8; 32];
             bytes.copy_from_slice(&raw);
@@ -2179,6 +2186,7 @@ mod tests {
             ("two-newlines", format!("{hex}\n\n").into_bytes()),
             ("66-hex", format!("{hex}ab").into_bytes()),
             ("raw-and-newline", raw_and_newline),
+            ("crlf-and-a-byte", format!("{hex}\r\nx").into_bytes()),
         ] {
             assert!(
                 matches!(read(name, &contents), Err(StoreError::InvalidKey)),

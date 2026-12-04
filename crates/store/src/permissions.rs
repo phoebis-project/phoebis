@@ -13,6 +13,20 @@ pub fn check_private_file(path: &Path, expected: u32) -> Vec<String> {
     let Ok(metadata) = std::fs::metadata(path) else {
         return Vec::new();
     };
+    private_file_warnings(&metadata, path, expected)
+}
+
+/// The warnings of `check_private_file` for `file`, opened at `path`, read from its descriptor, so they describe the
+/// file that the caller then reads.
+pub(crate) fn check_private_open_file(
+    file: &File,
+    path: &Path,
+    expected: u32,
+) -> std::io::Result<Vec<String>> {
+    Ok(private_file_warnings(&file.metadata()?, path, expected))
+}
+
+fn private_file_warnings(metadata: &std::fs::Metadata, path: &Path, expected: u32) -> Vec<String> {
     let mut warnings = Vec::new();
     let mode = metadata.mode() & 0o777;
     if mode & 0o077 != 0 {

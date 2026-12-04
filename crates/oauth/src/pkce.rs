@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 #[derive(Clone)]
 pub struct Pkce {
-    pub verifier: String,
+    pub verifier: zeroize::Zeroizing<String>,
     pub challenge: String,
 }
 
@@ -28,6 +28,7 @@ pub fn generate_pkce() -> Pkce {
 
 /// The pair for `verifier`: the S256 challenge of RFC 7636.
 fn pkce_of(verifier: String) -> Pkce {
+    let verifier = zeroize::Zeroizing::new(verifier);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     Pkce {
         verifier,

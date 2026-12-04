@@ -173,6 +173,10 @@ the first release, 0.1.0.
   a streamed answer with an error and files it as `stream_undecodable`, where the releases 0.1.0 and 0.2.0 filed
   `stream_incomplete` or the head's own outcome, and it answers `502 upstream_undecodable` for such an error answer,
   where the releases forwarded the part that had arrived under the upstream's status.
+- The router reads the storage key file through one open descriptor and stops one byte past the longest valid form, so a
+  longer file is refused as an invalid key without being read whole, where the releases 0.1.0 and 0.2.0 read a file of
+  any size to its end. The owner and mode warnings come from the open file, so for a key file that the process cannot
+  open the start ends with the open's error alone, where the releases logged the warnings first.
 
 ## 0.2.0
 

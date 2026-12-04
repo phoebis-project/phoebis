@@ -236,19 +236,24 @@ pub struct TokenOrg {
 // `Secret` has no `Deserialize`, by design: it must not be constructible from a wire type by accident.
 // The token strings land here and are wrapped immediately. No `Debug`, so the raw values cannot be
 // printed even from a deserialization failure path.
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
 struct RawToken {
     access_token: String,
     refresh_token: Option<String>,
+    #[zeroize(skip)]
     expires_in: i64,
+    #[zeroize(skip)]
     refresh_token_expires_in: Option<i64>,
+    #[zeroize(skip)]
     scope: Option<String>,
+    #[zeroize(skip)]
     account: Option<TokenAccount>,
+    #[zeroize(skip)]
     organization: Option<TokenOrg>,
 }
 
 pub fn parse_token_response(body: &[u8]) -> Result<TokenResponse, OauthError> {
-    let raw: RawToken = serde_json::from_slice(body)?;
+    let mut raw: RawToken = serde_json::from_slice(body)?;
     if raw.access_token.is_empty() {
         return Err(OauthError::Malformed("empty access token".into()));
     }
@@ -265,9 +270,9 @@ pub fn parse_token_response(body: &[u8]) -> Result<TokenResponse, OauthError> {
         refresh_token: raw.refresh_token.as_deref().map(Secret::new),
         expires_in: raw.expires_in,
         refresh_token_expires_in: raw.refresh_token_expires_in,
-        scope: raw.scope,
-        account: raw.account,
-        organization: raw.organization,
+        scope: std::mem::take(&mut raw.scope),
+        account: std::mem::take(&mut raw.account),
+        organization: std::mem::take(&mut raw.organization),
     })
 }
 

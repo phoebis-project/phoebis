@@ -21,6 +21,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
+zeroize = { workspace = true }
 
 [features]
 # The refresh test seam. Enabled through the self dev-dependency below, so it is on for this crate's own
