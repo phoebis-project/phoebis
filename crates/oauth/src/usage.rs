@@ -850,9 +850,9 @@ pub struct LimitResetsMemory {
     /// The windows that read at their limit in the cached snapshot when the last read was sent, empty where the
     /// service remembers none.
     pub at_limit: BTreeSet<String>,
-    /// Whether a read is due whatever the hour says, until the next read's request goes out.
+    /// Whether a read is due whatever the hour says, until the next read starts its first try.
     pub due: bool,
-    /// The instant the last read that sent a request went out, clean or failed.
+    /// The instant the last read that sent a request took ahead of its first try, clean or failed.
     pub last_sent_at: Option<i64>,
 }
 
@@ -1453,7 +1453,7 @@ impl Inner {
                 USAGE_ENDPOINT,
                 || {
                     let sent_at = (self.clock)();
-                    // The due mark ends here, where the request goes out. No line below ends it, so a mark set while
+                    // The due mark ends here, ahead of the read's first try. No line below ends it, so a mark set while
                     // this read is out stands for the next slot.
                     self.remember_resets_read(account_id, holder, sent_at);
                     sent_at
@@ -1483,8 +1483,8 @@ impl Inner {
                 Ok(block)
             }
             // A fold, a pairing or another holder came between the start and the answer. The read landed nothing,
-            // and the instant remembered at its send would hold the next read back for an hour, so the read stays
-            // due under the holder the row has now. The row holds what the caller should read.
+            // and the instant remembered ahead of its first try would hold the next read back for an hour, so the read
+            // stays due under the holder the row has now. The row holds what the caller should read.
             Ok(false) => {
                 let Some((row, block)) = self.stored_limit_resets(account_id) else {
                     return Ok(None);
@@ -1517,7 +1517,7 @@ impl Inner {
             .map(|entry| entry.snapshot.windows_at_limit())
     }
 
-    /// Writes the holder's entry of the memory as a read's request goes out: its instant, the windows the cached
+    /// Writes the holder's entry of the memory ahead of a read's first try: its instant, the windows the cached
     /// snapshot of the same holder reads at their limit, and the due mark's end.
     fn remember_resets_read(&self, account_id: &str, holder: Identity, sent_at: i64) {
         let at_limit = self
@@ -1624,8 +1624,8 @@ impl Inner {
     }
 
     /// Drops the holder's kept request ids that this block read settles: a grant the block no longer lists, or one it
-    /// does not read usable while no cooldown lies ahead. An id kept at or after `sent_at`, the instant the read's
-    /// request went out, stays, since that read says nothing about the attempt.
+    /// does not read usable while no cooldown lies ahead. An id kept at or after `sent_at`, the instant the read took
+    /// ahead of its first try, stays, since that read says nothing about the attempt.
     fn drop_settled_request_ids(
         &self,
         account_id: &str,
