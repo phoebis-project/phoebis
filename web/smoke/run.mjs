@@ -26798,6 +26798,29 @@ await forView('/sessions', async () => {
   });
 });
 await forView('/sessions', async () => {
+  // The router answers `silent` for a session whose mod stopped reporting, with the instant of its last report, and
+  // such a session is still open, so its row keeps the reason of a session that waits for its first request. The
+  // story's registered row stands in for such a session, staged with that word and that instant and still no last
+  // request, no spend and no agent's requests.
+  const REGISTERED_ID = '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43';
+  const { listSessions } = api;
+  api.listSessions = async (...args) => (await listSessions.apply(api, args)).map((s) => (s.sessionId === REGISTERED_ID ? { ...s, agentRequests: [], companion: 'silent', companionSince: '2026-09-16T14:25:00.000Z', lastRequestAt: null, spend: null } : s));
+  const registered = (await api.listSessions()).find((s) => !s.historical && s.sessionId === REGISTERED_ID);
+  const page = await mount('/sessions');
+  const tr = registered === undefined ? null : page.container.querySelector(`[id="${sessionRowId(registered)}"]`);
+  tr?.click();
+  await page.settle(150);
+  const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+  const none = detail?.querySelector('.agents__none > span:not(.badge)')?.textContent?.trim() ?? null;
+  page.unmount();
+  api.listSessions = listSessions;
+  results.push({
+    name: '/sessions the open row of a session whose mod went silent before its first request says that it has sent no request',
+    ok: none === 'Nothing is scheduled because the session has sent no request yet.',
+    missing: [none ?? 'no missing recipe sentence on the silent row'],
+  });
+});
+await forView('/sessions', async () => {
   // The laptop session that the ledger never saw (`sessionSpec[14]` in `web/src/mock/operations.ts`): no mod registered
   // it, its pool `all` warms caches and its key `laptop` permits the warming. It holds no line and no ledger fact of a
   // request either, so a reason for a session with no request that answered ahead of the registration's would name it.
@@ -26858,8 +26881,8 @@ await forView('/sessions', async () => {
   page.unmount();
   api.listSessions = listSessions;
   results.push({
-    name: '/sessions the open row of a session that its mod ended before its first request says that it has sent no request',
-    ok: none === 'Nothing is scheduled because the session has sent no request yet.',
+    name: '/sessions the open row of a session that its mod ended before its first request says that it ended before it sent a request',
+    ok: none === 'Nothing is scheduled because the session ended before it sent a request.',
     missing: [none ?? 'no missing recipe sentence on the ended row'],
   });
 });

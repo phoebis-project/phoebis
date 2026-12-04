@@ -312,6 +312,8 @@ the first release, 0.1.0.
 - The Keys view's layout and the Requests view's drawer switch by the width of the content, as the Cache warming grid,
   the Dashboard's bottom row, the day tiles and the routing log's Model column do, so in a browser that draws a classic
   scrollbar both switch at a window that is wider by the scrollbar.
+- An open Sessions row of a session that its companion mod ended before a first request reads "Nothing is scheduled
+  because the session ended before it sent a request.", where it said that the session has sent no request yet.
 
 ## 0.2.0
 
