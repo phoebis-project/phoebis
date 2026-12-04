@@ -1454,7 +1454,6 @@ fn continues_prefix_holds_either_of_the_anchors_two_boundaries() {
     let chain =
         |boundaries: &[&str]| -> Vec<String> { boundaries.iter().map(|b| b.to_string()).collect() };
     let pair = PrefixAnchor {
-        static_hash: "static".into(),
         last: "tail".into(),
         before_last: Some("before".into()),
         marked: None,

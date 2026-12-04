@@ -32,9 +32,6 @@ pub(crate) struct PriorCoverage {
     /// that leaves the registry while its probe is in flight still lands a unit. `None` when the answer named no
     /// account (one the relay built before any selection), in which case the credit never fires.
     pub unit: Option<SavingsUnit>,
-    /// The window a `WindowShare` settlement was priced in, `seven_day` for every entry this build writes and
-    /// `five_hour` for one loaded from an agent the earlier build saved.
-    pub window: &'static str,
     pub model: String,
     /// The covering recipe's speed, which the credited request's has to match.
     pub fast: bool,
@@ -204,7 +201,6 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
             account: probe.charge.account.clone(),
             covered: probe.covered,
             unit: probe.unit,
-            window: probe.window,
             model: probe.model.clone(),
             fast: probe.fast,
             real_at,
@@ -215,7 +211,6 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
             account: kept.charge.account.clone(),
             covered: kept.covered,
             unit: kept.unit,
-            window: kept.window,
             model: kept.canonical_model.clone(),
             fast: kept.fast,
             real_at,
@@ -365,13 +360,8 @@ impl Skipped {
 /// extends by reading the entry back.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct UnansweredProbe {
-    /// The relay's request id of the probe's exchange, which the probe's own ledger request row carries, so a
-    /// settlement of this probe can be told from a repeat of it.
-    pub id: String,
     pub charge: ProbeCharge,
     pub unit: Option<SavingsUnit>,
-    /// The window `unit` was priced in, as `PriorCoverage::window` reads it.
-    pub window: &'static str,
     pub fast: bool,
     pub model: String,
     /// `job.started + ttl_ms` as the landing computes the entry's end, for a probe that read the whole prefix and
@@ -399,8 +389,6 @@ pub(crate) struct Kept {
     /// ceiling moved the probe here reads the evidence the unanswered list held.
     pub covered: bool,
     pub unit: Option<SavingsUnit>,
-    /// The window `unit` was priced in, as `PriorCoverage::window` reads it.
-    pub window: &'static str,
     /// The label a probe written off at a ceiling settles under when its chain's last entry lapses with no turn:
     /// `idle_limit` today. A turn that reads the probe leaves the label in place, so one that ends without deciding the
     /// probe hands it back to the lapse sweep. `None` for a probe a real request superseded, which waits for that
@@ -421,7 +409,6 @@ impl Kept {
             entry_expires: probe.expires,
             covered: probe.covered,
             unit: probe.unit,
-            window: probe.window,
             pending: None,
         }
     }

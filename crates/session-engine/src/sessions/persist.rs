@@ -18,16 +18,14 @@ pub(crate) const SESSION_RECORD_VERSION: u32 = 3;
 /// row of the warming with it.
 pub(crate) const AGENT_RECORD_VERSION: u32 = 3;
 
-/// Every field of `Session` but its agents, which have rows of their own, and the restored standing, which the load
-/// derives from `attended`.
+/// Every field of `Session` but its agents, which have rows of their own, its lease and its instance warning, which the
+/// restore resets, and the restored standing, which the load derives from `attended`. The row's own columns key the
+/// session.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct PersistedSession {
-    pub key_id: String,
     pub key_generation: i64,
-    pub session_id: String,
     pub instance: String,
     pub sequence: u64,
-    pub lease: i64,
     pub attended: bool,
     pub ended: bool,
     pub last_report_at: i64,
@@ -66,14 +64,11 @@ pub(crate) struct PersistedAgent {
 }
 
 impl PersistedSession {
-    fn of(key: &SessionRowKey, session: &Session) -> PersistedSession {
+    fn of(session: &Session) -> PersistedSession {
         PersistedSession {
-            key_id: key.key_id.clone(),
             key_generation: session.key_generation,
-            session_id: key.session_id.clone(),
             instance: session.instance.clone(),
             sequence: session.sequence,
-            lease: session.lease,
             attended: session.attended,
             ended: session.ended,
             last_report_at: session.last_report_at,
@@ -163,7 +158,7 @@ pub(crate) fn session_row(
         key_generation: key.key_generation,
         session_id: key.session_id.clone(),
         record_version: SESSION_RECORD_VERSION,
-        payload: serde_json::to_string(&PersistedSession::of(key, session))?,
+        payload: serde_json::to_string(&PersistedSession::of(session))?,
         updated_at: now,
     })
 }

@@ -3,7 +3,6 @@
 
 use bytes::Bytes;
 use phoebis_ledger::{Band, Speed};
-use phoebis_routing::{FIVE_HOUR, SEVEN_DAY};
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{IdleReturnsRow, KeepaliveAgentRow, SessionRowKey};
 use serde::{Deserialize, Serialize};
@@ -106,10 +105,11 @@ pub(crate) struct PersistedEpisode {
     pub bucket_day: Option<i64>,
 }
 
-/// Saved as `[static_hash, last, before_last]`, read from that or from the saved `[static_hash, last]` pair, so a row
-/// an earlier build saved loads under the same record version with no boundary before the last. The marked boundary
-/// sits beside the array in a field of the host's own, so the array keeps the two shapes a binary of the same record
-/// version reads.
+/// Saved as `[first, last, before_last]` and read from that or from the pair `[first, last]`, which loads under the
+/// same record version with no boundary before the last. The first position is kept and written empty: the record in
+/// memory holds no static hash, and an array of two members is the pair that an earlier build saved. The restore reads
+/// past the static hash that an earlier build wrote there. The marked boundary sits beside the array in a field of the
+/// host's own, so the array keeps the two shapes a binary of the same record version reads.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum PersistedAnchor {
@@ -120,7 +120,7 @@ pub(crate) enum PersistedAnchor {
 impl PersistedAnchor {
     fn of(anchor: &PrefixAnchor) -> PersistedAnchor {
         PersistedAnchor::Anchor(
-            anchor.static_hash.clone(),
+            String::new(),
             anchor.last.clone(),
             anchor.before_last.clone(),
         )
@@ -128,14 +128,12 @@ impl PersistedAnchor {
 
     fn restore(self, marked: Option<String>) -> PrefixAnchor {
         match self {
-            PersistedAnchor::Anchor(static_hash, last, before_last) => PrefixAnchor {
-                static_hash,
+            PersistedAnchor::Anchor(_, last, before_last) => PrefixAnchor {
                 last,
                 before_last,
                 marked,
             },
-            PersistedAnchor::Tail(static_hash, last) => PrefixAnchor {
-                static_hash,
+            PersistedAnchor::Tail(_, last) => PrefixAnchor {
                 last,
                 before_last: None,
                 marked,
@@ -144,8 +142,6 @@ impl PersistedAnchor {
     }
 }
 
-/// `poisoned` is written as it stood and read back false: the gap that poisoned the observation is this process's,
-/// and the next one starts with no backlog behind it.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct PersistedObservation {
     pub id: String,
@@ -155,7 +151,6 @@ pub(crate) struct PersistedObservation {
     pub expected: u64,
     pub ttl_ms: i64,
     pub prior: Option<PersistedPrior>,
-    pub poisoned: bool,
     pub recipe: PersistedRecipe,
     pub kind: Option<String>,
     /// Absent from a payload written before the class rode the observation, which reads false and settles as before.
@@ -169,12 +164,11 @@ pub(crate) struct PersistedObservation {
 }
 
 /// The recipe's fields beside the prompt and its header block: the hijack guard reads the two hashes, and the probe's
-/// TTL reads the two TTLs.
+/// TTL reads `ttl_ms`.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct PersistedRecipe {
     pub model: String,
     pub ttl_ms: i64,
-    pub longest_ttl_ms: i64,
     pub static_hash: Option<String>,
     pub tail_hash: Option<String>,
 }
@@ -184,9 +178,6 @@ pub(crate) struct PersistedPrior {
     pub account: Option<String>,
     pub covered: bool,
     pub unit: Option<String>,
-    /// Absent from a payload the earlier build wrote, which priced in the 5-hour window and reads so.
-    #[serde(default)]
-    pub window: Option<String>,
     pub model: String,
     pub fast: bool,
     pub real_at: i64,
@@ -263,13 +254,9 @@ impl PersistedCharge {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct PersistedUnanswered {
-    pub id: String,
     #[serde(flatten)]
     pub charge: PersistedCharge,
     pub unit: Option<SavingsUnit>,
-    /// Absent from a payload the earlier build wrote, which priced in the 5-hour window and reads so.
-    #[serde(default)]
-    pub window: Option<String>,
     pub fast: bool,
     pub model: String,
     pub expires: i64,
@@ -287,9 +274,6 @@ pub(crate) struct PersistedKept {
     pub entry_expires: i64,
     pub covered: bool,
     pub unit: Option<SavingsUnit>,
-    /// Absent from a payload the earlier build wrote, which priced in the 5-hour window and reads so.
-    #[serde(default)]
-    pub window: Option<String>,
     pub pending: Option<Wasted>,
 }
 
@@ -353,16 +337,6 @@ fn optional<T>(word: Option<String>, parse: impl FnOnce(&str) -> Option<T>) -> O
     }
 }
 
-/// The window a settlement's unit was priced in. `None` is an entry the earlier build saved, which priced in the
-/// 5-hour window, so its settlement keeps that word, and a word this build does not know refuses the row.
-fn window_of(window: Option<String>) -> Option<&'static str> {
-    match window.as_deref() {
-        None | Some(FIVE_HOUR) => Some(FIVE_HOUR),
-        Some(SEVEN_DAY) => Some(SEVEN_DAY),
-        Some(_) => None,
-    }
-}
-
 /// A warming row read back: the record, and its observation's fields with its client label when it carried a recipe.
 pub(crate) type Restored = (AgentWarming, Option<PersistedObservation>);
 
@@ -397,18 +371,15 @@ impl PersistedWarming {
                     account: prior.account.clone(),
                     covered: prior.covered,
                     unit: prior.unit.map(unit_word),
-                    window: Some(prior.window.to_string()),
                     model: prior.model.clone(),
                     fast: prior.fast,
                     real_at: prior.real_at,
                     ttl_ms: prior.ttl_ms,
                     until: Some(prior.until),
                 }),
-                poisoned: o.poisoned,
                 recipe: PersistedRecipe {
                     model: o.recipe.model.clone(),
                     ttl_ms: o.recipe.ttl_ms,
-                    longest_ttl_ms: o.recipe.longest_ttl_ms,
                     static_hash: o.recipe.static_hash.clone(),
                     tail_hash: o.recipe.tail_hash.clone(),
                 },
@@ -441,10 +412,8 @@ impl PersistedWarming {
                 .unanswered
                 .iter()
                 .map(|probe| PersistedUnanswered {
-                    id: probe.id.clone(),
                     charge: PersistedCharge::of(&probe.charge),
                     unit: probe.unit,
-                    window: Some(probe.window.to_string()),
                     fast: probe.fast,
                     model: probe.model.clone(),
                     expires: probe.expires,
@@ -463,7 +432,6 @@ impl PersistedWarming {
                     entry_expires: kept.entry_expires,
                     covered: kept.covered,
                     unit: kept.unit,
-                    window: Some(kept.window.to_string()),
                     pending: kept.pending,
                 })
                 .collect(),
@@ -478,10 +446,9 @@ impl PersistedWarming {
     }
 
     /// The warming's record the payload describes, without its observation, and the observation's own fields apart
-    /// with its client label, since the recipe they ride on comes from the row's columns. `None` when a word in the
-    /// payload is one this build does not know. The timing is the engine's, the binary's fixed numbers, which the build
-    /// a restart brings may have changed.
-    fn restore(self, timing: KeepaliveTiming) -> Option<Restored> {
+    /// with its client label, since the recipe they ride on comes from the row's columns. The timing is the engine's,
+    /// the binary's fixed numbers, which the build a restart brings may have changed.
+    fn restore(self, timing: KeepaliveTiming) -> Restored {
         let mut warming = AgentWarming::new(self.cache_started, timing);
         warming.key_generation = self.key_generation;
         warming.idle_episode = self.idle_episode.map(|episode| IdleEpisode {
@@ -524,37 +491,30 @@ impl PersistedWarming {
         warming.unanswered = self
             .unanswered
             .into_iter()
-            .map(|probe| {
-                Some(UnansweredProbe {
-                    id: probe.id,
-                    charge: probe.charge.restore(),
-                    unit: probe.unit,
-                    window: window_of(probe.window)?,
-                    fast: probe.fast,
-                    model: probe.model,
-                    expires: probe.expires,
-                    covered: probe.covered,
-                })
+            .map(|probe| UnansweredProbe {
+                charge: probe.charge.restore(),
+                unit: probe.unit,
+                fast: probe.fast,
+                model: probe.model,
+                expires: probe.expires,
+                covered: probe.covered,
             })
-            .collect::<Option<_>>()?;
+            .collect();
         warming.kept = self
             .kept
             .into_iter()
-            .map(|kept| {
-                Some(Kept {
-                    key_generation: kept.key_generation,
-                    pool_id: kept.pool_id,
-                    canonical_model: kept.canonical_model,
-                    charge: kept.charge.restore(),
-                    fast: kept.fast,
-                    entry_expires: kept.entry_expires,
-                    covered: kept.covered,
-                    unit: kept.unit,
-                    window: window_of(kept.window)?,
-                    pending: kept.pending,
-                })
+            .map(|kept| Kept {
+                key_generation: kept.key_generation,
+                pool_id: kept.pool_id,
+                canonical_model: kept.canonical_model,
+                charge: kept.charge.restore(),
+                fast: kept.fast,
+                entry_expires: kept.entry_expires,
+                covered: kept.covered,
+                unit: kept.unit,
+                pending: kept.pending,
             })
-            .collect::<Option<_>>()?;
+            .collect();
         warming.last_real_at = self.last_real_at;
         warming.last_answered_at = self.last_answered_at;
         warming.last_stop = self.last_stop;
@@ -566,7 +526,7 @@ impl PersistedWarming {
             client_label: self.client_label,
             ..current
         });
-        Some((warming, current))
+        (warming, current)
     }
 }
 
@@ -580,12 +540,10 @@ impl PersistedObservation {
             Some(prior) => {
                 // A word this build does not know refuses the row, even on a prior with no end that the restore drops.
                 let unit = optional(prior.unit, unit_of)?;
-                let window = window_of(prior.window)?;
                 prior.until.map(|until| PriorCoverage {
                     account: prior.account,
                     covered: prior.covered,
                     unit,
-                    window,
                     model: prior.model,
                     fast: prior.fast,
                     real_at: prior.real_at,
@@ -605,7 +563,6 @@ impl PersistedObservation {
                 headers,
                 model: self.recipe.model,
                 ttl_ms: self.recipe.ttl_ms,
-                longest_ttl_ms: self.recipe.longest_ttl_ms,
                 size: row.body_size,
                 static_hash: self.recipe.static_hash,
                 tail_hash: self.recipe.tail_hash,
@@ -615,6 +572,8 @@ impl PersistedObservation {
             expected: self.expected,
             ttl_ms: self.ttl_ms,
             prior,
+            // The gap that poisoned an observation is the saving process's, and this one starts with no backlog
+            // behind it.
             poisoned: false,
             dispatched_ms: row.dispatched_ms,
             funding: AttemptFunding {
@@ -665,7 +624,7 @@ pub(crate) fn agent_row(
 /// read.
 pub(crate) fn decode_warming(row: &KeepaliveAgentRow, timing: KeepaliveTiming) -> Option<Restored> {
     versioned::<PersistedWarming>(row.record_version, WARMING_RECORD_VERSION, &row.payload)
-        .and_then(|payload| payload.restore(timing))
+        .map(|payload| payload.restore(timing))
 }
 
 /// What the load left out to stay within the limits the file sets now, for the one line each limit logs.
@@ -813,73 +772,10 @@ mod tests {
         let loaded: PersistedWarming =
             serde_json::from_value(before).expect("a payload saved before the member loads");
         assert_eq!(loaded.entrypoint, None);
-        let (restored, _) = loaded
-            .restore(KeepaliveTiming::default())
-            .expect("every word of the payload is known");
+        let (restored, _) = loaded.restore(KeepaliveTiming::default());
         assert_eq!(
             restored.entrypoint, None,
             "its probes price at the base regime until the next request names one"
-        );
-    }
-
-    #[test]
-    fn a_settlement_payload_without_a_window_reads_five_hour_and_one_naming_the_week_keeps_it() {
-        let mut warming = AgentWarming::new(0, KeepaliveTiming::default());
-        warming.unanswered.push(UnansweredProbe {
-            id: "probe".into(),
-            charge: ProbeCharge {
-                account: Some("o".into()),
-                at: 0,
-                band: Band::Standard,
-                client: RowClient {
-                    client: None,
-                    user_agent: None,
-                },
-                funding: AttemptFunding::default(),
-                tier: Some("default_claude_max_20x".into()),
-                usage: ProbeUsage::default(),
-            },
-            unit: Some(SavingsUnit::WindowShare),
-            window: SEVEN_DAY,
-            fast: false,
-            model: "claude-opus-5-5".into(),
-            expires: 0,
-            covered: true,
-        });
-        let payload = serde_json::to_value(PersistedWarming::of(&warming)).unwrap();
-        assert_eq!(
-            payload["unanswered"][0]["window"].as_str(),
-            Some("seven_day"),
-            "the settlement names its window beside its unit: {}",
-            payload["unanswered"]
-        );
-        let window_of_restored = |payload: serde_json::Value| {
-            serde_json::from_value::<PersistedWarming>(payload)
-                .expect("the payload loads")
-                .restore(KeepaliveTiming::default())
-                .map(|(warming, _)| warming.unanswered[0].window)
-        };
-        assert_eq!(
-            window_of_restored(payload.clone()),
-            Some(SEVEN_DAY),
-            "a payload naming the week keeps it"
-        );
-        let mut before = payload.clone();
-        before["unanswered"][0]
-            .as_object_mut()
-            .expect("the entry is an object")
-            .remove("window");
-        assert_eq!(
-            window_of_restored(before),
-            Some(FIVE_HOUR),
-            "an entry the earlier build saved was priced in the 5-hour window"
-        );
-        let mut unknown = payload;
-        unknown["unanswered"][0]["window"] = "fortnight".into();
-        assert_eq!(
-            window_of_restored(unknown),
-            None,
-            "a window this build does not know refuses the row"
         );
     }
 }

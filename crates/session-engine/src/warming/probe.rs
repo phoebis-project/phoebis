@@ -11,7 +11,7 @@ use axum::http::{header, Request};
 use bytes::Bytes;
 use phoebis_ledger::{Band, PlanTables, PriceTable, Speed};
 use phoebis_relay::{ProbeObstacle, RelayOutcome};
-use phoebis_routing::{seconds_ms, Holder, SEVEN_DAY};
+use phoebis_routing::{seconds_ms, Holder};
 use serde_json::Value;
 
 use crate::engine::Engine;
@@ -64,9 +64,6 @@ pub(crate) struct ProbeJob {
 #[derive(Default)]
 pub(crate) struct ProbeResult {
     pub status: u16,
-    /// The relay's id of the exchange, which the probe's ledger request row carries. `None` for an answer the relay
-    /// never built.
-    pub request_id: Option<String>,
     /// The instant the relay received the probe's request, off `RelayOutcome::received_at`: the hour and the price
     /// revision the probe's request row files under. `None` for an answer the relay never built.
     pub received_at: Option<i64>,
@@ -246,7 +243,6 @@ pub(crate) async fn run_job(engine: Arc<Engine>, mut job: ProbeJob) {
                 match outcome {
                     Some(o) => ProbeResult {
                         status,
-                        request_id: Some(o.request_id),
                         received_at: Some(o.received_at),
                         account: Some(o.account_id).filter(|a| !a.is_empty()),
                         error_code: o.error_code,
@@ -514,7 +510,6 @@ impl WarmingState {
                         // and a turn on its lineage that reads the cache leaves it unwasted.
                         covered: false,
                         unit: covered_unit,
-                        window: SEVEN_DAY,
                         pending: Some(Wasted::IdleLimit),
                     });
                     changes.agent_row(key, agent_id);
@@ -561,10 +556,8 @@ impl WarmingState {
         let previous_ms = warming.ttl_ms;
         let (requested_ms, ttl) = entry_ttl(job, &result, &record.charge.usage, previous_ms);
         warming.unanswered.push(UnansweredProbe {
-            id: result.request_id.clone().unwrap_or_default(),
             charge,
             unit: covered_unit,
-            window: SEVEN_DAY,
             fast: job.recipe.fast,
             model: warming.canonical_model.clone(),
             expires: job.started + ttl,
@@ -931,6 +924,7 @@ mod tests {
     use crate::warming::agent::AgentWarming;
     use crate::warming::config::{KeepaliveLimits, KeepaliveTiming};
     use phoebis_ledger::PriceRevisions;
+    use phoebis_routing::SEVEN_DAY;
 
     use super::*;
 
@@ -1014,7 +1008,6 @@ mod tests {
                 headers: Vec::new(),
                 model: "m".into(),
                 ttl_ms: 0,
-                longest_ttl_ms: 0,
                 size: 0,
                 static_hash: None,
                 tail_hash: None,
@@ -1028,7 +1021,6 @@ mod tests {
     fn held_answer() -> Exchange {
         Exchange::Answered(ProbeResult {
             status: 503,
-            request_id: Some("p".into()),
             received_at: Some(2_000),
             error_code: Some(phoebis_relay::LEDGER_BEHIND.into()),
             retry_after_secs: Some(5),

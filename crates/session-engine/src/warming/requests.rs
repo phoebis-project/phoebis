@@ -176,8 +176,7 @@ impl WarmingState {
                 .static_hash
                 .clone()
                 .zip(observed.boundaries.last().cloned())
-                .map(|(static_hash, last)| PrefixAnchor {
-                    static_hash,
+                .map(|(_, last)| PrefixAnchor {
                     last,
                     before_last: observed
                         .boundaries

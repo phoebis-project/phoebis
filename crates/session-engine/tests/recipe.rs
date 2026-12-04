@@ -174,7 +174,6 @@ fn a_body_without_the_member_yields_the_recipe_it_did() {
             headers: headers(),
             model: "routing-alias".into(),
             ttl_ms: FIVE_MINUTES_MS,
-            longest_ttl_ms: FIVE_MINUTES_MS,
             static_hash: None,
             tail_hash: None,
             fast: false,
@@ -492,9 +491,8 @@ fn ttl_is_read_only_evidence_and_mixed_markers_take_the_shorter() {
     body = serde_json::to_vec(&root).unwrap();
     let mixed = make_recipe(&headers(), &body, "m", 1 << 20).unwrap();
     assert_eq!(
-        (mixed.ttl_ms, mixed.longest_ttl_ms),
-        (FIVE_MINUTES_MS, ONE_HOUR_MS),
-        "mixed markers keep the entry for five minutes, and a cold probe still writes the hour-marked part"
+        mixed.ttl_ms, FIVE_MINUTES_MS,
+        "mixed markers keep the entry for five minutes"
     );
     assert_eq!(
         request_ttl_ms(&serde_json::from_str::<Value>(r#"{"messages":[]}"#).unwrap()),
@@ -634,7 +632,7 @@ fn with_tool_result_marker(marker: Value) -> Vec<u8> {
 }
 
 #[test]
-fn a_one_hour_marker_inside_a_tool_results_content_lengthens_the_longest_ttl() {
+fn a_one_hour_marker_after_a_five_minute_one_leaves_the_recipe_at_five_minutes() {
     let recipe = make_recipe(
         &headers(),
         &with_tool_result_marker(json!({"type": "ephemeral", "ttl": "1h"})),
@@ -643,9 +641,8 @@ fn a_one_hour_marker_inside_a_tool_results_content_lengthens_the_longest_ttl() {
     )
     .unwrap();
     assert_eq!(
-        (recipe.ttl_ms, recipe.longest_ttl_ms),
-        (FIVE_MINUTES_MS, ONE_HOUR_MS),
-        "the system's five-minute marker stays the shortest, and the tool result's hour is the longest"
+        recipe.ttl_ms, FIVE_MINUTES_MS,
+        "the system's five-minute marker stays the shortest behind the tool result's later hour"
     );
 }
 

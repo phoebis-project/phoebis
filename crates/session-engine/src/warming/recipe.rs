@@ -19,9 +19,6 @@ pub struct Recipe {
     pub model: String,
     /// What the body's own markers ask for, or 0 when it carries none and the response decides.
     pub ttl_ms: i64,
-    /// The longest TTL a marker in the body asks for, 0 with none: a probe that finds the prefix cold writes each
-    /// marked part at its own TTL, so one hour marker anywhere means the probe can write for an hour.
-    pub longest_ttl_ms: i64,
     pub size: usize,
     /// The observation's own two hashes, stamped by the caller: `make_recipe` always leaves them `None`, since
     /// it never sees the request facts they come from.
@@ -187,7 +184,7 @@ pub fn make_recipe(
     if strict {
         return Err(Reason::StructuredOutput);
     }
-    let (ttl_ms, longest_ttl_ms) = marker_ttls(&root).ok_or(Reason::InvalidCacheControl)?;
+    let ttl_ms = marker_ttls(&root).ok_or(Reason::InvalidCacheControl)?;
     if !valid_opaque(model) {
         return Err(Reason::InvalidModel);
     }
@@ -248,7 +245,6 @@ pub fn make_recipe(
         headers: headers.to_vec(),
         model: model.to_string(),
         ttl_ms,
-        longest_ttl_ms,
         size,
         static_hash: None,
         tail_hash: None,
@@ -259,14 +255,14 @@ pub fn make_recipe(
 /// The shortest TTL any cache marker in the body asks for: `Some(0)` when there is none, `None` when a marker
 /// is not an ephemeral one with a known TTL.
 pub fn request_ttl_ms(root: &Value) -> Option<i64> {
-    marker_ttls(root).map(|(shortest, _)| shortest)
+    marker_ttls(root)
 }
 
-/// The shortest and the longest TTL the body's cache markers ask for, `Some((0, 0))` with none and `None` when a
-/// marker is not an ephemeral one with a known TTL. The markers are the ones the relay's TTL rewrite edits, so a
-/// recipe's TTLs and the rewrite read one set of positions.
-fn marker_ttls(root: &Value) -> Option<(i64, i64)> {
-    let (mut shortest, mut longest) = (0i64, 0i64);
+/// The shortest TTL the body's cache markers ask for, `Some(0)` with none and `None` when a marker is not an ephemeral
+/// one with a known TTL. The markers are the ones the relay's TTL rewrite edits, so a recipe's TTL and the rewrite read
+/// one set of positions.
+fn marker_ttls(root: &Value) -> Option<i64> {
+    let mut shortest = 0i64;
     let markers = root
         .as_object()
         .map(phoebis_relay::schema_cache_controls)
@@ -283,9 +279,8 @@ fn marker_ttls(root: &Value) -> Option<(i64, i64)> {
         if shortest == 0 || this < shortest {
             shortest = this;
         }
-        longest = longest.max(this);
     }
-    Some((shortest, longest))
+    Some(shortest)
 }
 
 #[cfg(test)]

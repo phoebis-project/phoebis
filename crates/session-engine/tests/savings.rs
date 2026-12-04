@@ -4355,12 +4355,6 @@ async fn a_request_kept_warm_on_a_plan_funded_account_is_credited() {
         "the probe settled in a share of the window: {}",
         payload["unanswered"]
     );
-    assert_eq!(
-        payload["unanswered"][0]["window"].as_str(),
-        Some("seven_day"),
-        "the share is of the 7-day window, which every plan keeps: {}",
-        payload["unanswered"]
-    );
     r.advance(60_000);
     r.up.push_credential_rule(OAUTH_SECRET, "/v1/messages", warm_answer());
     let kept = r.observe_with("main", &body).await;

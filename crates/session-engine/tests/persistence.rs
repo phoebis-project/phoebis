@@ -780,8 +780,8 @@ async fn the_anchor_pair_round_trips_in_the_last_prefix_and_the_open_windows_anc
     let mut r = rig(on_disk()).await;
     r.observe_with("main", &marked_first_of_three()).await;
     r.state("main", "idle").await;
-    let (static_hash, boundaries) = chain_of(&marked_first_of_three());
-    let pair = serde_json::json!([static_hash, boundaries[2], boundaries[1]]);
+    let (_, boundaries) = chain_of(&marked_first_of_three());
+    let pair = serde_json::json!(["", boundaries[2], boundaries[1]]);
     let marked = serde_json::json!(boundaries[0]);
     r.engine.flush_persisted().await;
     assert_eq!(saved_field(&r, "session", "main", "last_prefix"), pair);
@@ -899,7 +899,7 @@ async fn a_row_saved_with_the_static_hash_and_tail_pair_loads_with_no_boundary_b
     ] {
         assert_eq!(
             (saved.get(0), saved.get(1)),
-            (tail_pair.get(0), tail_pair.get(1)),
+            (Some(&json!("")), tail_pair.get(1)),
             "{field}"
         );
         assert!(
@@ -973,6 +973,40 @@ async fn a_warming_row_saved_with_a_probe_count_and_usage_loads_with_its_recipe(
             1,
             held
         )
+    );
+}
+
+/// A session row that 0.1.0 saved carries its key, its session id and its lease, which this build does not write. The
+/// load reads past the three, so the session comes back with its agent.
+#[tokio::test]
+async fn a_session_row_saved_with_its_key_its_session_id_and_its_lease_loads_at_a_restart() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    let mut row = saved_sessions(&r).remove(0);
+    let mut payload: serde_json::Value = serde_json::from_str(&row.payload).unwrap();
+    let fields = payload.as_object_mut().expect("the payload is an object");
+    fields.insert("key_id".into(), "desktop".into());
+    fields.insert("session_id".into(), "session".into());
+    fields.insert("lease".into(), (r.now() + LEASE_MS).into());
+    row.payload = payload.to_string();
+    // The record version that 0.1.0 wrote.
+    row.record_version = 3;
+    r.h.store
+        .save_engine_state(&EngineBatch {
+            sessions: vec![row],
+            ..EngineBatch::default()
+        })
+        .unwrap();
+    let second = r.restart().await;
+    second.load_persisted().await;
+    assert_eq!(
+        (
+            second.stats().sessions.entries,
+            second.stats().sessions.agents
+        ),
+        (1, 1),
+        "the restarted engine holds the session and its agent"
     );
 }
 
@@ -2338,11 +2372,6 @@ async fn a_flush_saves_an_unanswered_probe_with_what_its_credit_and_its_settleme
         ),
         "{probe}"
     );
-    // The probe's own request id, which its ledger row carries, so a settlement can be told from a repeat of it.
-    assert!(
-        probe["id"].as_str().is_some_and(|id| !id.is_empty()),
-        "the probe names its request: {probe}"
-    );
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
@@ -2793,44 +2822,6 @@ async fn a_saved_prior_with_no_end_keeps_its_recipe_at_the_load() {
         view_of(&second, "session", "main").unwrap(),
         r.view("main"),
         "the restarted engine's view of the agent equals the first engine's"
-    );
-}
-
-/// A prior saved with no end still has its window word read at the load, so a word this build does not know refuses
-/// the observation and the restarted engine ends the agent's recipe under the reset.
-#[tokio::test]
-async fn a_saved_prior_with_no_end_and_an_unknown_window_refuses_its_recipe() {
-    let mut r = rig(on_disk()).await;
-    r.observe("main").await;
-    r.engine.flush_persisted().await;
-    let (sessions, mut agents) = (saved_sessions(&r), saved_agents(&r));
-    let mut payload: serde_json::Value = serde_json::from_str(&agents[0].payload).unwrap();
-    payload["current"]["prior"] = json!({
-        "account": null,
-        "covered": false,
-        "unit": null,
-        "window": "fortnight",
-        "model": "claude-sonnet-4-5",
-        "fast": false,
-        "real_at": NOW,
-        "ttl_ms": 300_000,
-        "until": null,
-    });
-    agents[0].payload = payload.to_string();
-    r.h.store
-        .save_engine_state(&EngineBatch {
-            sessions,
-            warming_agents: agents,
-            ..EngineBatch::default()
-        })
-        .unwrap();
-    let second = r.restart().await;
-    second.load_persisted().await;
-    let main = view_of(&second, "session", "main").expect("the agent keeps its record");
-    assert_eq!(
-        (main.state, main.cause, main.next_probe_at),
-        (RecipeState::Ended, Reason::Reset, None),
-        "the refused observation leaves the agent without its recipe"
     );
 }
 

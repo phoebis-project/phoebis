@@ -63,12 +63,10 @@ pub(crate) struct IdleEpisode {
     pub bucket_day: Option<i64>,
 }
 
-/// The prefix an idle window judges a return against: the request's static hash, its last message boundary, the one
-/// before it (`None` for a one-message chain) and the deepest marked one before those two. A return holds any of the
-/// three.
+/// The prefix an idle window judges a return against: the request's last message boundary, the one before it (`None`
+/// for a one-message chain) and the deepest marked one before those two. A return holds any of the three.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrefixAnchor {
-    pub static_hash: String,
     pub last: String,
     pub before_last: Option<String>,
     /// The deepest boundary before the last two that the request marked with `cache_control`, which the upstream
