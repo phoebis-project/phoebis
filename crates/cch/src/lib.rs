@@ -55,7 +55,8 @@ impl Stamp {
     }
 }
 
-/// `TopLevelMembers::checked_stamp`'s refusal: the decoded walk reaches a stamp the raw walk cannot.
+/// `TopLevelMembers::checked_stamp`'s refusal: the decoded walk reaches a stamp that the raw walk cannot, or the two
+/// place the line's first field differently.
 #[derive(Debug)]
 pub struct HiddenStamp;
 
@@ -75,7 +76,9 @@ pub fn find_cch(body: &[u8]) -> Option<CchLocation> {
 const LINE_PATH: [&str; 3] = ["system", "0", "text"];
 
 /// The billing line's span, quotes included, and where the digits of its first readable `cch=` field start, `None`
-/// where `text`, the span of the string at `system[0].text`, is absent or no billing line.
+/// where `text`, the span of the string at `system[0].text`, is absent or no billing line. The walk steps over each
+/// JSON escape, so a field starts only at a byte that the decoded line holds as the field's start, and `stamp_in` reads
+/// a line whose raw bytes hold the field's name ahead of that field as unreadable.
 fn billing_line(
     body: &[u8],
     text: Option<(usize, usize)>,
@@ -85,37 +88,72 @@ fn billing_line(
     if !raw.starts_with(BILLING_BLOCK) {
         return None;
     }
-    let mut from = 0;
-    while let Some(rel) = find(&raw[from..], b"cch=") {
-        let digits = from + rel + 4;
-        if digits + LEN < raw.len()
-            && raw[digits + LEN] == b';'
-            && raw[digits..digits + LEN]
-                .iter()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
-        {
-            return Some(((start, end), Some(start + digits)));
+    let mut at = BILLING_BLOCK.len();
+    while at < raw.len() {
+        if raw[at] == b'\\' {
+            at += if raw[at + 1] == b'u' { 6 } else { 2 };
+        } else if field_at(raw, at) {
+            return Some(((start, end), Some(start + at + 4)));
+        } else {
+            at += 1;
         }
-        from += rel + 4;
     }
     Some(((start, end), None))
+}
+
+/// Whether a field starts at `at` of `line`: the name, five lowercase hex digits and the field's end.
+fn field_at(line: &[u8], at: usize) -> bool {
+    let digits = at + 4;
+    line[at..].starts_with(b"cch=")
+        && line.get(digits + LEN) == Some(&b';')
+        && line[digits..digits + LEN]
+            .iter()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+}
+
+/// Where the digits of the decoded billing line's first field start, counted in the line's UTF-8 bytes: the first
+/// run that `field_at` reads. `None` where `line` is no billing line or holds no field.
+fn first_field(line: &str) -> Option<usize> {
+    let line = line.as_bytes();
+    if !line.starts_with(&BILLING_BLOCK[1..]) {
+        return None;
+    }
+    (0..line.len())
+        .find(|&at| field_at(line, at))
+        .map(|at| at + 4)
+}
+
+/// Whether the field the scan reads at `location` is the first field of `line`, the decoded billing line: the raw
+/// bytes ahead of its digits decode to as many bytes as stand ahead of the first field's digits, and the five digits
+/// are the same.
+fn is_first_field(body: &[u8], location: &CchLocation, line: &str) -> bool {
+    let Some(first) = first_field(line) else {
+        return false;
+    };
+    let digits = location.digits_start;
+    // The walk stands on a byte behind a whole escape, so the prefix closed with a quote is a string a decoder reads.
+    let mut ahead = body[location.line.0..digits].to_vec();
+    ahead.push(b'"');
+    decode_tolerant::<String>(&ahead).is_some_and(|ahead| ahead.len() == first)
+        && line.as_bytes()[first..first + LEN] == body[digits..digits + LEN]
 }
 
 pub fn stamp(body: &[u8]) -> Stamp {
     stamp_in(body, string_member_span(body, &LINE_PATH))
 }
 
-/// The stamp of the billing line at `text`, the span of the string at `system[0].text`.
+/// The stamp of the billing line at `text`, the span of the string at `system[0].text`. `Unreadable` where the first
+/// `cch=` of the raw bytes is not the field that the walk reads: a name whose digits do not read, or one that begins
+/// inside an escape, alone or ahead of the field.
 fn stamp_in(body: &[u8], text: Option<(usize, usize)>) -> Stamp {
     let Some((line, digits_start)) = billing_line(body, text) else {
         return Stamp::None;
     };
+    if find(&body[line.0..line.1], b"cch=").map(|at| line.0 + at + 4) != digits_start {
+        return Stamp::Unreadable;
+    }
     let Some(digits_start) = digits_start else {
-        return if find(&body[line.0..line.1], b"cch=").is_some() {
-            Stamp::Unreadable
-        } else {
-            Stamp::None
-        };
+        return Stamp::None;
     };
     let location = CchLocation { digits_start, line };
     if placeholder_alone(body, &location) {
@@ -132,12 +170,14 @@ fn placeholder_alone(body: &[u8], location: &CchLocation) -> bool {
     if body[location.digits_start..location.digits_start + LEN] != *PLACEHOLDER {
         return false;
     }
-    // Beside a second `cch=`, which `find_cch` may have skipped or not reached, the placeholder vouches for
-    // nothing: the line claims a hash. Counted over the decoded line, so a field spelled with an escape counts as
-    // the server reads it, and a line that does not decode is not taken for the placeholder.
+    // The placeholder vouches for nothing where a decoder reads another field first, and beside a second `cch=`,
+    // which the scan may have skipped or not reached, the line claims a hash. Both reads take the strict decode, so a
+    // field spelled with an escape counts as the server reads it, and a line the strict decoder refuses is not taken
+    // for the placeholder.
     let (start, end) = location.line;
-    serde_json::from_slice::<String>(&body[start..end])
-        .is_ok_and(|line| line.matches("cch=").count() == 1)
+    serde_json::from_slice::<String>(&body[start..end]).is_ok_and(|line| {
+        is_first_field(body, location, &line) && line.matches("cch=").count() == 1
+    })
 }
 
 /// The array and object walk every span helper needs before reading its own terminal value; kept in one place
@@ -357,10 +397,10 @@ impl<'a> TopLevelMembers<'a> {
         number_at(&self.raw_value(name)?.1)
     }
 
-    /// The stamp the body carries as the relay reads it: the raw walk's stamp, `Unreadable` where the raw bytes hold a
-    /// `cch=` (readable or not) while the decoded line holds none, since that `cch=` begins inside an escape and the
-    /// server reads no stamp where a restamp would write one. A stamp only the decoded walk reaches answers as the raw
-    /// walk reads the line, so refusing it is `checked_stamp`'s count.
+    /// The stamp the body carries as the relay reads it: the raw walk's stamp, `Unreadable` where that stamp is not
+    /// `None` while the decoded line reads as no stamp (`reads_as_a_stamp`), since the server reads no stamp where a
+    /// restamp would write one. A stamp only the decoded walk reaches, and a first field that the two place
+    /// differently, answer as the raw walk reads the line, so refusing them is `checked_stamp`'s.
     pub fn reachable_stamp(&self) -> Stamp {
         let text = self.string_member_span(&LINE_PATH);
         let stamp = stamp_in(self.body, text);
@@ -375,13 +415,39 @@ impl<'a> TopLevelMembers<'a> {
     }
 
     /// `reachable_stamp`, refused where `decoded_stamp_count`, which sees a key spelled with an escape, counts more
-    /// stamps than the raw walk reaches.
+    /// stamps than the raw walk reaches, or where the decoded line holds a first field that the scan reads at another
+    /// place or not at all.
     pub fn checked_stamp(&self) -> Result<Stamp, HiddenStamp> {
         let stamp = self.reachable_stamp();
-        if self.decoded_stamp_count() > usize::from(!matches!(stamp, Stamp::None)) {
+        if self.decoded_stamp_count() > usize::from(!matches!(stamp, Stamp::None))
+            || !self.first_field_is_scanned()
+        {
             return Err(HiddenStamp);
         }
         Ok(stamp)
+    }
+
+    /// Whether the decoded billing line's first field, where it holds one, is the field that the walk reads, which an
+    /// `Unreadable` stamp can stand behind. Read over the tolerant decode, since an admitted line can hold a lone
+    /// surrogate escape.
+    fn first_field_is_scanned(&self) -> bool {
+        let text = self.string_member_span(&LINE_PATH);
+        let Some(line) =
+            text.and_then(|(start, end)| decode_tolerant::<String>(&self.body[start..end]))
+        else {
+            return true;
+        };
+        match billing_line(self.body, text) {
+            Some((span, Some(digits_start))) => is_first_field(
+                self.body,
+                &CchLocation {
+                    digits_start,
+                    line: span,
+                },
+                &line,
+            ),
+            _ => first_field(&line).is_none(),
+        }
     }
 
     /// `decoded_stamp_count` of the body.
@@ -962,8 +1028,8 @@ fn each_first_block_member<'a>(
 
 /// Whether a string token, quotes included, is a billing line claiming a hash once decoded. A token a strict
 /// decoder refuses for a lone surrogate escape is read through the same mapping the relay reads a body through, so
-/// an escaped header name or `cch=` beside one is decoded and counted. A token nothing can decode is read by its
-/// bytes, as `find_cch` reads every line, so this count never falls below the raw walk's.
+/// an escaped header name or `cch=` beside one is decoded and counted. A token nothing can decode is read by its raw
+/// bytes, as `stamp` reads a line whose field the scan cannot read, so this count never falls below the raw walk's.
 fn reads_as_a_stamp(token: &[u8]) -> bool {
     match decode_tolerant::<String>(token) {
         Some(line) => line.as_bytes().starts_with(&BILLING_BLOCK[1..]) && line.contains("cch="),
@@ -2093,7 +2159,8 @@ mod tests {
     }
 
     /// `\u00cc` decodes to one character, and the last two hex digits of the escape spell the `cc` of a raw `cch=`
-    /// whose digits read, so the raw walk alone would answer a hash the server never sees.
+    /// whose digits read. The scan steps over the escape and reads no field, while the raw bytes still hold the
+    /// field's name, so the line reads unreadable where a hash would be one the server never sees.
     #[test]
     fn a_cch_an_escape_swallows_is_unreadable_where_the_decoded_line_holds_none() {
         let body = |line: &str| {
@@ -2102,8 +2169,8 @@ mod tests {
         let swallowed =
             body(r"x-anthropic-billing-header: cc_version=2.1.220.test; \u00cch=01234;");
         assert!(
-            matches!(stamp(&swallowed), Stamp::Hash(_)),
-            "the raw bytes spell a readable cch="
+            matches!(stamp(&swallowed), Stamp::Unreadable),
+            "the scan reads no field inside the escape, and the raw bytes hold the field's name"
         );
         assert_eq!(
             decoded_stamp_count(&swallowed),

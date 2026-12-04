@@ -336,6 +336,83 @@ async fn a_lone_surrogate_beside_an_escaped_stamp_token_is_refused_before_anythi
     up.shutdown().await;
 }
 
+/// A Claude Code inference body whose first `system` block carries `line`.
+fn with_billing_line(line: &str) -> String {
+    format!(
+        r#"{{"model":"claude-sonnet-4-5","system":[{{"type":"text","text":"{line}"}}],"messages":[],"max_tokens":8,"metadata":{{"user_id":"{{\"device_id\":\"test-device\",\"account_uuid\":\"\",\"session_id\":\"session-a\"}}"}}}}"#
+    )
+}
+
+#[tokio::test]
+async fn a_field_that_begins_inside_an_escape_is_no_field_and_an_escape_ahead_of_the_field_is_stepped_over(
+) {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // `\u00cc` decodes to one character, and its last two hex digits spell the `cc` of a placeholder ahead of the
+    // field that a decoder reads, whose digits no signer wrote.
+    let inside = with_billing_line(
+        r"x-anthropic-billing-header: cc_version=2.1.269; cc_entrypoint=sdk-cli; \u00cch=00000; cch=abcde;",
+    );
+    let (status, code, text) = send(&h, "/v1/messages", &inside).await;
+    assert_eq!(status, 403, "{text}");
+    assert_eq!(code, "client_drift", "{text}");
+    assert!(up.requests().is_empty(), "no account was chosen");
+    // A two-byte escape right ahead of the field, which a step of six bytes would carry past the field's start.
+    let ahead = phoebis_cch::sign(
+        with_billing_line(
+            r"x-anthropic-billing-header: cc_version=2.1.269; cc_entrypoint=sdk-cli; cc_workload=a\\; cch=00000;",
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let (status, _, text) = send(&h, "/v1/messages", std::str::from_utf8(&ahead).unwrap()).await;
+    assert_eq!(status, 200, "{text}");
+    assert_eq!(up.requests().len(), 1);
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_run_that_reads_as_a_field_inside_an_escape_ahead_of_the_field_is_refused_as_drift() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The run inside `\u00cc` carries digits that are no placeholder and no hash computed over the body, and the
+    // placeholder behind it is the one field a decoder reads.
+    let ahead = with_billing_line(
+        r"x-anthropic-billing-header: cc_version=2.1.269; cc_entrypoint=sdk-cli; \u00cch=12345; cch=00000;",
+    );
+    let (status, code, text) = send(&h, "/v1/messages", &ahead).await;
+    assert_eq!(status, 403, "{text}");
+    assert_eq!(code, "client_drift", "{text}");
+    assert!(up.requests().is_empty(), "no account was chosen");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_first_field_spelled_with_an_escape_ahead_of_the_scanned_field_is_refused_for_its_shape()
+{
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // `\u0063` spells the `c` of the field that a decoder reads first, and the raw bytes hold no `cch=` there, so the
+    // scan reads the literal field behind it, whose hash the signer writes.
+    let spelled = phoebis_cch::sign(
+        with_billing_line(
+            r"x-anthropic-billing-header: cc_version=2.1.269; cc_entrypoint=sdk-cli; \u0063ch=11111; cch=00000;",
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let (status, code, text) =
+        send(&h, "/v1/messages", std::str::from_utf8(&spelled).unwrap()).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(
+        text.contains("billing stamp the relay can neither check nor restamp"),
+        "{text}"
+    );
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_billing_line_the_strict_decoder_cannot_read_is_refused_for_its_shape() {
     let up = FakeUpstream::start(vec![ok_rule()]).await;

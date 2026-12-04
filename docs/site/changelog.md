@@ -101,6 +101,13 @@ the first release, 0.1.0.
   that serve that model. The move cost of the Sessions view and of a pool's pins reads that account too. The registry
   moves to schema 14 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup
   taken ahead of the upgrade is the way back.
+- The relay reads the `cch=` field of the billing line as a JSON decoder reads the line, so a run of bytes that begins
+  inside an escape no longer counts as the field. A line with such a run ahead of its field is refused `client_drift`,
+  where the releases 0.1.0 and 0.2.0 took the run for the field and could relay the body with its real field unchecked.
+  A line whose first `cch=` field is spelled with an escape ahead of the field that the relay scans is refused
+  `400 body_shape`, where both releases checked the scanned field alone, and so is a line whose one field has a digit or
+  its closing `;` spelled with an escape, which both releases refused `client_drift`. Claude Code writes no such line,
+  so an operator has nothing to do.
 
 ## 0.2.0
 

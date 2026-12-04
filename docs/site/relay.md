@@ -222,15 +222,17 @@ Two checks guard the restoration against a client build the router was not pinne
 inference request, a `cc_version` suffix that does not reproduce from any text block of the first user message, the
 empty prompt or the version the user agent names. The empty prompt is an anchor for every request: the client stamps a
 resumed conversation over a message of tool results alone and writes the resume placeholder afterwards, and a custom
-agent of a forked skill stamps its first request over the empty prompt. The hash goes first. A body carrying only the
-placeholder `cch=00000` passes, and a line with no `cc_version`, a bare version with no suffix, or a version other than
-the agent's is not the suffix drift: the first two carry nothing to check, and the third is the hash check's to judge.
-The suffix check reads the billing line as the tolerant parse carries it, a lone surrogate escape reading as the
-replacement character, so a line the strict decoder refuses for a lone surrogate escape is checked all the same. Both
-run once per request, after the key's client and model checks and before any account is chosen, so the refusal names no
-account and no leg ever meets a drift. The contract check runs before both, so a body without the line is a contract
-refusal and never a drift, and a request that fails the contract and a drift check is refused for the contract ([The
-required set](client.md#the-required-set)).
+agent of a forked skill stamps its first request over the empty prompt. The hash goes first. A body whose billing line
+carries the placeholder `cch=00000` as its one field passes, and a line with no `cc_version`, a bare version with no
+suffix, or a version other than the agent's is not the suffix drift: the first two carry nothing to check, and the third
+is the hash check's to judge. The relay finds the field as a JSON decoder reads the line, so a run of bytes that begins
+inside an escape is no field. A line with such a run ahead of its field is refused as drift. The suffix check reads the
+billing line as the tolerant parse carries it, a lone surrogate escape reading as the replacement character, so a line
+the strict decoder refuses for a lone surrogate escape is checked all the same. Both run once per request, after the
+key's client and model checks and before any account is chosen, so the refusal names no account and no leg ever meets a
+drift. The contract check runs before both, so a body without the line is a contract refusal and never a drift, and a
+request that fails the contract and a drift check is refused for the contract ([The required
+set](client.md#the-required-set)).
 
 Either refuses the request as `403` `permission_error` with the code `client_drift`, the headers
 `x-phoebis-error-code: client_drift` and `x-should-retry: false`, and the message of its kind ([refusal

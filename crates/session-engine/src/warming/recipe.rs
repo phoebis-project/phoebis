@@ -139,8 +139,9 @@ pub fn make_recipe(
             .top_level_member_count(name)
             .map_err(|_| Reason::InvalidRequest)
     };
-    // An unreadable stamp is refused by name, since no restamp reaches it: its digits do not parse, or its only `cch=`
-    // sits inside an escape. The checked read refuses a stamp only the decoded walk reaches.
+    // An unreadable stamp is refused by name: its digits do not parse, or a `cch=` begins inside an escape, alone or
+    // ahead of the field that a restamp would write. The checked read refuses a stamp only the decoded walk reaches,
+    // and a line whose first field the two walks place differently.
     let stamp = members
         .checked_stamp()
         .map_err(|_| Reason::InvalidRequest)?;
@@ -315,8 +316,8 @@ mod tests {
         }
     }
 
-    /// The billing line's only `cch=` begins inside the escape `\u00cc`, whose last two hex digits spell its `cc`, so
-    /// the server reads no stamp where a restamp would write one.
+    /// The billing line's only `cch=` begins inside the escape `\u00cc`, whose last two hex digits spell its `cc`. The
+    /// scan reads no field inside the escape and the raw bytes still hold the field's name, so the stamp is unreadable.
     #[test]
     fn a_body_whose_only_cch_sits_inside_an_escape_is_not_retained() {
         let swallowed = concat!(

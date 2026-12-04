@@ -107,8 +107,8 @@ pub enum BodyMember {
     /// A billing line at `system[0].text` the strict decoder cannot read, a lone surrogate escape among its causes:
     /// the restoration decodes the line to fill its absent fields.
     BillingLine,
-    /// A billing stamp in `system[0].text` the decoded walk reads and the raw walk cannot reach, refused at admission.
-    /// `stamp_of` says why.
+    /// A billing stamp in `system[0].text` the decoded walk reads and the raw walk cannot reach, or a line whose first
+    /// field the two place differently, refused at admission. `stamp_of` says why.
     BillingStamp,
     /// A `cache_control` marker the decoder reads and the raw walk cannot reach, or one it reaches and cannot
     /// read.
@@ -638,7 +638,7 @@ fn detach_diagnostics(body: &mut Vec<u8>) -> bool {
 ///
 /// `find_cch` reads lowercase hex only, so a client stamping uppercase digits leaves a stamp that scanner
 /// cannot read at all, which counts as drift rather than as a body carrying no hash. Errs as `stamp_of` errs, on a
-/// stamp only the decoded walk reaches.
+/// stamp only the decoded walk reaches and on a first field that the two walks place differently.
 pub(crate) fn drift(body: &[u8]) -> Result<Option<DriftKind>, RelayError> {
     drift_of(body, stamp_of(&TopLevelMembers::read(body))?)
 }
@@ -686,8 +686,9 @@ pub(crate) fn version_drift(
 
 /// The billing block's stamp as `checked_stamp` reads `system[0].text`, the one read of it admission makes.
 /// `Err(BodyShape(BillingStamp))` when the decoded walk, which sees a key spelled with an escape, finds a stamp
-/// the raw walk cannot reach: edited, such a body would carry the client's hash over bytes it was not computed
-/// for; unedited, a hash nothing verified.
+/// the raw walk cannot reach, or when the line's first field, as a decoder reads it, is not the field the scan reads.
+/// Edited, such a body would carry the client's hash over bytes it was not computed for, and unedited, a hash
+/// nothing verified.
 pub(crate) fn stamp_of(members: &TopLevelMembers<'_>) -> Result<Stamp, RelayError> {
     members
         .checked_stamp()
