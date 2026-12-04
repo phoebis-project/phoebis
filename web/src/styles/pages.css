@@ -1672,8 +1672,9 @@
   align-items: start;
 }
 
-/* Beside the lifetime cost card the key table cuts its pills at 1280 px, so it takes the page's width until 1440 px. */
-@media (max-width: 1439px) {
+/* Beside the lifetime cost card the key table cuts its pills at a content of 992 px, so it takes the page's width until
+   the content is 1152 px wide. */
+@container content (max-width: 1151.98px) {
   .keys-layout {
     grid-template-columns: 1fr;
   }
@@ -1761,9 +1762,10 @@
   grid-template-columns: minmax(0, 1fr) 440px;
 }
 
-/* Under 1360 px the drawer narrows to 400 px, so the list beside it keeps 572 px at 1280 by 800: the compact set's
-   floor of 436 px (460 px under the 12-hour clock) and the rest for the request ids under the Time column. */
-@media (max-width: 1359px) {
+/* Under a content of 1072 px the drawer narrows to 400 px, so the list beside it keeps 572 px at a content of 992 px:
+   the compact set's floor of 436 px (460 px under the 12-hour clock) and the rest for the request ids under the Time
+   column. */
+@container content (max-width: 1071.98px) {
   .requests.has-drawer {
     grid-template-columns: minmax(0, 1fr) 400px;
   }

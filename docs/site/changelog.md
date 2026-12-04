@@ -309,6 +309,9 @@ the first release, 0.1.0.
   it read `Inherit (None (refused))` for a pool that the dialog had not read yet.
 - After a used limit reset the Accounts view's allowance block shows the use's row with no press on Refresh.
 - The pool dialog's Wind down hint says that cold sessions move off once another account can serve.
+- The Keys view's layout and the Requests view's drawer switch by the width of the content, as the Cache warming grid,
+  the Dashboard's bottom row, the day tiles and the routing log's Model column do, so in a browser that draws a classic
+  scrollbar both switch at a window that is wider by the scrollbar.
 
 ## 0.2.0
 
