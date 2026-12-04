@@ -226,13 +226,13 @@ agent of a forked skill stamps its first request over the empty prompt. The hash
 carries the placeholder `cch=00000` as its one field passes, and a line with no `cc_version`, a bare version with no
 suffix, or a version other than the agent's is not the suffix drift: the first two carry nothing to check, and the third
 is the hash check's to judge. The relay finds the field as a JSON decoder reads the line, so a run of bytes that begins
-inside an escape is no field. A line with such a run ahead of its field is refused as drift. The suffix check reads the
-billing line as the tolerant parse carries it, a lone surrogate escape reading as the replacement character, so a line
-the strict decoder refuses for a lone surrogate escape is checked all the same. Both run once per request, after the
-key's client and model checks and before any account is chosen, so the refusal names no account and no leg ever meets a
-drift. The contract check runs before both, so a body without the line is a contract refusal and never a drift, and a
-request that fails the contract and a drift check is refused for the contract ([The required
-set](client.md#the-required-set)).
+inside an escape is no field. A line with such a run ahead of its field, or with a `cch=` name that is no field ahead of
+it, is refused as drift. The suffix check reads the billing line as the tolerant parse carries it, a lone surrogate
+escape reading as the replacement character, so a line the strict decoder refuses for a lone surrogate escape is checked
+all the same. Both run once per request, after the key's client and model checks and before any account is chosen, so
+the refusal names no account and no leg ever meets a drift. The contract check runs before both, so a body without the
+line is a contract refusal and never a drift, and a request that fails the contract and a drift check is refused for the
+contract ([The required set](client.md#the-required-set)).
 
 Either refuses the request as `403` `permission_error` with the code `client_drift`, the headers
 `x-phoebis-error-code: client_drift` and `x-should-retry: false`, and the message of its kind ([refusal

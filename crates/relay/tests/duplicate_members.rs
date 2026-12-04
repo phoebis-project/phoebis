@@ -388,6 +388,25 @@ async fn a_run_that_reads_as_a_field_inside_an_escape_ahead_of_the_field_is_refu
 }
 
 #[tokio::test]
+async fn a_name_with_no_readable_digits_ahead_of_the_field_is_refused_as_drift() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The field behind the name is signed, so a scan that passes over the name finds a hash that reproduces.
+    let ahead = phoebis_cch::sign(
+        with_billing_line(
+            "x-anthropic-billing-header: cc_version=2.1.269; cc_entrypoint=sdk-cli; cch=9B244; cch=00000;",
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let (status, code, text) = send(&h, "/v1/messages", std::str::from_utf8(&ahead).unwrap()).await;
+    assert_eq!(status, 403, "{text}");
+    assert_eq!(code, "client_drift", "{text}");
+    assert!(up.requests().is_empty(), "no account was chosen");
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_first_field_spelled_with_an_escape_ahead_of_the_scanned_field_is_refused_for_its_shape()
 {
     let up = FakeUpstream::start(vec![ok_rule()]).await;
