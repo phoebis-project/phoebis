@@ -4479,25 +4479,25 @@ async fn a_clean_poll_without_five_hour_writes_the_drop_and_the_set_and_a_restar
 }
 
 #[tokio::test]
-async fn a_restored_seven_day_reading_at_one_outside_the_set_reads_spent_beside_a_fitting_five_hour_window(
+async fn a_start_reads_no_shared_window_that_the_restored_set_leaves_out_and_reads_the_one_that_the_set_names(
 ) {
     let store = seeded_oauth(&["a"]);
     with_tier(&store, "a");
-    // The 7-day row outlived the set row, which names the 5-hour window alone, so the restart restores both.
+    // The 5-hour row is one whose delete was lost: the set row beside it is the one the last clean poll named.
     assert!(store
-        .upsert_window(&window_row("a", FIVE_HOUR, 0.25, Some(1_000 + 2 * HOUR)))
+        .upsert_window(&window_row("a", FIVE_HOUR, 1.0, Some(1_000 + 2 * HOUR)))
         .unwrap());
     assert!(store
-        .upsert_window(&window_row("a", SEVEN_DAY, 1.0, Some(1_000 + 48 * HOUR)))
+        .upsert_window(&window_row("a", SEVEN_DAY, 0.4, Some(1_000 + 48 * HOUR)))
         .unwrap());
-    assert!(store.upsert_window_set(&set_row(FIVE_HOUR, 500)).unwrap());
+    assert!(store.upsert_window_set(&set_row(SEVEN_DAY, 500)).unwrap());
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
     let a = projection_of_account(&handle.projections("p").await.unwrap(), "a");
     let base = &a.base_fit.windows;
     assert_eq!(
         (base.get(FIVE_HOUR).copied(), base.get(SEVEN_DAY).copied()),
-        (Some("fits"), Some("spent")),
+        (None, Some("fits")),
         "{a:?}"
     );
 }

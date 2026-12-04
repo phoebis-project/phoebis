@@ -1880,11 +1880,23 @@ impl RoutingState {
                 },
             );
         }
-        // Restored before the first poll answers, so a restart prices no shared window the account had lost.
+        // Restored before the first poll answers, and a stored shared window outside the set is dropped as
+        // `record_sample` would refuse it, so a restart prices no shared window the account had lost.
         for row in load.window_sets {
             let sample = samples.entry(row.account_id).or_default();
             sample.polled = Some(row.windows.split(',').map(String::from).collect());
             sample.polled_at = Some(row.observed_at);
+        }
+        for sample in samples.values_mut() {
+            let refused: Vec<String> = sample
+                .windows
+                .keys()
+                .filter(|window| !sample.has_window(window))
+                .cloned()
+                .collect();
+            for window in refused {
+                sample.windows.remove(&window);
+            }
         }
         let mut model_week_hours: HashMap<(String, String), WeekHours> = HashMap::new();
         for row in load.model_week_hours {
