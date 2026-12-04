@@ -27973,6 +27973,34 @@ await forView('/keys', async () => {
   });
 });
 await forView('/pools', async () => {
+  // With two dialogs open the upper modal leaves the lower one inert and under its backdrop, so a failed call's toast
+  // stands inside the upper one. The cost reference opened from the pool dialog's Warm sessions hint is such an upper
+  // dialog, and it reads the settings as it opens, so the failure armed behind the pool dialog's opening fails that
+  // read with both open. The cost reference lives under the body, so the counts read the document, and the frozen clock
+  // holds the toast while they read.
+  localStorage.setItem('phoebis.expertView', 'on');
+  const page = await mount('/pools', { now: CLOCK_ORIGIN });
+  [...page.container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Edit pool all')?.click();
+  await page.settle(300);
+  const poolDialog = page.container.querySelector('dialog[open]');
+  const hint = [...(group(poolDialog, 'Load shedding')?.querySelectorAll('.field__hint') ?? [])].find((h) => (h.textContent ?? '').includes('A warm session rewrites its cache where it lands'));
+  failNextCall('getSettings', '/admin/settings', 'the configuration store is unavailable');
+  buttonIn(hint, 'Cost reference')?.click();
+  await page.settle(400);
+  const reference = document.querySelector('dialog.dialog--costs[open]');
+  const toasts = [...document.querySelectorAll('.toast')];
+  const inReference = toasts.filter((t) => t.closest('dialog') === reference).length;
+  const inPoolDialog = toasts.filter((t) => t.closest('dialog') === poolDialog).length;
+  const inShell = toasts.filter((t) => t.closest('dialog') === null).length;
+  page.unmount();
+  localStorage.removeItem('phoebis.expertView');
+  results.push({
+    name: '/pools a failed read under the cost reference over the pool dialog draws its toast inside the cost reference',
+    ok: inReference === 1 && inPoolDialog === 0 && inShell === 0,
+    missing: [`cost reference ${inReference}, pool dialog ${inPoolDialog}, shell ${inShell}`],
+  });
+});
+await forView('/pools', async () => {
   const name = '/pools an open Delete pool confirm pauses auto reload, and the reads resume once it is canceled';
   const page = await mount('/pools', { now: CLOCK_ORIGIN });
   const spy = countCalls('listPools');
