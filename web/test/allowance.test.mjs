@@ -91,6 +91,21 @@ test('pollAwaited ends the wait once the answer holds the row of the use', () =>
   assert.equal(d.pollAwaited(account, answer), null);
 });
 
+test('pollAwaited answers null behind a use that cleared the 5-hour window alone', () => {
+  // The router writes a drop for a weekly window alone, so no row of this use ever comes to wait for.
+  const account = { id: 'used', limitResets: { grants: [{ clears: ['5h'], usedAt: '2026-10-25T06:00:00.000Z' }] }, usage: { poll: { lastCleanAt: '2026-10-25T06:05:00.000Z' } } };
+  const answer = { accounts: [], from: '2026-09-26T18:00:00.000Z', to: '2026-10-25T18:00:00.000Z' };
+  assert.equal(d.pollAwaited(account, answer), null);
+});
+
+test("pollAwaited answers null behind a use ahead of the start of the answer's span", () => {
+  // A use a day ahead of the span's start, whose row the router never wrote, and a clean poll 5 minutes back. The
+  // answer can no longer list the row, so the block stops reading behind the use.
+  const account = { id: 'used', limitResets: { grants: [{ clears: ['7d_fable'], usedAt: '2026-09-25T18:00:00.000Z' }] }, usage: { poll: { lastCleanAt: '2026-10-25T17:55:00.000Z' } } };
+  const answer = { accounts: [], from: '2026-09-26T18:00:00.000Z', to: '2026-10-25T18:00:00.000Z' };
+  assert.equal(d.pollAwaited(account, answer), null);
+});
+
 test("the newest four resets total the answer's figures where it lists four or fewer, and the console's own sum and count over more", () => {
   // Three shares whose sum in floating point is 0.6000000000000001, beside the route's 0.6.
   const three = windowOf('seven_day', [0.1, 0.2, 0.3], { total: 0.6 });

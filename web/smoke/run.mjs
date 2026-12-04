@@ -27718,8 +27718,8 @@ await forView('/accounts', async () => {
   // (`POLL_INTERVAL_MS`, 5 minutes, in web/src/mock/routingLog.ts). So the block reads at the use, which fails here,
   // and has to read again at the account's clean poll that lands the drop. workshop's one grant (`rg-workshop-1` in
   // `RESET_BLOCKS` of web/src/mock/resets.ts) clears the Fable week and no other check uses it, so a run in one
-  // process, where a /quota check spent primary's grant, still finds it usable. The block stands behind every other
-  // check that reads workshop, so the use and the stamp of its drop reach none of them.
+  // process, where a /quota check spent primary's grant, still finds it usable. No check after this one reads a figure
+  // of workshop that the use or the stamp of its drop moves.
   const blockOf = (page) => {
     const card = [...page.container.querySelectorAll('.detail .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Allowance left at reset');
     return {
@@ -27749,6 +27749,8 @@ await forView('/accounts', async () => {
   page.unmount();
   // A failure that no read took stays armed, so the method goes back before the checks after this.
   delete api.getAnalyticsUnusedAllowance;
+  // The story's `WEEKLY_RESETS` of web/src/mock/routingLog.ts holds no row of workshop, so the block draws the column
+  // of the used reset alone.
   results.push({
     name: '/accounts/workshop behind a used limit reset whose read at the use failed, the allowance block reads again at the clean poll that lands the drop and draws the use\'s row with the "reset used" badge, with no Refresh',
     ok: atUse.error === 'Could not load the weekly resets' && afterDrop.error === null && JSON.stringify(afterDrop.columns) === JSON.stringify([['7-day Fable', 'reset used']]),
