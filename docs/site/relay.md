@@ -73,9 +73,12 @@ header, on a token count and on a keepalive probe ([the required set](client.md#
 is read. On an inference request the relay also reads the `metadata.user_id` string against the form that Claude Code
 writes, an object that holds `account_uuid` once at its top level with a string behind it: a string that holds no
 object, or an object that the relay reads to its end with no such key at its top level, fails the contract
-(`client_contract`), and each other departure is refused `body_shape`. The drift checks judge the billing stamp and the
-version suffix once, before any account is selected (`client_drift`, [Client drift](#client-drift)), and the selection
-takes over: the session's pin or the pool's strategy, whose own refusals are on [When nothing can
+(`client_contract`), and each other departure is refused `body_shape`. Ten headers take one value, the agent id, the
+agent type, the two compaction hints, the instance id, the parent agent id, the prompt id, the request class, the
+session id and the user agent: behind the items, a request that carries one of them more than once, or with a value that
+is not visible ASCII, is refused `client_contract`. The drift checks judge the billing stamp and the version suffix
+once, before any account is selected (`client_drift`, [Client drift](#client-drift)), and the selection takes over: the
+session's pin or the pool's strategy, whose own refusals are on [When nothing can
 serve](routing.md#when-nothing-can-serve).
 
 A refusal's answer can carry a fallback credit token in its `stop_details`, which the client sends at the top of its

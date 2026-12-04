@@ -3,7 +3,7 @@
 mod common;
 
 use axum::body::Body;
-use axum::http::{HeaderMap, Request};
+use axum::http::{HeaderMap, HeaderValue, Request};
 use common::*;
 use fake_upstream::{FakeUpstream, Rule};
 use http_body_util::BodyExt;
@@ -12,6 +12,7 @@ use phoebis_bus::{
 };
 use phoebis_guardrails::{Condition, GuardrailAction, GuardrailMode, Operator, Selector, Subject};
 use phoebis_profile::fixtures::{inference_head, FixtureKind};
+use phoebis_relay::OriginalHead;
 use phoebis_routing::{RefusalFacts, RouterEvent};
 use phoebis_store::GuardrailRow;
 use tokio::sync::broadcast;
@@ -75,6 +76,17 @@ fn header_condition(operator: Operator, name: &str, value: Option<&str>) -> Cond
         path: None,
         selector: None,
     }
+}
+
+/// One more line under `name`, on the map and on the recorded head, as a caller that sent the header twice wrote it.
+fn append_line(req: &mut Request<Body>, name: &'static str, value: &'static str) {
+    req.headers_mut()
+        .append(name, HeaderValue::from_static(value));
+    req.extensions_mut()
+        .get_mut::<OriginalHead>()
+        .expect("a fixture request carries its recorded head")
+        .headers
+        .push((name.into(), value.into()));
 }
 
 /// The preset's three conditions written out, so a case asserts its own guardrail rather than the shipped table.
@@ -662,6 +674,59 @@ async fn a_header_condition_reads_a_sent_headers_value_and_a_header_the_request_
             },
         ]
     );
+    up.shutdown().await;
+}
+
+/// The relay forwards both `x-team` lines, so a lookup that reads the first line alone lets the upstream receive a
+/// value that the guardrail never judged.
+#[tokio::test]
+async fn a_matches_condition_on_a_list_header_holds_where_the_second_line_passes() {
+    let up = upstream().await;
+    let (h, mut sub) = harness(&up, PoolSpec::default()).await;
+    let team = guardrail(
+        "team",
+        "Research team",
+        GuardrailMode::Enforce,
+        vec![header_condition(
+            Operator::Matches,
+            "x-team",
+            Some("^research$"),
+        )],
+    );
+    guarded(&h, &team, &["main"], &[]).await;
+    let mut req = fork();
+    set_header(&mut req, "x-team", "sales");
+    append_line(&mut req, "x-team", "research");
+    let answer = send(&h, &mut sub, req).await;
+    assert_eq!(
+        (answer.status, answer.header("x-phoebis-error-code")),
+        (403, Some("guardrail_blocked"))
+    );
+    assert!(up.requests().is_empty());
+    up.shutdown().await;
+}
+
+/// The recorded head keeps a UTF-8 value and the relay forwards it, so a lookup that reads it as absent lets it
+/// travel unjudged.
+#[tokio::test]
+async fn a_matches_condition_reads_a_utf8_value_outside_visible_ascii_as_its_text() {
+    let up = upstream().await;
+    let (h, mut sub) = harness(&up, PoolSpec::default()).await;
+    let team = guardrail(
+        "team",
+        "South team",
+        GuardrailMode::Enforce,
+        vec![header_condition(Operator::Matches, "x-team", Some("^süd$"))],
+    );
+    guarded(&h, &team, &["main"], &[]).await;
+    let mut req = fork();
+    set_header(&mut req, "x-team", "süd");
+    let answer = send(&h, &mut sub, req).await;
+    assert_eq!(
+        (answer.status, answer.header("x-phoebis-error-code")),
+        (403, Some("guardrail_blocked"))
+    );
+    assert!(up.requests().is_empty());
     up.shutdown().await;
 }
 

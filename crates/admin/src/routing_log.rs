@@ -379,7 +379,7 @@ pub(crate) struct DecisionRecord {
     /// A refusal's `request` block reads what the refusal site held. A refusal of the router's own carries the
     /// request's `parent_agent_id`, `request_class`, `lane`, `flags` (a keepalive probe's `flags.probe` among
     /// them), `chain`, `attempted` and `holds`. The relay records three refusals before any selection: a client drift
-    /// leaves `request_class` and `flags` at their empty values, a missing contract item and a guardrail's block
+    /// leaves `request_class` and `flags` at their empty values, a contract refusal and a guardrail's block
     /// carry the request's `request_class` and `flags.count` and `flags.probe`, and each of the three leaves
     /// `parent_agent_id`, `lane`, `chain`, `attempted` and `holds` at their empty values.
     #[schema(value_type = Object)]

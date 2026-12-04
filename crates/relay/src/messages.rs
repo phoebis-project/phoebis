@@ -74,11 +74,11 @@ use crate::facts::{
     element_count, AttributionLine, BodyFacts, ClientHints, MAX_BODY_ELEMENTS,
     TREE_BYTES_PER_ELEMENT,
 };
-use crate::headers::{outbound_headers, starts_with_ignoring_case, CredentialKind};
+use crate::headers::{outbound_headers, sent_values, starts_with_ignoring_case, CredentialKind};
 use crate::hold::{hold, Commit, Held, Inspect, INSPECT_BUFFER};
 use crate::identity::{
-    client_of, climb, contract_gap, identify, restores_prev_req, PendingReports, RequestIdentity,
-    PENDING_REPORT_WAIT,
+    client_of, climb, contract_gap, identify, restores_prev_req, single_value_fault,
+    PendingReports, RequestIdentity, PENDING_REPORT_WAIT,
 };
 use crate::memory::{
     uuid_v4, Injected, MemoryKey, Previous, SessionMemory, MEMORY_CAP, MEMORY_IDLE_MS,
@@ -91,8 +91,8 @@ use crate::stream::{
     OnMessageId, Publish, Relayed, Renewal, TurnClass, Waiting, MAX_BUFFERED_BODY,
 };
 use crate::{
-    edit_body, BodyEdits, BodyMember, CacheTtl, CacheTtlPolicy, DriftKind, Markerless, NativeEdit,
-    RelayError, SafeguardsEdit, TtlBranch, UpstreamGzip, DANGEROUS_TOOL_USE_BETA,
+    edit_body, BodyEdits, BodyMember, CacheTtl, CacheTtlPolicy, DriftKind, HeaderFault, Markerless,
+    NativeEdit, RelayError, SafeguardsEdit, TtlBranch, UpstreamGzip, DANGEROUS_TOOL_USE_BETA,
     EXTENDED_TTL_BETA,
 };
 
@@ -205,7 +205,7 @@ pub struct RelayOutcome {
     /// `cc_version` suffix does not reproduce from the prompt and the user agent; in either case nothing was
     /// sent upstream.
     pub client_drift: Option<DriftKind>,
-    /// The item a `client_contract` refusal named, `None` for every other request.
+    /// The item or the header fault a `client_contract` refusal named, `None` for every other request.
     pub client_contract: Option<&'static str>,
     pub client_version: Option<String>,
     pub error_code: Option<String>,
@@ -1120,16 +1120,23 @@ fn client_facts(
     }
 }
 
-/// The live request's headers as the guardrail evaluator reads them. Every header is in hand, so a name answers
-/// its first value or absent and never unknown, and a value that is not visible ASCII reads as absent.
-struct HeaderMapLookup<'a>(&'a HeaderMap);
+/// The live request's headers as the guardrail evaluator reads them: each line under a name among the lines that the
+/// outbound head is built from, absent where the request carries none, and never unknown.
+struct HeaderMapLookup<'a>(&'a HeaderMap, Option<&'a OriginalHead>);
 
 impl HeaderLookup for HeaderMapLookup<'_> {
     fn get(&self, name: &str) -> Lookup<'_> {
-        self.0
-            .get(name)
-            .and_then(|value| value.to_str().ok())
+        sent_values(self.0, self.1, name)
+            .into_iter()
+            .next()
             .map_or(Lookup::Absent, Lookup::Value)
+    }
+
+    fn more(&self, name: &str) -> Vec<&str> {
+        sent_values(self.0, self.1, name)
+            .into_iter()
+            .skip(1)
+            .collect()
     }
 }
 
@@ -1795,7 +1802,7 @@ impl Relay {
         let evaluation = if trace.kind == Kind::Probe || set.is_empty() {
             Evaluation::default()
         } else {
-            let headers = HeaderMapLookup(&parts.headers);
+            let headers = HeaderMapLookup(&parts.headers, original);
             let user_agent =
                 crate::identity::user_agent_of(&parts.headers).map(phoebis_bus::user_agent_cut);
             let request = RequestFacts {
@@ -1931,17 +1938,27 @@ impl Relay {
         // is chosen. The gate answered any other client before the body was read, so no class is judged here. After
         // resolve, so a refused model is answered first, and before the drift checks, so a missing line is never a
         // drift. Every kind is judged for the version and the session header, and an inference request for the
-        // other five items too.
-        if let Some(item) = contract_gap(
+        // other five items too. Behind the items every kind is judged for the headers that take one value: each reader
+        // above takes a header's first line and reads a value outside visible ASCII as absent, so a request that
+        // repeats such a header or sends such a value is refused rather than relayed under facts read apart from what
+        // it carries. Standing behind each earlier refusal, the check leaves the code of each request that one of them
+        // refuses.
+        let breach = contract_gap(
             &parts.headers,
             &identity,
             &facts,
             &hints,
             client_version.as_deref(),
             trace.kind,
-        ) {
+        )
+        .map(ContractBreach::Item)
+        .or_else(|| {
+            single_value_fault(&parts.headers)
+                .map(|(header, fault)| ContractBreach::Header(header, fault))
+        });
+        if let Some(breach) = breach {
             let refusal = self.contract_refusal(
-                item,
+                breach,
                 &parts.headers,
                 &trace,
                 &key,
@@ -4208,13 +4225,15 @@ impl Relay {
         }
     }
 
-    /// A contract refusal with its item, the warn that tells the operator which environment line the client lacks,
-    /// and the refusal's record as the request's one decision. The record keeps the class the request named, so
-    /// the routing log shows it, and is try-sent as the drift's is.
+    /// A contract refusal with its breach, the warn that tells the operator which environment line the client lacks or
+    /// which header that takes one value it sent in a form the router refuses, and the refusal's record as the
+    /// request's one decision. The item, or the header fault's word, is the refusal's reason and the request row's
+    /// `client_contract`. The record keeps the class the request named, so the routing log shows it, and is try-sent
+    /// as the drift's is.
     #[allow(clippy::too_many_arguments)]
     fn contract_refusal(
         &self,
-        item: &'static str,
+        breach: ContractBreach,
         headers: &HeaderMap,
         trace: &Trace,
         key: &ApiKeyRow,
@@ -4222,13 +4241,32 @@ impl Relay {
         request_class: Option<&str>,
         client_version: Option<&str>,
     ) -> LocalRefusal {
-        tracing::warn!(
-            item = %item,
-            user_agent = %user_agent(headers),
-            key = %key.id,
-            "a Claude Code client sent a request without the {item} the router requires. \
-             Read the client page for the environment block",
-        );
+        let (reason, failure) = match breach {
+            ContractBreach::Item(item) => {
+                tracing::warn!(
+                    item = %item,
+                    user_agent = %user_agent(headers),
+                    key = %key.id,
+                    "a Claude Code client sent a request without the {item} the router requires. \
+                     Read the client page for the environment block",
+                );
+                (item, relay_failure(&RelayError::ClientContract { item }))
+            }
+            ContractBreach::Header(header, fault) => {
+                tracing::warn!(
+                    header = %header,
+                    fault = %fault.reason(),
+                    user_agent = %user_agent(headers),
+                    key = %key.id,
+                    "a Claude Code client sent a request with a header that takes one value in a form the router \
+                     refuses",
+                );
+                (
+                    fault.reason(),
+                    relay_failure(&RelayError::ClientHeader { header, fault }),
+                )
+            }
+        };
         self.router.record_refusal(
             RefusedRequest {
                 request_id: trace.request_id.clone(),
@@ -4257,13 +4295,13 @@ impl Relay {
             RefusalFacts {
                 kind: "client",
                 code: "contract",
-                reason: item.to_string(),
+                reason: reason.to_string(),
             },
         );
         LocalRefusal {
-            failure: relay_failure(&RelayError::ClientContract { item }),
+            failure,
             client_drift: None,
-            client_contract: Some(item),
+            client_contract: Some(reason),
         }
     }
 
@@ -5132,9 +5170,16 @@ enum Next {
     Strip(Vec<Injected>),
 }
 
+/// What the contract refuses a request for: an item that it lacks, or a header that takes one value, which it carries
+/// in the fault's form.
+enum ContractBreach {
+    Item(&'static str),
+    Header(&'static str, HeaderFault),
+}
+
 /// What a local refusal answers and files: the failure the caller is told, the client-drift trigger the request row
-/// carries and the attention reader raises its condition from, and the contract's item the request row names, each
-/// `None` for every other refusal.
+/// carries and the attention reader raises its condition from, and the contract's item or header fault the request
+/// row names, each `None` for every other refusal.
 struct LocalRefusal {
     failure: Failure,
     client_drift: Option<DriftKind>,

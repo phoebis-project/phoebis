@@ -318,6 +318,20 @@ pub(crate) fn feature_headers(
     out
 }
 
+/// The values under `name` among the caller's lines, in the order sent: the lines that the outbound head is built from,
+/// with the names compared without regard to case, as `OriginalHead::get` compares them.
+pub(crate) fn sent_values<'a>(
+    caller: &'a HeaderMap,
+    original: Option<&'a OriginalHead>,
+    name: &str,
+) -> Vec<&'a str> {
+    sent_lines(caller, original)
+        .into_iter()
+        .filter(|(sent, _)| sent.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value)
+        .collect()
+}
+
 /// The caller's lines in the order and the spelling they were sent, from the recorded head.
 fn sent_lines<'a>(
     caller: &'a HeaderMap,

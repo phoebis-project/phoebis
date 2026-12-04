@@ -15,7 +15,7 @@ use phoebis_bus::{
     Bus, Classifier, Delivery, Event, Outcome, RequestComplete, RequestObserved, Subscriber,
 };
 use phoebis_profile::fixtures::{inference_head, FixtureKind};
-use phoebis_relay::{Probe, CLASSIFIER_BETA};
+use phoebis_relay::{OriginalHead, Probe, CLASSIFIER_BETA};
 use phoebis_routing::{
     RefusalFacts, Report, RouterConfig, RouterEvent, SharePricer, UtilizationSample, WindowReading,
     WindowSource, FIVE_HOUR,
@@ -61,6 +61,17 @@ fn marked(head: FixtureKind, class: Option<&str>, beta: bool) -> Request<Body> {
             .append("anthropic-beta", HeaderValue::from_static(CLASSIFIER_BETA));
     }
     req
+}
+
+/// One more line under `name`, on the map and on the recorded head, as a caller that sent the header twice wrote it.
+fn append_line(req: &mut Request<Body>, name: &'static str, value: &'static str) {
+    req.headers_mut()
+        .append(name, HeaderValue::from_static(value));
+    req.extensions_mut()
+        .get_mut::<OriginalHead>()
+        .expect("a fixture request carries its recorded head")
+        .headers
+        .push((name.into(), value.into()));
 }
 
 async fn upstream() -> FakeUpstream {
@@ -743,5 +754,59 @@ async fn a_drifted_stamp_without_the_class_header_is_refused_for_the_contract_an
     .await;
     assert_refused_for(&answer, &up, "class_header", "x-claude-code-request-class");
     assert_eq!(answer.complete().client_drift, None);
+    up.shutdown().await;
+}
+
+/// The hints read the first class line while the relay forwards both, so a guardrail on the class would judge
+/// another class than the upstream reads.
+#[tokio::test]
+async fn a_request_that_carries_the_request_class_header_twice_is_refused_by_the_contract() {
+    let up = upstream().await;
+    let (h, mut sub) = observing(&up, &[oauth("a", A, 0)]).await;
+    let mut req = marked(FixtureKind::OauthFirstParty, Some("main"), false);
+    append_line(&mut req, "x-claude-code-request-class", "auxiliary");
+    let answer = send(&h, &mut sub, req).await;
+    assert_eq!(
+        (
+            answer.status,
+            answer.headers.get("x-phoebis-error-code"),
+            answer.complete().client_contract.as_deref()
+        ),
+        (
+            403,
+            Some(&HeaderValue::from_static("client_contract")),
+            Some("header_repeated")
+        )
+    );
+    assert!(up.requests().is_empty());
+    up.shutdown().await;
+}
+
+/// One agent-type line whose value no reader of the router takes: a check that counts the lines alone admits it.
+#[tokio::test]
+async fn a_request_whose_agent_type_is_not_visible_ascii_is_refused_by_the_contract() {
+    let up = upstream().await;
+    let (h, mut sub) = observing(&up, &[oauth("a", A, 0)]).await;
+    let mut req = marked(FixtureKind::OauthFirstParty, Some("main"), false);
+    // The byte is no UTF-8, so the recorder keeps no line of it and the map alone holds it.
+    remove_header(&mut req, "x-claude-code-agent-type");
+    req.headers_mut().insert(
+        "x-claude-code-agent-type",
+        HeaderValue::from_bytes(b"gen\xe9ral").unwrap(),
+    );
+    let answer = send(&h, &mut sub, req).await;
+    assert_eq!(
+        (
+            answer.status,
+            answer.headers.get("x-phoebis-error-code"),
+            answer.complete().client_contract.as_deref()
+        ),
+        (
+            403,
+            Some(&HeaderValue::from_static("client_contract")),
+            Some("header_value")
+        )
+    );
+    assert!(up.requests().is_empty());
     up.shutdown().await;
 }

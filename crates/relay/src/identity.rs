@@ -259,6 +259,56 @@ pub(crate) fn contract_gap(
     None
 }
 
+/// The headers that take one value. The contract refuses a request that carries one of them more than once, or with
+/// a value that is not visible ASCII, so a request that travels carries one readable line of each that it sends.
+pub(crate) const SINGLE_VALUE_HEADERS: [&str; 10] = [
+    "user-agent",
+    "x-claude-code-agent-id",
+    "x-claude-code-agent-type",
+    "x-claude-code-compaction",
+    phoebis_guardrails::CONTEXT_COMPACTED_HEADER,
+    "x-claude-code-parent-agent-id",
+    "x-claude-code-prompt-id",
+    "x-claude-code-request-class",
+    "x-claude-code-session-id",
+    phoebis_bus::INSTANCE_ID_HEADER,
+];
+
+/// The form in which a request carries a header of `SINGLE_VALUE_HEADERS` that the contract refuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderFault {
+    /// More than one line under the name. The refusal's recorded reason is `header_repeated`.
+    Repeated,
+    /// One line whose value is not visible ASCII. The refusal's recorded reason is `header_value`.
+    Value,
+}
+
+impl HeaderFault {
+    /// The refusal's recorded reason, which the request row's `client_contract` column and the routing log carry.
+    pub(crate) fn reason(self) -> &'static str {
+        match self {
+            HeaderFault::Repeated => "header_repeated",
+            HeaderFault::Value => "header_value",
+        }
+    }
+}
+
+/// The first of `SINGLE_VALUE_HEADERS` that the request carries in a form the admission refuses.
+pub(crate) fn single_value_fault(headers: &HeaderMap) -> Option<(&'static str, HeaderFault)> {
+    SINGLE_VALUE_HEADERS.into_iter().find_map(|name| {
+        let mut lines = headers.get_all(name).iter();
+        let first = lines.next()?;
+        if lines.next().is_some() {
+            Some((name, HeaderFault::Repeated))
+        } else {
+            first
+                .to_str()
+                .is_err()
+                .then_some((name, HeaderFault::Value))
+        }
+    })
+}
+
 /// Whether the restoration fills `cc_prev_req`: on the conversation classes the client's own builder passes the
 /// previous request id, and on an `auxiliary` request that carries an agent id or a prompt id, the
 /// conversation-shaped forks. Never on a side query, whose native line carries none.
@@ -356,7 +406,9 @@ fn agent_header_id(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 /// A malformed identifier is treated as absent: it is a label, never an authorization decision, so a caller
-/// cannot gain anything by sending one the relay would otherwise have to reject the whole request over.
+/// cannot gain anything by sending one the relay would otherwise have to reject the whole request over. The contract
+/// refuses a request that repeats the line, or whose value is not visible ASCII, behind this read, so no such request
+/// travels.
 fn header_id_under(headers: &HeaderMap, name: &str, valid: fn(&str) -> bool) -> Option<String> {
     headers
         .get(name)

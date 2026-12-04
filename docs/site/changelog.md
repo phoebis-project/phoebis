@@ -124,6 +124,15 @@ the first release, 0.1.0.
   `Content-Length` lines do not name one number, or whose body left bytes behind it.
 - A read of an account's usage, its profile or its limit resets that fails before the whole request left the router is
   tried once more.
+- A request that the releases 0.1.0 and 0.2.0 relayed is refused with `403 client_contract` where it carries one of ten
+  headers on more than one line, or with a value that is not visible ASCII: the agent id, the agent type, the two
+  compaction hints, the instance id, the parent agent id, the prompt id, the request class, the session id and the user
+  agent. The releases read the first line of a repeated header and relayed each line, and they read a value outside
+  visible ASCII as absent. Claude Code sends each of the ten once, so the refusal asks nothing of an operator. A
+  guardrail's `header` condition on another header reads each line that the request carries under its name, and a UTF-8
+  value outside visible ASCII as its text, where the releases read the first line alone and such a value as absent. A
+  guardrail on `absent` for such a header therefore no longer blocks a request that carries a line under it which the
+  relay reads as text, and an operator who relies on that block adds a condition on the value.
 
 ## 0.2.0
 

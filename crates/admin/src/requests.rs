@@ -129,7 +129,8 @@ pub(crate) struct RequestSummary {
     pub error_code: Option<String>,
     pub client_drift: Option<String>,
     /// The item a `client_contract` refusal named: `client_version`, `session_header`, `class_header`,
-    /// `attribution_line`, `metadata_user_id`, `agent_id_header` or `compaction_header`. Null for every other request.
+    /// `attribution_line`, `metadata_user_id`, `agent_id_header` or `compaction_header`, or the fault of a header that
+    /// takes one value, `header_repeated` or `header_value`. Null for every other request.
     #[schema(example = "class_header")]
     pub client_contract: Option<String>,
     pub ttfb_ms: Option<i64>,

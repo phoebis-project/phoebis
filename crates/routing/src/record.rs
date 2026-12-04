@@ -880,7 +880,7 @@ pub struct ExpiredPrefix {
 /// The identity a refused request has before any selection: what the relay holds at its own refusal sites and what
 /// the task reads off a `SelectRequest` at its three. `attempt` and `seq` are 1 for a relay refusal, the request's
 /// one decision, and `at` and the client's version are as the relay read them. The relay records three refusals before
-/// it builds a selection: a client drift leaves the class and the flags at their empty values, a missing contract item
+/// it builds a selection: a client drift leaves the class and the flags at their empty values, a contract refusal
 /// and a guardrail's block carry the class and the `count` and `probe` flags they read, and each of the three leaves
 /// the parent agent, the lane, the chains, the accounts attempted and the holds at their empty values.
 #[derive(Clone, Debug, PartialEq)]

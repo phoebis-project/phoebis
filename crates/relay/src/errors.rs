@@ -11,7 +11,7 @@ use phoebis_routing::{exhaustion_status, Exhaustion, Obstacle};
 use phoebis_store::Feature;
 
 use crate::auth::AuthError;
-use crate::{BodyMember, DriftKind, RelayError};
+use crate::{BodyMember, DriftKind, HeaderFault, RelayError};
 
 /// Carries the adapter's own failure code, which is finer grained than the Anthropic error type a downstream
 /// client reads, so an operator can tell two failures apart without a log line.
@@ -321,6 +321,19 @@ fn contract_message(item: &str) -> &'static str {
     }
 }
 
+/// The message of a header that takes one value, refused in `fault`'s form: the header and the fix.
+fn header_message(header: &str, fault: HeaderFault) -> String {
+    match fault {
+        HeaderFault::Repeated => format!(
+            "the request carries the {header} header more than once. Send the requests as Claude Code sends them"
+        ),
+        HeaderFault::Value => format!(
+            "the request carries a {header} header whose value is not visible ASCII. \
+             Send the requests as Claude Code sends them"
+        ),
+    }
+}
+
 /// A drift refusal's message to the client and the advice its warn gives the operator, decided in one arm per case
 /// so the two agree on whether a re-pin cures the drift.
 pub(crate) fn drift_words(kind: DriftKind, resumed: bool) -> (&'static str, &'static str) {
@@ -481,6 +494,17 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
             message: Cow::Borrowed(contract_message(item)),
             retry_after: None,
             // The fix is the client's environment, so a retry resends what was refused.
+            no_retry: true,
+            // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
+            class: FailureClass::Rejected,
+        },
+        RelayError::ClientHeader { header, fault } => Failure {
+            status: StatusCode::FORBIDDEN,
+            error_type: "permission_error",
+            code: CLIENT_CONTRACT,
+            message: Cow::Owned(header_message(header, *fault)),
+            retry_after: None,
+            // The fix is the client's, so a retry resends what was refused.
             no_retry: true,
             // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
             class: FailureClass::Rejected,

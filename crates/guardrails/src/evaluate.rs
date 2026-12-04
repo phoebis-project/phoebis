@@ -13,6 +13,12 @@ pub enum Lookup<'a> {
 
 pub trait HeaderLookup {
     fn get(&self, name: &str) -> Lookup<'_>;
+
+    /// Each further value under `name` behind the one that `get` answers, for a header that a request carries on
+    /// several lines. Empty by default: a lookup over a recorded row holds one value per name.
+    fn more(&self, _name: &str) -> Vec<&str> {
+        Vec::new()
+    }
 }
 
 // The client's hint headers, under the names the relay reads them by and `HintLookup` answers for, so a guardrail
@@ -147,7 +153,18 @@ pub fn texts(message: &Value) -> Box<dyn Iterator<Item = &str> + '_> {
 fn decides(condition: &CompiledCondition, facts: &RequestFacts<'_>) -> Option<bool> {
     match &condition.probe {
         Probe::Fact(subject, test) => holds(test, fact(*subject, facts)),
-        Probe::Header(name, test) => holds(test, facts.headers.get(name)),
+        // A request can carry a header on several lines: a value test holds where any of them passes, and `absent` and
+        // `present` read whether one stands.
+        Probe::Header(name, test) => match holds(test, facts.headers.get(name)) {
+            Some(false) if matches!(test, FactTest::Equals(_) | FactTest::Matches(_)) => Some(
+                facts
+                    .headers
+                    .more(name)
+                    .into_iter()
+                    .any(|value| holds(test, Lookup::Value(value)) == Some(true)),
+            ),
+            first => first,
+        },
         Probe::Body(path, test) => Some(body_holds(path, test, facts.body)),
         Probe::Message(selector, pattern) => Some(message_holds(*selector, pattern, facts.body)),
     }
