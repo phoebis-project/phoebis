@@ -417,12 +417,16 @@ hold among them (`affinity_too_short`, `budget`, `cooled`, `credits`, `ineligibl
 `overage`, `paused`, `pin_moved`, `reauth` or `spent`), leaves as `expired` once its entry has expired, and the next
 real request starts a new one. A recipe held under `horizon` or on a disabled pool leaves the same way, and one reopened
 or enabled again while its entry is warm probes on. While the request a recipe follows is still open, the lapse waits
-for its completion. At the retained-bytes cap the engine evicts before it refuses: unattended sessions' agents first,
-oldest activity first, then attended sessions' idle agents, never one with a probe or a request in flight. A lapsed or
-evicted recipe reads `ended`, as one stopped under `idle_limit` does. An evicted one shows on the wasted counter with
-the next save of the engine's state, and so do the probes of a lapsed one where their chains have ended. Otherwise they
-reach it with the next save after their chains' last entries lapse with no real request, as the probes of one stopped
-under `idle_limit` do. A lapse also shows in that log line.
+for its completion. At the retained-bytes cap the engine evicts before it refuses. The recipes of unattended sessions
+leave first, across keys, oldest activity first. Where that makes too little room, the cap is split in equal shares
+among the keys that hold a recipe, the arriving key among them, and a key over its share loses its own recipes until it
+stands at its share or the new recipe fits: the key furthest over first, and inside a key the recipes of idle agents
+ahead of those of busy and parked agents, oldest activity first. A recipe with a probe or a request in flight never
+leaves, and where all of this makes too little room nothing leaves. A lapsed or evicted recipe reads `ended`, as one
+stopped under `idle_limit` does. An evicted one shows on the wasted counter with the next save of the engine's state,
+and so do the probes of a lapsed one where their chains have ended. Otherwise they reach it with the next save after
+their chains' last entries lapse with no real request, as the probes of one stopped under `idle_limit` do. A lapse also
+shows in that log line.
 
 A quota `429`'s `Retry-After` counts only where it is longer than the ladder's step. A probe answered
 `503 accounts_unavailable` because its key moved to another pool while it was in flight is held under

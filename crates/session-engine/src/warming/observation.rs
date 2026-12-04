@@ -1,7 +1,7 @@
 //! A real request the warming follows from its arrival to its completion, the recipe it leaves, the probes that
 //! recipe paid for and how a stop settles them.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use phoebis_bus::user_agent_of;
 use phoebis_ledger::Band;
@@ -1240,49 +1240,103 @@ impl WarmingState {
         })
     }
 
-    /// Makes room under `cap` for a recipe of `size` by evicting retained recipes: unattended sessions' agents
-    /// first, then attended sessions' idle agents, each oldest activity first. An agent with a probe in flight or a
-    /// request still open is never evicted. When even every candidate would not make room nothing is evicted and
+    /// Makes room under `cap` for a recipe of `size` that an agent of the key `arriving_key` brings, by evicting
+    /// retained recipes in two walks. The first takes the recipes of unattended sessions, across keys, oldest activity
+    /// first. Where they make too little room, each of them is planned to leave, and the cap is split in equal shares
+    /// among the keys that still hold a byte, the arriving key among them by its new recipe. A key's standing is each
+    /// byte of the key that `retained` counts: its recipes, those with a probe in flight or a request open among them,
+    /// and its set-aside recipes. While the new recipe does not fit, the key that stands furthest over its share in
+    /// bytes and holds a candidate, the smaller id first among equals, loses its next recipe, and the standing and the
+    /// share are read again, so a key whose last byte is planned to leave counts no more. A key's recipes go idle
+    /// agents first, then busy and parked ones, oldest activity first in each group. A key at or under its share loses
+    /// nothing in this walk, and the walk ends where no key over its share holds a candidate. A recipe with a probe in
+    /// flight or a request open is never evicted. Where the planned recipes make too little room nothing is evicted and
     /// the answer is false, so the refusal that follows costs no recipe.
     pub(crate) fn evict_for(
         &mut self,
         sessions: &SessionsState,
         cap: usize,
         size: usize,
+        arriving_key: &str,
     ) -> (Changes, bool) {
         let mut changes = Changes::default();
-        let mut candidates: Vec<(bool, i64, &SessionKey, &String, usize)> = Vec::new();
+        let mut standing: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut unattended: Vec<(i64, &SessionKey, &String, usize)> = Vec::new();
+        let mut attended: BTreeMap<&str, Vec<_>> = BTreeMap::new();
         for (key, session) in &sessions.entries {
             for (agent_id, agent) in &session.agents {
                 let warming = warming_ref(&self.agents, key, agent_id).expect(AGENT_HELD);
+                let held = warming
+                    .current
+                    .as_ref()
+                    .map_or(0, |current| current.recipe.size);
+                let aside = warming
+                    .aside
+                    .as_ref()
+                    .map_or(0, |aside| aside.observation.recipe.size);
+                *standing.entry(key.0.as_str()).or_default() += held + aside;
                 let Some(observation) = warming.current.as_ref() else {
                     continue;
                 };
-                if (!session.attended || agent.state == AgentState::Idle)
-                    && !warming.in_flight
-                    && !request_open(&self.pending, warming)
-                {
-                    candidates.push((
-                        session.attended,
+                if warming.in_flight || request_open(&self.pending, warming) {
+                    continue;
+                }
+                let bytes = observation.recipe.size;
+                if session.attended {
+                    attended.entry(key.0.as_str()).or_default().push((
+                        agent.state != AgentState::Idle,
                         agent.last_activity,
                         key,
                         agent_id,
-                        observation.recipe.size,
+                        bytes,
                     ));
+                } else {
+                    unattended.push((agent.last_activity, key, agent_id, bytes));
                 }
             }
         }
-        candidates.sort();
+        *standing.entry(arriving_key).or_default() += size;
+        let retained = self.retained;
+        let fits = |freed: usize| retained.saturating_sub(freed) + size <= cap;
+        unattended.sort();
         let mut freed = 0;
         let mut evicted: Vec<(&SessionKey, &String)> = Vec::new();
-        for (_, _, key, agent_id, bytes) in candidates {
-            if self.retained.saturating_sub(freed) + size <= cap {
+        for (_, key, agent_id, bytes) in unattended {
+            if fits(freed) {
                 break;
             }
             freed += bytes;
+            *standing.entry(key.0.as_str()).or_default() -= bytes;
             evicted.push((key, agent_id));
         }
-        if self.retained.saturating_sub(freed) + size > cap {
+        // Descending, so a pop takes a key's next recipe: an idle agent's ahead of a busy or parked one's, each group
+        // oldest activity first.
+        for recipes in attended.values_mut() {
+            recipes.sort_by(|a, b| b.cmp(a));
+        }
+        while !fits(freed) {
+            let keys = standing.values().filter(|bytes| **bytes > 0).count();
+            // The shares are equal, so the key furthest over its share is the one with the most bytes, and the smaller
+            // id among equals.
+            let furthest = standing
+                .iter()
+                .filter(|(id, bytes)| {
+                    **bytes * keys > cap
+                        && attended.get(*id).is_some_and(|recipes| !recipes.is_empty())
+                })
+                .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+                .map(|(id, _)| *id);
+            let Some((_, _, key, agent_id, bytes)) = furthest
+                .and_then(|id| attended.get_mut(id))
+                .and_then(Vec::pop)
+            else {
+                break;
+            };
+            freed += bytes;
+            *standing.entry(key.0.as_str()).or_default() -= bytes;
+            evicted.push((key, agent_id));
+        }
+        if !fits(freed) {
             return (changes, false);
         }
         for (key, agent_id) in evicted {

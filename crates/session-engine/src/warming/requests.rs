@@ -334,7 +334,7 @@ impl WarmingState {
             self.drop_aside(sessions, key, agent_id);
         }
         if self.retained + recipe.size > max_retained_bytes {
-            let (evicted, room) = self.evict_for(sessions, max_retained_bytes, recipe.size);
+            let (evicted, room) = self.evict_for(sessions, max_retained_bytes, recipe.size, &key.0);
             changes.append(evicted);
             if !room {
                 changes.append(self.set_reason(sessions, key, agent_id, Reason::StorageLimit));

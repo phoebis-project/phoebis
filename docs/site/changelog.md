@@ -85,6 +85,8 @@ the first release, 0.1.0.
   The registry moves to schema 13 at the first start of this build. Neither released build opens it afterwards, and the
   backup taken ahead of the upgrade is the way back.
 - A failed request between two cold probes no longer resets the count that pauses a recipe.
+- At the byte cap the recipes of silent sessions leave first, then a key over its equal share loses its own, so an
+  operator can read `evicted` on a recipe of a busy or parked agent.
 
 ## 0.2.0
 

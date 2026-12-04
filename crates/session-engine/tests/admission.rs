@@ -787,7 +787,7 @@ async fn storage_bounds_hold_and_the_status_carries_no_prompt() {
     assert_eq!(
         r2.view("main").cause,
         Reason::AwaitingSelection,
-        "a busy agent's recipe is never evicted, so at the bound the newest one is refused"
+        "a recipe whose request is open is no candidate, so at the bound the newest one is refused"
     );
     // Room for two recipes: the third evicts the oldest idle one, whose unanswered probe settles under the
     // eviction, and keeps the active agent's.
@@ -1073,11 +1073,13 @@ async fn a_same_generation_replacement_keeps_the_slot_its_session_took() {
     );
 }
 
-/// With room for two recipes and a half, a third evicts one: the oldest idle recipe before a newer one, an unattended
-/// session's before an older idle one of an attended session, and none at all when evicting every candidate would
-/// still leave the newest without room, which is then refused.
+/// With room for two recipes and a half, a third evicts one: the oldest idle recipe before a newer one, and an
+/// unattended session's before an older idle one of an attended session. A key that holds the cap alone stands over its
+/// share and loses its idle recipe and then its busy one where it takes both to make the room. Where all that the keys
+/// over their share can lose would still leave the newest without room, nothing is evicted and the newest is refused.
 #[tokio::test]
-async fn eviction_takes_unattended_then_the_oldest_idle_and_nothing_when_it_cannot_make_room() {
+async fn eviction_takes_unattended_then_idle_then_busy_recipes_and_nothing_when_it_cannot_make_room(
+) {
     let spec = || RigSpec {
         limits: KeepaliveLimits {
             max_retained_bytes: 25_000,
@@ -1140,23 +1142,228 @@ async fn eviction_takes_unattended_then_the_oldest_idle_and_nothing_when_it_cann
     arm(&r, "busy", "session", "busy", 10_000);
     arm(&r, "idle", "session", "idle", 10_000);
     r.state("idle", "idle").await;
-    let held = r.engine.stats().warming.retained_bytes;
     arm(&r, "large", "session", "large", 16_000);
+    assert_eq!(
+        (
+            r.view("busy").cause,
+            r.view("idle").cause,
+            recipe_agents(&r.engine, "desktop", "session")
+        ),
+        (Reason::Evicted, Reason::Evicted, vec!["large".to_string()]),
+        "the idle recipe alone would not make room, so the busy one goes too"
+    );
+
+    // A second key's new recipe stands over its half of the cap with nothing of its key to lose. The rig's key loses
+    // its idle recipe first and then stands under its half, so its busy recipe stays, and the idle one alone would not
+    // make room.
+    let mut r = rig(spec()).await;
+    for agent in ["busy", "idle"] {
+        start_agent(&mut r, agent).await;
+    }
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other")).await.unwrap();
+    arm(&r, "busy", "session", "busy", 10_000);
+    arm(&r, "idle", "session", "idle", 4_000);
+    r.state("idle", "idle").await;
+    let held = r.engine.stats().warming.retained_bytes;
+    arm_under(&r, "laptop", "large", "other", "main", 16_000);
     let mut kept = recipe_agents(&r.engine, "desktop", "session");
     kept.sort();
     // The refused line reads not retained whether or not its prompt is kept, so the bytes are the two kept recipes'.
     assert_eq!(
         (
-            r.view("large").cause,
+            view_under(&r.engine, "laptop", "other", "main").map(|line| line.cause),
             kept,
             r.engine.stats().warming.retained_bytes
         ),
         (
-            Reason::StorageLimit,
+            Some(Reason::StorageLimit),
             vec!["busy".to_string(), "idle".to_string()],
             held
         ),
         "evicting the idle recipe would not make room, so nothing is evicted"
+    );
+}
+
+/// Under a cap of 30,000 bytes the rig's key holds two recipes of 8,000 bytes, the older one of a parked agent and the
+/// newer one of a busy agent, and a second key holds an idle recipe of 4,000. The second key's new recipe of 10,000
+/// passes the cap. The rig's key stands over its half of the cap and loses its older recipe, which makes the room, and
+/// the second key stands under its half and keeps its idle recipe beside the new one.
+#[tokio::test]
+async fn a_key_over_its_share_loses_its_older_parked_recipe_and_a_key_under_its_share_keeps_its_idle_one(
+) {
+    let mut r = rig(RigSpec {
+        limits: KeepaliveLimits {
+            max_retained_bytes: 30_000,
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    for agent in ["parked", "busy"] {
+        start_agent(&mut r, agent).await;
+    }
+    let laptop = r.add_key("laptop").await;
+    let other = r.event_as(&laptop, session_start("other")).await.unwrap();
+    r.event_as(
+        &laptop,
+        json!({"event": "agent_start", "session_id": "other", "agent_id": "new"}),
+    )
+    .await
+    .unwrap();
+    arm(&r, "parked", "session", "parked", 8_000);
+    r.state("parked", "parked").await;
+    // A second apart, which makes the parked agent's recipe the older one and stays well inside each session's lease.
+    r.advance(1_000);
+    arm(&r, "busy", "session", "busy", 8_000);
+    arm_under(&r, "laptop", "idle", "other", "main", 4_000);
+    r.event_as(
+        &laptop,
+        json!({
+            "event": "state",
+            "session_id": "other",
+            "agent_id": "main",
+            "state": "idle",
+            "request_generation": other.request_generation
+        }),
+    )
+    .await
+    .unwrap();
+    arm_under(&r, "laptop", "new", "other", "new", 10_000);
+    let mut second = recipe_agents(&r.engine, "laptop", "other");
+    second.sort();
+    assert_eq!(
+        (
+            r.view("parked").cause,
+            recipe_agents(&r.engine, "desktop", "session"),
+            second
+        ),
+        (
+            Reason::Evicted,
+            vec!["busy".to_string()],
+            vec!["main".to_string(), "new".to_string()]
+        )
+    );
+}
+
+/// Three keys under a cap of 30,000 bytes, a third of it each: the rig's key holds a busy recipe of 11,000 bytes, a
+/// second key a busy recipe of 12,000 armed a second later, and a third key's new recipe of 9,000 passes the cap. Both
+/// holders stand over their third and either recipe makes the room, so the second key, which stands further over, loses
+/// its recipe though the rig's key holds the older one.
+#[tokio::test]
+async fn of_two_keys_over_their_share_the_key_further_over_loses_its_recipe() {
+    let mut r = rig(RigSpec {
+        limits: KeepaliveLimits {
+            max_retained_bytes: 30_000,
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other")).await.unwrap();
+    let tablet = r.add_key("tablet").await;
+    r.event_as(&tablet, session_start("third")).await.unwrap();
+    arm(&r, "older", "session", "main", 11_000);
+    // A second apart, which makes the rig's key's recipe the older one and stays well inside each session's lease.
+    r.advance(1_000);
+    arm_under(&r, "laptop", "newer", "other", "main", 12_000);
+    arm_under(&r, "tablet", "arrival", "third", "main", 9_000);
+    assert_eq!(
+        (
+            recipe_agents(&r.engine, "desktop", "session"),
+            view_under(&r.engine, "laptop", "other", "main").map(|line| line.cause),
+            recipe_agents(&r.engine, "tablet", "third")
+        ),
+        (
+            vec!["main".to_string()],
+            Some(Reason::Evicted),
+            vec!["main".to_string()]
+        )
+    );
+}
+
+/// Three keys under a cap of 60,000 bytes: the rig's key holds a busy recipe of 30,000 bytes, a second key two of
+/// 14,000, and a third key's new recipe of 32,500 passes the cap. Among the keys that hold a recipe to lose, the rig's
+/// key stands furthest over a third of the cap, and its recipe alone leaves too little room. Once that recipe is
+/// planned to leave, the cap is split between the two keys that remain, and the second key stands under its half, so
+/// it keeps both recipes and the new one is refused.
+#[tokio::test]
+async fn a_key_under_the_share_of_the_keys_that_remain_keeps_its_recipes() {
+    let mut r = rig(RigSpec {
+        limits: KeepaliveLimits {
+            max_retained_bytes: 60_000,
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other")).await.unwrap();
+    r.event_as(
+        &laptop,
+        json!({"event": "agent_start", "session_id": "other", "agent_id": "worker"}),
+    )
+    .await
+    .unwrap();
+    let tablet = r.add_key("tablet").await;
+    r.event_as(&tablet, session_start("third")).await.unwrap();
+    arm(&r, "one", "session", "main", 30_000);
+    arm_under(&r, "laptop", "two", "other", "main", 14_000);
+    arm_under(&r, "laptop", "three", "other", "worker", 14_000);
+    let held = r.engine.stats().warming.retained_bytes;
+    arm_under(&r, "tablet", "arrival", "third", "main", 32_500);
+    let mut second = recipe_agents(&r.engine, "laptop", "other");
+    second.sort();
+    // The refused line reads not retained whether or not its prompt is kept, so the bytes are the three kept recipes'.
+    assert_eq!(
+        (
+            view_under(&r.engine, "tablet", "third", "main").map(|line| line.cause),
+            recipe_agents(&r.engine, "desktop", "session"),
+            second,
+            r.engine.stats().warming.retained_bytes
+        ),
+        (
+            Some(Reason::StorageLimit),
+            vec!["main".to_string()],
+            vec!["main".to_string(), "worker".to_string()],
+            held
+        )
+    );
+}
+
+/// Under a cap of 30,000 bytes the rig's key holds a recipe of 12,000 bytes whose request stays open and a recipe of
+/// 6,000 of a busy agent whose request completed, and a second key's new recipe of 14,000 passes the cap. The open
+/// recipe is no candidate but counts toward its key's standing, so the rig's key stands over its half of the cap and
+/// loses the other recipe, which makes the room.
+#[tokio::test]
+async fn a_recipe_whose_request_is_open_counts_toward_its_keys_standing() {
+    let mut r = rig(RigSpec {
+        limits: KeepaliveLimits {
+            max_retained_bytes: 30_000,
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    start_agent(&mut r, "done").await;
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other")).await.unwrap();
+    let open = format!(
+        r#"{{"model":"claude-sonnet-4-5","max_tokens":10,"messages":[{{"role":"user","content":"{}"}}]}}"#,
+        "y".repeat(12_000)
+    );
+    // No completion follows, so the request stays open.
+    r.engine.observe(r.observed("open", "main", &open));
+    arm(&r, "done", "session", "done", 6_000);
+    arm_under(&r, "laptop", "arrival", "other", "main", 14_000);
+    assert_eq!(
+        (
+            r.view("done").cause,
+            recipe_agents(&r.engine, "desktop", "session"),
+            recipe_agents(&r.engine, "laptop", "other")
+        ),
+        (
+            Reason::Evicted,
+            vec!["main".to_string()],
+            vec!["main".to_string()]
+        )
     );
 }
 
