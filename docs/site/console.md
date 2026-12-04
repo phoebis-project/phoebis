@@ -1704,17 +1704,19 @@ State, Agent reading the agent's label as the Agents table names it, with its id
 reads its TTL as the time left on its cache, counted from the pin's last refresh, its last use as Last request, dashes
 in the probe cells and a State of `warm` or `cold` by its cache TTL from that refresh, the word carrying its own
 sentence on hover. A recipe's line reads a dash in TTL while the engine holds no measured TTL for its agent: from the
-agent's first request until an answer with cache evidence arms the recipe, and again from a request's selection on
-another account, or on the same account created again under its id, until the next such answer. A line whose recipe
-never armed keeps the dash. On a recipe's line State reads the recipe's state word (`ended`, `held`, `not retained`,
-`paused` or `retained`) with the cause beside it, the state word and the cause each carrying the cause's sentence on
-hover, and the line under them reads the mod's lifecycle word for the agent with a parked agent's park kind and its
-deadline or wake time (`parked · background · deadline in 1h 12m`), then the state's sentence with the cause's. A
-finished session, listed under Finished sessions, keeps its lines in their ended state with the TTL, Last request, Last
-probe, Next probe and Probes / credited the engine last read, and its Status reads `finished`. A session without a
-recipe reads "no recipe" and `Nothing is scheduled because {reason}.` inside the details, and so does a session whose
-companion mod holds cache warming off, whatever its lines read. The reason names a registered session that has sent no
-request yet, and a session that no companion mod registered while its pool warms caches and its key permits the warming.
+agent's first request until an answer with cache evidence arms the recipe, and again from the selection of a turn that
+the engine follows for the agent, on an account that the router holds and that is another account than the recipe's or
+the same account created again under its id, until the next such answer. A request that fails or is canceled behind such
+a selection puts the recipe back with its TTL, where the recipe's cache entry has not run out. A line whose recipe never
+armed keeps the dash. On a recipe's line State reads the recipe's state word (`ended`, `held`, `not retained`, `paused`
+or `retained`) with the cause beside it, the state word and the cause each carrying the cause's sentence on hover, and
+the line under them reads the mod's lifecycle word for the agent with a parked agent's park kind and its deadline or
+wake time (`parked · background · deadline in 1h 12m`), then the state's sentence with the cause's. A finished session,
+listed under Finished sessions, keeps its lines in their ended state with the TTL, Last request, Last probe, Next probe
+and Probes / credited the engine last read, and its Status reads `finished`. A session without a recipe reads "no
+recipe" and `Nothing is scheduled because {reason}.` inside the details, and so does a session whose companion mod holds
+cache warming off, whatever its lines read. The reason names a registered session that has sent no request yet, and a
+session that no companion mod registered while its pool warms caches and its key permits the warming.
 
 At a phone's width, under 600 px, the session table scrolls sideways inside its card. An open row's detail stays as wide
 as the card's visible part, its content 12 px in from each side, and keeps to the card's left edge while the table

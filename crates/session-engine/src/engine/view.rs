@@ -77,9 +77,12 @@ pub struct RecipeView {
     pub session_id: String,
     pub state: RecipeState,
     /// The cache TTL that the engine measured for the agent, in seconds. 0 while it holds none: from the agent's first
-    /// request until an answer with cache evidence arms its recipe, and again from a selection on another account, or
-    /// on the same account created again under its id, until the next such answer. A line whose recipe never armed, as
-    /// one refused at its arrival, keeps 0.
+    /// request until an answer with cache evidence arms its recipe, and again from the selection of a turn that the
+    /// agent's observation follows, on an account that the router holds and that is another holder than the recipe's
+    /// (another account, or the same account created again under its id), until the next such answer. A request that
+    /// fails or is canceled behind such a selection puts back the recipe that its arrival set aside, where that
+    /// recipe's cache entry has not run out, with the TTL that the recipe held. A line whose recipe never armed, as one
+    /// whose first request was refused at its arrival, keeps 0.
     pub ttl_seconds: i64,
     pub wake_at: Option<i64>,
 }
