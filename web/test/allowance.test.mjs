@@ -71,6 +71,26 @@ test("the resets' key moves at a use", () => {
   assert.notEqual(d.weeklyResetsKey(listed(1)), d.weeklyResetsKey(listed(0)));
 });
 
+test("pollAwaited answers the account's clean poll behind a use while the answer holds no row of that use", () => {
+  // The Fable week's limit reset was used half a day back, and the account's clean poll stands one poll behind the use,
+  // the poll that writes its drop. The answer over the 29 days behind now holds the row of an earlier use three days
+  // back, which is no row of this one.
+  const usedAt = NOW - DAY / 2;
+  const polled = iso(usedAt + 5 * 60_000);
+  const account = { id: 'used', limitResets: { grants: [{ clears: ['7d_fable'], usedAt: iso(usedAt) }] }, usage: { poll: { lastCleanAt: polled } } };
+  const answer = { accounts: [{ accountId: 'used', windows: [{ claims: [{ observedAt: iso(NOW - 3 * DAY), source: 'claim' }], resets: [], window: 'seven_day_fable' }] }], from: iso(NOW - 29 * DAY), to: iso(NOW) };
+  assert.equal(d.pollAwaited(account, answer), polled);
+});
+
+test('pollAwaited ends the wait once the answer holds the row of the use', () => {
+  // The same use and clean poll, with the use's row in the answer, written at the poll behind the use.
+  const usedAt = NOW - DAY / 2;
+  const polled = iso(usedAt + 5 * 60_000);
+  const account = { id: 'used', limitResets: { grants: [{ clears: ['7d_fable'], usedAt: iso(usedAt) }] }, usage: { poll: { lastCleanAt: polled } } };
+  const answer = { accounts: [{ accountId: 'used', windows: [{ claims: [{ observedAt: polled, source: 'claim' }], resets: [], window: 'seven_day_fable' }] }], from: iso(NOW - 29 * DAY), to: iso(NOW) };
+  assert.equal(d.pollAwaited(account, answer), null);
+});
+
 test("the newest four resets total the answer's figures where it lists four or fewer, and the console's own sum and count over more", () => {
   // Three shares whose sum in floating point is 0.6000000000000001, beside the route's 0.6.
   const three = windowOf('seven_day', [0.1, 0.2, 0.3], { total: 0.6 });

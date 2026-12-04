@@ -27712,6 +27712,49 @@ await forView('/accounts', async () => {
     missing: [`the bar's stops from Add filter ${JSON.stringify(after)}`, `opened ${JSON.stringify(opened)}`, `walk ${JSON.stringify(walk)}`, `picked ${JSON.stringify(picked)}`, `reopened ${JSON.stringify(reopened)}`, `escaped ${JSON.stringify(escaped)}`],
   });
 });
+await forView('/accounts', async () => {
+  // A used limit reset moves the account's resets left at once, while the router writes the use's row later, at the
+  // usage poll that writes the window's drop, which the mock dates one poll interval behind the use
+  // (`POLL_INTERVAL_MS`, 5 minutes, in web/src/mock/routingLog.ts). So the block reads at the use, which fails here,
+  // and has to read again at the account's clean poll that lands the drop. workshop's one grant (`rg-workshop-1` in
+  // `RESET_BLOCKS` of web/src/mock/resets.ts) clears the Fable week and no other check uses it, so a run in one
+  // process, where a /quota check spent primary's grant, still finds it usable. The block stands behind every other
+  // check that reads workshop, so the use and the stamp of its drop reach none of them.
+  const blockOf = (page) => {
+    const card = [...page.container.querySelectorAll('.detail .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Allowance left at reset');
+    return {
+      columns: [...(card?.querySelectorAll('.allowance__col') ?? [])].map((c) => [c.querySelector('.wbar__label')?.textContent?.trim() ?? null, c.querySelector('.allowance__reset .badge--neutral')?.textContent?.trim() ?? null]),
+      error: card?.querySelector('.empty--error .empty__title')?.textContent?.trim() ?? null,
+    };
+  };
+  // A minute past the end of workshop's cooldown, which the story sets 40 minutes after its clock, so the grant reads
+  // usable.
+  const page = await mount('/accounts/workshop', { now: CLOCK_ORIGIN + 41 * 60_000 });
+  // Short of the list's 5 s poll, so the use stands behind the end of the span that the mount's answer read.
+  tick(1_000);
+  failNextCall('getAnalyticsUnusedAllowance', '/admin/analytics/unused_allowance', 'ledger locked');
+  await api.useLimitReset('workshop', 'rg-workshop-1');
+  // The list's poll hands the page the used reset, at which the block's read fails.
+  tick(5_000);
+  await page.settle();
+  const atUse = blockOf(page);
+  // The list reads once inside a tick, at its first slot, so the interval's tick lands no drop and the next poll does.
+  tick(300_000);
+  await page.settle();
+  tick(5_000);
+  // Two reads follow one another, the list's and then the block's that its answer starts.
+  await page.settle();
+  await page.settle();
+  const afterDrop = blockOf(page);
+  page.unmount();
+  // A failure that no read took stays armed, so the method goes back before the checks after this.
+  delete api.getAnalyticsUnusedAllowance;
+  results.push({
+    name: '/accounts/workshop behind a used limit reset whose read at the use failed, the allowance block reads again at the clean poll that lands the drop and draws the use\'s row with the "reset used" badge, with no Refresh',
+    ok: atUse.error === 'Could not load the weekly resets' && afterDrop.error === null && JSON.stringify(afterDrop.columns) === JSON.stringify([['7-day Fable', 'reset used']]),
+    missing: [`at the use ${JSON.stringify(atUse)}`, `after the drop ${JSON.stringify(afterDrop)}`],
+  });
+});
 await forView('/keys', async () => {
   const name = '/keys two pools in the address draw a chip each and filter to both';
   const stored = await api.listKeys();

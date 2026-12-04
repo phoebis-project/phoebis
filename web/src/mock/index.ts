@@ -651,8 +651,11 @@ export class MockApi implements Api {
   }
 
   /**
-   * Writes each waiting drop whose instant the clock reached. It reads the mock's clock, which stamps the use, since a
-   * harness runs it apart from the wall clock that the routing log's default range ends at.
+   * Writes each waiting drop whose instant the clock reached, and gives its account the standing of the clean usage
+   * poll that writes the drop, as the router's poll leaves the row: the snapshot and the poll's attempt and clean read
+   * at the drop's instant, with no error and no hold. The router stamps the poll's send, a round trip ahead of the
+   * drop, which the mock's poll does not take. It reads the mock's clock, which stamps the use, since a harness runs it
+   * apart from the wall clock that the routing log's default range ends at.
    */
   private landDrops() {
     if (this.waitingDrops.length === 0) return;
@@ -661,7 +664,11 @@ export class MockApi implements Api {
     const kept: typeof this.waitingDrops = [];
     for (const d of this.waitingDrops) (d.at <= at ? due : kept).push(d);
     this.waitingDrops = kept;
-    for (const d of due) this.writeEvent('window_dropped', d.accountId, null, d.at, d.detail);
+    for (const d of due) {
+      this.writeEvent('window_dropped', d.accountId, null, d.at, d.detail);
+      const read = iso(d.at);
+      this.accounts = this.accounts.map((a) => (a.id === d.accountId ? { ...a, usage: a.usage && { ...a.usage, error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) } } : a));
+    }
   }
 
   /** The registry's lists and the routing log rows the writes recorded, as the routes read them, or none for a fresh

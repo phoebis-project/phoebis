@@ -307,6 +307,7 @@ the first release, 0.1.0.
   buttons under it.
 - The key dialog's Inherit option reads `Inherit (waiting for the pool list)` while the view's pool list is out, where
   it read `Inherit (None (refused))` for a pool that the dialog had not read yet.
+- After a used limit reset the Accounts view's allowance block shows the use's row with no press on Refresh.
 
 ## 0.2.0
 

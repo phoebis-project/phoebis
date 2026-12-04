@@ -22,7 +22,7 @@ import { WindowTriple } from '@/components/ui/QuotaBars';
 import { SpeedChip } from '@/components/ui/SpeedChip';
 import { accountUses, type AccountUse } from '@/lib/accountUses';
 import { accountHref, accountMeterHref, ACCOUNTS_CODEC, ACCOUNT_SORT_KEYS, REQUESTS_CODEC, requestsHref, sortDirOf } from '@/lib/address';
-import { ALLOWANCE_SUBTITLE, FREE_NOTE, allowanceFigure, allowanceSpan, allowanceWindows, drawnInstant, drawnRows, drawsFreeNote, newestResets, ownShareHover, pairOf, resetHover, resetInstant, weeklyResetsKey, weeksFigure, type AllowanceFigure } from '@/lib/allowance';
+import { ALLOWANCE_SUBTITLE, FREE_NOTE, allowanceFigure, allowanceSpan, allowanceWindows, drawnInstant, drawnRows, drawsFreeNote, newestResets, ownShareHover, pairOf, pollAwaited, resetHover, resetInstant, weeklyResetsKey, weeksFigure, type AllowanceFigure } from '@/lib/allowance';
 import { hintPlan } from '@/lib/analytics';
 import { clock } from '@/lib/clock';
 import { ACCOUNTS_DIMENSIONS } from '@/lib/filterBar';
@@ -299,9 +299,18 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
   // A weekly row changes once a week, so the block reads again on the bar's Refresh and once the list's poll answers a
   // weekly window past its reset, never at the list's cadence. The route ends the week at the term's end, which moves
   // with a saved or cleared end and with the plan-ended flag while the windows keep their resets, so those read again
-  // too. A trial end needs none, since the route lists it once the flag follows it.
+  // too. A trial end needs none, since the route lists it once the flag follows it. A used limit reset is the one case
+  // that reads at the account's own polls, until the answer lists the use.
   const weeklyResetsAt = weeklyResetsKey([account]);
-  const allowance = useAsync(() => (allowanceShown ? api.getAnalyticsUnusedAllowance(allowanceSpan(clock.now()), { accountIds: [account.id] }) : Promise.resolve(null)), [account.id, generation, weeklyResetsAt, account.canceled, account.subscription?.endsAt ?? null, account.planEndedAt]);
+  // Behind a used limit reset the router writes the use's row at a usage poll, so the block reads again at each clean
+  // poll of the account until its answer holds the row. The key keeps its last poll once the row is in, so the end of
+  // the wait reads nothing.
+  const [awaited, setAwaited] = useState<string | null>(null);
+  const allowance = useAsync(() => (allowanceShown ? api.getAnalyticsUnusedAllowance(allowanceSpan(clock.now()), { accountIds: [account.id] }) : Promise.resolve(null)), [account.id, generation, weeklyResetsAt, account.canceled, account.subscription?.endsAt ?? null, account.planEndedAt, awaited]);
+  // The key reads the last answer that landed, which the hook keeps through a failed read, so a failed read ends no
+  // wait.
+  const next = pollAwaited(account, allowance.data);
+  if (next !== null && next !== awaited) setAwaited(next);
   // The ledger reconciles hourly, so the drift card reads once per account and on the bar's Refresh, never at the list's
   // cadence, and it reconciles plan windows alone, which neither an API-key account nor a seat reports.
   const drift = useAsync(() => (allowanceShown ? api.getAnalyticsReconciliations({ accountIds: [account.id] }) : Promise.resolve(null)), [account.id, generation]);

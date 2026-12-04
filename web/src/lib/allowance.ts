@@ -5,7 +5,7 @@ import { byteOrder, fmtAbsolute, fmtDated, fmtShare, plural, weekShort } from '@
 import { planWordLabel, pricedTier, readWindows } from '@/lib/quota';
 import { DAY, MINUTE } from '@/lib/time';
 import type { WeekPosition } from '@/lib/unit';
-import { WINDOW_HOURS, inWindowOrder, windowHint } from '@/lib/windows';
+import { WINDOW_HOURS, inWindowOrder, periodHoursOf, windowHint } from '@/lib/windows';
 
 export { drawnInstant } from '@/api/decode';
 
@@ -41,6 +41,24 @@ export const weeklyResetsKey = (accounts: readonly Account[]): string =>
       String(a.limitResets?.left ?? ''),
     ])
     .join(',');
+
+/**
+ * The account's clean usage poll that the allowance block reads again behind, or null. It is the account's last clean
+ * poll while that poll is newer than a use of a limit reset that cleared a weekly window, where the use stands at or
+ * after the start of the answer's span and `answer` holds no claim row at or behind it. An answer read ahead of the use
+ * holds no such row, so it counts as one. Null where no answer has landed yet.
+ */
+export function pollAwaited(account: Account, answer: UnusedAllowanceAnswer | null): string | null {
+  const polled = account.usage?.poll?.lastCleanAt ?? null;
+  if (answer === null || polled === null) return null;
+  const claims = answer.accounts.find((a) => a.accountId === account.id)?.windows.flatMap((w) => w.claims) ?? [];
+  const waits = (account.limitResets?.grants ?? []).some((g) => {
+    if (g.usedAt === null || !g.clears.some((id) => periodHoursOf(id) === WINDOW_HOURS['7d'])) return false;
+    const used = Date.parse(g.usedAt);
+    return used >= Date.parse(answer.from) && Date.parse(polled) > used && !claims.some((r) => Date.parse(r.observedAt) >= used);
+  });
+  return waits ? polled : null;
+}
 
 /** The uses among an account's claim rows: one poll reads every window of the account, so the rows it saw, by the
  *  minute of `observedAt`, are one use. */
