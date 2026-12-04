@@ -418,7 +418,9 @@ fn attempt_row(selected: AccountSelected) -> AttemptRecord {
 /// downstream reads the same `UnifiedHeaders` instead of parsing the headers again.
 fn fill_head(attempt: &mut AttemptRecord, head: &ResponseHead) -> Option<UnifiedHeaders> {
     attempt.upstream_status = Some(head.status);
-    attempt.ttfb_ms = Some(head.observed_at - attempt.started_at);
+    // Two readings of the wall clock: a head that a step of the clock dates ahead of the start has no time that anybody
+    // measured, so the member stays empty, as for an attempt with no head.
+    attempt.ttfb_ms = Some(head.observed_at - attempt.started_at).filter(|ttfb| *ttfb >= 0);
     attempt.written_at = Some(head.written_at);
     attempt.outcome = head.outcome.as_str().to_string();
     attempt.upstream_request_id = head
@@ -1267,6 +1269,27 @@ mod tests {
             (request.ttfc_ms, attempts[1].ttfc_ms),
             (Some(800), Some(300)),
             "the request row keeps the request-relative value, and the attempt's is re-based on its own start"
+        );
+    }
+
+    #[test]
+    fn a_head_dated_ahead_of_its_attempts_start_records_no_first_byte_time() {
+        let mut a = Assembler::new(clock());
+        a.observe(observed("r1", Some("k")));
+        a.observe(selected("r1", 1, "a", 1_010));
+        a.observe(head("r1", 1, 429, AttemptOutcome::RateLimited, 1_010));
+        a.observe(selected("r1", 2, "b", 1_100));
+        a.observe(head("r1", 2, 200, AttemptOutcome::Succeeded, 1_095));
+        let Some(Record::Request { attempts, .. }) = a
+            .observe(complete("r1", 2, Some("b"), Outcome::Succeeded, 200, None))
+            .pop()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            (attempts[0].ttfb_ms, attempts[1].ttfb_ms),
+            (Some(0), None),
+            "a head at its attempt's start measures 0, and one dated 5 ms ahead of its start measures nothing"
         );
     }
 
