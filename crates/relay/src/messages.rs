@@ -52,7 +52,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::auth::resolve_key;
 use crate::billing::Restore;
-use crate::body::{marker_ttls, AccountUuidEdit, RepeatedMember, VersionCheck};
+use crate::body::{marker_ttls, AccountUuidEdit, RepeatedMember, UserIdForm, VersionCheck};
 use crate::budget::{BodyBudget, BodyReads, Reservation};
 use crate::casing::OriginalHead;
 use crate::catalog::CatalogService;
@@ -1954,6 +1954,27 @@ impl Relay {
                     &trace,
                     0,
                     refusal,
+                    Some(&key),
+                    Some(&identity),
+                    client_version.as_deref(),
+                )
+                .await;
+        }
+        // The contract refuses a `metadata.user_id` with no key at its top level, and each other departure from the
+        // client's form is refused here, before an account is chosen: the splice edits the search's one match, so a
+        // second key would travel as the caller wrote it beside the account's credential, and a match at another
+        // place or a span that is not the whole value would have the splice write over other bytes.
+        let departure = match identity.user_id {
+            UserIdForm::RepeatedKey => Some(BodyMember::Repeated(RepeatedMember::AccountUuid)),
+            UserIdForm::Departs => Some(BodyMember::UserIdForm),
+            UserIdForm::Stock | UserIdForm::NoKey => None,
+        };
+        if let Some(member) = departure.filter(|_| trace.kind == Kind::Inference) {
+            return self
+                .refused(
+                    &trace,
+                    0,
+                    relay_failure(&RelayError::BodyShape(member)),
                     Some(&key),
                     Some(&identity),
                     client_version.as_deref(),

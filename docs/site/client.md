@@ -185,7 +185,7 @@ class, so a request that lacks one of these items is refused rather than guessed
 | `x-claude-code-session-id` | Always | `session_header` | inference, count, probe |
 | `x-claude-code-request-class` | Under `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` or the first-party assumption | `class_header` | inference |
 | The attribution line at `system[0]`, where `system` is an array | Always, unless `CLAUDE_CODE_ATTRIBUTION_HEADER=0` | `attribution_line` | inference |
-| `metadata.user_id` with an `account_uuid` member | Always | `metadata_user_id` | inference |
+| `metadata.user_id` whose object holds an `account_uuid` member at its top level | Always | `metadata_user_id` | inference |
 | `x-claude-code-agent-id`, under the class `subagent` or `workflow` | On a subagent's turns and its forks | `agent_id_header` | inference |
 | `x-claude-code-compaction`, under the class `compaction` | Under `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` or the first-party assumption, on the summarization request | `compaction_header` | inference |
 
@@ -299,7 +299,7 @@ with.
 | `auth_unknown` | 401 | `authentication_error` | `the presented key is not valid` | The key is unknown, revoked, retired, disabled or expired, or its pool is disabled or gone. Ask the operator. The answer carries `x-should-retry: false`, so the client does not resend it. |
 | `body_budget_exhausted` | 503 | `api_error` | `the router holds as many request bytes as it allows` | Send the request again. The bodies in flight and their parsed trees held `proxy.body_budget_bytes`. |
 | `body_over_budget` | 413 | `request_too_large` | `the request body and its parsed tree are larger than the router's body budget` | The body and the tree the relay parses from it are more than the whole of `proxy.body_budget_bytes`, so no wait makes room for them. The operator raises `proxy.body_budget_bytes`, or the client sends a smaller body. The answer carries `x-should-retry: false`, so the client does not resend it. |
-| `body_shape` | 400 | `invalid_request_error` | `the request body carries a billing line the relay cannot decode`, `the request body carries a billing stamp the relay can neither check nor restamp`, `the request body carries a cache_control marker the relay cannot place, so the pool's cache TTL policy cannot be applied to it`, `the request body holds more elements than the relay reads`, `the request body has no metadata.user_id the account can be bound to`, `the request body has no top-level model to resolve`, `the request body carries a safeguards member the relay cannot place under this key's auto-mode setting`, `the request body carries a fallback_credit_token member the relay cannot cut for an account not known to belong to the issuer's organization`, `the request body carries the top-level member "{name}" more than once` for each top-level member, and `the request body carries the member "{name}" more than once` for `metadata.user_id` and `system[0].text` | Send the body as Claude Code sends it. The relay edits that shape and no other. |
+| `body_shape` | 400 | `invalid_request_error` | `the request body carries a billing line the relay cannot decode`, `the request body carries a billing stamp the relay can neither check nor restamp`, `the request body carries a cache_control marker the relay cannot place, so the pool's cache TTL policy cannot be applied to it`, `the request body holds more elements than the relay reads`, `the request body has no metadata.user_id the account can be bound to`, `the request body carries a metadata.user_id whose account_uuid the relay cannot place`, `the request body has no top-level model to resolve`, `the request body carries a safeguards member the relay cannot place under this key's auto-mode setting`, `the request body carries a fallback_credit_token member the relay cannot cut for an account not known to belong to the issuer's organization`, `the request body carries the top-level member "{name}" more than once` for each top-level member, and `the request body carries the member "{name}" more than once` for `metadata.user_id`, `metadata.user_id.account_uuid` and `system[0].text` | Send the body as Claude Code sends it. The relay edits that shape and no other. |
 | `client_contract` | 403 | `permission_error` | `the client version in the User-Agent header is not spelled as Claude Code spells one. Report the client version to the operator, who updates the router`, `the request carries no x-claude-code-session-id header the router requires of a Claude Code client. Send the requests as Claude Code sends them`, `the request carries no x-claude-code-request-class header the router requires of a Claude Code client. Set CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, `the request carries no attribution line at system[0] the router requires of a Claude Code client. Leave CLAUDE_CODE_ATTRIBUTION_HEADER unset`, `the request body has no metadata.user_id with an account_uuid member the router requires of a Claude Code client. Send the requests as Claude Code sends them`, `the request names a subagent class and carries no x-claude-code-agent-id header the router requires of a Claude Code client. Send the requests as Claude Code sends them`, `the request names the compaction class and carries no x-claude-code-compaction header the router requires of a Claude Code client. Set CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` | Set the lines of the environment block above, and send the requests as Claude Code sends them ([The required set](#the-required-set)). |
 | `client_drift` | 403 | `permission_error` | `the client's version suffix does not reproduce from any text block of the first user message, the empty prompt or the version the user agent names, the anchors this build tries for every request. Where the session's main turns pass, re-pinning the router does not help: the refused body shows where this client anchored the suffix, and its billing line's cc_is_subagent and the x-claude-code-agent-id, x-claude-code-request-class and x-claude-code-agent-type headers, where the client sends them, tell a subagent's request apart`, `the conversation was resumed, and the client's version suffix does not reproduce from the resume placeholder, the empty prompt or the user agent. Re-pin the router to this client version`, `the client's billing hash does not reproduce under the Claude Code release this build is measured against. Re-pin the router to this client version` | Where the session's main turns fail too, the client build moved past the one the router is pinned to, in a resumed conversation as in any other, and the operator re-pins ([re-pinning the client build](operations.md#re-pinning-the-client-build)). Where they pass, a subagent took its version suffix from a text outside the anchors the router tries, and the operator captures the refused body ([Client drift](relay.md#client-drift)). The second message names the resume. The answer carries `x-should-retry: false`. |
 | `client_not_allowed` | 403 | `permission_error` | `the router admits Claude Code clients only` | Use Claude Code. The router serves no other client, under any key ([clients](routing.md#clients)). The answer carries `x-should-retry: false`. |
@@ -338,25 +338,29 @@ with.
 `body_shape` names the member the relay has to find or edit and could not, or a body holding more elements than the
 relay reads. A top-level member carried more than once, a first `system` block whose `text` or a `metadata` whose
 `user_id` appears twice, raw or escaped, is refused since the relay edits the first spelling and a last-wins parser
-upstream would read the other. So is a `safeguards` member the relay cannot cut while the key's server-side auto mode is
-off (spelled with an escape), a `cache_control` marker the pool's cache TTL policy cannot reach (a key on the marker's
-path spelled with an escape), and a billing stamp the relay can neither check nor restamp (a key on its path, the
-billing line's header name or its `cch=` spelled with an escape, a second stamped `text` in the first `system` block, or
-a line whose first field the relay's scan and its decoder place differently). So is a `fallback_credit_token` the relay
-cannot cut (spelled with an escape) on the two requests on which the cut runs: a request toward another account than the
-token's issuer where the router does not know both accounts to belong to one organization, and a request whose token
-names no issuer, on each account. A token names no issuer where the router no longer remembers it, or where the registry
-removed its issuer or created an account again under that id. Each is refused before anything reaches the upstream,
-whether or not the request needs an edit, except the credit token, whose refusal depends on the leg's account: the relay
-refuses it as it builds the body of a leg on which the cut runs, so a leg behind a failover can refuse a body that an
-earlier leg sent. The splice of the account's uuid refuses a body without `metadata.user_id` the same way, a guard no
-client meets: an inference request without the member is refused as `client_contract` first, and a count request keeps
-its body as sent, since the public `count_tokens` schema has no `metadata` member. A billing line the strict decoder
-refuses for a lone surrogate escape is refused before anything reaches the upstream too, on a request whose line the
-relay restores. A body holding more than 1,000,000 elements, each `[`, `{` and `,` outside a string, is refused before
-the relay parses it ([Compiled-in limits](installation.md#compiled-in-limits)). A body that nests deeper than the relay
-reads, or is not a JSON object, is `invalid_body` instead. A body that the relay's parser cannot read, one with bytes
-behind its object among them, is `invalid_body` too.
+upstream would read the other. So is a `metadata.user_id` string of an inference request whose object holds
+`account_uuid` more than once at its top level or once in a form that the relay cannot place (a key that the relay's
+search misses or finds at another place first, a value that is no string or that the search does not read whole, or an
+object that the JSON grammar refuses), and one whose object the relay cannot read to its end. So is a `safeguards`
+member the relay cannot cut while the key's server-side auto mode is off (spelled with an escape), a `cache_control`
+marker the pool's cache TTL policy cannot reach (a key on the marker's path spelled with an escape), and a billing stamp
+the relay can neither check nor restamp (a key on its path, the billing line's header name or its `cch=` spelled with an
+escape, a second stamped `text` in the first `system` block, or a line whose first field the relay's scan and its
+decoder place differently). So is a `fallback_credit_token` the relay cannot cut (spelled with an escape) on the two
+requests on which the cut runs: a request toward another account than the token's issuer where the router does not know
+both accounts to belong to one organization, and a request whose token names no issuer, on each account. A token names
+no issuer where the router no longer remembers it, or where the registry removed its issuer or created an account again
+under that id. Each is refused before anything reaches the upstream, whether or not the request needs an edit, except
+the credit token, whose refusal depends on the leg's account: the relay refuses it as it builds the body of a leg on
+which the cut runs, so a leg behind a failover can refuse a body that an earlier leg sent. The splice of the account's
+uuid refuses a body without `metadata.user_id` the same way, a guard no client meets: an inference request without the
+member is refused as `client_contract` first, and a count request keeps its body as sent, since the public
+`count_tokens` schema has no `metadata` member. A billing line the strict decoder refuses for a lone surrogate escape is
+refused before anything reaches the upstream too, on a request whose line the relay restores. A body holding more than
+1,000,000 elements, each `[`, `{` and `,` outside a string, is refused before the relay parses it ([Compiled-in
+limits](installation.md#compiled-in-limits)). A body that nests deeper than the relay reads, or is not a JSON object, is
+`invalid_body` instead. A body that the relay's parser cannot read, one with bytes behind its object among them, is
+`invalid_body` too.
 
 Five rows rest on the proxy listener's bounds ([proxy](installation.md#proxy)). A body that does not finish arriving
 within `proxy.body_read_seconds` of its authentication (60 by default) is `request_timeout`. A body past

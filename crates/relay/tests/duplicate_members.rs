@@ -125,6 +125,107 @@ async fn a_repeated_metadata_user_id_is_refused_raw_or_escaped_and_a_repeat_insi
     up.shutdown().await;
 }
 
+/// A Claude Code inference body whose `metadata.user_id` string reads `user_id` between its quotes, escapes as given.
+fn with_user_id(user_id: &str) -> String {
+    format!(
+        r#"{{"model":"claude-sonnet-4-5","messages":[],"max_tokens":8,"metadata":{{"user_id":"{user_id}"}}}}"#
+    )
+}
+
+#[tokio::test]
+async fn a_user_id_that_carries_account_uuid_twice_at_its_top_level_is_refused_for_its_shape() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The edit writes the first key, and a last-wins parser upstream reads the second.
+    let user_id = r#"{\"account_uuid\":\"a\",\"account_uuid\":\"b\"}"#;
+    let (status, code, text) = send(&h, "/v1/messages", &with_user_id(user_id)).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_user_id_whose_one_account_uuid_stands_inside_a_nested_value_is_refused_by_the_contract()
+{
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The search behind the edit finds the nested key, which is not the account's.
+    let user_id = r#"{\"a\":{\"account_uuid\":\"x\"}}"#;
+    let (status, code, text) = send(&h, "/v1/messages", &with_user_id(user_id)).await;
+    assert_eq!(status, 403, "{text}");
+    assert_eq!(code, "client_contract", "{text}");
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_user_id_with_a_nested_account_uuid_ahead_of_its_top_level_key_is_refused_for_its_shape()
+{
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // Each quote from the nested value's end to the top-level value's start is spelled `\u0022`, which the search
+    // does not read as a quote, so its span runs from the nested value to the top-level value's end and only the
+    // place of its match tells the nested key from the top-level one.
+    let user_id = r#"{\"a\":{\"account_uuid\":\"x\u0022},\u0022account_uuid\u0022:\u0022y\"}"#;
+    let (status, code, text) = send(&h, "/v1/messages", &with_user_id(user_id)).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_user_id_with_a_second_object_behind_its_first_is_refused_for_its_shape() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The walk that counts the key ends at the first object's closing brace, so the second object's value would
+    // reach the upstream as the caller wrote it.
+    let user_id = r#"{\"account_uuid\":\"a\"}{\"account_uuid\":\"b\"}"#;
+    let (status, code, text) = send(&h, "/v1/messages", &with_user_id(user_id)).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_account_uuid_value_with_a_quote_is_refused_for_its_shape_and_one_with_a_backslash_takes_the_accounts_value(
+) {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The search ends the value at its first escaped quote, so the edit would cut a value with a quote short.
+    let quoted = r#"{\"account_uuid\":\"a\\\"b\"}"#;
+    let (status, code, text) = send(&h, "/v1/messages", &with_user_id(quoted)).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    // The account is an API key, whose value is the empty string, written over the whole value.
+    let backslashed = r#"{\"account_uuid\":\"a\\\\b\"}"#;
+    let (status, _, text) = send(&h, "/v1/messages", &with_user_id(backslashed)).await;
+    assert_eq!(status, 200, "{text}");
+    assert_eq!(up.requests().len(), 1);
+    let received: serde_json::Value = serde_json::from_slice(&up.requests()[0].body).unwrap();
+    let user_id: serde_json::Value =
+        serde_json::from_str(received["metadata"]["user_id"].as_str().unwrap()).unwrap();
+    assert_eq!(user_id["account_uuid"], "");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_user_id_whose_one_account_uuid_has_a_space_ahead_of_its_colon_is_refused_for_its_shape()
+{
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The search misses this spelling of the key, which the string holds at its top level.
+    let user_id = r#"{\"account_uuid\" :\"a\"}"#;
+    let (status, code, text) = send(&h, "/v1/messages", &with_user_id(user_id)).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_scan_that_cannot_finish_refuses_the_body_and_a_deep_single_member_is_admitted() {
     let up = FakeUpstream::start(vec![ok_rule()]).await;

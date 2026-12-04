@@ -2,6 +2,7 @@
 //! that has to follow both, and the first-party fields a reduced-shape request lacks.
 
 use phoebis_cch::{find, Cut, Stamp, TopLevelMembers};
+use serde::de::IgnoredAny;
 
 use crate::billing::{restore_billing_line, CarriedVersion, Restore};
 use crate::identity::is_valid_id;
@@ -120,16 +121,21 @@ pub enum BodyMember {
     Model,
     /// A member that `RepeatedMember` lists, carried more than once in the caller's body, raw or escaped: one of the
     /// six top-level members that admission and the body edit act on, `metadata.user_id`, whose first raw spelling the
-    /// account splice writes, or `BILLING_LINE_PATH`, whose first spelling alone the drift check reads. Each other
+    /// account splice writes, `metadata.user_id.account_uuid`, the key at the top level of that string whose first raw
+    /// match the splice edits, or `BILLING_LINE_PATH`, whose first spelling alone the drift check reads. Each other
     /// top-level member carried more than once is `RelayError::RepeatedTopLevelMember`.
     Repeated(RepeatedMember),
     /// A `safeguards` member the decoded top-level key count finds and the raw walk cannot reach.
     Safeguards,
+    /// A `metadata.user_id` string of an inference request that `user_id_form` reads as `UserIdForm::Departs`, refused
+    /// at admission.
+    UserIdForm,
 }
 
 /// The member `BodyMember::Repeated` names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepeatedMember {
+    AccountUuid,
     BillingLine,
     CreditToken,
     Metadata,
@@ -143,6 +149,7 @@ pub enum RepeatedMember {
 impl RepeatedMember {
     pub fn path(self) -> &'static str {
         match self {
+            RepeatedMember::AccountUuid => "metadata.user_id.account_uuid",
             RepeatedMember::BillingLine => BILLING_LINE_PATH,
             RepeatedMember::CreditToken => "fallback_credit_token",
             RepeatedMember::Metadata => "metadata",
@@ -157,7 +164,9 @@ impl RepeatedMember {
     fn is_top_level(self) -> bool {
         !matches!(
             self,
-            RepeatedMember::BillingLine | RepeatedMember::MetadataUserId
+            RepeatedMember::AccountUuid
+                | RepeatedMember::BillingLine
+                | RepeatedMember::MetadataUserId
         )
     }
 
@@ -182,7 +191,7 @@ impl BodyMember {
             BodyMember::BillingLine | BodyMember::BillingStamp => BILLING_LINE_PATH,
             BodyMember::CacheControl => "cache_control",
             BodyMember::CreditToken => RepeatedMember::CreditToken.path(),
-            BodyMember::MetadataUserId => "metadata.user_id",
+            BodyMember::MetadataUserId | BodyMember::UserIdForm => "metadata.user_id",
             BodyMember::Model => "model",
             BodyMember::Repeated(member) => member.path(),
             BodyMember::Safeguards => RepeatedMember::Safeguards.path(),
@@ -191,8 +200,9 @@ impl BodyMember {
 
     /// `RelayError::BodyShape`'s `Display` text: a billing line the restoration cannot decode, a billing stamp the
     /// restamp cannot reach, a `cache_control` marker the rewrite cannot place, a repeated member, a `safeguards`
-    /// member the cut cannot place, or a `fallback_credit_token` member the cut cannot take out, was found rather than
-    /// absent, so none reads like the other two variants' "has no ... member to edit".
+    /// member the cut cannot place, a `fallback_credit_token` member the cut cannot take out, or a `metadata.user_id`
+    /// whose `account_uuid` the splice cannot place, was found rather than absent, so none reads like the other two
+    /// variants' "has no ... member to edit".
     pub(crate) fn shape_message(self) -> String {
         match self {
             BodyMember::BillingLine => {
@@ -211,6 +221,10 @@ impl BodyMember {
             BodyMember::Safeguards => {
                 "request body carries a safeguards member the router cannot place".into()
             }
+            BodyMember::UserIdForm => {
+                "request body carries a metadata.user_id whose account_uuid the router cannot place"
+                    .into()
+            }
             other => format!("request body has no {} member to edit", other.path()),
         }
     }
@@ -225,6 +239,9 @@ enum Spliced {
     /// The member is already what the relay would have written.
     Unchanged,
 }
+
+/// The key of the account's value inside the `metadata.user_id` string, as its text decodes.
+const UUID_KEY: &str = "account_uuid";
 
 /// `"account_uuid":"` as it appears escaped inside the `metadata.user_id` string.
 const ESCAPED_UUID_KEY: &[u8] = br#"\"account_uuid\":\""#;
@@ -699,6 +716,73 @@ fn starts_with_object(body: &[u8]) -> bool {
     body.iter().find(|b| !phoebis_cch::JSON_WS.contains(b)) == Some(&b'{')
 }
 
+/// How the `metadata.user_id` string reads against the form the client writes: an object that holds the key
+/// `account_uuid` once at its top level with a string behind it, which is the value the splice writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UserIdForm {
+    /// The stock form, where the search's match is the top-level key and the splice's span is its value.
+    Stock,
+    /// No key of that name at the top level, a string that decodes to no object among the causes.
+    NoKey,
+    /// The key more than once at the top level.
+    RepeatedKey,
+    /// The key once at the top level in a form that the relay cannot place: a value that is no string, a search whose
+    /// match is another place or whose span is not the whole value, a spelling of the key that the search misses, or
+    /// an object whose text the JSON grammar refuses, a byte behind its closing brace among the causes. An object that
+    /// the walk cannot read to its end reads so too, whatever its keys.
+    Departs,
+}
+
+/// The form of the `metadata.user_id` string whose span, quotes included, is `user_id`, `None` where the body carries
+/// no such string. The key is counted over the decoded text's tokens, so a spelling with an escape counts and a repeat
+/// shows, which a parse into a map would hide behind its last key.
+pub(crate) fn user_id_form(body: &[u8], user_id: Option<(usize, usize)>) -> UserIdForm {
+    let Some((start, end)) = user_id else {
+        return UserIdForm::NoKey;
+    };
+    let Some(text) = phoebis_cch::decode_tolerant::<String>(&body[start..end]) else {
+        return UserIdForm::NoKey;
+    };
+    if !starts_with_object(text.as_bytes()) {
+        return UserIdForm::NoKey;
+    }
+    let members = TopLevelMembers::read(text.as_bytes());
+    match members.top_level_member_count(UUID_KEY) {
+        Err(_) => return UserIdForm::Departs,
+        Ok(0) => return UserIdForm::NoKey,
+        Ok(1) => {}
+        Ok(_) => return UserIdForm::RepeatedKey,
+    }
+    // The walk ends at the object's closing brace and checks no grammar, so the parse alone reads a second object
+    // behind it, whose key the splice would leave as the caller wrote it.
+    if serde_json::from_str::<IgnoredAny>(&text).is_err() {
+        return UserIdForm::Departs;
+    }
+    let (Some((key_start, _)), Some((_, value_end)), Some((span_start, span_end))) = (
+        members.object_member_span(UUID_KEY),
+        members.string_member_span(&[UUID_KEY]),
+        account_uuid_in(body, (start, end)),
+    ) else {
+        return UserIdForm::Departs;
+    };
+    // The search reads raw bytes, so its match is the top-level key, and its span that key's whole value, only where
+    // the raw string up to each decodes to the text up to the key's opening quote and up to the value's closing
+    // quote. The span ends at the first escaped quote, short of a value that holds a quote of its own and past one
+    // whose closing quote the string spells as a unicode escape.
+    let decodes_to = |raw_end: usize, text_end: usize| {
+        let mut token = body[start..raw_end].to_vec();
+        token.push(b'"');
+        phoebis_cch::decode_tolerant::<String>(&token).as_deref() == Some(&text[..text_end])
+    };
+    if decodes_to(span_start - ESCAPED_UUID_KEY.len(), key_start)
+        && decodes_to(span_end, value_end - 1)
+    {
+        UserIdForm::Stock
+    } else {
+        UserIdForm::Departs
+    }
+}
+
 /// The span of the `account_uuid` value inside the escaped `metadata.user_id` string, `None` where the body
 /// has no such string member, the member has no `account_uuid` key, or the value never closes.
 fn account_uuid_value_span(body: &[u8]) -> Option<(usize, usize)> {
@@ -709,8 +793,8 @@ fn account_uuid_value_span(body: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// The span of the `account_uuid` value inside the `metadata.user_id` string whose span, quotes included, is
-/// `user_id`, `None` where the string has no `account_uuid` key or the value never closes. The contract and the
-/// splice read one search, so the item holds exactly where the splice succeeds.
+/// `user_id`, `None` where the string has no `account_uuid` key or the value never closes. The admission admits an
+/// inference request only where this span is the value of the string's one top-level `account_uuid` key.
 pub(crate) fn account_uuid_in(body: &[u8], user_id: (usize, usize)) -> Option<(usize, usize)> {
     let (start, end) = user_id;
     let key_at = find(&body[start..end], ESCAPED_UUID_KEY)?;

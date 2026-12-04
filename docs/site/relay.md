@@ -70,9 +70,13 @@ account is read ([Guardrails](guardrails.md)). A key with no guardrail pays one 
 The candidates are resolved from the key's model rules (`model_not_allowed`). The contract check follows
 (`client_contract`), with its seven items on an inference request and its two header items, the version and the session
 header, on a token count and on a keepalive probe ([the required set](client.md#the-required-set)), before any account
-is read. The drift checks judge the billing stamp and the version suffix once, before any account is selected
-(`client_drift`, [Client drift](#client-drift)), and the selection takes over: the session's pin or the pool's strategy,
-whose own refusals are on [When nothing can serve](routing.md#when-nothing-can-serve).
+is read. On an inference request the relay also reads the `metadata.user_id` string against the form that Claude Code
+writes, an object that holds `account_uuid` once at its top level with a string behind it: a string that holds no
+object, or an object that the relay reads to its end with no such key at its top level, fails the contract
+(`client_contract`), and each other departure is refused `body_shape`. The drift checks judge the billing stamp and the
+version suffix once, before any account is selected (`client_drift`, [Client drift](#client-drift)), and the selection
+takes over: the session's pin or the pool's strategy, whose own refusals are on [When nothing can
+serve](routing.md#when-nothing-can-serve).
 
 A refusal's answer can carry a fallback credit token in its `stop_details`, which the client sends at the top of its
 next body. The router keeps the issuing account for that token in memory for an hour, as a digest and nothing of the

@@ -12,6 +12,7 @@ use phoebis_routing::{
 };
 
 use crate::billing::{entrypoint_of, restorable_version};
+use crate::body::{user_id_form, UserIdForm};
 use crate::facts::{AttributionLine, BodyFacts, ClientHints};
 use crate::RelayError;
 
@@ -68,9 +69,9 @@ pub struct RequestIdentity {
     /// identity. `None` for a session's own continuation, for a match at depth 1 and for an auxiliary request.
     pub forked_from: Option<String>,
     pub fork_depth: Option<u32>,
-    /// `metadata.user_id` is a string member of the body whose escaped text carries the `account_uuid` member
-    /// with a value that closes inside the string, as the splice locates both.
-    pub has_user_id: bool,
+    /// How the `metadata.user_id` string reads against the form the client writes. The contract refuses an inference
+    /// request whose string holds no `account_uuid` key at its top level, and the admission each other departure.
+    pub user_id: UserIdForm,
 }
 
 /// Reads what the request says about itself, which `climb` completes with the fork facts.
@@ -103,10 +104,10 @@ pub fn identify(
         client: client.label,
         forked_from: None,
         fork_depth: None,
-        has_user_id: members
-            .string_member_span(&["metadata", "user_id"])
-            .and_then(|user_id| crate::body::account_uuid_in(members.body(), user_id))
-            .is_some(),
+        user_id: user_id_form(
+            members.body(),
+            members.string_member_span(&["metadata", "user_id"]),
+        ),
     })
 }
 
@@ -244,7 +245,7 @@ pub(crate) fn contract_gap(
     if facts.line == AttributionLine::Missing {
         return Some(ITEM_ATTRIBUTION_LINE);
     }
-    if !identity.has_user_id {
+    if identity.user_id == UserIdForm::NoKey {
         return Some(ITEM_METADATA_USER_ID);
     }
     if matches!(class, "subagent" | "workflow")
@@ -866,7 +867,7 @@ mod tests {
             class: ClientClass::ClaudeCode,
             forked_from: None,
             fork_depth: None,
-            has_user_id: true,
+            user_id: UserIdForm::Stock,
         }
     }
 
