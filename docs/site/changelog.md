@@ -116,9 +116,9 @@ the first release, 0.1.0.
   refused at admission: with `403 client_contract` where the string holds no object, or an object that the relay reads
   to its end with no such key at its top level, and with `400 body_shape` in each other case, an object that the relay
   cannot read to its end among them. A string that both releases refused with `403 client_contract` answers `400
-  body_shape` where the relay cannot read its object to its end, or where the object holds the key at its top level in a
-  spelling that their search missed, one with a space ahead of its colon for one. Claude Code writes the key once, so an
-  operator has nothing to do.
+  body_shape` where the relay cannot read its object to its end, or where the object holds the key at its top level with
+  a value that is no string or in a spelling that their search missed, one with a space ahead of its colon for one.
+  Claude Code writes the key once, so an operator has nothing to do.
 
 ## 0.2.0
 
