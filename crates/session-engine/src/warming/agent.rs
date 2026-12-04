@@ -78,8 +78,9 @@ pub(crate) struct AgentWarming {
     /// state, so a hold's `began` check, the completion's gate-reason match, and the view's armed-or-held state
     /// all read it undisturbed.
     pub last_guard: Option<Guard>,
-    /// Whether the current hold has already ledgered the probe it withheld. A hold can begin before its
-    /// probe is due, so the skip is counted when the due time passes rather than where the hold started.
+    /// Whether the current hold has already counted the probe it withheld, whose skip row reaches the ledger behind the
+    /// save that carries this mark. A hold can begin before its probe is due, so the skip is counted when the due time
+    /// passes rather than where the hold started.
     pub hold_counted: bool,
     pub paused: bool,
     pub in_flight: bool,

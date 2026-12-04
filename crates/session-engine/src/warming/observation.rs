@@ -1073,7 +1073,7 @@ impl WarmingState {
     /// The entry is dead at its expiry and the lead already places the due time ahead of it, so a probe past it warms
     /// nothing: the recipe ends under `expired` rather than being probed, held or not, its probes written off
     /// (`lapse_probes`), and the next real request re-arms it. A probe already in flight was sent in time and settles
-    /// on its own answer, a hold that already ledgered the probe it withheld is not counted again, and the skip takes
+    /// on its own answer, a hold that already counted the probe it withheld is not counted again, and the skip takes
     /// the recipe's speed before the lapse drops the recipe. While a request is open on the agent, the one the
     /// observation follows or a compaction, the recipe is held unprobed instead: its completion earns its credit and
     /// decides the probes, and the next tick lapses it. A paused recipe loses its prompt alone (`drop_paused_prompt`).

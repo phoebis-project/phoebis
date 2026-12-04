@@ -1461,8 +1461,8 @@ pub fn fold_keepalive(tx: &Transaction<'_>, delta: &KeepaliveDelta) -> Result<()
         },
     )?;
     if let Some(id) = &delta.kept_warm_request_id {
-        // The engine credits at completion while the writer batches, so the request's own row may land after
-        // this mark; the insert consults the marks table for exactly that case.
+        // A kept-warm credit is recorded behind the engine's next landed save, which can come ahead of the writer's
+        // batch, so the request's own row may land after this mark. The insert consults the marks table for that case.
         tx.prepare_cached("UPDATE requests SET kept_warm = 1 WHERE id = ?1")?
             .execute(params![id])?;
         tx.prepare_cached(

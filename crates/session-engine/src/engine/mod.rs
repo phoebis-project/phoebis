@@ -457,8 +457,9 @@ pub fn spawn_observer(engine: Arc<Engine>) -> tokio::task::JoinHandle<()> {
 impl Engine {
     pub fn observe(&self, event: BusEvent) {
         // Each arm takes the lock and gives it back before returning. The drain belongs here rather than in the arms:
-        // the flush sends the settlements that a landed save released, a probe's landing and a withheld probe's skip.
-        // A chunk, a head and a selection push nothing to settle or to skip, so they flush nothing.
+        // the flush sends the settlements of a probe's landing and the settlements, the skips and the kept-warm credits
+        // that a landed save released. A chunk, a head and a selection push nothing to settle or to skip, so they flush
+        // nothing.
         let flushes = matches!(
             event,
             BusEvent::RequestObserved(_) | BusEvent::RequestComplete(_)

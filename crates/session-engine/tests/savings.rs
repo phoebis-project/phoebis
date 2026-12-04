@@ -348,6 +348,7 @@ async fn a_probe_during_a_long_stream_and_a_shortened_ttl_credit_nothing() {
     r.advance(300_000);
     r.up.push_credential_rule(A, "/v1/messages", Respond::Json { status: 200, headers: vec![], body: br#"{"id":"m","type":"message","content":[],"usage":{"input_tokens":10,"cache_read_input_tokens":2000,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":0},"output_tokens":10}}"#.to_vec() });
     let later = r.observe_with("main", &priced_body()).await;
+    r.engine.flush_persisted().await;
     assert!(
         !row(&r, &later).await.kept_warm,
         "fifty-nine minutes is inside the hour the prior recipe was warm for"
@@ -527,8 +528,8 @@ async fn a_request_that_reads_no_cache_after_a_covering_probe_settles_the_probe_
     r.advance(60_000);
     r.up.push_credential_rule(A, "/v1/messages", cold_answer());
     let returned = r.observe_with("main", &body).await;
-    assert!(!row(&r, &returned).await.kept_warm);
     r.engine.flush_persisted().await;
+    assert!(!row(&r, &returned).await.kept_warm);
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     let probe = probe_rows(&rows);
     assert_eq!(
@@ -4228,6 +4229,7 @@ async fn a_probe_that_rebuilt_most_of_the_prefix_covered_nothing() {
     // `a_request_after_an_expiry_gap_with_a_covering_probe_is_kept_warm`.
     r.advance(60_000);
     let next = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     assert!(
         !row(&r, &next).await.kept_warm,
         "a partial read is no coverage to credit"
@@ -4261,6 +4263,7 @@ async fn a_request_that_failed_over_earns_no_credit_from_the_probes_account() {
     r.up.push_credential_rule(B, "/v1/messages", warm_answer());
     let elsewhere = r.observe_with("main", &body).await;
     assert_eq!(r.view("main").account_id.as_deref(), Some("b"));
+    r.engine.flush_persisted().await;
     assert!(
         !row(&r, &elsewhere).await.kept_warm,
         "no probe of this recipe warmed b"
@@ -4325,6 +4328,7 @@ async fn the_credit_follows_only_a_re_arming_request() {
     let aux_id = relay_common::outcome(&resp).request_id;
     let _ = resp.into_body().collect().await.unwrap();
     r.pump(Some(&aux_id)).await;
+    r.engine.flush_persisted().await;
     assert!(
         !row(&r, &aux_id).await.kept_warm,
         "an auxiliary request never re-armed, so it earns nothing"

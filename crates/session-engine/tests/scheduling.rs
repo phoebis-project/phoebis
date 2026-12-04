@@ -1952,6 +1952,7 @@ async fn a_hold_counts_its_skip_when_the_held_probe_comes_due() {
         (r.view("main").probes_today, r.view("main").cause),
         (0, Reason::Cooled)
     );
+    r.engine.flush_persisted().await;
     // Drained rather than polled: what this half asserts is that no skipped row lands at all.
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
