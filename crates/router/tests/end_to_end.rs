@@ -3571,6 +3571,8 @@ async fn a_changed_listing_lands_a_catalog_row_and_the_released_first_purge_expi
                 thinking_sums: Default::default(),
                 account_bound: false,
                 compacted: false,
+                parent_agent_id: None,
+                marker: None,
             })
             .unwrap();
     }

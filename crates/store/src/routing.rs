@@ -146,6 +146,13 @@ pub struct PinRow {
     pub account_bound: bool,
     /// The pin's compaction call answered whole, and no conversation request of the agent has read the mark yet.
     pub compacted: bool,
+    /// The parent agent that the pin's last refreshing request named, `None` for a request that named none and on a row
+    /// stored before the registry kept it. A round plans the pin under `with_main` at this agent's account, main's for
+    /// `None`.
+    pub parent_agent_id: Option<String>,
+    /// Whether the pin's last refreshing request passed the cache gate. `None` on a row stored before the registry kept
+    /// it, which a round plans as a request that passed.
+    pub marker: Option<bool>,
 }
 
 /// One account's entry in a pin's thinking sums. An id is reusable, and a holder created under it later produced none
@@ -596,6 +603,8 @@ impl Store {
                     thinking_sums: json_column(r, r.as_ref().column_index("thinking_sums")?)?,
                     account_bound: r.get("account_bound")?,
                     compacted: r.get("compacted")?,
+                    parent_agent_id: r.get("parent_agent_id")?,
+                    marker: r.get("marker")?,
                 }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             resolutions: all_resolutions(&tx)?,
@@ -1044,7 +1053,7 @@ const PIN_COLUMNS: &str = concat!(
      static_hash, tail_hash, lane, ",
     burn_columns!(),
     ", marked_at, marked_on, marked_window, entrypoint, shed_reason, auxiliary_only, effort, ended, thinking_sums, \
-     account_bound, marked_source, compacted"
+     account_bound, marked_source, compacted, parent_agent_id, marker"
 );
 
 // The upsert binds a lapsed agent's columns in this one order, so `upsert_lapsed_agent_on` lists its values in it. The
@@ -1207,6 +1216,8 @@ fn upsert_pin_on(conn: &Connection, pin: &PinRow) -> Result<(), StoreError> {
                 .and_then(|mark| mark.source)
                 .map(MarkSource::as_str),
             pin.compacted,
+            pin.parent_agent_id,
+            pin.marker,
         ]
     ))?;
     Ok(())

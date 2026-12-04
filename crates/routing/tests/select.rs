@@ -10284,6 +10284,8 @@ fn an_overage_whose_named_reset_has_passed_no_longer_counts_for_the_release_reas
         thinking_sums: BTreeMap::new(),
         account_bound: false,
         compacted: false,
+        parent_agent_id: None,
+        marker: None,
     };
     // A decision writes into its state and the state is no `Clone`, so each read decides on a state built again.
     let past_reset = || {
@@ -12195,6 +12197,35 @@ fn a_refreshing_renewal_of_a_row_stored_flagged_writes_it_clear_and_an_auxiliary
 }
 
 #[test]
+fn a_placement_writes_the_parent_and_the_cache_gate_of_a_nested_agents_request_on_its_row() {
+    let s = snapshot(Pool {
+        members: vec![("a", 0)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    // A turn of the agent `sub-2`, which `sub-1` spawned, whose body carries no cache marker.
+    let nested = SelectRequest {
+        agent_id: "sub-2".into(),
+        parent_agent_id: Some("sub-1".into()),
+        marker: false,
+        ..classed(&s, "subagent", T)
+    };
+    let (_, writes) = select(&mut st, &s, &nested, &mut rng());
+    let row = writes
+        .iter()
+        .find_map(|w| match w {
+            StateWrite::UpsertPin(row) if row.agent_id == "sub-2" => Some(row.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the selection writes sub-2's pin: {writes:?}"));
+    assert_eq!(
+        (row.parent_agent_id.as_deref(), row.marker),
+        (Some("sub-1"), Some(false)),
+        "the row keeps the parent and the cache gate of the request that placed it"
+    );
+}
+
+#[test]
 fn a_placement_stamps_the_requests_effort_on_its_row_and_its_pin_and_one_naming_none_stamps_none() {
     let s = snapshot(Pool {
         members: vec![("a", 0)],
@@ -13885,6 +13916,8 @@ fn seeded_pin(session: &str, account: &str, now: i64) -> PinRow {
         thinking_sums: BTreeMap::new(),
         account_bound: false,
         compacted: false,
+        parent_agent_id: None,
+        marker: None,
     }
 }
 
@@ -22475,6 +22508,106 @@ fn a_round_plans_the_requests_own_pin_by_the_requests_own_chain_behind_an_earlie
     };
     let (planned, _) = planned_move(&mut st, &s, &req, "own");
     assert_eq!(planned.as_deref(), Some("c"));
+}
+
+#[test]
+fn a_round_plans_a_nested_agents_pin_at_its_parents_account_where_the_parent_is_pinned_apart_from_main(
+) {
+    // Priority ranks b first among a's siblings.
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2)],
+        subagent_placement: SubagentPlacement::WithMain,
+        ..Pool::default()
+    });
+    // `sub-1` spawned `sub-2` and stands on c, and the session's main pin stands on b. Both were used a second ago,
+    // inside the affinity's hour.
+    let mut st = planning(
+        &s,
+        vec![
+            PinRow {
+                agent_id: "sub-2".into(),
+                parent_agent_id: Some("sub-1".into()),
+                last_input_tokens: 100_000,
+                ..burning("s1", "a", 0.4, true, T)
+            },
+            PinRow {
+                agent_id: "sub-1".into(),
+                ..burning("s1", "c", 0.1, true, T)
+            },
+            burning("s1", "b", 0.1, true, T),
+        ],
+        &["b", "c"],
+    );
+    let (planned, _) = planned_move(&mut st, &s, &auxiliary(&s, "small", T), "s1");
+    assert_eq!(planned.as_deref(), Some("c"));
+}
+
+#[test]
+fn a_round_plans_a_pin_whose_last_request_carried_no_marker_at_the_strategys_pick_past_the_sibling_that_holds_its_static_prefix(
+) {
+    // Priority ranks b first among a's siblings.
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2)],
+        ..Pool::default()
+    });
+    // A subagent's pin opens the static rung under the suite's `by_cohort`, and c holds its static prefix live, but the
+    // pin's last request carried no cache marker.
+    let mut st = planning(
+        &s,
+        vec![PinRow {
+            agent_id: "sub-1".into(),
+            last_input_tokens: 100_000,
+            static_hash: Some("y".into()),
+            marker: Some(false),
+            ..burning("held", "a", 0.4, true, T)
+        }],
+        &["b", "c"],
+    );
+    st.affinity().write().unwrap().record(&static_report(
+        "c",
+        &[("y", 30_000)],
+        &standard_lane(),
+        T - 10 * MINUTE,
+    ));
+    let (planned, _) = planned_move(&mut st, &s, &auxiliary(&s, "small", T), "held");
+    assert_eq!(planned.as_deref(), Some("b"));
+}
+
+#[test]
+fn a_round_plans_a_pin_of_another_model_at_no_destination_where_its_one_sibling_is_cooled_for_that_model(
+) {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = planning(
+        &s,
+        vec![PinRow {
+            model: "claude-opus-5".into(),
+            lane: lane_key("claude-opus-5", "standard", "none", "-"),
+            last_input_tokens: 100_000,
+            ..burning("other", "a", 0.4, true, T)
+        }],
+        &["b"],
+    );
+    // b serves the request's model, and a cooldown holds it off the pin's model for the next hour.
+    st.record_cooldown(cooled(
+        "b",
+        "model:claude-opus-5",
+        T + HOUR,
+        "retry_after",
+        "rate_limit",
+    ));
+    let round = decide(&mut st, &s, &auxiliary(&s, "small", T), &mut rng())
+        .shed_round
+        .expect("the round ran")
+        .facts;
+    let other = round_pin(&round, "other");
+    assert_eq!(
+        (other.planned.as_deref(), other.skip),
+        (None, Some("no_runway")),
+        "{round:?}"
+    );
 }
 
 #[test]

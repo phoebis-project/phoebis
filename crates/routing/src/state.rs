@@ -4983,6 +4983,8 @@ mod tests {
             thinking_sums: Default::default(),
             account_bound: false,
             compacted: false,
+            parent_agent_id: None,
+            marker: None,
         };
         (pin, Some(burn))
     }

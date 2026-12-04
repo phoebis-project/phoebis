@@ -20,8 +20,8 @@ use phoebis_store::{
     key_prefix, AccountKind, AccountRow, AccountState, ApiKeyRow, BindingReason, Cancellation,
     CompanionPermissions, CooldownRow, CooldownScope, KeyFeatureAccounts, LapsedAgentRow,
     MemberWrite, ModelRule, OveragePolicy, OverageRow, PinBurn, PinKey, PinMark, PinRow, PoolRow,
-    RoutingLoad, RulesMode, Shedding, StateCause, StorageKey, Store, Strategy, SubscriptionRow,
-    ThinkingSum, WindowRow, WindowSetRow,
+    RoutingLoad, RulesMode, SessionPlacement, Shedding, StateCause, StorageKey, Store, Strategy,
+    SubagentPlacement, SubscriptionRow, ThinkingSum, WindowRow, WindowSetRow,
 };
 
 const HOUR: i64 = 3_600_000;
@@ -11002,6 +11002,8 @@ fn stored_pin(store: &Store, session: &str, account: &str, epoch: u64, burn: f64
         thinking_sums: Default::default(),
         account_bound: false,
         compacted: false,
+        parent_agent_id: None,
+        marker: None,
     }
 }
 
@@ -15926,6 +15928,117 @@ async fn a_standing_pin_whose_stored_tail_lapsed_is_read_at_the_strategys_pick()
     // The entry at the tail, written two hours ago, lapsed an hour ago, so the read takes b at the whole prompt.
     let cost = standing_cost_beside_a_tail(AT - 2 * HOUR).await;
     assert!(close(cost, 0.01), "the write of the whole prompt: {cost:?}");
+}
+
+#[tokio::test]
+async fn a_standing_pin_of_a_nested_agent_is_read_at_its_parents_account_and_one_whose_last_request_carried_no_marker_at_the_strategys_pick(
+) {
+    // The Priority pool where b ranks ahead of c, with a subagent placed with its parent and a main conversation by its
+    // warm prefix.
+    let store = shedding_store(&["a", "b", "c"]);
+    for account in ["a", "b", "c"] {
+        with_tier(&store, account);
+    }
+    let mut pool = store.pool("p").unwrap().unwrap();
+    pool.affinity.subagent_placement = SubagentPlacement::WithMain;
+    pool.affinity.session_placement = SessionPlacement::ByWarmPrefix;
+    store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    let pin = |session: &str, agent: &str, account: &str| PinRow {
+        agent_id: agent.into(),
+        ..stored_pin(&store, session, account, 1, 1.0)
+    };
+    for row in [
+        // `sub-1` spawned `sub-2` and stands on c, and the session's main pin stands on b.
+        PinRow {
+            parent_agent_id: Some("sub-1".into()),
+            last_input_tokens: 100_000,
+            static_hash: Some("y".into()),
+            ..pin("s1", "sub-2", "a")
+        },
+        pin("s1", "sub-1", "c"),
+        pin("s1", "main", "b"),
+        // A main conversation whose last request carried no cache marker.
+        PinRow {
+            marker: Some(false),
+            last_input_tokens: 100_000,
+            static_hash: Some("y".into()),
+            ..pin("s2", "main", "a")
+        },
+    ] {
+        store.upsert_pin(&row).unwrap();
+    }
+    // The move cost reads the Pro-week equivalent: a ten-millionth per cache-write token.
+    let config = RouterConfig {
+        share: priced_config().share.with_equivalent(|_, _, _, usage, _| {
+            Some((usage.write_5m + usage.write_1h) as f64 / 10_000_000.0)
+        }),
+        ..priced_config()
+    };
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(store.clone(), clock(&now), config).unwrap();
+    // b and c at 0.1 on both windows, where each pin fits.
+    for sibling in ["b", "c"] {
+        handle
+            .report(observed(
+                sibling,
+                sample_with(AT, FIVE_HOUR, 0.1, Some(AT + HOUR)).with(
+                    SEVEN_DAY,
+                    WindowReading {
+                        utilization: 0.1,
+                        reset: Some(AT + 72 * HOUR),
+                        observed_at: AT,
+                        source: WindowSource::Head,
+                        plan: None,
+                        tier: None,
+                    },
+                ),
+            ))
+            .await;
+    }
+    // c's answer to another session read the 30,000 tokens of the static prefix that ends at `y` ten minutes ago.
+    let s = handle.snapshot();
+    handle
+        .report(Report::Affinity(AffinityReport {
+            account_id: "c".into(),
+            incarnation: s.account("c").unwrap().incarnation,
+            key_id: "k".into(),
+            key_generation: s.key("k").unwrap().created_at,
+            canonical_model: "claude-sonnet-5".into(),
+            lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
+            root: "s3".into(),
+            static_boundaries: Arc::from(["y".to_string()]),
+            message_boundaries: Arc::from([]),
+            static_sizes: vec![30_000],
+            static_hold_ttls: vec![(0, HOUR)],
+            static_ttl_ms: Some(HOUR),
+            message_ttl_ms: None,
+            cache_touched: true,
+            prefix_tokens: 30_000,
+            now: AT - 10 * 60_000,
+            cache_write_5m_tokens: None,
+            cache_write_1h_tokens: None,
+            uniform_ttl_ms: None,
+            request_id: "r-3".into(),
+            seq: 1,
+            attempt: 1,
+            message_id: None,
+        }))
+        .await;
+    let standing = handle.pins_standing().await.unwrap();
+    let cost = |session: &str, agent: &str| {
+        standing
+            .iter()
+            .find(|p| p.pin.session_id == session && p.pin.agent_id == agent)
+            .unwrap_or_else(|| panic!("no pin of {session} under {agent}: {standing:?}"))
+            .move_read
+            .cost
+    };
+    let (nested, unmarked) = (cost("s1", "sub-2"), cost("s2", "main"));
+    assert!(
+        close(nested, 0.007) && close(unmarked, 0.01),
+        "the nested agent's move to c writes the 70,000 tokens past c's prefix, and the unmarked pin's move to b writes the \
+         whole prompt: {nested:?}, {unmarked:?}"
+    );
 }
 
 #[tokio::test]

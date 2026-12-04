@@ -837,29 +837,31 @@ the round refuses no mark as `last_pin`. A pin the shed rule's gate finds no des
 and counts nothing. Every other pin is marked with the destination the gate planned for it, and the walk counts that
 destination's planned rewrite and burn for the pins after it, so two marks do not take one sibling's headroom twice. The
 round plans each pin at the account its own next request would take, among the siblings that the pin fits: the one that
-holds the deepest live cache entry of the conversation, else for a subagent under `with_main` its main agent's account,
-else for a subagent under `by_cohort` or a main conversation under `by_warm_prefix` the one that holds its static
-prefix, else the strategy's pick. For a pin other than the request's own it reads the conversation by the pin's last
-boundary alone. A pin is indivisible, so the order serves a target larger than one pin's burn, and once the burn of a
-pin the walk has not reached covers what the target still asks, the walk picks instead: among the pins whose burn covers
-the rest and for which the gate finds a destination, it marks the one whose move costs the least, a warm pin its rewrite
-on that destination plus the share of the thinking its move drops, counted as output, each as the Pro share of the pin's
-model week, or of the 7-day window where the model has no week, the window the pick compares on, and a cold pin the
-dropped thinking's share alone, since its cache is rewritten wherever it runs next (under `warm_sessions` `always` every
-pin its rewrite and its drop, as the order ignores warmth there), the first in the order among equals, and the marking
-ends there with the target met. A move's cost is the share its rewrite and its dropped thinking spend on the scarce
-weekly windows, since the 5-hour window refills. The pin the pick marked carries the note `cheapest` in the round's
-record and event, every pin the pick read carries the runway the gate read for it, unbounded where it passes its
-window's reset, and its rewrite as the Pro-week figure, the share of the Pro 7-day window a Pro account would spend on
-it, with the window the pick compared on beside it, which the routing log reads in the chosen week, and a pick that
-finds no covering pin with a destination leaves the walk to the order, which marks a pin only where its burn covers at
-least a tenth of what the target still asks, warm or cold. A pin under that share stays as it is (`sliver`), since its
-move relieves too little of the rest, and the round's record names the share as `mark_share`. A pin whose burn carries
-the removed burn past the target stays marked, and the walk stops there. A round that marks nothing records why:
-`no_runway` when no priced pin had a destination, `sliver` when the order left a pin under a tenth of the rest,
-`off_window`, `ended`, `account_bound` or `no_burn` when it walked no pin and a pin it left out carried that word,
-`unpriced` when no burn was priced, `last_pin` when every pin the target asked for would have left too little burn
-unmarked, and `standing` when every pin walked was a pending move. Either way the round is recorded, so the dwell holds.
+holds the deepest live cache entry of the conversation, else for a subagent under `with_main` its parent agent's
+account, else for a subagent under `by_cohort` or a main conversation under `by_warm_prefix` the one that holds its
+static prefix, else the strategy's pick. For a pin other than the request's own it reads the conversation by the pin's
+last boundary alone. It reads such a pin among the accounts that can serve the pin's own model, so a sibling that is
+cooling for that model is no destination. A pin is indivisible, so the order serves a target larger than one pin's burn,
+and once the burn of a pin the walk has not reached covers what the target still asks, the walk picks instead: among the
+pins whose burn covers the rest and for which the gate finds a destination, it marks the one whose move costs the least,
+a warm pin its rewrite on that destination plus the share of the thinking its move drops, counted as output, each as the
+Pro share of the pin's model week, or of the 7-day window where the model has no week, the window the pick compares on,
+and a cold pin the dropped thinking's share alone, since its cache is rewritten wherever it runs next (under
+`warm_sessions` `always` every pin its rewrite and its drop, as the order ignores warmth there), the first in the order
+among equals, and the marking ends there with the target met. A move's cost is the share its rewrite and its dropped
+thinking spend on the scarce weekly windows, since the 5-hour window refills. The pin the pick marked carries the note
+`cheapest` in the round's record and event, every pin the pick read carries the runway the gate read for it, unbounded
+where it passes its window's reset, and its rewrite as the Pro-week figure, the share of the Pro 7-day window a Pro
+account would spend on it, with the window the pick compared on beside it, which the routing log reads in the chosen
+week, and a pick that finds no covering pin with a destination leaves the walk to the order, which marks a pin only
+where its burn covers at least a tenth of what the target still asks, warm or cold. A pin under that share stays as it
+is (`sliver`), since its move relieves too little of the rest, and the round's record names the share as `mark_share`. A
+pin whose burn carries the removed burn past the target stays marked, and the walk stops there. A round that marks
+nothing records why: `no_runway` when no priced pin had a destination, `sliver` when the order left a pin under a tenth
+of the rest, `off_window`, `ended`, `account_bound` or `no_burn` when it walked no pin and a pin it left out carried
+that word, `unpriced` when no burn was priced, `last_pin` when every pin the target asked for would have left too little
+burn unmarked, and `standing` when every pin walked was a pending move. Either way the round is recorded, so the dwell
+holds.
 
 A marked session moves at its next real request, the request that ran the round included, since the mark check follows
 the round. A mark on a pin whose session holds account state moves nothing until a portable turn of the conversation

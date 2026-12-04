@@ -567,11 +567,14 @@ fn carries_conversation(request: &SelectRequest) -> bool {
     !(request.count || request.probe.is_some() || placed_auxiliary_only(request))
 }
 
-/// The request's two hashes, for a pin it refreshed, colded or created: the static prefix and the last message
-/// boundary, which the next continuation's boundaries contain.
+/// The request's four facts, for a pin it refreshed, colded or created: the static prefix and the last message
+/// boundary, which the next continuation's boundaries contain, and the parent agent and the cache gate, which a round
+/// reads the pin's own move by.
 fn stamp_hashes(pin: &mut PinRow, request: &SelectRequest) {
     pin.static_hash = request.static_hash().cloned();
     pin.tail_hash = request.boundaries.last().cloned();
+    pin.parent_agent_id = request.parent_agent_id.clone();
+    pin.marker = Some(request.marker);
 }
 
 /// Why a selection landed where it did, for the attempt row and the request drawer. `Serialize` here, so the
@@ -3584,6 +3587,8 @@ fn fresh_pin(
         // conversation states the class of its own body.
         account_bound: carries_conversation(request) && !request.portability.is_portable(),
         compacted,
+        parent_agent_id: None,
+        marker: None,
     };
     stamp_hashes(&mut row, request);
     row
@@ -6656,13 +6661,11 @@ pub(crate) fn mark_cleared_of(
 /// The request `fit_of`, `pin_figures` and the placement's rungs read a pin of the round by. The request's own pin
 /// reads the request as it is. Another pin reads the request's shape with its own key, generation, session and agent,
 /// its own model and lane, which name the windows it draws and its speed, no class, so its compaction mark reads as
-/// stored, and no body estimate, since a pin never renewed with usage has no prompt to rewrite. Its static chain is the
-/// one boundary its row names, so the read matches a destination that holds the pin's whole static prefix and no
-/// shorter one. Its message chain is the row's `tail_hash` alone, its parent is `main` and it passes the cache gate,
-/// since the row keeps neither the parent nor the marker. It keeps the request's candidates, resolved for the
-/// request's model: a pin of another model is planned among them because the plan is advisory, the pin's own next
-/// request runs the gate over its own candidates, and the cost of the shortcut is a wrong `no_runway` skip or a wrong
-/// planned destination, never a wrong move.
+/// stored, no body estimate, since a pin never renewed with usage has no prompt to rewrite, and no candidates, since
+/// the round hands each read the set of the pin's own model and lane. Its static chain is the one boundary its row
+/// names, so the read matches a destination that holds the pin's whole static prefix and no shorter one. Its message
+/// chain is the row's `tail_hash` alone, and its parent and its cache gate are those of the row, `main` and a passed
+/// gate for a row that keeps neither.
 fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRequest {
     if current {
         return request.clone();
@@ -6672,15 +6675,16 @@ fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRe
         key_generation: pin.key_generation,
         session_id: pin.session_id.clone(),
         agent_id: pin.agent_id.clone(),
-        parent_agent_id: None,
+        parent_agent_id: pin.parent_agent_id.clone(),
         canonical_model: pin.model.clone(),
         folded_model: pin.model.clone(),
+        candidates: Vec::new(),
         lane: pin.lane.clone(),
         fast: lane_is_fast(&pin.lane),
         entrypoint: pin.entrypoint.clone(),
         boundaries: pin.tail_hash.iter().cloned().collect(),
         static_boundaries: pin.static_hash.iter().cloned().collect(),
-        marker: true,
+        marker: pin.marker.unwrap_or(true),
         body_tokens: 0,
         request_class: None,
         ..request.clone()
@@ -6689,10 +6693,12 @@ fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRe
 
 /// The request a standing pin is read by outside a round at `now`, shaped from the pin's own facts as `pin_request`
 /// shapes another pin of a round: its key and generation, its agent and session, its model, its lane with the lane's
-/// speed, its entrypoint, the one static boundary its row names and its `tail_hash` as the message chain, with the
-/// parent `main` and the cache gate passed. It carries the read's instant, at which the rungs read an entry's
-/// liveness, since at an instant of 0 every entry would read live. No request stands behind a standing, so it holds no
-/// body estimate and no candidates, and every other member reads empty.
+/// speed, its entrypoint, the one static boundary its row names and its `tail_hash` as the message chain, and its
+/// parent and its cache gate are those of the row, `main` and a passed gate for a row that keeps neither. It reads as
+/// portable, since the read answers where the pin's own move lands, and the request that moves a pin is portable. It
+/// carries the read's instant, at which the rungs read an entry's liveness, since at an instant of 0 every entry would
+/// read live. No request stands behind a standing, so it holds no body estimate and no candidates, and every other
+/// member reads empty.
 fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
     // Every member is written out, so a member the type gains states its value for a standing too.
     SelectRequest {
@@ -6706,7 +6712,7 @@ fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
         canonical_model: pin.model.clone(),
         folded_model: pin.model.clone(),
         candidates: Vec::new(),
-        portability: Portability::Hold,
+        portability: Portability::Portable,
         credit_account: None,
         attempted: Vec::new(),
         now,
@@ -6721,8 +6727,8 @@ fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
         client: ClientClass::Other,
         entrypoint: pin.entrypoint.clone(),
         static_boundaries: pin.static_hash.iter().cloned().collect(),
-        marker: true,
-        parent_agent_id: None,
+        marker: pin.marker.unwrap_or(true),
+        parent_agent_id: pin.parent_agent_id.clone(),
         holds: Vec::new(),
         failed_over: None,
         pin_ended: false,
@@ -6839,9 +6845,9 @@ pub(crate) fn move_read(
 /// placement's rungs name (`rung_destination`), else the strategy's first with the longest runway breaking its tie, as
 /// `rank` reads them. So the plan names the account the pin's own move lands on when nothing changes before its next
 /// request, save a tie the runway leaves under Pace or Priority, where the plan names the first tied candidate and the
-/// move draws one of them at random. `request` is the request `pin_request` or `standing_request` shaped for the pin.
-/// `planned` holds the reservations the round planned for its earlier marks, which the fit counts on their
-/// destinations. `None` when nothing fits.
+/// move draws one of them at random. `request` is the request `pin_request` or `standing_request` shaped for the pin,
+/// and `eligible` the set of the pin's own model and lane. `planned` holds the reservations the round planned for its
+/// earlier marks, which the fit counts on their destinations. `None` when nothing fits.
 #[allow(clippy::too_many_arguments)]
 fn destination_of(
     ctx: ReadContext<'_>,
@@ -7192,7 +7198,8 @@ fn round_share(
 /// stands unmarked. An unpriced pin is never marked, and a pin with no fitting destination counts nothing. A
 /// reservation's round plans no move onto a sibling whose own room, less the rewrites that its earlier marks booked
 /// there, reads short of its reservation. Each mark plans a reservation on its destination, which the next pin's fit
-/// counts, so a sibling's headroom is taken once. The current pin's warmth, lane and `account_bound` are this
+/// counts, so a sibling's headroom is taken once. Each pin other than the request's own is read among the members that
+/// no obstacle holds off for its own model and lane speed. The current pin's warmth, lane and `account_bound` are this
 /// request's, every other pin's the stored ones.
 #[allow(clippy::too_many_arguments)]
 fn shed_round(
@@ -7302,6 +7309,50 @@ fn shed_round(
     } else {
         eligible
     };
+    // Each other pin's own next request reads the members that no obstacle holds off for that pin's model and lane
+    // speed, so the round builds that set once per model and speed, as the pools route does, and narrows it as it
+    // narrowed this request's.
+    let mut built: Vec<((String, bool), Vec<Candidate>)> = Vec::new();
+    for (p, _, _) in pins.iter().filter(|(p, _, _)| !is_current(p)) {
+        let fast = lane_is_fast(&p.lane);
+        if !built
+            .iter()
+            .any(|((model, f), _)| *model == p.model && *f == fast)
+        {
+            let set = standing_eligible(
+                ctx.state,
+                ctx.snapshot,
+                pool,
+                &p.model,
+                fast,
+                now,
+                fallback_ms,
+            );
+            built.push(((p.model.clone(), fast), set));
+        }
+    }
+    let own_sets: Vec<(&(String, bool), Vec<&Candidate>)> = built
+        .iter()
+        .map(|(key, set)| {
+            let set: Vec<&Candidate> = set.iter().collect();
+            if reserving {
+                (key, unreserved(ctx, pool, &set, &[], now))
+            } else {
+                (key, set)
+            }
+        })
+        .collect();
+    let eligible_of = |p: &PinRow| {
+        if is_current(p) {
+            return eligible;
+        }
+        let fast = lane_is_fast(&p.lane);
+        own_sets
+            .iter()
+            .find(|((model, f), _)| *model == p.model && *f == fast)
+            .map(|(_, set)| set.as_slice())
+            .expect("the round built a set for each walked pin's model and lane speed")
+    };
     // The order reads each walked pin's move where the pin's own next request would land it, with no booking planned,
     // since what a move rewrites and drops depends on the destination.
     let pins: Vec<RoundPin> = pins
@@ -7319,7 +7370,16 @@ fn shed_round(
                 p
             };
             let req = pin_request(request, &row, current_row);
-            let (found, read) = move_at(ctx, pool, &req, eligible, &row, &[], now, fallback_ms);
+            let (found, read) = move_at(
+                ctx,
+                pool,
+                &req,
+                eligible_of(&row),
+                &row,
+                &[],
+                now,
+                fallback_ms,
+            );
             RoundPin {
                 row,
                 burn,
@@ -7434,12 +7494,13 @@ fn shed_round(
         let (found, moved) = if planned.is_empty() {
             (walked.destination.clone(), walked.read)
         } else {
+            let own = eligible_of(p);
             let unreserved_set: Vec<&Candidate>;
             let eligible = if reserving {
-                unreserved_set = unreserved(ctx, pool, eligible, planned, now);
+                unreserved_set = unreserved(ctx, pool, own, planned, now);
                 unreserved_set.as_slice()
             } else {
-                eligible
+                own
             };
             let (found, moved) = move_at(ctx, pool, &req, eligible, p, planned, now, fallback_ms);
             (

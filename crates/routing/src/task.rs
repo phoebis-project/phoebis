@@ -6721,6 +6721,8 @@ mod tests {
             thinking_sums: Default::default(),
             account_bound: false,
             compacted: false,
+            parent_agent_id: None,
+            marker: None,
         };
         assert_eq!(
             rates.price_pin(BurnUnit::Usd, &pin, FIVE_HOUR),
@@ -6778,6 +6780,8 @@ mod tests {
             thinking_sums: Default::default(),
             account_bound: false,
             compacted: false,
+            parent_agent_id: None,
+            marker: None,
         };
         assert_eq!(
             rates.price_pin(BurnUnit::Usd, &pin, FIVE_HOUR),
@@ -7147,6 +7151,8 @@ mod tests {
                 thinking_sums: Default::default(),
                 account_bound: false,
                 compacted: false,
+                parent_agent_id: None,
+                marker: None,
             }],
             ..RoutingLoad::default()
         });

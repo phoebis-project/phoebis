@@ -1207,12 +1207,15 @@ fn the_receipt_of_a_registry_below_version_11_names_its_recipe_bodies() {
     let config = config_file(dir.path());
     seed(&registry(dir.path()), &key(OLD_KEY));
     std::fs::write(key_file(dir.path()), NEW_KEY).unwrap();
-    // Step 12 adds the column and step 13 the affinity's, so a registry that version 10 wrote holds neither.
+    // Step 12 adds the column, step 13 the affinity's and step 14 the pins' two, so a registry that version 10 wrote
+    // holds none of them.
     rusqlite::Connection::open(registry(dir.path()))
         .unwrap()
         .execute_batch(
             "ALTER TABLE thinking_bindings DROP COLUMN reason;
-             ALTER TABLE affinity DROP COLUMN static_hash;",
+             ALTER TABLE affinity DROP COLUMN static_hash;
+             ALTER TABLE pins DROP COLUMN parent_agent_id;
+             ALTER TABLE pins DROP COLUMN marker;",
         )
         .unwrap();
     mark_below_step_11(&registry(dir.path()));

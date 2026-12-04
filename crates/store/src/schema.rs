@@ -8,7 +8,8 @@
 //! `pools.thinking_diagnostics`, `pools.weekly_ceiling` and `thinking_bindings`, renames `pools.window_ceiling` to
 //! `five_hour_ceiling` and drops `session_first_seen`. Version 10 adds `lapsed_agents`. Version 11 adds
 //! `companion_agents`, `companion_facts` and `companion_sessions`, drops `keepalive_sessions` and empties
-//! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`. Version 13 adds `affinity.static_hash`.
+//! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`. Version 13 adds `affinity.static_hash`. Version 14
+//! adds `pins.parent_agent_id` and `pins.marker`.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -129,7 +130,9 @@ CREATE INDEX IF NOT EXISTS registry_changes_target ON registry_changes (target, 
 -- prices no rewrite. lane is the cache lane the last request wrote to, a filter beside the key, and '' adopts the next
 -- request's lane. entrypoint is the regime the figures price under, '' the base one. A shedding mark (marked_at,
 -- marked_on, marked_window) lives on the pin it was made on, and shed_reason says why the stamp was written, a round's
--- move or the failover's word.
+-- move or the failover's word. parent_agent_id and marker, which step 14 adds, are the parent agent and the cache gate
+-- of the pin's last refreshing request, which a round plans the pin's own move by, and a row stored before the step
+-- holds neither.
 CREATE TABLE IF NOT EXISTS "pins" (
   key_id TEXT NOT NULL, session_id TEXT NOT NULL, agent_id TEXT NOT NULL, model TEXT NOT NULL,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -444,6 +447,11 @@ const V12: &str = "ALTER TABLE thinking_bindings ADD COLUMN reason TEXT;";
 /// each row stored before the step, which places as it did, and on a static entry.
 const V13: &str = "ALTER TABLE affinity ADD COLUMN static_hash TEXT;";
 
+/// Step 14 keeps, on a pin, the parent agent id and the cache marker of its last refreshing request. Both null on each
+/// row stored before the step, which a round plans as it did until the pin's next request.
+const V14: &str = "ALTER TABLE pins ADD COLUMN parent_agent_id TEXT;
+ALTER TABLE pins ADD COLUMN marker INTEGER;";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or
 /// rebuild a table, so an older build refuses a newer registry rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -459,6 +467,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (11, V11),
     (12, V12),
     (13, V13),
+    (14, V14),
 ];
 
 /// The newest schema version this build knows how to read. `prepare` refuses a registry stamped past it
