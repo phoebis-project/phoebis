@@ -119,9 +119,9 @@ the first release, 0.1.0.
   body_shape` where the relay cannot read its object to its end, or where the object holds the key at its top level with
   a value that is no string or in a spelling that their search missed, one with a space ahead of its colon for one.
   Claude Code writes the key once, so an operator has nothing to do.
-- A caller's repeated `Connection` line goes upstream as one `connection: keep-alive` line. The relay reuses no upstream
-  connection whose answer holds the token `close` on any `Connection` line, whose `Content-Length` lines do not name one
-  number, or whose body left bytes behind it.
+- A caller's repeated `Connection` line on an inference request goes upstream as one `connection: keep-alive` line. The
+  relay reuses no upstream connection whose answer holds the token `close` on any `Connection` line, whose
+  `Content-Length` lines do not name one number, or whose body left bytes behind it.
 
 ## 0.2.0
 
