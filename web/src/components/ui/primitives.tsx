@@ -1360,7 +1360,10 @@ export function StampSub({ at, word }: { at: string; word: string }) {
  */
 const DWELL_MS: Record<ToastItem['kind'], number> = { confirmation: 2_400, failure: 6_000 };
 
-/** Draws the first toast of the queue for its dwell, then hands its id to `onDone` so the next one shows. */
+/**
+ * Draws the first toast of the queue until its dwell ends or, on a failure, its Dismiss is pressed, then hands its id
+ * to `onDone` so the next one shows.
+ */
 export function Toast({ onDone, queue }: { onDone: (id: number) => void; queue: ToastItem[] }) {
   // Keyed on the item rather than the callback, so a fresh callback on a re-render does not restart the dwell.
   const done = useLatest(onDone);

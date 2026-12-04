@@ -303,8 +303,8 @@ the first release, 0.1.0.
 - Escape closes the navigation drawer of a narrow window, and its toggle says whether the drawer is open.
 - The pairing dialog's "Open in browser" link no longer moves the address while it is disabled.
 - The Tab key stops once on a tab list, on its selected tab, and the arrow keys, Home and End move between the tabs.
-- The notice of a failed call carries a Dismiss control, so it no longer has to stand its 6 seconds over the buttons
-  under it.
+- The 6-second notice of a failed call carries a Dismiss control, so it no longer has to stand its whole time over the
+  buttons under it.
 
 ## 0.2.0
 
