@@ -14,7 +14,7 @@ use phoebis_relay::{ProbeObstacle, RelayOutcome};
 use phoebis_routing::{seconds_ms, Holder};
 use serde_json::Value;
 
-use crate::engine::Engine;
+use crate::engine::{Engine, Inner};
 use crate::sessions::state::{
     agent_ref, Agent, AgentState, SessionKey, SessionsState, AGENT_HELD, MAIN_AGENT,
 };
@@ -205,7 +205,69 @@ fn classify_status(status: u16, error_code: Option<&str>) -> ProbeOutcome {
     }
 }
 
-pub(crate) async fn run_job(engine: Arc<Engine>, mut job: ProbeJob) {
+/// Gives a probe's worker slot back when it drops, on the job's last line and on an unwind alike, and clears its
+/// agent's in-flight flag where the job did not reach the fenced half.
+pub(crate) struct ProbeGuard {
+    engine: Arc<Engine>,
+    key: SessionKey,
+    agent_id: String,
+    incarnation: u64,
+    answer_applied: bool,
+}
+
+impl ProbeGuard {
+    pub(crate) fn new(engine: Arc<Engine>, job: &ProbeJob) -> ProbeGuard {
+        ProbeGuard {
+            engine,
+            key: job.key.clone(),
+            agent_id: job.agent_id.clone(),
+            incarnation: job.incarnation,
+            answer_applied: false,
+        }
+    }
+}
+
+impl Drop for ProbeGuard {
+    fn drop(&mut self) {
+        // Past `Engine::lock`, which expects: a panic inside a drop on an unwind aborts the process. A poisoned lock is
+        // passed over, since behind it each `Engine::lock` panics and nothing reads the worker or the flag again.
+        if let Ok(mut inner) = self.engine.inner.lock() {
+            inner.give_back_probe(
+                &self.key,
+                &self.agent_id,
+                self.incarnation,
+                self.answer_applied,
+            );
+        }
+    }
+}
+
+impl Inner {
+    /// The give-back of a probe's worker for a job, and of its agent's in-flight flag where the job's answer was not
+    /// applied, which the job's guard makes as it drops.
+    fn give_back_probe(
+        &mut self,
+        key: &SessionKey,
+        agent_id: &str,
+        incarnation: u64,
+        answer_applied: bool,
+    ) {
+        self.warming.running -= 1;
+        if !answer_applied {
+            self.warming
+                .release_probe_slot(&self.sessions, key, agent_id, incarnation);
+        }
+    }
+}
+
+pub(crate) async fn run_job(
+    // Declared first, so it drops last: the worker slot comes back only after both sends. `Engine::stats` reads a zero
+    // count only then, and a caller that asserts on the ledger right after it would otherwise race the records this
+    // probe owes.
+    mut guard: ProbeGuard,
+    engine: Arc<Engine>,
+    mut job: ProbeJob,
+) {
     let mut request = Request::builder().method("POST").uri("/v1/messages");
     for (name, value) in &job.recipe.headers {
         request = request.header(name.as_str(), value.as_str());
@@ -318,6 +380,9 @@ pub(crate) async fn run_job(engine: Arc<Engine>, mut job: ProbeJob) {
     );
     let covered_unit = funding.kind.map(|_| unit);
     engine.apply_probe(&job, exchange, &record, covered_unit, now);
+    // Behind the fenced half the flag is clear, and a later probe of the same agent may hold it, so the guard gives the
+    // worker back alone.
+    guard.answer_applied = true;
     // Read off the answer rather than off what the fenced half did with it, so a probe whose recipe moved on while it
     // was in flight, or paused on its answer, still counts as the upstream served it.
     let cache_read = covers(&record.charge.usage, job.expected);
@@ -326,9 +391,6 @@ pub(crate) async fn run_job(engine: Arc<Engine>, mut job: ProbeJob) {
         probe_outcome_label(record.outcome, cache_read),
     );
     engine.flush();
-    // The worker slot comes back only after both sends: `Engine::stats` reads a zero count only then, and a caller
-    // that asserts on the ledger right after it would otherwise race the records this probe owes.
-    engine.lock().warming.running -= 1;
 }
 
 /// The immutable half: the outcome the exchange had, the counts it used and their prompt-length band on `table`,
@@ -430,14 +492,18 @@ impl WarmingState {
         (changes, job)
     }
 
-    pub(crate) fn release_probe_slot(&mut self, sessions: &SessionsState, job: &ProbeJob) {
-        let key = &job.key;
-        let agent_id = job.agent_id.as_str();
+    pub(crate) fn release_probe_slot(
+        &mut self,
+        sessions: &SessionsState,
+        key: &SessionKey,
+        agent_id: &str,
+        incarnation: u64,
+    ) {
         // The worker slot comes back to the record the probe started on whatever the fence says. A result
         // orphaned on a record that is still alive, by a superseding request or by a discard, would otherwise
         // leave `in_flight` set, and `step` skips an agent that has a probe in flight for good.
         if let Some(warming) = agent_ref(&sessions.entries, key, agent_id)
-            .filter(|agent| agent.incarnation == job.incarnation)
+            .filter(|agent| agent.incarnation == incarnation)
             .map(|_| warming_mut(&mut self.agents, key, agent_id).expect(AGENT_HELD))
         {
             warming.in_flight = false;
@@ -461,7 +527,7 @@ impl WarmingState {
         let key = &job.key;
         let agent_id = job.agent_id.as_str();
         let charge = record.charge.clone();
-        self.release_probe_slot(sessions, job);
+        self.release_probe_slot(sessions, key, agent_id, job.incarnation);
         let on_incarnation = agent_ref(&sessions.entries, key, agent_id)
             .is_some_and(|agent| agent.incarnation == job.incarnation);
         let fenced = agent_ref(&sessions.entries, key, agent_id).is_some_and(|agent| {
@@ -923,6 +989,7 @@ mod tests {
     use crate::sessions::state::{agent_mut, Agent, Session};
     use crate::warming::agent::AgentWarming;
     use crate::warming::config::{KeepaliveLimits, KeepaliveTiming};
+    use crate::warming::observation::Observation;
     use phoebis_ledger::PriceRevisions;
     use phoebis_routing::SEVEN_DAY;
 
@@ -1026,6 +1093,99 @@ mod tests {
             retry_after_secs: Some(5),
             ..ProbeResult::default()
         })
+    }
+
+    /// A job that ended ahead of the fenced half, on an unwind, leaves its agent's flag to the give-back.
+    #[test]
+    fn a_give_back_with_no_applied_answer_returns_the_worker_and_clears_the_agents_flag() {
+        let (mut inner, key) = one_agent_inner();
+        warming_mut(&mut inner.warming.agents, &key, "main")
+            .expect(AGENT_HELD)
+            .current = Some(Observation {
+            id: "o".into(),
+            attempt: 1,
+            started: 0,
+            received_at: 0,
+            recipe: job_on(&key).recipe,
+            ready: true,
+            expected: 0,
+            ttl_ms: 0,
+            prior: None,
+            poisoned: false,
+            dispatched_ms: None,
+            funding: AttemptFunding::default(),
+            client_label: None,
+        });
+        let holder = Holder {
+            account_id: "a".into(),
+            incarnation: 1,
+        };
+        let (changes, job) =
+            inner
+                .warming
+                .dispatch_probe(&inner.sessions, &key, "main", holder, 1_000);
+        inner.apply_changes(changes);
+        assert_eq!(inner.warming.running, 1);
+        assert!(inner.warming.in_flight(&key, "main"));
+        inner.give_back_probe(&job.key, &job.agent_id, job.incarnation, false);
+        assert_eq!(inner.warming.running, 0, "the worker comes back");
+        assert!(
+            !inner.warming.in_flight(&key, "main"),
+            "the flag is cleared"
+        );
+    }
+
+    /// Behind the fenced half the engine's lock is free until the job's last line, so a later probe of the same agent
+    /// can hold the flag by the time the first job gives its worker back.
+    #[test]
+    fn a_give_back_behind_an_applied_answer_returns_the_worker_and_leaves_a_later_probes_flag() {
+        let (mut inner, key) = one_agent_inner();
+        warming_mut(&mut inner.warming.agents, &key, "main")
+            .expect(AGENT_HELD)
+            .current = Some(Observation {
+            id: "o".into(),
+            attempt: 1,
+            started: 0,
+            received_at: 0,
+            recipe: job_on(&key).recipe,
+            ready: true,
+            expected: 0,
+            ttl_ms: 0,
+            prior: None,
+            poisoned: false,
+            dispatched_ms: None,
+            funding: AttemptFunding::default(),
+            client_label: None,
+        });
+        let holder = Holder {
+            account_id: "a".into(),
+            incarnation: 1,
+        };
+        let (changes, first) =
+            inner
+                .warming
+                .dispatch_probe(&inner.sessions, &key, "main", holder.clone(), 1_000);
+        inner.apply_changes(changes);
+        inner.warming.release_probe_slot(
+            &inner.sessions,
+            &first.key,
+            &first.agent_id,
+            first.incarnation,
+        );
+        let (changes, _later) =
+            inner
+                .warming
+                .dispatch_probe(&inner.sessions, &key, "main", holder, 2_000);
+        inner.apply_changes(changes);
+        inner.give_back_probe(&first.key, &first.agent_id, first.incarnation, true);
+        assert_eq!(
+            inner.warming.running, 1,
+            "the later probe holds the one worker"
+        );
+        assert!(
+            inner.warming.in_flight(&key, "main"),
+            "the later probe's flag stays"
+        );
     }
 
     /// A held probe asked no account, so it never counts as wasted: a `Held` result orphaned by a stop or by the

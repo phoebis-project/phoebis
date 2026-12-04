@@ -42,7 +42,9 @@ use crate::warming::idle::{utc_day, IdleReturns};
 use crate::warming::observation::{
     BookedCredit, ChainMark, Credit, Skipped, Unanswered, CHAIN_CONTRADICTION_COVERAGE,
 };
-use crate::warming::probe::{ceiling, idle_ends_at, run_job, Exchange, ProbeJob, ProbeRecord};
+use crate::warming::probe::{
+    ceiling, idle_ends_at, run_job, Exchange, ProbeGuard, ProbeJob, ProbeRecord,
+};
 use crate::warming::recipe::make_recipe;
 use crate::warming::requests::reported_prompt;
 use crate::warming::savings::{AttemptFunding, SavingsUnit};
@@ -1096,10 +1098,11 @@ impl Engine {
         }
         for (job, token) in jobs {
             let engine = self.clone();
+            let guard = ProbeGuard::new(self.clone(), &job);
             self.workers.spawn(async move {
                 // Bound rather than dropped here: the tracker counts the job while the token lives.
                 let _token = token;
-                run_job(engine, job).await;
+                run_job(guard, engine, job).await;
             });
         }
     }
@@ -1129,7 +1132,12 @@ impl Engine {
         let inner = &mut *inner;
         // A restart clears every recipe at once and wastes none of them, so the probe settles under no label.
         if inner.closed {
-            inner.warming.release_probe_slot(&inner.sessions, job);
+            inner.warming.release_probe_slot(
+                &inner.sessions,
+                &job.key,
+                &job.agent_id,
+                job.incarnation,
+            );
             return;
         }
         inner.warm(|w, s| w.apply_probe(s, job, exchange, record, covered_unit, now));
