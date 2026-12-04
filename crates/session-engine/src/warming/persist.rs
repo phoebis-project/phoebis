@@ -15,7 +15,7 @@ use crate::warming::config::KeepaliveTiming;
 use crate::warming::guard::Guard;
 use crate::warming::idle::{IdleEpisode, IdleReturnBucket, PrefixAnchor};
 use crate::warming::observation::{
-    Kept, Observation, PriorCoverage, ProbeCharge, Settlement, UnansweredProbe,
+    BookedCredit, Kept, Observation, PriorCoverage, ProbeCharge, RowAfterSave, UnansweredProbe,
 };
 use crate::warming::recipe::Recipe;
 use crate::warming::savings::{AttemptFunding, RowClient, SavingsUnit};
@@ -653,15 +653,21 @@ impl WarmingState {
         rows
     }
 
-    /// The settlements held for a save, which a snapshot takes under the lock it is read under.
-    pub(crate) fn take_settlements_after_save(&mut self) -> Vec<Settlement> {
-        std::mem::take(&mut self.settlements_after_save)
+    /// The rows held for a save, which a snapshot takes under the lock it is read under.
+    pub(crate) fn take_rows_after_save(&mut self) -> Vec<RowAfterSave> {
+        std::mem::take(&mut self.rows_after_save)
     }
 
-    /// Puts the settlements a failed save took back in front of the ones held since its snapshot.
-    pub(crate) fn return_unsaved_settlements(&mut self, settled: Vec<Settlement>) {
-        let queued = std::mem::replace(&mut self.settlements_after_save, settled);
-        self.settlements_after_save.extend(queued);
+    /// Puts the rows a failed save took back in front of the ones held since its snapshot.
+    pub(crate) fn return_unsaved_rows(&mut self, rows: Vec<RowAfterSave>) {
+        let queued = std::mem::replace(&mut self.rows_after_save, rows);
+        self.rows_after_save.extend(queued);
+    }
+
+    /// Holds a completion's credit for the save that drops the probe it answered. The periodic save releases it, so
+    /// the push asks for no save of its own.
+    pub(crate) fn queue_credit(&mut self, credit: BookedCredit) {
+        self.rows_after_save.push(RowAfterSave::Credit(credit));
     }
 
     /// The cutoff of the days the last roll dropped, which the next save purges.
@@ -730,8 +736,12 @@ impl WarmingState {
         let Some(mut warming) = warming else {
             return;
         };
-        self.settlements_after_save
-            .extend(warming.settle_all(key, Wasted::Evicted));
+        self.rows_after_save.extend(
+            warming
+                .settle_all(key, Wasted::Evicted)
+                .into_iter()
+                .map(RowAfterSave::Settlement),
+        );
     }
 }
 

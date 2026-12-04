@@ -675,7 +675,8 @@ read, `failed` when the upstream did not serve it, and `held` when the router re
 its ledger caught up, which the engine sends again.
 `phoebis_keepalive_skipped_total` counts a due probe the engine withheld, under its pool and the recipe's state, one of
 [the five states](keepalive.md#the-five-states): `held` or `paused` for a gate that held it, `ended` for an entry that
-lapsed before it.
+lapsed before it. A gate's count moves with the probe's ledger row, at the engine's next save, up to 30 seconds behind
+the hold.
 `phoebis_account_cooldown_seconds`, `phoebis_account_overage_in_use`, `phoebis_keepalive_agents` (its `state` one of
 `busy`, `idle` and `parked`), and `phoebis_pins_active` are the four routing-state gauges. Each is computed fresh from
 the router's own snapshot on every scrape rather than accumulated between them. `phoebis_pins_active` is counted per

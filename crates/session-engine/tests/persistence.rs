@@ -2957,6 +2957,80 @@ async fn a_hold_that_spans_a_restart_files_one_skip_for_its_one_withheld_probe()
     );
 }
 
+/// A hold's skip waits for the save that carries the hold's mark. An engine that stops ahead of that save sends no
+/// skip, and the next engine loads the recipe unmarked and holds it again, so the one withheld probe is filed once.
+#[tokio::test]
+async fn a_held_probes_skip_that_no_save_followed_is_filed_once_behind_the_load_and_the_next_hold()
+{
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.engine.flush_persisted().await;
+    r.advance_attended(270_000).await;
+    let mut pool = r.h.store.pool("main").unwrap().unwrap();
+    pool.enabled = false;
+    r.h.store
+        .update_pool(&pool, pool.updated_at, "test")
+        .unwrap();
+    r.h.router.reload().await.unwrap();
+    r.step().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.advance(10_000);
+    r.step().await;
+    r.engine.flush_persisted().await;
+    settle_ledger(&r, &mut 0).await;
+    let rows =
+        r.db.read_blocking(|c| {
+            read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
+        })
+        .unwrap();
+    let skipped: u64 = rows
+        .iter()
+        .filter(|row| row.kind == "probe")
+        .map(|row| row.probes_skipped)
+        .sum();
+    assert_eq!(
+        skipped, 1,
+        "the probe due at 270 s is the one the disabled pool withheld: {rows:?}"
+    );
+}
+
+/// A skip that waits for a save keeps the instant of its hold, so a save that lands in the next hour files it in the
+/// hour in which the gate withheld the probe. Main's request at 3,319 s comes due at 3,589 s, and the pool holds it at
+/// 3,599 s, the first hour's last second and inside the request's entry, which ends at 3,619 s.
+#[tokio::test]
+async fn a_skip_held_before_an_hours_end_and_saved_after_it_files_in_the_hour_of_its_hold() {
+    let mut r = rig(on_disk()).await;
+    r.advance_attended(3_319_000 - r.now()).await;
+    r.observe("main").await;
+    r.advance_attended(280_000).await;
+    let mut pool = r.h.store.pool("main").unwrap().unwrap();
+    pool.enabled = false;
+    r.h.store
+        .update_pool(&pool, pool.updated_at, "test")
+        .unwrap();
+    r.h.router.reload().await.unwrap();
+    r.step().await;
+    r.advance(2_000);
+    r.engine.flush_persisted().await;
+    settle_ledger(&r, &mut 0).await;
+    let rows =
+        r.db.read_blocking(|c| {
+            read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
+        })
+        .unwrap();
+    let skips: Vec<(i64, u64)> = rows
+        .iter()
+        .filter(|row| row.kind == "probe" && row.probes_skipped > 0)
+        .map(|row| (row.hour, row.probes_skipped))
+        .collect();
+    assert_eq!(
+        skips,
+        vec![(0, 1)],
+        "the hold at 3,599 s falls in the hour that starts at 0, and the save at 3,601 s in the next one: {rows:?}"
+    );
+}
+
 /// The rig's body on Claude Opus 5.5 asked fast, a model the upstream serves fast.
 fn fast_body() -> String {
     BODY.replace("claude-sonnet-4-5", "claude-opus-5-5")
@@ -2973,7 +3047,8 @@ fn fast_read_back() -> Respond {
 }
 
 /// The funding and the speed of each skip row that main's restored recipe files: main's request on `body` through
-/// `secret`, answered by `answer`, a save and a restart, then the pool disabled across the probe due at 270 s.
+/// `secret`, answered by `answer`, a save and a restart, then the pool disabled across the probe due at 270 s and a
+/// save behind the hold.
 async fn restored_skip_rows(
     mut r: Rig,
     secret: &str,
@@ -2993,6 +3068,7 @@ async fn restored_skip_rows(
     r.h.router.reload().await.unwrap();
     r.advance(270_000);
     r.step().await;
+    r.engine.flush_persisted().await;
     settle_ledger(&r, &mut 0).await;
     let rows =
         r.db.read_blocking(|c| {
@@ -3591,6 +3667,39 @@ async fn a_restart_on_the_day_of_a_credit_keeps_the_credit_in_the_days_count() {
         r.view("main").credited_today,
         1,
         "the request at 310 s came past the first request's entry and read the entry the probe at 270 s kept"
+    );
+}
+
+/// A kept-warm credit waits for the save that drops the answered probe from the agent's row. An engine that stops ahead
+/// of that save sends no credit, and the next engine loads the probe as unanswered.
+#[tokio::test]
+async fn a_credit_that_no_save_followed_stays_off_the_ledger_and_the_load_restores_its_probe() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    r.advance_attended(40_000).await;
+    r.observe("main").await;
+    assert_eq!(
+        r.view("main").credited_today,
+        1,
+        "the request at 310 s came past the first request's entry and read the entry the probe at 270 s kept"
+    );
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    settle_ledger(&r, &mut 0).await;
+    let rows =
+        r.db.read_blocking(|c| {
+            read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
+        })
+        .unwrap();
+    let credited: u64 = rows.iter().map(|row| row.kept_warm_requests).sum();
+    assert_eq!(credited, 0, "no save followed the credit: {rows:?}");
+    assert_eq!(
+        saved_unanswered(&r, "session", "main"),
+        1,
+        "the registry still holds the probe that the credit answered"
     );
 }
 

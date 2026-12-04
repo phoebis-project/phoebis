@@ -1201,6 +1201,7 @@ async fn a_withheld_probe_counts_under_its_pool_and_the_state_that_withheld_it()
         (r.view("main").cause, r.view("main").probes_today),
         (Reason::Budget, 0)
     );
+    r.engine.flush_persisted().await;
     assert_eq!(
         series(&r, "phoebis_keepalive_skipped_total"),
         [r#"phoebis_keepalive_skipped_total{pool="main",state="held"} 1"#]

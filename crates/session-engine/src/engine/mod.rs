@@ -40,7 +40,7 @@ use crate::warming::gate::{
 use crate::warming::guard::{class_guard, Guard};
 use crate::warming::idle::{utc_day, IdleReturns};
 use crate::warming::observation::{
-    ChainMark, Credit, Skipped, Unanswered, CHAIN_CONTRADICTION_COVERAGE,
+    BookedCredit, ChainMark, Credit, Skipped, Unanswered, CHAIN_CONTRADICTION_COVERAGE,
 };
 use crate::warming::probe::{ceiling, idle_ends_at, run_job, Exchange, ProbeJob, ProbeRecord};
 use crate::warming::recipe::make_recipe;
@@ -767,14 +767,13 @@ impl Engine {
         }
     }
 
-    /// Books the credit a completion earned and releases the lock on the way.
+    /// Prices the credit a completion earned and queues it for the save that drops its probe, then releases the lock.
     fn book_credit(
         &self,
-        inner: std::sync::MutexGuard<'_, Inner>,
+        mut inner: std::sync::MutexGuard<'_, Inner>,
         credit: Option<Credit>,
         complete: &RequestComplete,
     ) {
-        drop(inner);
         let Some(credit) = credit else {
             return;
         };
@@ -792,7 +791,12 @@ impl Engine {
             &credit.model,
             reported_prompt(complete.usage.as_ref()).unwrap_or(0),
         );
-        self.record_kept_warm(&credit, &complete.request_id, tier, band);
+        inner.warming.queue_credit(BookedCredit {
+            credit,
+            request_id: complete.request_id.clone(),
+            tier,
+            band,
+        });
     }
 }
 
@@ -1086,7 +1090,7 @@ impl Engine {
         };
         self.flush();
         for skip in lapsed {
-            self.record_skipped(now, &skip);
+            self.record_skipped(skip.at, &skip);
         }
         for (job, token) in jobs {
             let engine = self.clone();

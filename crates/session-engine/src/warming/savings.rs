@@ -12,7 +12,7 @@ use crate::engine::Engine;
 use crate::sessions::state::SessionKey;
 use crate::warming::causes::SettlementOutcome;
 use crate::warming::config::ONE_HOUR_MS;
-use crate::warming::observation::{Credit, Settlement, Skipped};
+use crate::warming::observation::{BookedCredit, Credit, Settlement, Skipped};
 use crate::warming::state::WarmingState;
 use crate::warming::usage::ProbeUsage;
 
@@ -256,26 +256,33 @@ impl Engine {
             .observe_skipped(&skip.pool_id, skip.state.as_str());
     }
 
-    /// Drains what the last locked section queued: the settlements of stopped recipes and the probes a gate
-    /// withheld. Called after every lock release by the entry points that can queue either.
+    /// Sends what waits for the ledger: the settlements that a probe's landing left or a landed save released, and the
+    /// probes a gate withheld and the kept-warm credits that a landed save released. Called after every lock release
+    /// by the entry points that can leave one.
     pub(crate) fn flush(&self) {
-        let now = self.now();
-        let (settlements, skipped) = self.lock().warming.take_ledger_rows();
+        let (settlements, skipped, credits) = self.lock().warming.take_ledger_rows();
         for settlement in settlements {
             self.record_settlement(settlement);
         }
         for skip in &skipped {
-            self.record_skipped(now, skip);
+            self.record_skipped(skip.at, skip);
+        }
+        for booked in credits {
+            self.record_kept_warm(&booked.credit, &booked.request_id, booked.tier, booked.band);
         }
     }
 }
 
 impl WarmingState {
-    /// The settlements and the skips the last locked section queued, for the flush to send once the lock is released.
-    pub(crate) fn take_ledger_rows(&mut self) -> (Vec<Settlement>, Vec<Skipped>) {
+    /// The settlements, the skips and the credits that wait for the ledger, for the flush to send once the lock is
+    /// released.
+    pub(crate) fn take_ledger_rows(
+        &mut self,
+    ) -> (Vec<Settlement>, Vec<Skipped>, Vec<BookedCredit>) {
         (
             std::mem::take(&mut self.settlements),
             std::mem::take(&mut self.skipped),
+            std::mem::take(&mut self.credits),
         )
     }
 }

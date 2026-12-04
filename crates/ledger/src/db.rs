@@ -897,8 +897,8 @@ pub(crate) fn insert_request_in(
     now: i64,
 ) -> Result<Option<LandedRequest>, LedgerError> {
     let previous = request_with_stamp(tx, &request.id)?;
-    // A kept-warm credit is recorded at completion while the writer batches, so the mark can be in the table
-    // before the request's own row lands here.
+    // A kept-warm credit is recorded behind the engine's next landed save, which can come ahead of the writer's
+    // batch, so the mark can be in the table before the request's own row lands here.
     let marked: bool = tx
         .prepare_cached("SELECT 1 FROM kept_warm_marks WHERE request_id = ?1")?
         .query_row(params![request.id], |_| Ok(()))

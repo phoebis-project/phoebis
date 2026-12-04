@@ -163,6 +163,8 @@ the first release, 0.1.0.
   was the request's first fact, they recorded no row for it. A full ledger queue also no longer delays a fact's copy to
   the other readers of the router's bus. The relay still waits for the ledger's room before it publishes the request's
   next fact.
+- Probes that a gate withheld and kept-warm savings reach the Cache warming figures with the engine's next save, up to
+  30 seconds later. The metric `phoebis_keepalive_skipped_total` counts such a probe at that save.
 
 ## 0.2.0
 

@@ -217,6 +217,7 @@ async fn a_hold_lifted_after_the_expiry_sends_no_probe() {
         (0, Reason::Expired)
     );
     assert_eq!(r.up.requests().len(), 1, "only the arming request went out");
+    r.engine.flush_persisted().await;
     // Drained rather than polled: a second skip row landing late must not read as one.
     r.ledger.clone().shutdown().await.unwrap();
     let rows =
@@ -1640,8 +1641,10 @@ async fn the_session_expiry_discards_recipes_and_the_scheduler_ticks() {
     );
 }
 
-/// The skipped-probe total the ledger writer has landed, once it has reached `want`.
+/// The skipped-probe total the ledger writer has landed, once it has reached `want`, behind a save that releases the
+/// skips a hold queued.
 async fn skipped(r: &Rig, want: u64) -> u64 {
+    r.engine.flush_persisted().await;
     wait_for(std::time::Duration::from_secs(5), || {
         let rows =
             r.db.read_blocking(|c| {

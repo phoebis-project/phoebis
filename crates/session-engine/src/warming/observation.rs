@@ -124,12 +124,12 @@ pub(crate) struct Answer {
     pub early: bool,
 }
 
-/// A kept-warm credit a completion earned, its keys read under the lock and recorded once the lock is released. `at` is
-/// the credited request's receipt, the instant its row files under, so the credit sits in that row's hour and revision
-/// whenever the answer completes, and `ttl_ms` the TTL its own write would have taken. `funding` is its serving
-/// attempt's, so the credit files under the funding word its request row took, and `client` its client label and user
-/// agent as the relay observed them, so the credit keys its request row's client and agent and prices under that
-/// client's regime.
+/// A kept-warm credit a completion earned, its keys read under the lock and recorded once the save that drops the
+/// probe it answered has landed. `at` is the credited request's receipt, the instant its row files under, so the credit
+/// sits in that row's hour and revision whenever the answer completes, and `ttl_ms` the TTL its own write would have
+/// taken. `funding` is its serving attempt's, so the credit files under the funding word its request row took, and
+/// `client` its client label and user agent as the relay observed them, so the credit keys its request row's client
+/// and agent and prices under that client's regime.
 pub(crate) struct Credit {
     pub(crate) at: i64,
     pub(crate) key: SessionKey,
@@ -142,6 +142,14 @@ pub(crate) struct Credit {
     pub(crate) fast: bool,
     pub(crate) funding: AttemptFunding,
     pub(crate) client: RowClient,
+}
+
+/// A completion's credit as `book_credit` priced it, held until the save that drops its probe has landed.
+pub(crate) struct BookedCredit {
+    pub credit: Credit,
+    pub request_id: String,
+    pub tier: Option<String>,
+    pub band: Band,
 }
 
 /// Drops the agent's observation, with the pending entry it follows and the bytes its recipe held.
@@ -323,6 +331,8 @@ pub(crate) struct Settlement {
 /// A due probe a gate or a lapsed entry withheld, with the keys its skip row files under, read while the recipe still
 /// held its speed.
 pub(crate) struct Skipped {
+    /// The instant of the tick that withheld the probe, so a skip that waits for a save files in the hour of its hold.
+    pub at: i64,
     pub key: SessionKey,
     pub key_generation: i64,
     pub pool_id: String,
@@ -338,10 +348,18 @@ pub(crate) struct Skipped {
     pub client: RowClient,
 }
 
+/// A ledger row that waits for the save that records why it was written, in the queue a save takes whole.
+pub(crate) enum RowAfterSave {
+    Settlement(Settlement),
+    Skipped(Skipped),
+    Credit(BookedCredit),
+}
+
 impl Skipped {
-    fn of(key: &SessionKey, warming: &AgentWarming, state: RecipeState) -> Skipped {
+    fn of(key: &SessionKey, warming: &AgentWarming, state: RecipeState, at: i64) -> Skipped {
         let observation = warming.current.as_ref();
         Skipped {
+            at,
             key: key.clone(),
             key_generation: warming.key_generation,
             pool_id: warming.pool_id.clone(),
@@ -848,7 +866,8 @@ impl WarmingState {
                 _ => Some(SettlementOutcome::Wasted(Wasted::ColdReturn)),
             };
             if let Some(outcome) = outcome {
-                self.settlements_after_save.push(kept.settle(key, outcome));
+                self.rows_after_save
+                    .push(RowAfterSave::Settlement(kept.settle(key, outcome)));
             }
         }
         changes
@@ -897,8 +916,12 @@ impl WarmingState {
                 }));
             }
             (Unanswered::Settle, Some(label)) => {
-                self.settlements_after_save
-                    .extend(warming.settle_all(key, label));
+                self.rows_after_save.extend(
+                    warming
+                        .settle_all(key, label)
+                        .into_iter()
+                        .map(RowAfterSave::Settlement),
+                );
             }
             (Unanswered::Settle, None) => warming.unanswered.clear(),
         }
@@ -969,8 +992,9 @@ impl WarmingState {
                 for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
                     match kept.pending {
                         Some(label) if chain_end <= now => {
-                            self.settlements_after_save
-                                .push(kept.settle(key, SettlementOutcome::Wasted(label)));
+                            self.rows_after_save.push(RowAfterSave::Settlement(
+                                kept.settle(key, SettlementOutcome::Wasted(label)),
+                            ));
                         }
                         _ => warming.kept.push(kept),
                     }
@@ -985,7 +1009,8 @@ impl WarmingState {
     /// production ticker runs each second, so a five-hour cooldown would otherwise ledger 18,000 withheld probes
     /// for the one it actually withheld. A hold that begins before the due time has withheld nothing yet, so the
     /// skip waits for the due time to pass. The due time is read after the policy refresh, so the pool's current
-    /// policy decides whether a probe was due, and a probe already in flight was not withheld.
+    /// policy decides whether a probe was due, and a probe already in flight was not withheld. The skip waits for the
+    /// save that carries the mark, so a stop between the two counts the withheld probe once.
     pub(crate) fn hold(
         &mut self,
         sessions: &SessionsState,
@@ -1007,7 +1032,8 @@ impl WarmingState {
         warming.hold_counted = counted || was_due;
         if !counted && was_due {
             let state = recipe_state(reason, warming.paused);
-            self.skipped.push(Skipped::of(key, warming, state));
+            self.rows_after_save
+                .push(RowAfterSave::Skipped(Skipped::of(key, warming, state, now)));
         }
         if began {
             changes.append(self.set_reason(sessions, key, agent_id, reason));
@@ -1035,8 +1061,11 @@ impl WarmingState {
             return changes;
         }
         let outcome = SettlementOutcome::Wasted(label);
-        self.settlements_after_save
-            .extend(probes.into_iter().map(|kept| kept.settle(key, outcome)));
+        self.rows_after_save.extend(
+            probes
+                .into_iter()
+                .map(|kept| RowAfterSave::Settlement(kept.settle(key, outcome))),
+        );
         changes.agent_row(key, agent_id);
         changes
     }
@@ -1094,6 +1123,7 @@ impl WarmingState {
                 key,
                 warming,
                 recipe_state(Reason::Expired, warming.paused),
+                now,
             ));
         }
         self.lapse_probes(sessions, key, agent_id, now);
@@ -1154,8 +1184,9 @@ impl WarmingState {
         let chain_ends = Self::chain_ends(&probes);
         for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
             if chain_end <= now {
-                self.settlements_after_save
-                    .push(kept.settle(key, SettlementOutcome::Wasted(Wasted::Expired)));
+                self.rows_after_save.push(RowAfterSave::Settlement(
+                    kept.settle(key, SettlementOutcome::Wasted(Wasted::Expired)),
+                ));
             } else {
                 warming.kept.push(Kept {
                     pending: Some(Wasted::Expired),

@@ -27,7 +27,7 @@ use crate::sessions::state::{key_stands, Agent, SessionKey, MAIN_AGENT};
 use crate::warming::agent::{warming_mut, AgentWarming};
 use crate::warming::causes::{Reason, Wasted};
 use crate::warming::config::KeepaliveTiming;
-use crate::warming::observation::{Observation, Settlement};
+use crate::warming::observation::{Observation, RowAfterSave};
 use crate::warming::persist::{decode_warming, Disposed, PersistedObservation};
 use crate::warming::state::{Change, Changes};
 
@@ -65,9 +65,9 @@ pub(crate) struct Dirty {
 #[derive(Default)]
 pub(crate) struct Snapshot {
     pub batch: EngineBatch,
-    /// The settlements held for a save, taken under the lock this snapshot was read under: a save that lands releases
-    /// them, and one that fails puts them back in front of the ones held since.
-    pub settled: Vec<Settlement>,
+    /// The rows held for a save, taken under the lock this snapshot was read under: a save that lands releases them,
+    /// and one that fails puts them back in front of the ones held since.
+    pub rows_after_save: Vec<RowAfterSave>,
     sessions: Vec<(SessionRowKey, u64)>,
     agents: Vec<((SessionRowKey, String), u64)>,
     /// The agent rows whose body this save seals (true) or clears (false), at the revision each was read at.
@@ -300,12 +300,12 @@ impl Inner {
     }
 
     /// The batch the dirty sets name, read as the map stands now, each row with the revision it was read at, and the
-    /// settlements held for a save. No dirty entry is cleared here: `acknowledge` does that once the save has landed.
+    /// ledger rows held for a save. No dirty entry is cleared here: `acknowledge` does that once the save has landed.
     /// `close` takes the records out of the map and leaves their marks, and `flush_blocking` reads no snapshot behind
     /// it. A filed set of reported facts goes as its report filed it, whatever the map holds.
     pub(crate) fn persist_snapshot(&mut self, now: i64) -> Snapshot {
         let mut snapshot = Snapshot {
-            settled: self.warming.take_settlements_after_save(),
+            rows_after_save: self.warming.take_rows_after_save(),
             ..Snapshot::default()
         };
         for (row, revision) in &self.dirty.sessions {
@@ -406,10 +406,15 @@ impl Inner {
         snapshot
     }
 
-    /// The settlements a landed save carried go to the ledger's queue, which the flush drains once the lock is
-    /// released.
-    pub(crate) fn release_settled(&mut self, settled: Vec<Settlement>) {
-        self.warming.settlements.extend(settled);
+    /// The rows a landed save carried go to the lists of their kinds, which the flush drains once the lock is released.
+    pub(crate) fn release_rows(&mut self, rows: Vec<RowAfterSave>) {
+        for row in rows {
+            match row {
+                RowAfterSave::Settlement(settlement) => self.warming.settlements.push(settlement),
+                RowAfterSave::Skipped(skip) => self.warming.skipped.push(skip),
+                RowAfterSave::Credit(credit) => self.warming.credits.push(credit),
+            }
+        }
     }
 
     /// Retires what a landed save carried: an entry leaves only while its revision is the one saved, so a change
@@ -834,7 +839,7 @@ impl Engine {
     /// A snapshot, its save and its acknowledgment, on the blocking pool under the flush lock whole: two flushes never
     /// overlap, an older batch never follows a newer one to the store, and a flush whose caller went away still runs
     /// to its end, so the shutdown's flush queues behind it. A failed save keeps every row dirty for the next flush
-    /// and holds back the settlements waiting on it. A landed save releases them, and they reach the ledger here.
+    /// and holds back the ledger rows waiting on it. A landed save releases them, and they reach the ledger here.
     pub async fn flush_persisted(self: &Arc<Self>) {
         let engine = self.clone();
         if let Err(error) = tokio::task::spawn_blocking(move || engine.flush_blocking()).await {
@@ -892,26 +897,26 @@ impl Engine {
         };
         #[cfg(any(test, feature = "debug-hooks"))]
         self.hooks.raise(&self.hooks.persist_snapshots);
-        let settled = std::mem::take(&mut snapshot.settled);
-        // Nothing to write means the registry already holds every row, which releases the held settlements too.
+        let rows = std::mem::take(&mut snapshot.rows_after_save);
+        // Nothing to write means the registry already holds every row, which releases the held rows too.
         if snapshot.batch.is_empty() {
             let mut inner = self.lock();
             inner.acknowledge(&snapshot);
-            inner.release_settled(settled);
+            inner.release_rows(rows);
             return;
         }
         match self.parts.store.save_engine_state(&snapshot.batch) {
             Ok(()) => {
                 let mut inner = self.lock();
                 inner.acknowledge(&snapshot);
-                inner.release_settled(settled);
+                inner.release_rows(rows);
                 if std::mem::take(&mut inner.persist_failing) {
                     tracing::info!("the session engine's state reaches the registry again");
                 }
             }
             Err(error) => {
                 let mut inner = self.lock();
-                inner.warming.return_unsaved_settlements(settled);
+                inner.warming.return_unsaved_rows(rows);
                 if !inner.persist_failing {
                     inner.persist_failing = true;
                     tracing::warn!(%error, "the session engine's state could not be written to the registry, so the engine keeps it and retries at every flush");

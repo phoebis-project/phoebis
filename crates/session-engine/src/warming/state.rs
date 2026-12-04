@@ -11,7 +11,9 @@ use crate::warming::agent::{warming_mut, warming_ref, AgentWarming};
 use crate::warming::causes::Reason;
 use crate::warming::config::{KeepaliveTiming, FIVE_MINUTES_MS};
 use crate::warming::idle::IdleReturns;
-use crate::warming::observation::{ChainMark, PriorCoverage, Settlement, Skipped};
+use crate::warming::observation::{
+    BookedCredit, ChainMark, PriorCoverage, RowAfterSave, Settlement, Skipped,
+};
 
 /// The cache warming's state under the engine's lock.
 pub(crate) struct WarmingState {
@@ -37,12 +39,15 @@ pub(crate) struct WarmingState {
     pub retained: usize,
     pub running: usize,
     pub settlements: Vec<Settlement>,
-    /// A settlement of a saved probe waits here for the save that drops the probe from its agent's row, so a stop
-    /// between the two never counts the probe twice.
-    pub(in crate::warming) settlements_after_save: Vec<Settlement>,
-    /// The probes a gate withheld this locked section, with the keys their skip rows file under, read while the
-    /// recipe still held its speed.
+    /// A settlement of a saved probe and a kept-warm credit wait here for the save that drops the probe from its
+    /// agent's row, and a hold's skip for the save that carries the hold's mark, so a stop between a row and its save
+    /// counts the row once at most.
+    pub(in crate::warming) rows_after_save: Vec<RowAfterSave>,
+    /// The probes a gate withheld whose skip rows a landed save released, with the keys their skip rows file under,
+    /// read while the recipe still held its speed.
     pub skipped: Vec<Skipped>,
+    /// The kept-warm credits a landed save released.
+    pub credits: Vec<BookedCredit>,
     /// Bus gaps seen by the observer. Each one discarded every observation that was still pending.
     pub bus_gaps: u64,
     /// The last gap's instant, so a reader can tell a recent gap from one long past.
@@ -76,8 +81,9 @@ impl WarmingState {
             retained: 0,
             running: 0,
             settlements: Vec::new(),
-            settlements_after_save: Vec::new(),
+            rows_after_save: Vec::new(),
             skipped: Vec::new(),
+            credits: Vec::new(),
             bus_gaps: 0,
             last_bus_gap_at: None,
             instance_mismatches: 0,

@@ -116,6 +116,7 @@ async fn a_request_after_an_expiry_gap_with_a_covering_probe_is_kept_warm() {
     // Past the five-minute TTL of the first request, a real request reads the cache the probe kept.
     r.advance(60_000);
     let second = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| {
         inference_rows(rows).kept_warm_requests == 1 && tokens(probe_rows(rows).usage()) > 0
     })
@@ -145,6 +146,7 @@ async fn a_request_after_an_expiry_gap_with_a_covering_probe_is_kept_warm() {
     r.step().await;
     r.advance(60_000);
     let fifth = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     for id in [&third, &fourth] {
         assert!(
             !row(&r, id).await.kept_warm,
@@ -171,6 +173,7 @@ async fn a_request_after_an_expiry_gap_with_a_covering_probe_is_kept_warm() {
     let sixth = r.observe_with("main", &other).await;
     r.advance(60_000);
     let seventh = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     assert!(
         !row(&r, &sixth).await.kept_warm && !row(&r, &seventh).await.kept_warm,
         "a switch of model earns no credit in either direction"
@@ -209,6 +212,7 @@ async fn a_request_under_the_dated_id_keeps_the_credit_of_a_probe_on_a_recipe_re
     r.advance(60_000);
     let second = r.observe("main").await;
     assert_eq!(r.view("main").model, dated);
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     let credit = inference_rows(&rows);
     assert_eq!(
@@ -317,6 +321,7 @@ async fn a_probe_during_a_long_stream_and_a_shortened_ttl_credit_nothing() {
     r.up.release();
     while let Some(Ok(_)) = http_body_util::BodyExt::frame(&mut streaming).await {}
     r.pump(Some(&id)).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     let credit = inference_rows(&rows);
     assert_eq!(
@@ -373,6 +378,7 @@ async fn a_request_kept_warm_by_an_hour_recipes_probe_books_the_hours_count() {
     r.advance(420_000);
     r.up.push_credential_rule(A, "/v1/messages", warm_answer());
     let kept = r.observe_with("main", &hour).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     let credit = inference_rows(&rows);
     assert_eq!(
@@ -1249,8 +1255,8 @@ async fn open_request_with(r: &Rig, id: &str, body: &str, read: u64, write: u64)
     open_observed(r, id, r.observed(id, "main", body), read, write).await;
 }
 
-/// The rig after the two requests, the covering probe, the pausing probe and the retry whose first stream event
-/// carries `start`, for the two cases that read the credit it books.
+/// The rig after the two requests, the covering probe, the pausing probe, the retry whose first stream event carries
+/// `start` and a save behind the retry's completion, for the two cases that read the credit it books.
 async fn paused_retry(start: phoebis_bus::Usage) -> Rig {
     let mut r = rig(RigSpec {
         accounts: vec![api_key("a", A, 0)],
@@ -1303,6 +1309,7 @@ async fn paused_retry(start: phoebis_bus::Usage) -> Rig {
         complete.attempt = 2;
     }
     r.engine.observe(done);
+    r.engine.flush_persisted().await;
     r
 }
 
@@ -1817,6 +1824,7 @@ async fn an_api_key_account_s_credit_settlement_and_skip_rows_file_under_billed(
     r.step().await;
     r.advance(60_000);
     r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     assert_eq!(
         fundings(&rows, |row| row.kept_warm_requests > 0),
@@ -1893,6 +1901,7 @@ async fn a_withheld_probe_files_its_skip_row_under_the_keys_its_recipe_held() {
     r.advance(270_000);
     r.step().await;
     assert_eq!(r.view("main").cause, Reason::PoolDisabled);
+    r.engine.flush_persisted().await;
     let generation = r.generation("desktop");
     let rows = final_rollups(&r).await;
     let skipped: Vec<_> = rows
@@ -2087,6 +2096,7 @@ async fn a_request_whose_answer_spells_the_overage_header_in_mixed_case_reads_th
     r.advance(270_000);
     r.step().await;
     assert_eq!(r.view("main").cause, Reason::PoolDisabled);
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let skipped: Vec<&str> = rows
         .iter()
@@ -2840,6 +2850,7 @@ async fn a_compaction_credit_files_under_the_ttl_its_own_usage_proves() {
             )
         };
         r.engine.observe(done);
+        r.engine.flush_persisted().await;
         let credit = inference_rows(&final_rollups(&r).await);
         assert_eq!(
             (
@@ -3502,6 +3513,7 @@ async fn a_kept_warm_credit_keys_the_client_of_the_request_it_credits() {
         },
     ));
     r.engine.observe(completed(&r, "compaction", 2_000));
+    r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
     let mut credits: Vec<(String, String, u64)> = rows
         .iter()
@@ -3941,6 +3953,7 @@ async fn a_fast_probe_keeps_a_fast_request_warm_and_a_switch_of_speed_earns_noth
     r.advance(60_000);
     r.up.push_credential_rule(A, "/v1/messages", fast_read_back());
     let kept = r.observe_with("main", &fast).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     let mut on_fast = RollupRow::key(
         0,
@@ -3992,6 +4005,7 @@ async fn a_fast_probe_keeps_a_fast_request_warm_and_a_switch_of_speed_earns_noth
     assert_eq!(r.view("main").probes_today, 2);
     r.advance(60_000);
     let switched = r.observe_with("main", &opus_body()).await;
+    r.engine.flush_persisted().await;
     // The next probe's delta reaches the ledger behind any credit the switched request earned.
     r.advance(270_000);
     r.step().await;
@@ -4019,6 +4033,7 @@ async fn a_request_asked_fast_and_served_standard_is_kept_warm() {
     r.advance(60_000);
     r.up.push_credential_rule(A, "/v1/messages", warm_answer());
     let kept = r.observe_with("main", &fast).await;
+    r.engine.flush_persisted().await;
     rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     assert!(row(&r, &kept).await.kept_warm);
 }
@@ -4065,6 +4080,7 @@ async fn a_kept_warm_request_on_an_unpriced_model_counts_and_its_recipe_keeps_pr
     assert_eq!(r.view("main").probes_today, 1);
     r.advance(60_000);
     let second = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     let credit = inference_rows(&rows);
     assert_eq!(
@@ -4259,6 +4275,7 @@ async fn a_request_that_failed_over_earns_no_credit_from_the_probes_account() {
     r.up.push_credential_rule(A, "/v1/messages", warm_answer());
     let here = r.observe_with("main", &body).await;
     assert_eq!(r.view("main").account_id.as_deref(), Some("a"));
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     let credit = inference_rows(&rows);
     assert_eq!(
@@ -4314,6 +4331,7 @@ async fn the_credit_follows_only_a_re_arming_request() {
     );
     r.up.push_credential_rule(A, "/v1/messages", warm_answer());
     let credited = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     assert!(
         row(&r, &credited).await.kept_warm,
@@ -4358,6 +4376,7 @@ async fn a_request_kept_warm_on_a_plan_funded_account_is_credited() {
     r.advance(60_000);
     r.up.push_credential_rule(OAUTH_SECRET, "/v1/messages", warm_answer());
     let kept = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     let credit = inference_rows(&rows);
     assert_eq!(
@@ -4464,6 +4483,7 @@ async fn a_usage_based_seats_kept_warm_credit_files_under_no_tier_as_its_request
     r.advance(60_000);
     r.up.push_credential_rule(OAUTH_SECRET, "/v1/messages", warm_answer());
     let kept = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     assert!(row(&r, &kept).await.kept_warm);
     let credit = rows
@@ -4530,6 +4550,7 @@ async fn a_credit_keys_its_requests_tier_and_band() {
     r.advance_attended(60_000).await;
     r.up.push_credential_rule(OAUTH_SECRET, "/v1/messages", warm_answer());
     let kept = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     assert!(row(&r, &kept).await.kept_warm);
     let long = r.pricing.in_force(r.now()).models[HAIKU]
@@ -4569,6 +4590,7 @@ async fn a_credit_files_under_its_requests_tier_while_the_stored_term_names_a_ti
     r.advance(60_000);
     r.up.push_credential_rule(OAUTH_SECRET, "/v1/messages", warm_answer());
     let kept = r.observe_with("main", &body).await;
+    r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| inference_rows(rows).kept_warm_requests == 1).await;
     assert!(row(&r, &kept).await.kept_warm);
     let credit = rows
@@ -4644,6 +4666,7 @@ async fn a_credit_answered_across_a_revision_boundary_files_at_its_requests_arri
         .await
         .unwrap();
     r.pump(Some(&id)).await;
+    r.engine.flush_persisted().await;
     assert_eq!(
         (
             r.pricing.in_force(received).band_of(HAIKU, PROMPT),

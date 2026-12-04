@@ -487,9 +487,11 @@ wasted probe files beside its own cost row, in the hour the relay received the p
 (the kind of the account that served it, whether that account is a usage-based seat, the speed its answer reported and
 whether its answer reported overage in use), so the wasted part of the probes' figure, read in the chosen week, is the
 plan-funded probes' waste against their own cost. `probes_skipped` counts a due probe a gate or a lapsed entry withheld
-rather than sending, for example because a cooldown already held the recipe. `probes_held` counts a probe the router
-refused with `503 ledger_behind` while its ledger caught up and sent again, outside the failed probes since no account
-answered it.
+rather than sending, for example because a cooldown already held the recipe. A probe that a gate withheld and a
+kept-warm credit reach these figures with the next save of the engine's state, up to 30 seconds later, as a wasted probe
+does. None of the three arrives while saves fail, and an unclean stop between that save and the ledger's write loses the
+row. `probes_held` counts a probe the router refused with `503 ledger_behind` while its ledger caught up and sent again,
+outside the failed probes since no account answered it.
 
 `GET /admin/keepalive/overview` sums these over the 24 whole hours before the current hour and the current hour so far
 into `probes_24h` (`failed`, `held`, `ok`, `plan_ok`, `skipped`, `unsent_failed`, where `plan_ok` lies inside `ok` and
