@@ -332,7 +332,8 @@ export interface FeatureAccountOption {
   label: string;
 }
 
-/** What a dialog knows of the account list: no read has landed, one landed, or the first read failed. */
+/** What a dialog knows of the account list or of the pool list: no read has landed, one landed, or the first read
+ *  failed. */
 export type AccountListState = 'failed' | 'landed' | 'waiting';
 
 /** The state of a dialog's read of a list: `failed` the error of a first read that never answered, `list` the read's

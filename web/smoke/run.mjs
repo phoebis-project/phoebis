@@ -12485,15 +12485,17 @@ await forView('/keys', async () => {
     missing: [JSON.stringify(unread)],
   });
 
-  // The outage fails each read of the pools from the first poll on, so the list that the mount read stays drawn
-  // behind a failed read when the dialog opens.
+  // The outage fails each read of the pools from the first poll on, so the list that the mount read stays drawn behind
+  // a failed read when the dialog opens.
   const later = await mount('/keys', { now: CLOCK_ORIGIN });
   const outage = failCalls({ listPools: '/admin/pools' }, 'the pool store is unavailable');
   const polls = countCalls('listPools');
+  let failedReads;
   let kept;
   try {
     tick(5_000);
     await later.settle();
+    failedReads = polls.calls.length;
     kept = await firstOptions(later);
   } finally {
     polls.restore();
@@ -12502,8 +12504,8 @@ await forView('/keys', async () => {
   later.unmount();
   results.push({
     name: "/keys the key dialog's Inherit option names the pool's selection behind a failed later pools read",
-    ok: polls.calls.length > 0 && kept?.[0] === 'Inherit (studio)',
-    missing: [`listPools failed ${polls.calls.length}`, JSON.stringify(kept ?? null)],
+    ok: failedReads > 0 && kept?.[0] === 'Inherit (studio)',
+    missing: [`listPools failed ${failedReads}`, JSON.stringify(kept ?? null)],
   });
 });
 await forView('/keys', async () => {
