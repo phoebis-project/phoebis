@@ -3459,9 +3459,33 @@ await forView('/', async () => {
   });
   lost.unmount();
 });
+// The shell draws its drawer on a narrow window alone, which the harness's stand-in of the media query never answers.
+const narrowWindow = () => {
+  const { matchMedia } = window;
+  const changes = new Set();
+  let narrow = true;
+  window.matchMedia = (query) =>
+    query === '(max-width: 900px)'
+      ? {
+          get matches() {
+            return narrow;
+          },
+          addEventListener: (_type, listener) => changes.add(listener),
+          removeEventListener: (_type, listener) => changes.delete(listener),
+        }
+      : matchMedia(query);
+  return {
+    restore: () => {
+      window.matchMedia = matchMedia;
+    },
+    widen: () => {
+      narrow = false;
+      for (const listener of changes) listener();
+    },
+  };
+};
 await forView('/', async () => {
-  // The navigation drawer of a narrow window: its toggle names the drawer and its state, and Escape from a link inside
-  // the drawer closes it onto the toggle.
+  const narrow = narrowWindow();
   const page = await mount('/', { now: CLOCK_ORIGIN });
   const toggle = page.container.querySelector('button.topbar__menu');
   const drawer = page.container.querySelector('aside.sidebar');
@@ -3474,6 +3498,7 @@ await forView('/', async () => {
   await page.settle(100);
   const closed = read();
   page.unmount();
+  narrow.restore();
   results.push({
     name: '/ the navigation toggle names its drawer and says whether it is open, and Escape inside the drawer closes it onto the toggle',
     ok: opened.controls && opened.expanded === 'true' && opened.open && JSON.stringify(closed) === JSON.stringify({ expanded: 'false', focus: true, open: false }),
@@ -15036,6 +15061,7 @@ m.unmount();
 // The navigation drawer of a narrow window over the open details of a request, which close on Escape too: one Escape
 // closes the drawer alone.
 await forView('/requests', async () => {
+  const narrow = narrowWindow();
   const page = await mount(`/requests/${laptopRow.id}`);
   await page.settle(300);
   const details = () => page.container.querySelector('aside.drawer') !== null;
@@ -15047,10 +15073,34 @@ await forView('/requests', async () => {
   await page.settle(100);
   const after = { details: details(), navigation: page.container.querySelector('.shell.nav-open') !== null };
   page.unmount();
+  narrow.restore();
   results.push({
     name: '/requests one Escape over the open details of a request closes the navigation drawer and leaves the details open',
     ok: before && JSON.stringify(after) === JSON.stringify({ details: true, navigation: false }),
     missing: [`details open before ${before}`, JSON.stringify(after)],
+  });
+});
+// The details open first, since a navigation closes the drawer.
+await forView('/requests', async () => {
+  const narrow = narrowWindow();
+  const page = await mount(`/requests/${laptopRow.id}`);
+  await page.settle(300);
+  const details = () => page.container.querySelector('aside.drawer') !== null;
+  const before = details();
+  page.container.querySelector('button.topbar__menu')?.click();
+  await page.settle(100);
+  const opened = page.container.querySelector('.shell.nav-open') !== null;
+  narrow.widen();
+  await page.settle(100);
+  pressKey('Escape');
+  await page.settle(100);
+  const after = details();
+  page.unmount();
+  narrow.restore();
+  results.push({
+    name: '/requests one Escape closes the details of a request where the window turned wide behind an open navigation drawer',
+    ok: before && opened && !after,
+    missing: [`details open before ${before}`, `drawer opened ${opened}`, `details open after the Escape ${after}`],
   });
 });
 

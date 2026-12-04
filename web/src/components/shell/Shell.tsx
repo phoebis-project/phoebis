@@ -54,7 +54,8 @@ export function Shell() {
   const [navOpen, setNavOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!navOpen) return;
+    // The drawer is drawn on a narrow window alone.
+    if (!navOpen || !narrow) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       // The details of a request under the drawer close on the same key at the window.
@@ -64,7 +65,7 @@ export function Shell() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [navOpen]);
+  }, [navOpen, narrow]);
   // A navigation closes the menu in the render that brings the new view.
   const [navFor, setNavFor] = useState(pathname);
   if (navFor !== pathname) {
