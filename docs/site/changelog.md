@@ -169,6 +169,10 @@ the first release, 0.1.0.
   version that is no release, such as a prerelease build's, where 0.1.0 and 0.2.0 wrote the version's own text. The warn
   line of a chain contradiction still names the version, and the versions that are no release share one line per hour. A
   query or an alert on the series of such a version reads `other` instead.
+- An upstream answer coded with zstd that ends inside its frame no longer passes as a whole answer. The relay ends such
+  a streamed answer with an error and files it as `stream_undecodable`, where the releases 0.1.0 and 0.2.0 filed
+  `stream_incomplete` or the head's own outcome, and it answers `502 upstream_undecodable` for such an error answer,
+  where the releases forwarded the part that had arrived under the upstream's status.
 
 ## 0.2.0
 

@@ -245,7 +245,7 @@ enum Sinking<S: Write + Send + 'static> {
     Deflate(flate2::write::ZlibDecoder<S>),
     Gzip(flate2::write::GzDecoder<S>),
     Identity(S),
-    Zstd(zstd::stream::write::Decoder<'static, S>),
+    Zstd(zstd::stream::zio::Writer<S, zstd::stream::raw::Decoder<'static>>),
 }
 
 pub fn decoder_into<S: Write + Send + 'static>(e: Encoding, sink: S) -> SinkDecoder<S> {
@@ -255,9 +255,10 @@ pub fn decoder_into<S: Write + Send + 'static>(e: Encoding, sink: S) -> SinkDeco
         Encoding::Deflate => Sinking::Deflate(flate2::write::ZlibDecoder::new(sink)),
         Encoding::Brotli => Sinking::Brotli(Box::new(brotli::DecompressorWriter::new(sink, 4096))),
         // Context creation only fails under allocation failure, which is unrecoverable here regardless.
-        Encoding::Zstd => {
-            Sinking::Zstd(zstd::stream::write::Decoder::new(sink).expect("zstd decoder context"))
-        }
+        Encoding::Zstd => Sinking::Zstd(zstd::stream::zio::Writer::new(
+            sink,
+            zstd::stream::raw::Decoder::new().expect("zstd decoder context"),
+        )),
     })
 }
 
@@ -274,7 +275,7 @@ impl<S: Write + Send + 'static> SinkDecoder<S> {
             Sinking::Deflate(writer) => writer.get_mut(),
             Sinking::Gzip(writer) => writer.get_mut(),
             Sinking::Identity(sink) => sink,
-            Sinking::Zstd(writer) => writer.get_mut(),
+            Sinking::Zstd(writer) => writer.writer_mut(),
         }
     }
 
@@ -289,7 +290,7 @@ impl<S: Write + Send + 'static> SinkDecoder<S> {
             Sinking::Deflate(writer) => writer.finish().map_err(undecodable),
             Sinking::Gzip(writer) => writer.finish().map_err(undecodable),
             Sinking::Identity(sink) => Ok(sink),
-            Sinking::Zstd(writer) => Ok(writer.into_inner()),
+            Sinking::Zstd(writer) => Ok(writer.into_inner().0),
         }
     }
 
@@ -311,7 +312,7 @@ impl<S: Write + Send + 'static> SinkDecoder<S> {
             Sinking::Deflate(writer) => writer.try_finish(),
             Sinking::Gzip(writer) => writer.try_finish(),
             Sinking::Identity(_) => Ok(()),
-            Sinking::Zstd(writer) => writer.flush(),
+            Sinking::Zstd(writer) => writer.finish(),
         }
     }
 }
@@ -489,6 +490,15 @@ mod tests {
         let mut decoder = decoder_into(Encoding::Zstd, Vec::new());
         decoder.feed(&compressed).unwrap();
         assert_eq!(decoder.finish().unwrap(), sample);
+    }
+
+    #[test]
+    fn a_zstd_stream_cut_inside_its_frame_fails_at_finish() {
+        let compressed = zstd::stream::encode_all(&sample_bytes()[..], 0).unwrap();
+        let mut decoder = decoder_into(Encoding::Zstd, Vec::new());
+        decoder.feed(&compressed[..compressed.len() - 4]).unwrap();
+        let end = decoder.finish();
+        assert!(matches!(end, Err(TransportError::Decode(_))), "{end:?}");
     }
 
     fn gzip(payload: &[u8]) -> Vec<u8> {
