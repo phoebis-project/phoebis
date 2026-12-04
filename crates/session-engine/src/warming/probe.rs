@@ -499,7 +499,7 @@ impl WarmingState {
         agent_id: &str,
         incarnation: u64,
     ) {
-        // The worker slot comes back to the record the probe started on whatever the fence says. A result
+        // The in-flight flag of the record that the probe started on clears whatever the fence says. A result
         // orphaned on a record that is still alive, by a superseding request or by a discard, would otherwise
         // leave `in_flight` set, and `step` skips an agent that has a probe in flight for good.
         if let Some(warming) = agent_ref(&sessions.entries, key, agent_id)
@@ -984,7 +984,6 @@ pub(crate) fn idle_ends_at(
 mod tests {
     use std::collections::BTreeMap;
 
-    use crate::engine::Inner;
     use crate::sessions::config::SessionCaps;
     use crate::sessions::state::{agent_mut, Agent, Session};
     use crate::warming::agent::AgentWarming;
