@@ -165,6 +165,10 @@ the first release, 0.1.0.
   next fact.
 - Probes that a gate withheld and kept-warm savings reach the Cache warming figures with the engine's next save, up to
   30 seconds later. The metric `phoebis_keepalive_skipped_total` counts such a probe at that save.
+- The label `client_version` of the metric `phoebis_keepalive_chain_contradictions_total` reads `other` for a client
+  version that is no release, such as a prerelease build's, where 0.1.0 and 0.2.0 wrote the version's own text. The warn
+  line of a chain contradiction still names the version, and the versions that are no release share one line per hour. A
+  query or an alert on the series of such a version reads `other` instead.
 
 ## 0.2.0
 

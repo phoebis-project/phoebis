@@ -721,6 +721,34 @@ pub fn user_agent_of(headers: &[(String, String)]) -> Option<String> {
     Some(user_agent_cut(value).to_string())
 }
 
+/// The name of a request that sent no client version.
+const UNKNOWN_VERSION: &str = "unknown";
+
+/// The one subject of each client version that does not read as a release.
+const OTHER_VERSION: &str = "other";
+
+const RELEASE_VERSION_MAX_BYTES: usize = 32;
+
+/// The subject that a client version files under: the version itself where it reads as a release (one to four runs of
+/// ASCII digits joined by single dots, at most 32 bytes), `OTHER_VERSION` for any other text and `UNKNOWN_VERSION` for
+/// a request that sent none. The version is the caller's own user agent, so each record and each metric series that
+/// is keyed by it takes this subject, which holds each label to at most 32 bytes of digits and dots and files every
+/// other text under one subject.
+pub fn version_subject(version: Option<&str>) -> &str {
+    match version {
+        None => UNKNOWN_VERSION,
+        Some(v)
+            if v.len() <= RELEASE_VERSION_MAX_BYTES
+                && v.split('.').count() <= 4
+                && v.split('.')
+                    .all(|run| !run.is_empty() && run.bytes().all(|b| b.is_ascii_digit())) =>
+        {
+            v
+        }
+        Some(_) => OTHER_VERSION,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

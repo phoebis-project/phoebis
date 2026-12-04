@@ -285,10 +285,12 @@ request after an interrupted turn counts though it holds neither of the last two
 boundaries of main's previous admitted request nor its deepest marked one while its answer read at least nine tenths of
 that request's prompt from the cache contradicts the router's chain model. The router logs it at warn once per client
 version per hour, naming the version, the session and the two token counts, counts each one in
-`phoebis_keepalive_chain_contradictions_total` by client version, and changes no return counter and no recipe for it.
-The watch compares against the prompt of main's last turn that it marked or the keepalive followed, so a request refused
-at its arrival on a keepalive-off pool or from a key without the `keepalive` permission leaves that prompt in place
-unless the watch marked it, and a session whose requests were all refused that way has no prompt and marks nothing.
+`phoebis_keepalive_chain_contradictions_total` by client version, and changes no return counter and no recipe for it. A
+version that reads as a release, up to four runs of digits joined by dots, counts under its own text and prints at most
+one line per hour. Each other version counts under `other`, and those versions share one line per hour. The watch
+compares against the prompt of main's last turn that it marked or the keepalive followed, so a request refused at its
+arrival on a keepalive-off pool or from a key without the `keepalive` permission leaves that prompt in place unless the
+watch marked it, and a session whose requests were all refused that way has no prompt and marks nothing.
 
 The ten buckets run 0 to 5, 5 to 15, 15 to 30 and 30 to 60 minutes, then 1 to 2, 2 to 4, 4 to 8, 8 to 16 and 16 to 32
 hours, and above. Windows are counted whether or not a recipe is retained, so one that outlives the idle window still

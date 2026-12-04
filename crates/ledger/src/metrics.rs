@@ -282,7 +282,9 @@ impl Metrics {
         );
     }
 
-    /// One contradiction between the keepalive engine's chain model and the upstream's cache, per client version.
+    /// One contradiction between the keepalive engine's chain model and the upstream's cache, per filed client version:
+    /// the caller hands the subject of `phoebis_bus::version_subject`, so a version that is no release adds no series
+    /// of its own.
     pub fn observe_chain_contradiction(&self, client_version: &str) {
         self.add(
             Family::KeepaliveChainContradictionsTotal,

@@ -30,8 +30,8 @@ pub(crate) struct WarmingState {
     /// The marks by request id, inserted before the arrival's refusals and taken at the completion before the
     /// `pending` lookup, a mark older than an hour dropped at the next insert. Never saved.
     pub contradiction_marks: HashMap<String, ChainMark>,
-    /// The instant of the last contradiction line per client version, so one prints per version per hour. An entry an
-    /// hour old or older leaves at the next contradiction.
+    /// The instant of the last contradiction line per filed client version, so one prints per filed version per hour.
+    /// An entry an hour old or older leaves at the next contradiction.
     pub chain_warned: HashMap<String, i64>,
     #[cfg(any(test, feature = "debug-hooks"))]
     pub reasons: BTreeMap<Reason, u64>,

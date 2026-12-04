@@ -728,8 +728,8 @@ impl Engine {
 
     /// The chain watch: a marked request whose completion read the cache at or above `CHAIN_CONTRADICTION_COVERAGE` of
     /// the previous main prompt contradicts the router's chain model, since the upstream read as a continuation what
-    /// the chain called a new prefix. Every contradiction counts, one line per client version per hour names it, and
-    /// the completion's own prompt becomes the one the next mark reads.
+    /// the chain called a new prefix. Every contradiction counts, one line per filed client version per hour names it
+    /// with the version that the request sent, and the completion's own prompt becomes the one the next mark reads.
     fn read_chain_mark(
         &self,
         inner: &mut Inner,
@@ -743,9 +743,10 @@ impl Engine {
             .and_then(|u| u.cache_read_tokens)
             .unwrap_or(0);
         if read as f64 >= mark.previous_prompt as f64 * CHAIN_CONTRADICTION_COVERAGE {
-            let version = complete.client_version.as_deref().unwrap_or("unknown");
-            self.parts.metrics.observe_chain_contradiction(version);
-            if inner.warming.note_chain_warning(version, now) {
+            let subject = phoebis_bus::version_subject(complete.client_version.as_deref());
+            self.parts.metrics.observe_chain_contradiction(subject);
+            if inner.warming.note_chain_warning(subject, now) {
+                let version = complete.client_version.as_deref().unwrap_or("unknown");
                 tracing::warn!(
                     client_version = %version,
                     session = %mark.session.1,

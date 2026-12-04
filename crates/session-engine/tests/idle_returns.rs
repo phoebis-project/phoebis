@@ -1100,6 +1100,31 @@ async fn another_client_version_logs_its_own_contradiction() {
     assert!(text.contains("client_version=2.1.310"), "{text}");
 }
 
+#[tokio::test]
+async fn a_contradiction_under_a_version_that_is_no_release_files_under_other() {
+    let r = rig(RigSpec::default()).await;
+    let captured = Captured::default();
+    let _log = install(&captured);
+    first_turn(&r);
+    r.advance(MINUTE);
+    arrive(&r, "moved", "main", &conversation(1), |_| {});
+    answer(&r, "moved", VERSION, reading(1_800));
+    r.advance(MINUTE);
+    arrive(&r, "moved again", "main", &conversation(2), |_| {});
+    answer(&r, "moved again", "2.1.310-beta", reading(1_800));
+    r.advance(MINUTE);
+    arrive(&r, "moved once more", "main", &conversation(3), |_| {});
+    answer(&r, "moved once more", "2.1.311-rc.1", reading(1_800));
+    assert_eq!(contradictions(&r), [series(VERSION, 1), series("other", 2)]);
+    let text = captured.text();
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains(WATCH_LINE))
+        .collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[1].contains("client_version=2.1.310-beta"), "{text}");
+}
+
 /// The mark is taken at the arrival before the engine's refusals, so a request whose recipe the engine refuses still
 /// reaches the watch at its completion.
 #[tokio::test]

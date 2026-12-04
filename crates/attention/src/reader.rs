@@ -49,9 +49,6 @@ fn ahead_of(end: i64, lead_days: i64, now: i64) -> (bool, Option<i64>, i64) {
 /// the run's start as far back as the read reaches, which bounds the scan a scrape pays per account.
 pub const REFRESH_RUN_READ: usize = 16;
 
-/// The subject of a drift refusal whose completion names no client version.
-const UNKNOWN_VERSION: &str = "unknown";
-
 /// The subject of the parked records served under no pool; no pool id can read `-`.
 const NO_POOL: &str = "-";
 
@@ -61,15 +58,9 @@ const KEEPALIVE: &str = "keepalive";
 /// The feature CA's subject, the key its warning line names in the router's commands too.
 pub const FEATURE_CA: &str = "features.ca";
 
-/// The subject of a drift refusal whose version does not read as a release, so a malformed or oversized label shares
-/// one series.
-const OTHER_VERSION: &str = "other";
-
 /// The most client versions the drift record holds. The version is the client's own user agent, so without a cap a
 /// caller sending refused stamps under ever new versions would grow the record and the scrape's series without bound.
 const DRIFT_SUBJECTS: usize = 16;
-
-const RELEASE_VERSION_MAX_BYTES: usize = 32;
 
 /// Declared worst first, so the derived order is the ranking: a pool that serves nothing, a client build refused in
 /// every pool, a writer that cannot persist what the router decides (a degraded ledger also holds budgeted members
@@ -328,7 +319,7 @@ pub(crate) fn observe(state: &mut ReaderState, event: &Event) {
             }
             // A completion that names no version is filed under one name on both paths, so a refusal without a
             // version clears on a relayed client inference without one.
-            let version = drift_subject(c.client_version.as_deref());
+            let version = phoebis_bus::version_subject(c.client_version.as_deref());
             if let Some(trigger) = &c.client_drift {
                 if !state.drift.contains_key(version) && state.drift.len() >= DRIFT_SUBJECTS {
                     evict_drift(&mut state.drift);
@@ -362,23 +353,6 @@ pub(crate) fn observe(state: &mut ReaderState, event: &Event) {
         | Event::RequestObserved(_)
         | Event::ResponseChunk(_)
         | Event::ResponseHead(_) => {}
-    }
-}
-
-/// The drift subject a completion files under: the version when it reads as a release (one to four runs of ASCII
-/// digits joined by single dots, at most 32 bytes), else one fixed subject, since the label is client-controlled.
-fn drift_subject(version: Option<&str>) -> &str {
-    match version {
-        None => UNKNOWN_VERSION,
-        Some(v)
-            if v.len() <= RELEASE_VERSION_MAX_BYTES
-                && v.split('.').count() <= 4
-                && v.split('.')
-                    .all(|run| !run.is_empty() && run.bytes().all(|b| b.is_ascii_digit())) =>
-        {
-            v
-        }
-        Some(_) => OTHER_VERSION,
     }
 }
 

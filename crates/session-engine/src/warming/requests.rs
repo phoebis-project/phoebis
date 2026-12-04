@@ -847,9 +847,9 @@ impl WarmingState {
         self.contradiction_marks.remove(request_id)
     }
 
-    /// Whether a contradiction under the client version `version` prints its line at `now`: one prints per client
-    /// version per hour. The entries an hour old or older leave ahead of the read, which honors an entry for its hour
-    /// alone, so the map keeps the versions of the last hour.
+    /// Whether a contradiction under the filed client version `version` prints its line at `now`: one prints per filed
+    /// client version per hour. The entries an hour old or older leave ahead of the read, which honors an entry for its
+    /// hour alone, so the map keeps the versions of the last hour.
     pub(crate) fn note_chain_warning(&mut self, version: &str, now: i64) -> bool {
         self.chain_warned.retain(|_, at| now - *at < ONE_HOUR_MS);
         let printed = self
