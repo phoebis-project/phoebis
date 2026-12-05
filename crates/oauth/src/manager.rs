@@ -478,7 +478,7 @@ impl CredentialManager {
     }
 
     /// Drops the account's cached bundle, the refusal recorded against the replaced credential and the refresh backoff
-    /// of the earlier sign-in, so a credential committed from outside the manager (a pairing, a disconnect) is served
+    /// armed before this call, so a credential committed from outside the manager (a pairing, a disconnect) is served
     /// on the next call and inherits none of them. The slot it inserts for an id with none moves the epoch under a
     /// read of the id that is out, so that read does not cache the credential the pairing replaced.
     pub fn invalidate(&self, account_id: &str) {
