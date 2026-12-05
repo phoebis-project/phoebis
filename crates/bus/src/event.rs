@@ -527,7 +527,7 @@ pub struct RequestComplete {
     pub ttfc_ms: Option<i64>,
     pub error_code: Option<String>,
     pub client_drift: Option<String>,
-    /// The item a `client_contract` refusal named, `None` for every other request.
+    /// The item or the header fault a `client_contract` refusal named, `None` for every other request.
     pub client_contract: Option<String>,
     pub client_version: Option<String>,
     pub response_bytes: Option<u64>,

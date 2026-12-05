@@ -50,8 +50,8 @@ pub struct RequestRecord {
     /// The kind a client-drift refusal answered with, whether or not the refusal reached an account: `hash` or
     /// `version_suffix`. `None` for a request that never tripped either self-check.
     pub client_drift: Option<String>,
-    /// The item a `client_contract` refusal named, one of the six words of the contract, and `None` for every other
-    /// request and on a row from before the column.
+    /// The item or the header fault a `client_contract` refusal named, and `None` for every other request and on a row
+    /// from before the column.
     pub client_contract: Option<String>,
     pub kept_warm: bool,
     pub bodies_captured: bool,

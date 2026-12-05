@@ -91,8 +91,8 @@ pub fn outbound_headers(
     let mut merged = beta_list.map(|value| betas(&value, kind, inject_betas, drop_betas));
     let mut out: Vec<(String, String)> = Vec::with_capacity(sent.len() + 3);
     let mut injected: Vec<Injected> = Vec::new();
-    // A caller may write the same line twice: hyper keeps one value in its map, but the recorded head holds
-    // both lines, and a slot whose value the relay owns would then be written twice upstream.
+    // A caller may write the same line twice, and hyper's map and the recorded head both hold each line, so a slot
+    // whose value the relay owns would be written twice upstream.
     let (mut saw_app, mut saw_beta, mut saw_credential, mut saw_host, mut saw_length) =
         (false, false, false, false, false);
     let mut saw_connection = false;

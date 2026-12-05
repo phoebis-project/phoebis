@@ -59,7 +59,9 @@ pub enum AttributionLine {
 }
 
 /// The gateway hint headers, each optional, read the way `identify` reads an identifier: bounded and
-/// charset-checked, a malformed value absent rather than refused.
+/// charset-checked, a malformed value absent rather than refused. The contract refuses a request that repeats the agent
+/// type, a compaction hint, the prompt id or the request class, or sends one with a value that is not visible ASCII,
+/// behind this read, so no such request travels.
 pub struct ClientHints {
     pub agent_type: Option<String>,
     /// `anthropic-beta` carries `auto-mode-classifier-2026-07-16`, on any of its lines.

@@ -116,9 +116,9 @@ pub enum RelayError {
     #[error("request body carries a billing hash this build's rules do not reproduce ({})", .kind.as_str())]
     ClientDrift { kind: DriftKind, resumed: bool },
     /// A Claude Code request carries a header that takes one value more than once, or with a value that is not
-    /// visible ASCII. Each reader of the router takes the first line and reads such a value as absent, so the contract
-    /// refuses the request rather than let the router read it apart from what it carries. Code `client_contract`, with
-    /// a message that names the header.
+    /// visible ASCII. The hints, the ids and the client's class read the first line and read such a value as absent, so
+    /// the contract refuses the request rather than let the router read it apart from what it carries. Code
+    /// `client_contract`, with a message that names the header.
     #[error(
         "the request's {header} header is repeated or holds a value that is not visible ASCII"
     )]

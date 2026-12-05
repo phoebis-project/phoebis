@@ -111,7 +111,7 @@ named before any other fault of a condition.
 | `agent_type` | The `x-claude-code-agent-type` hint, absent where the request carries none or its value is not 1 to 256 bytes of ASCII letters, digits and `-./:_` | `absent`, `equals`, `matches` |
 | `body` | The value at a path into the parsed body, the grammar below | `absent`, `equals`, `gt`, `lt`, `matches`, `present` |
 | `client` | The client class read off the user agent, `claude-code/<entrypoint>` or `other` ([Clients](routing.md#clients)) | `equals`, `matches` |
-| `header` | The header `name` names, read from each line that the request carries under that name, a UTF-8 value outside visible ASCII read as its text. `present` holds where one line stands and `absent` where none does, and `equals` and `matches` hold where one line's value passes | `absent`, `equals`, `matches`, `present` |
+| `header` | The header `name` names, read from each line that the request carries under that name. A line whose value is not UTF-8 is skipped. A UTF-8 value outside visible ASCII reads as its text, except on a request with a chunked body or with a head of more than 64 lines or 64 KiB and on each later request of its connection, where the line is skipped and the relay forwards the request without it. `present` holds where one line stands and `absent` where none does, and `equals` and `matches` hold where one line's value passes | `absent`, `equals`, `matches`, `present` |
 | `kind` | `inference` or `count_tokens` | `equals` |
 | `message` | The text blocks of the entries a selector picks out of `messages`, the selectors below | `matches` |
 | `model` | The canonical model the request is routed under, an undated id resolved to its dated snapshot ([Catalogs](routing.md#catalogs)) | `equals`, `matches` |

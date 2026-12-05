@@ -810,3 +810,20 @@ async fn a_request_whose_agent_type_is_not_visible_ascii_is_refused_by_the_contr
     assert!(up.requests().is_empty());
     up.shutdown().await;
 }
+
+/// Each reader of the router takes a tab as visible ASCII, so one agent-type line that holds one reads as any value
+/// that is no identifier does and travels.
+#[tokio::test]
+async fn an_agent_type_with_a_tab_in_its_value_passes_the_contract() {
+    let up = upstream().await;
+    let (h, mut sub) = observing(&up, &[oauth("a", A, 0)]).await;
+    let mut req = marked(FixtureKind::OauthFirstParty, Some("main"), false);
+    set_header(&mut req, "x-claude-code-agent-type", "gen\teral");
+    let answer = send(&h, &mut sub, req).await;
+    assert_eq!(
+        (answer.status, answer.complete().client_contract.as_deref()),
+        (200, None)
+    );
+    assert_eq!(up.requests().len(), 1);
+    up.shutdown().await;
+}

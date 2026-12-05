@@ -1938,11 +1938,11 @@ impl Relay {
         // is chosen. The gate answered any other client before the body was read, so no class is judged here. After
         // resolve, so a refused model is answered first, and before the drift checks, so a missing line is never a
         // drift. Every kind is judged for the version and the session header, and an inference request for the
-        // other five items too. Behind the items every kind is judged for the headers that take one value: each reader
-        // above takes a header's first line and reads a value outside visible ASCII as absent, so a request that
-        // repeats such a header or sends such a value is refused rather than relayed under facts read apart from what
-        // it carries. Standing behind each earlier refusal, the check leaves the code of each request that one of them
-        // refuses.
+        // other five items too. Behind the items every kind is judged for the headers that take one value: the hints,
+        // the ids and the client's class above read a header's first line and read a value outside visible ASCII as
+        // absent, so a request that repeats such a header or sends such a value is refused rather than relayed under
+        // facts read apart from what it carries. Standing behind each earlier refusal, the check leaves the code of
+        // each request that one of them refuses.
         let breach = contract_gap(
             &parts.headers,
             &identity,

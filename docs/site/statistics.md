@@ -143,21 +143,21 @@ the request runtime, so a slow analytics query never delays proxy traffic.
 ## Refused requests
 
 The ledger flags a request the router refused before any account was asked, for the client's or a policy's cause: a
-missing, malformed or doubled key header, a refused key, a client outside Claude Code, a client drift or a missing
-header the contract requires, a guardrail block, a malformed, incomplete, late or oversized body, an unsupported
-encoding, an unknown route or method, and a model the key does not allow, one the body lacks or one that is not a usable
-model name, never a keepalive probe. The router's own refusals stay in the figures, `account_canceled`,
-`accounts_unavailable`, `body_budget_exhausted`, `key_body_reads`, `ledger_behind` and `router_unavailable`, and so does
-every outcome after an account was asked. The hourly row counts a flagged request in a map by error code and in no
-request, outcome, cache, latency or error figure, nor in the slow-down's held count or held time, so every reader of the
-rollups, the Dashboard, the Analytics views, the pool cards and the key usage, leaves them out without a rule of its
-own, and the scrape's request counter skips a flagged request by a rule of its own. The refused requests show on the
-Dashboard's Refused tile, the Analytics view's Refused column and "Refusals by code" card, the Guardrails card for a
-block, the Requests view and a session's request list, and in `phoebis_refusals_total` ([Metrics](#metrics)). A
-guardrail block (kind `guardrail`, code `guardrail_blocked`), a client drift, a contract refusal, and a key or model
-refusal the router makes at selection, for a request admitted under an older registry, each also write a `refused`
-decision row beside the request row, which the routing log lists ([Routing log](console.md#routing-log)), and every
-other refusal above stays on the request row alone, the relay's own `model_not_allowed` among them.
+missing, malformed or doubled key header, a refused key, a client outside Claude Code, a client drift or a contract
+refusal, a guardrail block, a malformed, incomplete, late or oversized body, an unsupported encoding, an unknown route
+or method, and a model the key does not allow, one the body lacks or one that is not a usable model name, never a
+keepalive probe. The router's own refusals stay in the figures, `account_canceled`, `accounts_unavailable`,
+`body_budget_exhausted`, `key_body_reads`, `ledger_behind` and `router_unavailable`, and so does every outcome after an
+account was asked. The hourly row counts a flagged request in a map by error code and in no request, outcome, cache,
+latency or error figure, nor in the slow-down's held count or held time, so every reader of the rollups, the Dashboard,
+the Analytics views, the pool cards and the key usage, leaves them out without a rule of its own, and the scrape's
+request counter skips a flagged request by a rule of its own. The refused requests show on the Dashboard's Refused tile,
+the Analytics view's Refused column and "Refusals by code" card, the Guardrails card for a block, the Requests view and
+a session's request list, and in `phoebis_refusals_total` ([Metrics](#metrics)). A guardrail block (kind `guardrail`,
+code `guardrail_blocked`), a client drift, a contract refusal, and a key or model refusal the router makes at selection,
+for a request admitted under an older registry, each also write a `refused` decision row beside the request row, which
+the routing log lists ([Routing log](console.md#routing-log)), and every other refusal above stays on the request row
+alone, the relay's own `model_not_allowed` among them.
 
 An upstream's refusal is a served request: the serving attempt records the answer's `stop_reason` `refusal` with the
 `refusal_category` and the recommended model its `stop_details` named, the request's outcome stays `succeeded`, and the
