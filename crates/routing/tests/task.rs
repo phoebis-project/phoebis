@@ -13953,7 +13953,7 @@ async fn a_poll_that_writes_no_drop_clears_the_figure_a_head_found() {
 }
 
 #[tokio::test]
-async fn a_fall_that_a_poll_reads_first_writes_its_event_at_the_next_poll_with_the_pairs_change() {
+async fn a_profile_read_that_left_after_a_fall_lets_the_next_poll_write_it_with_the_pairs_change() {
     use phoebis_routing::RouterEvent;
     let store = seeded_oauth(&["a"]);
     with_tier(&store, "a");

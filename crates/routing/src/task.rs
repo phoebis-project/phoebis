@@ -1655,7 +1655,7 @@ pub struct ProbeHolds {
     pub budgets: Vec<(String, String)>,
     /// The accounts whose usage credits block the fast lane.
     pub credits: Vec<String>,
-    /// The accounts whose overage hold stands at the task's clock.
+    /// The accounts whose overage evidence stands at the task's clock, under each overage policy of their pools.
     pub overage: Vec<String>,
     /// The usage-based seats at their spend cap.
     pub spent: Vec<String>,
@@ -2031,10 +2031,10 @@ impl RouterHandle {
         self.ask(|reply| Command::PinsByPool { reply }).await
     }
     /// What the selector's tests read against a probe at the task's clock: the pool members whose spend rows refuse
-    /// them, the accounts whose usage credits block the fast lane, the accounts whose overage hold stands, the
-    /// usage-based seats at their spend cap and the plan windows that read spent, each list sorted. The selector itself
-    /// passes a probe on a spent plan window, which the keepalive gate holds. One ask for the five, so a keepalive tick
-    /// queues no command per recipe.
+    /// them, the accounts whose usage credits block the fast lane, the accounts whose overage evidence stands under
+    /// each overage policy of their pools, the usage-based seats at their spend cap and the plan windows that read
+    /// spent, each list sorted. The selector itself passes a probe on a spent plan window, which the keepalive gate
+    /// holds. One ask for the five, so a keepalive tick queues no command per recipe.
     pub async fn probe_holds(&self) -> Result<ProbeHolds, RouterGone> {
         self.ask(|reply| Command::ProbeHolds { reply }).await
     }
@@ -4034,6 +4034,7 @@ impl Task {
                             .push((member.pool_id.clone(), member.account_id.clone()));
                     }
                 }
+                // `RoutingState::overages` answers the list sorted, and the filter keeps that order.
                 holds.overage = self
                     .state
                     .overages()
@@ -4068,7 +4069,6 @@ impl Task {
                 }
                 holds.budgets.sort();
                 holds.credits.sort();
-                holds.overage.sort();
                 holds.spent.sort();
                 holds.spent_windows.sort();
                 let _ = reply.send(holds);
