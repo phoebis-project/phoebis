@@ -18045,7 +18045,7 @@ await forView('/routing-log', async () => {
     // and returns to every kind.
     const page = await mount('/routing-log', { now: CLOCK_ORIGIN });
     const kindsOf = () => new URLSearchParams(page.location().search).get('kinds');
-    const keepalive = ['probe', 'warm_prefix_expired'];
+    const keepalive = ['agent_registered', 'probe', 'warm_prefix_expired'];
     const answer = await api.listRoutingLog({ from: iso(CLOCK_ORIGIN - HOUR), kinds: keepalive, limit: 25, to: iso(CLOCK_ORIGIN) });
     const rest = { address: kindsOf(), chip: chipRead(page, 'kinds') };
     await addFilter(page, 'Kinds');
@@ -18118,7 +18118,7 @@ await forView('/routing-log', async () => {
       name: "/routing-log a link's kinds read as a hand-picked set or a preset, every kind as no chip that a preset narrows, and a repeated kind as no stand-in for a missing one",
       ok:
         JSON.stringify(chips) === JSON.stringify(['kinds: exhausted', 'kinds: model rejected, model permitted', 'kinds: moves and holds', 'kinds: moves and holds']) &&
-        everyChip === 'no kinds chip' && narrowed === 'probe,warm_prefix_expired' && repeatedChip.startsWith('kinds: '),
+        everyChip === 'no kinds chip' && narrowed === 'agent_registered,probe,warm_prefix_expired' && repeatedChip.startsWith('kinds: '),
       missing: [...chips, everyChip, String(narrowed), repeatedChip],
     });
   }
@@ -18343,12 +18343,12 @@ await forView('/routing-log', async () => {
     page.unmount();
   }
   {
-    // The hour that ends two seconds before the story's renewal of req_e88f5d01-967, on the evening before the pinned
+    // The hour that ends two seconds before the story's placement of req_96dc9205-f11, on the evening before the pinned
     // clock, holds 25 rows: a full page with no next cursor under Ascending, its first page all rows the table knows.
-    // The renewal is the one row that arrives before the first poll.
-    const id = 'req_e88f5d01-967';
-    const renewal = (await api.listRoutingLog({ from: iso(CLOCK_ORIGIN - 24 * HOUR), limit: 25, request: id, to: iso(CLOCK_ORIGIN) })).rows.find((r) => r.type === 'decision');
-    const t = Date.parse(renewal?.at ?? '');
+    // The placement is the one row that arrives before the first poll.
+    const id = 'req_96dc9205-f11';
+    const placement = (await api.listRoutingLog({ from: iso(CLOCK_ORIGIN - 24 * HOUR), limit: 25, request: id, to: iso(CLOCK_ORIGIN) })).rows.find((r) => r.type === 'decision');
+    const t = Date.parse(placement?.at ?? '');
     const page = await mount('/routing-log?dir=asc', { now: t - 2_000 });
     const listed = { count: barCount(page), rows: trs(page).length };
     await chooseInterval(page, '5 s');
@@ -18362,9 +18362,9 @@ await forView('/routing-log', async () => {
     results.push({
       name: '/routing-log auto reload under Ascending on a full page with no next cursor reads newest first and lands the new row last in the accent tint',
       ok:
-        renewal !== undefined && listed.rows === 25 && listed.count === '25 shown' &&
+        placement !== undefined && listed.rows === 25 && listed.count === '25 shown' &&
         landed.dirs.length > 0 && landed.dirs.every((d) => d === 'desc') && landed.rows === 26 && landed.count === '26 shown' && landed.last === `${id}/1` && landed.isNew && landed.tinted === 1,
-      missing: [renewal ? renewal.at : 'no renewal in the story', JSON.stringify(listed), JSON.stringify(landed)],
+      missing: [placement ? placement.at : 'no placement in the story', JSON.stringify(listed), JSON.stringify(landed)],
     });
     page.unmount();
   }
@@ -20452,6 +20452,7 @@ await forView('/routing-log', async () => {
     const readFields = (e) => Object.keys(e.detail.diff ?? {}).filter((field) => field !== 'secret_replaced' && !(field in POLICY_LABEL));
     const OWN = {
       account_state_changed: ['From', 'To', 'Cause', 'Detail', 'Effect'],
+      agent_registered: ['Key', 'Report'],
       budget_period_ended: ['Previous period', 'Spent', 'Period start'],
       budget_reached: ['Budget', 'Spent', 'Period ends', 'Effect', 'Crossed by'],
       catalog_changed: ['Added', 'Models'],
@@ -20517,7 +20518,7 @@ await forView('/routing-log', async () => {
       window_spent: (e) => ['Window', 'Reading', 'Read from', 'Resets', 'Effect', ...(e.requestId === null ? [] : ['Request'])],
     };
     const EVENT_KINDS = [
-      'account_state_changed', 'budget_period_ended', 'budget_reached', 'catalog_changed', 'cooldown_cleared', 'cooldown_set', 'fast_credits_changed', 'ledger_gap', 'limit_reset_claimed', 'mark_cleared', 'model_permitted', 'model_rejected',
+      'account_state_changed', 'agent_registered', 'budget_period_ended', 'budget_reached', 'catalog_changed', 'cooldown_cleared', 'cooldown_set', 'fast_credits_changed', 'ledger_gap', 'limit_reset_claimed', 'mark_cleared', 'model_permitted', 'model_rejected',
       'overage_ended', 'overage_started', 'pin_created', 'pin_expired', 'pin_migrated', 'pin_released', 'plan_ended', 'plan_restored', 'poll_backoff_ended', 'poll_backoff_started', 'poll_failed',
       'refresh_failed', 'refresh_succeeded', 'refresh_uncertain', 'registry_changed', 'reservation_expired', 'router_started', 'shedding_round', 'slow_down_ended', 'slow_down_started',
       'stream_interrupted', 'warm_prefix_expired', 'wind_down_started', 'window_cleared', 'window_dropped', 'window_reset', 'window_spent',

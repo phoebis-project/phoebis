@@ -126,7 +126,7 @@ export const KIND_PRESETS: readonly KindPreset[] = [
   { label: 'exhaustion and refusals', members: ['exhausted', 'refused', 'window_spent', 'budget_reached', 'stream_interrupted'] },
   { label: 'account state and windows', members: ['account_state_changed', 'window_reset', 'window_cleared', 'window_dropped', 'limit_reset_claimed', 'overage_started', 'overage_ended', 'budget_period_ended', 'fast_credits_changed', 'refresh_failed', 'poll_failed', 'plan_ended', 'plan_restored', 'refresh_succeeded', 'refresh_uncertain'] },
   { label: 'cooldowns and backoff', members: ['cooldown_set', 'cooldown_cleared', 'poll_backoff_started', 'poll_backoff_ended'] },
-  { label: 'keepalive', members: ['probe', 'warm_prefix_expired'] },
+  { label: 'keepalive', members: ['agent_registered', 'probe', 'warm_prefix_expired'] },
   { label: 'registry changes', members: ['registry_changed', 'catalog_changed', 'model_permitted', 'model_rejected'] },
   { label: 'router life cycle', members: ['router_started', 'ledger_gap'] },
 ];
@@ -524,6 +524,8 @@ function eventBy(e: RoutingEvent, page: readonly RoutingLogRow[]): Chip {
   switch (e.kind) {
     case 'account_state_changed':
       return { value: wordOf(CAUSE_WORD, str(d.cause) ?? 'unrecorded') };
+    case 'agent_registered':
+      return { value: words(str(d.event) ?? e.kind) };
     case 'budget_period_ended':
     case 'budget_reached':
       return { value: wordOf(PERIOD_WORD, str(d.period) ?? '') };
@@ -2054,6 +2056,10 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
       add('Cause', text(d.cause, CAUSE_WORD));
       add('Detail', str(d.detail) === null ? null : plain(str(d.detail) ?? ''));
       add('Effect', text(d.to, STATE_EFFECT));
+      break;
+    case 'agent_registered':
+      add('Key', key);
+      add('Report', asSent(d.event));
       break;
     case 'budget_period_ended': {
       add('Previous period', text(d.period));

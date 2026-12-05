@@ -15,6 +15,7 @@ export const DECISION_KIND_LABEL: Record<DecisionKind, string> = {
 /** Every kind of the ledger's events table, in the console's words. */
 export const EVENT_KIND_LABEL: Record<string, string> = {
   account_state_changed: 'account state changed',
+  agent_registered: 'agent registered',
   budget_period_ended: 'budget period ended',
   budget_reached: 'budget reached',
   catalog_changed: 'catalog changed',

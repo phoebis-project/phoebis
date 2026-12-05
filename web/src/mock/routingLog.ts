@@ -18,7 +18,7 @@ import { promptOf } from './catalog';
 import { PRIOR_BURN, bindingOf, ceilingOn, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type Runway } from './fit';
 import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
-import { SESSIONS } from './operations';
+import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, failsOver, holds, inOverageAt, migrationAt, oauthWindows, operatorHoldsAt, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, reachedBudgetsAt, requestById, resentInPlace, seedCooldownRows, stateAt, sweepAfter, type CooldownRow } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
@@ -3504,6 +3504,51 @@ const WEEKLY_RESETS: EventSeed[] = [
 const STUDIO_PLAN_CHANGE: EventSeed = polledDrop('studio', 'seven_day_fable', 0.14, 0.03, resetOf('studio', '7d_fable') - 2 * WEEK, STUDIO_BEFORE_UPGRADE.through);
 
 /**
+ * The registration of the session that a mod registered and that has sent nothing since. No request, pin or report of
+ * the story dates it, so its instant is written: two minutes back, ahead of its mod's last presence report.
+ */
+const REGISTERED_ONLY_AT = NOW - 2 * MINUTE;
+
+/**
+ * The events of agents' first reports. The session engine writes one where a report creates an agent's record, so the
+ * story holds one for main of each session that a companion mod registered and one for each subagent that holds a
+ * record there, and none for a session that no mod registered. Main's event stands at the instant from which the story
+ * holds the session's companion: the session's first row, pin or report under its key's generation, since the mod's
+ * start report registers the session ahead of each of them. The session that has sent nothing since its registration
+ * holds no such instant, so its main's event stands at a written one. A subagent's event stands at the first instant
+ * the story holds for that agent. So each event stands at or ahead of each other row of its agent. A row names the key,
+ * the session and the agent, and leaves the account, the pool and the model out, as the router writes the kind.
+ */
+function registrations(seeds: readonly EventSeed[]): EventSeed[] {
+  // A session that its mod ended reads no companion and keeps the end as its companion's instant.
+  const registered = SESSIONS.filter((s) => !s.historical && (s.companion !== 'none' || s.companionSince !== null));
+  return registered.flatMap((s) => {
+    const recipes = RECIPES.filter((r) => r.keyId === s.keyId && r.sessionId === s.sessionId);
+    const agents = ['main', ...recipes.filter((r) => r.agentId !== 'main').map((r) => r.agentId)];
+    return agents.map((agentId): EventSeed => {
+      const main = agentId === 'main';
+      const own = (id: string | null) => main || id === agentId;
+      const instants = [
+        ...REQUESTS.filter((q) => q.keyId === s.keyId && q.keyGeneration === s.keyGeneration && q.sessionId === s.sessionId && own(q.agentId)).map((q) => q.at),
+        ...seeds.filter((e) => e.keyId === s.keyId && e.sessionId === s.sessionId && own(e.agentId ?? null) && Date.parse(e.at) >= s.keyGeneration).map((e) => e.at),
+        ...s.agentContexts.filter((c) => own(c.agentId)).map((c) => c.pinnedAt),
+        ...recipes.filter((r) => own(r.agentId)).flatMap((r) => [r.lastRequestAt, r.lastProbeAt]),
+        ...(main ? [s.pinnedAt, s.companionSince] : []),
+      ].flatMap((at) => (at === null ? [] : [Date.parse(at)]));
+      return {
+        accountId: null,
+        agentId,
+        at: iso(main && s.lifecycle === 'registered' ? REGISTERED_ONLY_AT : Math.min(...instants)),
+        detail: { agent_id: agentId, event: main ? 'session_start' : 'agent_start', key_id: s.keyId, session_id: s.sessionId },
+        keyId: s.keyId,
+        kind: 'agent_registered',
+        sessionId: s.sessionId,
+      };
+    });
+  });
+}
+
+/**
  * The events beside the decisions: every pin event and model answer the requests' windows hold, the pins the
  * placements created, the cooldowns the attempts' answers set, and the story's own rows, at least one of every kind.
  */
@@ -3749,6 +3794,7 @@ function buildEvents(): RoutingEvent[] {
   // The story's access tokens run eight hours from their refresh.
   const studioRefresh = accountById.get('studio')?.credential.refreshTokenExpiresAt ?? null;
   seeds.push({ accountId: 'studio', at: iso(LATE_EVENT_AT), detail: { access_expires_at: LATE_EVENT_AT + 8 * HOUR, refresh_expires_at: studioRefresh === null ? null : Date.parse(studioRefresh), until: LATE_EVENT_AT + 8 * HOUR }, kind: 'refresh_succeeded' });
+  seeds.push(...registrations(seeds));
   // At one instant the kinds read alphabetically, save that a placement writes the release of the row it replaces
   // before the pin it creates, so the ledger numbers the release first, and that the ledger's mirror records a
   // registry change before the sweep that writes the changed account's state row.
@@ -3765,7 +3811,7 @@ const LATE_EVENT_ID = ROUTING_EVENTS.find((e) => Date.parse(e.at) === LATE_EVENT
 
 /** Every event kind the ledger writes, as the route validates `kinds` against them. */
 const EVENT_KINDS: readonly string[] = [
-  'account_state_changed', 'budget_period_ended', 'budget_reached', 'catalog_changed', 'cooldown_cleared', 'cooldown_set', 'fast_credits_changed', 'ledger_gap', 'limit_reset_claimed', 'mark_cleared', 'model_permitted', 'model_rejected',
+  'account_state_changed', 'agent_registered', 'budget_period_ended', 'budget_reached', 'catalog_changed', 'cooldown_cleared', 'cooldown_set', 'fast_credits_changed', 'ledger_gap', 'limit_reset_claimed', 'mark_cleared', 'model_permitted', 'model_rejected',
   'overage_ended', 'overage_started', 'pin_created', 'pin_expired', 'pin_migrated', 'pin_released', 'plan_ended', 'plan_restored', 'poll_backoff_ended', 'poll_backoff_started', 'poll_failed',
   'refresh_failed', 'refresh_succeeded', 'refresh_uncertain', 'registry_changed', 'reservation_expired', 'router_started', 'shedding_round', 'slow_down_ended', 'slow_down_started',
   'stream_interrupted', 'warm_prefix_expired', 'wind_down_started', 'window_cleared', 'window_dropped', 'window_reset', 'window_spent',

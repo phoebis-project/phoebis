@@ -1435,6 +1435,15 @@ test("a captured drop that changed the plan reads Plan changed, and a captured d
   assert.deepEqual([planChanged(dropOf('seven_day')), planChanged(dropOf('seven_day_fable'))], [[['yes']], []]);
 });
 
+test("a captured agent's first report draws the report's word as its Report pair and on its chip", () => {
+  // A detail built under the console's own wire name passes a route that renames the member, so this case reads the
+  // captured registration of the session s1's main, which its session_start created.
+  const fixture = d.decodeRoutingLogPage(JSON.parse(readFileSync(new URL('./fixtures/routing_log.json', import.meta.url), 'utf8')).body);
+  const row = fixture.rows.find((r) => r.type === 'event' && r.kind === 'agent_registered' && r.sessionId === 's1' && r.agentId === 'main');
+  const report = d.detailPairs(row, NOW, [], PRO, NO_TIERS).filter((p) => p.label === 'Report').map((p) => texts(p.chips));
+  assert.deepEqual([report, read(row).by], [[['session_start']], 'session start']);
+});
+
 test("a round that walked no pin and left one out off the window that fired reads off window as its reason", () => {
   const pin = (o) => ({ agent_id: 'main', burn: null, cold: false, key_id: 'desktop', last_input_tokens: 61_000, marked: false, model: 'claude-opus-5', note: null, per_rewrite: null, planned: null, rewrite: null, runway_ms: null, session_id: 'e3b8d1f6-4a29', skip: 'off_window', ...o });
   const detail = {

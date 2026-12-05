@@ -2092,6 +2092,7 @@ hold can outlast the factor's return. The kinds and what each row records:
 | Event | What it records |
 | --- | --- |
 | account state changed | An account's state moved, with the old state, the new one and who moved it. |
+| agent registered | A companion mod reported an agent of a session for the first time. |
 | budget period ended | A member's budget period closed, with the spend it closed on. |
 | budget reached | A member's spend crossed its budget, so the pool answers exhausted for it until the period ends. |
 | catalog changed | An account's model catalog gained or lost models. |

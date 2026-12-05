@@ -176,7 +176,7 @@ test('every kind belongs to exactly one preset and a preset is exactly its membe
   const members = d.KIND_PRESETS.flatMap((p) => p.members);
   assert.equal(new Set(members).size, members.length, 'no kind stands in two presets');
   assert.deepEqual([...members].sort(), [...d.ALL_KINDS].sort(), 'the presets together are every kind the Kinds list offers');
-  assert.deepEqual(d.KIND_PRESETS.find((p) => p.label === 'keepalive').members, ['probe', 'warm_prefix_expired']);
+  assert.deepEqual(d.KIND_PRESETS.find((p) => p.label === 'keepalive').members, ['agent_registered', 'probe', 'warm_prefix_expired']);
   assert.deepEqual([d.kindWord('probe'), d.kindWord('moved'), d.kindWord('pin_migrated')], ['probe decisions', 'moved', 'pin moved']);
   // A booking the request's end let go belongs to the placement or the move that made it, and a mark to its round.
   assert.deepEqual(['reservation_expired', 'mark_cleared'].map((k) => d.KIND_PRESETS.find((p) => p.members.includes(k))?.label), ['placements and pins', 'moves and holds']);
@@ -205,7 +205,7 @@ test('the Kinds chip names a whole preset, a union of whole presets in the table
 });
 
 test('the Kinds dimension reads its chip through the presets', () => {
-  assert.deepEqual(d.chipsOf(d.ROUTING_LOG_DIMENSIONS, { kinds: ['probe', 'warm_prefix_expired'] }, {}), [{ field: 'kinds', label: 'kinds', mono: false, text: 'kinds: keepalive', title: 'probe decisions, warm prefix expired', values: 'keepalive' }]);
+  assert.deepEqual(d.chipsOf(d.ROUTING_LOG_DIMENSIONS, { kinds: ['agent_registered', 'probe', 'warm_prefix_expired'] }, {}), [{ field: 'kinds', label: 'kinds', mono: false, text: 'kinds: keepalive', title: 'agent registered, probe decisions, warm prefix expired', values: 'keepalive' }]);
 });
 
 // Last in the file, since the DOM globals it sets for React stay set for the rest of the process.
