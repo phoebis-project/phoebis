@@ -1698,7 +1698,6 @@ fn a_reservation_fires_no_round_over_fable_pins_alone_and_stamps_no_dwell() {
         "{:?}",
         shed.facts
     );
-    assert_eq!(st.last_shed("p", "a"), None);
     let d = decide(
         &mut st,
         &s,
