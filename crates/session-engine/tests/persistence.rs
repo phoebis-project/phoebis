@@ -2826,8 +2826,8 @@ async fn a_saved_prior_with_no_end_keeps_its_recipe_at_the_load() {
 }
 
 /// A probe left unanswered at a save settles as wasted after the load, and a due probe the restored recipe withholds
-/// files its skip. Both rows key the client and the user agent of the request the recipe came from, so a restarted
-/// router files neither under the reserved ones.
+/// files its skip. Both rows key the client, the user agent, the request class and the effort of the request the recipe
+/// came from, so a restarted router files none of them under the reserved ones.
 #[tokio::test]
 async fn a_restored_recipes_settlement_and_skip_key_the_client_and_the_user_agent_of_its_request() {
     let mut r = rig(on_disk()).await;
@@ -2835,6 +2835,8 @@ async fn a_restored_recipes_settlement_and_skip_key_the_client_and_the_user_agen
         unreachable!("the rig builds an observation")
     };
     observed.client.class = "claude-code/desk".into();
+    observed.client.request_class = Some("main".into());
+    observed.shape.effort = Some("xhigh".into());
     for (name, value) in &mut observed.headers {
         if name == "user-agent" {
             *value = "claude-cli/2.1.301 (external, desk)".into();
@@ -2902,12 +2904,21 @@ async fn a_restored_recipes_settlement_and_skip_key_the_client_and_the_user_agen
     let keys = |held: fn(&phoebis_ledger::RollupRow) -> bool| {
         rows.iter()
             .filter(|row| held(row))
-            .map(|row| (row.client.clone(), row.user_agent.clone()))
+            .map(|row| {
+                (
+                    row.client.clone(),
+                    row.user_agent.clone(),
+                    row.request_class.clone(),
+                    row.effort.clone(),
+                )
+            })
             .collect::<Vec<_>>()
     };
     let recipe = [(
         "claude-code/desk".to_string(),
         "claude-cli/2.1.301".to_string(),
+        "main".to_string(),
+        "xhigh".to_string(),
     )];
     assert_eq!(
         keys(|row| row.wasted_probes > 0),

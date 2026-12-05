@@ -543,6 +543,13 @@ pub struct KeepaliveDelta {
     /// The user agent of the probe's own request row on a settlement and a skip, and of the credited request on a
     /// credit.
     pub user_agent: Option<String>,
+    /// The request class that the row keys under, of the request that gives `client`: the probe's own request row on a
+    /// settlement and a skip, the credited request on a credit. `None` on a delta built by default and on one whose
+    /// saved charge or saved observation was written ahead of the member, which folds where a request with no class
+    /// does.
+    pub request_class: Option<String>,
+    /// The effort that the row keys under, of the same request, and `None` in the same cases.
+    pub effort: Option<String>,
     /// The request the credit is for, marked `kept_warm` by id.
     pub kept_warm_request_id: Option<String>,
     pub kept_warm_requests: u64,

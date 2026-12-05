@@ -482,18 +482,20 @@ they read warm, booked under the TTL the credited request's own cache evidence s
 prices the saving from the two counts at read time, and the console reads it: the write each count avoided at its TTL's
 rate less the read it paid. The credit row is keyed under the client of the request it credits, so the saving prices
 under that client's regime as the request's own row does. It also files under the account tier of the request's own row,
-the one the router's snapshot holds when the credit is booked. A probe's cost is its own request row's counts priced
-when read. `wasted_probes` counts the probes settled wasted by one of the reasons above, and `wasted_probe_reasons`
-counts them by the reason. `early_return_probes` counts the probes that settled as an early return, apart from the
-wasted ones. The wasted probes' five token counts sit on the hourly rollup beside their count, priced the same way. Each
-wasted probe files beside its own cost row, in the hour the relay received the probe and under the funding that row took
-(the kind of the account that served it, whether that account is a usage-based seat, the speed its answer reported and
-whether its answer reported overage in use), so the wasted part of the probes' figure, read in the chosen week, is the
-plan-funded probes' waste against their own cost. `probes_skipped` counts a due probe a gate or a lapsed entry withheld
-rather than sending, for example because a cooldown already held the recipe. A probe that a gate withheld and a
-kept-warm credit reach these figures with the next save of the engine's state, up to 30 seconds later, as a wasted probe
-does. None of the three arrives while saves fail, and an unclean stop between that save and the ledger's write loses the
-row. `probes_held` counts a probe the router refused with `503 ledger_behind` while its ledger caught up and sent again,
+the one the router's snapshot holds when the credit is booked. The row of a credit, of a skipped probe and of a settled
+probe files under the request class and the effort of its request too: the credited request for a credit, and the
+request that the probe replays for the other two. A probe's cost is its own request row's counts priced when read.
+`wasted_probes` counts the probes settled wasted by one of the reasons above, and `wasted_probe_reasons` counts them by
+the reason. `early_return_probes` counts the probes that settled as an early return, apart from the wasted ones. The
+wasted probes' five token counts sit on the hourly rollup beside their count, priced the same way. Each wasted probe
+files beside its own cost row, in the hour the relay received the probe and under the funding that row took (the kind of
+the account that served it, whether that account is a usage-based seat, the speed its answer reported and whether its
+answer reported overage in use), so the wasted part of the probes' figure, read in the chosen week, is the plan-funded
+probes' waste against their own cost. `probes_skipped` counts a due probe a gate or a lapsed entry withheld rather than
+sending, for example because a cooldown already held the recipe. A probe that a gate withheld and a kept-warm credit
+reach these figures with the next save of the engine's state, up to 30 seconds later, as a wasted probe does. None of
+the three arrives while saves fail, and an unclean stop between that save and the ledger's write loses the row.
+`probes_held` counts a probe the router refused with `503 ledger_behind` while its ledger caught up and sent again,
 outside the failed probes since no account answered it.
 
 `GET /admin/keepalive/overview` sums these over the 24 whole hours before the current hour and the current hour so far

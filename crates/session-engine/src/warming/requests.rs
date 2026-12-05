@@ -160,6 +160,8 @@ impl WarmingState {
                 client: RowClient {
                     client: Some(observed.client.class.clone()),
                     user_agent: user_agent_of(&observed.headers),
+                    request_class: observed.client.request_class.clone(),
+                    effort: observed.shape.effort.clone(),
                 },
             };
             warming.compaction = Some(compaction);
@@ -359,6 +361,8 @@ impl WarmingState {
             dispatched_ms: None,
             funding: AttemptFunding::default(),
             client_label: Some(observed.client.class.clone()),
+            request_class: observed.client.request_class.clone(),
+            effort: observed.shape.effort.clone(),
         });
         warming.body_dirty = true;
         // The mark is retired only by a save at the row's revision, so the new body takes a revision of its own.

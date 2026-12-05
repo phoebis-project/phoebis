@@ -185,6 +185,10 @@ the first release, 0.1.0.
   operator whose start is refused for it restores the file from a backup.
 - The request detail and four more console reads answer one state of the ledger, where a request that landed twice could
   answer one landing's row with the other's attempts.
+- The keepalive's figures (the kept-warm savings, the skipped probes, the wasted probes and the early returns) file
+  under the request class and the effort of their request, so a grouping by request class or by effort places them
+  beside that request's own figures. The figures of the hours before the upgrade stay under no class and no effort, and
+  so do the probe figures of a recipe that the router retained across the upgrade, until its agent's next request.
 
 ## 0.2.0
 

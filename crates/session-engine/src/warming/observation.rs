@@ -107,7 +107,8 @@ pub(crate) struct OpenCompaction {
     pub ttl_ms: i64,
     /// What the previous recipe had proved at the admission, as a turn's observation takes it.
     pub prior: Option<PriorCoverage>,
-    /// The compaction request's own client label and user agent, the ones its kept-warm credit keys.
+    /// The compaction request's own client label, user agent, request class and effort, the ones its kept-warm credit
+    /// keys.
     pub client: RowClient,
 }
 
@@ -128,8 +129,8 @@ pub(crate) struct Answer {
 /// probe it answered has landed. `at` is the credited request's receipt, the instant its row files under, so the credit
 /// sits in that row's hour and revision whenever the answer completes, and `ttl_ms` the TTL its own write would have
 /// taken. `funding` is its serving attempt's, so the credit files under the funding word its request row took, and
-/// `client` its client label and user agent as the relay observed them, so the credit keys its request row's client
-/// and agent and prices under that client's regime.
+/// `client` its client label, user agent, request class and effort as the relay observed them, so the credit keys its
+/// request row's client, agent, class and effort and prices under that client's regime.
 pub(crate) struct Credit {
     pub(crate) at: i64,
     pub(crate) key: SessionKey,
@@ -254,15 +255,21 @@ pub(crate) struct Observation {
     /// The request's client label, whole. Its kept-warm credit keys it, a probe takes it at dispatch for its
     /// settlement, and a skip reads it, since a probe replays this request's headers.
     pub client_label: Option<String>,
+    /// The request's class, which its kept-warm credit, a probe's settlement and a skip key beside `client_label`.
+    pub request_class: Option<String>,
+    /// The effort the request's body asked for, keyed where `request_class` is.
+    pub effort: Option<String>,
 }
 
 impl Observation {
-    /// The client label and `user_agent_of` over the recipe's headers, the pair a row about this request or about a
-    /// probe that replays it keys.
+    /// The client label, `user_agent_of` over the recipe's headers, the request class and the effort: what a row about
+    /// this request or about a probe that replays it keys.
     pub(crate) fn row_client(&self) -> RowClient {
         RowClient {
             client: self.client_label.clone(),
             user_agent: user_agent_of(&self.recipe.headers),
+            request_class: self.request_class.clone(),
+            effort: self.effort.clone(),
         }
     }
 }
@@ -305,8 +312,8 @@ pub(crate) struct ProbeCharge {
     /// counts at the cells and the revision the probe ran at.
     pub at: i64,
     pub band: Band,
-    /// The client and the user agent the probe's own request row keys, off its `ProbeRecord`, so a settlement filed
-    /// after its recipe ended or past a restart keys them too.
+    /// The client, the user agent, the request class and the effort the probe's own request row keys, off its
+    /// `ProbeRecord`, so a settlement filed after its recipe ended or past a restart keys them too.
     pub client: RowClient,
     /// The kind and the class the probe was served under and whether its answer reported overage, as the probe's own
     /// cost row took them, so the waste files under the same funding word whatever the registry holds now.
@@ -343,8 +350,8 @@ pub(crate) struct Skipped {
     /// The kind, the class and the overage of the request the recipe came from, off its observation, so the skip files
     /// under the funding that request ran under.
     pub funding: AttemptFunding,
-    /// The observation's client label and `user_agent_of` over the recipe's headers, the client and the user agent the
-    /// withheld probe's own request row would have keyed.
+    /// The observation's client label, `user_agent_of` over the recipe's headers, request class and effort, the four
+    /// the withheld probe's own request row would have keyed.
     pub client: RowClient,
 }
 

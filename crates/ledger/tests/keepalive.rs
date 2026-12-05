@@ -470,6 +470,51 @@ fn a_kept_warm_credit_folds_under_its_requests_client_and_prices_its_saving_unde
     );
 }
 
+/// A credit delta files under the request class and the effort of the request it credits, so a grouping by either
+/// places the credit beside that request's own row.
+#[test]
+fn a_credit_delta_files_under_the_class_and_the_effort_of_its_request() {
+    let (db, _dir) = common::temp_ledger();
+    let at = 1_700_000_000_000;
+    db.write(|c| {
+        let tx = c.transaction()?;
+        fold_keepalive(
+            &tx,
+            &KeepaliveDelta {
+                kept_warm_requests: 1,
+                kept_warm_5m_tokens: 2_000,
+                request_class: Some("main".into()),
+                effort: Some("xhigh".into()),
+                ..delta(at, "inference")
+            },
+        )?;
+        tx.commit()?;
+        Ok(())
+    })
+    .unwrap();
+    let rows = db
+        .read_blocking(|c| {
+            read_rollups(
+                c,
+                hour_of(at),
+                hour_of(at) + 3_600,
+                &RollupSelect::default(),
+            )
+        })
+        .unwrap();
+    let filed: Vec<(&str, &str, u64)> = rows
+        .iter()
+        .map(|r| {
+            (
+                r.request_class.as_str(),
+                r.effort.as_str(),
+                r.kept_warm_requests,
+            )
+        })
+        .collect();
+    assert_eq!(filed, [("main", "xhigh", 1)]);
+}
+
 #[tokio::test]
 async fn the_writer_lands_a_keepalive_record_in_its_batch() {
     let up = FakeUpstream::start(vec![]).await;

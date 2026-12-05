@@ -31,14 +31,19 @@ pub(crate) struct AttemptFunding {
     pub in_overage: bool,
 }
 
-/// The client label and the user agent a keepalive row keys, as the relay observed them on the request the row
-/// describes. A saved charge flattens it, and a payload written before the pair rode the probe reads each as `None`.
+/// The client label, the user agent, the request class and the effort a keepalive row keys, as the relay observed them
+/// on the request the row describes. A saved charge flattens it, and a payload written ahead of a member reads it as
+/// `None`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct RowClient {
     #[serde(default)]
     pub client: Option<String>,
     #[serde(default)]
     pub user_agent: Option<String>,
+    #[serde(default)]
+    pub request_class: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 /// A probe's estimated cost as the share of the `tier`'s 7-day window at `at` (the band inside the price) under the
@@ -155,6 +160,8 @@ fn delta(
         kind: kind.to_string(),
         client: client.client.as_deref().unwrap_or(UNATTRIBUTED).to_string(),
         user_agent: client.user_agent.clone(),
+        request_class: client.request_class.clone(),
+        effort: client.effort.clone(),
         speed: if fast { Speed::Fast } else { Speed::Standard },
         account_kind: funding.kind,
         usage_based: funding.usage_based,
@@ -370,6 +377,7 @@ mod tests {
                 &RowClient {
                     client: None,
                     user_agent: None,
+                    ..Default::default()
                 },
                 false,
                 AttemptFunding::default(),

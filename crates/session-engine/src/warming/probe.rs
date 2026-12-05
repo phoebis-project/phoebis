@@ -54,8 +54,9 @@ pub(crate) struct ProbeJob {
     /// The agent's entrypoint at dispatch, which the probe's headers carry, so the probe settles under the regime it
     /// was sent with even when the agent observes another before it lands.
     pub entrypoint: Option<String>,
-    /// The observation's client label and user agent at dispatch, taken beside `entrypoint` for the same reason: the
-    /// probe's own request row keys the client of the headers it replays, and its settlement keys that client too.
+    /// The observation's client label, user agent, request class and effort at dispatch, taken beside `entrypoint` for
+    /// the same reason: the probe's own request row keys the client of the headers it replays and the class and the
+    /// effort of the request it replays, and its settlement keys them too.
     pub client: RowClient,
     pub recipe: Recipe,
     pub expected: u64,
@@ -1114,6 +1115,8 @@ mod tests {
             dispatched_ms: None,
             funding: AttemptFunding::default(),
             client_label: None,
+            request_class: None,
+            effort: None,
         });
         let holder = Holder {
             account_id: "a".into(),
@@ -1155,6 +1158,8 @@ mod tests {
             dispatched_ms: None,
             funding: AttemptFunding::default(),
             client_label: None,
+            request_class: None,
+            effort: None,
         });
         let holder = Holder {
             account_id: "a".into(),

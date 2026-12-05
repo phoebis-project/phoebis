@@ -37,7 +37,7 @@ pub const UNATTRIBUTED: &str = phoebis_routing::UNATTRIBUTED_POOL;
 /// `output_config.effort`.
 pub const NO_EFFORT: &str = "none";
 
-/// The value a request with no `x-claude-code-request-class` header files under, and a keepalive delta's own.
+/// The value a request with no `x-claude-code-request-class` header files under.
 pub const NO_CLASS: &str = "-";
 
 /// The reserved key of `cache_miss_reasons` that counts a request whose body carried a cache marker and whose serving
@@ -261,8 +261,7 @@ pub struct RollupRow {
     /// The request's effort as the drawer shows it (the last per-turn control entry's level, else the top-level
     /// `output_config.effort`), `NO_EFFORT` when it sent none; a dimension, so it sits in the key.
     pub effort: String,
-    /// The class the client named, `NO_CLASS` for a classless request and for a keepalive credit; a dimension,
-    /// so it sits in the key.
+    /// The class the client named, `NO_CLASS` for a classless request. A dimension, so it sits in the key.
     pub request_class: String,
     /// The speed the row's attempts' answers reported, `STANDARD_SPEED` for an answer that reported none, so the row
     /// prices at the cells its attempts were charged. A request with no answered attempt files under its serving
@@ -545,8 +544,9 @@ impl RollupRow {
     /// counters (`kept_warm_requests`, `kept_warm_5m_tokens`, `kept_warm_1h_tokens`, `probes_skipped`,
     /// `wasted_probes`, `early_return_probes`), the five wasted counts and the refusals map, since a row of refusals
     /// alone is a row a reader must list. `probe_unsent` stays out, since each delta that sets it sets `requests` too.
-    /// `fold_request` deletes a row it subtracted from only when this holds: a non-serving band row has `requests == 0`
-    /// while another request's attempts still sit in it.
+    /// The map of miss reasons stays out too: a reason in a row with no count is what a fold under an earlier rule left
+    /// of a request that has since left the row. `fold_request` deletes a row it subtracted from only when this holds:
+    /// a non-serving band row has `requests == 0` while another request's attempts still sit in it.
     pub fn holds_nothing(&self) -> bool {
         let usage = self.usage();
         let wasted = self.wasted_usage();
@@ -1183,7 +1183,9 @@ impl AccountRollupRow {
     }
 }
 
-/// The `meta` key that ledger step 7 writes: the first landing stamp whose request was folded with `probe_unsent`.
+/// The `meta` key that ledger step 7 writes: the first landing stamp whose request was folded with `probe_unsent`. A
+/// fold rule that moves an unsent probe reads this mark first, since the saturating subtract answers 0 for a count that
+/// a row never held.
 const PROBE_UNSENT_FROM: &str = "probe_unsent_from";
 
 /// Whether a request that landed at `landed_at` was folded with `probe_unsent`: at or above `PROBE_UNSENT_FROM`. A row
@@ -1406,8 +1408,10 @@ fn reread_utilization(
 /// stopped recipe wasted or a probe that settled as an early return. The delta keys the client and the user agent of
 /// the probe's own request row, or of the credited request on a credit, each folded as `deltas_of` folds that row's, so
 /// the Client and User agent filters and groupings reach the keepalive's figures and a row prices under its client's
-/// regime. The row keys the delta's own instant, band and account tier, so a settlement filed after its probe sits in
-/// the probe's hour and prices at the cells and the revision the probe ran at.
+/// regime. It keys the request class and the effort of that same request, each folded as `deltas_of` folds a request
+/// row's, and a delta that names neither lands where a request with no such value does. The row keys the delta's own
+/// instant, band and account tier, so a settlement filed after its probe sits in the probe's hour and prices at the
+/// cells and the revision the probe ran at.
 pub fn fold_keepalive(tx: &Transaction<'_>, delta: &KeepaliveDelta) -> Result<(), LedgerError> {
     let key = RollupRow::key(
         hour_of(delta.at),
@@ -1424,8 +1428,8 @@ pub fn fold_keepalive(tx: &Transaction<'_>, delta: &KeepaliveDelta) -> Result<()
             (!delta.client.is_empty()).then_some(delta.client.as_str()),
             UNATTRIBUTED,
         ),
-        NO_EFFORT,
-        NO_CLASS,
+        fold_effort(delta.effort.as_deref()),
+        &fold_identifier_of(delta.request_class.as_deref(), NO_CLASS),
         delta.speed.as_str(),
         // A credit files beside its probe's request row, under the tier the router prices by as that row does (none
         // for a free organization or a usage-based seat), and in the order `funding_of` reads an attempt: `billed` on
@@ -1441,6 +1445,8 @@ pub fn fold_keepalive(tx: &Transaction<'_>, delta: &KeepaliveDelta) -> Result<()
         .rollup_word(),
         delta.band.as_str(),
         delta.tier.as_deref().unwrap_or(UNATTRIBUTED),
+        // A classifier stands on a request of the class `auxiliary` alone, and the keepalive follows no request of
+        // that class.
         NO_CLASS,
     );
     fold_delta(

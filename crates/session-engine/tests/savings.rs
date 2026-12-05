@@ -3444,9 +3444,18 @@ fn sent_from(event: phoebis_bus::Event, class: &str, agent: &str) -> phoebis_bus
     event
 }
 
-/// A kept-warm credit keys the client and the user agent of the request it credits, so its saving prices under that
-/// client's regime as the request's own row does: a turn's credit takes the turn's own over the ones the turn before it
-/// sent, and a compaction's credit takes the compaction's own.
+/// `event`, a request's observation, under the request class `class` with a body that asks for the effort `effort`.
+fn asked(mut event: phoebis_bus::Event, class: &str, effort: &str) -> phoebis_bus::Event {
+    if let phoebis_bus::Event::RequestObserved(observed) = &mut event {
+        observed.client.request_class = Some(class.into());
+        observed.shape.effort = Some(effort.into());
+    }
+    event
+}
+
+/// A kept-warm credit keys the client, the user agent, the request class and the effort of the request it credits, so
+/// its saving prices under that client's regime and groups beside the request's own row: a turn's credit takes the
+/// turn's own over the ones the turn before it sent, and a compaction's credit takes the compaction's own.
 #[tokio::test]
 async fn a_kept_warm_credit_keys_the_client_of_the_request_it_credits() {
     let mut r = rig(RigSpec {
@@ -3474,10 +3483,14 @@ async fn a_kept_warm_credit_keys_the_client_of_the_request_it_credits() {
     open_observed(
         &r,
         "second",
-        sent_from(
-            r.observed("second", "main", BODY),
-            "claude-code/cli",
-            "claude-cli/2.1.302 (external, cli)",
+        asked(
+            sent_from(
+                r.observed("second", "main", BODY),
+                "claude-code/cli",
+                "claude-cli/2.1.302 (external, cli)",
+            ),
+            "main",
+            "xhigh",
         ),
         2_000,
         0,
@@ -3492,18 +3505,22 @@ async fn a_kept_warm_credit_keys_the_client_of_the_request_it_credits() {
         "a probe kept the second request's entry"
     );
     r.advance_attended(60_000).await;
-    r.engine.observe(sent_from(
-        r.observed_with(
-            "compaction",
-            "main",
-            Some("compaction"),
-            None,
-            &[],
-            BODY.as_bytes(),
-            "claude-sonnet-4-5",
+    r.engine.observe(asked(
+        sent_from(
+            r.observed_with(
+                "compaction",
+                "main",
+                Some("compaction"),
+                None,
+                &[],
+                BODY.as_bytes(),
+                "claude-sonnet-4-5",
+            ),
+            "claude-code/pane",
+            "claude-cli/2.1.303 (external, pane)",
         ),
-        "claude-code/pane",
-        "claude-cli/2.1.303 (external, pane)",
+        "compaction",
+        "high",
     ));
     r.engine.observe(r.selected("compaction", "a"));
     r.engine.observe(message_start(
@@ -3516,13 +3533,15 @@ async fn a_kept_warm_credit_keys_the_client_of_the_request_it_credits() {
     r.engine.observe(completed(&r, "compaction", 2_000));
     r.engine.flush_persisted().await;
     let rows = final_rollups(&r).await;
-    let mut credits: Vec<(String, String, u64)> = rows
+    let mut credits: Vec<(String, String, String, String, u64)> = rows
         .iter()
         .filter(|row| row.kept_warm_requests > 0)
         .map(|row| {
             (
                 row.client.clone(),
                 row.user_agent.clone(),
+                row.request_class.clone(),
+                row.effort.clone(),
                 row.kept_warm_requests,
             )
         })
@@ -3534,15 +3553,19 @@ async fn a_kept_warm_credit_keys_the_client_of_the_request_it_credits() {
             (
                 "claude-code/cli".to_string(),
                 "claude-cli/2.1.302".to_string(),
+                "main".to_string(),
+                "xhigh".to_string(),
                 1
             ),
             (
                 "claude-code/pane".to_string(),
                 "claude-cli/2.1.303".to_string(),
+                "compaction".to_string(),
+                "high".to_string(),
                 1
             )
         ],
-        "each credit keys the client and the user agent of the request it credits"
+        "each credit keys the client, the user agent, the class and the effort of the request it credits"
     );
 }
 
@@ -4894,10 +4917,7 @@ async fn a_probe_answered_across_a_revision_boundary_files_its_cost_and_its_wast
     keyed.sort();
     assert_eq!(
         keyed,
-        [
-            (hour_of(received), "long", 0, 1),
-            (hour_of(received), "long", 1, 0)
-        ],
+        [(hour_of(received), "long", 1, 1)],
         "the settlement keys its request row's hour and band"
     );
     let long = r.pricing.in_force(received).models[HAIKU]

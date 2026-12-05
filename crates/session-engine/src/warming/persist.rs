@@ -69,6 +69,13 @@ pub(crate) struct PersistedWarming {
     /// the reserved client until the next admitted request sets it.
     #[serde(default)]
     pub client_label: Option<String>,
+    /// Absent from a row saved before agents carried one, which loads as `None`, so the recipe's probes and skips key
+    /// no class until the next admitted request sets it.
+    #[serde(default)]
+    pub request_class: Option<String>,
+    /// Absent and loaded as `request_class` is, so the recipe's probes and skips key no effort until then.
+    #[serde(default)]
+    pub effort: Option<String>,
     pub reason: Reason,
     pub last_guard: Option<Guard>,
     pub hold_counted: bool,
@@ -161,6 +168,12 @@ pub(crate) struct PersistedObservation {
     /// in here.
     #[serde(skip)]
     pub client_label: Option<String>,
+    /// Saved at the top level and copied in as `client_label` is.
+    #[serde(skip)]
+    pub request_class: Option<String>,
+    /// Saved at the top level and copied in as `client_label` is.
+    #[serde(skip)]
+    pub effort: Option<String>,
 }
 
 /// The recipe's fields beside the prompt and its header block: the hijack guard reads the two hashes, and the probe's
@@ -207,8 +220,8 @@ pub(crate) struct PersistedCharge {
     pub at: i64,
     /// `Band::as_str`'s word.
     pub band: String,
-    /// Absent from a payload written before the client and the user agent rode the probe, each read as `None`, which
-    /// settles under the reserved one.
+    /// A member absent from a payload written before it rode the probe reads as `None`: the client and the user agent
+    /// then settle under the reserved one, and the request class and the effort under no class and no effort.
     #[serde(flatten)]
     pub client: RowClient,
     pub in_overage: bool,
@@ -387,6 +400,8 @@ impl PersistedWarming {
                 usage_based: o.funding.usage_based,
                 in_overage: o.funding.in_overage,
                 client_label: None,
+                request_class: None,
+                effort: None,
             }),
             expires: warming.expires,
             jitter_frac: warming.jitter_frac,
@@ -404,6 +419,11 @@ impl PersistedWarming {
                 .current
                 .as_ref()
                 .and_then(|o| o.client_label.clone()),
+            request_class: warming
+                .current
+                .as_ref()
+                .and_then(|o| o.request_class.clone()),
+            effort: warming.current.as_ref().and_then(|o| o.effort.clone()),
             reason: warming.reason,
             last_guard: warming.last_guard,
             hold_counted: warming.hold_counted,
@@ -524,6 +544,8 @@ impl PersistedWarming {
         warming.counters_day = self.counters_day;
         let current = self.current.map(|current| PersistedObservation {
             client_label: self.client_label,
+            request_class: self.request_class,
+            effort: self.effort,
             ..current
         });
         (warming, current)
@@ -582,6 +604,8 @@ impl PersistedObservation {
                 in_overage: self.in_overage,
             },
             client_label: self.client_label,
+            request_class: self.request_class,
+            effort: self.effort,
         })
     }
 }

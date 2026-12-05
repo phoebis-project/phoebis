@@ -398,6 +398,8 @@ mod tests {
             dispatched_ms: None,
             funding: AttemptFunding::default(),
             client_label: None,
+            request_class: None,
+            effort: None,
         }
     }
 
