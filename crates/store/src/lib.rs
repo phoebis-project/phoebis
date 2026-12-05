@@ -130,7 +130,8 @@ pub fn unknown_word_error(word: &str) -> Box<dyn std::error::Error + Send + Sync
 
 /// The SET clause that writes `$new` to `accounts.state` and moves `state_changed_at` to `$stamp` only when the state
 /// changes. SQLite reads `state` in each SET expression as the row's value before the write, so the CASE compares the
-/// old state with the new one.
+/// old state with the new one. The form with `$detail` writes it to `state_detail` by the same CASE, so a move with no
+/// sentence clears the sentence of the state that it leaves.
 macro_rules! state_write {
     ($new:literal, $stamp:literal) => {
         concat!(
@@ -140,6 +141,16 @@ macro_rules! state_write {
             $new,
             " THEN state_changed_at ELSE ",
             $stamp,
+            " END"
+        )
+    };
+    ($new:literal, $stamp:literal, $detail:literal) => {
+        concat!(
+            state_write!($new, $stamp),
+            ", state_detail = CASE WHEN state = ",
+            $new,
+            " THEN state_detail ELSE ",
+            $detail,
             " END"
         )
     };

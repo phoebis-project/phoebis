@@ -9,7 +9,7 @@
 //! `five_hour_ceiling` and drops `session_first_seen`. Version 10 adds `lapsed_agents`. Version 11 adds
 //! `companion_agents`, `companion_facts` and `companion_sessions`, drops `keepalive_sessions` and empties
 //! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`. Version 13 adds `affinity.static_hash`. Version 14
-//! adds `pins.parent_agent_id` and `pins.marker`.
+//! adds `pins.parent_agent_id` and `pins.marker`. Version 15 adds `accounts.state_detail`.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -452,6 +452,12 @@ const V13: &str = "ALTER TABLE affinity ADD COLUMN static_hash TEXT;";
 const V14: &str = "ALTER TABLE pins ADD COLUMN parent_agent_id TEXT;
 ALTER TABLE pins ADD COLUMN marker INTEGER;";
 
+/// Step 15 keeps, on an account, the upstream's sentence of the move into its standing state, where the mover gave
+/// one. Null on each row stored before the step. The offline key recovery leaves the column as it stands, since the
+/// next start reads the recovered state as history and the next write of a state sets the column before a poll can
+/// read a move.
+const V15: &str = "ALTER TABLE accounts ADD COLUMN state_detail TEXT;";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or
 /// rebuild a table, so an older build refuses a newer registry rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -468,6 +474,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (12, V12),
     (13, V13),
     (14, V14),
+    (15, V15),
 ];
 
 /// The newest schema version this build knows how to read. `prepare` refuses a registry stamped past it

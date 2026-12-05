@@ -15332,9 +15332,13 @@ async fn a_moved_account_state_emits_the_relay_s_cause() {
     }
     let row = store.account("a").unwrap().unwrap();
     assert_eq!(
-        (row.state, row.state_cause),
-        (AccountState::ReauthRequired, StateCause::AuthFailed),
-        "the fenced write stored the word the event names"
+        (row.state, row.state_cause, row.state_detail.as_deref()),
+        (
+            AccountState::ReauthRequired,
+            StateCause::AuthFailed,
+            Some("invalid x-api-key")
+        ),
+        "the fenced write stored the word and the sentence the event names"
     );
     // The same verdict again lands under its fences and leaves the state where it was.
     handle.report(verdict()).await;

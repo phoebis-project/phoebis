@@ -107,6 +107,13 @@ fn rename(
     })
 }
 
+/// The fifteenth step taken back on a file this build wrote, which every case that takes a file back past version 15
+/// runs first, since the step refuses its column as a duplicate on reopen.
+fn fifteenth_step_taken_back(conn: &rusqlite::Connection) {
+    conn.execute_batch("ALTER TABLE accounts DROP COLUMN state_detail;")
+        .unwrap();
+}
+
 /// The fourteenth step taken back on a file this build wrote, which every case that takes a file back past version 14
 /// runs first, since the step refuses its columns as duplicates on reopen.
 fn fourteenth_step_taken_back(conn: &rusqlite::Connection) {
@@ -217,13 +224,14 @@ fn sixth_step_taken_back(conn: &rusqlite::Connection) {
 }
 
 /// A registry as a version-5 build left it: the build's own file with the steps past version 5 taken back through
-/// `fourteenth_step_taken_back`, `thirteenth_step_taken_back`, `eleventh_step_taken_back`, `tenth_step_taken_back`,
-/// `ninth_step_taken_back`, `eighth_step_taken_back`, `seventh_step_taken_back` and `sixth_step_taken_back`, the
-/// version row set to 5, then `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's
-/// column changes keeps its take-back. Its delete needs none, since a row it removed is seeded here, after the
-/// take-back.
+/// `fifteenth_step_taken_back`, `fourteenth_step_taken_back`, `thirteenth_step_taken_back`, `eleventh_step_taken_back`,
+/// `tenth_step_taken_back`, `ninth_step_taken_back`, `eighth_step_taken_back`, `seventh_step_taken_back` and
+/// `sixth_step_taken_back`, the version row set to 5, then `seed`, the rows a case stands at version 5 before its
+/// reopen. Each of the sixth step's column changes keeps its take-back. Its delete needs none, since a row it removed
+/// is seeded here, after the take-back.
 fn at_version_five(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
@@ -242,6 +250,7 @@ fn at_version_five(path: &std::path::Path, seed: &str) {
 /// left them, which a reopen that ran through to the eleventh step would empty.
 fn at_version_five_keeping_the_seventh_steps_columns(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
@@ -262,6 +271,7 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_with_neithe
     drop(Store::open(&path, &key, wall()).unwrap());
     // The file as a version-10 build left it, holding a session and its main agent as that build saved them.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
     twelfth_step_taken_back(&conn);
@@ -316,6 +326,7 @@ fn a_registry_stored_before_the_reason_loads_its_bound_facts_with_none() {
     drop(store);
     // The file as a version-11 build left it, holding one bound fact as that build stored it.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
     twelfth_step_taken_back(&conn);
@@ -408,6 +419,7 @@ fn a_version_one_registry_opens_at_the_build_s_version_with_the_new_columns_at_t
     // The file as a version-1 build left it: the steps' columns and tables taken back, the counters' table in the
     // baseline's shape with an all-time row, and the marker at 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
@@ -483,6 +495,7 @@ fn a_key_with_the_old_opt_out_migrates_to_a_set_without_keepalive_and_every_key_
     // reset columns and the feature account columns gone and the marker at 4, as the file's other migration test takes
     // a file back to version 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
@@ -707,10 +720,11 @@ fn a_registry_before_the_eighth_step_reads_its_pools_with_the_thinking_switch_of
             })
             .unwrap();
     }
-    // The file as a version-7 build left it: the pools and the account stored, the fourteenth, the thirteenth, the
-    // eleventh, the tenth, the ninth and the eighth steps taken back, which leaves each pool's one ceiling in
-    // `window_ceiling`, and the marker at 7.
+    // The file as a version-7 build left it: the pools and the account stored, the fifteenth, the fourteenth, the
+    // thirteenth, the eleventh, the tenth, the ninth and the eighth steps taken back, which leaves each pool's one
+    // ceiling in `window_ceiling`, and the marker at 7.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
     eleventh_step_taken_back(&conn);
@@ -2007,19 +2021,39 @@ fn an_api_key_secret_carries_a_generation_that_fences_state_verdicts() {
 #[test]
 fn each_state_writer_stores_its_word_beside_the_state() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
+    const SENTENCE: &str = "Your credit balance is too low";
     let read = |id: &str| {
         let row = store.account(id).unwrap().unwrap();
-        (row.state, row.state_cause)
+        (row.state, row.state_cause, row.state_detail)
+    };
+    // The router's mark moves the state, so each writer behind it moves the state again and clears the sentence.
+    let mark = || {
+        store
+            .write_routing(|tx| {
+                tx.set_state_if_generations(
+                    "a",
+                    AccountState::FundingRequired,
+                    StateCause::FundingRefused,
+                    1,
+                    1,
+                    1,
+                    Some(SENTENCE),
+                )
+            })
+            .unwrap()
+            .expect("the fences let the mark through")
     };
     store
         .insert_account(&account("a", AccountKind::ApiKey))
         .unwrap();
-    assert_eq!(read("a"), (AccountState::Ready, StateCause::Operator));
+    assert_eq!(read("a"), (AccountState::Ready, StateCause::Operator, None));
     store.set_api_key_secret("a", &Secret::new("k1")).unwrap();
+    mark();
     store
         .set_state("a", AccountState::Ready, StateCause::Paired)
         .unwrap();
-    assert_eq!(read("a"), (AccountState::Ready, StateCause::Paired));
+    assert_eq!(read("a"), (AccountState::Ready, StateCause::Paired, None));
+    mark();
     assert_eq!(
         store
             .set_state_if_generations(
@@ -2035,8 +2069,12 @@ fn each_state_writer_stores_its_word_beside_the_state() {
     );
     assert_eq!(
         read("a"),
-        (AccountState::Ready, StateCause::Paired),
-        "a write its fences refuse leaves the state and its word"
+        (
+            AccountState::FundingRequired,
+            StateCause::FundingRefused,
+            Some(SENTENCE.to_string())
+        ),
+        "a write its fences refuse leaves the state, its word and its sentence"
     );
     assert!(store
         .set_state_if_generations(
@@ -2051,8 +2089,9 @@ fn each_state_writer_stores_its_word_beside_the_state() {
         .is_some());
     assert_eq!(
         read("a"),
-        (AccountState::ReauthRequired, StateCause::AuthFailed)
+        (AccountState::ReauthRequired, StateCause::AuthFailed, None)
     );
+    mark();
     let row = store.account("a").unwrap().unwrap();
     store
         .commit_account_update(&AccountUpdate {
@@ -2069,21 +2108,23 @@ fn each_state_writer_stores_its_word_beside_the_state() {
             cancellation: None,
         })
         .unwrap();
-    assert_eq!(read("a"), (AccountState::Ready, StateCause::Operator));
-    store
-        .set_state("a", AccountState::Ready, StateCause::Paired)
-        .unwrap();
+    assert_eq!(read("a"), (AccountState::Ready, StateCause::Operator, None));
+    mark();
     let revision = store.account("a").unwrap().unwrap().revision;
     rename(&store, "a", revision, "renamed", "admin").unwrap();
     assert_eq!(
         read("a"),
-        (AccountState::Ready, StateCause::Paired),
-        "an edit that stages no state leaves the word a pairing stored"
+        (
+            AccountState::FundingRequired,
+            StateCause::FundingRefused,
+            Some(SENTENCE.to_string())
+        ),
+        "an edit that stages no state leaves the word and the sentence of the state it keeps"
     );
     store.bump_lifecycle("a", StateCause::Operator).unwrap();
     assert_eq!(
         read("a"),
-        (AccountState::Disconnected, StateCause::Operator)
+        (AccountState::Disconnected, StateCause::Operator, None)
     );
     store
         .create_account(
@@ -2099,8 +2140,8 @@ fn each_state_writer_stores_its_word_beside_the_state() {
         .unwrap();
     assert_eq!(
         read("b"),
-        (AccountState::Unpaired, StateCause::Paired),
-        "the creation writes the row's own word"
+        (AccountState::Unpaired, StateCause::Paired, None),
+        "the creation writes the row's own word and no sentence"
     );
 }
 

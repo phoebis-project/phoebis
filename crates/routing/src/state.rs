@@ -397,7 +397,7 @@ impl UtilizationSample {
 pub enum StateWrite {
     /// The relay's verdict on an account, fenced by the incarnation and the generations the attempt that
     /// formed it went out with. It travels with the rest of the routing writes so shutdown drains it like any
-    /// other. `cause` is stored with the state, and it and `detail` ride to the event the loop emits when the write
+    /// other. `cause` and `detail` are stored with the state, and both ride to the event the loop emits when the write
     /// moves the row's state.
     AccountState {
         account_id: String,

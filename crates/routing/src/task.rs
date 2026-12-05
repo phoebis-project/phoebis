@@ -2803,6 +2803,7 @@ fn apply_in(tx: &mut RoutingTx<'_>, batch: &[StateWrite]) -> Result<Marks, Store
                 lifecycle_generation,
                 credential_generation,
                 cause,
+                detail,
                 ..
             } => {
                 let answer = tx.set_state_if_generations(
@@ -2812,6 +2813,7 @@ fn apply_in(tx: &mut RoutingTx<'_>, batch: &[StateWrite]) -> Result<Marks, Store
                     *incarnation,
                     *lifecycle_generation,
                     *credential_generation,
+                    detail.as_deref(),
                 )?;
                 marks.absorb(Marks::of(write, answer));
             }

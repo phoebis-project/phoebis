@@ -211,6 +211,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             AccountKind::ApiKey => AccountState::Ready,
         },
         state_cause: StateCause::Operator,
+        state_detail: None,
     };
     let secret = match input.secret.as_deref().map(checked_secret).transpose() {
         Ok(secret) => secret,

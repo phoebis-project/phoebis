@@ -941,7 +941,8 @@ fn a_registry_at_version_two_gains_the_window_set_table_on_open() {
     // The file as a version-2 build left it.
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "ALTER TABLE pins DROP COLUMN parent_agent_id;
+        "ALTER TABLE accounts DROP COLUMN state_detail;
+         ALTER TABLE pins DROP COLUMN parent_agent_id;
          ALTER TABLE pins DROP COLUMN marker;
          ALTER TABLE affinity DROP COLUMN static_hash;
          DROP TABLE companion_agents;

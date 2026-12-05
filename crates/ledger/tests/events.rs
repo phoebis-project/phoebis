@@ -2735,6 +2735,48 @@ async fn the_tick_writes_the_word_the_writer_stored() {
     up.shutdown().await;
 }
 
+#[tokio::test]
+async fn the_tick_writes_the_sentence_the_router_s_writer_stored() {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], (0, None), polled_every_50_ms()).await;
+    let row = h.store.account("a").unwrap().unwrap();
+    let credential_generation = h
+        .router
+        .snapshot()
+        .credential_generation("a")
+        .expect("the paired account holds a credential");
+    // The router's writer stores the mark and no event names it, so the poll is the move's one observer.
+    h.store
+        .write_routing(|tx| {
+            tx.set_state_if_generations(
+                "a",
+                AccountState::FundingRequired,
+                StateCause::FundingRefused,
+                row.incarnation,
+                row.lifecycle_generation,
+                credential_generation,
+                Some("Your credit balance is too low"),
+            )
+        })
+        .unwrap()
+        .expect("the fences let the mark through");
+    let rows = wait_for_async(Duration::from_secs(5), || async {
+        let rows = account_rows(&h).await;
+        (rows.len() == 1).then_some(rows)
+    })
+    .await;
+    assert_eq!(
+        rows,
+        [transition(
+            "ready",
+            "funding_required",
+            "funding_refused",
+            Some("Your credit balance is too low"),
+        )]
+    );
+    up.shutdown().await;
+}
+
 /// The account `a` stored again under its id, past the tombstone, already marked for re-authentication.
 fn replaced_and_marked(store: &Store) {
     store

@@ -101,9 +101,7 @@ the first release, 0.1.0.
   that verifies one.
 - A shedding round plans each session where its own move would land: a nested subagent at its parent agent's account, a
   session whose requests carry no cache marker at the strategy's pick, and a session of another model among the accounts
-  that serve that model. `move_cost` on the Sessions route and among a pool's pins reads that account too. The registry
-  moves to schema 14 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup
-  taken ahead of the upgrade is the way back.
+  that serve that model. `move_cost` on the Sessions route and among a pool's pins reads that account too.
 - The relay reads the `cch=` field of the billing line as a JSON decoder reads the line, so a run of bytes that begins
   inside an escape no longer counts as the field. A line whose first `cch=` field, as a decoder reads it, is spelled
   with an escape is refused `400 body_shape`, whatever else the line holds. Each other line that holds such a run ahead
@@ -279,6 +277,10 @@ the first release, 0.1.0.
   cases where it read as a used limit reset or as no row. The detail of a `window_dropped` event gains `fell_at`, the
   instant of the first reading that showed the fall. An event that 0.1.0 or 0.2.0 stored holds none, and the unused
   allowance joins it by its own instant.
+- The detail of an `account_state_changed` event in the routing log keeps the upstream's sentence in `detail` when the
+  ledger's poll of the registry writes the move ahead of the router's event. The releases 0.1.0 and 0.2.0 wrote a null
+  there. The registry moves to schema 15 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it
+  afterwards, so the backup taken ahead of the upgrade is the way back.
 
 ## 0.2.0
 

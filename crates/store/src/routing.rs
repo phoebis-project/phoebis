@@ -893,6 +893,7 @@ impl RoutingTx<'_> {
         set_organization_on(self.tx, (self.clock)(), id, incarnation, organization)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn set_state_if_generations(
         &mut self,
         id: &str,
@@ -901,6 +902,7 @@ impl RoutingTx<'_> {
         incarnation: u64,
         lifecycle_generation: u64,
         credential_generation: u64,
+        detail: Option<&str>,
     ) -> Result<Option<(u64, AccountState)>, StoreError> {
         set_state_if_generations_on(
             self.tx,
@@ -911,6 +913,7 @@ impl RoutingTx<'_> {
             incarnation,
             lifecycle_generation,
             credential_generation,
+            detail,
         )
     }
 

@@ -1888,6 +1888,7 @@ async fn pairing_confirm(
                     revision: 1,
                     state: AccountState::Ready,
                     state_cause: StateCause::Paired,
+                    state_detail: None,
                 };
                 // One transaction for the row, its identity, its credential and its profile: a confirm that cannot
                 // write the row stores no credential, and one that cannot write the credential leaves no row.

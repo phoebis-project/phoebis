@@ -1837,7 +1837,7 @@ impl Store {
         let updated = tx.execute(
             concat!(
                 "UPDATE accounts SET label = ?2, ",
-                state_write!("COALESCE(?3, state)", "?4"),
+                state_write!("COALESCE(?3, state)", "?4", "NULL"),
                 ", state_cause = COALESCE(?11, state_cause), enabled = COALESCE(?7, enabled), \
                  canceled = COALESCE(?8, canceled), \
                  subscription_ends_at = CASE WHEN ?8 IS NULL THEN subscription_ends_at ELSE ?9 END, \

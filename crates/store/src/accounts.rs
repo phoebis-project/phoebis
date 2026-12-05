@@ -86,6 +86,9 @@ pub struct AccountRow {
     pub state: AccountState,
     /// Who moved `state` to what it reads, written by the statement that wrote it.
     pub state_cause: StateCause,
+    /// The upstream's sentence of the move into `state`, where the mover gave one, written by the statement that wrote
+    /// the state. A move with no sentence clears it.
+    pub state_detail: Option<String>,
 }
 
 /// The low bits of an edit token, which carry the revision; the incarnation takes the bits above them.
@@ -119,6 +122,7 @@ impl AccountRow {
             revision: 1,
             state: AccountState::Ready,
             state_cause: StateCause::Operator,
+            state_detail: None,
         }
     }
 
@@ -194,6 +198,7 @@ fn row_to_account(row: &Row<'_>) -> rusqlite::Result<AccountRow> {
         revision: row.get::<_, i64>("revision")? as u64,
         state: row.get("state")?,
         state_cause: row.get("state_cause")?,
+        state_detail: row.get("state_detail")?,
     })
 }
 
@@ -258,7 +263,7 @@ pub(crate) fn write_profile_in(
 // The columns `row_to_account` reads, in its order.
 const ACCOUNT_SELECT: &str =
     "SELECT id, kind, label, enabled, identity_json, incarnation, lifecycle_generation, \
-     revision, state, state_cause FROM accounts";
+     revision, state, state_cause, state_detail FROM accounts";
 
 static ALL_ACCOUNTS: LazyLock<String> = LazyLock::new(|| format!("{ACCOUNT_SELECT} ORDER BY id"));
 
@@ -404,7 +409,7 @@ impl Store {
         conn.execute(
             concat!(
                 "UPDATE accounts SET ",
-                state_write!("?2", "?3"),
+                state_write!("?2", "?3", "NULL"),
                 ", state_cause = ?4, revision = revision + 1, updated_at = ?3 WHERE id = ?1"
             ),
             params![id, state, self.now_ms(), cause],
@@ -441,6 +446,7 @@ impl Store {
                 incarnation,
                 lifecycle_generation,
                 credential_generation,
+                None,
             )
         })
     }
@@ -455,7 +461,7 @@ impl Store {
         let updated = tx.execute(
             concat!(
                 "UPDATE accounts SET lifecycle_generation = lifecycle_generation + 1, ",
-                state_write!("?2", "?3"),
+                state_write!("?2", "?3", "NULL"),
                 ", state_cause = ?4, revision = revision + 1, updated_at = ?3 WHERE id = ?1"
             ),
             params![id, AccountState::Disconnected, now, cause],
@@ -976,6 +982,7 @@ pub(crate) fn set_state_if_generations_on(
     incarnation: u64,
     lifecycle_generation: u64,
     credential_generation: u64,
+    detail: Option<&str>,
 ) -> Result<Option<(u64, AccountState)>, StoreError> {
     let Some(before) = conn
         .prepare_cached("SELECT state FROM accounts WHERE id = ?1")?
@@ -987,7 +994,7 @@ pub(crate) fn set_state_if_generations_on(
     let revision: Option<i64> = conn
         .prepare_cached(concat!(
             "UPDATE accounts SET ",
-            state_write!("?2", "?3"),
+            state_write!("?2", "?3", "?8"),
             ", state_cause = ?7, revision = revision + 1, updated_at = ?3 \
              WHERE id = ?1 AND lifecycle_generation = ?4 AND incarnation = ?6 \
              AND (EXISTS (SELECT 1 FROM credentials WHERE account_id = ?1 AND generation = ?5) \
@@ -1002,7 +1009,8 @@ pub(crate) fn set_state_if_generations_on(
                 lifecycle_generation as i64,
                 credential_generation as i64,
                 incarnation as i64,
-                cause
+                cause,
+                detail
             ],
             |row| row.get(0),
         )

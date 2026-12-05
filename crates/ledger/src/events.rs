@@ -1158,7 +1158,14 @@ pub fn spawn_event_mirror(
                             let carried: HashSet<String> = accounts.iter().map(|account| account.id.clone()).collect();
                             for account in accounts {
                                 let observed = Observed::from(&account);
-                                watch.observe(&ledger, account.id, observed, account.state_cause, None, now);
+                                watch.observe(
+                                    &ledger,
+                                    account.id,
+                                    observed,
+                                    account.state_cause,
+                                    account.state_detail.as_deref(),
+                                    now,
+                                );
                             }
                             watch.sweep(&ledger, &carried, now);
                         }
