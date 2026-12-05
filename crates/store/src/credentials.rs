@@ -1074,21 +1074,6 @@ impl Store {
         .map_err(StoreError::from)
     }
 
-    /// Test seam for the paging test above, which needs several rows settled in one millisecond; compiled
-    /// under `debug-hooks` like the other seams, so a release build cannot rewrite history.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    #[doc(hidden)]
-    pub fn debug_set_resolved_at(&self, ids: &[u64], resolved_at: i64) -> Result<(), StoreError> {
-        let conn = self.conn.lock().expect(LOCK_POISONED);
-        for id in ids {
-            conn.execute(
-                "UPDATE refresh_attempts SET resolved_at = ?2 WHERE id = ?1",
-                params![*id as i64, resolved_at],
-            )?;
-        }
-        Ok(())
-    }
-
     /// Replaces a credential row's sealed blob with bytes that cannot be opened, so a test can drive the
     /// paths that have to survive a row the store refuses to read. Compiled only under the `debug-hooks`
     /// feature, which a dependent's dev-dependency turns on.

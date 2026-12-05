@@ -805,7 +805,9 @@ fn an_attempt_of_a_deleted_incarnation_settles_nothing_on_the_slot_that_took_its
 
 #[test]
 fn resolved_refresh_attempts_are_listed_after_a_watermark() {
-    let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
+    // A clock held still, so every attempt settles in one millisecond.
+    let held: phoebis_store::Clock = std::sync::Arc::new(|| 1_790_000_000_000);
+    let store = Store::open_in_memory(&StorageKey::generate(), held).unwrap();
     store
         .insert_account(&AccountRow::for_tests("a", AccountKind::Oauth))
         .unwrap();
@@ -853,7 +855,6 @@ fn resolved_refresh_attempts_are_listed_after_a_watermark() {
         0
     );
     // Rows that share a millisecond: paging by (resolved_at, id) crosses the batch boundary without a skip.
-    let stamp = rows[1].resolved_at;
     let conn_rows: Vec<u64> = (0..5)
         .map(|i| {
             let id = open_attempt(&store, "a");
@@ -870,7 +871,6 @@ fn resolved_refresh_attempts_are_listed_after_a_watermark() {
             id
         })
         .collect();
-    store.debug_set_resolved_at(&conn_rows, stamp).unwrap();
     let page = store
         .refresh_attempts_resolved_after(rows[0].resolved_at, rows[0].id, 3)
         .unwrap();
