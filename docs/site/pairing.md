@@ -15,7 +15,9 @@ and the key as `secret`. The router sends a models request with the staged key b
 answers `400 credential rejected by the upstream`, and a models endpoint that answers a status other than `200` or
 `401`, is unreachable or answers a malformed body answers `502 the key check failed: {reason}` with the reason after the
 colon. Neither creates the account. A new key for an existing account goes through `PATCH /admin/accounts/{id}` as
-`secret` and is verified the same way, and a check that does not succeed refuses the edit whole.
+`secret` and is verified the same way, and a check that does not succeed refuses the edit whole. A `secret` that holds a
+control character, such as the line break behind a pasted key, answers `400 secret holds a control character` on both
+routes, and the router sends no request for it.
 
 A usage-based Enterprise seat is an OAuth account the router places as a paid source beside the API-key accounts. The
 router classes it from the stored profile: the rate-limit tier `default_claude_zero`, or the seat tier

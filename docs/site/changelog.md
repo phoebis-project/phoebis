@@ -250,8 +250,8 @@ the first release, 0.1.0.
   after its 3 seconds, where it reported a refused connection at once, and `phoebis status` waits for each of its admin
   reads up to its `--timeout`.
 - The account routes refuse a secret that holds a control character with `400`. A token answer whose access token holds
-  one fails the pairing or the refresh that read it, and the stored credential stays as it is. The router sends no
-  upstream request whose header name or value holds a line break or a NUL byte.
+  one fails the pairing that read it or ends the refresh that read it as uncertain, and the stored credential stays as
+  it is. The router sends no upstream request whose header name or value holds a line break or a NUL byte.
 
 ## 0.2.0
 
