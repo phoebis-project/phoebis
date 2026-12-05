@@ -2444,6 +2444,7 @@ test("a sum of groups adds the Pro-week figures, the billed side and the plan co
   );
   close(routeOnly.billedUsd, a.billedUsd + b.billedUsd, 'billedUsd');
   assert.deepEqual([routeOnly.planRequests, routeOnly.planOutputTokens], [a.planRequests + b.planRequests, a.planOutputTokens + b.planOutputTokens], 'the plan counts sum');
+  assert.deepEqual(routeOnly.billed, { cacheRead: 1.5, cacheWrite: 0.1875, cacheWrite1h: 0.046875, cacheWrite5m: 0.140625, input: 0.625, output: 0.375, thinking: 0.015625 }, 'the billed split adds by token kind');
   const mixed = d.sumGroups([a, b, folded]);
   assert.equal(mixed.billed, null, "a fold's billed split reads null, so the sum's billed split reads null whole");
   assert.deepEqual([mixed.equivalentSplit, mixed.cacheEquivalent, mixed.probeEquivalent], [null, null, null], 'a fold carries one total and no probe, so the split, the cache and the probe figures are unknown');
