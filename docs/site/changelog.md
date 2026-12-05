@@ -189,6 +189,8 @@ the first release, 0.1.0.
   under the request class and the effort of their request, so a grouping by request class or by effort places them
   beside that request's own figures. The figures of the hours before the upgrade stay under no class and no effort, and
   so do the probe figures of a recipe that the router retained across the upgrade, until its agent's next request.
+- The routing log lists a session under a reservation's mark with the figures of the account that its own move would
+  take.
 
 ## 0.2.0
 

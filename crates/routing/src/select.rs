@@ -6465,7 +6465,8 @@ fn short_of_reservation(
 }
 
 /// The siblings of `eligible` that `short_of_reservation` passes with `planned`, in their order: the destinations a
-/// reservation's round, its plan and a standing read of a pin it marked keep, so the three refuse the same siblings.
+/// reservation's round, its plan, a standing read of a pin it marked and a window's round reading that pin keep, so the
+/// four refuse the same siblings.
 fn unreserved<'a>(
     ctx: ReadContext<'_>,
     pool: &PoolRow,
@@ -6483,7 +6484,7 @@ fn unreserved<'a>(
 }
 
 /// Whether `pin` stands under a mark of a reservation's round, which keeps its move off a sibling short of its
-/// reservation: the one test of the mark that the pin's own move and its standing read make.
+/// reservation: the one test of the mark that the pin's own move, its standing read and a round's read of it make.
 fn reservation_marked(pin: &PinRow) -> bool {
     standing_mark(pin).is_some_and(|mark| mark.source == Some(MarkSource::FableReservation))
 }
@@ -7354,8 +7355,9 @@ fn shed_round(
             .map(|(_, set)| set.as_slice())
             .expect("the round built a set for each walked pin's model and lane speed")
     };
-    // The order reads each walked pin's move where the pin's own next request would land it, with no booking planned,
-    // since what a move rewrites and drops depends on the destination.
+    // The order reads each walked pin's move where the pin's own next request would land it, a pin under a
+    // reservation's standing mark among the siblings that its own move can take, with no booking planned, since what a
+    // move rewrites and drops depends on the destination. A reservation's round narrowed each set above already.
     let pins: Vec<RoundPin> = pins
         .into_iter()
         .map(|(p, burn, share)| {
@@ -7371,16 +7373,15 @@ fn shed_round(
                 p
             };
             let req = pin_request(request, &row, current_row);
-            let (found, read) = move_at(
-                ctx,
-                pool,
-                &req,
-                eligible_of(&row),
-                &row,
-                &[],
-                now,
-                fallback_ms,
-            );
+            let own = eligible_of(&row);
+            let unreserved_set: Vec<&Candidate>;
+            let eligible = if !reserving && reservation_marked(&row) {
+                unreserved_set = unreserved(ctx, pool, own, &[], now);
+                unreserved_set.as_slice()
+            } else {
+                own
+            };
+            let (found, read) = move_at(ctx, pool, &req, eligible, &row, &[], now, fallback_ms);
             RoundPin {
                 row,
                 burn,
