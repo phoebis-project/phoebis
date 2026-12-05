@@ -23930,9 +23930,9 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         const planProbes = q.funding !== 'billed' && q.includeProbes ? [{ ...template, key: 'idler', keptWarm: zero, label: 'idler', probeCostUsd: 0.1, probes: probesOf(2), requests: 2, savingUsd: 0 }] : [];
         return [...mixed, ...billedProbes, ...planProbes];
       };
-      const tileUnder = async (unit) => {
+      const tileUnder = async (unit, probes = false) => {
         localStorage.removeItem('phoebis.unit');
-        const page = await mount(`/analytics${unit ? `?unit=${unit}` : ''}#cache-warming`);
+        const page = await mount(`/analytics?unit=${unit}${probes ? '&probes=1' : ''}#cache-warming`);
         await page.settle(900);
         const tileOf = (label) => [...page.container.querySelectorAll('#cache-warming > .tiles-row > .stat')].find((x) => x.querySelector('.stat__label')?.textContent?.trim() === label);
         const readOf = (label) => [tileOf(label)?.querySelector('.stat__value')?.textContent?.trim() ?? '', tileOf(label)?.querySelector('.stat__note')?.textContent?.trim() ?? '', tileOf(label)?.querySelector('.stat__value')?.classList.contains('is-critical') ?? false];
@@ -23965,6 +23965,20 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         ok: template !== undefined && JSON.stringify(savingGot) === JSON.stringify(savingWant),
         missing: [JSON.stringify(savingGot), `want ${JSON.stringify(savingWant)}`],
       });
+      // With Include probes on the view's own breakdown counts the probes, so the tile reads it under the whole and its
+      // funded read under a dollar side, each with the figures of its position above.
+      const onWhole = (await tileUnder('all', true)).read;
+      const onBilled = (await tileUnder('usd', true)).read;
+      results.push({
+        name: "/analytics with Include probes on under All in dollars the Probe cost tile reads every probe of the view's own breakdown",
+        ok: template !== undefined && usd(onWhole) === 0.9 && count(onWhole) === 10,
+        missing: [`template ${template?.key}`, `whole ${JSON.stringify(onWhole)}`],
+      });
+      results.push({
+        name: '/analytics with Include probes on under Billed dollars the Probe cost tile reads the probes an overage paid for alone',
+        ok: template !== undefined && usd(onBilled) === 0.8 && count(onBilled) === 8 && onBilled[1].endsWith(', billed'),
+        missing: [`template ${template?.key}`, `billed ${JSON.stringify(onBilled)}`],
+      });
       delete api.getAnalyticsBreakdown;
     }
     {
@@ -23989,10 +24003,10 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         const planProbes = q.funding !== 'billed' && q.includeProbes ? [{ ...template, key: 'idler', keptWarm: zero, label: 'idler', probeCostUsd: 0.1, probes: probesOf(2), requests: 2, savingUsd: 0 }] : [];
         return { inputTransformationsReportedFrom: new Date(0).toISOString(), points: [{ at: hours[0], groups: first }, { at: hours[1], groups: [...billedProbes, ...planProbes] }] };
       };
-      const legendUnder = async (unit) => {
+      const legendUnder = async (unit, probes = false) => {
         localStorage.removeItem('phoebis.unit');
         const from = asked.length;
-        const page = await mount(`/analytics?unit=${unit}#cache-warming`);
+        const page = await mount(`/analytics?unit=${unit}${probes ? '&probes=1' : ''}#cache-warming`);
         await page.settle(900);
         const chart = [...page.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Saved by probes');
         const legend = [...(chart?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '', li.querySelector('.legend__value .is-negative') !== null]);
@@ -24001,6 +24015,8 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       };
       const whole = await legendUnder('all');
       const billed = await legendUnder('usd');
+      // With Include probes on under the whole the view's own series counts the probes, and the legend reads it.
+      const onWhole = await legendUnder('all', true);
       delete api.getAnalyticsSeries;
       localStorage.removeItem('phoebis.unit');
       const asks = (read, funding) => read.queries.some((q) => q.includeProbes && q.funding === funding);
@@ -24011,6 +24027,11 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
           JSON.stringify(whole.legend) === JSON.stringify([['Saved by probes', '$0.20', false], ['Probe cost', '$0.90', false], ['Net saving', '-$0.70', true]]) &&
           JSON.stringify(billed.legend) === JSON.stringify([['Saved by probes', '$0.00', false], ['Probe cost', '$0.80', false], ['Net saving', '-$0.80', true]]),
         missing: [`template ${template?.key}`, `all ${JSON.stringify(whole)}`, `usd ${JSON.stringify(billed)}`],
+      });
+      results.push({
+        name: "/analytics with Include probes on under All in dollars the Saved by probes chart's legend reads the probe cost of the view's own series",
+        ok: template !== undefined && JSON.stringify(onWhole.legend) === JSON.stringify([['Saved by probes', '$0.20', false], ['Probe cost', '$0.90', false], ['Net saving', '-$0.70', true]]),
+        missing: [`template ${template?.key}`, `all ${JSON.stringify(onWhole)}`],
       });
     }
     {
