@@ -4162,28 +4162,6 @@ impl RoutingState {
         }
     }
 
-    /// Stamps `window` on the account as over the ceiling since `at` under the reading's `reset`, so a test reaches a
-    /// window past its wait without a selection a wait before its instant. No production path stamps but the note, so
-    /// it is compiled under `test` and the `debug-hooks` feature alone.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    pub fn stamp_projection_over(
-        &mut self,
-        pool_id: &str,
-        account_id: &str,
-        window: &str,
-        at: i64,
-        reset: Option<i64>,
-    ) {
-        self.projection_over.insert(
-            (
-                pool_id.to_string(),
-                account_id.to_string(),
-                window.to_string(),
-            ),
-            (at, reset),
-        );
-    }
-
     /// A late failure from account A must not remove a newer pin on account B, so both have to match. Answers the row
     /// the invalidation took, whose figures the failover's landing reads, `None` when nothing matched.
     pub fn invalidate_pin(&mut self, pin: &PinRef, account_id: &str) -> Option<PinRow> {

@@ -25656,7 +25656,9 @@ fn past_the_wait(
 ) {
     let cap = 2 * burn_average_ms(s.pool(pool_id).expect("the case's pool"));
     for window in all_plan_windows() {
-        st.stamp_projection_over(pool_id, account, window, now - cap, None);
+        // Cleared first, since a note over a stamp a selection left can keep that stamp's instant.
+        st.note_projection(pool_id, account, window, false, None, now - cap);
+        st.note_projection(pool_id, account, window, true, None, now - cap);
     }
 }
 
@@ -33148,7 +33150,7 @@ fn the_projection_trigger_waits_a_quarter_of_the_time_to_the_wall_at_most_two_bu
     // averages of 20 minutes.
     let five_hour_read = |at: i64, five_hour: f64| {
         let mut st = a_burning(36.0, five_hour, 0.1, at);
-        st.stamp_projection_over("p", "a", FIVE_HOUR, T, None);
+        st.note_projection("p", "a", FIVE_HOUR, true, None, T);
         decide(&mut st, &s, &auxiliary(&s, "s1", at), &mut rng())
     };
     let d = five_hour_read(T + 14 * MINUTE, 0.724);
@@ -33193,7 +33195,7 @@ fn the_projection_trigger_waits_a_quarter_of_the_time_to_the_wall_at_most_two_bu
     // past the cap, so the week waits two burn averages of the pool's own 20 minutes.
     let week_read = |since: i64| {
         let mut st = a_burning(1.44, 0.1, 0.9448, T);
-        st.stamp_projection_over("p", "a", SEVEN_DAY, since, None);
+        st.note_projection("p", "a", SEVEN_DAY, true, None, since);
         decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng())
     };
     let d = week_read(T - 40 * MINUTE + SECOND);
@@ -33229,7 +33231,7 @@ fn a_window_inside_its_wait_yields_to_the_next_window_past_its_wait() {
     // quarter of those 40 minutes, and the week over the ceiling since two burn averages ago, the wait's cap, past its
     // wait whatever its wall instant.
     let mut st = three_pins_over_the_week(0.72);
-    st.stamp_projection_over("p", "a", SEVEN_DAY, T - cap, None);
+    st.note_projection("p", "a", SEVEN_DAY, true, None, T - cap);
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert_eq!(fact(shed, "trigger"), &FactValue::Text("seven_day".into()));
@@ -33336,7 +33338,7 @@ fn a_week_whose_wall_lies_two_hours_past_its_first_reading_over_fires_after_thir
     // The week has read over the ceiling since T, so it waits a quarter of the two hours to the wall.
     let read = |at: i64, week: f64| {
         let mut st = a_burning(36.0, 0.1, week, at);
-        st.stamp_projection_over("p", "a", SEVEN_DAY, T, None);
+        st.note_projection("p", "a", SEVEN_DAY, true, None, T);
         decide(&mut st, &s, &auxiliary(&s, "s1", at), &mut rng())
     };
     let d = read(T + 29 * MINUTE, 0.909);
@@ -33369,7 +33371,7 @@ fn a_week_over_the_ceiling_with_no_burn_names_no_wall_and_waits_two_burn_average
     // s1 burns nothing, so a's week at 0.96 projects 0.96 at its horizon, over the ceiling, on a burn that never
     // reaches the wall. The week has read over for a second short of an hour.
     let mut st = a_burning(0.0, 0.1, 0.96, T);
-    st.stamp_projection_over("p", "a", SEVEN_DAY, T - HOUR + SECOND, None);
+    st.note_projection("p", "a", SEVEN_DAY, true, None, T - HOUR + SECOND);
     let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(
@@ -33402,7 +33404,7 @@ fn the_purge_drops_the_projection_stamps_no_test_reads() {
     let mut st = rounding(vec![burning("s1", "a", 4.0, true, T)]);
     for account in ["a", "b"] {
         for window in [FIVE_HOUR, SEVEN_DAY] {
-            st.stamp_projection_over("p", account, window, T - MINUTE, None);
+            st.note_projection("p", account, window, true, None, T - MINUTE);
         }
     }
     let stamps = |st: &RoutingState| {
@@ -33458,7 +33460,7 @@ fn a_stamp_from_before_the_windows_start_is_replaced_at_the_first_reading_over_i
     // a's 5-hour window resets an hour out, so it opened four hours before T, and a quiet account's stamp from five
     // hours before T belongs to the window before it.
     let mut st = three_pins_and_a_fitting_b();
-    st.stamp_projection_over("p", "a", FIVE_HOUR, T - 5 * HOUR, Some(T - 4 * HOUR));
+    st.note_projection("p", "a", FIVE_HOUR, true, Some(T - 4 * HOUR), T - 5 * HOUR);
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
     assert_eq!(st.projection_over_since("p", "a", FIVE_HOUR), Some(T));
     let shed = line(&d.record, "move:shed");
@@ -33484,7 +33486,7 @@ fn a_five_hour_stamp_from_before_a_reset_no_sample_followed_waits_again_in_the_n
     // The last sample, at T, names the reset an hour out, and the stamp is the old window's.
     st.record_sample("a", refreshing(0.80, T + HOUR, T + 72 * HOUR, T), 0);
     st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T), 0);
-    st.stamp_projection_over("p", "a", FIVE_HOUR, T, Some(T + HOUR));
+    st.note_projection("p", "a", FIVE_HOUR, true, Some(T + HOUR), T);
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", after), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(
@@ -33504,7 +33506,14 @@ fn a_stamp_under_a_reset_that_drifts_by_ten_minutes_stands_and_keeps_the_reset_i
     let reset = T + 5 * HOUR - 10 * MINUTE;
     let mut st = three_pins_with_a(refreshing(0.80, reset, T + 72 * HOUR, T));
     let stamped = T - 15 * MINUTE;
-    st.stamp_projection_over("p", "a", FIVE_HOUR, stamped, Some(reset - 10 * MINUTE));
+    st.note_projection(
+        "p",
+        "a",
+        FIVE_HOUR,
+        true,
+        Some(reset - 10 * MINUTE),
+        stamped,
+    );
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
     assert_eq!(
         st.projection_over_since("p", "a", FIVE_HOUR),
@@ -33532,7 +33541,14 @@ fn a_stamp_under_a_reset_an_hour_later_or_an_hour_earlier_restarts_at_the_readin
     // a's reading names its reset an hour out, and each stamp from half an hour before lies inside that window.
     for (moved, stamp_reset) in [("later", T), ("earlier", T + 2 * HOUR)] {
         let mut st = three_pins_and_a_fitting_b();
-        st.stamp_projection_over("p", "a", FIVE_HOUR, T - 30 * MINUTE, Some(stamp_reset));
+        st.note_projection(
+            "p",
+            "a",
+            FIVE_HOUR,
+            true,
+            Some(stamp_reset),
+            T - 30 * MINUTE,
+        );
         let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
         let shed = line(&d.record, "move:shed");
         assert_eq!(
@@ -33557,7 +33573,7 @@ fn a_stamp_that_names_no_reset_adopts_the_readings_without_restarting() {
     // a's 5-hour window opened ten minutes before T, and the hold keeps the round back.
     let reset = T + 5 * HOUR - 10 * MINUTE;
     let mut st = three_pins_with_a(refreshing(0.80, reset, T + 72 * HOUR, T));
-    st.stamp_projection_over("p", "a", FIVE_HOUR, T - 5 * MINUTE, None);
+    st.note_projection("p", "a", FIVE_HOUR, true, None, T - 5 * MINUTE);
     decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
     assert_eq!(
         st.projection_over_since("p", "a", FIVE_HOUR),
@@ -33852,8 +33868,8 @@ fn a_weekly_window_fires_in_the_place_of_a_five_hour_window_inside_the_hold() {
             },
         ),
     );
-    st.stamp_projection_over("p", "a", FIVE_HOUR, T - 20 * MINUTE, None);
-    st.stamp_projection_over("p", "a", SEVEN_DAY, T - cap, None);
+    st.note_projection("p", "a", FIVE_HOUR, true, None, T - 20 * MINUTE);
+    st.note_projection("p", "a", SEVEN_DAY, true, None, T - cap);
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert_eq!(fact(shed, "trigger"), &FactValue::Text("seven_day".into()));
@@ -33887,7 +33903,7 @@ fn a_standing_mark_moves_at_its_pins_next_request_inside_the_hold() {
         0,
     );
     st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T), 0);
-    st.stamp_projection_over("p", "a", FIVE_HOUR, T - 20 * MINUTE, None);
+    st.note_projection("p", "a", FIVE_HOUR, true, None, T - 20 * MINUTE);
     let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(
@@ -34094,7 +34110,7 @@ fn a_window_whose_wait_ran_inside_the_hold_fires_at_the_first_selection_past_the
         T + 72 * HOUR,
         T,
     ));
-    st.stamp_projection_over("p", "a", FIVE_HOUR, T - 39 * MINUTE, None);
+    st.note_projection("p", "a", FIVE_HOUR, true, None, T - 39 * MINUTE);
     let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(

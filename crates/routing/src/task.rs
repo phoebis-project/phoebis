@@ -2112,8 +2112,8 @@ impl RouterHandle {
 #[cfg(any(test, feature = "debug-hooks"))]
 impl RouterHandle {
     /// Stamps `window` of the projection test on the account as over the ceiling since `at` under the reading's
-    /// `reset`, as `RoutingState::stamp_projection_over` does, answering once the task has the stamp, so a selection
-    /// sent after it reads it.
+    /// `reset`, in the place of a stamp the window held, answering once the task has the stamp, so a selection sent
+    /// after it reads it.
     pub async fn stamp_projection_over(
         &self,
         pool_id: &str,
@@ -3858,8 +3858,11 @@ impl Task {
                 reset,
                 reply,
             } => {
+                // Cleared first, since a note over a held stamp can keep that stamp's instant.
                 self.state
-                    .stamp_projection_over(&pool_id, &account_id, &window, at, reset);
+                    .note_projection(&pool_id, &account_id, &window, false, None, at);
+                self.state
+                    .note_projection(&pool_id, &account_id, &window, true, reset, at);
                 let _ = reply.send(());
             }
             Command::Resolve {
