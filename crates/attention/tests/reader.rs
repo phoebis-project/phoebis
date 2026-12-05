@@ -2627,6 +2627,7 @@ async fn a_refresh_token_within_three_days_of_its_end_holds_pairing_expiring_sin
                 revision: 1,
                 state: AccountState::Ready,
                 state_cause: StateCause::Paired,
+                state_detail: None,
             })
             .unwrap();
         rig.store
