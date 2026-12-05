@@ -1331,7 +1331,8 @@ results.push({ name: 'the shell carries the mark beside the name and no couplet'
 {
   // The Sessions card's grid counts the live sessions' lines as the Sessions view's summary line counts the rows its
   // bare address keeps, both read at the clock origin: 40 agents, the lines less the released ones with main counted
-  // where no line names it, and 11 busy, 7 idle and 4 parked by lifecycle word. The three finished sessions stay out of
+  // where no line names it, and 11 busy, 7 idle and 4 parked by lifecycle word, the busy subagent a7f3 of story 2's
+  // silent desktop session on secondary reading unknown and counting in none. The three finished sessions stay out of
   // both, and nightly's notebook row (`sessionSpec[19]`), whose mod went silent beside main's idle recipe, counts idle.
   // Laptop's two sessions no mod reports, 4ef130f1 and c52dbc8e, add three agents with no word: main on each and
   // c52dbc8e's subagent 4d1a.
@@ -29760,7 +29761,8 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   }
   {
     // The summary line under the card's title, over the rows the filters keep: the 40 agents the Agents cells count, 11
-    // busy, 7 idle and 4 parked among them, nightly's notebook row (`sessionSpec[19]`) idle, since its mod went silent
+    // busy, 7 idle and 4 parked among them, the busy subagent a7f3 of story 2's silent desktop session on secondary
+    // reading unknown and counting in none, nightly's notebook row (`sessionSpec[19]`) idle, since its mod went silent
     // beside main's idle recipe, the 110 client requests of the 24 whole hours before the current hour and the current
     // hour so far, which the rows' `day` folds, laptop's 4ef130f1 and c52dbc8e adding six and seven, and a dash for
     // their spend, since thirteen of the rows' days hold a plan request the cost model priced nothing for, c52dbc8e's
