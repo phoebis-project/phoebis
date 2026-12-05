@@ -634,8 +634,9 @@ export function AnalyticsPage() {
   // A session view's figures come from the request log, so a head that draws them names that source after them.
   const sourced = (meta: string | undefined): string | undefined => (meta === undefined || sessionId === null ? meta : sentences([meta, SESSION_SOURCE]));
   const nativeRatios = scale === null ? null : nativeRatiosOf(costTotals, week, scale);
-  // A session fold has no cost split either, so the donut and the cache cost card read unavailable in a session view.
-  const costSplit = costTotals.cost;
+  // A session fold has no cost split and no cache figure, also where it holds no group and its sum is the empty one,
+  // so the donut and the cache cost card read neither in a session view.
+  const costSplit = sessionId === null ? costTotals.cost : null;
   // The routes answer a named account's own-window shares on every group under any grouping, and under the account
   // grouping each account's on its own group. So a row under either reads one account's hint, and the tiles under one
   // named account sum its groups, whose shares add since they share its windows. A group summing several accounts and
@@ -721,9 +722,9 @@ export function AnalyticsPage() {
   const cacheEquivalent = unit === 'native' && cacheSides.equivalent !== undefined;
   const cacheScale = cacheEquivalent ? scale : null;
   const cacheDollars = unit === 'native' ? 'billed' : 'cost';
-  const cacheSplit = unit === 'native' ? costTotals.billed : costSplit;
-  // Absent on a fold and wherever no plan row priced, so the legend reads a dash there.
-  const cacheFigure = costTotals.cacheEquivalent ?? undefined;
+  const cacheSplit = unit === 'native' ? (sessionId === null ? costTotals.billed : null) : costSplit;
+  // Absent in a session view and wherever no plan row priced, so the legend reads a dash there.
+  const cacheFigure = sessionId === null ? (costTotals.cacheEquivalent ?? undefined) : undefined;
   // Usage credits alone fund a fast answer, on a subscription account as on an API key.
   const fastSpend = speedPoints.reduce((n, p) => n + (p.groups.find((g) => g.key === 'fast')?.costUsd ?? 0), 0);
   const groupLabel = GROUP_LABEL[groupBy];
@@ -981,7 +982,7 @@ export function AnalyticsPage() {
                 title="Write cost vs read cost"
                 subtitle={
                   cacheEquivalent
-                    ? `Share of the chosen week per bucket spent writing the cache and reading it back by the subscription requests${cacheSides.billed === undefined ? '' : `, the billed requests ${usdOrDash(costTotals.billed?.cacheWrite ?? null)} writing and ${usdOrDash(costTotals.billed?.cacheRead ?? null)} reading`}`
+                    ? `Share of the chosen week per bucket spent writing the cache and reading it back by the subscription requests${cacheSides.billed === undefined ? '' : `, the billed requests ${usdOrDash(cacheSplit?.cacheWrite ?? null)} writing and ${usdOrDash(cacheSplit?.cacheRead ?? null)} reading`}`
                     : `USD per bucket spent writing the cache and reading it back, ${UNIT_SPLIT[unit === 'native' ? 'usd' : dollars]}`
                 }
                 loading={cacheEquivalent ? figureLoading : costLoading}
@@ -993,8 +994,8 @@ export function AnalyticsPage() {
                         { color: ink.series[2], label: 'Read cost', value: equivalentOrDash(cacheFigure?.read, week, cacheScale) },
                       ]
                     : [
-                        { color: ink.series[3], label: 'Write cost', value: usdOrDash(costTotals[cacheDollars]?.cacheWrite ?? null) },
-                        { color: ink.series[2], label: 'Read cost', value: usdOrDash(costTotals[cacheDollars]?.cacheRead ?? null) },
+                        { color: ink.series[3], label: 'Write cost', value: usdOrDash(cacheSplit?.cacheWrite ?? null) },
+                        { color: ink.series[2], label: 'Read cost', value: usdOrDash(cacheSplit?.cacheRead ?? null) },
                       ]
                 }
               >
@@ -1007,8 +1008,8 @@ export function AnalyticsPage() {
                     <Tooltip
                       cursor={{ fill: ink.grid, opacity: 0.6 }}
                       content={timeTip<Bucket>((p) => [
-                        { color: ink.series[3], label: 'write cost', value: equivalentOrDash(p.cacheEquivalent?.write, week, cacheScale) },
-                        { color: ink.series[2], label: 'read cost', value: equivalentOrDash(p.cacheEquivalent?.read, week, cacheScale) },
+                        { color: ink.series[3], label: 'write cost', value: equivalentOrDash(sessionId === null ? p.cacheEquivalent?.write : null, week, cacheScale) },
+                        { color: ink.series[2], label: 'read cost', value: equivalentOrDash(sessionId === null ? p.cacheEquivalent?.read : null, week, cacheScale) },
                       ])}
                     />
                     <Bar dataKey="cacheEquivalent.write" fill={ink.series[3]} maxBarSize={12} {...TIME_BAR} />

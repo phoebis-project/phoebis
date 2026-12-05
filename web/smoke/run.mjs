@@ -23848,6 +23848,36 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       });
     }
     {
+      // A session view folds the request log, whose rows carry one cost total and no split, so the legend of "Write
+      // cost vs read cost" reads a dash for each cost under Native and under a dollar position, and the Native subtitle
+      // a dash for each figure of the billed requests, also where the range holds no request and the sum of the empty
+      // fold would read 0% and $0.00.
+      const sessionId = requests.find((r) => r.sessionId !== null)?.sessionId ?? null;
+      const listRequests = api.listRequests;
+      api.listRequests = async () => ({ nextCursor: null, requests: [] });
+      const cardUnder = async (unit) => {
+        const page = await mount(`/analytics?session=${encodeURIComponent(sessionId ?? '')}${unit === 'native' ? '' : `&unit=${unit}`}#cache`, { now: CLOCK_ORIGIN });
+        const card = () => [...page.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Write cost vs read cost');
+        const legend = () => [...(card()?.querySelectorAll('.legend__value') ?? [])].map((v) => v.textContent?.trim() ?? '');
+        // The address's unit reaches the setting after the first draw, and the legend draws once the log and, under
+        // Native, the week's scale are in.
+        await until(page, () => shellUnit(page)?.value === unit && legend().length === 2);
+        const read = { legend: legend(), subtitle: card()?.querySelector('.card__subtitle')?.textContent?.trim() ?? '' };
+        page.unmount();
+        return read;
+      };
+      localStorage.removeItem('phoebis.unit');
+      const native = await cardUnder('native');
+      const all = await cardUnder('all');
+      localStorage.removeItem('phoebis.unit');
+      api.listRequests = listRequests;
+      results.push({
+        name: '/analytics a session view with no request in its range reads a dash for each cost in the legend of "Write cost vs read cost" under Native and under All in dollars, and for each billed figure of the Native subtitle',
+        ok: sessionId !== null && JSON.stringify(native.legend) === JSON.stringify(['-', '-']) && native.subtitle.endsWith(', the billed requests - writing and - reading') && JSON.stringify(all.legend) === JSON.stringify(['-', '-']),
+        missing: [`session ${sessionId}`, `under Native ${JSON.stringify(native.legend)} beside the subtitle ${JSON.stringify(native.subtitle)}`, `under All in dollars ${JSON.stringify(all.legend)}`],
+      });
+    }
+    {
       // One account whose real requests the plan paid for and whose probes ran in overage, a second whose rows in the
       // range are probes in overage alone and a third whose rows are probes the plan paid for alone, answered as the
       // route answers them: a dollar side keeps that side's rows alone, and a breakdown that does not count probes
