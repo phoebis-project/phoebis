@@ -9001,7 +9001,7 @@ async fn a_parked_record_whose_acknowledgement_is_refused_is_charged_once() {
     };
     let later = NOW + 91 * 86_400_000;
     let purged = run_retention(
-        h.db.clone(),
+        Arc::new(LedgerDb::open(&path).unwrap()),
         window,
         later,
         Vec::new(),

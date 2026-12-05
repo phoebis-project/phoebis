@@ -9,7 +9,7 @@ use std::iter::once;
 use std::path::Path;
 #[cfg(any(test, feature = "debug-hooks"))]
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -71,6 +71,8 @@ pub struct LedgerDb {
     purger: Mutex<Connection>,
     /// The writes begun and ended through `write`, which `purge` reads to let a waiting write go first.
     writes: Writes,
+    /// Set by `stop_retention` and never cleared: a handle runs no pass behind its ledger's shutdown.
+    retention_stop: AtomicBool,
     /// The instant `transformations_reported_from` answers, once a read found one. No writer moves the key after it
     /// stands, so the read is not repeated.
     pub(crate) reported_from: OnceLock<i64>,
@@ -257,6 +259,7 @@ impl LedgerDb {
             readers,
             purger: Mutex::new(purger),
             writes: Writes::default(),
+            retention_stop: AtomicBool::new(false),
             reported_from: OnceLock::new(),
             #[cfg(any(test, feature = "debug-hooks"))]
             fail_next_writer_read: Mutex::new(None),
@@ -344,6 +347,16 @@ impl LedgerDb {
 
     fn bump_statistics_generation(&self) {
         self.readers.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Ends the retention pass that runs at its next slice boundary, and each later pass ahead of its first family. The
+    /// ledger's shutdown calls it, so a stop never waits for a whole pass.
+    pub(crate) fn stop_retention(&self) {
+        self.retention_stop.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn retention_stopped(&self) -> bool {
+        self.retention_stop.load(Ordering::SeqCst)
     }
 
     /// Runs `f` on a blocking worker under a pooled reader connection, so a slow read never parks the runtime thread

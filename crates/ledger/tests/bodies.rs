@@ -927,3 +927,46 @@ async fn a_pass_over_byte_bounded_slices_removes_every_expired_body_and_keeps_th
         "the request rows stand inside their own cutoff"
     );
 }
+
+/// A request row received at 0 lies past a one-day window two days on, so a pass on a running ledger's handle cuts it.
+/// Behind the ledger's shutdown the pass on that handle ends ahead of its first family.
+#[tokio::test]
+async fn a_pass_behind_the_ledgers_shutdown_cuts_no_row() {
+    const DAY: i64 = 86_400_000;
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    h.db.insert_request(
+        &phoebis_ledger::RequestRecord {
+            id: "old".into(),
+            received_at: 0,
+            model: "m".into(),
+            canonical_model: "m".into(),
+            kind: "inference".into(),
+            origin: "client".into(),
+            outcome: "succeeded".into(),
+            ..Default::default()
+        },
+        &[],
+        None,
+    )
+    .unwrap();
+    h.ledger.clone().shutdown().await.unwrap();
+    let purged = run_retention(
+        h.db.clone(),
+        LedgerConfig {
+            retention_days: 1,
+            ..LedgerConfig::default()
+        },
+        2 * DAY,
+        Vec::new(),
+        std::sync::Arc::new(PriceRevisions::shipped()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(purged, Purged::default(), "the pass cut nothing");
+    assert!(
+        h.db.request("old").await.unwrap().is_some(),
+        "the row past the window stands"
+    );
+    up.shutdown().await;
+}

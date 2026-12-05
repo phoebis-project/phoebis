@@ -171,7 +171,9 @@ pub async fn run_retention(
 }
 
 /// The pass on the calling thread: every family in slices, a family repeated while its slice says more rows wait, and
-/// the sum. `prices` is the list the landings banded their requests under.
+/// the sum. `prices` is the list the landings banded their requests under. The pass reads the ledger's retention stop
+/// ahead of each family and each slice and answers what it cut so far where the stop is set. The session totals' family
+/// still settles where the stop ended its slices, so no session whose rows a slice cut stays unsettled.
 pub fn run_retention_blocking(
     db: &LedgerDb,
     config: &LedgerConfig,
@@ -182,6 +184,9 @@ pub fn run_retention_blocking(
     let cutoffs = Cutoffs::of(config, now);
     let mut purged = Purged::default();
     for family in Family::ALL {
+        if db.retention_stopped() {
+            break;
+        }
         let Some(cutoff) = family.cutoff(&cutoffs, now) else {
             continue;
         };
@@ -190,7 +195,9 @@ pub fn run_retention_blocking(
             Family::SessionTotals => Some(crate::session_totals::touched(db, cutoff)?),
             _ => None,
         };
-        while purge_slice(db, family, cutoff, budgeted, now, &mut purged)? {}
+        while !db.retention_stopped()
+            && purge_slice(db, family, cutoff, budgeted, now, &mut purged)?
+        {}
         if let Some(touched) = touched {
             purged.session_totals += crate::session_totals::settle(db, cutoff, prices, &touched)?;
         }
