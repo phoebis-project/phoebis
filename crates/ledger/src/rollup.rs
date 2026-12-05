@@ -1866,7 +1866,7 @@ fn read_routing_conditions(
             },
         )?
         .collect::<Result<_, _>>()?;
-    let mut held: BTreeMap<(RoutingKind, &'static str, String), Held> = BTreeMap::new();
+    let mut held = Conditions::new();
     let setting = |names: &[&str]| serde_json::json!(names);
 
     // A round stops counting once a later event on its account refunds its window. Later is the events' order, as

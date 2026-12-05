@@ -89,9 +89,9 @@ pub use quota::{
     asked, lead_over_pace, polled, samples_from_poll, QuotaPoll, Sampled, POLL_INTERVAL,
     PROFILE_EVERY_POLLS,
 };
-pub use reconcile::{
-    newest_rows, read_reconciliations, ReconciliationRow, MIN_RISE, RATIO_HIGH, RATIO_LOW,
-};
+#[cfg(any(test, feature = "test-support"))]
+pub use reconcile::newest_rows;
+pub use reconcile::{read_reconciliations, ReconciliationRow, MIN_RISE, RATIO_HIGH, RATIO_LOW};
 pub use record::{
     AttemptRecord, BodyRecord, CacheMapWrite, DecisionRow, EventRecord, ExtraUsageSampleRecord,
     GuardrailMatchRecord, InputTransformation, IterationRecord, KeepaliveDelta, ParkedRecord,
