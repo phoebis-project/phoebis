@@ -2690,8 +2690,8 @@ impl RoutingState {
         let facts = || pairs.into_iter().flat_map(|pairs| pairs.values());
         match (snapshot.organization(account), snapshot.organization(other)) {
             // The upstream keeps the blocks inside the organization that produced them, so a listed model drops them
-            // from the first move between two organizations, and for each other model one such drop reaches every
-            // such pair until the pair's own move shows otherwise.
+            // from the first move between two organizations, and for each other model a bound fact of any pair reaches
+            // the pair until the pair's own move shows otherwise.
             (Some(organization), Some(other_organization))
                 if organization != other_organization =>
             {

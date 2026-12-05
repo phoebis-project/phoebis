@@ -3086,8 +3086,8 @@ fn run(
             );
         }
         let handed = pin_ref(&row, Some(state.raise_stamp(&row.key())));
-        // The record leaves with the pin it fed, a failover's landing among them, so no record outlives a pin under its
-        // key and generation.
+        // The record leaves with the pin it fed, a failover's landing among them. Where the placement read none, a
+        // record under the key stands beside the new pin until the next purge tick.
         let taken = lapsed
             .as_ref()
             .is_some_and(|(_, stored)| *stored)
@@ -3462,8 +3462,9 @@ fn replace_expired(
 /// a move takes off its source, or a failover or the purge of a deleted account took off its account, whose burn
 /// averages, the classifier copy's model and the last prompt the new row carries, so the destination's projection
 /// counts the pin from the moment it lands, the copy keeps its price and a later move prices its rewrite from a figure.
-/// `replaced` is any row of the pin the placement replaces, `moving` among them, whose thinking sums of the holders
-/// `snapshot` carries and whose compaction mark the new row takes on. `live` is the live pin among the rows of
+/// `replaced` is any row of the pin the placement replaces and hands over, `moving` among them, whose thinking sums of
+/// the holders `snapshot` carries and whose compaction mark the new row takes on. A row idle past `LAPSED_AGENT_MS` is
+/// replaced and not handed over. `live` is the live pin among the rows of
 /// `replaced`, whose burn copies the new row takes where no `moving` row and no `lapsed` record stand. A row that its
 /// pool left stands in `replaced` alone, so the new row takes none of its burn. `lapsed` is a returning agent's record,
 /// or the one a row idle past the TTL stands in for: with no `moving` row the new row takes its burn copies, decayed
@@ -7652,7 +7653,7 @@ fn shed_round(
         reads[index] = read;
     }
     let (outcome, reason) = if marks.is_empty() {
-        // The deepest class in the order `no_runway`, `sliver`, `off_window`, `fable_model`, `ended`, `account_bound`,
+        // The deepest class in the order `no_runway`, `sliver`, `off_window`, `ended`, `account_bound`,
         // `no_burn`, `unpriced`, `last_pin`, `standing`: a walked pin's skip, or where no pin was walked a left-out
         // pin's own word. `unpriced` where neither names a class, since no priced burn was there to remove.
         // `no_runway` leads, the word the attention list's shed condition reads.
