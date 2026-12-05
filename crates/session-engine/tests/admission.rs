@@ -1367,6 +1367,31 @@ async fn a_recipe_whose_request_is_open_counts_toward_its_keys_standing() {
     );
 }
 
+/// Under a cap of 30,000 bytes the rig's key holds a busy recipe of 16,000 bytes, and a second key's new recipe of
+/// 17,000 passes the cap. Both keys stand over their half of the cap. The second key stands further over but holds no
+/// recipe to lose, so the walk passes it over, and the rig's key loses its recipe, which makes the room.
+#[tokio::test]
+async fn a_key_over_its_share_with_no_candidate_leaves_the_walk_to_the_next_key() {
+    let mut r = rig(RigSpec {
+        limits: KeepaliveLimits {
+            max_retained_bytes: 30_000,
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    let laptop = r.add_key("laptop").await;
+    r.event_as(&laptop, session_start("other")).await.unwrap();
+    arm(&r, "held", "session", "main", 16_000);
+    arm_under(&r, "laptop", "arrival", "other", "main", 17_000);
+    assert_eq!(
+        (
+            r.view("main").cause,
+            recipe_agents(&r.engine, "laptop", "other")
+        ),
+        (Reason::Evicted, vec!["main".to_string()])
+    );
+}
+
 #[tokio::test]
 async fn an_oversized_request_invalidates_only_its_own_agent() {
     let mut r = rig(RigSpec {
