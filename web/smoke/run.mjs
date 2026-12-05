@@ -24069,6 +24069,26 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         missing: [heads.join(','), JSON.stringify(nets), JSON.stringify(tones)],
       });
     }
+    {
+      // The story's rollups hold an hour in which one pool's rows are probes that a plan paid for alone. With the
+      // toggle off the view's own breakdown drops their group, as the route does, while the by-pool table counts the
+      // probes whatever the toggle says, so over that hour and pool the tab lists the pool and its empty sentence
+      // follows the table.
+      const alone = (r) => rollups.every((o) => o.hour !== r.hour || o.poolId !== r.poolId || (o.kind === 'probe' && o.funding === 'plan'));
+      const probe = rollups.find((r) => r.kind === 'probe' && r.funding === 'plan' && r.accountId !== '-' && r.poolId !== '-' && alone(r));
+      localStorage.removeItem('phoebis.unit');
+      const page = await mount(`/analytics?from=${probe?.hour ?? ''}&to=${probe === undefined ? '' : isoAt(Date.parse(probe.hour) + 3_600_000)}&pools=${probe?.poolId ?? ''}#cache-warming`, { now: CLOCK_ORIGIN });
+      await page.settle(900);
+      const table = [...page.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cache warming by pool');
+      const pools = [...(table?.querySelectorAll('tbody tr') ?? [])].map((tr) => tr.children[0]?.textContent?.trim() ?? '');
+      const emptySentence = page.text().includes('No traffic in this range.');
+      page.unmount();
+      results.push({
+        name: '/analytics with the Include probes toggle off the Cache warming tab over a range whose rows are plan-funded probes alone lists their pool and draws no "No traffic in this range." above it',
+        ok: probe !== undefined && JSON.stringify(pools) === JSON.stringify([probe.poolId]) && !emptySentence,
+        missing: [`probe hour ${probe?.hour} in the pool ${probe?.poolId}`, `pools ${JSON.stringify(pools)}`, `empty sentence ${emptySentence}`],
+      });
+    }
     // The setting outlives a mount and the shared page keeps its last choice, so the shared page goes back to native
     // and the checks after this block read a fresh browser's position.
     await chooseUnit(m, 'native');

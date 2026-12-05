@@ -347,6 +347,9 @@ the first release, 0.1.0.
   second answers arrived.
 - Under a failed read the Analytics view draws no panel, and its selected tab names none. In the releases 0.1.0 and
   0.2.0 the tab's `aria-controls` named a panel that the page did not hold.
+- With Include probes off, the Analytics view's Cache warming tab reads no "No traffic in this range." above a by-pool
+  table that lists a pool. The releases 0.1.0 and 0.2.0 drew that sentence there for a range whose only rows were
+  plan-funded probes.
 
 ## 0.2.0
 

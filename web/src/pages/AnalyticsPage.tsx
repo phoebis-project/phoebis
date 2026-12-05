@@ -674,7 +674,9 @@ export function AnalyticsPage() {
   // fold would read as zero traffic, so the sections it feeds stay out until a read succeeds.
   const shown = failure === null;
   const loading = shown && (stale || (sessionId === null ? series.data === null || breakdown.data === null : log.data === null));
-  const empty = shown && !loading && groups.length === 0;
+  // The Cache warming tab's table counts the probes whatever the toggle says, so outside a session view its sentence
+  // reads the by-pool answer, and a by-pool read still out draws none.
+  const empty = shown && !loading && (warming ? byPoolAnswer?.length === 0 : groups.length === 0);
   const speedLoading = sessionId === null ? bySpeed.current === null : loading;
   const effortLoading = sessionId === null ? byEffort.current === null : loading;
   const speedError = sessionId === null ? bySpeed.error : null;
