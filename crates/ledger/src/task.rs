@@ -415,10 +415,10 @@ impl Ledger {
         answer.await.map_err(|_| LedgerGone)?
     }
 
-    /// Asks the assembler to drain what the bus already delivered, then the writer to close the channel and
-    /// land what it holds. A record offered after the close counts as a drop, which is what the spec's "at
-    /// most the channel's contents" allows for. The retention pass ends at its next slice boundary, the purge task at
-    /// its next wait, and the shutdown waits for both.
+    /// Asks the assembler to drain what the bus already delivered, then the writer to close the channel and land what
+    /// it holds. A record offered after the close counts as a drop, which is what the spec's "at most the channel's
+    /// contents" allows for. The retention pass ends at its next slice boundary, the purge task behind its unit in
+    /// flight, and the shutdown waits for both.
     pub async fn shutdown(self) -> Result<(), LedgerGone> {
         for task in self.tasks.lock().expect(TASKS_POISONED).drain(..) {
             task.abort();
