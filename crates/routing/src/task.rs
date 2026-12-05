@@ -231,7 +231,7 @@ struct PendingDrop {
     tier: Option<String>,
     /// The routing clock at the fall's first reading, from which `DROP_WAIT_MS` counts.
     first_seen_at: i64,
-    /// Whether a read of the account's profile answered behind the fall's first reading.
+    /// Whether a read of the account's profile that left at or behind the fall's first reading answered.
     answered: bool,
 }
 
@@ -476,6 +476,8 @@ pub enum RouterEvent {
         /// Whether the plan or the tier of the reading that writes the event differs from the pair before the fall. A
         /// side that either reading does not name counts as unchanged.
         pair_changed: bool,
+        /// The instant of the first reading that showed the fall, which the unused allowance joins a used claim by.
+        fell_at: i64,
         at: i64,
     },
     /// A window's reset passed: the sample's own instant has passed it, within `RESET_SLACK_MS` where the sample names
@@ -1336,6 +1338,7 @@ enum Command {
     ProfileAnswered {
         account_id: String,
         incarnation: u64,
+        left_at: i64,
         reply: oneshot::Sender<()>,
     },
     Projections {
@@ -1935,18 +1938,21 @@ impl RouterHandle {
             .map_err(ReloadError::Load)
     }
 
-    /// Tells the routing task that a read of the account's profile answered and its pair is stored, with the router
-    /// reloaded where the pair changed. A pending fall of one of the account's windows is written at the next poll
-    /// behind it. An answer for a holder that the snapshot no longer names sets nothing.
+    /// Tells the routing task that a read of the account's profile, which left at `left_at`, answered and its pair is
+    /// stored, with the router reloaded where the pair changed. A pending fall of one of the account's windows whose
+    /// first reading came at or before `left_at` is written at the next poll behind it, and one whose first reading
+    /// came behind `left_at` keeps waiting. An answer for a holder that the snapshot no longer names sets nothing.
     pub async fn profile_answered(
         &self,
         account_id: &str,
         incarnation: u64,
+        left_at: i64,
     ) -> Result<(), RouterGone> {
         let account_id = account_id.to_string();
         self.ask(|reply| Command::ProfileAnswered {
             account_id,
             incarnation,
+            left_at,
             reply,
         })
         .await
@@ -4070,12 +4076,15 @@ impl Task {
             Command::ProfileAnswered {
                 account_id,
                 incarnation,
+                left_at,
                 reply,
             } => {
                 // Answered once set, so a sample that the quota poll sends behind the call's return reads the flag.
                 if self.snapshot().holder(&account_id, incarnation).is_some() {
                     for ((account, _), pending) in &mut self.pending_drops {
-                        if *account == account_id {
+                        // A read that left before the fall's first reading holds the pair from before the change, so
+                        // it answers no fall.
+                        if *account == account_id && left_at >= pending.first_seen_at {
                             pending.answered = true;
                         }
                     }
@@ -5811,6 +5820,7 @@ impl Task {
             plan: before.plan,
             tier: before.tier,
             pair_changed,
+            fell_at: before.first_seen_at,
             at: now,
         });
         false

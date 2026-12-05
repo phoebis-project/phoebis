@@ -388,6 +388,7 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             plan,
             tier,
             pair_changed,
+            fell_at,
             at,
         } => EventRecord {
             at: *at,
@@ -402,6 +403,7 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
                     "plan": plan,
                     "tier": tier,
                     "pair_changed": pair_changed,
+                    "fell_at": fell_at,
                 })
                 .to_string(),
             ),
@@ -1733,6 +1735,7 @@ mod tests {
             plan: Some("max_20x".into()),
             tier: None,
             pair_changed: true,
+            fell_at: 4_000,
             at: 4_500,
         })
         .expect("a dropped row");
@@ -1753,7 +1756,7 @@ mod tests {
             detail_of(&row),
             json!({
                 "window": "seven_day", "utilization_before": 0.61, "utilization": 0.11, "reset": 9_000,
-                "plan": "max_20x", "tier": null, "pair_changed": true
+                "plan": "max_20x", "tier": null, "pair_changed": true, "fell_at": 4_000
             })
         );
 

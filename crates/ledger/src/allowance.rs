@@ -16,10 +16,11 @@ use rusqlite::{params, params_from_iter, Connection, Statement};
 use crate::query::{in_list, LIMIT_RESET_CLAIMED, WINDOW_DROPPED, WINDOW_RESET};
 use crate::LedgerError;
 
-/// How long before a drop a used claim of its account still joins it. The drop is dated at the poll that writes its
-/// event, the poll behind the answer of the account's profile read and at the latest the first poll past
-/// `DROP_WAIT_MS` behind the fall. The join spans twice that wait, so a drop written at the wait's end still joins a
-/// claim used up to half an hour less one poll interval ahead of the fall.
+/// How long before a drop's fall a used claim of its account still joins it, counted back from the drop's `fell_at`,
+/// the first reading that showed the fall. A drop stored before the member existed counts back from its own instant,
+/// the poll that wrote its event: the poll behind the answer of the account's profile read and at the latest the first
+/// poll past `DROP_WAIT_MS` behind the fall. The join spans twice that wait, so such a drop written at the wait's end
+/// still joins a claim used up to half an hour less one poll interval ahead of the fall.
 const CLAIM_JOIN_MS: i64 = 2 * DROP_WAIT_MS;
 
 /// One weekly reset an account met in range, a used limit reset or a plan change that cleared its window, or its term's
@@ -134,6 +135,9 @@ struct DropDetail {
     // A row written before the detail named the member lacks it, which reads false.
     #[serde(default)]
     pair_changed: bool,
+    // A row written before the detail named the fall's instant lacks it, which reads as none.
+    #[serde(default)]
+    fell_at: Option<i64>,
 }
 
 /// The members of a `limit_reset_claimed` row's detail the join reads. `result` is null where the router parsed no
@@ -247,32 +251,39 @@ pub fn unused_allowance(
             tier: detail.tier,
         });
     }
-    // A drop at the range's start keeps its join with a claim just before the start.
+    let drops = events_of::<DropDetail>(&mut events, &account_binds, WINDOW_DROPPED, from, to)?;
+    // From the earliest fall of the range's drops less the join's span, so a drop at the range's start keeps its join
+    // with a claim ahead of the start.
+    let claims_from = drops
+        .iter()
+        .map(|(_, at, detail)| detail.fell_at.unwrap_or(*at))
+        .min()
+        .unwrap_or(from)
+        .saturating_sub(CLAIM_JOIN_MS);
     let mut claims: BTreeMap<String, Vec<(i64, ClaimDetail)>> = BTreeMap::new();
     for (account_id, at, detail) in events_of::<ClaimDetail>(
         &mut events,
         &account_binds,
         LIMIT_RESET_CLAIMED,
-        from.saturating_sub(CLAIM_JOIN_MS),
+        claims_from,
         to,
     )? {
         if detail.outcome == ClaimOutcome::Used.as_str() {
             claims.entry(account_id).or_default().push((at, detail));
         }
     }
-    for (account_id, at, detail) in
-        events_of::<DropDetail>(&mut events, &account_binds, WINDOW_DROPPED, from, to)?
-    {
+    for (account_id, at, detail) in drops {
         if left_out(&account_id, &detail.window, at) {
             continue;
         }
+        let fell_at = detail.fell_at.unwrap_or(at);
         // Each account's claims stand newest first, so the first inside the span is the newest.
         let answered = claims
             .get(&account_id)
             .and_then(|claims| {
                 claims
                     .iter()
-                    .find(|(claimed, _)| *claimed <= at && at - *claimed <= CLAIM_JOIN_MS)
+                    .find(|(claimed, _)| *claimed <= fell_at && fell_at - *claimed <= CLAIM_JOIN_MS)
             })
             .map(|(_, claim)| claim)
             .filter(|claim| claim.result.is_some());

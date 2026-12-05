@@ -275,6 +275,10 @@ the first release, 0.1.0.
   share that a refusal brought while it stands. The releases 0.1.0 and 0.2.0 lifted a seat's model rate-limit cooldown
   at the first credits reading with room and kept the share of the refusal that was reported last. 0.2.0 took the share
   of a stream's head for a rate limit inside that stream.
+- A plan change whose reload failed is read at the next profile read, and a weekly drop is listed with its cause in two
+  cases where it read as a used limit reset or as no row. The detail of a `window_dropped` event gains `fell_at`, the
+  instant of the first reading that showed the fall. An event that 0.1.0 or 0.2.0 stored holds none, and the unused
+  allowance joins it by its own instant.
 
 ## 0.2.0
 

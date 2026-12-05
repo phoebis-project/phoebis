@@ -2472,6 +2472,7 @@ fn every_event_kind_the_router_emits_is_listed_once_in_the_kinds_alphabetically(
             plan: None,
             tier: None,
             pair_changed: false,
+            fell_at: 1,
             at: 1,
         },
         RouterEvent::WindowReset {
@@ -3565,7 +3566,17 @@ fn the_unused_allowance_answers_each_resets_pair_from_its_event_and_none_where_t
     );
 }
 
-/// A `window_dropped` row as the router writes it, over a reading that carried no pair.
+/// `row` with no `fell_at` in its detail, as each drop that a build before the member stored stands in the history, so
+/// the join reads the drop's own instant.
+fn stored_with_no_fall(mut row: EventRecord) -> EventRecord {
+    let mut detail: serde_json::Value =
+        serde_json::from_str(row.detail.as_deref().expect("a detail")).unwrap();
+    detail.as_object_mut().expect("an object").remove("fell_at");
+    row.detail = Some(detail.to_string());
+    row
+}
+
+/// A `window_dropped` row over a reading that carried no pair, as a build before the member `fell_at` stored it.
 fn window_dropped(
     account_id: &str,
     window: &str,
@@ -3574,18 +3585,21 @@ fn window_dropped(
     reset: i64,
     at: i64,
 ) -> EventRecord {
-    event_of(&RouterEvent::WindowDropped {
-        account_id: account_id.into(),
-        window: window.into(),
-        utilization_before,
-        utilization,
-        reset,
-        plan: None,
-        tier: None,
-        pair_changed: false,
-        at,
-    })
-    .expect("a dropped row")
+    stored_with_no_fall(
+        event_of(&RouterEvent::WindowDropped {
+            account_id: account_id.into(),
+            window: window.into(),
+            utilization_before,
+            utilization,
+            reset,
+            plan: None,
+            tier: None,
+            pair_changed: false,
+            fell_at: at,
+            at,
+        })
+        .expect("a dropped row"),
+    )
 }
 
 /// `window_dropped` over a reading that carried `pair`, its plan word and its tier, written by a poll under another
@@ -3599,18 +3613,21 @@ fn window_dropped_under(
     at: i64,
     pair: (&str, &str),
 ) -> EventRecord {
-    event_of(&RouterEvent::WindowDropped {
-        account_id: account_id.into(),
-        window: window.into(),
-        utilization_before,
-        utilization,
-        reset,
-        plan: Some(pair.0.into()),
-        tier: Some(pair.1.into()),
-        pair_changed: true,
-        at,
-    })
-    .expect("a dropped row")
+    stored_with_no_fall(
+        event_of(&RouterEvent::WindowDropped {
+            account_id: account_id.into(),
+            window: window.into(),
+            utilization_before,
+            utilization,
+            reset,
+            plan: Some(pair.0.into()),
+            tier: Some(pair.1.into()),
+            pair_changed: true,
+            fell_at: at,
+            at,
+        })
+        .expect("a dropped row"),
+    )
 }
 
 /// A `used` claim's row whose answer names `cleared`.
@@ -3827,6 +3844,50 @@ fn a_drop_at_the_range_s_start_joins_a_used_claim_from_before_the_range() {
             reset,
             1.0 - 0.70,
             from + 300_000,
+            "claim"
+        )]
+    );
+}
+
+#[test]
+fn a_drop_written_more_than_an_hour_behind_its_claim_lists_its_row_with_the_claim() {
+    let (db, _dir) = common::temp_ledger();
+    let now = 100 * DAY;
+    let reset = now + 2 * DAY;
+    let used = now - DAY;
+    let dropped_at = used + 70 * 60_000;
+    // The first reading showed the fall ten minutes behind the claim, and held polls wrote the drop an hour after it.
+    // Eleven points left: only the claim's list reads the window cleared.
+    for row in [
+        used_claim("a", &["seven_day_fable"], used),
+        event_of(&RouterEvent::WindowDropped {
+            account_id: "a".into(),
+            window: "seven_day_fable".into(),
+            utilization_before: 0.70,
+            utilization: 0.11,
+            reset,
+            plan: None,
+            tier: None,
+            pair_changed: false,
+            fell_at: used + 10 * 60_000,
+            at: dropped_at,
+        })
+        .expect("a dropped row"),
+    ] {
+        db.insert_event(&row).unwrap();
+    }
+    // The range starts at the drop's own minute, so the claim stands more than an hour ahead of it.
+    let rows = db
+        .read_blocking(|c| unused_allowance(c, &["a".into()], dropped_at, now, &BTreeMap::new()))
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![reset_row(
+            "a",
+            "seven_day_fable",
+            reset,
+            1.0 - 0.70,
+            dropped_at,
             "claim"
         )]
     );

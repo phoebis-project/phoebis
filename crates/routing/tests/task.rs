@@ -13320,6 +13320,10 @@ fn dropped_of(event: &phoebis_routing::RouterEvent) -> Option<(&str, &str, f64, 
     }
 }
 
+/// The instant at which the profile read that a fall asked for left: a millisecond behind the routing clock's 4,000,
+/// at which the fall's first reading lands in each case of the drop's wait.
+const LEFT_AT: i64 = 4_001;
+
 /// A clean poll's sample of the given weekly windows, each read under `reset`.
 fn weekly_poll(at: i64, reset: i64, readings: &[(&str, f64)]) -> UtilizationSample {
     let sample = readings
@@ -13382,7 +13386,7 @@ async fn a_poll_more_than_five_points_under_the_stored_weekly_reading_under_one_
     };
     handle.report(observed("a", fallen(2_000))).await;
     handle.samples().await.unwrap();
-    handle.profile_answered("a", 1).await.unwrap();
+    handle.profile_answered("a", 1, LEFT_AT).await.unwrap();
     handle.report(observed("a", fallen(3_000))).await;
     handle.samples().await.unwrap();
     let event = next_event(&mut events).await;
@@ -13612,7 +13616,7 @@ async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_r
         "a poll under a fall that no read answered asks again"
     );
     no_further_event(&mut events).await;
-    handle.profile_answered("a", 1).await.unwrap();
+    handle.profile_answered("a", 1, LEFT_AT).await.unwrap();
     handle
         .report(observed(
             "a",
@@ -13646,7 +13650,7 @@ async fn a_weekly_fall_under_its_standing_reset_signals_a_restart_at_its_first_r
         "the poll's own fall"
     );
     // The answer of another account's profile read leaves b's fall waiting for its own.
-    handle.profile_answered("a", 1).await.unwrap();
+    handle.profile_answered("a", 1, LEFT_AT).await.unwrap();
     handle
         .report(observed(
             "b",
@@ -13762,7 +13766,7 @@ async fn a_poll_of_a_holder_paired_again_writes_no_drop_of_the_holder_before_it(
         .unwrap();
     handle.reload().await.unwrap();
     // The new holder's profile read answers, and its first poll reads the same week at the old holder's fallen figure.
-    handle.profile_answered("a", 2).await.unwrap();
+    handle.profile_answered("a", 2, LEFT_AT).await.unwrap();
     handle
         .report(Report::Sample {
             account_id: "a".into(),
@@ -13803,7 +13807,7 @@ async fn a_late_answer_for_the_holder_before_a_pairing_leaves_the_new_holder_s_f
         handle.samples().await.unwrap();
     }
     // A read that the holder before the pairing sent answers behind the new holder's fall.
-    handle.profile_answered("a", 1).await.unwrap();
+    handle.profile_answered("a", 1, LEFT_AT).await.unwrap();
     handle.report(paired_again(3_000, 0.10)).await;
     handle.samples().await.unwrap();
     let drops: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
@@ -13812,6 +13816,56 @@ async fn a_late_answer_for_the_holder_before_a_pairing_leaves_the_new_holder_s_f
     assert!(
         drops.is_empty(),
         "the fall waits for its own holder's answer: {drops:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_fall_stays_waiting_when_a_profile_read_that_left_before_it_lands_and_the_next_read_answers_it(
+) {
+    let store = seeded_oauth(&["a"]);
+    let now = Arc::new(AtomicI64::new(4_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let mut events = handle.subscribe_events();
+    let reset = 7 * 24 * HOUR;
+    let mut drops = || {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|event| dropped_of(event).is_some())
+            .collect::<Vec<_>>()
+    };
+    // The poll at 2,000 reads the fall first, at the routing clock's 4,000.
+    for report in [
+        weekly_poll(1_000, reset, &[(SEVEN_DAY, 0.60)]),
+        weekly_poll(2_000, reset, &[(SEVEN_DAY, 0.10)]),
+    ] {
+        handle.report(observed("a", report)).await;
+        handle.samples().await.unwrap();
+    }
+    handle.profile_answered("a", 1, 3_999).await.unwrap();
+    handle
+        .report(observed(
+            "a",
+            weekly_poll(3_000, reset, &[(SEVEN_DAY, 0.10)]),
+        ))
+        .await;
+    handle.samples().await.unwrap();
+    let early = drops();
+    assert!(
+        early.is_empty(),
+        "a read that left a millisecond before the fall's first reading answers nothing: {early:?}"
+    );
+    handle.profile_answered("a", 1, 4_000).await.unwrap();
+    handle
+        .report(observed(
+            "a",
+            weekly_poll(3_500, reset, &[(SEVEN_DAY, 0.10)]),
+        ))
+        .await;
+    handle.samples().await.unwrap();
+    let answered = drops();
+    assert_eq!(
+        answered.iter().filter_map(dropped_of).collect::<Vec<_>>(),
+        vec![("a", SEVEN_DAY, 0.60, 0.10, reset)],
+        "a read that left in the millisecond of the fall's first reading answers it"
     );
 }
 
@@ -13845,7 +13899,7 @@ async fn a_poll_after_a_head_s_fall_compares_the_figure_the_head_found_and_not_t
         handle.report(observed("a", report)).await;
         handle.samples().await.unwrap();
     }
-    handle.profile_answered("a", 1).await.unwrap();
+    handle.profile_answered("a", 1, LEFT_AT).await.unwrap();
     handle
         .report(observed(
             "a",
@@ -13881,7 +13935,7 @@ async fn a_poll_that_writes_no_drop_clears_the_figure_a_head_found() {
         handle.samples().await.unwrap();
     }
     // The poll behind the profile read that the poll at 3,500 asked for writes the event.
-    handle.profile_answered("a", 1).await.unwrap();
+    handle.profile_answered("a", 1, LEFT_AT).await.unwrap();
     handle
         .report(observed(
             "a",
@@ -13937,7 +13991,7 @@ async fn a_fall_that_a_poll_reads_first_writes_its_event_at_the_next_poll_with_t
     // The profile read that the fall asked for found the account upgraded.
     upgraded(&store, "a");
     handle.reload().await.unwrap();
-    handle.profile_answered("a", 1).await.unwrap();
+    handle.profile_answered("a", 1, LEFT_AT).await.unwrap();
     handle
         .report(observed(
             "a",
@@ -13976,7 +14030,7 @@ async fn a_fall_under_a_reading_that_names_no_pair_writes_no_pair_change() {
     }
     upgraded(&store, "a");
     handle.reload().await.unwrap();
-    handle.profile_answered("a", 1).await.unwrap();
+    handle.profile_answered("a", 1, LEFT_AT).await.unwrap();
     handle
         .report(observed(
             "a",

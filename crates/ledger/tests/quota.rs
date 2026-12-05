@@ -2355,6 +2355,88 @@ async fn a_fall_whose_profile_read_answers_with_the_same_pair_is_written_at_the_
     up.shutdown().await;
 }
 
+/// Renames the store's table `from` to `to` through a second connection on the store's file at `path`. The registry's
+/// load reads `api_key_retired_secrets` and no step of a profile read does, so while that table is away a profile read
+/// lands its store and the reload behind it fails.
+fn rename_table(path: &std::path::Path, from: &str, to: &str) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.busy_timeout(Duration::from_secs(5)).unwrap();
+    conn.execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}"))
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_plan_change_whose_reload_failed_is_reloaded_at_the_next_profile_read_and_the_drop_reads_a_changed_pair(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let store = Arc::new(Store::open(&path, &StorageKey::generate(), wall()).unwrap());
+    let (db, _dir) = common::temp_ledger();
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    let h = harness_on(
+        store,
+        Arc::new(db),
+        &up,
+        &[oauth("a", A, 0)],
+        (0, None),
+        LedgerConfig::default(),
+        true,
+    )
+    .await;
+    let mut events = h.router.subscribe_events();
+    store_first_pair(&h).await;
+    let row = h.store.account("a").unwrap().unwrap();
+    let poll = QuotaPoll {
+        ledger: h.ledger.clone(),
+        router: h.router.clone(),
+        store: h.store.clone(),
+        tables: Arc::new(PlanTables::shipped()),
+        usage: h.usage.clone().unwrap(),
+    };
+    // The week at 40 percent, then a minute on the fall's first reading at 2 percent under the same reset. The router
+    // folds a reading that is newer than the stored one alone, so the clock moves between the polls.
+    poll.poll_account(&row).await.unwrap();
+    up.add_credential_rule(A, "/api/oauth/usage", usage_after_a_fall());
+    h.clock.store(NOW + 60_000, Ordering::SeqCst);
+    poll.poll_account(&row).await.unwrap();
+    // A minute on, the read that the fall asks for stores a Team plan on another tier, and its reload fails.
+    h.clock.store(NOW + 120_000, Ordering::SeqCst);
+    up.add_credential_rule(
+        A,
+        "/api/oauth/profile",
+        team_on_the_pro_tier_profile_rule().respond,
+    );
+    rename_table(&path, "api_key_retired_secrets", "retired_gone");
+    poll.refresh_profile(&row).await;
+    rename_table(&path, "retired_gone", "api_key_retired_secrets");
+    // The next read finds the stored term unchanged, and the poll behind it writes the fall.
+    poll.refresh_profile(&row).await;
+    poll.poll_account(&row).await.unwrap();
+    // Read here, since `drops_of` resumes a paused clock and this case never pauses it.
+    h.router.samples().await.unwrap();
+    let drops: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|event| match event {
+            RouterEvent::WindowDropped {
+                window,
+                utilization_before,
+                utilization,
+                pair_changed,
+                ..
+            } => Some((window, utilization_before, utilization, pair_changed)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        (h.router.snapshot().tier("a").map(str::to_string), drops),
+        (
+            Some("default_claude_ai".to_string()),
+            vec![(SEVEN_DAY.to_string(), 0.40, 0.02, true)]
+        ),
+        "the snapshot holds the stored tier, and the drop compares the pair before the fall with it"
+    );
+    up.shutdown().await;
+}
+
 /// The weekly drops among the router's events since the last read, as `(window, before, after, pair_changed)`, read
 /// behind a round trip through the router, so a report sent ahead of it has had its turn.
 async fn drops_of(
@@ -3028,6 +3110,49 @@ async fn under_a_standing_flag_a_read_that_moves_the_stored_term_reloads_the_rou
         plan_ended_at(&h, "a"),
         Some(NOW - 60_000),
         "the flag keeps its instant"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_read_that_finds_the_ended_plan_s_flag_standing_reloads_the_router_where_the_flag_s_own_reload_failed(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let store = Arc::new(Store::open(&path, &StorageKey::generate(), wall()).unwrap());
+    let (db, _dir) = common::temp_ledger();
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    up.add_credential_rule(A, "/api/oauth/profile", no_plan_profile());
+    let h = harness_on(
+        store,
+        Arc::new(db),
+        &up,
+        &[oauth("a", A, 0)],
+        (0, None),
+        LedgerConfig::default(),
+        true,
+    )
+    .await;
+    store_max_20x(&h.store, "a");
+    h.router.reload().await.unwrap();
+    let row = h.store.account("a").unwrap().unwrap();
+    let poll = QuotaPoll {
+        ledger: h.ledger.clone(),
+        router: h.router.clone(),
+        store: h.store.clone(),
+        tables: Arc::new(PlanTables::shipped()),
+        usage: h.usage.clone().unwrap(),
+    };
+    // The read flags the ended plan, and the flag's reload fails.
+    rename_table(&path, "api_key_retired_secrets", "retired_gone");
+    poll.refresh_profile(&row).await;
+    rename_table(&path, "retired_gone", "api_key_retired_secrets");
+    // The next read finds the flag standing and the stored term unchanged.
+    poll.refresh_profile(&row).await;
+    assert_eq!(
+        h.router.snapshot().term("a").and_then(|t| t.plan_ended_at),
+        Some(NOW),
+        "the snapshot holds the account as past its plan's end"
     );
     up.shutdown().await;
 }

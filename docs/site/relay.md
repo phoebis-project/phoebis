@@ -462,7 +462,8 @@ The reads are that far apart because the profile endpoint shares the usage endpo
 its own. A reading that shows a plan window started again out of turn, as a plan change or a used limit reset starts it,
 brings the read forward. The router reads the profile at that reading, at most once per account in a poll interval, and
 a weekly window's fall asks again at each poll until a read answers or half an hour has passed. A read that answers
-counts the next third poll from it.
+counts the next third poll from it. Where the router could not reload after a read that changed the stored plan, the
+next profile read asks for the reload again.
 
 **The limit resets.** The router reads the usage endpoint a second time per account for the account's one-time limit
 resets, with the query Claude Code sends for them. The read leaves in the poll's own slot, after the usage reading: once

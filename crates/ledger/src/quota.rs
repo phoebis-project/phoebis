@@ -702,10 +702,11 @@ impl QuotaPoll {
     /// The profile row's refresh. A failure is logged, a failed answer or a transport failure writing a `poll_failed`
     /// row beside its warning, and a reauth mark its acquisition landed reaches the router as `poll_account` reports
     /// one. A stored tier or class the profile changes asks the router to reload, since the snapshot's tier prices the
-    /// router's own use of the account's windows and the class places the account among the paid sources. A profile
-    /// that reports no plan is stored and flags the account plan ended, and one that reports a plan clears a flag that
-    /// stands. A stored Team or Enterprise document whose tier `tables` holds no capacity row for logs one warning per
-    /// account and tier. A read that answers, with a plan or with none, tells the router through
+    /// router's own use of the account's windows and the class places the account among the paid sources. A reload that
+    /// failed is owed and asked again at the account's next read, ahead of that read's report. A profile that reports
+    /// no plan is stored and flags the account plan ended, and one that reports a plan clears a flag that stands. A
+    /// stored Team or Enterprise document whose tier `tables` holds no capacity row for logs one warning per account
+    /// and tier. A read that answers, with a plan or with none, tells the router through
     /// `RouterHandle::profile_answered` behind its store and its reload, so a weekly fall that waits on the read is
     /// written at the next poll.
     pub async fn refresh_profile(&self, account: &AccountRow) {
@@ -723,6 +724,7 @@ impl QuotaPoll {
 
     /// `refresh_profile` with the `source` a flag it sets or clears names, answering what the read found.
     async fn read_profile(&self, account: &AccountRow, source: &'static str) -> ProfileRead {
+        let left_at = self.usage.now();
         let answer = self.usage.profile(&account.id).await;
         self.report_landed_mark(&account.id).await;
         // The profile row is the poll's to refresh: nothing else reads the endpoint after pairing, and the
@@ -730,7 +732,7 @@ impl QuotaPoll {
         match answer {
             Ok(profile) if reports_no_plan(&profile.raw) => {
                 if self.flag_plan_ended(account, &profile, source).await {
-                    self.tell_profile_answered(account).await;
+                    self.tell_profile_answered(account, left_at).await;
                 }
                 ProfileRead::NoPlan
             }
@@ -744,7 +746,7 @@ impl QuotaPoll {
                     if let Some((Some(tier), _, Some(plan))) = &after {
                         warn_unpriced_tier(&self.tables, self.usage.now(), &account.id, plan, tier);
                     }
-                    before == after
+                    (before == after && !self.usage.owes_reload(&account.id))
                         || self
                             .reload_router(account, "a new tier, class or plan")
                             .await
@@ -753,7 +755,7 @@ impl QuotaPoll {
                 // The router compares a waiting fall's pair with the one its snapshot holds, so a read whose store or
                 // reload failed tells it nothing, and the fall waits for the next read or for its bound.
                 if landed {
-                    self.tell_profile_answered(account).await;
+                    self.tell_profile_answered(account, left_at).await;
                 }
                 ProfileRead::Plan
             }
@@ -800,9 +802,10 @@ impl QuotaPoll {
                 self.reload_router(account, "an ended plan").await
             }
             // Neither a flag that stands nor the document's store bumps the revision, so a document that moved the
-            // stored term reloads the router here, as a read that finds a plan does.
+            // stored term reloads the router here, as a read that finds a plan does, and so does an owed reload.
             Ok(false) => {
-                before == Self::stored_term(&self.store, &account.id)
+                (before == Self::stored_term(&self.store, &account.id)
+                    && !self.usage.owes_reload(&account.id))
                     || self
                         .reload_router(account, "a new tier, class or plan")
                         .await
@@ -817,10 +820,10 @@ impl QuotaPoll {
 
     /// `RouterHandle::profile_answered` for the account's holder. Only a router that has stopped refuses the call, as
     /// at a shutdown, so the line goes at `debug`, as a failed reload's does.
-    async fn tell_profile_answered(&self, account: &AccountRow) {
+    async fn tell_profile_answered(&self, account: &AccountRow, left_at: i64) {
         if let Err(error) = self
             .router
-            .profile_answered(&account.id, account.incarnation)
+            .profile_answered(&account.id, account.incarnation, left_at)
             .await
         {
             tracing::debug!(
@@ -841,15 +844,23 @@ impl QuotaPoll {
             .is_ok()
     }
 
-    /// Asks the router to reload for `why`, answering whether it reloaded.
+    /// Asks the router to reload for `why`, answering whether it reloaded. A failed reload stays owed in the usage
+    /// service until one lands, so the account's next profile read asks for it again.
     async fn reload_router(&self, account: &AccountRow, why: &str) -> bool {
-        self.router
+        let reloaded = self
+            .router
             .reload()
             .await
             .inspect_err(|error| {
                 tracing::debug!(account = %account.id, %error, "the router did not reload for {why}");
             })
-            .is_ok()
+            .is_ok();
+        if reloaded {
+            self.usage.clear_failed_reload(&account.id);
+        } else {
+            self.usage.note_failed_reload(&account.id);
+        }
+        reloaded
     }
 
     /// The stored term's tier, class and plan, which a profile read compares across its store to decide whether the
