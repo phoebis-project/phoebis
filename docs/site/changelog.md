@@ -269,8 +269,9 @@ the only way back to 0.1.0.
 
 - The analytics routes answer `cache_write_5m`, `cache_write_1h` and `thinking` on a group's `cost`, `billed` and
   `equivalent_split`, beside the four parts, which still sum to the total.
-- The unused allowance route orders the rows of one week by their observation, newest first, where the rows' resets lie
-  up to a minute apart. A script that read the order as documented has nothing to change.
+- The unused allowance route orders the rows of one week by their observation, newest first. One week holds each row
+  whose reset lies within a minute of the week's newest reset. A script that read the order as documented has nothing to
+  change.
 - A pin reads warm from a cold turn on, in the Sessions view and among a pool's pins, where it read cold until its next
   turn.
 - A cold main turn ends the auxiliary-only state of a pin that only helper calls had used, so the Sessions view lists
@@ -293,17 +294,19 @@ the only way back to 0.1.0.
   one model on it no longer adds to it. Hours that an earlier build booked keep that time, up to the cooldown's clear,
   until the rollup purge drops them.
 - Each boundary of a static prefix that a destination holds takes the lifetime of the cache marker that covers it, so a
-  shorter marker on a system block no longer shortens the time that the tools stay held. A marker on a tool that is not
+  shorter marker on a system block no longer shortens the time that the tools stay held. A move's `rewrite` in the
+  routing log and `move_cost` on the Sessions route read the tools as held for that time. A marker on a tool that is not
   the last confirms no static boundary.
 - Where a session's live pin is released off its account or left behind by its pool, the router books the session's
   cache write on its destination less the static prefix that the destination already holds, as it does for a rule's move
   and a failover's landing, and the placement reads that smaller write when it picks the account. A move that a helper
   call fires reads that prefix by the static boundary and the cache lane of the session's pin.
-- A move no longer lands on an account whose shared window is spent, so a session on an account that winds down toward
-  its subscription end stays there while each other account is spent. A decision record no longer lists such an account
-  among the siblings that a move's gate read.
+- A move rule no longer lands a session on an account whose shared window is spent, so a session on an account that
+  winds down toward its subscription end stays there while each other account is spent. A decision record no longer
+  lists such an account among the siblings that a move's gate read.
 - A session marked by a reservation's round reads no move cost while each other account stands under its own
-  reservation.
+  reservation. Its `move_drop_size` and `move_drop_cost` then read null and its `move_size` reads the whole prompt with
+  no held prefix, where 0.1.0 read the three at the refused sibling.
 - A reservation's round no longer runs, and holds back no other round, on an account whose sessions of another model
   have no priced burn.
 - A shedding round plans each session at the account its own move would take, so the round prices the move with the

@@ -660,27 +660,27 @@ drops](#what-a-move-drops).
 Every rule takes its destination through one gate, the destination gate. It leaves out the source, the siblings the
 rule's own test refuses and every sibling inside `wind_down_minutes` of its subscription end (see **Subscription end**,
 below). A sibling that holds no allowance is no destination of a move on the standard lane, and the move of a request
-sent fast passes that test, since the request draws usage credits and no plan window. It reads the moving session's fit
-on each sibling left (see **The projection**, above), its runway read to each window's ceiling less half its own burn
-over the time to the horizon, the margin a move keeps, and each sibling's burn read as its demand (see **The demand**,
-above), and sorts them into three orders: the siblings the session fits, else the siblings where its rewrite lands under
-each window's ceiling but its burn runs out before a horizon, those with the longest runway among them with every tie
-kept, else the rest, the least bad. The rule answers the first order that holds a sibling. Among the siblings the
-session fits, the pool's strategy ranks them and the one with the longest runway on the binding window takes it among
-the strategy's ties: under Pace the ties are the siblings at the best score, so the runway rarely speaks and the session
-moves to the fitting sibling with the most spare rate, under Priority the whole best tier, so the runway takes the place
-of the random draw inside it, and under round robin none, since the cursor picks the turn. Where none fits, the one
-rewrite-only sibling with the longest runway takes the move, a tie left to the strategy, and the least bad otherwise. A
-sibling at the pool's `in_flight_cap` stays out of the first two orders, so a move does not pick a full account while a
-free fitting one exists. A move's fit reads the windows the destination's window set holds, so a window the set lacks is
-no window. A sibling without a reading of a window the model draws that its set holds, or whose tier the profile has not
-named, reads least bad for a move, since its rewrite cannot be priced there. A placement reads such an account as
-untouched instead: an OAuth account without a tier fits with an unbounded runway, so of its windows only a spent one
-keeps a fresh session of the standard lane off it, however high its utilization reads. The shed rule moves a marked pin
-only to a destination it fits, the one the placement's rungs name, else in the same order, the strategy first and the
-longest runway among its ties, and keeps the mark otherwise. The decision record names the order the gate took, lists
-every sibling it read with its projection, rewrite, runway and verdict, and names the siblings the runway kept where it
-narrowed the strategy's tie.
+sent fast passes that test, since the request draws usage credits and no plan window. The gate reads the moving
+session's fit on each sibling left (see **The projection**, above), its runway read to each window's ceiling less half
+its own burn over the time to the horizon, the margin a move keeps, and each sibling's burn read as its demand (see
+**The demand**, above), and sorts them into three orders: the siblings the session fits, else the siblings where its
+rewrite lands under each window's ceiling but its burn runs out before a horizon, those with the longest runway among
+them with every tie kept, else the rest, the least bad. The rule answers the first order that holds a sibling. Among the
+siblings the session fits, the pool's strategy ranks them and the one with the longest runway on the binding window
+takes it among the strategy's ties: under Pace the ties are the siblings at the best score, so the runway rarely speaks
+and the session moves to the fitting sibling with the most spare rate, under Priority the whole best tier, so the runway
+takes the place of the random draw inside it, and under round robin none, since the cursor picks the turn. Where none
+fits, the one rewrite-only sibling with the longest runway takes the move, a tie left to the strategy, and the least bad
+otherwise. A sibling at the pool's `in_flight_cap` stays out of the first two orders, so a move does not pick a full
+account while a free fitting one exists. A move's fit reads the windows the destination's window set holds, so a window
+the set lacks is no window. A sibling without a reading of a window the model draws that its set holds, or whose tier
+the profile has not named, reads least bad for a move, since its rewrite cannot be priced there. A placement reads such
+an account as untouched instead: an OAuth account without a tier fits with an unbounded runway, so of its windows only a
+spent one keeps a fresh session of the standard lane off it, however high its utilization reads. The shed rule moves a
+marked pin only to a destination it fits, the one the placement's rungs name, else in the same order, the strategy first
+and the longest runway among its ties, and keeps the mark otherwise. The decision record names the order the gate took,
+lists every sibling it read with its projection, rewrite, runway and verdict, and names the siblings the runway kept
+where it narrowed the strategy's tie.
 
 **Spent** The pinned account's allowance for the session's model is spent: the model's own week and both shared windows
 for a model with a week of its own, the shared plan windows otherwise (any of those readings at or above 1.0), while
