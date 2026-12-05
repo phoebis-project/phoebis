@@ -1731,9 +1731,8 @@ async fn pairing_callback(
         Ok(exchanged) => exchanged,
         // The authorization code is spent whether or not the exchange worked, so a rejected one ends the
         // session rather than leaving it in flight: the account would otherwise stay busy for the rest of
-        // the ten-minute deadline with nothing able to finish it. The operator is told the upstream's detail.
-        // The session records the same words unless a cancel or the pairing's deadline ended it while the
-        // exchange ran, and such a session keeps that end.
+        // the ten-minute deadline with nothing able to finish it. `fail` refuses a session that a cancel or
+        // the pairing's deadline ended while the exchange ran, and that end stands, so its refusal is dropped.
         Err(detail) => {
             state.vault.discard(&id, now);
             let _ = state.pairing.fail(&id, &caller.session_id, &detail, now);
