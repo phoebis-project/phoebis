@@ -8,13 +8,13 @@ import { has, lookup } from './counts';
 import type { ChipText } from './filterBar';
 import { fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtShare, fmtTime, fmtUsd, instant, listed, plural, shortModel, weekShort } from './format';
 import { accountBound, transformationLabel, transformationOrder } from './inputTransformations';
-import { ALL_KINDS, DECISION_KIND_LABEL, EVENT_KIND_LABEL } from './kinds';
+import { DECISION_KIND_LABEL, EVENT_KIND_LABEL } from './kinds';
 import { isFastScope, MODEL_SCOPE_PREFIX, PLAN_WORD_LABEL, planLabel, POLL_OUTCOME_LABEL, scopeLabel, scopeModel, shareLeft } from './quota';
 import { INELIGIBLE_LABEL, LAST_RESORT_LABEL, RESERVATION_SUBJECT, speedWord } from './selection';
 import { ageWord, HOUR, MINUTE, span } from './time';
 import { knownWindowsFirst, storedFableKey, WINDOW_KEYS, WINDOW_LABEL, windowEntry, windowLabelOf, windowTag, windowTagOf } from './windows';
 
-export { ageWord, ALL_KINDS, DECISION_KIND_LABEL, EVENT_KIND_LABEL };
+export { ageWord, DECISION_KIND_LABEL, EVENT_KIND_LABEL };
 
 // The routing log's words. The routes answer structured values and no English, so a label change touches this module
 // alone and never a route or a fixture.

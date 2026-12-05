@@ -49,6 +49,8 @@ export { CACHE_MISS_REASONS, missLabel, missShort } from '@/lib/cache';
 // hears from the derivation the strip reads.
 export { leafName, stationModel, stationName, terminusName } from '@/lib/decisionStrip';
 export { earlierHolderLabel, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, shortModel, spanText, undatedModel, weekShort } from '@/lib/format';
+// Every kind the Kinds list offers, so the Kinds link check mounts an address that lists every kind.
+export { ALL_KINDS } from '@/lib/kinds';
 // The pace mark's offset, so the check and the meter place it by one arithmetic.
 export { remainingTimeShare } from '@/lib/quota';
 // The projection's phrase, its burn and the span it spells, so a check computes the words a window draws from the one
@@ -59,8 +61,6 @@ export { costUnitOf } from '@/lib/requests';
 // The drawer's widenings, so a check reads the drawer's links against the addresses the page builds them from.
 export { requestsWiden } from '@/lib/requestsLink';
 export { fmtWindows, ringFigures } from '@/lib/rings';
-// Every kind the Kinds list offers, so the Kinds link check mounts an address that lists every kind.
-export { ALL_KINDS } from '@/lib/routingLog';
 // The walk's words, so a card check reads a popover's column and its title as the console words them.
 export { keyWord, STEP_NAME, words } from '@/lib/routingLog';
 // The legend's words, so the shell's check reads the popover against the one source the console draws it from.
