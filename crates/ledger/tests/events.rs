@@ -2662,23 +2662,14 @@ async fn a_newer_watch_observation_drops_a_delayed_older_transition() {
     let up = FakeUpstream::start(vec![]).await;
     let h = harness(&up, &[oauth("a", A, 0)], (0, None), polled_every_50_ms()).await;
     let row = h.store.account("a").unwrap().unwrap();
-    // A tick reads the registry beside this task and can land between two writes made back to back, so the case
-    // waits for each write's row.
+    // Both writes land ahead of this case's first await, so one tick of the mirror reads the second alone.
     h.store
         .set_state("a", AccountState::FundingRequired, StateCause::Operator)
         .unwrap();
-    let first = [transition("ready", "funding_required", "operator", None)];
-    wait_for_async(Duration::from_secs(5), || async {
-        (account_rows(&h).await == first).then_some(())
-    })
-    .await;
     h.store
         .set_state("a", AccountState::ReauthRequired, StateCause::Operator)
         .unwrap();
-    let expected = [
-        first[0].clone(),
-        transition("funding_required", "reauth_required", "operator", None),
-    ];
+    let expected = [transition("ready", "reauth_required", "operator", None)];
     wait_for_async(Duration::from_secs(5), || async {
         (account_rows(&h).await == expected).then_some(())
     })
