@@ -41,6 +41,10 @@ const CA_NAME: &str = "Phoebis feature CA";
 
 /// The name constraint's id, 2.5.29.30, as the contents of its DER element.
 const NAME_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x1e];
+/// The basic constraints' id, 2.5.29.19, in the same form.
+const BASIC_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x13];
+/// The key usage's id, 2.5.29.15, in the same form.
+const KEY_USAGE: &[u8] = &[0x55, 0x1d, 0x0f];
 
 #[derive(Debug, thiserror::Error)]
 pub enum FeatureCaError {
@@ -54,12 +58,18 @@ pub enum FeatureCaError {
     Issue(String),
     #[error("features.ca.key_file {path}: holds a key that cannot sign: {error}")]
     KeyCannotSign { path: PathBuf, error: rcgen::Error },
+    #[error("features.ca.cert_file {path}: holds a certificate that is no CA")]
+    NoCa { path: PathBuf },
     #[error(transparent)]
     Pair(#[from] crate::tls::TlsError),
     #[error(
         "features.ca.cert_file {path}: holds a CA without the name constraint this router writes"
     )]
     Unconstrained { path: PathBuf },
+    #[error(
+        "features.ca.cert_file {path}: holds a CA whose key usage leaves out certificate signing"
+    )]
+    UsageWithoutSigning { path: PathBuf },
     #[error("features.ca {path}: {error}")]
     Write {
         path: PathBuf,
@@ -133,7 +143,8 @@ impl FeatureCa {
     }
 
     /// Both files through the reader a listener's pair takes, then the stored certificate's own checks: it stands
-    /// alone in its file, and it carries a key identifier, the subject and the name constraint `ca_params` writes.
+    /// alone in its file, it carries a key identifier, the subject and the name constraint `ca_params` writes, its
+    /// basic constraints set the CA flag, and a key usage that it carries holds certificate signing.
     /// The issuer rcgen signs under is rebuilt from those parameters, the stored key and the stored key identifier,
     /// since rcgen's default build parses no stored certificate.
     fn read(cert_file: PathBuf, key_file: PathBuf) -> Result<FeatureCa, FeatureCaError> {
@@ -166,12 +177,23 @@ impl FeatureCa {
         }
         // A launcher is told that the file binds its trust to the two feature hosts, which this constraint makes so.
         let der = pair.leaf.to_der().map_err(stack)?;
-        let constrained = match (name_constraint(&der), name_constraint(issuer.der())) {
+        let constrained = match (
+            extension(&der, NAME_CONSTRAINTS),
+            extension(issuer.der(), NAME_CONSTRAINTS),
+        ) {
             (Some(stored), Some(written)) => stored.0 && stored == written,
             _ => false,
         };
         if !constrained {
             return Err(FeatureCaError::Unconstrained { path: cert_file });
+        }
+        // A client refuses each certificate signed here under a certificate that is no CA or whose key usage leaves
+        // out certificate signing. An absent key usage limits nothing.
+        if !extension(&der, BASIC_CONSTRAINTS).is_some_and(|(_, value)| marks_ca(value)) {
+            return Err(FeatureCaError::NoCa { path: cert_file });
+        }
+        if extension(&der, KEY_USAGE).is_some_and(|(_, value)| !signs_certificates(value)) {
+            return Err(FeatureCaError::UsageWithoutSigning { path: cert_file });
         }
         // Read once into text, so the fingerprint is taken over the very bytes the download serves.
         let pem = String::from_utf8_lossy(&pair.cert_pem).into_owned();
@@ -376,42 +398,45 @@ fn subject(cert: &X509Ref) -> Result<Vec<u8>, FeatureCaError> {
     cert.subject_name().to_der().map_err(stack)
 }
 
-/// The critical flag and the value of the name constraint in the certificate `der`, `None` for a certificate without
-/// one or with a length the walk cannot follow. BoringSSL's binding offers no read of the name constraint, so the walk
-/// reads the certificate's encoding. A name constraint with the same subtrees in the same order has one DER form, so a
-/// compare of the value hangs on no default of the library that wrote it.
-fn name_constraint(der: &[u8]) -> Option<(bool, &[u8])> {
-    const BOOLEAN: u8 = 0x01;
-    const OCTET_STRING: u8 = 0x04;
-    const OBJECT_IDENTIFIER: u8 = 0x06;
-    const SEQUENCE: u8 = 0x30;
+const BOOLEAN: u8 = 0x01;
+const BIT_STRING: u8 = 0x03;
+const OCTET_STRING: u8 = 0x04;
+const OBJECT_IDENTIFIER: u8 = 0x06;
+const SEQUENCE: u8 = 0x30;
+
+/// The element at the head of `der`: its tag, its contents and the bytes behind it.
+fn element(der: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&tag, rest) = der.split_first()?;
+    let (&first, rest) = rest.split_first()?;
+    let (length, rest) = match first {
+        0..=0x7f => (usize::from(first), rest),
+        0x81..=0x84 => {
+            let (bytes, rest) = rest.split_at_checked(usize::from(first & 0x7f))?;
+            let length = bytes
+                .iter()
+                .fold(0, |length, &byte| (length << 8) | usize::from(byte));
+            (length, rest)
+        }
+        _ => return None,
+    };
+    let (contents, rest) = rest.split_at_checked(length)?;
+    Some((tag, contents, rest))
+}
+
+fn tagged(der: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
+    element(der)
+        .filter(|(found, _, _)| *found == tag)
+        .map(|(_, contents, rest)| (contents, rest))
+}
+
+/// The critical flag and the value of the extension `id` in the certificate `der`, `None` for a certificate without
+/// it or with a length the walk cannot follow. BoringSSL's binding offers no read of the name constraint, so the walk
+/// reads the certificate's encoding, and the basic constraints and the key usage take the same walk. A name constraint
+/// with the same subtrees in the same order has one DER form, so a compare of its value hangs on no default of the
+/// library that wrote it.
+fn extension<'a>(der: &'a [u8], id: &[u8]) -> Option<(bool, &'a [u8])> {
     /// The context tag 3 of the certificate's body, which holds its extensions.
     const EXTENSIONS: u8 = 0xa3;
-
-    /// The element at the head of `der`: its tag, its contents and the bytes behind it.
-    fn element(der: &[u8]) -> Option<(u8, &[u8], &[u8])> {
-        let (&tag, rest) = der.split_first()?;
-        let (&first, rest) = rest.split_first()?;
-        let (length, rest) = match first {
-            0..=0x7f => (usize::from(first), rest),
-            0x81..=0x84 => {
-                let (bytes, rest) = rest.split_at_checked(usize::from(first & 0x7f))?;
-                let length = bytes
-                    .iter()
-                    .fold(0, |length, &byte| (length << 8) | usize::from(byte));
-                (length, rest)
-            }
-            _ => return None,
-        };
-        let (contents, rest) = rest.split_at_checked(length)?;
-        Some((tag, contents, rest))
-    }
-
-    fn tagged(der: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
-        element(der)
-            .filter(|(found, _, _)| *found == tag)
-            .map(|(_, contents, rest)| (contents, rest))
-    }
 
     let (certificate, _) = tagged(der, SEQUENCE)?;
     let (mut fields, _) = tagged(certificate, SEQUENCE)?;
@@ -426,8 +451,8 @@ fn name_constraint(der: &[u8]) -> Option<(bool, &[u8])> {
     while !entries.is_empty() {
         let (entry, rest) = tagged(entries, SEQUENCE)?;
         entries = rest;
-        let (id, entry) = tagged(entry, OBJECT_IDENTIFIER)?;
-        if id != NAME_CONSTRAINTS {
+        let (found, entry) = tagged(entry, OBJECT_IDENTIFIER)?;
+        if found != id {
             continue;
         }
         // DER leaves the flag out where it is false.
@@ -438,6 +463,21 @@ fn name_constraint(der: &[u8]) -> Option<(bool, &[u8])> {
         return tagged(entry, OCTET_STRING).map(|(value, _)| (critical, value));
     }
     None
+}
+
+/// Whether the basic constraints `value` set the CA flag, which DER leaves out where it is false.
+fn marks_ca(value: &[u8]) -> bool {
+    tagged(value, SEQUENCE)
+        .and_then(|(constraints, _)| tagged(constraints, BOOLEAN))
+        .is_some_and(|(flag, _)| flag == [0xff])
+}
+
+/// Whether the key usage `value` holds certificate signing: bit 5 of the bit string, counted from the high bit of the
+/// byte behind the count of unused bits.
+fn signs_certificates(value: &[u8]) -> bool {
+    tagged(value, BIT_STRING)
+        .and_then(|(bits, _)| bits.get(1))
+        .is_some_and(|byte| byte & 0x04 != 0)
 }
 
 fn hex(bytes: &[u8]) -> String {

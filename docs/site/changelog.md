@@ -252,6 +252,11 @@ the first release, 0.1.0.
 - The account routes refuse a secret that holds a control character with `400`. A token answer whose access token holds
   one fails the pairing that read it or ends the refresh that read it as uncertain, and the stored credential stays as
   it is. The router sends no upstream request whose header name or value holds a line break or a NUL byte.
+- A feature CA file whose certificate is no CA, or whose key usage leaves out certificate signing, is refused at the
+  start and by `check-config`. The releases 0.1.0 and 0.2.0 started on such a file, under which a client refuses each
+  certificate that the router issues. A file that the router made passes. An operator whose start is refused removes
+  both CA files, so that the next start makes a new CA, and gives each user the new fingerprint for
+  `PHOEBIS_FEATURE_CA_SHA256`.
 
 ## 0.2.0
 

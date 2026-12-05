@@ -1,7 +1,8 @@
 //! The feature CA: a router started in-process with a `features` block serves the same CA at the download across a
 //! restart, refuses half of one, a key that does not match it, a file with a second certificate, a CA without a key
-//! identifier, a CA under another subject and a CA without the router's name constraint or under another one, and
-//! writes its key at 0600.
+//! identifier, a CA under another subject, a CA without the router's name constraint or under another one, a
+//! certificate whose basic constraints are absent or mark no CA and a CA whose key usage leaves out certificate
+//! signing, and writes its key at 0600.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -18,6 +19,7 @@ use boring::x509::extension::BasicConstraints;
 use boring::x509::{X509Builder, X509NameBuilder};
 use fake_upstream::{generate_pair, FakeUpstream};
 use phoebis_router::config::Config;
+use phoebis_router::feature_ca::FeatureCaError;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
@@ -133,6 +135,59 @@ async fn refused(dir: &Path, up: &FakeUpstream) -> String {
     .expect("the start served where it had to refuse")
     .unwrap_err()
     .to_string()
+}
+
+/// The feature CA's error of a start that refuses on `dir`, for a case that reads which check refused.
+async fn ca_refusal(dir: &Path, up: &FakeUpstream) -> FeatureCaError {
+    let (config, _) = configured(dir, up);
+    tokio::time::timeout(
+        SETTLE,
+        phoebis_router::app::run(config, std::future::pending()),
+    )
+    .await
+    .expect("the start served where it had to refuse")
+    .unwrap_err()
+    .downcast::<FeatureCaError>()
+    .expect("the start refused with no error of the feature CA")
+}
+
+/// rcgen's parameters for a certificate under the router's subject and the router's name constraint, which the read
+/// checks ahead of the basic constraints and the key usage, with neither of those two set.
+fn routers_form() -> rcgen::CertificateParams {
+    let mut params = rcgen::CertificateParams::default();
+    let mut name = rcgen::DistinguishedName::new();
+    name.push(rcgen::DnType::CommonName, "Phoebis feature CA");
+    params.distinguished_name = name;
+    params.name_constraints = Some(rcgen::NameConstraints {
+        permitted_subtrees: vec![
+            rcgen::GeneralSubtree::DnsName("api.anthropic.com".to_owned()),
+            rcgen::GeneralSubtree::DnsName("mcp-proxy.anthropic.com".to_owned()),
+        ],
+        excluded_subtrees: vec![
+            rcgen::GeneralSubtree::IpAddress(rcgen::CidrSubnet::V4([0; 4], [0; 4])),
+            rcgen::GeneralSubtree::IpAddress(rcgen::CidrSubnet::V6([0; 16], [0; 16])),
+        ],
+    });
+    params
+}
+
+/// A subject key identifier as an extension of its own, since rcgen writes one into a CA alone.
+fn key_identifier() -> rcgen::CustomExtension {
+    rcgen::CustomExtension::from_oid_content(
+        &[2, 5, 29, 14],
+        [[0x04, 0x14].as_slice(), &[0x11; 20]].concat(),
+    )
+}
+
+/// The certificate of `params` and its key as the feature CA's two files in `dir`.
+fn write_ca(dir: &Path, params: rcgen::CertificateParams) {
+    let key = rcgen::KeyPair::generate().unwrap();
+    std::fs::write(
+        dir.join("feature-ca.pem"),
+        params.self_signed(&key).unwrap().pem(),
+    )
+    .unwrap();
+    std::fs::write(dir.join("feature-ca-key.pem"), key.serialize_pem()).unwrap();
 }
 
 /// `GET /v0/features/ca.pem` on the proxy listener, with no key: the answer's head and its body.
@@ -370,6 +425,66 @@ async fn a_feature_ca_without_a_key_identifier_refuses_the_start() {
             "features.ca.cert_file {}: holds no CA this router made",
             cert.display()
         )
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_feature_ca_without_basic_constraints_refuses_the_start() {
+    let up = FakeUpstream::start(vec![]).await;
+    let dir = tempfile::tempdir().unwrap();
+    // It carries the certificate signing usage, so the missing basic constraints alone set it apart from a CA the
+    // router made.
+    let mut params = routers_form();
+    params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
+    params.custom_extensions = vec![key_identifier()];
+    write_ca(dir.path(), params);
+
+    let refusal = ca_refusal(dir.path(), &up).await;
+    assert!(
+        matches!(refusal, FeatureCaError::NoCa { .. }),
+        "{refusal:?}"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_feature_ca_whose_basic_constraints_mark_no_ca_refuses_the_start() {
+    let up = FakeUpstream::start(vec![]).await;
+    let dir = tempfile::tempdir().unwrap();
+    // Its critical basic constraints are an empty sequence, the DER form of a CA flag that is not set, and it carries
+    // the certificate signing usage, so the unset flag alone sets it apart from a CA the router made.
+    let mut params = routers_form();
+    params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
+    let mut constraints =
+        rcgen::CustomExtension::from_oid_content(&[2, 5, 29, 19], vec![0x30, 0x00]);
+    constraints.set_criticality(true);
+    params.custom_extensions = vec![key_identifier(), constraints];
+    write_ca(dir.path(), params);
+
+    let refusal = ca_refusal(dir.path(), &up).await;
+    assert!(
+        matches!(refusal, FeatureCaError::NoCa { .. }),
+        "{refusal:?}"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_feature_ca_whose_key_usage_leaves_out_signing_refuses_the_start() {
+    let up = FakeUpstream::start(vec![]).await;
+    let dir = tempfile::tempdir().unwrap();
+    // It carries the CA flag and a key usage of the digital signature alone, so the missing certificate signing alone
+    // sets it apart from a CA the router made.
+    let mut params = routers_form();
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Constrained(0));
+    params.key_usages = vec![rcgen::KeyUsagePurpose::DigitalSignature];
+    write_ca(dir.path(), params);
+
+    let refusal = ca_refusal(dir.path(), &up).await;
+    assert!(
+        matches!(refusal, FeatureCaError::UsageWithoutSigning { .. }),
+        "{refusal:?}"
     );
     up.shutdown().await;
 }
