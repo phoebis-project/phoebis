@@ -379,6 +379,7 @@ async fn a_blocked_request_with_a_body_keeps_its_body_row_under_the_keys_window(
         stream: false,
         headers: vec![],
         body: bytes::Bytes::from_static(body),
+        body_len: body.len() as u64,
         body_capture_hours: 24,
         shape: RequestShape::default(),
         static_hash: None,

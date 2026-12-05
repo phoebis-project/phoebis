@@ -44,6 +44,7 @@ fn observed(id: &str, key: &str, pool: &str) -> Event {
         stream: false,
         headers: vec![],
         body: bytes::Bytes::from_static(b"{}"),
+        body_len: 2,
         body_capture_hours: 0,
         shape: RequestShape::default(),
         static_hash: None,

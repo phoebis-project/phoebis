@@ -99,8 +99,8 @@ async fn a_client_outside_claude_code_is_refused_before_the_body_is_read() {
     else {
         panic!("{events:?}")
     };
-    assert!(
-        observed.body.is_empty(),
+    assert_eq!(
+        observed.body_len, 0,
         "the refusal is published before the body is read"
     );
     assert_eq!(observed.shape, RequestShape::default());

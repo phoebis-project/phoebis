@@ -39,7 +39,7 @@ use phoebis_routing::{
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, CooldownRow, CooldownScope, MemoryStore,
-    Secret, StateCause, Store,
+    PoolRow, Secret, StateCause, Store,
 };
 use phoebis_transport::decode::{decoder, encoding, request_encoding, Decoder, Encoding};
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
@@ -770,6 +770,7 @@ impl Trace {
     async fn observed(
         &self,
         key: Option<&ApiKeyRow>,
+        pool: Option<&PoolRow>,
         identity: Option<&RequestIdentity>,
         headers: &HeaderMap,
         inflated: bool,
@@ -790,6 +791,24 @@ impl Trace {
         if self.bus.is_none() {
             return;
         }
+        let body_len = body.len() as u64;
+        // The body goes with the event only where the assembler or the engine can keep it. The policy is read with no
+        // validation, and the engine checks more than this test does, so it may still drop a body that the test let
+        // through. A registry write that lands between this request's snapshot and the engine's read can turn the
+        // warming on for a request whose body stayed here, and the engine then arms no recipe until the agent's next
+        // request.
+        let warming = self.kind == Kind::Inference
+            && key.is_some_and(|key| key.companion_permissions.keepalive)
+            && pool.is_some_and(|pool| {
+                serde_json::from_str::<serde_json::Value>(&pool.keepalive_json).is_ok_and(
+                    |policy| policy.get("enabled") == Some(&serde_json::Value::Bool(true)),
+                )
+            });
+        let body = if body_capture_hours > 0 || warming {
+            body
+        } else {
+            Bytes::new()
+        };
         let landed = self.hand_fact(Event::RequestObserved(RequestObserved {
             request_id: self.request_id.clone(),
             origin: self.origin(),
@@ -815,6 +834,7 @@ impl Trace {
             stream,
             headers: published_headers(headers, inflated),
             body,
+            body_len,
             body_capture_hours,
             shape,
             static_hash: chains.and_then(Chains::static_hash).map(String::from),
@@ -1788,6 +1808,7 @@ impl Relay {
                 trace
                     .observed(
                         Some(&key),
+                        pool,
                         None,
                         &parts.headers,
                         true,
@@ -1893,6 +1914,7 @@ impl Relay {
         trace
             .observed(
                 Some(&key),
+                pool,
                 Some(&identity),
                 &parts.headers,
                 true,
@@ -4136,6 +4158,7 @@ impl Relay {
         trace
             .observed(
                 key,
+                None,
                 None,
                 headers,
                 false,

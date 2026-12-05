@@ -3823,6 +3823,7 @@ fn headed(
             stream: false,
             headers: vec![],
             body: bytes::Bytes::new(),
+            body_len: 0,
             body_capture_hours: 0,
             shape: phoebis_bus::RequestShape::default(),
             static_hash: None,

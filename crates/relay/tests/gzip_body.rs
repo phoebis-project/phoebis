@@ -372,7 +372,7 @@ async fn concurrent_gzip_bodies_against_an_exhausted_budget_are_refused_before_a
         );
         let id = outcome(&refused).request_id;
         let (observed, complete) = observed_and_completed(&mut sub, &id).await;
-        assert!(observed.body.is_empty(), "{session}: observed with no body");
+        assert_eq!(observed.body_len, 0, "{session}: observed with no body");
         assert_eq!(
             (complete.status, complete.error_code.as_deref()),
             (503, Some("body_budget_exhausted"))
@@ -461,7 +461,7 @@ async fn an_unsupported_request_encoding_is_refused_415_before_its_body_is_read(
         )
     );
     let (observed, complete) = observed_and_completed(&mut sub, &refused_id).await;
-    assert!(observed.body.is_empty(), "no byte of the body was read");
+    assert_eq!(observed.body_len, 0, "no byte of the body was read");
     assert_eq!(
         (complete.status, complete.error_code.as_deref()),
         (415, Some("unsupported_content_encoding"))

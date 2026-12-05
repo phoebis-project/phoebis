@@ -1357,6 +1357,7 @@ fn observed_event(id: &str) -> BusEvent {
         stream: false,
         headers: vec![],
         body: bytes::Bytes::new(),
+        body_len: 0,
         body_capture_hours: 0,
         shape: RequestShape::default(),
         static_hash: None,

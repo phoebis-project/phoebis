@@ -398,6 +398,7 @@ pub fn observed_as(
         stream: true,
         headers: vec![],
         body: Bytes::from_static(b"{}"),
+        body_len: 2,
         body_capture_hours: 0,
         shape: RequestShape::default(),
         static_hash: None,

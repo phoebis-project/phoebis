@@ -1452,7 +1452,7 @@ async fn a_declared_body_past_the_budget_is_refused_503_before_a_byte_is_read() 
         )
     );
     let (observed, complete) = observed_and_completed(&mut sub, &refused_id).await;
-    assert!(observed.body.is_empty(), "no byte of the body was read");
+    assert_eq!(observed.body_len, 0, "no byte of the body was read");
     assert_eq!(
         (complete.status, complete.error_code.as_deref()),
         (503, Some("body_budget_exhausted"))
@@ -1713,8 +1713,8 @@ async fn the_bodies_arriving_on_one_key_are_bounded_by_key_body_reads_with_retry
         )
     );
     let (observed, complete) = observed_and_completed(&mut sub, &refused_id).await;
-    assert!(
-        observed.body.is_empty(),
+    assert_eq!(
+        observed.body_len, 0,
         "the bound is met before the read, so the refusal carries no body"
     );
     assert_eq!(
@@ -1760,7 +1760,7 @@ async fn a_declared_length_past_the_per_body_bound_is_413_without_a_read() {
     );
     let refused_id = outcome(&refused).request_id;
     let (observed, complete) = observed_and_completed(&mut sub, &refused_id).await;
-    assert!(observed.body.is_empty(), "no byte of the body was read");
+    assert_eq!(observed.body_len, 0, "no byte of the body was read");
     assert_eq!(
         (complete.status, complete.error_code.as_deref()),
         (413, Some("request_too_large"))

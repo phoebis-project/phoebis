@@ -409,8 +409,12 @@ pub struct RequestObserved {
     pub wire_model: String,
     pub stream: bool,
     pub headers: Vec<(String, String)>,
-    /// The body as received: refcounted, so publishing costs no copy.
+    /// The body as received, where a reader keeps it: the key captures bodies, or the request is a client's inference,
+    /// the key's pool warms caches and the key holds the permission. Empty otherwise, and for a refusal published
+    /// before the body was read.
     pub body: Bytes,
+    /// The length of the body as received, which a request's row counts whether or not the event carries the body.
+    pub body_len: u64,
     /// The key's effective capture window; zero means the ledger keeps no bodies for this request.
     pub body_capture_hours: u32,
     /// Empty for a refusal published before the body was read.

@@ -11,7 +11,7 @@ use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{
     AdvisorIteration, AttemptOutcome, Bus, ClientFacts, Delivery, DiagnosticsSource, Event, Fork,
-    Outcome, Phase, RequestComplete, ResponseChunk, Subscriber,
+    Outcome, Phase, RequestComplete, RequestObserved, ResponseChunk, Subscriber,
 };
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_relay::{Limits, ProbeObstacle};
@@ -149,8 +149,13 @@ async fn a_streamed_request_publishes_observed_selected_head_chunks_and_complete
         .iter()
         .all(|(n, _)| n != "authorization" && n != "x-api-key"));
     assert_eq!(
-        observed.body.as_ref(),
-        phoebis_profile::fixtures::body(phoebis_profile::fixtures::BodyFixture::Oauth)
+        (observed.body.len(), observed.body_len),
+        (
+            0,
+            phoebis_profile::fixtures::body(phoebis_profile::fixtures::BodyFixture::Oauth).len()
+                as u64
+        ),
+        "a key that captures nothing in a pool that warms no cache sends the length alone"
     );
     assert_eq!(
         observed.body_capture_hours, 0,
@@ -393,6 +398,62 @@ async fn a_capture_window_past_the_running_cap_is_published_at_the_cap() {
         observed.body_capture_hours, 1,
         "the window a request may keep is the running cap, not the one the pool was left holding"
     );
+    up.shutdown().await;
+}
+
+const COUNT_BODY: &str =
+    r#"{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}]}"#;
+
+/// Three requests on a key that captures nothing, in a pool whose stored policy holds the cache warming on. The engine
+/// keeps the body of a client's inference on a key with the permission, so a body withheld there leaves a recipe
+/// unarmed, while a key without the permission and a token count carry the length alone.
+#[tokio::test]
+async fn in_a_warming_pool_only_a_clients_inference_with_the_keys_permission_carries_its_body() {
+    let up = FakeUpstream::start(vec![]).await;
+    up.push_credential_rule(A, "/v1/messages", ok_with_id("msg_permitted"));
+    up.push_credential_rule(A, "/v1/messages", json_answer(200, r#"{"input_tokens":7}"#));
+    up.push_credential_rule(A, "/v1/messages", ok_with_id("msg_opted_out"));
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
+    let mut pool = h.store.pool("main").unwrap().unwrap();
+    pool.keepalive_json = r#"{"enabled":true}"#.into();
+    h.store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    h.router.reload().await.unwrap();
+    let sent = body(BodyFixture::Oauth);
+
+    let permitted = observed_of(&h, &mut sub, stream_request(KEY)).await;
+    let count = Request::builder()
+        .method("POST")
+        .uri("/v1/messages/count_tokens")
+        .header("Authorization", format!("Bearer {KEY}"))
+        .header("User-Agent", CLAUDE_CLI_USER_AGENT)
+        .header("x-claude-code-session-id", "s-count")
+        .body(Body::from(COUNT_BODY))
+        .unwrap();
+    let count = observed_of(&h, &mut sub, count).await;
+    let mut key = h.store.api_key("desktop").unwrap().unwrap();
+    key.companion_permissions.keepalive = false;
+    h.store
+        .update_api_key(&key, key.updated_at, "test")
+        .unwrap();
+    h.router.reload().await.unwrap();
+    let opted_out = observed_of(&h, &mut sub, stream_request(KEY)).await;
+
+    assert_eq!(
+        [
+            (permitted.body.len(), permitted.body_len),
+            (opted_out.body.len(), opted_out.body_len),
+            (count.body.len(), count.body_len),
+        ],
+        [
+            (sent.len(), sent.len() as u64),
+            (0, sent.len() as u64),
+            (0, COUNT_BODY.len() as u64),
+        ],
+        "the inference with the permission, the same without it, and the token count with it"
+    );
+    assert_eq!(permitted.body.as_ref(), sent, "the body as received");
     up.shutdown().await;
 }
 
@@ -816,6 +877,20 @@ async fn completion_of(
         })
         .expect("the request completed");
     (status, complete)
+}
+
+/// Sends `request`, reads its answer to the end and returns the observation the relay published for it.
+async fn observed_of(h: &Harness, sub: &mut Subscriber, request: Request<Body>) -> RequestObserved {
+    let resp = h.app.clone().oneshot(request).await.unwrap();
+    let _ = resp.into_body().collect().await;
+    let (events, _) = drain_until_complete(sub).await;
+    events
+        .into_iter()
+        .find_map(|event| match event {
+            Event::RequestObserved(observed) => Some(observed),
+            _ => None,
+        })
+        .expect("the request was observed")
 }
 
 #[tokio::test]

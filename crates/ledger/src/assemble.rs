@@ -170,7 +170,7 @@ impl Assembler {
         let now = (self.clock)();
         match event {
             Event::RequestObserved(mut observed) => {
-                let request_len = observed.body.len() as u64;
+                let request_len = observed.body_len;
                 let capturing = observed.body_capture_hours > 0;
                 // Nothing will read it: a captured body is the one reason to hold a request's bytes past its
                 // observation.
@@ -791,6 +791,7 @@ mod tests {
         else {
             unreachable!()
         };
+        observed.body_len = body.len() as u64;
         observed.body = Bytes::from(body);
         Event::RequestObserved(observed)
     }
@@ -817,6 +818,7 @@ mod tests {
             stream: true,
             headers: vec![],
             body: Bytes::from_static(b"0123456789"),
+            body_len: 10,
             body_capture_hours: capture_hours,
             shape: RequestShape::default(),
             static_hash: None,
@@ -1967,6 +1969,19 @@ mod tests {
             !request.response_truncated,
             "nothing was captured, so nothing reads truncated"
         );
+    }
+
+    #[test]
+    fn a_requests_row_counts_the_bytes_of_a_body_that_its_event_does_not_carry() {
+        let mut a = Assembler::new(clock_at(1_000));
+        let Event::RequestObserved(mut observed) = observed("r1", Some("k")) else {
+            unreachable!()
+        };
+        observed.body = Bytes::new();
+        observed.body_len = 120;
+        a.observe(Event::RequestObserved(observed));
+        let records = a.observe(Event::RequestComplete(completion("r1", None, None)));
+        assert_eq!(request_of(&records).request_bytes, Some(120));
     }
 
     #[test]

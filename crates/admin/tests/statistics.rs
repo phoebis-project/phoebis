@@ -2481,6 +2481,7 @@ fn observed(id: &str) -> phoebis_bus::Event {
         stream: true,
         headers: vec![],
         body: bytes::Bytes::from_static(b"{}"),
+        body_len: 2,
         body_capture_hours: 24,
         shape: RequestShape::default(),
         static_hash: None,

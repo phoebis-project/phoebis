@@ -1343,6 +1343,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
         body: bytes::Bytes::from(
             r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"metadata":{"user_id":"{\"device_id\":\"test-device\",\"account_uuid\":\"\",\"session_id\":\"s9-wake\"}"}}"#,
         ),
+        body_len: 193,
         body_capture_hours: 0,
         shape: RequestShape::default(),
         static_hash: None,
@@ -2947,7 +2948,45 @@ async fn every_route_is_captured_and_holds_its_shape() {
         )
         .await;
         let request_id = format!("k-{agent}");
-        parts.keepalive.observe(Event::RequestObserved(RequestObserved { request_id: request_id.clone(), origin: Origin::Client, kind: Kind::Inference, key_id: Some("desktop".into()), key_generation, pool_id: Some("main".into()), session_id: Some("s1".into()), agent_id: Some(agent.into()), parent_agent_id: Some("main".into()), instance_id: None, model: model.into(), canonical_model: model.into(), wire_model: model.into(), stream: false, headers: vec![], body: bytes::Bytes::from(format!(r#"{{"model":"{model}","max_tokens":10,"messages":[{{"role":"user","content":"hi"}}]}}"#)), body_capture_hours: 0, shape: RequestShape::default(), static_hash: None, boundaries: Vec::new().into(), marked: Vec::new().into(), client: phoebis_bus::ClientFacts::default(), auto_mode: None, fork: phoebis_bus::Fork::default(), presented_retired: false, rotation_at: None, guardrail_id: None, guardrails: Vec::new(), received_at: now, fallback_digest: None, cache_marker: false }));
+        let body = bytes::Bytes::from(format!(
+            r#"{{"model":"{model}","max_tokens":10,"messages":[{{"role":"user","content":"hi"}}]}}"#
+        ));
+        parts
+            .keepalive
+            .observe(Event::RequestObserved(RequestObserved {
+                request_id: request_id.clone(),
+                origin: Origin::Client,
+                kind: Kind::Inference,
+                key_id: Some("desktop".into()),
+                key_generation,
+                pool_id: Some("main".into()),
+                session_id: Some("s1".into()),
+                agent_id: Some(agent.into()),
+                parent_agent_id: Some("main".into()),
+                instance_id: None,
+                model: model.into(),
+                canonical_model: model.into(),
+                wire_model: model.into(),
+                stream: false,
+                headers: vec![],
+                body: body.clone(),
+                body_len: body.len() as u64,
+                body_capture_hours: 0,
+                shape: RequestShape::default(),
+                static_hash: None,
+                boundaries: Vec::new().into(),
+                marked: Vec::new().into(),
+                client: phoebis_bus::ClientFacts::default(),
+                auto_mode: None,
+                fork: phoebis_bus::Fork::default(),
+                presented_retired: false,
+                rotation_at: None,
+                guardrail_id: None,
+                guardrails: Vec::new(),
+                received_at: now,
+                fallback_digest: None,
+                cache_marker: false,
+            }));
         parts
             .keepalive
             .observe(Event::AccountSelected(AccountSelected {
@@ -3211,6 +3250,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
         body: bytes::Bytes::from(
             r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}"#,
         ),
+        body_len: 87,
         body_capture_hours: 0,
         shape: RequestShape::default(),
         static_hash: None,
@@ -3305,7 +3345,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .store(now, std::sync::atomic::Ordering::SeqCst);
     // The route reads the stored sets, so the captured rows read landed ones.
     parts.keepalive.flush_persisted().await;
-    parts.keepalive.observe(Event::RequestObserved(RequestObserved { request_id: "k1".into(), origin: Origin::Client, kind: Kind::Inference, key_id: Some("desktop".into()), key_generation, pool_id: Some("main".into()), session_id: Some("s1".into()), agent_id: Some("main".into()), parent_agent_id: None, instance_id: None, model: "claude-sonnet-5".into(), canonical_model: "claude-sonnet-5".into(), wire_model: "claude-sonnet-5".into(), stream: false, headers: vec![], body: bytes::Bytes::from(r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}"#), body_capture_hours: 0, shape: RequestShape::default(), static_hash: None, boundaries: Vec::new().into(), marked: Vec::new().into(), client: phoebis_bus::ClientFacts::default(), auto_mode: None, fork: phoebis_bus::Fork::default(), presented_retired: false, rotation_at: None, guardrail_id: None, guardrails: Vec::new(), received_at: now, fallback_digest: None, cache_marker: false }));
+    parts.keepalive.observe(Event::RequestObserved(RequestObserved { request_id: "k1".into(), origin: Origin::Client, kind: Kind::Inference, key_id: Some("desktop".into()), key_generation, pool_id: Some("main".into()), session_id: Some("s1".into()), agent_id: Some("main".into()), parent_agent_id: None, instance_id: None, model: "claude-sonnet-5".into(), canonical_model: "claude-sonnet-5".into(), wire_model: "claude-sonnet-5".into(), stream: false, headers: vec![], body: bytes::Bytes::from(r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}"#), body_len: 87, body_capture_hours: 0, shape: RequestShape::default(), static_hash: None, boundaries: Vec::new().into(), marked: Vec::new().into(), client: phoebis_bus::ClientFacts::default(), auto_mode: None, fork: phoebis_bus::Fork::default(), presented_retired: false, rotation_at: None, guardrail_id: None, guardrails: Vec::new(), received_at: now, fallback_digest: None, cache_marker: false }));
     parts
         .keepalive
         .observe(Event::AccountSelected(AccountSelected {
@@ -3516,6 +3556,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             stream: false,
             headers: vec![],
             body: bytes::Bytes::from_static(b"{}"),
+            body_len: 2,
             body_capture_hours: 0,
             shape: RequestShape::default(),
             static_hash: None,
