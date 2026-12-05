@@ -2335,6 +2335,7 @@ impl RoutingState {
     }
 
     /// The live row that blocks `canonical_model` on the account, the later of the account-wide and the model row.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn cooldown(
         &self,
         account_id: &str,
@@ -2390,6 +2391,7 @@ impl RoutingState {
         true
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn credits(&self, account_id: &str) -> Option<&CreditsState> {
         self.credits.get(account_id)
     }
