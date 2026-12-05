@@ -110,8 +110,8 @@ struct Parts {
 /// them back through the analytics, request-log, and dashboard routes.
 pub struct Full {
     pub app: Router,
-    /// The reader `GET /admin/attention` answers from, spawned on the harness bus; a test feeds it a request's
-    /// events through `observe`.
+    /// The reader `GET /admin/attention` answers from, spawned on the harness bus, where a test publishes the
+    /// completions that it reads.
     pub attention: Arc<Attention>,
     /// Held so the reader's bus arm lives as long as the test does.
     pub attention_handles: AttentionHandles,

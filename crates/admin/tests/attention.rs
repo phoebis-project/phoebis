@@ -14,10 +14,7 @@ use common::{get, json, login, post};
 use fake_upstream::Captured;
 use http_body_util::BodyExt;
 use phoebis_attention::{PairFacts, TlsPairs};
-use phoebis_bus::{
-    ClientFacts, Event, Kind, Origin, Outcome, RequestComplete, RequestObserved, RequestShape,
-    ResponseFacts,
-};
+use phoebis_bus::{Event, Kind, Origin, Outcome, RequestComplete, ResponseFacts};
 use phoebis_ledger::{
     AttemptRecord, LedgerDb, LedgerError, Metrics, Record, RequestRecord, READERS,
 };
@@ -25,43 +22,6 @@ use phoebis_store::{AccountKind, AccountState, AttemptOutcome, StateCause};
 use serde_json::json as j;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
-
-fn observed(id: &str, key: &str, pool: &str) -> Event {
-    Event::RequestObserved(RequestObserved {
-        request_id: id.into(),
-        origin: Origin::Client,
-        kind: Kind::Inference,
-        key_id: Some(key.into()),
-        key_generation: 0,
-        pool_id: Some(pool.into()),
-        session_id: Some("s1".into()),
-        agent_id: Some("main".into()),
-        parent_agent_id: None,
-        instance_id: None,
-        model: "claude-sonnet-5".into(),
-        canonical_model: "claude-sonnet-5".into(),
-        wire_model: "claude-sonnet-5".into(),
-        stream: false,
-        headers: vec![],
-        body: bytes::Bytes::from_static(b"{}"),
-        body_len: 2,
-        body_capture_hours: 0,
-        shape: RequestShape::default(),
-        static_hash: None,
-        boundaries: Vec::new().into(),
-        marked: Vec::new().into(),
-        client: ClientFacts::default(),
-        auto_mode: None,
-        fork: phoebis_bus::Fork::default(),
-        presented_retired: false,
-        rotation_at: None,
-        guardrail_id: None,
-        guardrails: Vec::new(),
-        received_at: 0,
-        fallback_digest: None,
-        cache_marker: false,
-    })
-}
 
 fn complete(
     id: &str,
@@ -190,15 +150,11 @@ async fn the_held_conditions_come_worst_first_then_oldest_first_in_their_shape()
         ("r-main", "main", later + 2_000),
         ("r-spare", "spare", later + 1_000),
     ] {
-        parts.attention.observe(&observed(id, "laptop", pool));
         parts
-            .attention
-            .observe(&complete(id, "laptop", pool, Outcome::Exhausted, None, at));
+            .bus
+            .publish(complete(id, "laptop", pool, Outcome::Exhausted, None, at));
     }
-    parts
-        .attention
-        .observe(&observed("r-drift", "laptop", "main"));
-    parts.attention.observe(&complete(
+    parts.bus.publish(complete(
         "r-drift",
         "laptop",
         "main",
@@ -206,6 +162,23 @@ async fn the_held_conditions_come_worst_first_then_oldest_first_in_their_shape()
         Some("hash"),
         later,
     ));
+    // A publish returns before the bus arm reads, and the arm reads its one queue in order, so the drift that the last
+    // completion raises says that the arm has read all three.
+    let read_at = parts.clock_cell.load(Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !parts
+            .attention
+            .conditions(read_at)
+            .await
+            .unwrap()
+            .iter()
+            .any(|c| c.kind == phoebis_attention::Kind::ClientDrift && c.holds)
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the arm never read the drift refusal");
     common::park_unreadable(&parts.db, "main", "business", later - 1_000);
     // The four routing conditions as the ledger's fold writes them, each older than everything above, which they
     // still rank after: none of them stops traffic.

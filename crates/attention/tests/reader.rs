@@ -6,7 +6,7 @@
 mod common;
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicI64;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -15,7 +15,7 @@ use common::*;
 use http_body_util::BodyExt;
 use phoebis_attention::{
     Attention, AttentionError, Condition, EngineCap, Kind, Link, PairFacts, Subject, SubjectKind,
-    BACKOFF_ATTENTION_AFTER_MS,
+    TlsPairs, BACKOFF_ATTENTION_AFTER_MS,
 };
 use phoebis_bus::{Kind as RequestKind, Origin, Outcome, QUEUE_DEPTH};
 use phoebis_ledger::{
@@ -40,6 +40,43 @@ fn find<'a>(conditions: &'a [Condition], kind: Kind, subject: &str) -> Option<&'
 
 async fn read(attention: &Arc<Attention>, at: i64) -> Vec<Condition> {
     attention.conditions(at).await.unwrap()
+}
+
+/// Whether the read carries the condition of `kind` about `subject` and it holds.
+fn holds(conditions: &[Condition], kind: Kind, subject: &str) -> bool {
+    find(conditions, kind, subject).is_some_and(|c| c.holds)
+}
+
+/// Reads until a read answers `done`, yielding between the reads. A publish returns before the bus arm reads, and the
+/// arm reads its one queue in order, so `done` names the state of the last event that the case published.
+async fn read_until(
+    attention: &Arc<Attention>,
+    at: i64,
+    done: impl Fn(&[Condition]) -> bool,
+) -> Vec<Condition> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let conditions = read(attention, at).await;
+            if done(&conditions) {
+                break conditions;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the arm never read the last published event")
+}
+
+/// Publishes a drift refusal of `version`, which the case names nowhere else, behind events whose effect no read
+/// shows, and reads until it holds, so the read stands behind those events too.
+async fn read_after_marker(
+    rig: &Rig,
+    attention: &Arc<Attention>,
+    version: &str,
+    at: i64,
+) -> Vec<Condition> {
+    refuse(rig, &format!("marker-{version}"), version, at);
+    read_until(attention, at, |c| holds(c, Kind::ClientDrift, version)).await
 }
 
 /// Every series of the read as `(kind, subject, holds)`, sorted, since the pools and the drift records come in
@@ -144,10 +181,11 @@ async fn a_pool_exhaustion_holds_from_its_first_exhausted_outcome_until_a_reques
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
     for (id, at) in [("r1", NOW + 1_000), ("r2", NOW + 2_000)] {
-        attention.observe(&observed(id, Some("desktop"), "main"));
-        attention.observe(&complete(id, Outcome::Exhausted, None, None, at));
+        rig.bus
+            .publish(complete(id, Outcome::Exhausted, None, None, at));
     }
-    let conditions = read(&attention, NOW + 3_000).await;
+    // The second exhaustion moves nothing that a read shows.
+    let conditions = read_after_marker(&rig, &attention, "2.1.1", NOW + 3_000).await;
     let held = find(&conditions, Kind::PoolExhausted, "main").unwrap();
     assert_eq!(
         (
@@ -172,21 +210,24 @@ async fn a_pool_exhaustion_holds_from_its_first_exhausted_outcome_until_a_reques
     assert_eq!(held.subject.label, "Main");
     // A request that failed or was rejected says nothing about whether the pool can serve.
     for (id, outcome) in [("r3", Outcome::Failed), ("r4", Outcome::Rejected)] {
-        attention.observe(&observed(id, Some("desktop"), "main"));
-        attention.observe(&complete(id, outcome, None, None, NOW + 4_000));
+        rig.bus
+            .publish(complete(id, outcome, None, None, NOW + 4_000));
     }
     assert!(
         find(
-            &read(&attention, NOW + 4_000).await,
+            &read_after_marker(&rig, &attention, "2.1.2", NOW + 4_000).await,
             Kind::PoolExhausted,
             "main"
         )
         .unwrap()
         .holds
     );
-    attention.observe(&observed("r5", Some("desktop"), "main"));
-    attention.observe(&complete("r5", Outcome::Succeeded, None, None, NOW + 5_000));
-    let cleared = read(&attention, NOW + 5_000).await;
+    rig.bus
+        .publish(complete("r5", Outcome::Succeeded, None, None, NOW + 5_000));
+    let cleared = read_until(&attention, NOW + 5_000, |c| {
+        !holds(c, Kind::PoolExhausted, "main")
+    })
+    .await;
     let cleared = find(&cleared, Kind::PoolExhausted, "main").unwrap();
     assert_eq!(
         (cleared.holds, cleared.since),
@@ -199,8 +240,9 @@ async fn a_pool_exhaustion_holds_from_its_first_exhausted_outcome_until_a_reques
 async fn an_exhausted_completion_holds_its_pool_with_no_observation_before_it() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
-    attention.observe(&complete("r1", Outcome::Exhausted, None, None, NOW));
-    let conditions = read(&attention, NOW).await;
+    rig.bus
+        .publish(complete("r1", Outcome::Exhausted, None, None, NOW));
+    let conditions = read_until(&attention, NOW, |c| holds(c, Kind::PoolExhausted, "main")).await;
     let held = find(&conditions, Kind::PoolExhausted, "main").unwrap();
     assert_eq!(
         (held.holds, held.since, &held.detail),
@@ -220,15 +262,11 @@ async fn a_drift_refusal_holds_until_a_request_from_that_version_is_relayed_and_
         find(&read(&attention, NOW).await, Kind::ClientDrift, "2.1.274").is_none(),
         "a version never refused has no series"
     );
-    attention.observe(&observed("d1", Some("desktop"), "main"));
-    attention.observe(&complete(
-        "d1",
-        Outcome::Rejected,
-        Some("hash"),
-        Some("2.1.274"),
-        NOW + 1_000,
-    ));
-    let conditions = read(&attention, NOW + 1_000).await;
+    refuse(&rig, "d1", "2.1.274", NOW + 1_000);
+    let conditions = read_until(&attention, NOW + 1_000, |c| {
+        holds(c, Kind::ClientDrift, "2.1.274")
+    })
+    .await;
     let drift = find(&conditions, Kind::ClientDrift, "2.1.274").unwrap();
     assert_eq!(
         (
@@ -250,16 +288,14 @@ async fn a_drift_refusal_holds_until_a_request_from_that_version_is_relayed_and_
         )
     );
     // A request of that version refused for another reason, and one of another version relayed, leave it held.
-    attention.observe(&observed("d2", Some("desktop"), "main"));
-    attention.observe(&complete(
+    rig.bus.publish(complete(
         "d2",
         Outcome::Failed,
         None,
         Some("2.1.274"),
         NOW + 2_000,
     ));
-    attention.observe(&observed("d3", Some("desktop"), "main"));
-    attention.observe(&complete(
+    rig.bus.publish(complete(
         "d3",
         Outcome::Succeeded,
         None,
@@ -268,34 +304,38 @@ async fn a_drift_refusal_holds_until_a_request_from_that_version_is_relayed_and_
     ));
     assert!(
         find(
-            &read(&attention, NOW + 2_000).await,
+            &read_after_marker(&rig, &attention, "2.1.1", NOW + 2_000).await,
             Kind::ClientDrift,
             "2.1.274"
         )
         .unwrap()
         .holds
     );
-    attention.observe(&observed("d4", Some("desktop"), "main"));
-    attention.observe(&complete(
+    rig.bus.publish(complete(
         "d4",
         Outcome::Succeeded,
         None,
         Some("2.1.274"),
         NOW + 3_000,
     ));
-    let conditions = read(&attention, NOW + 3_000).await;
+    let conditions = read_until(&attention, NOW + 3_000, |c| {
+        !holds(c, Kind::ClientDrift, "2.1.274")
+    })
+    .await;
     let cleared = find(&conditions, Kind::ClientDrift, "2.1.274")
         .expect("a cleared version keeps its series");
     assert_eq!((cleared.holds, cleared.since), (false, None));
-    attention.observe(&observed("d5", Some("desktop"), "main"));
-    attention.observe(&complete(
+    rig.bus.publish(complete(
         "d5",
         Outcome::Rejected,
         Some("version_suffix"),
         Some("2.1.274"),
         NOW + 9_000,
     ));
-    let conditions = read(&attention, NOW + 9_000).await;
+    let conditions = read_until(&attention, NOW + 9_000, |c| {
+        holds(c, Kind::ClientDrift, "2.1.274")
+    })
+    .await;
     let again = find(&conditions, Kind::ClientDrift, "2.1.274").unwrap();
     assert_eq!(
         (again.holds, again.since, &again.detail["trigger"]),
@@ -308,8 +348,7 @@ async fn a_drift_refusal_holds_until_a_request_from_that_version_is_relayed_and_
 async fn a_keyless_drift_refusal_names_no_key_and_carries_no_link() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
-    attention.observe(&observed("d1", None, "main"));
-    attention.observe(&complete_as(
+    rig.bus.publish(complete_as(
         "d1",
         None,
         "main",
@@ -320,7 +359,7 @@ async fn a_keyless_drift_refusal_names_no_key_and_carries_no_link() {
         Some("2.1.274"),
         NOW,
     ));
-    let conditions = read(&attention, NOW).await;
+    let conditions = read_until(&attention, NOW, |c| holds(c, Kind::ClientDrift, "2.1.274")).await;
     let drift = find(&conditions, Kind::ClientDrift, "2.1.274").unwrap();
     assert_eq!(
         (
@@ -337,16 +376,23 @@ async fn a_keyless_drift_refusal_names_no_key_and_carries_no_link() {
 async fn a_drift_refusal_without_a_version_clears_on_a_relayed_request_without_one() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
-    attention.observe(&observed("d1", Some("desktop"), "main"));
-    attention.observe(&complete("d1", Outcome::Rejected, Some("hash"), None, NOW));
+    rig.bus
+        .publish(complete("d1", Outcome::Rejected, Some("hash"), None, NOW));
     assert!(
-        find(&read(&attention, NOW).await, Kind::ClientDrift, "unknown")
-            .unwrap()
-            .holds
+        find(
+            &read_until(&attention, NOW, |c| holds(c, Kind::ClientDrift, "unknown")).await,
+            Kind::ClientDrift,
+            "unknown"
+        )
+        .unwrap()
+        .holds
     );
-    attention.observe(&observed("d2", Some("desktop"), "main"));
-    attention.observe(&complete("d2", Outcome::Succeeded, None, None, NOW + 1_000));
-    let conditions = read(&attention, NOW + 1_000).await;
+    rig.bus
+        .publish(complete("d2", Outcome::Succeeded, None, None, NOW + 1_000));
+    let conditions = read_until(&attention, NOW + 1_000, |c| {
+        !holds(c, Kind::ClientDrift, "unknown")
+    })
+    .await;
     let cleared = find(&conditions, Kind::ClientDrift, "unknown").unwrap();
     assert_eq!((cleared.holds, cleared.since), (false, None));
 }
@@ -362,9 +408,8 @@ fn drift_subjects(conditions: &[Condition]) -> Vec<String> {
     out
 }
 
-fn refuse(attention: &Attention, id: &str, version: &str, at: i64) {
-    attention.observe(&observed(id, Some("desktop"), "main"));
-    attention.observe(&complete(
+fn refuse(rig: &Rig, id: &str, version: &str, at: i64) {
+    rig.bus.publish(complete(
         id,
         Outcome::Rejected,
         Some("hash"),
@@ -377,15 +422,14 @@ fn refuse(attention: &Attention, id: &str, version: &str, at: i64) {
 async fn a_drift_condition_clears_only_on_a_relayed_client_inference_of_its_version() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
-    refuse(&attention, "d1", "2.1.274", NOW);
+    refuse(&rig, "d1", "2.1.274", NOW);
     // A count carries no stamped line and a keepalive request is the router's own, so neither says the build passes
     // the stamp check again.
-    for (id, origin, kind) in [
-        ("c1", Origin::Client, RequestKind::CountTokens),
-        ("k1", Origin::Keepalive, RequestKind::Inference),
+    for (id, origin, kind, marker) in [
+        ("c1", Origin::Client, RequestKind::CountTokens, "2.1.1"),
+        ("k1", Origin::Keepalive, RequestKind::Inference, "2.1.2"),
     ] {
-        attention.observe(&observed_as(id, Some("desktop"), "main", origin, kind));
-        attention.observe(&complete_as(
+        rig.bus.publish(complete_as(
             id,
             Some("desktop"),
             "main",
@@ -398,7 +442,7 @@ async fn a_drift_condition_clears_only_on_a_relayed_client_inference_of_its_vers
         ));
         assert!(
             find(
-                &read(&attention, NOW + 1_000).await,
+                &read_after_marker(&rig, &attention, marker, NOW + 1_000).await,
                 Kind::ClientDrift,
                 "2.1.274"
             )
@@ -409,8 +453,7 @@ async fn a_drift_condition_clears_only_on_a_relayed_client_inference_of_its_vers
             kind.as_str()
         );
     }
-    attention.observe(&observed("i1", Some("desktop"), "main"));
-    attention.observe(&complete(
+    rig.bus.publish(complete(
         "i1",
         Outcome::Succeeded,
         None,
@@ -419,7 +462,10 @@ async fn a_drift_condition_clears_only_on_a_relayed_client_inference_of_its_vers
     ));
     assert!(
         !find(
-            &read(&attention, NOW + 2_000).await,
+            &read_until(&attention, NOW + 2_000, |c| {
+                !holds(c, Kind::ClientDrift, "2.1.274")
+            })
+            .await,
             Kind::ClientDrift,
             "2.1.274"
         )
@@ -433,9 +479,12 @@ async fn a_flood_of_refused_versions_keeps_the_newest_sixteen_series_on_the_read
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
     for n in 0..40 {
-        refuse(&attention, &format!("d{n}"), &format!("2.1.{n}"), NOW + n);
+        refuse(&rig, &format!("d{n}"), &format!("2.1.{n}"), NOW + n);
     }
-    let conditions = read(&attention, NOW + 40).await;
+    let conditions = read_until(&attention, NOW + 40, |c| {
+        holds(c, Kind::ClientDrift, "2.1.39")
+    })
+    .await;
     let mut want: Vec<String> = (24..40).map(|n| format!("2.1.{n}")).collect();
     want.sort();
     assert_eq!(
@@ -453,15 +502,17 @@ async fn a_flood_of_refused_versions_keeps_the_newest_sixteen_series_on_the_read
         "{text}"
     );
     // A kept version still clears on a relayed request.
-    attention.observe(&observed("i1", Some("desktop"), "main"));
-    attention.observe(&complete(
+    rig.bus.publish(complete(
         "i1",
         Outcome::Succeeded,
         None,
         Some("2.1.39"),
         NOW + 50,
     ));
-    let cleared = read(&attention, NOW + 50).await;
+    let cleared = read_until(&attention, NOW + 50, |c| {
+        !holds(c, Kind::ClientDrift, "2.1.39")
+    })
+    .await;
     let cleared = find(&cleared, Kind::ClientDrift, "2.1.39").unwrap();
     assert_eq!((cleared.holds, cleared.since), (false, None));
 }
@@ -471,11 +522,10 @@ async fn at_the_cap_a_new_version_evicts_the_oldest_cleared_version_before_any_h
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
     for n in 0..16 {
-        refuse(&attention, &format!("d{n}"), &format!("2.1.{n}"), NOW + n);
+        refuse(&rig, &format!("d{n}"), &format!("2.1.{n}"), NOW + n);
     }
     for (id, version) in [("i1", "2.1.9"), ("i2", "2.1.5")] {
-        attention.observe(&observed(id, Some("desktop"), "main"));
-        attention.observe(&complete(
+        rig.bus.publish(complete(
             id,
             Outcome::Succeeded,
             None,
@@ -483,8 +533,13 @@ async fn at_the_cap_a_new_version_evicts_the_oldest_cleared_version_before_any_h
             NOW + 20,
         ));
     }
-    refuse(&attention, "d16", "2.1.16", NOW + 30);
-    let subjects = drift_subjects(&read(&attention, NOW + 30).await);
+    refuse(&rig, "d16", "2.1.16", NOW + 30);
+    let subjects = drift_subjects(
+        &read_until(&attention, NOW + 30, |c| {
+            holds(c, Kind::ClientDrift, "2.1.16")
+        })
+        .await,
+    );
     assert_eq!(subjects.len(), 16);
     assert!(
         !subjects.contains(&"2.1.5".to_string()) && subjects.contains(&"2.1.9".to_string()),
@@ -514,9 +569,9 @@ async fn a_version_that_does_not_read_as_a_release_files_under_one_other_subject
     .into_iter()
     .enumerate()
     {
-        refuse(&attention, &format!("d{n}"), version, NOW);
+        refuse(&rig, &format!("d{n}"), version, NOW);
     }
-    let conditions = read(&attention, NOW).await;
+    let conditions = read_until(&attention, NOW, |c| holds(c, Kind::ClientDrift, &widest)).await;
     let mut want = vec![widest.clone(), "2.1.286.1".to_string(), "other".to_string()];
     want.sort();
     assert_eq!(
@@ -1278,12 +1333,16 @@ async fn a_poll_backoff_holds_thirty_minutes_into_a_run_of_429s_through_a_failed
 async fn a_deleted_account_and_pool_lose_their_series_at_the_next_read() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
-    attention.observe(&observed("r1", Some("desktop"), "main"));
-    attention.observe(&complete("r1", Outcome::Exhausted, None, None, NOW));
+    rig.bus
+        .publish(complete("r1", Outcome::Exhausted, None, None, NOW));
     assert!(
-        find(&read(&attention, NOW).await, Kind::PoolExhausted, "main")
-            .unwrap()
-            .holds
+        find(
+            &read_until(&attention, NOW, |c| holds(c, Kind::PoolExhausted, "main")).await,
+            Kind::PoolExhausted,
+            "main"
+        )
+        .unwrap()
+        .holds
     );
     rig.store.delete_api_key("desktop", "test").unwrap();
     rig.store.delete_pool("main", "test").unwrap();
@@ -2306,66 +2365,60 @@ async fn a_degraded_ledger_holds_writer_degraded_from_the_first_read_that_saw_it
     );
 }
 
-/// A read waiting on the registry never holds the bus arm: the registry's reads come before the reader's state lock,
-/// so a stalled registry file leaves `observe` free while the read waits.
-#[tokio::test]
-async fn a_read_waiting_on_the_registry_leaves_the_bus_arm_free() {
-    let rig = rig().await;
-    let (attention, _arm) = rig.attention(None);
-    let (held_tx, held_rx) = std::sync::mpsc::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
-    let holder = std::thread::spawn({
-        let store = rig.store.clone();
-        move || {
-            store
-                .write_routing(|_| {
-                    held_tx.send(()).unwrap();
-                    let _ = release_rx.recv();
-                    Ok(())
-                })
-                .unwrap();
+/// Listener pairs whose first read waits until the case lets it go, and which read empty from then on.
+struct HeldPairs {
+    reached: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl TlsPairs for HeldPairs {
+    fn pairs(&self) -> Vec<PairFacts> {
+        let release = self.release.lock().unwrap().take();
+        if let Some(release) = release {
+            if let Some(reached) = self.reached.lock().unwrap().take() {
+                let _ = reached.send(());
+            }
+            let _ = release.recv();
         }
-    });
-    held_rx.recv().unwrap();
-    let before = rig.store.debug_lock_count();
-    std::thread::spawn({
-        let attention = attention.clone();
-        // The case's runtime runs no task while the body below waits, so a read spawned there would not start, and a
-        // task of the rig that ran beside the case on a second worker would move the lock count too.
-        move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .build()
-                .unwrap();
-            runtime.block_on(attention.conditions(NOW))
-        }
-    });
-    // The counter moves as a caller reaches for the registry's connection, before it blocks on the holder, so
-    // once it moves the read is the one waiting there.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while rig.store.debug_lock_count() == before {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the read never reached the registry"
-        );
-        std::thread::yield_now();
+        Vec::new()
     }
-    let observing = std::thread::spawn({
-        let attention = attention.clone();
-        move || refuse(&attention, "r1", "2.1.999", NOW)
+}
+
+/// A read waiting ahead of the reader's state lock never holds the bus arm: the registry's reads and the listener
+/// pairs come before the lock, so the arm reads a refusal while a read waits on the pairs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_read_waiting_on_the_listener_pairs_leaves_the_bus_arm_free() {
+    let rig = rig().await;
+    let (reached_tx, reached_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let pairs = Arc::new(HeldPairs {
+        reached: Mutex::new(Some(reached_tx)),
+        release: Mutex::new(Some(release_rx)),
     });
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let free = loop {
-        if observing.is_finished() {
-            break true;
+    let (attention, _arm) = rig.attention_with_pairs(None, Some(pairs));
+    let waiting = tokio::spawn({
+        let attention = attention.clone();
+        async move { attention.conditions(NOW).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), reached_rx)
+        .await
+        .expect("the read never reached the listener pairs")
+        .unwrap();
+    refuse(&rig, "r1", "2.1.999", NOW);
+    // Two workers, so an arm that waits on the state lock leaves one to run the timeout.
+    let free = tokio::time::timeout(Duration::from_secs(5), async {
+        while !holds(&read(&attention, NOW).await, Kind::ClientDrift, "2.1.999") {
+            tokio::task::yield_now().await;
         }
-        if std::time::Instant::now() > deadline {
-            break false;
-        }
-        std::thread::yield_now();
-    };
+    })
+    .await
+    .is_ok();
     release_tx.send(()).unwrap();
-    holder.join().unwrap();
-    assert!(free, "observe waited on a read held by the registry");
+    waiting.await.unwrap().unwrap();
+    assert!(
+        free,
+        "the arm waited on the state lock behind a read held at the listener pairs"
+    );
 }
 
 const HOUR: i64 = 3_600_000;

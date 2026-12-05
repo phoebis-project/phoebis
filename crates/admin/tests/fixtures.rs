@@ -3582,75 +3582,53 @@ async fn every_route_is_captured_and_holds_its_shape() {
             .then_some(())
     })
     .await;
-    // One exhaustion on the harness's pool, fed to the reader as the bus would, so the attention capture carries an
-    // item of the shape the console decodes.
-    parts
-        .attention
-        .observe(&Event::RequestObserved(RequestObserved {
-            request_id: "x1".into(),
-            origin: Origin::Client,
-            kind: Kind::Inference,
-            key_id: Some("desktop".into()),
-            key_generation,
-            pool_id: Some("main".into()),
-            session_id: Some("s1".into()),
-            agent_id: Some("main".into()),
-            parent_agent_id: None,
-            instance_id: None,
-            model: "claude-sonnet-5".into(),
-            canonical_model: "claude-sonnet-5".into(),
-            wire_model: "claude-sonnet-5".into(),
-            stream: false,
-            headers: vec![],
-            body: bytes::Bytes::from_static(b"{}"),
-            body_len: 2,
-            body_capture_hours: 0,
-            shape: RequestShape::default(),
-            static_hash: None,
-            boundaries: Vec::new().into(),
-            marked: Vec::new().into(),
-            client: phoebis_bus::ClientFacts::default(),
-            auto_mode: None,
-            fork: phoebis_bus::Fork::default(),
-            presented_retired: false,
-            rotation_at: None,
-            guardrail_id: None,
-            guardrails: Vec::new(),
-            received_at: now,
-            fallback_digest: None,
-            cache_marker: false,
-        }));
-    parts
-        .attention
-        .observe(&Event::RequestComplete(RequestComplete {
-            request_id: "x1".into(),
-            key_id: Some("desktop".into()),
-            pool_id: Some("main".into()),
-            origin: Origin::Client,
-            kind: Kind::Inference,
-            attempt: 0,
-            account_id: None,
-            outcome: phoebis_bus::Outcome::Exhausted,
-            status: 429,
-            usage: None,
-            response: ResponseFacts::default(),
-            ttfb_ms: None,
-            ttfc_ms: None,
-            error_code: Some("accounts_exhausted".into()),
-            client_drift: None,
-            client_contract: None,
-            client_version: None,
-            response_bytes: None,
-            response_chunks: None,
-            held: None,
-            diagnostics: None,
-            thinking_diagnostics: None,
-            message_id: None,
-            skipped_events: 0,
-            interruption: None,
-            classifier: None,
-            finished_at: now,
-        }));
+    // One exhaustion on the harness's pool, so the attention capture carries an item of the shape the console decodes.
+    // The completion goes on the bus alone: the ledger's assembler reads the same bus, and an observation ahead of it
+    // would land a request row that moves the captured requests.
+    parts.bus.publish(Event::RequestComplete(RequestComplete {
+        request_id: "x1".into(),
+        key_id: Some("desktop".into()),
+        pool_id: Some("main".into()),
+        origin: Origin::Client,
+        kind: Kind::Inference,
+        attempt: 0,
+        account_id: None,
+        outcome: phoebis_bus::Outcome::Exhausted,
+        status: 429,
+        usage: None,
+        response: ResponseFacts::default(),
+        ttfb_ms: None,
+        ttfc_ms: None,
+        error_code: Some("accounts_exhausted".into()),
+        client_drift: None,
+        client_contract: None,
+        client_version: None,
+        response_bytes: None,
+        response_chunks: None,
+        held: None,
+        diagnostics: None,
+        thinking_diagnostics: None,
+        message_id: None,
+        skipped_events: 0,
+        interruption: None,
+        classifier: None,
+        finished_at: now,
+    }));
+    fake_upstream::wait_for_async(Duration::from_secs(5), || async {
+        parts
+            .attention
+            .conditions(now)
+            .await
+            .unwrap()
+            .iter()
+            .any(|c| {
+                c.kind == phoebis_attention::Kind::PoolExhausted
+                    && c.subject.id == "main"
+                    && c.holds
+            })
+            .then_some(())
+    })
+    .await;
     // The replay's counts while the parked table is still empty.
     let replayed = post(app, "/admin/ledger/parked/replay", "", Some(&cookie)).await;
     assert_eq!(replayed.status(), 200);

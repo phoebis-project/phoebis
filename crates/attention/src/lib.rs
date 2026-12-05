@@ -200,8 +200,8 @@ impl Attention {
         )
     }
 
-    /// The bus arm's entry, public so a test drives it event by event.
-    pub fn observe(&self, event: &Event) {
+    /// The bus arm's entry.
+    pub(crate) fn observe(&self, event: &Event) {
         reader::observe(&mut self.state.lock().expect(STATE_POISONED), event);
     }
 
