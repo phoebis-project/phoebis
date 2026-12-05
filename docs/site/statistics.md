@@ -836,11 +836,11 @@ token count or a keepalive request clears nothing: a count carries no stamp for 
 request replays a body the router kept rather than the client's next one. The subject is the version the client's user
 agent names when it reads as a release, one to four runs of digits joined by dots in at most 32 bytes. Any other value
 is filed under `other`, and a request that named none under `unknown`. At most sixteen versions are kept: a new one
-takes the place of the cleared version whose run started first, and while all sixteen hold it is filed under `other`,
-as each further one is. A release version that was filed under `other` at the cap does not clear that item by a relayed
-request of its own: the item clears when an inference request from a version that is no release is relayed, or when
-the router starts again. The detail names the version, what drifted (`hash` or `version_suffix`) and the key of the
-newest refusal, which the item opens. A refusal that named no key opens nothing.
+takes the place of the cleared version whose run started first, and while all sixteen hold it is filed under `other`, as
+each further one is. A release version that was filed under `other` at the cap does not clear that item by a relayed
+request of its own: the item clears when an inference request from a version that is no release is relayed, or when the
+router starts again. The detail names the version, what drifted (`hash` or `version_suffix`) and the key of the newest
+refusal, which the item opens. A refusal that named no key opens nothing.
 
 **`writer_degraded`** holds for the ledger from a batch it could not write, through the batch's retries and the hold of
 a record the file as a whole refuses, until a batch lands and the spend refresh after it succeeds. It holds for routing

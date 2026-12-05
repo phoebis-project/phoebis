@@ -141,8 +141,10 @@ pub struct Attention {
 impl Attention {
     /// Every subject of every kind, holding or clear. A failed store or ledger read fails the whole read. For a caller
     /// on the runtime: the ledger read waits for its connection there and the router's read of the members of each
-    /// held pool waits for the router's answer, where a wait holds no blocking worker, and the rest runs on a blocking
-    /// worker, since the registry's reads are SQLite reads that stay off the runtime thread.
+    /// held pool waits for the router's answer, where a wait holds no blocking worker. The first hold of the state's
+    /// lock, which reads the held pools, runs there too and can wait behind a pass that holds the lock on a blocking
+    /// worker. The rest runs on a blocking worker, since the registry's reads are SQLite reads that stay off the
+    /// runtime thread.
     pub async fn conditions(self: &Arc<Self>, now: i64) -> Result<Vec<Condition>, AttentionError> {
         // The parked rows, the fold's table and the expiries between turns share one read, so a call waits on the
         // reader pool once. The parked rows are read from the file on every call, as `refresh_failed` reads the

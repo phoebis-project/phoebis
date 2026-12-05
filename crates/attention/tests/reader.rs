@@ -539,7 +539,7 @@ async fn past_sixteen_holding_versions_a_further_one_files_under_the_shared_subj
         17,
         "{text}"
     );
-    // A version that is no release clears the shared subject, which then still takes no room of the sixteen.
+    // A version that is no release clears the shared subject, and the next refused version files under it again.
     refuse(&rig, "d17", "2.1.286-beta", NOW + 20);
     rig.bus.publish(complete(
         "i1",

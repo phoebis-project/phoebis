@@ -146,8 +146,9 @@ async fn the_held_conditions_come_worst_first_then_oldest_first_in_their_shape()
         .unwrap();
     // Both exhaustions are newer than the refresh run, which still ranks after them; the spare pool's is older.
     let later = run_started + 60_000;
-    // The router would place a request on `direct`, so a cooldown on the whole account keeps the read from clearing
-    // `main`, and the cooldown raises no item of its own.
+    // The router last loaded the accounts ahead of the credentials and the marks that this case writes, and no step
+    // reloads it, so it reads `business` unpaired and places no request there. It would place one on `direct`, so a
+    // cooldown on the whole account keeps the read from clearing `main`, and the cooldown raises no item of its own.
     parts
         .router
         .report(phoebis_routing::Report::Cooldown {

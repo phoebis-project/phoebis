@@ -319,8 +319,9 @@ struct Drift {
 }
 
 /// The bus arm's reading of one event: an exhausted outcome on a pool enters it and a succeeded one clears it, as does
-/// a read that finds a member of the pool eligible, and a drift refusal activates the subject that it files under until
-/// a client inference filed under that subject succeeds.
+/// a read that finds a member of the pool eligible. A drift refusal activates the subject of its version, or `other`
+/// where the cap leaves no place for that subject, and a relayed client inference clears the subject of its own
+/// version, so a release version's inference clears that version's item and never `other`.
 pub(crate) fn observe(state: &mut ReaderState, event: &Event) {
     match event {
         Event::RequestComplete(c) => {
