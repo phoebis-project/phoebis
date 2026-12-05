@@ -352,7 +352,7 @@ export function AnalyticsPage() {
   const warmingFoldOptions = useMemo<FoldOptions>(() => ({ agentGroups, includeProbes: true }), [agentGroups]);
   // A custom span holds its end, so no dependency moves at the interval: its window's reads poll at it instead, and the
   // figures stay drawn until the new answer lands, where a request that finished late shows, in the session log when it
-  // falls on the first page. A preset's end moves to now at a boundary, and that change reads again.
+  // falls on a page that the reload reads. A preset's end moves to now at a boundary, and that change reads again.
   const reload = { paused, refreshMs: custom ? polledMs : 0 };
   // A session view answers every section from the request log, so the rollup reads stay home while one is set.
   const series = useGatedRead(sessionId === null, () => api.getAnalyticsSeries(query), [query, sessionId, generation], reload);
