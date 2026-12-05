@@ -782,7 +782,8 @@ impl CatalogService {
         ])
     }
 
-    /// The GET round trip over the catalog's own pool, the list fetch's only use of it.
+    /// The GET round trip over the keep-alive pool that the router shares with the relay, the list fetch's only use of
+    /// it.
     async fn send(
         &self,
         account: &AccountRow,

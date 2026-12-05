@@ -145,10 +145,10 @@ async fn a_removed_accounts_list_leaves_the_pool_and_another_accounts_stays() {
         4,
         Duration::from_secs(60),
     );
-    let (conn, _) = pool.checkout(&removed).await.unwrap();
-    pool.checkin(removed.clone(), conn);
     let (conn, _) = pool.checkout(&other).await.unwrap();
     pool.checkin(other.clone(), conn);
+    let (conn, _) = pool.checkout(&removed).await.unwrap();
+    pool.checkin(removed.clone(), conn);
 
     pool.forget_account("removed");
 
