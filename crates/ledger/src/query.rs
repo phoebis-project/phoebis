@@ -18,9 +18,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::db::{
-    attempt_iterations, event_select, fill_guardrails, opt_u64, request_guardrails, row_to_event,
-    row_to_extra_usage_sample, row_to_landed_request, row_to_quota_sample, row_to_request,
-    with_attempts, LandedRequest, LedgerDb, REQUEST_COLUMNS, REQUEST_SELECT,
+    event_select, fill_guardrails, iterations_of, on_one_snapshot, opt_u64, request_guardrails,
+    row_to_event, row_to_extra_usage_sample, row_to_landed_request, row_to_quota_sample,
+    row_to_request, with_attempts, LandedRequest, LedgerDb, REQUEST_COLUMNS, REQUEST_SELECT,
 };
 use crate::histogram::Histogram;
 use crate::pattern::{literal_like, Patterns, ESCAPE};
@@ -44,23 +44,6 @@ use crate::session_totals::{
     SUMS_COLUMNS as SESSION_SUMS_COLUMNS,
 };
 use crate::LedgerError;
-
-/// Runs `body` with each of its statements on one state of the ledger. A connection in autocommit, as `LedgerDb::read`
-/// lends it, opens a read transaction for the body. A connection inside a transaction, the writer's or a caller's
-/// `read_snapshot`, runs the body on that transaction. A reader of several statements calls it itself, so the rule
-/// holds for each caller.
-fn on_one_snapshot<T>(
-    conn: &Connection,
-    body: impl FnOnce(&Connection) -> Result<T, LedgerError>,
-) -> Result<T, LedgerError> {
-    if conn.is_autocommit() {
-        // A read hands a shared connection, which only the unchecked form opens a transaction on.
-        let tx = conn.unchecked_transaction()?;
-        body(&tx)
-    } else {
-        body(conn)
-    }
-}
 
 pub fn parse_range(range: Option<&str>, now: i64) -> Result<(i64, i64), String> {
     match range.unwrap_or("24h") {
@@ -6547,12 +6530,24 @@ pub(crate) fn session_requests_of(
     binds: Vec<rusqlite::types::Value>,
 ) -> Result<Vec<SessionRequest>, LedgerError> {
     let mut stmt = conn.prepare_cached(sql)?;
-    let rows = stmt.query_map(params_from_iter(binds), session_request_of)?;
+    let rows = stmt
+        .query_map(params_from_iter(binds), session_request_of)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let served: Vec<String> = rows
+        .iter()
+        .filter(|(request, attempt)| request.serving.is_some() && attempt.is_some())
+        .map(|(request, _)| request.id.clone())
+        .collect();
+    let mut turns = HashMap::new();
+    for chunk in served.chunks(SIDE_CHUNK) {
+        turns.extend(iterations_of(conn, chunk)?);
+    }
     let mut requests = Vec::new();
-    for row in rows {
-        let (mut request, attempt) = row?;
+    for (mut request, attempt) in rows {
         if let (Some(serving), Some(attempt)) = (request.serving.as_mut(), attempt) {
-            serving.iterations = attempt_iterations(conn, &request.id, attempt)?;
+            serving.iterations = turns
+                .remove(&(request.id.clone(), attempt))
+                .unwrap_or_default();
         }
         requests.push(request);
     }

@@ -21,7 +21,9 @@ use rusqlite::{
 };
 
 use crate::pricing::PriceRevisions;
-use crate::query::{bind_all, request_by_id, request_with_stamp, RequestWithAttempts};
+use crate::query::{
+    bind_all, clamped_count, request_by_id, request_with_stamp, RequestWithAttempts,
+};
 use crate::record::{
     AttemptRecord, BodyRecord, CacheMapWrite, DecisionRow, EventRecord, ExtraUsageSampleRecord,
     GuardrailMatchRecord, InputTransformation, IterationRecord, QuotaSampleRecord, RequestRecord,
@@ -230,6 +232,23 @@ impl Drop for Returned<'_> {
     }
 }
 
+/// Runs `body` with each of its statements on one state of the ledger. A connection in autocommit, as `LedgerDb::read`
+/// lends it, opens a read transaction for the body. A connection inside a transaction, the writer's or a caller's
+/// `read_snapshot`, runs the body on that transaction. A reader of several statements calls it itself, so the rule
+/// holds for each caller.
+pub(crate) fn on_one_snapshot<T>(
+    conn: &Connection,
+    body: impl FnOnce(&Connection) -> Result<T, LedgerError>,
+) -> Result<T, LedgerError> {
+    if conn.is_autocommit() {
+        // A read hands a shared connection, which only the unchecked form opens a transaction on.
+        let tx = conn.unchecked_transaction()?;
+        body(&tx)
+    } else {
+        body(conn)
+    }
+}
+
 #[cfg(any(test, feature = "debug-hooks"))]
 const INJECTED_READ_FAILURE: &str = "injected ledger read failure";
 
@@ -384,11 +403,7 @@ impl LedgerDb {
         self: &Arc<Self>,
         f: impl FnOnce(&Connection) -> Result<T, LedgerError> + Send + 'static,
     ) -> Result<T, LedgerError> {
-        self.read(move |c| {
-            let tx = c.unchecked_transaction()?;
-            f(&tx)
-        })
-        .await
+        self.read(move |c| on_one_snapshot(c, f)).await
     }
 
     /// The same read on the calling thread, for the event mirror's one read as the ledger task starts and for tests
@@ -718,21 +733,18 @@ pub(crate) fn newest_row_at(conn: &Connection) -> rusqlite::Result<Option<i64>> 
     )
 }
 
+const STOPPED_AT_KEY: &str = "stopped_at";
+
 /// Writes a clean stop's instant into `meta`, outside the tables that `newest_row_at` reads.
 pub(crate) fn stamp_stop_in(conn: &Connection, at: i64) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO meta (key, value) VALUES ('stopped_at', ?1) \
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params![at],
-    )?;
-    Ok(())
+    migrations::set_meta_value(conn, STOPPED_AT_KEY, &at.to_string())
 }
 
 /// The previous run's clean stop, taken out in the start row's own transaction, so a crash behind a later run answers
 /// none in place of an older stop. A value that is no whole number reads as none rather than refusing the start row.
 pub(crate) fn take_stop_in(tx: &Transaction<'_>) -> rusqlite::Result<Option<i64>> {
-    let stopped_at = migrations::meta_value(tx, "stopped_at")?;
-    tx.execute("DELETE FROM meta WHERE key = 'stopped_at'", [])?;
+    let stopped_at = migrations::meta_value(tx, STOPPED_AT_KEY)?;
+    tx.execute("DELETE FROM meta WHERE key = ?1", params![STOPPED_AT_KEY])?;
     Ok(stopped_at.and_then(|value| value.parse().ok()))
 }
 
@@ -915,6 +927,14 @@ macro_rules! attempt_columns {
     };
 }
 
+/// The `attempt_iterations` columns behind its key's first two, in the order `row_to_iteration` reads them and the
+/// landing's insert binds them, a literal so a constant statement can `concat!` it.
+macro_rules! iteration_columns {
+    () => {
+        "place, canonical_model, input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens"
+    };
+}
+
 /// A request row with its attempts and the `landed_at` it carries.
 pub(crate) type LandedRequest = (RequestRecord, Vec<AttemptRecord>, Option<i64>);
 
@@ -1042,21 +1062,21 @@ pub(crate) fn insert_request_in(
     }
     for a in attempts {
         for i in &a.iterations {
-            tx.prepare_cached(
-                "INSERT INTO attempt_iterations (request_id, attempt, place, canonical_model, input_tokens, \
-                 cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            )?
+            tx.prepare_cached(concat!(
+                "INSERT INTO attempt_iterations (request_id, attempt, ",
+                iteration_columns!(),
+                ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+            ))?
             .execute(params![
                 a.request_id,
                 a.attempt,
                 i.place,
                 i.canonical_model,
                 i.input_tokens as i64,
+                i.output_tokens as i64,
                 i.cache_read_tokens as i64,
                 i.cache_write_5m_tokens as i64,
                 i.cache_write_1h_tokens as i64,
-                i.output_tokens as i64,
             ])?;
         }
     }
@@ -1503,42 +1523,46 @@ pub(crate) fn row_to_attempt(r: &rusqlite::Row<'_>) -> rusqlite::Result<AttemptR
     })
 }
 
-/// The `attempt_iterations` columns behind its key's first two, in the order `row_to_iteration` reads them, a literal so
-/// a constant statement can `concat!` it.
-macro_rules! iteration_columns {
-    () => {
-        "place, canonical_model, input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens"
-    };
-}
-
 /// An advisor turn from `iteration_columns!` read from column `first` on.
 fn row_to_iteration(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<IterationRecord> {
-    let count =
-        |i: usize| -> rusqlite::Result<u64> { Ok(r.get::<_, i64>(first + i)?.max(0) as u64) };
     Ok(IterationRecord {
         place: r.get(first)?,
         canonical_model: r.get(first + 1)?,
-        input_tokens: count(2)?,
-        output_tokens: count(3)?,
-        cache_read_tokens: count(4)?,
-        cache_write_5m_tokens: count(5)?,
-        cache_write_1h_tokens: count(6)?,
+        input_tokens: clamped_count(r, first + 2)?,
+        output_tokens: clamped_count(r, first + 3)?,
+        cache_read_tokens: clamped_count(r, first + 4)?,
+        cache_write_5m_tokens: clamped_count(r, first + 5)?,
+        cache_write_1h_tokens: clamped_count(r, first + 6)?,
     })
 }
 
-/// The advisor turns of attempt `attempt` of request `request_id`, in their order in the answer's list.
-pub(crate) fn attempt_iterations(
+/// The advisor turns of the attempts of the requests `ids`, each attempt's turns under its `(request_id, attempt)` in
+/// their order in the answer's list, through one statement over the ids.
+pub(crate) fn iterations_of(
     conn: &Connection,
-    request_id: &str,
-    attempt: u32,
-) -> Result<Vec<IterationRecord>, LedgerError> {
-    let mut stmt = conn.prepare_cached(concat!(
-        "SELECT ",
-        iteration_columns!(),
-        " FROM attempt_iterations WHERE request_id = ?1 AND attempt = ?2 ORDER BY place"
-    ))?;
-    let rows = stmt.query_map(params![request_id, attempt], |r| row_to_iteration(r, 0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    ids: &[String],
+) -> Result<HashMap<(String, u32), Vec<IterationRecord>>, LedgerError> {
+    let mut args: Vec<rusqlite::types::Value> = Vec::with_capacity(ids.len());
+    let marks = bind_all(ids, &mut args);
+    let sql = format!(
+        "SELECT request_id, attempt, {} FROM attempt_iterations WHERE request_id IN ({marks}) \
+         ORDER BY request_id, attempt, place",
+        iteration_columns!()
+    );
+    on_statement(conn, &sql, ids.len() == 1, |stmt| {
+        let rows = stmt.query_map(params_from_iter(&args), |r| {
+            Ok((
+                (r.get::<_, String>(0)?, r.get::<_, u32>(1)?),
+                row_to_iteration(r, 2)?,
+            ))
+        })?;
+        let mut filed: HashMap<(String, u32), Vec<IterationRecord>> = HashMap::new();
+        for row in rows {
+            let (attempt, iteration) = row?;
+            filed.entry(attempt).or_default().push(iteration);
+        }
+        Ok(filed)
+    })
 }
 
 /// Each of `requests` with its attempts in attempt order and each attempt's advisor turns, the requests' own order kept,
@@ -1566,41 +1590,14 @@ pub(crate) fn with_attempts(
         }
         Ok(filed)
     };
-    // A read by id binds one id, whose text never changes, so it takes the statement from the cache. A page's text
-    // changes with its length, so it compiles apart rather than evicting the cached statements.
-    let mut filed = if ids.len() == 1 {
-        file(&mut *conn.prepare_cached(&sql)?)?
-    } else {
-        file(&mut conn.prepare(&sql)?)?
-    };
-    let sql = format!(
-        "SELECT request_id, attempt, {} FROM attempt_iterations WHERE request_id IN ({marks}) \
-         ORDER BY request_id, attempt, place",
-        iteration_columns!()
-    );
-    let mut place_turns = |stmt: &mut Statement<'_>| -> Result<(), LedgerError> {
-        let rows = stmt.query_map(params_from_iter(&args), |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, u32>(1)?,
-                row_to_iteration(r, 2)?,
-            ))
-        })?;
-        for row in rows {
-            let (request_id, attempt, iteration) = row?;
-            if let Some(a) = filed
-                .get_mut(&request_id)
-                .and_then(|attempts| attempts.iter_mut().find(|a| a.attempt == attempt))
-            {
-                a.iterations.push(iteration);
-            }
+    let mut filed = on_statement(conn, &sql, ids.len() == 1, file)?;
+    for ((request_id, attempt), iterations) in iterations_of(conn, &ids)? {
+        if let Some(a) = filed
+            .get_mut(&request_id)
+            .and_then(|attempts| attempts.iter_mut().find(|a| a.attempt == attempt))
+        {
+            a.iterations = iterations;
         }
-        Ok(())
-    };
-    if ids.len() == 1 {
-        place_turns(&mut *conn.prepare_cached(&sql)?)?;
-    } else {
-        place_turns(&mut conn.prepare(&sql)?)?;
     }
     Ok(requests
         .into_iter()
@@ -1609,6 +1606,20 @@ pub(crate) fn with_attempts(
             (request, attempts)
         })
         .collect())
+}
+
+/// Runs `f` on `sql`, through the statement cache where `cached` is set. A read by id binds one id, whose text never
+/// changes, so it takes the statement from the cache. A page's text changes with its length, so it compiles apart
+/// rather than evicting the cached statements.
+fn on_statement<T, F>(conn: &Connection, sql: &str, cached: bool, f: F) -> Result<T, LedgerError>
+where
+    F: FnOnce(&mut Statement<'_>) -> Result<T, LedgerError>,
+{
+    if cached {
+        f(&mut *conn.prepare_cached(sql)?)
+    } else {
+        f(&mut conn.prepare(sql)?)
+    }
 }
 
 /// Each request of `page` given its matches in evaluation order, through one statement over the page's ids rather

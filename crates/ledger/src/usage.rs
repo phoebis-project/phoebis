@@ -17,6 +17,7 @@ use phoebis_routing::{RouterHandle, DAY_MS, WEEK_MS};
 use rusqlite::Connection;
 use serde::Serialize;
 
+use crate::db::on_one_snapshot;
 use crate::price::price_usd;
 use crate::query::{hour_ceil, row_parts, Sides};
 use crate::rollup::{hour_of, read_rollups_for_key, RollupRow};
@@ -95,16 +96,12 @@ pub fn key_usage_windows(
     let week_hour = hour_of(now - WEEK_MS);
     // One snapshot for the sides and the rows: a request that landed between two snapshots would join a row and no
     // side, and price at its hour's end.
-    let tx = conn.unchecked_transaction()?;
-    let sides = Sides::on_key(
-        &tx,
-        prices,
-        key_id,
-        key_generation,
-        week_hour,
-        hour_ceil(now),
-    )?;
-    let rows = read_rollups_for_key(&tx, key_id, key_generation, week_hour, hour_ceil(now))?;
+    let (sides, rows) = on_one_snapshot(conn, |c| {
+        Ok((
+            Sides::on_key(c, prices, key_id, key_generation, week_hour, hour_ceil(now))?,
+            read_rollups_for_key(c, key_id, key_generation, week_hour, hour_ceil(now))?,
+        ))
+    })?;
     let (mut day, mut week) = (
         WindowSum::new(day_hour, now),
         WindowSum::new(week_hour, now),
