@@ -24098,6 +24098,21 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         ok: probe !== undefined && JSON.stringify(pools) === JSON.stringify([probe.poolId]) && !emptySentence,
         missing: [`probe hour ${probe?.hour} in the pool ${probe?.poolId}`, `pools ${JSON.stringify(pools)}`, `empty sentence ${emptySentence}`],
       });
+      // Over the story's last hour in which that pool holds no row the tab still draws the sentence, above a by-pool
+      // table with no row.
+      const quietHour = probe === undefined ? undefined : [...new Set(rollups.map((r) => r.hour))].sort().reverse().find((hour) => rollups.every((o) => o.hour !== hour || o.poolId !== probe.poolId));
+      localStorage.removeItem('phoebis.unit');
+      const quiet = await mount(`/analytics?from=${quietHour ?? ''}&to=${quietHour === undefined ? '' : isoAt(Date.parse(quietHour) + 3_600_000)}&pools=${probe?.poolId ?? ''}#cache-warming`, { now: CLOCK_ORIGIN });
+      await quiet.settle(900);
+      const quietTable = [...quiet.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cache warming by pool');
+      const quietRows = [...(quietTable?.querySelectorAll('tbody tr') ?? [])].map((tr) => tr.children[0]?.textContent?.trim() ?? '');
+      const quietSentence = quiet.text().includes('No traffic in this range.');
+      quiet.unmount();
+      results.push({
+        name: '/analytics with the Include probes toggle off the Cache warming tab over a range in which its pool holds no row draws "No traffic in this range." above a by-pool table with no row',
+        ok: quietHour !== undefined && JSON.stringify(quietRows) === JSON.stringify(['No rows.']) && quietSentence,
+        missing: [`quiet hour ${quietHour} in the pool ${probe?.poolId}`, `rows ${JSON.stringify(quietRows)}`, `empty sentence ${quietSentence}`],
+      });
     }
     // The setting outlives a mount and the shared page keeps its last choice, so the shared page goes back to native
     // and the checks after this block read a fresh browser's position.
