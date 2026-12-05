@@ -563,9 +563,9 @@ of its park: `park_kind`, `wake_at` and `deadline`, each where the router has it
 answer names and reconciles that list with its own agents. An agent only the router holds is adopted when the client's
 own agent list reads it live, and released otherwise. A live row that reads `idle` is adopted at rest: the mod parks the
 agent under `background` on the subagents it started that are adopted with it, and releases it where it has none or
-where each of them is released as well. Each other live row is adopted as busy. Without that list the router's entry
-stays as it is. An agent the mod released in this session, which the client has not spawned or given a turn since, is
-not adopted again whatever the list reads, since that release ends the run the router holds, and the mod sends the
+where each of them is released as well. Each other live row is adopted as busy. Without the client's list the router's
+entry stays as it is. An agent the mod released in this session, which the client has not spawned or given a turn since,
+is not adopted again whatever the list reads, since that release ends the run the router holds, and the mod sends the
 release once more when none is still queued, so a router restored from a save older than the release learns of it. A
 state the router holds wrongly is sent again. An agent only the mod holds is announced with `agent_start` and its state.
 An entry the router holds as `released` is skipped both ways, so a subagent the mod holds as parked stays released on
@@ -581,12 +581,15 @@ starts it again with `agent_start`.
 A refusal takes one of two shapes. A missing, malformed, ambiguous or refused key is answered the relay's way, the same
 `401` in Anthropic's error shape that `/v1/messages` answers, with `x-phoebis-error-code` naming an `auth_*` code
 ([refusal codes](client.md#refusal-codes)), so a mod pointed at the wrong port sees the answer the client would, and
-never a `403`. A `session_start` under a key that was created again since the mod read its secret gets the same `401`,
-and the session of the key's present holder stays as it is. Every other refusal is the route's own JSON, `{"code":
-"<code>"}`, without the `x-phoebis-error-code` header, under `Cache-Control: no-store`, which every answer of the route
-carries. An `instance_conflict` adds `instance_id` when the instance that holds the session has ended or gone silent, so
-the mod can take it over, and `stale_request_generation` and `agent_released` add the agent's current
-`request_generation`, so the mod adopts it without a registration. The eighteen codes, by status:
+never a `403`. A `session_start` under a key that was created again since the mod read its secret is refused by the key
+check with the same `401`, and the session of the key's present holder stays as it is. A start whose key is created
+again after the start passed the key check gets that `401` too where the router holds the session under the key's later
+generation. Where the router holds no such entry, the start is registered as any other start, and the first tick that
+reads the key's later generation ends its session. Every other refusal is the route's own JSON, `{"code": "<code>"}`,
+without the `x-phoebis-error-code` header, under `Cache-Control: no-store`, which every answer of the route carries. An
+`instance_conflict` adds `instance_id` when the instance that holds the session has ended or gone silent, so the mod can
+take it over, and `stale_request_generation` and `agent_released` add the agent's current `request_generation`, so the
+mod adopts it without a registration. The eighteen codes, by status:
 
 | Code | Status | When |
 | --- | --- | --- |

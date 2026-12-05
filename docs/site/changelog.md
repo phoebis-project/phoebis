@@ -101,7 +101,7 @@ the first release, 0.1.0.
   that verifies one.
 - A shedding round plans each session where its own move would land: a nested subagent at its parent agent's account, a
   session whose requests carry no cache marker at the strategy's pick, and a session of another model among the accounts
-  that serve that model. The move cost of the Sessions view and of a pool's pins reads that account too. The registry
+  that serve that model. `move_cost` on the Sessions route and among a pool's pins reads that account too. The registry
   moves to schema 14 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup
   taken ahead of the upgrade is the way back.
 - The relay reads the `cch=` field of the billing line as a JSON decoder reads the line, so a run of bytes that begins
@@ -145,10 +145,10 @@ the first release, 0.1.0.
 - `GET /v1/models` with both `after_id` and `before_id` answers the rows strictly between the two ids, the last `limit`
   of them. The releases 0.1.0 and 0.2.0 answered such a request with the last `limit` rows after `after_id`, and the
   page did not end at `before_id`.
-- The `debug` line of a companion mod's session start whose key is created again after the start passed the key check is
-  written under the log target `phoebis_relay::auth`, as the line of each key that the relay's key check refuses is,
-  where 0.2.0 wrote it under `phoebis_session_engine::routes`. A log filter that selects the line under the session
-  engine's target has to name the relay's.
+- The `debug` line of a companion mod's session start that the router refuses because its key was created again after
+  the start passed the key check is written under the log target `phoebis_relay::auth`, as the line of each key that the
+  relay's key check refuses is, where 0.2.0 wrote it under `phoebis_session_engine::routes`. A log filter that selects
+  the line under the session engine's target has to name the relay's.
 - A request whose only account state is advisor results, alone or beside web search results, is bound to its account as
   a request with web search results alone is. While its pinned account cannot serve, it waits only where the pool still
   lists the account and the account's obstacle ends before the pin's idle expiry, and otherwise the router places it on
@@ -322,7 +322,7 @@ the only way back to 0.1.0.
 - A reservation's round no longer runs, and holds back no other round, on an account whose sessions of another model
   have no priced burn.
 - A shedding round plans each session at the account its own move would take, so the round prices the move with the
-  cache that this account holds, and the move cost of the Sessions view and of a pool's pins reads that account too.
+  cache that this account holds, and `move_cost` on the Sessions route and among a pool's pins reads that account too.
 - A reservation's round stops marking sessions onto an account once the rewrites that it planned there take that
   account's room under its reservation.
 - A session with a 5-hour mark on a pool that slows its sessions keeps its account once the window's reset, or the
