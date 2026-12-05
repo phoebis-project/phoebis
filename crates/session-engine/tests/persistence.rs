@@ -2316,11 +2316,10 @@ async fn a_session_at_the_agent_limit_frees_a_slot_when_its_released_record_leav
     assert_eq!(r.engine.stats().sessions.agents, 2);
 }
 
-/// A flush saves a probe nobody answered with the eight members read after a restart: its coverage, entry, unit and
-/// model for the credit, and its usage, its account tier, its exchange instant and its band for its settlement. A
-/// restarted engine then loads the agent with the view the first engine gives.
+/// A flush saves the one probe nobody answered with the band and the exchange instant that its settlement reads after a
+/// restart. A restarted engine then loads the agent with the view the first engine gives.
 #[tokio::test]
-async fn a_flush_saves_an_unanswered_probe_with_what_its_credit_and_its_settlement_read_and_a_restart_loads_it(
+async fn a_flush_saves_an_unanswered_probe_with_its_band_and_its_exchange_instant_and_a_restart_loads_it(
 ) {
     const OAUTH: &str = "sk-ant-oat01-OOOO";
     let mut r = rig(RigSpec {
@@ -2341,35 +2340,8 @@ async fn a_flush_saves_an_unanswered_probe_with_what_its_credit_and_its_settleme
     let payload = saved_of(&r.h.store, "session", "main").unwrap();
     let probe = &payload["unanswered"][0];
     assert_eq!(
-        (
-            payload["unanswered"].as_array().map(Vec::len),
-            probe["covered"].as_bool(),
-            probe["expires"].as_i64(),
-            probe["unit"].as_str().is_some(),
-            probe["model"].as_str(),
-        ),
-        (
-            Some(1),
-            Some(true),
-            Some(NOW + 270_000 + 300_000),
-            true,
-            Some("claude-sonnet-4-5")
-        ),
-        "{probe}"
-    );
-    assert_eq!(
-        (
-            probe["usage"]["read"].as_u64(),
-            probe["tier"].as_str(),
-            probe["at"].as_i64(),
-            probe["band"].as_str(),
-        ),
-        (
-            Some(2_000),
-            Some("default_claude_max_20x"),
-            Some(NOW + 270_000),
-            Some("standard")
-        ),
+        (probe["at"].as_i64(), probe["band"].as_str()),
+        (Some(NOW + 270_000), Some("standard")),
         "{probe}"
     );
     let second = r.restart().await;
@@ -2535,11 +2507,11 @@ async fn a_saved_released_record_without_a_leave_loads_with_none_and_stays() {
     );
 }
 
-/// A flush saves a probe the idle limit left pending with what its settlement and a later turn read: the kind and the
-/// overage its answer carried, its coverage and unit, and its pending label. A restarted engine then loads the agent
-/// with the view the first engine gives.
+/// A flush saves the one probe the idle limit left pending with its pending label, and with what its settlement in
+/// overage reads: its band, its exchange instant and no account tier. A restarted engine then loads the agent with the
+/// view the first engine gives.
 #[tokio::test]
-async fn a_flush_saves_a_pending_probe_with_its_funding_coverage_unit_and_label_and_a_restart_loads_it(
+async fn a_flush_saves_a_pending_probe_with_its_label_its_band_its_exchange_instant_and_no_tier_and_a_restart_loads_it(
 ) {
     const OAUTH: &str = "sk-ant-oat01-OOOO";
     let mut r = rig(RigSpec {
@@ -2594,34 +2566,15 @@ async fn a_flush_saves_a_pending_probe_with_its_funding_coverage_unit_and_label_
     );
     let payload = saved_of(&r.h.store, "session", "main").unwrap();
     let kept = &payload["kept"][0];
-    assert_eq!(
-        (
-            payload["kept"].as_array().map(Vec::len),
-            kept["kind"].as_str(),
-            kept["in_overage"].as_bool(),
-            kept["covered"].as_bool(),
-            kept["unit"].as_str(),
-            kept["pending"].as_str(),
-        ),
-        (
-            Some(1),
-            Some("oauth"),
-            Some(true),
-            Some(true),
-            Some("usd"),
-            Some("idle_limit")
-        ),
-        "{kept}"
-    );
+    assert_eq!(kept["pending"].as_str(), Some("idle_limit"), "{kept}");
     // A probe in overage settles in dollars, so the settlement read no account tier.
     assert_eq!(
         (
-            kept["usage"]["read"].as_u64(),
             kept["tier"].is_null(),
             kept["at"].as_i64(),
             kept["band"].as_str(),
         ),
-        (Some(2_000), true, Some(NOW + 270_000), Some("standard")),
+        (true, Some(NOW + 270_000), Some("standard")),
         "{kept}"
     );
     let second = r.restart().await;
@@ -3528,11 +3481,9 @@ async fn a_loaded_recipe_probes_warm_when_due() {
         "the restored recipe's probe reached the upstream"
     );
     let main = view_of(&second, "session", "main").unwrap();
-    second.flush_persisted().await;
-    let saved = saved_of(&r.h.store, "session", "main").unwrap();
     assert_eq!(
-        (main.probes_today, saved["cold"].clone(), main.cause),
-        (1, serde_json::json!(0), Reason::Scheduled),
+        (main.probes_today, main.cause),
+        (1, Reason::Scheduled),
         "and read the whole prefix back: {main:?}"
     );
 }

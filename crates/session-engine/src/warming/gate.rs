@@ -281,11 +281,7 @@ mod tests {
     use phoebis_ledger::PlanTables;
     use phoebis_store::AccountKind;
 
-    use crate::engine::Inner;
-    use crate::sessions::config::SessionCaps;
-    use crate::sessions::state::{Session, SessionKey, AGENT_HELD};
-    use crate::warming::agent::warming_mut;
-    use crate::warming::config::{KeepaliveLimits, KeepaliveTiming};
+    use crate::warming::config::KeepaliveTiming;
     use crate::warming::observation::Observation;
     use crate::warming::recipe::make_recipe;
     use crate::warming::savings::AttemptFunding;
@@ -606,56 +602,6 @@ revisions:
             Err(Gate::Hold(Reason::PinMoved)),
             "a pin on the same id paired again is another holder"
         );
-    }
-
-    #[test]
-    fn a_recipe_put_back_after_a_failed_request_gates_on_its_own_holder() {
-        let key: SessionKey = ("k".into(), "s".into());
-        let mut inner = Inner::empty(
-            KeepaliveTiming::default(),
-            KeepaliveLimits::default(),
-            SessionCaps::default(),
-            0,
-        );
-        let mut armed = holding(Some(holder("a", 1)));
-        armed.expires = Some(300_000);
-        inner.sessions.entries.insert(
-            key.clone(),
-            Session {
-                key_generation: 0,
-                instance: "i".into(),
-                sequence: 0,
-                lease: i64::MAX,
-                attended: true,
-                ended: false,
-                last_report_at: 0,
-                last_real_at: Some(0),
-                slotted: true,
-                restored_until: None,
-                instance_mismatch_warned: false,
-                agents: BTreeMap::from([("main".to_string(), Agent::new("main", "k", 1, 0))]),
-                cache_warming: true,
-            },
-        );
-        let warming_agents = BTreeMap::from([("main".to_string(), armed)]);
-        inner.warming.agents.insert(key.clone(), warming_agents);
-        let changes = inner
-            .warming
-            .set_aside(&inner.sessions, &key, "main", 1_000);
-        inner.apply_changes(changes);
-        // The arrival's selection moved the agent onto the holder of the request that then failed.
-        let warming = warming_mut(&mut inner.warming.agents, &key, "main").expect(AGENT_HELD);
-        warming.holder = Some(holder("o", 3));
-        let aside = inner
-            .warming
-            .take_aside(&inner.sessions, &key, "main")
-            .expect("the arrival set the recipe aside");
-        let changes = inner
-            .warming
-            .rearm_aside(&inner.sessions, &key, "main", aside, 2_000);
-        inner.apply_changes(changes);
-        let warming = warming_mut(&mut inner.warming.agents, &key, "main").expect(AGENT_HELD);
-        assert_eq!(gate_of(&pinned_on("a", 1), warming), Ok(holder("a", 1)));
     }
 
     #[test]

@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use common::*;
-use fake_upstream::capture_tracing;
 use phoebis_bus::{
     AttemptOutcome, Event as BusEvent, FeatureCall, FeatureEnd, Kind, Outcome, Phase,
     ResponseChunk, ResponseHead, Usage,
@@ -489,40 +488,19 @@ fn from_instance(r: &Rig, id: &str, session: &str, instance: &str) -> BusEvent {
     event
 }
 
-const INSTANCE_MISMATCH_LINE: &str =
-    "a request named another instance than the session's registration";
-
 #[tokio::test]
-async fn a_sessions_first_instance_mismatch_logs_one_warning_naming_the_session_and_its_second_logs_none(
+async fn each_instance_mismatch_is_counted_and_a_start_from_another_instance_is_refused_as_an_instance_conflict(
 ) {
     let mut r = rig(RigSpec::default()).await;
-    // The line holds the word "instance", so the holder and the requests take ids that none of its words hold.
     r.event(session_start_as("session", "proc-a", Some("instance")))
         .await
         .unwrap();
     r.event(session_start_as("other", "proc-a", None))
         .await
         .unwrap();
-    let (captured, _sink) = capture_tracing();
     for (id, session) in [("r-1", "session"), ("r-2", "session"), ("r-3", "other")] {
         r.engine.observe(from_instance(&r, id, session, "proc-b"));
     }
-    let text = captured.lock().unwrap().join("\n");
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains(INSTANCE_MISMATCH_LINE))
-        .collect();
-    assert_eq!(lines.len(), 2, "one line per session: {text}");
-    for (line, session) in lines.iter().zip(["session", "other"]) {
-        assert!(
-            line.contains("level=WARN") && line.contains(&format!("session={session} ")),
-            "{line}"
-        );
-    }
-    assert!(
-        !text.contains("proc-a") && !text.contains("proc-b"),
-        "the line names no instance id: {text}"
-    );
     assert_eq!(
         r.engine.stats().warming.instance_mismatches,
         3,

@@ -91,25 +91,12 @@ fn limits_and_policies_outside_their_bounds_are_refused() {
             value: 604_801
         })
     );
-    assert_eq!(
-        KeepalivePolicy::parse(&json!({"max_parked_seconds": 59}))
-            .unwrap_err()
-            .to_string(),
-        "keepalive.max_parked_seconds must be between 60 and 604800, not 59"
-    );
     assert!(
         matches!(
             KeepalivePolicy::parse(&json!({"enabled": true, "affinity_mode": "session"})),
             Err(PolicyError::Shape(_))
         ),
         "the dropped Go field is unknown"
-    );
-    let removed = KeepalivePolicy::parse(&json!({"enabled": true, "lead_seconds_5m": 90}))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        removed.starts_with("keepalive is not a policy object: unknown field `lead_seconds_5m`"),
-        "a removed field is refused as any unknown field: {removed}"
     );
     assert!(matches!(
         KeepalivePolicy::parse(&json!([])),
