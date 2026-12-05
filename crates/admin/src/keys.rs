@@ -208,44 +208,40 @@ pub(crate) struct KeyLifetime {
 }
 
 /// The key's fields and `secret`, the one answer that carries the secret.
-// Declared for the document alone, since `with_secret` answers a `Key` with the secret appended.
-#[expect(dead_code)]
-#[derive(ToSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct KeyCreated {
-    pub id: String,
-    pub label: String,
-    pub notes: Option<String>,
-    pub pool_id: String,
-    pub enabled: bool,
-    pub revoked_at: Option<i64>,
-    pub expires_at: Option<i64>,
-    #[schema(value_type = Vec<crate::openapi::ModelRuleView>)]
-    pub model_rules: Vec<phoebis_store::ModelRule>,
-    #[schema(example = "extend")]
-    pub model_rules_mode: String,
-    pub long_context_twins: bool,
-    pub companion_permissions: Vec<String>,
-    pub body_capture_hours: Option<u32>,
-    pub effective_body_capture_hours: u32,
-    pub auto_mode_server: Option<bool>,
-    pub effective_auto_mode_server: bool,
-    pub feature_accounts: KeyFeatureAccountsView,
-    pub effective_feature_accounts: FeatureAccountIdsView,
-    pub prefix: String,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub revision: u64,
-    pub rotated_at: Option<i64>,
-    pub last_used_at: Option<i64>,
-    pub retired_secret_last_used_at: Option<i64>,
-    pub sessions_on_retired_secret: usize,
-    pub guardrails: Vec<GuardrailRef>,
-    pub pool_guardrails: Vec<GuardrailRef>,
-    pub usage_7d: KeyUsage,
-    pub lifetime: KeyLifetime,
-    /// The secret, issued once.
-    pub secret: String,
+// Declared for the document alone, since `with_secret` answers a `Key` with the secret appended. Its schema is the
+// object of `Key`'s schema with `secret` appended, so the two cannot part.
+pub(crate) struct KeyCreated;
+
+impl utoipa::PartialSchema for KeyCreated {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, Schema, Type};
+        use utoipa::openapi::RefOr;
+        let RefOr::T(Schema::Object(mut key)) = <Key as utoipa::PartialSchema>::schema() else {
+            panic!("the schema of `Key` is one flat object");
+        };
+        key.description =
+            Some("The key's fields and `secret`, the one answer that carries the secret.".into());
+        key.properties.insert(
+            "secret".into(),
+            ObjectBuilder::new()
+                .schema_type(Type::String)
+                .description(Some("The secret, issued once."))
+                .into(),
+        );
+        key.required.push("secret".into());
+        Schema::Object(key).into()
+    }
+}
+
+impl ToSchema for KeyCreated {
+    fn schemas(
+        schemas: &mut Vec<(
+            String,
+            utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>,
+        )>,
+    ) {
+        <Key as ToSchema>::schemas(schemas);
+    }
 }
 
 fn new_secret() -> String {
