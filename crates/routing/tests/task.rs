@@ -15964,6 +15964,14 @@ async fn a_standing_pin_of_a_nested_agent_is_read_at_its_parents_account_and_one
             static_hash: Some("y".into()),
             ..pin("s2", "main", "a")
         },
+        // A main conversation stored before the registry kept the marker, which reads as a request that passed the
+        // cache gate.
+        PinRow {
+            marker: None,
+            last_input_tokens: 100_000,
+            static_hash: Some("y".into()),
+            ..pin("s4", "main", "a")
+        },
     ] {
         store.upsert_pin(&row).unwrap();
     }
@@ -16033,11 +16041,13 @@ async fn a_standing_pin_of_a_nested_agent_is_read_at_its_parents_account_and_one
             .move_read
             .cost
     };
-    let (nested, unmarked) = (cost("s1", "sub-2"), cost("s2", "main"));
+    let (nested, unmarked, unstored) =
+        (cost("s1", "sub-2"), cost("s2", "main"), cost("s4", "main"));
     assert!(
-        close(nested, 0.007) && close(unmarked, 0.01),
-        "the nested agent's move to c writes the 70,000 tokens past c's prefix, and the unmarked pin's move to b writes the \
-         whole prompt: {nested:?}, {unmarked:?}"
+        close(nested, 0.007) && close(unmarked, 0.01) && close(unstored, 0.007),
+        "the nested agent's move to c writes the 70,000 tokens past c's prefix, the unmarked pin's move to b writes the \
+         whole prompt, and the move to c of the pin stored with no marker writes the 70,000 tokens past c's prefix: \
+         {nested:?}, {unmarked:?}, {unstored:?}"
     );
 }
 

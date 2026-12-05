@@ -708,9 +708,9 @@ fn a_registry_before_the_eighth_step_reads_its_pools_with_the_thinking_switch_of
             })
             .unwrap();
     }
-    // The file as a version-7 build left it: the pools and the account stored, the thirteenth, the eleventh, the tenth,
-    // the ninth and the eighth steps taken back, which leaves each pool's one ceiling in `window_ceiling`, and the
-    // marker at 7.
+    // The file as a version-7 build left it: the pools and the account stored, the fourteenth, the thirteenth, the
+    // eleventh, the tenth, the ninth and the eighth steps taken back, which leaves each pool's one ceiling in
+    // `window_ceiling`, and the marker at 7.
     let conn = rusqlite::Connection::open(&path).unwrap();
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
