@@ -322,32 +322,6 @@ impl Store {
         Ok(())
     }
 
-    /// Brings a row in line with the bootstrap file. Identity, credentials, state, and the lifecycle
-    /// generation are not configuration's to touch, so they stay as they are.
-    pub fn update_account_config(
-        &self,
-        id: &str,
-        kind: AccountKind,
-        label: &str,
-    ) -> Result<(), StoreError> {
-        let mut conn = self.conn.lock().expect(LOCK_POISONED);
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let stored =
-            account_kind_in(&tx, id)?.ok_or_else(|| StoreError::AccountNotFound(id.to_string()))?;
-        // A sealed bundle and a sealed API key are each reached through the account's kind, so flipping it
-        // under a stored credential would orphan one with nothing left to open it.
-        if stored != kind && holds_credentials(&tx, id)? {
-            return Err(StoreError::KindChange(id.to_string()));
-        }
-        tx.execute(
-            "UPDATE accounts SET kind = ?2, label = ?3, revision = revision + 1, updated_at = ?4 \
-             WHERE id = ?1",
-            params![id, kind, label, self.now_ms()],
-        )?;
-        tx.commit()?;
-        Ok(())
-    }
-
     /// Pauses or resumes an account and records the flip as an `account_updated` change carrying the `enabled` pair,
     /// in one transaction. Writes nothing where the flag already reads `enabled`.
     pub fn set_enabled(&self, id: &str, enabled: bool, actor: &str) -> Result<(), StoreError> {
@@ -1063,14 +1037,4 @@ pub(crate) fn bump_revision(
         params![id, now],
     )?;
     Ok(())
-}
-
-fn holds_credentials(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<bool, StoreError> {
-    let held: i64 = tx.query_row(
-        "SELECT (SELECT COUNT(*) FROM credentials WHERE account_id = ?1) \
-         + (SELECT COUNT(*) FROM api_key_secrets WHERE account_id = ?1)",
-        params![id],
-        |row| row.get(0),
-    )?;
-    Ok(held > 0)
 }

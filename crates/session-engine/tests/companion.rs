@@ -200,6 +200,26 @@ fn cancel(r: &Rig, account: &str, ends_at: i64) {
         .unwrap();
 }
 
+/// Renames `account` through the store write the admin route's account edit commits.
+fn relabel(r: &Rig, account: &str, label: &str) {
+    let row = r.h.store.account(account).unwrap().unwrap();
+    r.h.store
+        .commit_account_update(&AccountUpdate {
+            id: account,
+            expected_revision: row.revision,
+            incarnation: row.incarnation,
+            lifecycle_generation: row.lifecycle_generation,
+            label,
+            secret: None,
+            state: None,
+            at: r.now(),
+            actor: "test",
+            enabled: None,
+            cancellation: None,
+        })
+        .unwrap();
+}
+
 /// Writes the pool's affinity TTL and mode through the pool write the admin route commits, then reloads the router.
 async fn set_affinity(r: &Rig, ttl_seconds: u64, mode: AffinityMode) {
     let mut pool = r.h.store.pool("main").unwrap().unwrap();
@@ -291,12 +311,8 @@ async fn the_body_names_no_label_email_or_id_of_the_registry() {
     })
     .await;
     let app = companion_router(r.engine.clone());
-    r.h.store
-        .update_account_config("a", AccountKind::Oauth, "Alice Example")
-        .unwrap();
-    r.h.store
-        .update_account_config("b", AccountKind::ApiKey, "Alice Example")
-        .unwrap();
+    relabel(&r, "a", "Alice Example");
+    relabel(&r, "b", "Alice Example");
     let identity = r.h.store.account("a").unwrap().unwrap().identity.unwrap();
     r.h.store
         .set_identity(
@@ -432,9 +448,7 @@ async fn a_pin_names_its_holder_and_warm_follows_the_refresh_and_the_ttl() {
     let mut r = rig(RigSpec::default()).await;
     let app = companion_router(r.engine.clone());
     // A label apart from the id, so a holder named through the label reads another pseudonym.
-    r.h.store
-        .update_account_config("a", AccountKind::ApiKey, "Work seat")
-        .unwrap();
+    relabel(&r, "a", "Work seat");
     r.h.router.reload().await.unwrap();
     r.observe("main").await;
     r.advance(MINUTE);
