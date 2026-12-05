@@ -263,6 +263,9 @@ the first release, 0.1.0.
 - A model id of more than 256 characters in an upstream's listing leaves the router's listing, and the model rules of a
   key and a pool refuse a model name that long. The releases 0.1.0 and 0.2.0 listed such an id and allowed such a name
   under each list of model rules. The upstream lists no id that long, so an operator has nothing to do.
+- Behind a repeated rejection under a shorter deadline, the routing log's cooldown row and the cause of a pin's move
+  name the deadline, the reason and the window that the router holds. The releases 0.1.0 and 0.2.0 named those of the
+  later rejection.
 
 ## 0.2.0
 

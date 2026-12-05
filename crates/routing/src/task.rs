@@ -4283,19 +4283,27 @@ impl Task {
                     CooldownScope::Account | CooldownScope::Model(_) => false,
                 };
                 let moved = if fast_lane { "fast_lane" } else { "cooldown" };
+                let mut writes = Vec::new();
+                let changed = self.state.record_cooldown(row.clone());
+                // The event and the move's cause name the row the state holds behind the merge: a repeat under a
+                // shorter deadline keeps the standing deadline, reason and window.
+                let held = self
+                    .state
+                    .held_cooldown(&row.account_id, &row.scope)
+                    .cloned()
+                    .expect("a recorded cooldown row stands under its account and scope");
                 let cause = MoveCause::Cooldown {
                     scope: row.scope.to_string(),
-                    reason: row.reason.clone(),
-                    window: Some(row.window.clone()),
+                    reason: held.reason.clone(),
+                    window: Some(held.window.clone()),
                 };
-                let mut writes = Vec::new();
-                if self.state.record_cooldown(row.clone()) {
+                if changed {
                     self.emit(RouterEvent::CooldownSet {
                         account_id: account_id.clone(),
                         scope: row.scope.clone(),
-                        until: row.until,
-                        reason: row.reason.clone(),
-                        window: row.window.clone(),
+                        until: held.until,
+                        reason: held.reason,
+                        window: held.window,
                         source_request_id: row.source_request_id.clone(),
                         at: (self.clock)(),
                     });

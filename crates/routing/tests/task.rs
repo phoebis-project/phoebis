@@ -5502,6 +5502,166 @@ async fn the_router_broadcasts_pin_cooldown_and_overage_events() {
     );
 }
 
+/// A rejection of the whole of `account_id` in the answer to `request`, naming `pin` where the refused request held
+/// one.
+fn rejection(
+    account_id: &str,
+    until: i64,
+    reason: &str,
+    window: &str,
+    request: &str,
+    pin: Option<PinRef>,
+) -> Report {
+    Report::Cooldown {
+        account_id: account_id.into(),
+        row: CooldownRow {
+            account_id: account_id.into(),
+            scope: CooldownScope::Account,
+            until,
+            set_at: 0,
+            reason: reason.into(),
+            window: window.into(),
+            source_request_id: Some(request.into()),
+            incarnation: 1,
+            spend_share: None,
+        },
+        refused_share: None,
+        pin,
+        lifecycle_generation: 1,
+        credential_generation: 1,
+        incarnation: 1,
+    }
+}
+
+#[tokio::test]
+async fn a_second_rejection_with_a_shorter_deadline_emits_the_cooldown_event_with_the_standing_deadline_reason_and_window(
+) {
+    use phoebis_routing::RouterEvent;
+    let store = seeded(&["a"]);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    let mut events = handle.subscribe_events();
+    handle
+        .report(rejection(
+            "a",
+            1_000 + HOUR,
+            "spend_cap",
+            "overage",
+            "req_1",
+            None,
+        ))
+        .await;
+    assert!(matches!(
+        next_event(&mut events).await,
+        RouterEvent::CooldownSet { .. }
+    ));
+    now.store(2_000, Ordering::SeqCst);
+    handle
+        .report(rejection(
+            "a",
+            2_000 + 600_000,
+            "rate_limit",
+            "retry_after",
+            "req_2",
+            None,
+        ))
+        .await;
+    match next_event(&mut events).await {
+        RouterEvent::CooldownSet {
+            until,
+            reason,
+            window,
+            source_request_id,
+            ..
+        } => assert_eq!(
+            (
+                until,
+                reason.as_str(),
+                window.as_str(),
+                source_request_id.as_deref()
+            ),
+            (1_000 + HOUR, "spend_cap", "overage", Some("req_2")),
+            "the event names the row the router holds and the request whose rejection emitted it"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_second_rejection_with_a_shorter_deadline_moves_the_sessions_pin_with_the_standing_rows_reason_and_window_as_its_cause(
+) {
+    use phoebis_routing::RouterEvent;
+    let store = seeded(&["a", "b"]);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    let mut events = handle.subscribe_events();
+    let first = handle
+        .select(request(&handle, Some("s1"), 1_000))
+        .await
+        .unwrap();
+    let SelectResult::Selected(placed) = &first.result else {
+        panic!("{:?}", first.result)
+    };
+    let a = placed.account.id.clone();
+    let pin = placed.pin.clone().unwrap();
+    assert_eq!(next_decision(&mut events).await.0.kind, "placed");
+    assert!(matches!(
+        next_event(&mut events).await,
+        RouterEvent::PinCreated { .. }
+    ));
+    // The first rejection answered another session's request, so it names no pin, and the session stays on the
+    // account until its own request is refused.
+    handle
+        .report(rejection(
+            &a,
+            1_000 + HOUR,
+            "spend_cap",
+            "overage",
+            "req_1",
+            None,
+        ))
+        .await;
+    assert!(matches!(
+        next_event(&mut events).await,
+        RouterEvent::CooldownSet { .. }
+    ));
+    now.store(2_000, Ordering::SeqCst);
+    handle
+        .report(rejection(
+            &a,
+            2_000 + 600_000,
+            "rate_limit",
+            "retry_after",
+            "req_2",
+            Some(pin),
+        ))
+        .await;
+    assert!(matches!(
+        next_event(&mut events).await,
+        RouterEvent::CooldownSet { .. }
+    ));
+    handle
+        .select(request(&handle, Some("s1"), 2_100))
+        .await
+        .unwrap();
+    let (_, record) = next_decision(&mut events).await;
+    let held = Some(MoveCause::Cooldown {
+        scope: "account".into(),
+        reason: "spend_cap".into(),
+        window: Some("overage".into()),
+    });
+    assert_eq!(
+        record.outcome.cause, held,
+        "the landing's record names the row the router holds as the cause"
+    );
+    match next_event(&mut events).await {
+        RouterEvent::PinMigrated { cause, .. } => {
+            assert_eq!(cause, held, "and so does the pin's move")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn a_spent_five_hour_window_migrates_the_pin_with_reason_spent() {
     use phoebis_routing::{Report, RouterEvent};

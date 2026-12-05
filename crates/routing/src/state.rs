@@ -2286,6 +2286,16 @@ impl RoutingState {
         later_deadline || later_rejection
     }
 
+    /// The row held under `account_id` and `scope`, live or past its deadline. The map keys a row by its canonical
+    /// scope, so the caller passes the scope that `record_cooldown` canonicalized.
+    pub(crate) fn held_cooldown(
+        &self,
+        account_id: &str,
+        scope: &CooldownScope,
+    ) -> Option<&CooldownRow> {
+        self.cooldowns.get(&(account_id.to_string(), scope.clone()))
+    }
+
     pub fn clear_cooldown(&mut self, account_id: &str, scope: &CooldownScope) -> bool {
         self.cooldowns
             .remove(&(account_id.to_string(), scope.clone()))
