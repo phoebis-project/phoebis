@@ -4379,7 +4379,8 @@ async fn a_failover_replaces_the_booking_and_a_usage_a_refusal_or_an_exhaustion_
 async fn a_failovers_landing_books_the_body_less_the_tools_that_an_hour_marker_still_holds() {
     let up = FakeUpstream::start(vec![]).await;
     up.add_credential_rule(A, "/v1/messages", json_429_unified(RESET, "five_hour"));
-    // The body's markers carry two lifetimes, so the answer's write split corrects no hold.
+    // The body's markers carry two lifetimes, and the answer reports one total of cache creation with no split. Each
+    // alone keeps the record from correcting a hold.
     up.add_credential_rule(
         B,
         "/v1/messages",
@@ -4458,7 +4459,8 @@ async fn a_failovers_landing_books_the_body_less_the_tools_that_an_hour_marker_s
         .reservation
         .as_ref()
         .and_then(|booked| booked.rewrite.get(FIVE_HOUR).copied());
-    // The body's 469 bytes are 117 tokens, less the 11 of the tools' 47 canonical bytes, a ten-millionth each.
+    // The body's 469 bytes, 368 of the case's literal and 101 of the `metadata.user_id` that `claude_code_request`
+    // adds, are 117 tokens, less the 11 of the tools' 47 canonical bytes, a ten-millionth each.
     assert!(
         booked.is_some_and(|share| (share - 0.000_010_6).abs() < 1e-9),
         "{booked:?}"
