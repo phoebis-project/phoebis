@@ -635,7 +635,7 @@ export function AnalyticsPage() {
   const sourced = (meta: string | undefined): string | undefined => (meta === undefined || sessionId === null ? meta : sentences([meta, SESSION_SOURCE]));
   const nativeRatios = scale === null ? null : nativeRatiosOf(costTotals, week, scale);
   // A session fold has no cost split and no cache figure, also where it holds no group and its sum is the empty one,
-  // so the donut and the cache cost card read neither in a session view.
+  // so the legend, the subtitle and the hover of the cache cost card read neither in a session view.
   const costSplit = sessionId === null ? costTotals.cost : null;
   // The routes answer a named account's own-window shares on every group under any grouping, and under the account
   // grouping each account's on its own group. So a row under either reads one account's hint, and the tiles under one
