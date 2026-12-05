@@ -6,7 +6,7 @@ use rusqlite::{params, OptionalExtension};
 
 use crate::{Store, StoreError, LOCK_POISONED};
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MemoryKey {
     pub key_id: String,
     /// The holder's `created_at`. An id is reusable, so entries of the key that held it before are another

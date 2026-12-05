@@ -104,6 +104,21 @@ fn scan(raw: &[u8]) -> Parsed {
     )
 }
 
+/// `scan` once the bytes from `from` on hold a blank line, and `Partial` with no parse before that. A blank line is the
+/// line feed that ends one line followed by an empty line, which ends in a line feed or in a carriage return and a line
+/// feed, so the two patterns hold each form of a head's end. The search decides when the parser runs, and the parser
+/// decides where the head ends.
+fn scan_if_ended(raw: &[u8], from: usize) -> Parsed {
+    let tail = &raw[from..];
+    if tail.windows(2).any(|pair| pair == b"\n\n")
+        || tail.windows(3).any(|three| three == b"\n\r\n")
+    {
+        scan(raw)
+    } else {
+        Parsed::Partial
+    }
+}
+
 /// Heads recorded on one connection, waiting for the requests hyper parses out of the same bytes.
 pub type HeadQueue = Arc<Mutex<VecDeque<OriginalHead>>>;
 
@@ -186,16 +201,20 @@ impl<S> HeadRecorder<S> {
                     }
                 }
                 Recording::Head => {
-                    // A head may straddle two reads, so every read re-parses what the connection has sent so
+                    // A head may straddle two reads, so the parse reads what the connection has sent of it so
                     // far: the boundary has to be the parser's, not a search of its own, or the recorder and
-                    // hyper end the head in different places and the next request travels under this one. A
-                    // read that starts a head is scanned where it lies and copied only when the head runs on.
+                    // hyper end the head in different places and the next request travels under this one. The
+                    // parse runs once the bytes hold a blank line, so a head that arrives in many reads is parsed
+                    // once. A read that starts a head is scanned where it lies and copied only when the head runs
+                    // on.
                     let held = self.head.len();
                     let scanned = if held == 0 {
-                        scan(&data[at..])
+                        scan_if_ended(&data[at..], 0)
                     } else {
                         self.head.extend_from_slice(&data[at..]);
-                        scan(&self.head)
+                        // The held bytes were searched at the reads that brought them, and a blank line can span
+                        // two reads, so the search starts the longer pattern's three bytes ahead of this read's.
+                        scan_if_ended(&self.head, held.saturating_sub(3))
                     };
                     let (head, used) = match scanned {
                         Parsed::Complete(head, used) => (head, used),
@@ -381,6 +400,23 @@ mod tests {
             targets(&[&stream[..split], &stream[split..]]),
             ["/a", "/b", "/c"]
         );
+    }
+
+    #[test]
+    fn a_crlf_blank_line_behind_bare_line_feeds_ends_the_head_when_split_before_its_last_byte() {
+        let queue = head_queue();
+        let mut recorder = HeadRecorder::new(std::io::Cursor::new(Vec::<u8>::new()), queue.clone());
+        // The blank line spans the two reads: its carriage return ends the first and its line feed opens
+        // the second.
+        recorder.observe(b"POST /a HTTP/1.1\nHost: h\nContent-Length: 2\n\r");
+        recorder.observe(b"\n{}");
+        let targets: Vec<String> = queue
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|h| h.target.clone())
+            .collect();
+        assert_eq!(targets, ["/a"]);
     }
 
     #[test]

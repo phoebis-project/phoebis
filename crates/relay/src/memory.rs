@@ -174,6 +174,10 @@ impl Latch {
 
 struct Inner {
     entries: HashMap<MemoryKey, Entry>,
+    /// Each entry's `last_seen` with its key, so an insert at the cap finds the least recently seen entry without
+    /// walking the map under the lock. Each write of `entries` goes through `Inner`'s writers, which move this set
+    /// with it.
+    entries_by_seen: BTreeSet<(i64, MemoryKey)>,
     latches: HashMap<String, Latch>,
     last_purge: i64,
     /// The keys whose store read is in flight, each under a lock the loader holds for the read's duration so a
@@ -195,12 +199,101 @@ struct Inner {
     /// before falling back to the map or the disk. Bounded by `cap` in every regime; a shed is counted in
     /// `dropped_pending`.
     pending: HashMap<MemoryKey, (MemoryRecord, u64)>,
+    /// Each overlay record's `last_seen` with its key, so a stash into a full overlay finds the oldest record
+    /// without walking the overlay. Each write of `pending` goes through `Inner`'s writers, which move this set with
+    /// it.
+    pending_by_seen: BTreeSet<(i64, MemoryKey)>,
     /// Records the overlay shed because it was at `cap` when another arrived, whether the store was failing or
     /// a save had not landed yet, since the last time a flush reported them.
     dropped_pending: u64,
     /// Unsaved records retired because they fell past the retention before a save took them; reported once,
     /// at the next successful flush.
     expired_unsaved: u64,
+}
+
+/// The writers of the maps that carry a recency index. Each moves a map and its index in one step and ends on a
+/// debug check that the two hold one count, so a test run stops at the next write once their counts part.
+impl Inner {
+    fn insert_entry(&mut self, key: MemoryKey, entry: Entry) {
+        self.entries_by_seen.insert((entry.last_seen, key.clone()));
+        self.entries.insert(key, entry);
+        debug_assert_eq!(
+            self.entries.len(),
+            self.entries_by_seen.len(),
+            "each entry holds one place in the recency index"
+        );
+    }
+
+    fn remove_entry(&mut self, key: &MemoryKey) -> Option<Entry> {
+        let entry = self.entries.remove(key);
+        if let Some(entry) = &entry {
+            self.entries_by_seen.remove(&(entry.last_seen, key.clone()));
+        }
+        debug_assert_eq!(
+            self.entries.len(),
+            self.entries_by_seen.len(),
+            "each entry holds one place in the recency index"
+        );
+        entry
+    }
+
+    /// Raises a resident entry's `last_seen` to `now` with its place in the index, unless it is newer already.
+    fn see_entry(&mut self, key: &MemoryKey, now: i64) {
+        let entry = self
+            .entries
+            .get_mut(key)
+            .expect("raised only while resident");
+        if now > entry.last_seen {
+            let place = (entry.last_seen, key.clone());
+            self.entries_by_seen.remove(&place);
+            self.entries_by_seen.insert((now, place.1));
+            entry.last_seen = now;
+        }
+        debug_assert_eq!(
+            self.entries.len(),
+            self.entries_by_seen.len(),
+            "each entry holds one place in the recency index"
+        );
+    }
+
+    fn insert_pending(&mut self, key: MemoryKey, record: MemoryRecord, sequence: u64) {
+        self.pending_by_seen.insert((record.last_seen, key.clone()));
+        self.pending.insert(key, (record, sequence));
+        debug_assert_eq!(
+            self.pending.len(),
+            self.pending_by_seen.len(),
+            "each overlay record holds one place in the recency index"
+        );
+    }
+
+    fn remove_pending(&mut self, key: &MemoryKey) {
+        if let Some((record, _)) = self.pending.remove(key) {
+            self.pending_by_seen
+                .remove(&(record.last_seen, key.clone()));
+        }
+        debug_assert_eq!(
+            self.pending.len(),
+            self.pending_by_seen.len(),
+            "each overlay record holds one place in the recency index"
+        );
+    }
+
+    /// Keeps the overlay records that `keep` passes, and drops each other one with its place in the index.
+    fn retain_pending(&mut self, keep: impl Fn(&MemoryRecord) -> bool) {
+        let by_seen = &mut self.pending_by_seen;
+        self.pending.retain(|key, (record, _)| {
+            let kept = keep(record);
+            if !kept {
+                by_seen.remove(&(record.last_seen, key.clone()));
+            }
+            kept
+        });
+        debug_assert_eq!(
+            self.pending.len(),
+            self.pending_by_seen.len(),
+            "each overlay record holds one place in the recency index"
+        );
+    }
 }
 
 pub struct SessionMemory {
@@ -222,6 +315,7 @@ impl SessionMemory {
         SessionMemory {
             inner: Mutex::new(Inner {
                 entries: HashMap::new(),
+                entries_by_seen: BTreeSet::new(),
                 latches: HashMap::new(),
                 last_purge: 0,
                 loading: HashMap::new(),
@@ -229,6 +323,7 @@ impl SessionMemory {
                 sequence: 0,
                 dirty: HashMap::new(),
                 pending: HashMap::new(),
+                pending_by_seen: BTreeSet::new(),
                 dropped_pending: 0,
                 expired_unsaved: 0,
             }),
@@ -464,15 +559,15 @@ impl SessionMemory {
         let loaded = self.load_entry(store.clone(), key, now).await;
         let resident = {
             let mut inner = self.inner.lock().unwrap();
-            // Unmarked before the eviction below runs, so the install never pays the filtered scan for its
-            // own key; the lock is held, so nothing else can act on the key in between.
+            // Unmarked ahead of each arm below. The lock is held, so nothing else can act on the key in
+            // between.
             mark.remove(&mut inner);
             match loaded {
                 Some(entry)
                     if !inner.entries.contains_key(key) && !inner.pending.contains_key(key) =>
                 {
                     self.evict_if_full(&mut inner);
-                    inner.entries.insert(key.clone(), entry);
+                    inner.insert_entry(key.clone(), entry);
                     // Dirty from the install: an eviction before the write that follows then stashes the
                     // entry rather than dropping it, at the cost of one unchanged record in the next flush.
                     self.mark_dirty(&mut inner, key);
@@ -523,9 +618,7 @@ impl SessionMemory {
         let mut guard = self.inner.lock().unwrap();
         let inner = &mut *guard;
         let before = inner.pending.len();
-        inner
-            .pending
-            .retain(|_, (record, _)| !expired(record.last_seen, now, self.retention_ms));
+        inner.retain_pending(|record| !expired(record.last_seen, now, self.retention_ms));
         inner.expired_unsaved += (before - inner.pending.len()) as u64;
         let entries = &inner.entries;
         let before = inner.dirty.len();
@@ -558,7 +651,7 @@ impl SessionMemory {
                 inner.dirty.remove(key);
             }
             if inner.pending.get(key).is_some_and(|(_, s)| s == sequence) {
-                inner.pending.remove(key);
+                inner.remove_pending(key);
             }
         }
     }
@@ -709,7 +802,7 @@ impl SessionMemory {
     fn resident_entry<'a>(&self, inner: &'a mut Inner, key: &MemoryKey, now: i64) -> &'a mut Entry {
         if !inner.entries.contains_key(key) && !self.revive_pending(inner, key, now) {
             self.evict_if_full(inner);
-            inner.entries.insert(
+            inner.insert_entry(
                 key.clone(),
                 Entry {
                     last_seen: now,
@@ -718,13 +811,12 @@ impl SessionMemory {
                 },
             );
         }
-        let entry = inner
+        // A hook stamped at the head can land after a later write. The newer time stands.
+        inner.see_entry(key, now);
+        inner
             .entries
             .get_mut(key)
-            .expect("resident, revived or inserted above");
-        // A hook stamped at the head can land after a later write. The newer time stands.
-        entry.last_seen = entry.last_seen.max(now);
-        entry
+            .expect("resident, revived or inserted above")
     }
 
     /// The entry for `(key, account_id)`, inserting either level fresh when absent.
@@ -759,7 +851,7 @@ impl SessionMemory {
         // Judged as the read-through judges a row: an expired record revived here would be written back under
         // a fresh timestamp, which is what the dirty tier's filter exists to prevent.
         if expired(record.last_seen, now, self.retention_ms) {
-            inner.pending.remove(key);
+            inner.remove_pending(key);
             inner.expired_unsaved += 1;
             return false;
         }
@@ -768,9 +860,9 @@ impl SessionMemory {
         let Some(entry) = Entry::from_record(record, now) else {
             return false;
         };
-        inner.pending.remove(key);
+        inner.remove_pending(key);
         self.evict_if_full(inner);
-        inner.entries.insert(key.clone(), entry);
+        inner.insert_entry(key.clone(), entry);
         file_dirty(inner, key);
         true
     }
@@ -782,22 +874,14 @@ impl SessionMemory {
         if inner.entries.len() < self.cap {
             return;
         }
-        let plain = inner
-            .entries
+        // The walk starts at the least recently seen entry and hashes one key per step, and it steps past a key
+        // only while that key's read is in flight, which is rare.
+        let oldest = inner
+            .entries_by_seen
             .iter()
-            .min_by_key(|(_, e)| e.last_seen)
-            .map(|(k, _)| k.clone());
-        // The filtered scan hashes every resident key, so it runs only when the plain minimum is a key whose
-        // read is in flight, which is rare.
-        let oldest = match plain {
-            Some(k) if inner.loading.contains_key(&k) => inner
-                .entries
-                .iter()
-                .filter(|(k, _)| !inner.loading.contains_key(*k))
-                .min_by_key(|(_, e)| e.last_seen)
-                .map(|(k, _)| k.clone()),
-            other => other,
-        };
+            .map(|(_, k)| k)
+            .find(|k| !inner.loading.contains_key(*k))
+            .cloned();
         let Some(oldest) = oldest else {
             return;
         };
@@ -807,10 +891,7 @@ impl SessionMemory {
     /// Takes a resident key out of the map. One with an unflushed change goes to the overlay under the sequence of
     /// its latest write rather than being lost.
     fn retire(&self, inner: &mut Inner, key: MemoryKey) {
-        let entry = inner
-            .entries
-            .remove(&key)
-            .expect("just found under the lock");
+        let entry = inner.remove_entry(&key).expect("just found under the lock");
         if let Some(sequence) = inner.dirty.remove(&key) {
             let record = entry.record();
             self.stash_pending(inner, key, record, sequence);
@@ -830,13 +911,12 @@ impl SessionMemory {
     ) {
         if inner.pending.len() >= self.cap {
             let oldest = inner
-                .pending
-                .iter()
-                .min_by_key(|(_, (r, _))| r.last_seen)
-                .map(|(k, (r, _))| (k.clone(), r.last_seen));
+                .pending_by_seen
+                .first()
+                .map(|(seen, k)| (k.clone(), *seen));
             match oldest {
                 Some((oldest_key, oldest_seen)) if oldest_seen <= record.last_seen => {
-                    inner.pending.remove(&oldest_key);
+                    inner.remove_pending(&oldest_key);
                     inner.dropped_pending += 1;
                 }
                 _ => {
@@ -845,7 +925,7 @@ impl SessionMemory {
                 }
             }
         }
-        inner.pending.insert(key, (record, sequence));
+        inner.insert_pending(key, record, sequence);
     }
 }
 
@@ -972,6 +1052,24 @@ mod tests {
             mem.previous(&a, "acct", "claude-sonnet-4-5").request_id,
             None,
             "the evicted turn was forgotten, so the id written before the eviction is gone"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cap_evicts_by_the_latest_sight_so_an_entry_seen_again_stays() {
+        let mem = SessionMemory::new(2, MEMORY_IDLE_MS);
+        let (a, b, c) = (key("a"), key("b"), key("c"));
+        mem.touch(&a, None, 1_000);
+        mem.touch(&b, None, 2_000);
+        // Seen again after `b`, so `b` is the least recently seen of the two held when `c` arrives.
+        mem.record_request_id(&a, "acct", "req_a", 3_000).await;
+        mem.touch(&c, None, 4_000);
+        assert_eq!(
+            mem.previous(&a, "acct", "claude-sonnet-4-5")
+                .request_id
+                .as_deref(),
+            Some("req_a"),
+            "the cap took b and kept a"
         );
     }
 
@@ -1220,6 +1318,57 @@ mod tests {
             "beside the map's d the overlay holds c alone: it never grows past the cap while a save hangs"
         );
         assert_eq!(dropped, 2);
+    }
+
+    #[tokio::test]
+    async fn an_acknowledged_record_no_longer_counts_toward_the_overlays_cap() {
+        let store = Arc::new(MapStore::default());
+        let mem =
+            Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
+        let (a, b, c, d, e) = (key("a"), key("b"), key("c"), key("d"), key("e"));
+        mem.record_request_id(&a, "acct", "req_a", 1_000).await;
+        mem.record_request_id(&b, "acct", "req_b", 2_000).await; // evicts a into the overlay
+        mem.flush(2_000).await; // saves a and b, and the acknowledgement takes a out of the overlay
+        mem.record_request_id(&c, "acct", "req_c", 3_000).await; // evicts b, which is saved
+        mem.record_request_id(&d, "acct", "req_d", 4_000).await; // evicts c into the overlay
+        mem.record_request_id(&e, "acct", "req_e", 5_000).await; // evicts d. The overlay is full, c is shed
+        let unsaved: std::collections::HashSet<MemoryKey> = mem
+            .snapshot_dirty(5_000)
+            .into_iter()
+            .map(|(k, _, _)| k)
+            .collect();
+        assert_eq!(
+            unsaved,
+            std::collections::HashSet::from([d, e]),
+            "the acknowledged a no longer counts toward the overlay's cap"
+        );
+        assert_eq!(mem.inner.lock().unwrap().dropped_pending, 1);
+    }
+
+    #[tokio::test]
+    async fn an_expired_record_no_longer_counts_toward_the_overlays_cap() {
+        let store = Arc::new(MapStore::default());
+        let mem = Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), 2_000));
+        let (a, b, c, d, e) = (key("a"), key("b"), key("c"), key("d"), key("e"));
+        mem.record_request_id(&a, "acct", "req_a", 1_000).await;
+        // `b` evicts `a` into the overlay, and the flush falls past the retention of `a` alone, so it retires
+        // `a` unsaved and saves `b`.
+        mem.record_request_id(&b, "acct", "req_b", 2_000).await;
+        mem.flush(3_500).await;
+        mem.record_request_id(&c, "acct", "req_c", 4_000).await; // evicts b, which is saved
+        mem.record_request_id(&d, "acct", "req_d", 5_000).await; // evicts c into the overlay
+        mem.record_request_id(&e, "acct", "req_e", 6_000).await; // evicts d. The overlay is full, c is shed
+        let unsaved: std::collections::HashSet<MemoryKey> = mem
+            .snapshot_dirty(6_000)
+            .into_iter()
+            .map(|(k, _, _)| k)
+            .collect();
+        assert_eq!(
+            unsaved,
+            std::collections::HashSet::from([d, e]),
+            "the expired a no longer counts toward the overlay's cap"
+        );
+        assert_eq!(mem.inner.lock().unwrap().dropped_pending, 1);
     }
 
     #[tokio::test]
@@ -1568,8 +1717,7 @@ mod tests {
         mem.inner
             .lock()
             .unwrap()
-            .pending
-            .insert(a.clone(), (stashed.clone(), 1));
+            .insert_pending(a.clone(), stashed.clone(), 1);
         // The read that follows an eviction reaches the overlay first, and this record does not decode.
         mem.restore(&a, 2_000).await;
         assert!(
