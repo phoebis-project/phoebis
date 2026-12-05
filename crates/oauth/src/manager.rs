@@ -496,20 +496,17 @@ impl CredentialManager {
         // Read ahead of the hop to the store, so an invalidation that lands during it supersedes the refusal as well.
         let epoch = self.inner.epoch(&account.id);
         let id = account.id.clone();
-        let stored = Read::Blocking
+        let read = Read::Blocking
             .run_resuming(&self.inner.store, move |store| {
                 store.credential_metadata(&id)
             })
             .await;
         // A hop that the runtime cannot run, as at its shutdown, reads as a failed store read: the refusal stands.
-        let superseded = stored.is_ok_and(|read| {
-            read.is_ok_and(|stored| {
-                stored.is_some_and(|stored| {
-                    stored.lifecycle_generation != account.lifecycle_generation
-                        || stored.generation > credential_generation
-                })
-            })
-        });
+        let superseded = matches!(
+            read,
+            Ok(Ok(Some(stored))) if stored.lifecycle_generation != account.lifecycle_generation
+                || stored.generation > credential_generation
+        );
         if !superseded {
             self.inner.refuse(
                 &account.id,
