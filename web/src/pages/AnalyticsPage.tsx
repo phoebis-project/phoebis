@@ -675,7 +675,8 @@ export function AnalyticsPage() {
   const shown = failure === null;
   const loading = shown && (stale || (sessionId === null ? series.data === null || breakdown.data === null : log.data === null));
   // The Cache warming tab's table counts the probes whatever the toggle says, so outside a session view its sentence
-  // reads the by-pool answer, and a by-pool read still out draws none.
+  // reads the by-pool answer. A by-pool read that is still out, failed or stale draws none, since the table draws its
+  // skeleton or its failure there.
   const empty = shown && !loading && (warming ? byPoolAnswer?.length === 0 : groups.length === 0);
   const speedLoading = sessionId === null ? bySpeed.current === null : loading;
   const effortLoading = sessionId === null ? byEffort.current === null : loading;
