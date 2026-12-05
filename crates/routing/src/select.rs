@@ -62,12 +62,12 @@ impl ClientClass {
 pub enum Portability {
     /// The body references no account state.
     Portable,
-    /// Each block that binds the body is a `web_search_tool_result`, which a second account refuses once and the
-    /// client then drops. A move costs the search content and the pin that the moved request wrote, which that refusal
-    /// releases.
+    /// Each block that binds the body is a `web_search_tool_result` or an `advisor_tool_result`. A second account
+    /// refuses search results once and can refuse an advisor result, and the client then drops those blocks. A move
+    /// costs their content and the pin that the moved request wrote, which that refusal releases.
     Release,
-    /// The body holds a top-level `container`, a block with a `file_id` itself or in its `source`, or a block
-    /// whose type ends in `_tool_result` and is neither a web search nor a web fetch result.
+    /// The body holds a top-level `container`, a block with a `file_id` itself or in its `source`, or a block whose
+    /// type ends in `_tool_result` and is not a web search, an advisor or a web fetch result.
     Hold,
 }
 
@@ -2294,9 +2294,9 @@ fn run(
     // Step 3: a non-portable request is bound to the live pin it holds and renews it where its account can serve, but
     // a request that `spent_fence` refuses for that account's allowance gets the spent window's answer. Where that
     // account cannot serve, a request of the hold class gets the account's own answer, and a request bound by web
-    // search results alone waits for it only where the wait ends while the pin still stands, else it goes on as a
-    // portable request with that pin does. The client's classifier call holds no pin, so it goes where the direction
-    // read above or the placement sends it.
+    // search results or advisor results alone waits for it only where the wait ends while the pin still stands, else
+    // it goes on as a portable request with that pin does. The client's classifier call holds no pin, so it goes where
+    // the direction read above or the placement sends it.
     let mut handed_on = false;
     if let (false, Some(((current, current_key), warmth))) =
         (request.portability.is_portable(), pin.as_ref().zip(warmth))
@@ -2392,13 +2392,13 @@ fn run(
             return (SelectResult::Exhausted(exhaustion), writes);
         }
     }
-    // Step 4: the moves, for a portable request with a live pin and for a request bound by web search results alone
-    // that step 3 sent on with its pin. A pin on an account past its saved end never reaches them: step 5 releases it
-    // as it releases a cooled account's. A token count follows its pin: it creates no pin (step 7), so a move it made
-    // would leave the session with none. A probe follows its pin too, so a rule that would move it, a standing mark's
-    // among them, waits for the session's next real request. So does a request that carries no conversation on the pin
-    // of a session that holds account state, since the session's next non-portable turn finds its references on the
-    // pin's account alone.
+    // Step 4: the moves, for a portable request with a live pin and for a request bound by web search results or
+    // advisor results alone that step 3 sent on with its pin. A pin on an account past its saved end never reaches
+    // them: step 5 releases it as it releases a cooled account's. A token count follows its pin: it creates no pin
+    // (step 7), so a move it made would leave the session with none. A probe follows its pin too, so a rule that would
+    // move it, a standing mark's among them, waits for the session's next real request. So does a request that carries
+    // no conversation on the pin of a session that holds account state, since the session's next non-portable turn
+    // finds its references on the pin's account alone.
     let mut migrated = None;
     let mut shed_from = None;
     // The row a move takes off its source, whose burn, last prompt and compaction mark the new row carries, the mark
@@ -3161,7 +3161,7 @@ struct PinStep {
 /// Step 1: the pin, expired when idle past the TTL or when its account can no longer serve the model here. A
 /// non-portable request keeps a pin whose account left the pool, because no other account holds the state the
 /// request refers to: step 3 answers with that account's own obstacle for the hold class, and hands the row on for
-/// a request bound by web search results alone.
+/// a request bound by web search results or advisor results alone.
 #[allow(clippy::too_many_arguments)]
 fn read_pin(
     state: &mut RoutingState,
@@ -3195,7 +3195,7 @@ fn read_pin(
     // record for.
     let mut follows_bound = false;
     // The row's account stands among the request's candidates, which step 3 reads for a request bound by web search
-    // results alone.
+    // results or advisor results alone.
     let mut serves = false;
     // The account and the incarnation that hold the session's state once its pin expired for idleness or a client
     // error released it, while the snapshot carries them and the pin's last use lies inside `LAPSED_AGENT_MS`: the
@@ -7124,10 +7124,10 @@ fn left_out_as(
         return Some(RoundSkip::Ended);
     }
     // A pin whose session holds account state stays on its account until a portable turn of the conversation, or until
-    // a request bound by web search results alone leaves it because its account cannot serve in time, so no round
-    // plans its move. The request's own pin is free behind this selection: a request that follows a bound pin runs no
-    // round, so its own row carries no flag, or the request is the portable turn that clears it or a request that
-    // leaves the pin itself.
+    // a request bound by web search results or advisor results alone leaves it because its account cannot serve in
+    // time, so no round plans its move. The request's own pin is free behind this selection: a request that follows a
+    // bound pin runs no round, so its own row carries no flag, or the request is the portable turn that clears it or a
+    // request that leaves the pin itself.
     (!is_current && pin.account_bound).then_some(RoundSkip::AccountBound)
 }
 
@@ -7185,8 +7185,8 @@ fn round_share(
 /// Fable reservation fired (`fable_model`), since its use is what the reservation keeps room for, a pin whose agent
 /// ended out of any round too, since its agent sends no new turn and marking its decayed burn relieves nothing, and a
 /// pin whose session holds account state out of any round (`account_bound`), since it stays on its account until a
-/// portable turn of the conversation, or until a request bound by web search results alone leaves it because its
-/// account cannot serve in time), then walked while the removed burn is under the target,
+/// portable turn of the conversation, or until a request bound by web search results or advisor results alone leaves
+/// it because its account cannot serve in time), then walked while the removed burn is under the target,
 /// `min(excess, shed_cap x burn_sum)` on the trigger's window, and `shed_cap x burn_sum` under the reservation, whose
 /// test names no excess. Once one pin's burn covers what the target still asks, the walk marks the covering pin whose
 /// move costs the least, `cheapest` on the record, rather than the next in the order: a warm pin's rewrite plus the
@@ -8235,8 +8235,8 @@ fn subscription_ended(snapshot: &RegistrySnapshot, account_id: &str, now: i64) -
 /// there, since a renewal reads no cap. A count creates no pin and follows its pin, a probe warms the pin it was sent
 /// for, a request that `follows_bound` follows the pin of a session that holds account state as a count does, and the
 /// binding of a non-portable request is decided at the bind past the pin's idle expiry or its release at a client error
-/// ahead of this read or at step 3 behind it, whether it holds or a request bound by web search results alone leaves
-/// it, so none of them reads a credit. `credit_unread` is that reading.
+/// ahead of this read or at step 3 behind it, whether it holds or a request bound by web search results or advisor
+/// results alone leaves it, so none of them reads a credit. `credit_unread` is that reading.
 fn credit_candidate<'a>(
     request: &SelectRequest,
     credit_unread: bool,

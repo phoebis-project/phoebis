@@ -355,11 +355,11 @@ reason `classifier` and the facts `judged_agent` and `judged_model` (the turn it
 turn's stream ended on, or the one its pin stands on where no end is recorded, `none` with no turn to judge) and
 `direction` (`turn_account`, `pin_account` or `strategy`, where the call went). A call a fallback credit directs keeps
 `none`, reads the fact `credit` and no `direction`. The third such read binds a non-portable request that holds another
-reference than a web search result, once its session's pin expired for idleness or a client error released it: for 7
-days after the pin's last use the request goes to the account that the pin stood on, where that account is eligible, the
-cap not read since no other account holds what the request references, and the rungs and the pick name the reason
-`account_bound`. The paragraph on a non-portable request, below, says what the request gets while that account cannot
-serve.
+reference than a web search result or an advisor result, once its session's pin expired for idleness or a client error
+released it: for 7 days after the pin's last use the request goes to the account that the pin stood on, where that
+account is eligible, the cap not read since no other account holds what the request references, and the rungs and the
+pick name the reason `account_bound`. The paragraph on a non-portable request, below, says what the request gets while
+that account cannot serve.
 
 A fresh request with no live pin lands where its prefix is already warm. The deepest message boundary any account still
 holds wins first, for a main conversation and a subagent alike. A message entry places a request only where the
@@ -476,31 +476,33 @@ on. A body references account state where it carries a top-level `container`, or
 (`web_fetch_tool_result`) is the one such result that binds nothing by its type. The router reads blocks alone, in a
 message's `content`, in a block's own `content` and in a document's content source, so the input of a tool call, a tool
 definition and a string bind nothing. It sorts a non-portable request into one of two classes: a request whose
-references are all web search results (`web_search_tool_result`), and a request that holds any other reference, beside a
-web search result or not. The pin of such a session stays on its account while the session's newest turn holds a
-reference: no portable request of the session moves it, no shedding round plans its move, and a portable side request
-that the account cannot serve is placed for that one request and leaves the pin. A portable turn of the conversation
-ends that, and the pin moves again by the rules below. While the pin's account cannot serve, a request of the first
-class waits for it only where the wait ends in time: the pool still lists the account for the request's model, the
-account's obstacle names an end, and that end lies before the pin's idle expiry, the pin's last use plus the pool's
-affinity TTL. Otherwise it is placed as a portable request is, and the placement writes the session's pin on the new
-account. That account refuses the search results once, and the refusal releases the pin that the placement wrote, under
-the reason `client_error`. The client then drops the search results and sends the request again. The session holds no
-pin by then, so the router places that request afresh, with the session's own burn, which the released pin carried over
-from the pin that its placement replaced, and with the pool's median burn where that placement replaced a pin whose
-account the pool no longer listed. A request of the second class waits for its account whatever the obstacle, and it
-stays bound past the pin's idle expiry or its release at a client error: for 7 days after the pin's last use it goes to
-that account alone, and while the account cannot serve, it is answered with that account's own exhaustion. A request of
-the second class for a model with a week of its own, on an account whose allowance for that model is spent in its week
-or in a shared window, is refused under the overage policies `never` and `prefer_plan`: with `429` `accounts_exhausted`
-and the reset of the spent window where that window names one, and with `503` `accounts_unavailable` where it names
-none. Under `allow` it goes to the account unless its extra usage reads as blocked. A token count and a probe of such a
-session keep their pin's account, and so does a request of the session sent fast, since the fast lane draws usage
-credits and no plan window. The router refuses on its own reading of the windows, so a window that was reset early stays
-refused until the next reading. A side request of the session that holds no reference is placed for itself meanwhile and
-leaves that binding. A non-portable request that nothing binds runs the normal selection instead, and the account-scoped
-reference it carries may then not resolve: with affinity off, for the first class with no live pin, and for the second
-class behind those 7 days, once its account has left the registry.
+references are all web search results (`web_search_tool_result`) or advisor results (`advisor_tool_result`), and a
+request that holds any other reference, beside such a result or not. The pin of such a session stays on its account
+while the session's newest turn holds a reference: no portable request of the session moves it, no shedding round plans
+its move, and a portable side request that the account cannot serve is placed for that one request and leaves the pin. A
+portable turn of the conversation ends that, and the pin moves again by the rules below. While the pin's account cannot
+serve, a request of the first class waits for it only where the wait ends in time: the pool still lists the account for
+the request's model, the account's obstacle names an end, and that end lies before the pin's idle expiry, the pin's last
+use plus the pool's affinity TTL. Otherwise it is placed as a portable request is, and the placement writes the
+session's pin on the new account. That account refuses the search results once, and it can refuse an advisor result with
+a `400`, which the relay passes on. The refusal releases the pin that the placement wrote, under the reason
+`client_error`. The client then drops the search results and sends the request again, as Claude Code 2.1.332 to 2.1.336
+does with each advisor call and each advisor result. The session holds no pin by then, so the router places that request
+afresh, with the session's own burn, which the released pin carried over from the pin that its placement replaced, and
+with the pool's median burn where that placement replaced a pin whose account the pool no longer listed. A request of
+the second class waits for its account whatever the obstacle, and it stays bound past the pin's idle expiry or its
+release at a client error: for 7 days after the pin's last use it goes to that account alone, and while the account
+cannot serve, it is answered with that account's own exhaustion. A request of the second class for a model with a week
+of its own, on an account whose allowance for that model is spent in its week or in a shared window, is refused under
+the overage policies `never` and `prefer_plan`: with `429` `accounts_exhausted` and the reset of the spent window where
+that window names one, and with `503` `accounts_unavailable` where it names none. Under `allow` it goes to the account
+unless its extra usage reads as blocked. A token count and a probe of such a session keep their pin's account, and so
+does a request of the session sent fast, since the fast lane draws usage credits and no plan window. The router refuses
+on its own reading of the windows, so a window that was reset early stays refused until the next reading. A side request
+of the session that holds no reference is placed for itself meanwhile and leaves that binding. A non-portable request
+that nothing binds runs the normal selection instead, and the account-scoped reference it carries may then not resolve:
+with affinity off, for the first class with no live pin, and for the second class behind those 7 days, once its account
+has left the registry.
 
 Every decision is recorded in full, with what the engine read in the order it read it, and read in the console's
 [routing log](console.md#routing-log). The log's words for the rules, the rungs, the partitions and the strategies are
@@ -645,13 +647,14 @@ the wait ends at once when the first request ends without a head.
 ### Moves
 
 A live pin moves only when its session sends a portable request while the session holds no account state, or a request
-bound by web search results alone that its account cannot serve in time, and only by one of five rules, checked in this
-order: spent, overage, return to plan, drain and shed. The first rule that finds a destination moves the pin and names
-the move after itself. A keepalive probe reaches none of the five rules, as a token count reaches none, and the move
-waits for the session's next real request. A pin on an account past its subscription end reaches none of them: the
-`subscription_ended` exclusion releases it, as a cooldown releases a cooled account's pin. A request sent fast takes
-neither the spent nor the overage rule, since it draws usage credits and no plan window. What a move drops of a
-session's thinking, and how a move and a shedding round weigh it, is under [What a move drops](#what-a-move-drops).
+bound by web search results or advisor results alone that its account cannot serve in time, and only by one of five
+rules, checked in this order: spent, overage, return to plan, drain and shed. The first rule that finds a destination
+moves the pin and names the move after itself. A keepalive probe reaches none of the five rules, as a token count
+reaches none, and the move waits for the session's next real request. A pin on an account past its subscription end
+reaches none of them: the `subscription_ended` exclusion releases it, as a cooldown releases a cooled account's pin. A
+request sent fast takes neither the spent nor the overage rule, since it draws usage credits and no plan window. What a
+move drops of a session's thinking, and how a move and a shedding round weigh it, is under [What a move
+drops](#what-a-move-drops).
 
 Every rule takes its destination through one gate, the destination gate. It leaves out the source, the siblings the
 rule's own test refuses and every sibling inside `wind_down_minutes` of its subscription end (see **Subscription end**,
@@ -865,30 +868,30 @@ holds.
 
 A marked session moves at its next real request, the request that ran the round included, since the mark check follows
 the round. A mark on a pin whose session holds account state moves nothing until a portable turn of the conversation
-ends that state, or until a request bound by web search results alone leaves the pin because its account cannot serve in
-time. A marked session moves only to a sibling it fits, the one the placement's rungs name, else the one the strategy
-ranks first with the longest runway among its ties, never within `shed_dwell_seconds` back to an account that shed it,
-and with none it renews in place and keeps its mark. A mark from a round on plan quota moves a standard request alone: a
-fast-mode request of the marked session stays where it is. A pin on an account cooling for the session's model, marked
-or not, is replaced rather than renewed, with `cooldown` among its reasons: the selection's renew step does not renew
-it, and the placement that takes its place on another account moves the session, its mark clearing as `moved`. The round
-on the account still runs, since a cooldown can hold one model alone. An unmarked pin never moves for utilization. A
-mark holds until the pin moves, is released or expires, or its account heals: when the account's projection on the
-marked window reads at or under the line its horizon sets (the wall at the account's end or the window's own reset, the
-window's own ceiling at the five-hour bound) at the pin's next request, or, for a mark the stretch made, when the
-stretch reads at or under `slow_down_stretch_seconds` or the window's reset, or the account's end where it comes first,
-lies nearer than it, or the stretch test's projection reads at or under the window's ceiling, the mark clears and the
-pin stays. A mark also heals where no test reads its window on the account any more: the account holds no reading of the
-window, or it became a usage-based seat. A mark on a window that reads spent stands. The spent rule decides its pin, and
-where that rule moves no pin, the shed rule can still move the pin for its mark. On a pool that sheds on the Fable
-reservation, a `seven_day` mark on a pin whose model draws no model week heals only once the account's 7-day room also
-reads at or above its reservation, so a mark of the reservation's round stands while either test reads over and does not
-clear on the projection alone before its pin moves. A later round adds its marks beside the standing ones.
-`shed_dwell_seconds` (default 900) thus has two roles, the pause between two rounds on one account and the time a shed
-session keeps off the account that shed it. The marks live on the pins' rows in the registry, beside each account's last
-round, so a restart neither forgets a mark nor starts a fresh round inside the dwell. A held request does not survive
-one (the relay's open connection closes and the client retries), and the request log lists a request that the stop cut
-under `router_shutdown`.
+ends that state, or until a request bound by web search results or advisor results alone leaves the pin because its
+account cannot serve in time. A marked session moves only to a sibling it fits, the one the placement's rungs name, else
+the one the strategy ranks first with the longest runway among its ties, never within `shed_dwell_seconds` back to an
+account that shed it, and with none it renews in place and keeps its mark. A mark from a round on plan quota moves a
+standard request alone: a fast-mode request of the marked session stays where it is. A pin on an account cooling for the
+session's model, marked or not, is replaced rather than renewed, with `cooldown` among its reasons: the selection's
+renew step does not renew it, and the placement that takes its place on another account moves the session, its mark
+clearing as `moved`. The round on the account still runs, since a cooldown can hold one model alone. An unmarked pin
+never moves for utilization. A mark holds until the pin moves, is released or expires, or its account heals: when the
+account's projection on the marked window reads at or under the line its horizon sets (the wall at the account's end or
+the window's own reset, the window's own ceiling at the five-hour bound) at the pin's next request, or, for a mark the
+stretch made, when the stretch reads at or under `slow_down_stretch_seconds` or the window's reset, or the account's end
+where it comes first, lies nearer than it, or the stretch test's projection reads at or under the window's ceiling, the
+mark clears and the pin stays. A mark also heals where no test reads its window on the account any more: the account
+holds no reading of the window, or it became a usage-based seat. A mark on a window that reads spent stands. The spent
+rule decides its pin, and where that rule moves no pin, the shed rule can still move the pin for its mark. On a pool
+that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no model week heals only once the
+account's 7-day room also reads at or above its reservation, so a mark of the reservation's round stands while either
+test reads over and does not clear on the projection alone before its pin moves. A later round adds its marks beside the
+standing ones. `shed_dwell_seconds` (default 900) thus has two roles, the pause between two rounds on one account and
+the time a shed session keeps off the account that shed it. The marks live on the pins' rows in the registry, beside
+each account's last round, so a restart neither forgets a mark nor starts a fresh round inside the dwell. A held request
+does not survive one (the relay's open connection closes and the client retries), and the request log lists a request
+that the stop cut under `router_shutdown`.
 
 **Warmth** A pin stays warm while its last refresh is younger than the cache TTL in force for it. A `main`, `subagent`
 or `compaction` request ([`x-claude-code-request-class`](client.md#claude_code_gateway_hint_headers)) refreshes it, and

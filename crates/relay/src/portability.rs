@@ -36,16 +36,19 @@ fn strongest<'a>(mut class: Portability, blocks: impl Iterator<Item = &'a Value>
     class
 }
 
-/// The class a block gives the request, with the blocks below it: the release class for a `web_search_tool_result`,
-/// the hold class for another type that ends in `_tool_result` (a `web_fetch_tool_result` aside) or for a `file_id`
-/// on the block itself or in its `source`, and the portable class otherwise. The walk then reads the blocks of the
-/// block's own `content` array and of a `source` whose own `content` is an array, which is a document's content
-/// source: the positions the Messages API places blocks at, and nothing else, so no `input` of a tool call, no tool
-/// definition, no string and no `content` that is an object. The strongest class stands, so a web search result
-/// beside a hold reference never lowers it.
+/// The class a block gives the request, with the blocks below it: the release class for a `web_search_tool_result` or
+/// an `advisor_tool_result`, the hold class for another type that ends in `_tool_result` (a `web_fetch_tool_result`
+/// aside) or for a `file_id` on the block itself or in its `source`, and the portable class otherwise. The walk then
+/// reads the blocks of the block's own `content` array and of a `source` whose own `content` is an array, which is a
+/// document's content source: the positions the Messages API places blocks at, and nothing else, so no `input` of a
+/// tool call, no tool definition, no string and no `content` that is an object. The strongest class stands, so a web
+/// search or an advisor result beside a hold reference never lowers it.
 fn block_class(block: &Value) -> Portability {
     let by_type = match block.get("type").and_then(Value::as_str) {
-        Some("web_search_tool_result") => Portability::Release,
+        // A second account can refuse an advisor result, and Claude Code (2.1.332 to 2.1.336 measured) answers that
+        // refusal by dropping each advisor call and each advisor result and sending the request once more. So a move
+        // costs one refused request, where a hold leaves the conversation waiting for an account that cannot serve.
+        Some("web_search_tool_result" | "advisor_tool_result") => Portability::Release,
         // A web fetch result holds no encrypted member, and a second account took one as it was sent.
         Some("web_fetch_tool_result") => Portability::Portable,
         Some(kind) if kind.ends_with("_tool_result") => Portability::Hold,
@@ -152,6 +155,12 @@ mod tests {
         assert_eq!(class_of(file_behind), Portability::Hold);
         let file_ahead = br#"{"model":"m","messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]},{"role":"assistant","content":[{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com","title":"t","encrypted_content":"e"}]}]}]}"#;
         assert_eq!(class_of(file_ahead), Portability::Hold);
+    }
+
+    #[test]
+    fn an_advisor_result_alone_gives_the_release_class() {
+        let body = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"advisor_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"advisor_redacted_result","encrypted_content":"e"}}]}]}"#;
+        assert_eq!(class_of(body), Portability::Release);
     }
 
     #[test]

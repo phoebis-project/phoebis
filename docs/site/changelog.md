@@ -146,6 +146,16 @@ the first release, 0.1.0.
   written under the log target `phoebis_relay::auth`, as the line of each key that the relay's key check refuses is,
   where 0.2.0 wrote it under `phoebis_session_engine::routes`. A log filter that selects the line under the session
   engine's target has to name the relay's.
+- A request whose only account state is advisor results, alone or beside web search results, is bound to its account as
+  a request with web search results alone is. While its pinned account cannot serve, it waits only where the pool still
+  lists the account and the account's obstacle ends before the pin's idle expiry, and otherwise the router places it on
+  another account. Where that account refuses the advisor result, the refusal releases the pin that the placement wrote,
+  and Claude Code 2.1.332 to 2.1.336 sends the request again without the advisor blocks. Where the account's allowance
+  for a model with a week of its own is spent, such a request goes to its account, as one with web search results alone
+  does. The releases 0.1.0 and 0.2.0 held such a request on its account whatever the obstacle, for up to 7 days after
+  the pin's last use, and 0.2.0 refused it under the overage policies `never` and `prefer_plan` where that week or a
+  shared window was spent. An advisor result beside a file, a container or another server tool's result still holds its
+  request on its account.
 
 ## 0.2.0
 
