@@ -213,9 +213,9 @@ the first release, 0.1.0.
 - The `404` of a pairing session that another admin session owns reads `pairing session not found`, as the `404` of an
   unknown id does. A script that told the two texts apart reads one text. A pairing whose code exchange ends after the
   pairing's ten-minute deadline answers its callback as an expired session, where the releases 0.1.0 and 0.2.0 answered
-  the callback with the account's identity and refused the confirm that followed as expired. Where the upstream rejects
-  such an exchange, the callback still answers `502` with the upstream's detail, and the pairing's session reads
-  `expired`, where it read `failed`.
+  the callback with the account's identity, or with the `409` of a session closed during the exchange, and refused the
+  confirm that followed as expired. Where the upstream rejects such an exchange, the callback still answers `502` with
+  the upstream's detail, and the pairing's session reads `expired`, where it read `failed`.
 - On a Linux host, a hold on an account's usage reads ends on time behind a suspend of the host. The release 0.2.0 ran
   the hold on a clock that stops while the host is suspended, so a hold that was running at a suspend ended later by the
   time that the host slept.
