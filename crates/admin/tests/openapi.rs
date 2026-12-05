@@ -423,14 +423,17 @@ const NULL_BY_CONSTRUCTION: &[&str] = &[
     // the `ledger_gap` rows, which both of their writers, the ledger's writer and a request's assembly, leave with no
     // actor.
     "Event/actor",
-    // `create` writes `retired_secret_last_used_at: None`, and `key_rotate` writes it as null with the rotation.
-    "KeyCreated/retired_secret_last_used_at",
-    // `create` writes `revoked_at: None`, and `key_rotate` refuses a revoked key.
-    "KeyCreated/revoked_at",
 ];
 
 /// The paths that a supported operation fills but no capture of this corpus can hold.
 const NOT_CAPTURED: &[&str] = &[
+    // `keys_create` writes null. `key_rotate` answers the row that it reads back behind the reload, so only a request
+    // under the retired secret between the rotation's write and that read fills the member, and a capture sends one
+    // request at a time.
+    "KeyCreated/retired_secret_last_used_at",
+    // `keys_create` writes null. `key_rotate` refuses a revoked key and reads its row back behind the reload, so only
+    // a revoke between the rotation's write and that read fills the member, and a capture sends one request at a time.
+    "KeyCreated/revoked_at",
     // Stamped when the ledger's channel drops a record, and a channel that drops would lose the capture's own seed.
     "LedgerStats/last_gap_at",
     // A price file's path on the capture's host, which two captures would not agree on.
