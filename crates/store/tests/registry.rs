@@ -1954,11 +1954,10 @@ fn an_api_key_secret_carries_a_generation_that_fences_state_verdicts() {
     let (secret, generation) = store.api_key_credential("a").unwrap().unwrap();
     assert_eq!((secret.expose(), generation), ("k2", 2));
     assert_eq!(
-        store.credential_generation("a").unwrap(),
-        Some(2),
+        store.load_registry().unwrap().credential_generations,
+        vec![("a".to_string(), 2)],
         "the kind-agnostic read answers the same generation"
     );
-    assert_eq!(store.credential_generation("nobody").unwrap(), None);
     let before = store.account("a").unwrap().unwrap().revision;
     assert_eq!(
         store

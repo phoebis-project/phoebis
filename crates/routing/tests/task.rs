@@ -817,9 +817,9 @@ async fn a_stale_account_state_never_replaces_a_current_pending_one() {
     store
         .set_api_key_secret("a", &phoebis_store::Secret::new("k2"))
         .unwrap();
-    let credential = store.credential_generation("a").unwrap().unwrap();
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let credential = handle.snapshot().credential_generation("a").unwrap();
     let park = handle.park_loop().await;
     handle
         .report(Report::AccountState {
