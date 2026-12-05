@@ -2084,7 +2084,9 @@ async fn an_attempt_row_without_its_commit_quarantines_the_account_at_start() {
 #[tokio::test]
 async fn an_unreadable_credential_row_quarantines_its_account_instead_of_failing_the_start() {
     let now = Arc::new(AtomicI64::new(1_000_000));
-    let (mgr, store, up) = manager_with(vec![], now).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let (mgr, store, up) = manager_on_file(vec![], now, &path).await;
     store
         .insert_account(&AccountRow::for_tests("b", AccountKind::Oauth))
         .unwrap();
@@ -2106,7 +2108,13 @@ async fn an_unreadable_credential_row_quarantines_its_account_instead_of_failing
     open_attempt(&store, "b");
     // What a damaged row, a truncated write, or a storage key that no longer opens this row looks like from
     // here: the bundle cannot be compared against the attempt at all.
-    store.debug_corrupt_credentials("a").unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE credentials SET sealed = zeroblob(length(sealed)) WHERE account_id = 'a'",
+            [],
+        )
+        .unwrap();
     assert!(store.credentials("a").is_err());
 
     let quarantined = mgr.recover_on_start().unwrap();

@@ -1574,6 +1574,19 @@ mod tests {
             .unwrap();
     }
 
+    /// Zeroes the account's sealed bundle in place, a row that no key opens.
+    fn corrupt_credentials(store: &Store, id: &str) {
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE credentials SET sealed = zeroblob(length(sealed)) WHERE account_id = ?1",
+                params![id],
+            )
+            .unwrap();
+    }
+
     #[test]
     fn the_admin_session_epoch_reads_zero_on_a_new_registry_and_a_bump_holds_across_a_reopen() {
         let dir = tempfile::tempdir().unwrap();
@@ -1729,7 +1742,7 @@ mod tests {
         let db = dir.path().join("router.sqlite");
         let store = Store::open(&db, &key, wall()).unwrap();
         with_a_credential(&store);
-        store.debug_corrupt_credentials("a").unwrap();
+        corrupt_credentials(&store, "a");
         store
             .insert_account(&account("vendor", AccountKind::ApiKey))
             .unwrap();
@@ -1744,7 +1757,7 @@ mod tests {
         let only_corrupt = dir.path().join("only-corrupt.sqlite");
         let store = Store::open(&only_corrupt, &key, wall()).unwrap();
         with_a_credential(&store);
-        store.debug_corrupt_credentials("a").unwrap();
+        corrupt_credentials(&store, "a");
         store.debug_drop_canary().unwrap();
         drop(store);
         match Store::read_canary(&only_corrupt, &key) {
@@ -1766,7 +1779,7 @@ mod tests {
         let store = Store::open(&db, &key, wall()).unwrap();
         with_a_credential_on(&store, "a");
         with_a_credential_on(&store, "b");
-        store.debug_corrupt_credentials("a").unwrap();
+        corrupt_credentials(&store, "a");
         store.debug_drop_canary().unwrap();
         drop(store);
         assert_the_sealed_rows_prove_the_key(&db, &key);
@@ -1775,8 +1788,8 @@ mod tests {
         let store = Store::open(&all_corrupt, &key, wall()).unwrap();
         with_a_credential_on(&store, "a");
         with_a_credential_on(&store, "b");
-        store.debug_corrupt_credentials("a").unwrap();
-        store.debug_corrupt_credentials("b").unwrap();
+        corrupt_credentials(&store, "a");
+        corrupt_credentials(&store, "b");
         store.debug_drop_canary().unwrap();
         drop(store);
         match Store::read_canary(&all_corrupt, &key) {
@@ -1918,7 +1931,7 @@ mod tests {
         let store = Store::open(&db, &key, wall()).unwrap();
         with_a_credential_on(&store, "a");
         with_a_credential_on(&store, "b");
-        store.debug_corrupt_credentials("a").unwrap();
+        corrupt_credentials(&store, "a");
         store
             .insert_account(&account("vendor", AccountKind::ApiKey))
             .unwrap();

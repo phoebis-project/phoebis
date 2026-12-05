@@ -4378,12 +4378,31 @@ async fn the_request_list_answers_a_fixed_end_watermark_past_to_and_a_live_one_a
 #[tokio::test]
 async fn a_confirm_on_a_slot_sealed_under_another_key_answers_409_naming_the_account() {
     use common::{get, json, login, post};
-    let (app, _up, store, _manager) = common::paired_parts().await;
+    // On a file, so the case reaches the slot's sealed row through a connection of its own.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let clock_cell = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(common::NOW));
+    let store = std::sync::Arc::new(
+        phoebis_store::Store::open(
+            &path,
+            &phoebis_store::StorageKey::generate(),
+            common::clock_of(&clock_cell),
+        )
+        .unwrap(),
+    );
+    common::seed_accounts(&store, Some(common::fixture_identity()));
+    let common::Full { app, up: _up, .. } = common::admin_parts_full_on(store, clock_cell).await;
     let cookie = login(&app, "admin-secret").await;
     let id = common::exchanged_session_for(&app, &cookie, "business").await;
     // AES-GCM cannot tell a blob sealed under another storage key from a damaged one, so a blob this key cannot
     // open stands for the slot sealed elsewhere, and the refusal answers both alike.
-    store.debug_corrupt_credentials("business").unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE credentials SET sealed = zeroblob(length(sealed)) WHERE account_id = 'business'",
+            [],
+        )
+        .unwrap();
     let confirmed = post(
         &app,
         &format!("/admin/oauth/sessions/{id}/confirm"),
@@ -4411,7 +4430,20 @@ async fn a_confirm_on_a_slot_sealed_under_another_key_answers_409_naming_the_acc
 async fn a_confirm_whose_commit_opens_a_credential_sealed_under_another_key_answers_409_naming_the_account(
 ) {
     use common::{get, json, login, post};
-    let (app, up, store, _manager) = common::paired_parts().await;
+    // On a file, so the case reaches the slot's sealed row through a connection of its own.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let clock_cell = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(common::NOW));
+    let store = std::sync::Arc::new(
+        phoebis_store::Store::open(
+            &path,
+            &phoebis_store::StorageKey::generate(),
+            common::clock_of(&clock_cell),
+        )
+        .unwrap(),
+    );
+    common::seed_accounts(&store, Some(common::fixture_identity()));
+    let common::Full { app, store, up, .. } = common::admin_parts_full_on(store, clock_cell).await;
     let cookie = login(&app, "admin-secret").await;
     let mut token: serde_json::Value =
         serde_json::from_slice(phoebis_profile::fixtures::control_response(
@@ -4447,7 +4479,13 @@ async fn a_confirm_whose_commit_opens_a_credential_sealed_under_another_key_answ
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
     // The slot's credential keeps its generation, so the commit's fence passes and its open is what refuses it.
-    store.debug_corrupt_credentials("business").unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE credentials SET sealed = zeroblob(length(sealed)) WHERE account_id = 'business'",
+            [],
+        )
+        .unwrap();
     hold.release();
     let confirmed = confirm.await.unwrap();
     assert_eq!(confirmed.status(), 409);

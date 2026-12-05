@@ -1261,7 +1261,8 @@ async fn send_ex(
         .unwrap()
 }
 
-fn fixture_identity() -> Identity {
+/// The identity that `paired_parts` pairs `business` as, for a case that seeds the slot on a store of its own.
+pub fn fixture_identity() -> Identity {
     Identity {
         account_uuid: ACCOUNT_UUID.into(),
         email: "test@example.invalid".into(),

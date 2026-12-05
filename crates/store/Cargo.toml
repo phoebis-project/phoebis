@@ -6,9 +6,9 @@ rust-version.workspace = true
 version.workspace = true
 
 [features]
-# The startup-recovery test seam, see `debug_corrupt_credentials`. A dependent's dev-dependency, and this
-# crate's own below, turn it on for a test build, so a release build carries no way to damage a stored
-# credential.
+# The test seams: counts of the store's calls, holds that park a call, faults forced on a call and a shorter busy
+# wait. A dependent's dev-dependency, and this crate's own below, turn it on for a test build, so a release build
+# carries none of them.
 debug-hooks = []
 # The test builders of the registry's rows and the in-memory open, so a release build carries none of them.
 test-support = []
