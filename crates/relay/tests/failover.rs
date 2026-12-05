@@ -2315,7 +2315,7 @@ async fn a_hold_after_a_token_endpoint_5xx_keeps_the_pin_and_the_second_refresh_
     up.set_rule_after(1, "/v1/oauth/token", token_answer());
     let h = harness(&up, &[paired("a", A)], PoolSpec::default()).await;
     let inflight = spawned(&h, request_for(KEY, "claude-sonnet-4-5", "s1"));
-    wait_for(Duration::from_secs(5), || h.manager.backoff_until("a")).await;
+    wait_for(Duration::from_secs(5), || h.manager.backoff("a")).await;
     stays_for(Duration::from_millis(300), || {
         credentials_seen(&up) == [A] && !inflight.is_finished()
     })
@@ -2759,7 +2759,7 @@ async fn a_wait_that_would_pass_the_request_deadline_ends_at_it_with_the_exhaust
     )
     .await;
     let inflight = spawned(&h, request_for(KEY, "claude-sonnet-4-5", "s1"));
-    wait_for(Duration::from_secs(5), || h.manager.backoff_until("a")).await;
+    wait_for(Duration::from_secs(5), || h.manager.backoff("a")).await;
     stays_for(Duration::from_millis(300), || !inflight.is_finished()).await;
     // The deadline, short of the floor.
     h.clock
@@ -2830,7 +2830,7 @@ async fn a_short_refusal_waited_out_on_one_account_leaves_the_floor_to_the_next(
         (token_posts(&up) == 3).then_some(())
     })
     .await;
-    wait_for(Duration::from_secs(5), || h.manager.backoff_until("b")).await;
+    wait_for(Duration::from_secs(5), || h.manager.backoff("b")).await;
     stays_for(Duration::from_millis(300), || !inflight.is_finished()).await;
     up.set_rule_after(3, "/v1/oauth/token", token_answer());
     step_to_backoff(&h, &up, "b").await;
@@ -2860,7 +2860,7 @@ async fn a_hold_the_accounts_removal_cancels_keeps_one_head_and_completes_cancel
     let mut sub = bus.subscribe("test", Delivery::Durable);
     let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
     let inflight = spawned(&h, request_for(KEY, "claude-sonnet-4-5", "s1"));
-    wait_for(Duration::from_secs(5), || h.manager.backoff_until("a")).await;
+    wait_for(Duration::from_secs(5), || h.manager.backoff("a")).await;
     stays_for(Duration::from_millis(300), || !inflight.is_finished()).await;
     h.store.delete_account("a", "test").unwrap();
     h.router.reload().await.unwrap();

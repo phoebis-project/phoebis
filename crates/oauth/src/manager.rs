@@ -678,12 +678,6 @@ impl CredentialManager {
             .filter(|backoff| backoff.until >= now)
     }
 
-    /// The instant, on the manager's clock, before which no refresh of the account runs: the backoff a refusal,
-    /// a token-endpoint 5xx or an uncertain attempt armed, as `backoff` reads it.
-    pub fn backoff_until(&self, account_id: &str) -> Option<i64> {
-        self.backoff(account_id).map(|backoff| backoff.until)
-    }
-
     /// `mark_reauth`'s conditional write under `StateCause::AuthFailed`, fenced on `refused`: a refresh or a re-pair
     /// that moved a generation since the fetch lands nothing.
     pub fn mark_auth_failed(&self, account_id: &str, refused: Refused) -> Option<LandedMark> {
@@ -1728,14 +1722,16 @@ mod tests {
             );
         };
         arm(now + 1);
-        assert_eq!(manager.backoff_until("a"), Some(now + 1));
+        assert_eq!(
+            manager.backoff("a").map(|backoff| backoff.until),
+            Some(now + 1)
+        );
         // A clock stepped to the instant ends the wait on it; the backoff still reads as the one armed.
         arm(now);
-        assert_eq!(manager.backoff_until("a"), Some(now));
+        assert_eq!(manager.backoff("a").map(|backoff| backoff.until), Some(now));
         // What a refresh that failed before `holding_off` leaves behind, since nothing dropped it.
         arm(now - 1);
         assert_eq!(manager.backoff("a"), None);
-        assert_eq!(manager.backoff_until("a"), None);
         up.shutdown().await;
     }
 

@@ -278,7 +278,7 @@ pub struct Harness {
     pub lookup_delay_ms: Arc<AtomicU64>,
     /// How many lookups have begun, so a case on the paused clock steps the clock only once a lookup's sleep stands.
     pub lookups_started: Arc<AtomicUsize>,
-    /// The manager the relay was built with, so a test reads `backoff_until` before it steps the clock.
+    /// The manager the relay was built with, so a test reads `backoff` before it steps the clock.
     pub manager: Arc<phoebis_oauth::CredentialManager>,
     /// The relay behind `app`, for the suites that serve it on a real socket instead of calling it in process.
     pub relay: Arc<Relay>,
@@ -1171,7 +1171,8 @@ pub async fn step_to_backoff(h: &Harness, up: &FakeUpstream, account: &str) {
     .await;
     let until = wait_for(Duration::from_secs(5), || {
         h.manager
-            .backoff_until(account)
+            .backoff(account)
+            .map(|backoff| backoff.until)
             .filter(|until| *until > h.clock.load(Ordering::SeqCst))
     })
     .await;
