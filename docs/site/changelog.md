@@ -263,9 +263,9 @@ the first release, 0.1.0.
 - A model id of more than 256 characters in an upstream's listing leaves the router's listing, and the model rules of a
   key and a pool refuse a model name that long. The releases 0.1.0 and 0.2.0 listed such an id and allowed such a name
   under each list of model rules. The upstream lists no id that long, so an operator has nothing to do.
-- Behind a repeated rejection under a shorter deadline, the routing log's cooldown row and the cause of a pin's move
-  name the deadline, the reason and the window that the router holds. The releases 0.1.0 and 0.2.0 named those of the
-  later rejection.
+- Behind a repeated rejection whose deadline is not later than the held one, the routing log's cooldown row and the
+  cause of a pin's move name the deadline, the reason and the window that the router holds. The releases 0.1.0 and 0.2.0
+  named those of the later rejection.
 - A pool's exhausted item clears at the next read of the conditions once a member of the pool is eligible again, and
   while 16 refused client versions hold, each further refused version reads under the shared item `other` and its
   series. The releases 0.1.0 and 0.2.0 held the exhausted item until a request of the pool succeeded. At 16 holding
