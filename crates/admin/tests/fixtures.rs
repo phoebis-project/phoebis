@@ -1516,6 +1516,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
     let opened = parts
         .store
         .read_for_refresh("worn-plan", |_| true, |_| true)
+        .map_err(|failure| failure.error)
         .unwrap()
         .expect("worn-plan stands");
     let phoebis_store::RefreshAttempt::Opened(attempt_id) = opened.attempt else {

@@ -299,7 +299,6 @@ pub struct RefreshRead {
 }
 
 /// A refresh read's failure, with the sign-in of the row that it read where the failure came behind that read.
-#[derive(Debug)]
 pub struct RefreshReadError {
     pub error: StoreError,
     pub sign_in: Option<(u64, u64)>,

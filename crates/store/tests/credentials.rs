@@ -32,6 +32,7 @@ fn bundle(token: &str) -> NewBundle {
 fn open_attempt(store: &Store, account_id: &str) -> u64 {
     let read = store.read_for_refresh(account_id, |_| true, |_| true);
     match read
+        .map_err(|failure| failure.error)
         .expect("the store reads the account")
         .map(|read| read.attempt)
     {
@@ -138,6 +139,7 @@ fn disconnect_revokes_both_credential_kinds() {
         matches!(
             store
                 .read_for_refresh("a", |_| true, |_| true)
+                .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
             Some(RefreshAttempt::Opened(_))
@@ -293,6 +295,7 @@ fn deleting_an_account_ends_its_pending_refresh_attempt() {
         matches!(
             store
                 .read_for_refresh("a", |_| true, |_| true)
+                .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
             Some(RefreshAttempt::Opened(_))
@@ -372,6 +375,7 @@ fn an_in_flight_attempt_blocks_a_new_one_and_an_uncertain_one_does_not() {
         matches!(
             store
                 .read_for_refresh("a", |_| true, |_| true)
+                .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
             Some(RefreshAttempt::Opened(_))
@@ -382,6 +386,7 @@ fn an_in_flight_attempt_blocks_a_new_one_and_an_uncertain_one_does_not() {
         matches!(
             store
                 .read_for_refresh("a", |_| true, |_| true)
+                .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
             Some(RefreshAttempt::Pending)
@@ -447,6 +452,7 @@ fn a_commit_supersedes_an_attempt_left_open_by_the_bundle_it_replaces() {
         matches!(
             store
                 .read_for_refresh("a", |_| true, |_| true)
+                .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
             Some(RefreshAttempt::Opened(_))
@@ -577,6 +583,7 @@ fn only_one_refresh_attempt_can_be_pending() {
     assert!(matches!(
         store
             .read_for_refresh("a", |_| true, |_| true)
+            .map_err(|failure| failure.error)
             .unwrap()
             .map(|read| read.attempt),
         Some(RefreshAttempt::Pending)

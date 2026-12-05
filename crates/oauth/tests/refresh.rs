@@ -185,6 +185,7 @@ async fn manager_on_file(
 fn open_attempt(store: &Store, account_id: &str) -> u64 {
     let read = store.read_for_refresh(account_id, |_| true, |_| true);
     match read
+        .map_err(|failure| failure.error)
         .expect("the store reads the account")
         .map(|read| read.attempt)
     {
@@ -2361,7 +2362,10 @@ async fn a_refresh_that_meets_an_attempt_in_flight_sends_nothing_and_answers_qua
         .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
         .unwrap();
     // Another refresh of the account in flight, opened through the store's read as the job opens its own.
-    let staged = store.read_for_refresh("a", |_| true, |_| true).unwrap();
+    let staged = store
+        .read_for_refresh("a", |_| true, |_| true)
+        .map_err(|failure| failure.error)
+        .unwrap();
     assert!(matches!(
         staged.map(|read| read.attempt),
         Some(RefreshAttempt::Opened(_))

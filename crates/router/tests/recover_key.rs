@@ -225,6 +225,7 @@ fn seed(registry: &Path, key: &StorageKey) -> Vec<AccountRow> {
 fn open_attempt(store: &Store, account_id: &str) -> u64 {
     let read = store.read_for_refresh(account_id, |_| true, |_| true);
     match read
+        .map_err(|failure| failure.error)
         .expect("the store reads the account")
         .map(|read| read.attempt)
     {
