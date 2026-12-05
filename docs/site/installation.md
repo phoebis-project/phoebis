@@ -553,7 +553,7 @@ its last read, across a restart, until a secret rotation or a logout of a kept l
 
 Refused with:
 
-- `listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener names it too,
+- `listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener binds it too,
   unless its port is 0
 - `secret_env`: `admin.secret_env is no name of an environment variable: it is empty or holds an equals sign or a NUL
   byte`, `environment variable {name} is unset or empty`, and the lines for a value shorter than 16 characters, the
@@ -595,7 +595,7 @@ Refused with:
 
 - `features`: `features: must be a mapping with listen` under `the configuration is not valid YAML` for the key with
   nothing beneath it or a word in its place
-- `listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener names it too,
+- `listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener binds it too,
   unless its port is 0
 
 ### keepalive
@@ -613,7 +613,7 @@ Four probes run at once, and that count is not a key.
 ### proxy
 
 Required: `listen`, a socket address, refused with a YAML error, and with `{key} and {key} name one address, {address}`
-where another listener names it too, unless its port is 0. `tls` names what the listener serves
+where another listener binds it too, unless its port is 0. `tls` names what the listener serves
 ([TLS on the listeners](#tls-on-the-listeners)). Four keys bound the request bodies the proxy holds,
 `sign_cch_placeholder` decides whether a restored billing placeholder is signed, and `upstream_gzip` how the edited body
 leaves toward the upstream. All six are tunable in the file for power users and have no console control.
@@ -747,7 +747,7 @@ Refused with:
 - `body_capture_max_hours`: `stats.body_capture_max_hours must be between 1 and 168, not {value}`
 - `ledger_path`: `stats.ledger_path {path} must name a database file inside a directory`, and
   `stats.ledger_path and storage.path must name different files, not {path}` when the two paths match
-- `metrics_listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener names it
+- `metrics_listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener binds it
   too, unless its port is 0. Where the file names no `metrics_listen`, the compare reads the default.
 - `retention_days`: nothing
 - `rollup_retention_days`: `stats.rollup_retention_days must be 0 or at least stats.retention_days
