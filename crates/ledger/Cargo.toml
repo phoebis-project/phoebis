@@ -48,8 +48,9 @@ phoebis-ledger = { path = ".", features = ["debug-hooks", "test-support"] }
 phoebis-oauth = { path = "../oauth", features = ["test-support"] }
 # The tests read the embedded fixture files, which the feature gates.
 phoebis-profile = { path = "../profile", features = ["test-support"] }
-# The routing loop's test seams, `RouterHandle::emit` among them, kept off the dependency above as the store's are.
-phoebis-routing = { path = "../routing", features = ["debug-hooks"] }
+# The routing loop's test seams, `RouterHandle::emit` among them, and the export of `RoutingState` that the analytics
+# suite builds a state through, kept off the dependency above as the store's are.
+phoebis-routing = { path = "../routing", features = ["debug-hooks", "test-support"] }
 # The test builders of the registry's rows, kept off the dependency above so a release build carries none.
 phoebis-store = { path = "../store", features = ["test-support"] }
 phoebis-transport = { path = "../transport" }

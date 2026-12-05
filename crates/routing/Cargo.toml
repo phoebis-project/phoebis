@@ -10,8 +10,8 @@ version.workspace = true
 # `RouterHandle::park_loop`, `emit` and `stamp_projection_over`. A dependent's dev-dependency, and this crate's own
 # below, turn it on for a test build, so a release build carries none of them.
 debug-hooks = []
-# The exports of `decide`, `Decided` and `warmth_of`, which the crate itself reads in production and a suite reads
-# for a case.
+# The exports of `decide`, `Decided`, `warmth_of` and `RoutingState`, which the crate itself reads in production and
+# suites read for their cases.
 test-support = []
 
 [dependencies]
@@ -34,7 +34,7 @@ fake-upstream = { path = "../../tests/fake_upstream" }
 phoebis-oauth = { path = "../oauth", features = ["test-support"] }
 phoebis-profile = { path = "../profile" }
 # An integration test builds the library without `cfg(test)`, so the loop park and the projection stamp it reaches
-# need `debug-hooks` and the exports of the selection that it reads need `test-support`.
+# need `debug-hooks` and the exports of the selection and of the state that it reads need `test-support`.
 phoebis-routing = { path = ".", features = ["debug-hooks", "test-support"] }
 phoebis-store = { path = "../store", features = ["debug-hooks", "test-support"] }
 phoebis-transport = { path = "../transport" }

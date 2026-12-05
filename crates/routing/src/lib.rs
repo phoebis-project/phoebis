@@ -45,6 +45,8 @@ pub use select::{
 #[cfg(any(test, feature = "test-support"))]
 pub use select::{decide, warmth_of, Decided};
 pub use snapshot::{paid_source, KeyRefusal, Presented, RefusedKey, RegistrySnapshot};
+#[cfg(any(test, feature = "test-support"))]
+pub use state::RoutingState;
 pub use state::{
     all_plan_windows, budget_deadline, burn_average_ms, burn_decayed, ceiling, cooldown_holds,
     is_plan_window, is_weekly_window, latest_full_reset, load_shedding, plan_windows,
@@ -52,10 +54,10 @@ pub use state::{
     slow_down_hold_ms, slow_down_stretch_ms, spend_reading_reset, spend_reset_estimate, wait_until,
     warm, warm_until, AccountTicket, BandSegment, BurnUnit, CreditsState, DroppedBlocks,
     EvidenceSource, HeadMark, InFlight, KeyPermit, LongContextRates, MemberSpend, OverageEvidence,
-    PinPace, PinRef, PinUsage, Purged, RateTable, Rates, Reservation, RoutingState, SharePricer,
-    SlowDownEdge, SlowDownState, SpendResetSource, SpendWindow, StateWrite, UtilizationSample,
-    WindowReading, WindowSource, BUCKET_LIFE_MS, BUCKET_TTL_MS, CYCLE_GAPS, DAY_MS, FAST_INPUT,
-    FAST_OUTPUT, FIVE_HOUR, HEAD_PERCENT, HOUR_MS, INPUT_TOKENS_BUCKET, IN_FLIGHT_RECLAIM_MS,
+    PinPace, PinRef, PinUsage, Purged, RateTable, Rates, Reservation, SharePricer, SlowDownEdge,
+    SlowDownState, SpendResetSource, SpendWindow, StateWrite, UtilizationSample, WindowReading,
+    WindowSource, BUCKET_LIFE_MS, BUCKET_TTL_MS, CYCLE_GAPS, DAY_MS, FAST_INPUT, FAST_OUTPUT,
+    FIVE_HOUR, HEAD_PERCENT, HOUR_MS, INPUT_TOKENS_BUCKET, IN_FLIGHT_RECLAIM_MS,
     MAX_BUCKETS_PER_ACCOUNT, OUTPUT_TOKENS_BUCKET, REQUESTS_BUCKET, SEVEN_DAY, SEVEN_DAY_FABLE,
     WEEK_MS,
 };
