@@ -721,8 +721,8 @@ impl Store {
         )?)
     }
 
-    /// Refuses a registry a newer build wrote with the start's own refusal, through a read-only connection taking no
-    /// lock. An absent file passes, since the next start creates it.
+    /// Refuses a registry a newer build wrote, or one whose stored version is no number, with the start's own refusal,
+    /// through a read-only connection taking no lock. An absent file passes, since the next start creates it.
     pub fn check_readable(db_path: &Path) -> Result<(), StoreError> {
         Ok(migrations::check_file(
             db_path,

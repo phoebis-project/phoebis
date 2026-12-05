@@ -215,8 +215,9 @@ fn main() -> anyhow::Result<()> {
                 ),
                 phoebis_store::CanaryRead::Absent | phoebis_store::CanaryRead::Matches => {}
             }
-            // The start refuses a file a newer build wrote. Both checks run here read-only and take no lock, so the
-            // check finds that before anything starts, in the start's own words.
+            // The start refuses a file a newer build wrote, or one whose stored version is no number. Both checks run
+            // here read-only and take no lock, so the check finds that before anything starts, in the start's own
+            // words.
             phoebis_store::Store::check_readable(registry)
                 .with_context(|| format!("reading the registry at {}", registry.display()))?;
             let ledger = &config.stats.ledger_path;

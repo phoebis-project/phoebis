@@ -100,8 +100,8 @@ pub fn set_meta_value(conn: &Connection, key: &str, value: &str) -> rusqlite::Re
     Ok(())
 }
 
-/// The refusal of a file stamped past `supported`, which runs before `apply` writes anything, answering the stored
-/// version.
+/// The refusal of a file stamped past `supported` or holding a version that is no number, which runs before `apply`
+/// writes anything, answering the stored version.
 pub fn check_version(
     conn: &Connection,
     without_row: u32,

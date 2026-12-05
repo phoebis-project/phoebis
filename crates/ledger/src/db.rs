@@ -278,8 +278,9 @@ impl LedgerDb {
             .map_err(version_error(path))
     }
 
-    /// Refuses a ledger a newer build wrote with the start's own refusal, through a read-only connection taking no
-    /// lock and creating nothing. An absent file passes, since the next start creates it.
+    /// Refuses a ledger a newer build wrote, or one whose stored version is no number, with the start's own refusal,
+    /// through a read-only connection taking no lock and creating nothing. An absent file passes, since the next start
+    /// creates it.
     pub fn check_readable(path: &Path) -> Result<(), LedgerError> {
         migrations::check_file(path, VERSION_WITHOUT_ROW, latest_version(), BUSY_TIMEOUT)
             .map_err(version_error(path))
