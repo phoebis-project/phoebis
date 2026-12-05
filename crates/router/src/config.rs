@@ -340,6 +340,9 @@ pub enum ConfigError {
     },
     #[error("stats.rollup_retention_days must be 0 or at least stats.retention_days ({retention_days}), not {value}")]
     RollupRetentionTooShort { retention_days: u32, value: u32 },
+    /// Carries no part of the name: a name with `=` can be an environment line pasted whole, secret and all.
+    #[error("admin.secret_env is no name of an environment variable: it is empty or holds an equals sign or a NUL byte")]
+    SecretEnvName,
     #[error("environment variable {name} holds a secret outside the allowed shape (printable ASCII, no surrounding spaces)")]
     SecretShape { name: String },
     #[error("environment variable {name} holds a secret shorter than 16 characters")]
@@ -348,6 +351,12 @@ pub enum ConfigError {
     SessionExpiryTooShort,
     #[error("stats.ledger_path and storage.path must name different files, not {path}")]
     SharedDatabasePath { path: PathBuf },
+    #[error("{first} and {second} name one address, {address}")]
+    SharedListenAddress {
+        first: &'static str,
+        second: &'static str,
+        address: SocketAddr,
+    },
     #[error("storage.path {path} must name a database file inside a directory")]
     StoragePath { path: PathBuf },
     #[error("the configuration is not valid YAML")]
@@ -589,6 +598,39 @@ fn check_shape(config: &Config) -> Result<(), ConfigError> {
         return Err(ConfigError::SharedDatabasePath {
             path: config.stats.ledger_path.clone(),
         });
+    }
+    // No environment can hold such a name, so the start would read it as an unset variable. The load refuses it ahead
+    // of each line that prints the name.
+    let name = &config.admin.secret_env;
+    if name.is_empty() || name.contains(['=', '\0']) {
+        return Err(ConfigError::SecretEnvName);
+    }
+    // Each listener the start binds, the metrics listener at its default where the file names none. Port 0 takes a
+    // free port at each bind, so two such listeners never meet.
+    let listeners: Vec<(&'static str, SocketAddr)> = [
+        ("admin.listen", Some(config.admin.listen)),
+        (
+            "features.listen",
+            config.features.as_ref().map(|features| features.listen),
+        ),
+        ("proxy.listen", Some(config.proxy.listen)),
+        ("stats.metrics_listen", Some(config.stats.metrics_listen)),
+    ]
+    .into_iter()
+    .filter_map(|(key, address)| address.map(|address| (key, address)))
+    .filter(|(_, address)| address.port() != 0)
+    .collect();
+    for (at, &(first, address)) in listeners.iter().enumerate() {
+        let shared = listeners[at + 1..]
+            .iter()
+            .find(|(_, other)| *other == address);
+        if let Some(&(second, _)) = shared {
+            return Err(ConfigError::SharedListenAddress {
+                first,
+                second,
+                address,
+            });
+        }
     }
     Ok(())
 }
@@ -1335,5 +1377,62 @@ mod tests {
             from_env("TEST_CFG_PLACEHOLDER_ADMIN"),
             Err(ConfigError::PlaceholderSecret { name }) if name == "TEST_CFG_PLACEHOLDER_ADMIN"
         ));
+    }
+
+    #[test]
+    fn two_listeners_on_one_address_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let named = file(dir.path(), "named", "");
+        let text = std::fs::read_to_string(&named).unwrap();
+        std::fs::write(
+            &named,
+            text.replace("listen: 127.0.0.1:0", "listen: 127.0.0.1:8080"),
+        )
+        .unwrap();
+        let loaded = load_unresolved(&named);
+        assert!(
+            matches!(
+                loaded,
+                Err(ConfigError::SharedListenAddress {
+                    first: "admin.listen",
+                    second: "proxy.listen",
+                    address,
+                }) if address == SocketAddr::from(([127, 0, 0, 1], 8080))
+            ),
+            "{loaded:?}"
+        );
+        // The file names no `stats.metrics_listen`, and the start binds the metrics listener at its default anyway.
+        let defaulted = file(dir.path(), "defaulted", "");
+        let text = std::fs::read_to_string(&defaulted).unwrap();
+        std::fs::write(
+            &defaulted,
+            text.replacen("listen: 127.0.0.1:0", "listen: 127.0.0.1:9464", 1),
+        )
+        .unwrap();
+        let loaded = load_unresolved(&defaulted);
+        assert!(
+            matches!(
+                loaded,
+                Err(ConfigError::SharedListenAddress {
+                    first: "admin.listen",
+                    second: "stats.metrics_listen",
+                    ..
+                })
+            ),
+            "{loaded:?}"
+        );
+    }
+
+    #[test]
+    fn a_secret_env_that_no_environment_can_hold_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        // A whole environment line pasted into the key, and the empty name.
+        for (name, secret_env) in [("pasted", "A=B"), ("empty", "\"\"")] {
+            let loaded = load_unresolved(&written(dir.path(), name, secret_env, "", ""));
+            assert!(
+                matches!(loaded, Err(ConfigError::SecretEnvName)),
+                "{name}: {loaded:?}"
+            );
+        }
     }
 }

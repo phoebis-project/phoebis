@@ -122,7 +122,8 @@ while an entry is held.
 variable PHOEBIS_ADMIN_SECRET is unset or empty` when it is not, so sourcing the environment file is optional for it.
 The service, `status` and `tls reload` refuse an unset secret, and the start, `check-config`, `status` and `tls reload`
 refuse a secret of another shape with the line [Environment variables](#environment-variables) gives. `phoebis health`
-loads the file without resolving its secrets and refuses none. Once the check is clean, the owner warnings for what
+loads the file without resolving its secrets, so it refuses no secret, and like each command that loads the file it
+refuses an `admin.secret_env` that no environment can hold. Once the check is clean, the owner warnings for what
 `phoebis` owns aside, since root runs the check, `sudo systemctl enable --now phoebis`.
 
 The block below is the shipped `deploy/phoebis.service`, quoted whole:
@@ -244,7 +245,9 @@ that path instead, and the flag wins when both are given.
 
 `check-config` takes no lock, runs no migration and opens no socket. It reads the key file, the registry's canary, the
 registry's and the ledger's schema versions, each listener's certificate pair and, with a `features` block, the feature
-CA's two files read-only, so it is safe to run against a production file while the router is up. It prints, in order:
+CA's two files read-only, so it is safe to run against a production file while the router is up. The file's own check
+refuses two listeners on one address and an `admin.secret_env` that no environment can hold, so `check-config` and the
+start refuse such a file alike. It prints, in order:
 
 <!-- check-config: begin -->
 1. `{config path} is valid`
@@ -406,21 +409,24 @@ file out, and its flags, its lines and its refusals are on [Backup](operations.m
 
 ## Environment variables
 
-The bootstrap file names the admin secret's environment variable and never holds a secret. `phoebis` resolves it at
-startup and refuses to start when it is unset or empty, with `environment variable {name} is unset or empty` and nothing
-else. A value shorter than 16 characters refuses with `environment variable {name} holds a secret shorter than 16
-characters`, the example file's own placeholder refuses with `environment variable {name} still holds the example
-placeholder`, and a value with a character outside printable ASCII or a leading or trailing space refuses with
-`environment variable {name} holds a secret outside the allowed shape (printable ASCII, no surrounding spaces)`.
+The bootstrap file names the admin secret's environment variable and never holds a secret. The load of the file refuses
+a name that no environment can hold, an empty one or one with `=` or a NUL byte, with `admin.secret_env is no name of an
+environment variable: it is empty or holds an equals sign or a NUL byte`, which prints no part of the name. `phoebis`
+resolves any other name at startup and refuses to start when it is unset or empty, with `environment variable {name} is
+unset or empty` and nothing else. A value shorter than 16 characters refuses with `environment variable {name} holds a
+secret shorter than 16 characters`, the example file's own placeholder refuses with `environment variable {name} still
+holds the example placeholder`, and a value with a character outside printable ASCII or a leading or trailing space
+refuses with `environment variable {name} holds a secret outside the allowed shape (printable ASCII, no surrounding
+spaces)`.
 
 | Variable | Named by | Holds |
 | --- | --- | --- |
 | `PHOEBIS_CONFIG` | `phoebis` itself, when `--config` is absent | The path of the bootstrap file. |
 | `PHOEBIS_ADMIN_SECRET` | `admin.secret_env` | The admin login, which reaches every admin route. |
 
-Pick your own name: `PHOEBIS_ADMIN_SECRET` is the example file's, and `init --secret-env` writes another. `RUST_LOG`
-sets the log filter and defaults to `info`. Nothing else is named here: an account's upstream credential and the keys
-downstream clients present belong to the registry, not the bootstrap file.
+Pick your own name, one with no `=` and no NUL byte: `PHOEBIS_ADMIN_SECRET` is the example file's, and `init
+--secret-env` writes another. `RUST_LOG` sets the log filter and defaults to `info`. Nothing else is named here: an
+account's upstream credential and the keys downstream clients present belong to the registry, not the bootstrap file.
 
 `init --env-file` writes the file the service reads with a generated secret, and without it `init` prints the secret
 once.
@@ -547,9 +553,11 @@ its last read, across a restart, until a secret rotation or a logout of a kept l
 
 Refused with:
 
-- `listen`: a YAML error
-- `secret_env`: `environment variable {name} is unset or empty`, and the lines for a value shorter than 16
-  characters, the example file's placeholder or another shape ([environment variables](#environment-variables))
+- `listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener names it too,
+  unless its port is 0
+- `secret_env`: `admin.secret_env is no name of an environment variable: it is empty or holds an equals sign or a NUL
+  byte`, `environment variable {name} is unset or empty`, and the lines for a value shorter than 16 characters, the
+  example file's placeholder or another shape ([environment variables](#environment-variables))
 - `tls`: `admin.tls: must be a mapping with cert_file and key_file` under `the configuration is not valid YAML` for a
   word in the key's place, the key with nothing beneath it, a third key, a repeated key, or a mapping that lacks one
   of the two ([TLS on the listeners](#tls-on-the-listeners))
@@ -587,7 +595,8 @@ Refused with:
 
 - `features`: `features: must be a mapping with listen` under `the configuration is not valid YAML` for the key with
   nothing beneath it or a word in its place
-- `listen`: a YAML error
+- `listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener names it too,
+  unless its port is 0
 
 ### keepalive
 
@@ -603,7 +612,8 @@ Four probes run at once, and that count is not a key.
 
 ### proxy
 
-Required: `listen`, a socket address, refused with a YAML error. `tls` names what the listener serves
+Required: `listen`, a socket address, refused with a YAML error, and with `{key} and {key} name one address, {address}`
+where another listener names it too, unless its port is 0. `tls` names what the listener serves
 ([TLS on the listeners](#tls-on-the-listeners)). Four keys bound the request bodies the proxy holds,
 `sign_cch_placeholder` decides whether a restored billing placeholder is signed, and `upstream_gzip` how the edited body
 leaves toward the upstream. All six are tunable in the file for power users and have no console control.
@@ -737,7 +747,8 @@ Refused with:
 - `body_capture_max_hours`: `stats.body_capture_max_hours must be between 1 and 168, not {value}`
 - `ledger_path`: `stats.ledger_path {path} must name a database file inside a directory`, and
   `stats.ledger_path and storage.path must name different files, not {path}` when the two paths match
-- `metrics_listen`: a YAML error
+- `metrics_listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener names it
+  too, unless its port is 0. Where the file names no `metrics_listen`, the compare reads the default.
 - `retention_days`: nothing
 - `rollup_retention_days`: `stats.rollup_retention_days must be 0 or at least stats.retention_days
   ({retention_days}), not {value}`

@@ -56,7 +56,7 @@ outside its bound gets:
 | Field | Default | Bound |
 | --- | --- | --- |
 | `id` | required | a slug: `id must match [a-z0-9][a-z0-9-]{0,63}`, and with `label`: `id and label are required` |
-| `label` | required | none |
+| `label` | required | at most 256 bytes: `label is at most 256 bytes` |
 | `enabled` | `true` | `true` or `false` |
 | `strategy` | `pace` | `pace`, `priority` or `round_robin`: `strategy must be pace, priority, or round_robin`. See below |
 | `prefer_subscription` | `true` | `true` or `false`. See below |

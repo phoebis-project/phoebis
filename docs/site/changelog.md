@@ -219,6 +219,11 @@ the first release, 0.1.0.
 - On a Linux host, a hold on an account's usage reads ends on time behind a suspend of the host. The release 0.2.0 ran
   the hold on a clock that stops while the host is suspended, so a hold that was running at a suspend ended later by the
   time that the host slept.
+- A pool's label past 256 bytes answers `400`, as an account's and a key's does. A pool that holds a longer label keeps
+  it until a save names the label, which each save of the console does, and that save needs a shorter one.
+  `check-config` refuses a configuration file that names one address for two listeners or an `admin.secret_env` that is
+  no name of an environment variable (an empty name, or one with `=` or a NUL byte). The releases 0.1.0 and 0.2.0
+  printed such a file as valid and failed at the start. Each other command that loads the file refuses it too.
 
 ## 0.2.0
 

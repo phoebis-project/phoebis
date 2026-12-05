@@ -4087,6 +4087,33 @@ async fn a_label_or_notes_past_256_bytes_is_refused_naming_the_field() {
 }
 
 #[tokio::test]
+async fn a_pool_label_past_256_bytes_answers_400() {
+    let (app, _up) = common::admin_app().await;
+    let cookie = login(&app, "admin-secret").await;
+    let long = "x".repeat(257);
+    let edge = "x".repeat(256);
+    let refused = post(
+        &app,
+        "/admin/pools",
+        &format!(r#"{{"id":"main","label":"{long}"}}"#),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(refused.status(), 400);
+    // The same id again: a refused create that had written its pool would answer this one `409`.
+    let created = post(
+        &app,
+        "/admin/pools",
+        &format!(r#"{{"id":"main","label":"{edge}"}}"#),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(created.status(), 201, "256 bytes is within the bound");
+    let listed = json(get(&app, "/admin/pools", Some(&cookie)).await).await;
+    assert_eq!(listed["pools"][0]["label"], edge.as_str());
+}
+
+#[tokio::test]
 async fn listing_three_pools_reads_the_registry_once() {
     let (app, _up, store, _router) = common::admin_parts().await;
     let cookie = login(&app, "admin-secret").await;
