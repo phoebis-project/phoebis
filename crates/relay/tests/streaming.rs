@@ -488,7 +488,8 @@ async fn keep_alive_reuses_the_upstream_connection() {
         },
     }])
     .await;
-    // The relay's own count, since the fake's accepts would count a connect another process on the host opened.
+    // The connection of each recorded request, since the fake's accepts would count a connect another process on
+    // the host opened.
     let h = common::one_account_harness(
         phoebis_store::AccountKind::Oauth,
         &up,
@@ -506,9 +507,10 @@ async fn keep_alive_reuses_the_upstream_connection() {
         // A connection returns to the pool only once its body has been read to the end.
         resp.into_body().collect().await.unwrap();
     }
+    let requests = up.requests();
     assert_eq!(
-        h.relay.connections_opened(),
-        1,
+        [requests[1].connection, requests[2].connection],
+        [requests[0].connection; 2],
         "three requests, one upstream connection"
     );
     up.shutdown().await;
@@ -683,7 +685,8 @@ async fn a_dead_pooled_connection_is_discarded_rather_than_handed_out() {
         },
     }])
     .await;
-    // The relay's own count, since the fake's accepts would count a connect another process on the host opened.
+    // The connection of each recorded request, since the fake's accepts would count a connect another process on
+    // the host opened.
     let h = common::one_account_harness(
         phoebis_store::AccountKind::Oauth,
         &up,
@@ -699,11 +702,6 @@ async fn a_dead_pooled_connection_is_discarded_rather_than_handed_out() {
     assert_eq!(first.status(), 200);
     // A connection returns to the pool only once its body has been read to the end.
     first.into_body().collect().await.unwrap();
-    assert_eq!(
-        h.relay.connections_opened(),
-        1,
-        "the first request opened one connection"
-    );
     up.close_idle_and_wait().await;
     let second = h
         .app
@@ -722,9 +720,9 @@ async fn a_dead_pooled_connection_is_discarded_rather_than_handed_out() {
         2,
         "the dead pooled connection carried nothing, so the upstream saw the second request once"
     );
-    assert_eq!(
-        h.relay.connections_opened(),
-        2,
+    let requests = up.requests();
+    assert_ne!(
+        requests[1].connection, requests[0].connection,
         "the pool opened a connection rather than handing out the dead one"
     );
     up.shutdown().await;

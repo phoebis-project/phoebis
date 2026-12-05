@@ -326,9 +326,6 @@ pub struct Relay {
     pub(crate) bus: Option<Bus>,
     catalog: Arc<CatalogService>,
     pub(crate) clock: Clock,
-    /// The connections the pool opened for this relay's checkouts, as against the idle ones it reused.
-    #[cfg(feature = "debug-hooks")]
-    connections_opened: std::sync::atomic::AtomicUsize,
     /// The issuer of each fallback credit token a refusal carried, by the token's digest, which places the next body
     /// carrying the token on the account whose organization takes it.
     credits: Arc<CreditStore>,
@@ -422,8 +419,6 @@ impl Relay {
             bus: None,
             catalog,
             clock,
-            #[cfg(feature = "debug-hooks")]
-            connections_opened: std::sync::atomic::AtomicUsize::new(0),
             credits: Arc::new(CreditStore::new()),
             #[cfg(feature = "debug-hooks")]
             decoders_built: Arc::default(),
@@ -460,19 +455,6 @@ impl Relay {
     #[cfg(feature = "debug-hooks")]
     pub fn heads_pending(&self) -> usize {
         self.heads.lock().expect(HEADS_POISONED).len()
-    }
-
-    /// The connections the relay opened fresh (a checkout the pool did not reuse), for a test that counts them
-    /// without reading the fake upstream's accepts.
-    #[cfg(feature = "debug-hooks")]
-    pub fn connections_opened(&self) -> usize {
-        self.connections_opened.load(Ordering::Relaxed)
-    }
-
-    /// Counts a checkout the pool answered with a connection it opened, which the test hooks alone read.
-    pub(crate) fn note_opened(&self) {
-        #[cfg(feature = "debug-hooks")]
-        self.connections_opened.fetch_add(1, Ordering::Relaxed);
     }
 
     /// A decoder for the relay's own read of a response body, the hold's inspection copy.

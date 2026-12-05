@@ -79,14 +79,11 @@ pub(crate) async fn attempt(
     let sending = AtomicBool::new(false);
     let once = async {
         let checkout = async {
-            let (conn, reused) = if fresh {
+            let (conn, _) = if fresh {
                 (checkout_fresh(&relay.pool, key).await?, false)
             } else {
                 relay.pool.checkout(key).await.map_err(not_checked_out)?
             };
-            if !reused {
-                relay.note_opened();
-            }
             Ok::<_, AttemptFailure>(conn)
         };
         // The connect and the handshake have their own bound: a stalled handshake would otherwise wait out the
