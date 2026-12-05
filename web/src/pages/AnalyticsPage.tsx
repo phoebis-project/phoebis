@@ -454,8 +454,7 @@ export function AnalyticsPage() {
   // under every position, the whole included: a breakdown that does not count probes drops a group of plan probes alone
   // and keeps a billed probe's dollars, even in a group with no request, whether a dollar side dropped the group's real
   // rows or the group is probe-only in the whole (the probe kind, an idle account over a short range), and the three
-  // positions add up only when all three keep it. So this breakdown answers them, with no funding under the whole. With
-  // the toggle on the page's own breakdown counts the probes, and under the whole it answers them in this one's place.
+  // positions add up only when all three keep it. So this breakdown answers them, with no funding under the whole.
   const warming = sessionId === null && tab === 'cache-warming';
   // With the toggle on and no dollar side the tab's breakdown and series would repeat the page's own requests, so the
   // tab reads the page's answers, as its third read does.
@@ -598,7 +597,8 @@ export function AnalyticsPage() {
     return partialEndsOf(ends.map((p) => ({ at: Date.parse(p.at) })), { fromMs: read.fromMs, toMs: read.endMs }, read.readAt, true);
   };
   // In a session view the Cache warming tab's empty sentence counts the probes that the tab's table and totals count.
-  const groups = useMemo(() => (stale ? [] : sessionId === null ? (breakdown.data ?? []) : foldGroups(kept, groupBy, tab === 'cache-warming' ? warmingFoldOptions : foldOptions, latest)), [stale, sessionId, breakdown.data, kept, groupBy, tab, warmingFoldOptions, foldOptions, latest]);
+  const groupOptions = tab === 'cache-warming' ? warmingFoldOptions : foldOptions;
+  const groups = useMemo(() => (stale ? [] : sessionId === null ? (breakdown.data ?? []) : foldGroups(kept, groupBy, groupOptions, latest)), [stale, sessionId, breakdown.data, kept, groupBy, groupOptions, latest]);
   // Every group table but Traffic leaves out a group of refused requests alone.
   const requestGroups = useMemo(() => groups.filter(countsRequest), [groups]);
   const byPoolAnswer = byPool.current;
