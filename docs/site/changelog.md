@@ -156,6 +156,11 @@ the first release, 0.1.0.
   the pin's last use, and 0.2.0 refused it under the overage policies `never` and `prefer_plan` where that week or a
   shared window was spent. An advisor result beside a file, a container or another server tool's result still holds its
   request on its account.
+- A request whose caller leaves while the ledger's queue is full is recorded with each of its facts, and its row reads
+  `canceled` with `client_gone`. The releases 0.1.0 and 0.2.0 lost the fact that waited for the queue, and where that
+  was the request's first fact, they recorded no row for it. A full ledger queue also no longer delays a fact's copy to
+  the other readers of the router's bus. The relay still waits for the ledger's room before it publishes the request's
+  next fact.
 
 ## 0.2.0
 

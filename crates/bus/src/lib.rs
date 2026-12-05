@@ -144,11 +144,12 @@ impl Bus {
 
     /// Waits for capacity on a durable slot: the four facts a request is accounted by must all land there, or
     /// the row for it can never be written. A best-effort slot takes the fact as `publish` takes a chunk, so
-    /// only a durable consumer can hold the relay at a fact. A chunk keeps `publish`, since a stream may
+    /// only a durable consumer can hold the relay at a fact. The best-effort slots take their copies first, so a
+    /// durable consumer that is behind delays no other reader. A chunk keeps `publish`, since a stream may
     /// outrun a consumer and a lost chunk is recorded as a truncated capture rather than a lost request.
     pub async fn publish_fact(&self, event: Event) {
         // Cloned out of the lock, so no await holds it.
-        let slots: Vec<Slot> = self
+        let mut slots: Vec<Slot> = self
             .slots
             .lock()
             .expect(LOCK_POISONED)
@@ -156,12 +157,14 @@ impl Bus {
             .filter(|slot| slot.reads(&event))
             .cloned()
             .collect();
+        // The best-effort slots ahead of the durable ones. The sort is stable, so each keeps its registration order.
+        slots.sort_by_key(|slot| slot.delivery == Delivery::Durable);
         let Some(last) = slots.len().checked_sub(1) else {
             return;
         };
         let mut event = Some(event);
         let mut closed = Vec::new();
-        for (at, slot) in slots.iter().enumerate() {
+        for (at, slot) in slots.into_iter().enumerate() {
             let copy = if at == last {
                 event.take()
             } else {
@@ -170,17 +173,18 @@ impl Bus {
             .expect(EVENT_TAKEN);
             let gone = match slot.delivery {
                 Delivery::Durable => slot.events.send(copy).await.is_err(),
-                Delivery::BestEffort => !offer(slot, copy),
+                Delivery::BestEffort => !offer(&slot, copy),
             };
             if gone {
-                closed.push(slot.name);
+                closed.push(slot.events);
             }
         }
         if !closed.is_empty() {
+            // By the channel, so a subscriber registered again under a closed slot's name keeps its slot.
             self.slots
                 .lock()
                 .expect(LOCK_POISONED)
-                .retain(|slot| !closed.contains(&slot.name));
+                .retain(|slot| !closed.iter().any(|gone| gone.same_channel(&slot.events)));
         }
     }
 }
@@ -447,8 +451,8 @@ mod tests {
             let bus = bus.clone();
             async move { bus.publish_fact(observed("r_fact")).await }
         });
-        // Slots are walked in subscribe order, so the sleeper's drop is counted before the durable send waits;
-        // the test yields until it reads, bounded, and sleeps nothing.
+        // The best-effort slots take their copies in the first walk, so the sleeper's drop is counted before the
+        // durable send waits. The test yields until it reads, bounded, and sleeps nothing.
         tokio::time::timeout(Duration::from_secs(1), async {
             while sleeper.stats.dropped.load(Ordering::SeqCst) == 0 {
                 tokio::task::yield_now().await;
@@ -466,6 +470,33 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_best_effort_subscriber_registered_behind_a_full_durable_one_gets_a_fact_before_the_durable_one_reads(
+    ) {
+        let bus = Bus::new();
+        let mut durable = bus.subscribe("durable", Delivery::Durable);
+        // Filled while it is the one slot, so the best-effort queue behind it starts empty.
+        for i in 0..QUEUE_DEPTH {
+            bus.publish(observed(&format!("r{i}")));
+        }
+        let mut best_effort = bus.subscribe("best_effort", Delivery::BestEffort);
+        let publishing = bus.publish_fact(observed("r_fact"));
+        tokio::pin!(publishing);
+        assert!(
+            publishing.as_mut().now_or_never().is_none(),
+            "the durable send waits for room"
+        );
+        assert_eq!(
+            drained(&mut best_effort),
+            ["r_fact"],
+            "the best-effort copy lands while the durable send waits"
+        );
+        durable.events.recv().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), publishing)
+            .await
+            .expect("the freed room lets the durable send land");
     }
 
     #[tokio::test]

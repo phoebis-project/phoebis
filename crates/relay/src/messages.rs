@@ -18,7 +18,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, head, post};
 use axum::{Json, Router};
 use bytes::Bytes;
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, Shared};
+use futures::FutureExt;
 use phoebis_bus::{
     AccountSelected, AttemptOutcome, AutoMode, Bus, Classifier, ClientFacts, CooldownSet,
     DiagnosticsSource, Event, Fork, GuardrailMatch, Interruption, Kind, Origin, Outcome,
@@ -373,6 +374,8 @@ const SECRETS_POISONED: &str = "relay secret cache mutex poisoned by a prior pan
 
 const COMPLETION_POISONED: &str = "completion lock poisoned";
 
+const LAST_FACT_POISONED: &str = "last fact lock poisoned";
+
 /// The components `/api/ready` names dead, read on every ask. A closure rather than the handles themselves, so
 /// the relay needs no dependency on the crate that composes them.
 pub type ReadinessSource = Arc<dyn Fn() -> Vec<&'static str> + Send + Sync>;
@@ -606,6 +609,10 @@ impl Relay {
     }
 }
 
+/// The end of a fact's task, which each waiter clones: the handler awaits it, and so does the task of the completion
+/// that the guard's drop publishes. A task that ended in a panic reads as ended.
+pub(crate) type FactLanded = Shared<BoxFuture<'static, ()>>;
+
 /// The bus-facing side of one request: the identity every event of the request carries, and the instant the
 /// timeline is measured from. Every method is a no-op without a bus.
 #[derive(Clone)]
@@ -631,6 +638,9 @@ pub(crate) struct Trace {
     /// The handler's armed guard. The handler's own trace holds the slot, and the stream body's copy is detached
     /// after the hand-off emptied it, so the handler future's drop is the guard's drop.
     completion: Arc<Mutex<Option<CompletionGuard>>>,
+    /// The end of the request's last fact handed to a task, which the guard's completion waits for. The detached clones
+    /// share it too: the guard detaches its trace at the arming, ahead of the selection's and the head's facts.
+    last_fact: Arc<Mutex<Option<FactLanded>>>,
     /// The relay's shutdown mark, which the stream body and the guard read when they book the end.
     pub shutdown_mark: Option<ShutdownMark>,
 }
@@ -674,12 +684,45 @@ impl Trace {
         }
     }
 
+    /// `publish_fact` for one of the three facts ahead of the completion, whose wait is the answer. The publish is
+    /// polled once in place, and a fact that lands there takes no task. The wait runs on a task under `bodies`, so a
+    /// caller that leaves during it drops no fact. That task's end is the request's last fact, which the guard's
+    /// completion waits for. A refusal's facts while the ledger is behind take no task.
+    fn hand_fact(&self, event: Event) -> impl std::future::Future<Output = ()> {
+        let landed = self.bus.as_ref().and_then(|bus| {
+            if self.facts_best_effort.load(Ordering::Relaxed) {
+                bus.publish(event);
+                return None;
+            }
+            let bus = bus.clone();
+            // The publish holds the bus and the event alone: a task that held a clone of the trace would hold the
+            // guard's slot, so the guard would not drop with a caller that leaves.
+            let mut publish = Box::pin(async move { bus.publish_fact(event).await });
+            // A fact that needs no wait lands in the handler's own order and costs no task.
+            if publish.as_mut().now_or_never().is_some() {
+                return None;
+            }
+            let landed = self.bodies.spawn(publish).map(|_| ()).boxed().shared();
+            *self.last_fact.lock().expect(LAST_FACT_POISONED) = Some(landed.clone());
+            Some(landed)
+        });
+        async move {
+            if let Some(landed) = landed {
+                landed.await;
+            }
+        }
+    }
+
+    fn last_fact(&self) -> Option<FactLanded> {
+        self.last_fact.lock().expect(LAST_FACT_POISONED).clone()
+    }
+
     fn facts_best_effort(&self) {
         self.facts_best_effort.store(true, Ordering::Relaxed);
     }
 
-    /// Called by `observed` right after it published the request's first fact. A second call keeps the guard
-    /// already armed, whose drop would otherwise publish a completion for a request still running.
+    /// Called by `observed` once the request's first fact is published or waits on its task. A second call keeps the
+    /// guard already armed, whose drop would otherwise publish a completion for a request still running.
     fn arm_completion(&self, key: Option<&ApiKeyRow>) {
         self.completion
             .lock()
@@ -747,7 +790,7 @@ impl Trace {
         if self.bus.is_none() {
             return;
         }
-        self.publish_fact(Event::RequestObserved(RequestObserved {
+        let landed = self.hand_fact(Event::RequestObserved(RequestObserved {
             request_id: self.request_id.clone(),
             origin: self.origin(),
             kind: self.kind,
@@ -794,10 +837,10 @@ impl Trace {
             received_at: self.received_at,
             fallback_digest: fallback_digest.as_ref().map(hex_of),
             cache_marker,
-        }))
-        .await;
+        }));
         // The assembler holds an entry for the request from this fact on, and only a completion closes it.
         self.arm_completion(key);
+        landed.await;
     }
 
     async fn selected(
@@ -809,7 +852,7 @@ impl Trace {
         cache_ttl_ms: Option<i64>,
     ) {
         let account = &selection.account;
-        self.publish_fact(Event::AccountSelected(AccountSelected {
+        let landed = self.hand_fact(Event::AccountSelected(AccountSelected {
             request_id: self.request_id.clone(),
             attempt,
             account_id: account.id.clone(),
@@ -827,8 +870,11 @@ impl Trace {
             previous_input_tokens: selection.previous_row.map(|row| row.input_tokens),
             entry_expired: selection.previous_row.map(|row| row.entry_expired),
             agent_released: selection.previous_row.map(|row| row.agent_released),
-        }))
-        .await;
+        }));
+        // Once the selection is published or waits on its task, so the completion of a caller that leaves during the
+        // wait names the attempt that the selection opens.
+        self.on_leg(attempt, &account.id);
+        landed.await;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -842,7 +888,7 @@ impl Trace {
         written_at: i64,
         observed_at: i64,
     ) {
-        self.publish_fact(Event::ResponseHead(BusHead {
+        self.hand_fact(Event::ResponseHead(BusHead {
             request_id: self.request_id.clone(),
             attempt,
             status: head.status,
@@ -930,7 +976,7 @@ impl Trace {
     }
 }
 
-/// Armed once the request's first fact opened the assembler's entry, disarmed by `Trace::complete` once its
+/// Armed once the request's first fact is published or waits on its task, disarmed by `Trace::complete` once its
 /// awaited publish returns or by the hand-off to the stream body, which completes on its own path. A drop while
 /// armed is a client that left, or the router's shutdown that cut it, before the completion landed: hyper dropped
 /// the handler future, or the keepalive dropped a probe's exchange at its deadline or its cancel, so the completion
@@ -943,9 +989,10 @@ struct CompletionGuard {
     /// outcome to read them from.
     key_id: Option<String>,
     pool_id: Option<String>,
-    /// The last leg a `Responding` named, `(attempt, account_id, judged)`, and `(0, None, None)` before the first,
-    /// `judged` being that leg's charge answer once the leg answers the client and `None` until then. A client that
-    /// leaves between legs or during the `selected` fact's await is completed on it.
+    /// The last leg whose selection was published or waits on its task, `(attempt, account_id, judged)`, and
+    /// `(0, None, None)` before the first, `judged` being that leg's charge answer once the leg answers the client and
+    /// `None` until then. A client that leaves between legs is completed on it, and so is one that leaves during the
+    /// selection's wait, on the attempt that the selection opens.
     leg: (u8, Option<String>, Option<JudgedCharge>),
     armed: bool,
 }
@@ -1028,20 +1075,30 @@ impl Drop for CompletionGuard {
             bus,
             event,
             self.trace.facts_best_effort.load(Ordering::Relaxed),
+            self.trace.last_fact(),
         );
     }
 }
 
 /// Publishes `event` from a `Drop`, which cannot await. A stream's last poll that awaited the publish would lose the
 /// event with a caller that leaves during the wait, so with a runtime current a task on it publishes under `bodies`,
-/// the body tracker the shutdown drains. The task takes the bus's counted drop for a `best_effort` fact and waits for
-/// the bus's capacity for any other. With no runtime current the fact takes the counted drop, as for an owner dropped
-/// outside one.
-pub(crate) fn publish_from_drop(bodies: &TaskTracker, bus: Bus, event: Event, best_effort: bool) {
+/// the body tracker the shutdown drains. The task first waits for the request's last fact, so the completion never
+/// overtakes it. The task takes the bus's counted drop for a `best_effort` fact and waits for the bus's capacity for
+/// any other. With no runtime current the fact takes the counted drop, as for an owner dropped outside one.
+pub(crate) fn publish_from_drop(
+    bodies: &TaskTracker,
+    bus: Bus,
+    event: Event,
+    best_effort: bool,
+    last_fact: Option<FactLanded>,
+) {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => {
             bodies.spawn_on(
                 async move {
+                    if let Some(last_fact) = last_fact {
+                        last_fact.await;
+                    }
                     if best_effort {
                         bus.publish(event);
                     } else {
@@ -1465,6 +1522,7 @@ impl Relay {
             clock: self.clock.clone(),
             bodies: self.bodies.clone(),
             completion: Arc::new(Mutex::new(None)),
+            last_fact: Arc::new(Mutex::new(None)),
             shutdown_mark: self.shutdown_mark.clone(),
         };
         let (parts, body) = request.into_parts();
@@ -2957,8 +3015,6 @@ impl Relay {
                 lists_beta(&head.headers, Injected::ThinkingBindingBeta.wire_name()),
                 head.injected.contains(&Injected::ThinkingBindingBeta),
             );
-            // After the selection's fact, so a client that leaves from here completes an attempt the ledger holds.
-            admitted.trace.on_leg(*attempt, &account.id);
             let responding = Responding {
                 account,
                 admitted,

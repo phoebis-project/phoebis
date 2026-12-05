@@ -655,7 +655,7 @@ impl Open {
             return;
         };
         let event = call.ended(end, clock());
-        publish_from_drop(&bodies, bus, event, false);
+        publish_from_drop(&bodies, bus, event, false, None);
     }
 }
 

@@ -1944,6 +1944,148 @@ async fn a_subscriber_that_never_reads_drops_chunks_but_the_completion_waits_for
     up.shutdown().await;
 }
 
+/// A chunk of no request under test, which takes a place in a queue ahead of the request's facts.
+fn filler(index: u32) -> Event {
+    Event::ResponseChunk(ResponseChunk {
+        request_id: "filler".into(),
+        attempt: 1,
+        index,
+        body: bytes::Bytes::new(),
+        phase: None,
+    })
+}
+
+/// The first event that `sub` reads and `pick` takes, each read bounded. A best-effort subscriber behind the durable
+/// one reads a fact while the relay still waits on that fact's durable send.
+async fn next_read<T>(sub: &mut Subscriber, pick: impl Fn(Event) -> Option<T>) -> T {
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(2), sub.events.recv())
+            .await
+            .expect("the best-effort subscriber reads the fact while its durable send waits")
+            .expect("the bus stays open");
+        if let Some(picked) = pick(event) {
+            return picked;
+        }
+    }
+}
+
+/// The events of `request_id` that `sub` reads, in order, up to its completion and past the queue's other events. A
+/// read that waits past its bound ends the list, so a fact that never lands shows as a short list.
+async fn request_events(sub: &mut Subscriber, request_id: &str) -> Vec<Event> {
+    let mut events = Vec::new();
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_secs(2), sub.events.recv()).await
+    {
+        if event.request_id() != request_id {
+            continue;
+        }
+        let complete = matches!(event, Event::RequestComplete(_));
+        events.push(event);
+        if complete {
+            break;
+        }
+    }
+    events
+}
+
+/// The kind of each lifecycle event, in order.
+fn kinds(events: &[Event]) -> Vec<&'static str> {
+    events
+        .iter()
+        .map(|event| match event {
+            Event::RequestObserved(_) => "observed",
+            Event::AccountSelected(_) => "selected",
+            Event::ResponseHead(_) => "head",
+            Event::RequestComplete(_) => "complete",
+            _ => "other",
+        })
+        .collect()
+}
+
+/// The durable queue is full when the request's first fact goes out, and the caller leaves while that fact waits for
+/// room.
+#[tokio::test]
+async fn a_request_whose_caller_leaves_while_the_durable_queue_is_full_still_files_its_observed_fact_ahead_of_its_completion(
+) {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: json_200(),
+    }])
+    .await;
+    let bus = Bus::new();
+    let mut durable = bus.subscribe("durable", Delivery::Durable);
+    for index in 0..phoebis_bus::QUEUE_DEPTH as u32 {
+        bus.publish(filler(index));
+    }
+    let mut signal = bus.subscribe("signal", Delivery::BestEffort);
+    let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
+    let app = h.app.clone();
+    let request = tokio::spawn(async move {
+        app.oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+            .await
+            .unwrap()
+    });
+    let request_id = next_read(&mut signal, |event| match event {
+        Event::RequestObserved(observed) => Some(observed.request_id),
+        _ => None,
+    })
+    .await;
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    assert_eq!(
+        kinds(&request_events(&mut durable, &request_id).await),
+        ["observed", "complete"],
+        "the observed fact lands once the queue has room, and the completion behind it"
+    );
+    up.shutdown().await;
+}
+
+/// The durable queue takes the request's observed fact and is full at its selection, and the caller leaves while the
+/// selection waits for room.
+#[tokio::test]
+async fn a_caller_that_leaves_while_the_selection_waits_completes_on_the_selections_attempt() {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: json_200(),
+    }])
+    .await;
+    let bus = Bus::new();
+    let mut durable = bus.subscribe("durable", Delivery::Durable);
+    for index in 0..phoebis_bus::QUEUE_DEPTH as u32 - 1 {
+        bus.publish(filler(index));
+    }
+    let mut signal = bus.subscribe("signal", Delivery::BestEffort);
+    let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
+    let app = h.app.clone();
+    let request = tokio::spawn(async move {
+        app.oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+            .await
+            .unwrap()
+    });
+    let request_id = next_read(&mut signal, |event| match event {
+        Event::AccountSelected(selected) => Some(selected.request_id),
+        _ => None,
+    })
+    .await;
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    let events = request_events(&mut durable, &request_id).await;
+    let [Event::RequestObserved(_), Event::AccountSelected(_), Event::RequestComplete(complete)] =
+        events.as_slice()
+    else {
+        panic!(
+            "the observed fact, the selection and the completion, in order: {:?}",
+            kinds(&events)
+        );
+    };
+    assert_eq!(
+        (complete.attempt, complete.account_id.as_deref()),
+        (1, Some("a")),
+        "the completion names the attempt that the selection opened"
+    );
+    up.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_buffered_body_that_does_not_decode_answers_502_upstream_undecodable_and_publishes_no_chunk(
 ) {
