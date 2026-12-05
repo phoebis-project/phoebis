@@ -4602,7 +4602,12 @@ async fn a_key_write_whose_client_left_during_its_store_call_still_reloads_the_r
     until_parked(|| hold.is_parked()).await;
     // A client that closes its connection drops the handler's future where it waits, as the abort does here.
     edit.abort();
-    assert!(edit.await.unwrap_err().is_cancelled());
+    // Bounded, since a store call on the handler's own task cannot be aborted while the write is parked.
+    let ended = tokio::time::timeout(Duration::from_secs(5), edit).await;
+    assert!(ended
+        .expect("the aborted edit never ended")
+        .unwrap_err()
+        .is_cancelled());
     hold.release();
     fake_upstream::wait_for(Duration::from_secs(5), || {
         (!store.api_key("desktop").unwrap().unwrap().enabled).then_some(())

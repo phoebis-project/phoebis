@@ -422,7 +422,7 @@ pub(crate) async fn patch(
             Err(error) => return account_write_failure(error),
         }
     } else {
-        // No write stands behind this reload, so a client that leaves ahead of it cuts nothing.
+        // This path writes nothing, so a client that leaves before the reload starts leaves no commit unpublished.
         state.start_reload()
     };
     if let Err(refusal) = reload_or_refuse(reload).await {
