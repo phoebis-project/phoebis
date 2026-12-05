@@ -10,6 +10,7 @@ use phoebis_oauth::{Clock, CredentialManager};
 use phoebis_profile::catalog::{MODELS_TARGET, MODELS_USER_AGENT};
 pub use phoebis_routing::listing::CatalogRow;
 use phoebis_routing::listing::{snapshot_date, undated, undated_id};
+use phoebis_routing::pattern::MAX_NAME_CHARS;
 use phoebis_routing::RouterHandle;
 use phoebis_store::{AccountKind, AccountRow, AccountState, Secret, Store, StoreError};
 use phoebis_transport::decode::{decoder, encoding};
@@ -906,7 +907,12 @@ fn parse_models(body: &[u8]) -> Result<Vec<CatalogRow>, DiscoveryError> {
     let models = data
         .iter()
         .filter_map(|entry| {
-            let id = entry.get("id")?.as_str()?.to_string();
+            // A longer id would become a canonical name that the model rules' matcher declines to walk.
+            let id = entry
+                .get("id")?
+                .as_str()
+                .filter(|id| id.chars().count() <= MAX_NAME_CHARS)?
+                .to_string();
             let display_name = entry
                 .get("display_name")
                 .and_then(|v| v.as_str())
@@ -1052,6 +1058,16 @@ mod tests {
             levels("unsupported_listed").is_empty(),
             "an effort object marked unsupported lists no level"
         );
+    }
+
+    #[test]
+    fn a_listing_row_whose_id_passes_256_characters_is_dropped_and_one_of_256_is_kept() {
+        let kept = "a".repeat(256);
+        let dropped = "b".repeat(257);
+        let body = serde_json::json!({ "data": [{ "id": kept }, { "id": dropped }] });
+        let models = parse_models(body.to_string().as_bytes()).unwrap();
+        let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec![kept.as_str()]);
     }
 
     #[test]

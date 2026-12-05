@@ -306,8 +306,9 @@ A pool and a key each hold one ordered list of rules, and a request's model is j
 the key's own entries first, then the pool's when the key's `model_rules_mode` is `extend` (the default), or the key's
 own entries alone under `replace`. Evaluation runs top to bottom and the first matching entry decides: a plain entry
 allows the model, a `not` entry denies it, and a model no entry matches is allowed. Both lists start empty, so nothing
-is excluded until an operator writes an entry. The list is first-match-wins and nothing else, so an allowlist is a list
-that names what it allows and ends in a catch-all denial:
+is excluded until an operator writes an entry. A model whose canonical id is longer than 256 characters is refused under
+each list, an empty one included, since no entry is matched against a name that long. The list is first-match-wins and
+nothing else, so an allowlist is a list that names what it allows and ends in a catch-all denial:
 
 - `[claude-opus-5, NOT *]` allows the one model and blocks the rest.
 - `[NOT *]` alone blocks everything.

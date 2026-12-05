@@ -257,6 +257,9 @@ the first release, 0.1.0.
   certificate that the router issues. A file that the router made passes. An operator whose start is refused removes
   both CA files, so that the next start makes a new CA, and gives each user the new fingerprint for
   `PHOEBIS_FEATURE_CA_SHA256`.
+- A model id of more than 256 characters in an upstream's listing leaves the router's listing, and the model rules of a
+  key and a pool refuse a model name that long. The releases 0.1.0 and 0.2.0 listed such an id and allowed such a name
+  under each list of model rules. The upstream lists no id that long, so an operator has nothing to do.
 
 ## 0.2.0
 

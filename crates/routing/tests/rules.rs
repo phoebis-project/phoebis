@@ -58,6 +58,23 @@ fn first_match_wins_and_an_unmatched_name_is_allowed() {
 }
 
 #[test]
+fn a_name_past_256_characters_is_refused_under_a_list_that_allows_each_model() {
+    let each_model = ModelRule {
+        pattern: "*".to_string(),
+        not: false,
+    };
+    let processed = process(&[each_model], RulesMode::Extend, &[]);
+    assert!(
+        allows(&processed, &"a".repeat(256)),
+        "a name of 256 characters is matched by the plain entry"
+    );
+    assert!(
+        !allows(&processed, &"a".repeat(257)),
+        "a name of 257 characters is refused"
+    );
+}
+
+#[test]
 fn replace_drops_the_pools_list() {
     for case in group("replace_drops_the_pools_list") {
         assert_case(&case);
