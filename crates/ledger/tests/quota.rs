@@ -4096,10 +4096,12 @@ async fn a_head_naming_the_reset_alone_keeps_the_share_an_earlier_head_wrote_in_
 }
 
 /// The reset and its source of usage-based seat `a`'s spend window behind the start step, over a ledger that holds
-/// `rows` and a store whose clock stands at `created_at`, so the seat's row is created at that instant. No head reaches
-/// the router: the start's poll and profile read are the only upstream answers.
+/// `rows` and a store whose clock stands at `created_at`, so the seat's row is created at that instant, with the seat in
+/// `state` under `cause`. No head reaches the router: the start's poll and profile read are the only upstream answers.
 async fn spend_reset_behind_the_start(
     created_at: i64,
+    state: AccountState,
+    cause: StateCause,
     rows: &[phoebis_ledger::ExtraUsageSampleRecord],
 ) -> (i64, SpendResetSource) {
     let up = FakeUpstream::start(vec![usage_rule(), usage_based_seat_profile_rule()]).await;
@@ -4130,6 +4132,7 @@ async fn spend_reset_behind_the_start(
             },
         )
         .unwrap();
+    h.store.set_state("a", state, cause).unwrap();
     h.router.reload().await.unwrap();
     QuotaPoll {
         ledger: h.ledger.clone(),
@@ -4167,7 +4170,13 @@ async fn a_start_reads_a_seats_spend_reset_from_the_newest_stored_head_that_name
     };
     let poll = extra_row(900, SampleSource::Poll, 0.25);
     assert_eq!(
-        spend_reset_behind_the_start(100_000, &[older_head, newer_head, poll]).await,
+        spend_reset_behind_the_start(
+            100_000,
+            AccountState::Ready,
+            StateCause::Operator,
+            &[older_head, newer_head, poll],
+        )
+        .await,
         (6_000_000, SpendResetSource::Head),
         "the newer head's reset, read as a head named it"
     );
@@ -4183,8 +4192,42 @@ async fn a_sample_in_the_bucket_that_holds_the_accounts_creation_seeds_nothing()
         ..extra_row(600, SampleSource::Head, 0.2)
     };
     assert_eq!(
-        spend_reset_behind_the_start(700_000, &[earlier_holders_head]).await,
+        spend_reset_behind_the_start(
+            700_000,
+            AccountState::Ready,
+            StateCause::Operator,
+            &[earlier_holders_head],
+        )
+        .await,
         (2_678_400_000, SpendResetSource::Estimated),
         "the estimate, 00:00 UTC on 1970-02-01, the first of the month after the clock's"
+    );
+}
+
+#[tokio::test]
+async fn a_start_reads_the_spend_reset_of_a_seat_it_does_not_poll_from_the_newest_stored_head() {
+    // The seat is created at 100 s, in bucket 0, and a refresh that failed for good left it in `reauth_required`, which
+    // the start step does not poll. The ledger holds a head row in bucket 300 whose reset lies ahead, a newer head row
+    // in bucket 600 with another reset ahead and a still newer poll row in bucket 900 with none. Catches a seed that
+    // walks the polled accounts alone.
+    let older_head = phoebis_ledger::ExtraUsageSampleRecord {
+        overage_reset: Some(5_000_000),
+        ..extra_row(300, SampleSource::Head, 0.1)
+    };
+    let newer_head = phoebis_ledger::ExtraUsageSampleRecord {
+        overage_reset: Some(6_000_000),
+        ..extra_row(600, SampleSource::Head, 0.2)
+    };
+    let poll = extra_row(900, SampleSource::Poll, 0.25);
+    assert_eq!(
+        spend_reset_behind_the_start(
+            100_000,
+            AccountState::ReauthRequired,
+            StateCause::RefreshFailed,
+            &[older_head, newer_head, poll],
+        )
+        .await,
+        (6_000_000, SpendResetSource::Head),
+        "the newer head's reset, read as a head named it, with no poll of the seat"
     );
 }
