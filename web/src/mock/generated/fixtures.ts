@@ -1506,8 +1506,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "enabled": true,
           "canceled": false,
           "plan_ended_at": null,
-          "state": "funding_required",
-          "funding_retry_at": 1791721300000,
+          "state": "ready",
+          "funding_retry_at": null,
           "identity": {
             "email": "worn@example.invalid",
             "account_uuid": "00000000-0000-4000-8000-000000000019",
@@ -1522,7 +1522,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "quarantined": false
           },
           "lifecycle_generation": 1,
-          "revision": 4294967298,
+          "revision": 4294967297,
           "cooldowns": [],
           "overage": {
             "in_use": true,
@@ -1540,8 +1540,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "rate_limit_tier": "default_claude_max_20x"
           },
           "subscription": {
-            "plan": "max",
-            "tier": null,
+            "plan": "max_20x",
+            "tier": "default_claude_max_20x",
             "since": 1788000000000,
             "trial_ends_at": 1791980200000,
             "ends_at": null
@@ -1624,6 +1624,40 @@ export const FIXTURES: Record<string, Fixture> = {
               "rate_limited_in_a_row": 1
             }
           },
+          "usage_based": false,
+          "spend": null
+        },
+        {
+          "id": "zero-balance",
+          "companion_id": "3b873916",
+          "kind": "api_key",
+          "label": "Zero balance",
+          "enabled": true,
+          "canceled": false,
+          "plan_ended_at": null,
+          "state": "funding_required",
+          "funding_retry_at": 1791721300000,
+          "identity": null,
+          "credential": null,
+          "lifecycle_generation": 1,
+          "revision": 4294967299,
+          "cooldowns": [],
+          "overage": null,
+          "profile": null,
+          "subscription": null,
+          "windows": [],
+          "slow_down": null,
+          "fast_lane": null,
+          "feature_grants": null,
+          "limit_resets": null,
+          "extra_usage": null,
+          "pool": null,
+          "requests": {
+            "last_24h": 0,
+            "last_7d": 0,
+            "lifetime": 0
+          },
+          "usage": null,
           "usage_based": false,
           "spend": null
         }
@@ -10358,8 +10392,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "unit": "window_share",
           "usd": 0,
           "plan_usd": 0.000408,
-          "five_hour_share": null,
-          "seven_day_share": null,
+          "five_hour_share": 2.7e-7,
+          "seven_day_share": 7.2e-8,
           "model_week_share": null,
           "equivalent_by_tier": {
             "default_claude_ai": 7.2e-7,
@@ -17314,6 +17348,24 @@ export const FIXTURES: Record<string, Fixture> = {
           }
         },
         {
+          "kind": "funding_required",
+          "subject": {
+            "type": "account",
+            "id": "zero-balance",
+            "label": "Zero balance"
+          },
+          "link": {
+            "page": "accounts",
+            "id": "zero-balance"
+          },
+          "pools": [],
+          "since": 1791721000000,
+          "detail": {
+            "account": "zero-balance",
+            "label": "Zero balance"
+          }
+        },
+        {
           "kind": "feature_account_unavailable",
           "subject": {
             "type": "account",
@@ -20521,6 +20573,67 @@ export const FIXTURES: Record<string, Fixture> = {
       ]
     }
   },
+  "key_rotated": {
+    "route": "POST /admin/keys/wall/rotate",
+    "body": {
+      "id": "wall",
+      "label": "Wall",
+      "notes": "The hallway display",
+      "pool_id": "wake",
+      "enabled": true,
+      "revoked_at": null,
+      "expires_at": 1794313000000,
+      "model_rules": [],
+      "model_rules_mode": "extend",
+      "long_context_twins": true,
+      "companion_permissions": [
+        "allowance",
+        "keepalive"
+      ],
+      "body_capture_hours": 12,
+      "effective_body_capture_hours": 12,
+      "auto_mode_server": true,
+      "effective_auto_mode_server": true,
+      "feature_accounts": {
+        "artifacts": {
+          "mode": "inherit",
+          "account_id": null
+        },
+        "connectors": {
+          "mode": "inherit",
+          "account_id": null
+        }
+      },
+      "effective_feature_accounts": {
+        "artifacts": null,
+        "connectors": null
+      },
+      "prefix": "LIQiouKR",
+      "created_at": 1791721000000,
+      "updated_at": 1791721000001,
+      "revision": 6189767511105,
+      "rotated_at": 1791721000000,
+      "last_used_at": 1791720400000,
+      "retired_secret_last_used_at": null,
+      "sessions_on_retired_secret": 0,
+      "guardrails": [],
+      "pool_guardrails": [],
+      "usage_7d": {
+        "billed_usd": 0,
+        "cost_usd": 0,
+        "equivalent": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      "lifetime": {
+        "billed_usd": 0,
+        "cost_usd": 0,
+        "equivalent": 0,
+        "requests": 0
+      },
+      "secret": "phoebis-fixture"
+    }
+  },
   "keys": {
     "route": "GET /admin/keys",
     "body": {
@@ -22958,7 +23071,7 @@ export const FIXTURES: Record<string, Fixture> = {
             {
               "account_id": "worn-plan",
               "priority": 0,
-              "eligible": "unavailable",
+              "eligible": "budget",
               "regime_fits": [
                 {
                   "regime": null,
@@ -27035,7 +27148,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "cost_equivalent": null,
           "share_reason": null,
-          "tier": null,
+          "tier": "default_claude_max_20x",
           "phases": {
             "received_at": 1791548200000,
             "selected_at": 1791548200000,
@@ -27087,7 +27200,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "stop_reason": "stop_sequence",
                 "stop_sequence": "\n\nEND"
               },
-              "tier": null,
+              "tier": "default_claude_max_20x",
               "issued_digest": null
             }
           ],
@@ -27167,10 +27280,13 @@ export const FIXTURES: Record<string, Fixture> = {
             "web_search": 0
           },
           "cost_usd": 0.00355,
-          "cost_shares": {},
+          "cost_shares": {
+            "five_hour": 0.0000088125,
+            "seven_day": 0.00000235
+          },
           "cost_equivalent": 0.0000235,
           "share_reason": null,
-          "tier": null,
+          "tier": "default_claude_max_20x",
           "phases": {
             "received_at": 1791548199400,
             "selected_at": 1791548199400,
@@ -27222,7 +27338,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "stop_reason": "refusal",
                 "stop_sequence": null
               },
-              "tier": null,
+              "tier": "default_claude_max_20x",
               "issued_digest": null
             }
           ],
@@ -33763,7 +33879,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "id": 25,
           "at": 1791721000000,
           "kind": "account_state_changed",
-          "account_id": "worn-plan",
+          "account_id": "zero-balance",
           "key_id": null,
           "pool_id": null,
           "session_id": null,
@@ -37893,7 +38009,10 @@ export const FIXTURES: Record<string, Fixture> = {
               "billed_usd_by_account": {},
               "equivalent": 7.2e-7,
               "shares": {
-                "worn-plan": {}
+                "worn-plan": {
+                  "five_hour": 2.7e-7,
+                  "seven_day": 7.2e-8
+                }
               }
             }
           },
@@ -37985,7 +38104,10 @@ export const FIXTURES: Record<string, Fixture> = {
                   "billed_usd_by_account": {},
                   "equivalent": 7.2e-7,
                   "shares": {
-                    "worn-plan": {}
+                    "worn-plan": {
+                      "five_hour": 2.7e-7,
+                      "seven_day": 7.2e-8
+                    }
                   }
                 }
               }

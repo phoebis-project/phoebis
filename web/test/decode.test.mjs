@@ -1810,9 +1810,9 @@ test('the burn series decodes each point with its instant, both token sides, and
   const burn = d.decodeBurn(body);
   assert.equal(burn.bucketSeconds, 3_600);
   assert.equal(burn.points.length, body.points.length);
-  // The last point that burned a subscription's windows, so every field it is read against holds a value a misnamed
-  // field could not stand in for.
-  const at = body.points.findLastIndex((p) => p.five_hour_share !== null);
+  // The last point of `runway-plan` with a five-hour share, since that account's last priced point is a request with
+  // output tokens, so every field it is read against holds a value a misnamed field could not stand in for.
+  const at = body.points.findLastIndex((p) => p.group === 'runway-plan' && p.five_hour_share !== null);
   const [last, wire] = [burn.points[at], body.points[at]];
   assert.ok(
     wire.five_hour_share > 0 && wire.seven_day_share > 0 && wire.cached_tokens > 0 && wire.uncached_tokens > 0 && wire.tokens > wire.cached_tokens + wire.uncached_tokens,

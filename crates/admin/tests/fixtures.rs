@@ -491,8 +491,8 @@ async fn mirror_caught_up(parts: &common::Full, baseline: u64) {
     .await;
 }
 
-/// Waits until the ledger holds `count` events of `kind` whose `column` reads `value`. A write that lands its row on its
-/// own task, as the router's events and the mirror's rows do, is waited for before the next one, so the rows keep
+/// Waits until the ledger holds `count` events of `kind` whose `column` reads `value`. A write that lands its row on
+/// its own task, as the router's events and the mirror's rows do, is waited for before the next one, so the rows keep
 /// their order and their ids on every capture.
 async fn events_landed(parts: &common::Full, kind: &str, column: &str, value: &str, count: i64) {
     let query = format!("SELECT COUNT(*) FROM events WHERE kind = ?1 AND {column} = ?2");
@@ -659,9 +659,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
         )
         .unwrap();
     // `worn-plan`: a Max 20x account on its own token pair whose row carries the members no other account gives a
-    // value: a trial's end, a funding retry, an overage, a refresh's last instant and error, a poll's backoff and a
-    // blocked limit reset. Paired ahead of the router's start as `slowed-plan` is, so the mirror counts no pairing of it,
-    // and its id sorts after `usage-seat`, so the account list keeps its rows' places.
+    // value: a trial's end, an overage, a refresh's last instant and error, a poll's backoff and a blocked limit reset.
+    // Paired ahead of the router's start as `slowed-plan` is, so the mirror counts no pairing of it, and its id sorts
+    // after `usage-seat`, so the account list keeps its rows' places.
     store
         .insert_account(&AccountRow {
             label: "Worn plan".into(),
@@ -691,17 +691,30 @@ async fn every_route_is_captured_and_holds_its_shape() {
             },
         )
         .unwrap();
-    store.set_profile(
-        "worn-plan",
-        r#"{"account":{"uuid":"x","email":"worn@example.invalid","display_name":"Worn"},"organization":{"uuid":"y","name":"Worn Org","organization_type":"claude_max","billing_type":"stripe_subscription","rate_limit_tier":"default_claude_max_20x","has_extra_usage_enabled":true}}"#,
-        // No tier is stored, so the router prices no plan window of the account and its probe adds no point to the
-        // burn series, whose last subscription point a console case reads.
-        &SubscriptionRow {
-            tier: None,
-            since: Some(1_788_000_000_000),
-            trial_ends_at: Some(common::NOW + 3 * 86_400_000),
-        },
-    ).unwrap();
+    // The row comes from the document through the parser the pairing reads it with, so the two cannot part.
+    let worn_profile = phoebis_oauth::parse_profile(
+        br#"{"account":{"uuid":"x","email":"worn@example.invalid","display_name":"Worn"},"organization":{"uuid":"y","name":"Worn Org","organization_type":"claude_max","billing_type":"stripe_subscription","rate_limit_tier":"default_claude_max_20x","has_extra_usage_enabled":true,"subscription_created_at":"2026-08-29T10:40:00Z","claude_code_trial_ends_at":"2026-10-14T12:16:40Z"}}"#,
+    )
+    .unwrap();
+    store
+        .set_profile(
+            "worn-plan",
+            &worn_profile.raw.to_string(),
+            &worn_profile.subscription,
+        )
+        .unwrap();
+    // `zero-balance`: an API-key slot in no pool whose credit balance the upstream refuses below, so the account
+    // fixtures carry a funding retry, which the relay marks on an API-key account alone. Its id sorts after
+    // `worn-plan`, so the account list keeps its rows' places.
+    store
+        .insert_account(&AccountRow {
+            label: "Zero balance".into(),
+            ..AccountRow::for_tests("zero-balance", AccountKind::ApiKey)
+        })
+        .unwrap();
+    store
+        .set_api_key_secret("zero-balance", &Secret::new(common::API_KEY))
+        .unwrap();
     // `business` and `direct` read bound on `claude-fable-5`, the model of `s-dropped` and of no other pin, so that pin's
     // move to `direct` drops the thinking it holds of `business` and the pin fixtures carry a drop's size and cost, two
     // members that no other seed gives a value. Stored ahead of the router's start, which loads the pairs once.
@@ -1059,9 +1072,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
     assert_eq!(response.status(), 201, "the header guardrail is created");
     // The pool `wake` over `worn-plan` with the keepalive's two park bounds and a member's day budget beside a month's
     // that the member's overage below reaches, and its key `wall` with each member a key's create takes, so the pool,
-    // key and created key fixtures carry them. Its label sorts after Slowed's and the key's after Tablet's, so the lists
-    // keep their rows' places. The key is used, rotated, used under its retired secret and revoked, as the store writes
-    // each of the four when the relay authenticates a request and when the routes rotate and revoke.
+    // key and created key fixtures carry them. Its label sorts after Slowed's and the key's after Tablet's, so the
+    // lists keep their rows' places. The key is used, rotated, used under its retired secret and revoked, as the store
+    // writes each of the four when the relay authenticates a request and when the routes rotate and revoke.
     let response = post(app, "/admin/pools", r#"{"id":"wake","label":"Wake","strategy":"pace","members":[{"account_id":"worn-plan","priority":0,"budget_daily_usd":5.0,"budget_monthly_usd":0.001}],"keepalive":{"enabled":true,"max_parked_seconds":1800,"scheduled_horizon_seconds":900}}"#, Some(&cookie)).await;
     assert_eq!(response.status(), 201, "the pool wake is created");
     let wall = json(post(app, "/admin/keys", r#"{"id":"wall","label":"Wall","pool_id":"wake","notes":"The hallway display","expires_at":1794313000000,"body_capture_hours":12,"auto_mode_server":true}"#, Some(&cookie)).await).await;
@@ -1070,6 +1083,8 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .expect("a created key answers its secret once")
         .to_string();
     let wall_generation = parts.store.api_key("wall").unwrap().unwrap().created_at;
+    // The relay stamps a key's use at authentication, ahead of a request's first ledger record, so a request in flight
+    // leaves a key used with no request row.
     parts
         .store
         .touch_api_key("wall", now - 600_000, false, None)
@@ -1099,6 +1114,15 @@ async fn every_route_is_captured_and_holds_its_shape() {
         "key_created_full",
         "POST /admin/keys",
         wall_created,
+    );
+    // The rotation answers the created key's fields with the use before it and its own instant.
+    let mut wall_rotated = rotated.clone();
+    wall_rotated["secret"] = j!("phoebis-fixture");
+    hold(
+        &planted,
+        "key_rotated",
+        "POST /admin/keys/wall/rotate",
+        wall_rotated,
     );
     mirror_caught_up(&parts, baseline).await;
     // `worn-plan`'s reads, each answered by a rule of its own token: a usage body with each figure of the extra usage
@@ -1239,8 +1263,8 @@ async fn every_route_is_captured_and_holds_its_shape() {
     // on a background command and a scheduled wake, with the person seen at the terminal since, so the session fixtures
     // carry its presence, the recipe fixtures its park, and the engine's tick probes the turn's entry through the relay
     // ahead of its expiry. The turn and the probe run on a clock stepped back to their instants, and no admin route is
-    // asked while it stands. Its id sorts after `s9-quiet`, and it runs ahead of `worn-plan`'s overage and funding
-    // refusal, which would refuse the probe.
+    // asked while it stands. Its id sorts after `s9-quiet`, and it runs ahead of `worn-plan`'s refresh failure and
+    // overage below, so the probe finds the account as the turn left it.
     parts.up.add_credential_rule(
         worn_access_token,
         "/v1/messages",
@@ -1251,7 +1275,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
         },
     );
     // The probe runs a minute and forty seconds before the routing log's hour, since the relay names a relayed request
-    // by a random id that a decision row of the hour would carry into the capture.
+    // by a random id that a decision row of the hour would carry into the capture. For the same reason no tick runs
+    // once the clock is back at the capture's instant: it would probe the parked recipe again inside the hour, so the
+    // recipe stands retained past its next probe.
     let wake_probe_at = now - 3_700_000;
     let wake_turn_at = wake_probe_at - 250_000;
     parts
@@ -1453,9 +1479,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
     parts
         .clock_cell
         .store(wake_probe_at, std::sync::atomic::Ordering::SeqCst);
-    // The tick finds the turn's entry due and probes it through the relay, and the seed goes on once the probe's answer
-    // settled the recipe and its row landed, so each capture reads both. The waits read the engine and the ledger, since
-    // no admin route is asked while the clock stands back.
+    // The tick finds the turn's entry due and probes it through the relay, and the seed goes on once the probe's
+    // answer settled the recipe and its row landed, so each capture reads both. The waits read the engine and the
+    // ledger, since no admin route is asked while the clock stands back.
     parts.keepalive.step().await;
     fake_upstream::wait_for(Duration::from_secs(5), || {
         let recipes = serde_json::to_value(parts.keepalive.recipes()).unwrap();
@@ -1486,8 +1512,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
     let response = post(app, "/admin/keys/wall/revoke", "", Some(&cookie)).await;
     assert!(response.status().is_success(), "the key wall is revoked");
     mirror_caught_up(&parts, baseline).await;
-    // A refresh of `worn-plan` that failed, settled as the token manager settles one, then its overage and the funding
-    // refusal that marks its retry.
+    // A refresh of `worn-plan` that failed, settled as the token manager settles one, then its overage.
     let opened = parts
         .store
         .read_for_refresh("worn-plan", |_| true, |_| true)
@@ -1524,14 +1549,26 @@ async fn every_route_is_captured_and_holds_its_shape() {
         })
         .await;
     events_landed(&parts, "overage_started", "account_id", "worn-plan", 1).await;
+    // The upstream's refusal of `zero-balance`'s credit balance, reported as the relay reports the mark of that answer
+    // on an API-key account, with the upstream's words, so the router marks the account's funding retry.
+    let unfunded = parts
+        .router
+        .snapshot()
+        .account("zero-balance")
+        .expect("the zero-balance account is in the snapshot")
+        .clone();
     parts
         .router
         .report(phoebis_routing::Report::AccountState {
-            account_id: "worn-plan".into(),
+            account_id: "zero-balance".into(),
             state: AccountState::FundingRequired,
-            incarnation: worn.incarnation,
-            lifecycle_generation: worn.lifecycle_generation,
-            credential_generation: 1,
+            incarnation: unfunded.incarnation,
+            lifecycle_generation: unfunded.lifecycle_generation,
+            credential_generation: parts
+                .router
+                .snapshot()
+                .credential_generation("zero-balance")
+                .expect("the zero-balance account holds a secret"),
             cause: StateCause::FundingRefused,
             detail: Some("Your credit balance is too low".into()),
             dispatched_ordinal: None,
@@ -1541,9 +1578,17 @@ async fn every_route_is_captured_and_holds_its_shape() {
         &parts,
         "account_state_changed",
         "account_id",
-        "worn-plan",
+        "zero-balance",
         1,
     )
+    .await;
+    // The router sends the state's event ahead of the reload that publishes it, so the selections below, which name
+    // the revision of the snapshot read behind this wait, would otherwise race that reload's swap.
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        let snapshot = parts.router.snapshot();
+        let state = snapshot.account("zero-balance").map(|a| a.state);
+        (state == Some(AccountState::FundingRequired)).then_some(())
+    })
     .await;
     mirror_caught_up(&parts, baseline).await;
     // A real selection through the router, so `sessions.json` captures a pinned row and the trace below is the
@@ -1858,7 +1903,8 @@ async fn every_route_is_captured_and_holds_its_shape() {
         parts.db.insert_samples(&[], Some(&extra)).unwrap();
     }
     // A poll of `business` two days back that read its extra usage off, with the overage's reset, so the quota capture
-    // carries both members. It is older than the sample of the last day that the account rows read, so they keep theirs.
+    // carries both members. It is older than the sample of the last day that the account rows read, so they keep
+    // theirs.
     parts
         .db
         .insert_samples(
@@ -6398,12 +6444,12 @@ async fn routing_stories(
         json(response).await,
     );
 
-    // A Pace pick between the two members of `stand-by`, one tier with no reading on either, so the row names the
-    // runner-up beside the score. Then a fast request on one of them after a credits reading that stops fast mode
-    // there, answered as the credits' exhaustion with its reason.
+    // A Pace pick between the two members of `stand-by`, one tier with a week's reading on `reset-cooldown` alone, so
+    // the row names the runner-up beside the score. Then a fast request on one of them after a credits reading that
+    // stops fast mode there, answered as the credits' exhaustion with its reason.
     let kiosk_generation = parts.store.api_key("kiosk").unwrap().unwrap().created_at;
-    // `reset-cooldown`'s week reads half used, so the pick takes `reset-used` and names the other the runner-up, where an
-    // even score would leave the order to the tie's draw.
+    // `reset-cooldown`'s week reads half used, so the two scores part: `r-pick` stands on `reset-cooldown` with
+    // `reset-used` as the runner-up, where an even score would leave the order to the tie's draw.
     parts
         .router
         .report(Report::Sample {

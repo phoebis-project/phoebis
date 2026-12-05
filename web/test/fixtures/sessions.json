@@ -1906,7 +1906,10 @@
             "billed_usd_by_account": {},
             "equivalent": 7.2e-7,
             "shares": {
-              "worn-plan": {}
+              "worn-plan": {
+                "five_hour": 2.7e-7,
+                "seven_day": 7.2e-8
+              }
             }
           }
         },
@@ -1998,7 +2001,10 @@
                 "billed_usd_by_account": {},
                 "equivalent": 7.2e-7,
                 "shares": {
-                  "worn-plan": {}
+                  "worn-plan": {
+                    "five_hour": 2.7e-7,
+                    "seven_day": 7.2e-8
+                  }
                 }
               }
             }

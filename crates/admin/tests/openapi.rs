@@ -66,6 +66,7 @@ const EXAMPLE_FILES: &[&str] = &[
     "keys",
     "key_created",
     "key_created_full",
+    "key_rotated",
     "key_models",
     "replay",
     "replay_held",
@@ -169,6 +170,7 @@ const CORPUS: &[(&str, Option<(&str, u16)>)] = &[
     ("key_created", Some(("keys_create", 201))),
     ("key_created_full", Some(("keys_create", 201))),
     ("key_models", Some(("key_models", 200))),
+    ("key_rotated", Some(("key_rotate", 200))),
     ("keys", Some(("keys_list", 200))),
     ("oauth_session", Some(("pairing_show", 200))),
     ("pairing_started", Some(("pairing_start", 201))),
@@ -417,16 +419,14 @@ fn omitted_nullable(
 /// The paths that each operation reaching them answers as null by construction, so no capture can fill them.
 const NULL_BY_CONSTRUCTION: &[&str] = &[
     // `request_events` reads a request's events by its session or its id, and the two writers that set an actor, the
-    // `limit_reset_claimed` row and the mirror's `registry_changed` row, leave both columns null.
+    // `limit_reset_claimed` row and the mirror's `registry_changed` row, leave both columns null. `system_show` reads
+    // the `ledger_gap` rows, which both of their writers, the ledger's writer and a request's assembly, leave with no
+    // actor.
     "Event/actor",
-    // `create` writes `last_used_at: None`, and no other operation answers a created key.
-    "KeyCreated/last_used_at",
-    // `create` writes `retired_secret_last_used_at: None`, and no other operation answers a created key.
+    // `create` writes `retired_secret_last_used_at: None`, and `key_rotate` writes it as null with the rotation.
     "KeyCreated/retired_secret_last_used_at",
-    // `create` writes `revoked_at: None`, and no other operation answers a created key.
+    // `create` writes `revoked_at: None`, and `key_rotate` refuses a revoked key.
     "KeyCreated/revoked_at",
-    // `create` writes `rotated_at: None`, and no other operation answers a created key.
-    "KeyCreated/rotated_at",
 ];
 
 /// The paths that a supported operation fills but no capture of this corpus can hold.
@@ -1023,6 +1023,39 @@ async fn the_walk_names_a_nullable_member_unfilled_where_the_body_answers_it_as_
         "request.json carries a stream cut"
     );
     body["stream_cut"] = Value::Null;
+    let mut record = BTreeMap::new();
+    note_values(
+        &document,
+        &mut BTreeMap::new(),
+        answer_schema(&document, "request_show", 200),
+        &body,
+        "request_show 200",
+        &mut record,
+    );
+    assert_eq!(
+        record.get("RequestDetail/stream_cut"),
+        Some(&false),
+        "{record:?}"
+    );
+}
+
+/// The first guard names a path that the record notes unfilled, so a walk that noted the carried members alone would
+/// never name a member that each capture leaves out.
+#[tokio::test]
+async fn the_walk_names_a_declared_member_unfilled_where_the_body_leaves_it_out() {
+    let (_app, _up, document) = document().await;
+    let file: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures_dir().join("request.json")).unwrap(),
+    )
+    .unwrap();
+    let mut body = file["body"].clone();
+    assert!(
+        body.as_object_mut()
+            .unwrap()
+            .remove("stream_cut")
+            .is_some_and(|cut| cut.is_object()),
+        "request.json carries a stream cut"
+    );
     let mut record = BTreeMap::new();
     note_values(
         &document,

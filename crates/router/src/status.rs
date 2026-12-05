@@ -1196,12 +1196,13 @@ mod tests {
             "{screen}"
         );
 
-        // The first two captured items read a subject by its label ahead of its id, and an instant of the day before
-        // with its date, each `since` on the fixtures' clock in UTC.
+        // The first three captured items read a subject by its label ahead of its id, and the third an instant of the
+        // day before with its date, each `since` on the fixtures' clock in UTC.
         assert_eq!(
-            block(&lines, "  attention:")[..2],
+            block(&lines, "  attention:")[..3],
             [
                 "    pool_exhausted Main since 12:16",
+                "    funding_required Zero balance since 12:16",
                 "    feature_account_unavailable Seat since 10-10 12:16",
             ],
             "{screen}"
@@ -1876,8 +1877,8 @@ mod tests {
             false,
         );
         let lines: Vec<&str> = screen.lines().collect();
-        // The fixture's three reset accounts sit in no pool and every other account in one, so the block lists those
-        // three beside the one this case took out of its pool.
+        // The fixture's three reset accounts and `zero-balance` sit in no pool and every other account in one, so the
+        // block lists those four beside the one this case took out of its pool.
         assert_eq!(
             block(&lines, "accounts in no pool"),
             [
@@ -1885,6 +1886,7 @@ mod tests {
                 "  Reset cooldown  ready",
                 "  Reset ending    ready",
                 "  Reset used      ready",
+                "  Zero balance    funding_required",
             ],
             "{screen}"
         );

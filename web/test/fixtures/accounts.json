@@ -868,8 +868,8 @@
         "enabled": true,
         "canceled": false,
         "plan_ended_at": null,
-        "state": "funding_required",
-        "funding_retry_at": 1791721300000,
+        "state": "ready",
+        "funding_retry_at": null,
         "identity": {
           "email": "worn@example.invalid",
           "account_uuid": "00000000-0000-4000-8000-000000000019",
@@ -884,7 +884,7 @@
           "quarantined": false
         },
         "lifecycle_generation": 1,
-        "revision": 4294967298,
+        "revision": 4294967297,
         "cooldowns": [],
         "overage": {
           "in_use": true,
@@ -902,8 +902,8 @@
           "rate_limit_tier": "default_claude_max_20x"
         },
         "subscription": {
-          "plan": "max",
-          "tier": null,
+          "plan": "max_20x",
+          "tier": "default_claude_max_20x",
           "since": 1788000000000,
           "trial_ends_at": 1791980200000,
           "ends_at": null
@@ -986,6 +986,40 @@
             "rate_limited_in_a_row": 1
           }
         },
+        "usage_based": false,
+        "spend": null
+      },
+      {
+        "id": "zero-balance",
+        "companion_id": "3b873916",
+        "kind": "api_key",
+        "label": "Zero balance",
+        "enabled": true,
+        "canceled": false,
+        "plan_ended_at": null,
+        "state": "funding_required",
+        "funding_retry_at": 1791721300000,
+        "identity": null,
+        "credential": null,
+        "lifecycle_generation": 1,
+        "revision": 4294967299,
+        "cooldowns": [],
+        "overage": null,
+        "profile": null,
+        "subscription": null,
+        "windows": [],
+        "slow_down": null,
+        "fast_lane": null,
+        "feature_grants": null,
+        "limit_resets": null,
+        "extra_usage": null,
+        "pool": null,
+        "requests": {
+          "last_24h": 0,
+          "last_7d": 0,
+          "lifetime": 0
+        },
+        "usage": null,
         "usage_based": false,
         "spend": null
       }

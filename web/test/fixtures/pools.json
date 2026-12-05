@@ -1641,7 +1641,7 @@
           {
             "account_id": "worn-plan",
             "priority": 0,
-            "eligible": "unavailable",
+            "eligible": "budget",
             "regime_fits": [
               {
                 "regime": null,

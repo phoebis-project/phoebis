@@ -5818,7 +5818,7 @@
         "id": 25,
         "at": 1791721000000,
         "kind": "account_state_changed",
-        "account_id": "worn-plan",
+        "account_id": "zero-balance",
         "key_id": null,
         "pool_id": null,
         "session_id": null,

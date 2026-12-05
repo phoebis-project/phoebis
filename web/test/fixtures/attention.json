@@ -23,6 +23,24 @@
         }
       },
       {
+        "kind": "funding_required",
+        "subject": {
+          "type": "account",
+          "id": "zero-balance",
+          "label": "Zero balance"
+        },
+        "link": {
+          "page": "accounts",
+          "id": "zero-balance"
+        },
+        "pools": [],
+        "since": 1791721000000,
+        "detail": {
+          "account": "zero-balance",
+          "label": "Zero balance"
+        }
+      },
+      {
         "kind": "feature_account_unavailable",
         "subject": {
           "type": "account",

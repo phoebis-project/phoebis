@@ -2713,7 +2713,7 @@
         "cost_shares": null,
         "cost_equivalent": null,
         "share_reason": null,
-        "tier": null,
+        "tier": "default_claude_max_20x",
         "phases": {
           "received_at": 1791548200000,
           "selected_at": 1791548200000,
@@ -2765,7 +2765,7 @@
               "stop_reason": "stop_sequence",
               "stop_sequence": "\n\nEND"
             },
-            "tier": null,
+            "tier": "default_claude_max_20x",
             "issued_digest": null
           }
         ],
@@ -2845,10 +2845,13 @@
           "web_search": 0
         },
         "cost_usd": 0.00355,
-        "cost_shares": {},
+        "cost_shares": {
+          "five_hour": 8.8125e-6,
+          "seven_day": 2.35e-6
+        },
         "cost_equivalent": 0.0000235,
         "share_reason": null,
-        "tier": null,
+        "tier": "default_claude_max_20x",
         "phases": {
           "received_at": 1791548199400,
           "selected_at": 1791548199400,
@@ -2900,7 +2903,7 @@
               "stop_reason": "refusal",
               "stop_sequence": null
             },
-            "tier": null,
+            "tier": "default_claude_max_20x",
             "issued_digest": null
           }
         ],

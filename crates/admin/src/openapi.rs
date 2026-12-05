@@ -1125,6 +1125,7 @@ const FIXTURES: &[(&str, &str, &str)] = &[
     fixture!("keys", "200"),
     fixture!("key_created", "201"),
     fixture!("key_created_full", "201"),
+    fixture!("key_rotated", "200"),
     fixture!("key_models", "200"),
     fixture!("replay", "200"),
     fixture!("replay_held", "503"),
