@@ -1715,7 +1715,7 @@ pub struct RoutingState {
     /// unslowed.
     slow_downs: HashMap<(String, String), SlowDownState>,
     /// Each usage-based account's newest head reset with the head's observation, by account id. Memory only: the
-    /// persisted credits row keeps the share, and a restart reads the estimate until the next head names a reset.
+    /// persisted credits row keeps the share, and a start takes the newest stored reset from the ledger's start step.
     spend_heads: HashMap<String, (i64, i64)>,
     /// The source and the reset of each usage-based account's share as a poll or a head of this run set it, by
     /// account id. Memory only, with no column: the share a restart loads takes the estimate over its own instant.
@@ -2489,7 +2489,7 @@ impl RoutingState {
 
     /// The share `state` carries at `now`, with the source of the reading that set it in this run. A reading of
     /// this run lapses at the reset kept beside it, and the persisted share a restart loads at the estimate over its
-    /// own instant, since the head's reset lived in memory alone.
+    /// own instant, since the registry keeps the share with no reset beside it.
     fn live_share(
         &self,
         account_id: &str,

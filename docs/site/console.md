@@ -319,13 +319,14 @@ under it, and no pace, since the router projects no burn on the seat. With no li
 `$1,025.00 spent`, and no meter draws, and a seat with no reading yet reads "No spend reading yet." in the windows'
 place. Until a reset header names the spend window's reset, the router estimates it as 00:00 UTC on the first of the
 next month, and the line reads `resets {ago}, estimated`, the word in the muted ink, with
-`resets {time} (estimated: no reset header has been seen for this window yet)` on hover. The reset label of every row
-whose reset lies within 60 s of the card's soonest, the slack within which the router reads two resets as one, a seat's
-Spend row among them, reads in the accent ink, its hover adding "the first of this account to recover". The "Extra
-usage" chip reads `off`, `not in use`, `in use` or `not reported`, with the month's spend against its limit while extra
-usage is enabled and the reading carries the amounts, in the serious tone while requests bill as extra usage, and the
-provider's reason inside the line with the whole message on hover. The chips name the plan the router resolved from the
-organization type and the tier ("Plan", reading "Free", "Pro", "Max", "Ultra" or "Usage-based", the display name
+`resets {time} (estimated: no reset header has been seen for this window yet)` on hover. Behind a restart the router
+reads the reset from the newest stored reading that names one, where that reset still lies ahead. The reset label of
+every row whose reset lies within 60 s of the card's soonest, the slack within which the router reads two resets as one,
+a seat's Spend row among them, reads in the accent ink, its hover adding "the first of this account to recover". The
+"Extra usage" chip reads `off`, `not in use`, `in use` or `not reported`, with the month's spend against its limit while
+extra usage is enabled and the reading carries the amounts, in the serious tone while requests bill as extra usage, and
+the provider's reason inside the line with the whole message on hover. The chips name the plan the router resolved from
+the organization type and the tier ("Plan", reading "Free", "Pro", "Max", "Ultra" or "Usage-based", the display name
 claude.ai sends where the account carries one, the tier on hover), when the plan of an account marked canceled ends (in
 the serious tone inside a week), and when a trial ends ("Trial"). The poll reading says when the poll last asked the
 endpoint and how it answered, with the whole message and the backoff on hover, and "Refresh" reads this account's

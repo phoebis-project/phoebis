@@ -1462,17 +1462,18 @@ spend window's reset, which is the reset a head's `anthropic-ratelimit-unified-o
 else 00:00 UTC on the first of the next calendar month. The share expires at the reset it was read under, a head's reset
 where the router holds one observed at or before the reading and that reset is still ahead of the reading, and the
 estimate over the reading's instant otherwise, so once that reset passes with no newer poll or head the hold lifts, and
-the window is drawn with its amounts and no meter until the next reading. The account view reads the same lapse from the
-router wherever the router holds the reading. The fast lane's credits read follows the same expiry: past the reset
-`org_spend_cap_reached` refuses none of the seat's fast requests, while the poll's own reason and a disabled flag still
-do. A `429` of the seat cools it as a whole under the window and until the reset that the response names, and the
-cooldown keeps the spend share that the response names in `anthropic-ratelimit-unified-overage-utilization`, 1.0 where
-it names none. A cooldown that a `Retry-After` alone timed, or that names a plan window, keeps the share that the
-router held at the refusal, 1.0 where it held none. A poll's spend reading taken after the refusal that names a lower
-share lifts the cooldown, since a spend does not fall inside its window, as long as the reading has room: a share under
-one, no reason of its own and no disabled flag. A reading at or over the kept share leaves it, but for a cooldown that
-names a plan window, which lifts on a reading with room as a subscription account's does, and the hold at a share of
-one or more stands with or without the cooldown.
+the window is drawn with its amounts and no meter until the next reading. A share that a restart loads expires at the
+estimate over its reading's instant, until a newer poll or head replaces it, as the start's own poll does where it reads
+the share. The account view reads the same lapse from the router wherever the router holds the reading. The fast lane's
+credits read follows the same expiry: past the reset `org_spend_cap_reached` refuses none of the seat's fast requests,
+while the poll's own reason and a disabled flag still do. A `429` of the seat cools it as a whole under the window and
+until the reset that the response names, and the cooldown keeps the spend share that the response names in
+`anthropic-ratelimit-unified-overage-utilization`, 1.0 where it names none. A cooldown that a `Retry-After` alone timed,
+or that names a plan window, keeps the share that the router held at the refusal, 1.0 where it held none. A poll's spend
+reading taken after the refusal that names a lower share lifts the cooldown, since a spend does not fall inside its
+window, as long as the reading has room: a share under one, no reason of its own and no disabled flag. A reading at or
+over the kept share leaves it, but for a cooldown that names a plan window, which lifts on a reading with room as a
+subscription account's does, and the hold at a share of one or more stands with or without the cooldown.
 
 Under `allow`, a subscription account whose five-hour window, seven-day window or model week is spent stays a candidate
 on the overage path for every model, since extra usage funds every model: the router sends the request, and a `429`

@@ -685,6 +685,30 @@ impl LedgerDb {
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         }).await
     }
+
+    /// The newest extra-usage sample of the account in a bucket that starts after the bucket holding `created_at` and
+    /// names a reset: the reset and the bucket's start, both in epoch milliseconds. The table keeps a bucket and no
+    /// instant, so the bucket that holds the account's creation is passed over whole.
+    pub async fn newest_overage_reset(
+        self: &Arc<Self>,
+        account_id: &str,
+        created_at: i64,
+    ) -> Result<Option<(i64, i64)>, LedgerError> {
+        let account_id = account_id.to_string();
+        let creation_bucket = crate::rollup::bucket_of(created_at);
+        self.read(move |conn| {
+            let newest = conn
+                .query_row(
+                    "SELECT overage_reset, bucket FROM extra_usage_samples WHERE account_id = ?1 AND bucket > ?2 \
+                     AND overage_reset IS NOT NULL ORDER BY bucket DESC LIMIT 1",
+                    params![account_id, creation_bucket],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? * 1_000)),
+                )
+                .optional()?;
+            Ok(newest)
+        })
+        .await
+    }
 }
 
 /// The newest `at` among the requests, the events and the decisions: when the router that wrote them last did

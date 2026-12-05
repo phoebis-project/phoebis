@@ -1010,18 +1010,53 @@ impl QuotaPoll {
     /// `poll_account`, then `refresh_profile` where the poll did not read the profile, for every
     /// account `polled` accepts, concurrently. An account counts the moment its snapshot was reported, and what has not
     /// reported by `bound` counts as pending and finishes in the background. An account flagged plan ended reads its
-    /// profile alone and counts as paused.
+    /// profile alone and counts as paused. For each usage-based account it sends the newest stored reset of the spend
+    /// window as a head, so a restart reads that reset while it lies ahead, until a newer head names one.
     pub async fn sample_all(&self, bound: Duration) -> Sampled {
-        let accounts: Vec<AccountRow> = self
-            .store
-            .accounts()
-            .unwrap_or_default()
-            .into_iter()
+        let registry: Vec<AccountRow> = self.store.accounts().unwrap_or_default();
+        let (paused, accounts): (Vec<AccountRow>, Vec<AccountRow>) = registry
+            .iter()
             .filter(|a| polled(a.kind, a.state))
-            .collect();
-        let (paused, accounts): (Vec<AccountRow>, Vec<AccountRow>) = accounts
-            .into_iter()
+            .cloned()
             .partition(|a| Self::plan_paused(&self.store, &a.id));
+        // Each usage-based account, polled or not: the router forgets a head only for a holder that moved, so a seat
+        // paired again behind the start keeps its seed.
+        let seats: Vec<(AccountRow, i64)> = registry
+            .into_iter()
+            .filter_map(|account| {
+                let extras = self.store.account_extras_of(&account.id).ok().flatten()?;
+                extras
+                    .term
+                    .usage_based
+                    .then_some((account, extras.created_at))
+            })
+            .collect();
+        // Sent ahead of the polls' spawn: the router folds a pending credits reading ahead of a pending head, so a poll
+        // answer that met the seed in one drain would leave its share lapsing at the estimate.
+        for (seat, created_at) in seats {
+            match self
+                .ledger
+                .db()
+                .newest_overage_reset(&seat.id, created_at)
+                .await
+            {
+                Ok(Some((reset, observed_at))) => {
+                    self.router
+                        .report(Report::SpendHead {
+                            account_id: seat.id.clone(),
+                            utilization: None,
+                            reset: Some(reset),
+                            observed_at,
+                            incarnation: seat.incarnation,
+                        })
+                        .await;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::debug!(account = %seat.id, %error, "the start could not read the stored spend reset");
+                }
+            }
+        }
         // An account whose plan ended sends no usage request, so it reports no sample and counts as paused, and its
         // profile read is the start's as every account's is.
         let paused_count = paused.len();

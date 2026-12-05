@@ -18,8 +18,8 @@ use phoebis_ledger::{
 };
 use phoebis_oauth::{ClaimOutcome, PollOutcome, UsageError, UsageService, UsageSnapshot};
 use phoebis_routing::{
-    EvidenceSource, Report, RouterEvent, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR,
-    SEVEN_DAY, SEVEN_DAY_FABLE,
+    EvidenceSource, Report, RouterEvent, SpendResetSource, UtilizationSample, WindowReading,
+    WindowSource, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, Identity, NewBundle, Secret, StateCause, StorageKey,
@@ -4092,5 +4092,99 @@ async fn a_head_naming_the_reset_alone_keeps_the_share_an_earlier_head_wrote_in_
             ..head
         }],
         "the bucket's head row keeps its last share under its last reset"
+    );
+}
+
+/// The reset and its source of usage-based seat `a`'s spend window behind the start step, over a ledger that holds
+/// `rows` and a store whose clock stands at `created_at`, so the seat's row is created at that instant. No head reaches
+/// the router: the start's poll and profile read are the only upstream answers.
+async fn spend_reset_behind_the_start(
+    created_at: i64,
+    rows: &[phoebis_ledger::ExtraUsageSampleRecord],
+) -> (i64, SpendResetSource) {
+    let up = FakeUpstream::start(vec![usage_rule(), usage_based_seat_profile_rule()]).await;
+    let store = Arc::new(
+        Store::open_in_memory(&StorageKey::generate(), Arc::new(move || created_at)).unwrap(),
+    );
+    let (db, _dir) = common::temp_ledger();
+    for row in rows {
+        db.insert_samples(&[], Some(row)).unwrap();
+    }
+    let h = harness_on(
+        store,
+        Arc::new(db),
+        &up,
+        &[oauth("a", A, 0)],
+        (0, None),
+        LedgerConfig::default(),
+        true,
+    )
+    .await;
+    h.store
+        .set_profile(
+            "a",
+            r#"{"organization":{"rate_limit_tier":"default_claude_max_5x","seat_tier":"enterprise_usage_based"}}"#,
+            &SubscriptionRow {
+                tier: Some("default_claude_max_5x".into()),
+                ..SubscriptionRow::default()
+            },
+        )
+        .unwrap();
+    h.router.reload().await.unwrap();
+    QuotaPoll {
+        ledger: h.ledger.clone(),
+        router: h.router.clone(),
+        store: h.store.clone(),
+        tables: Arc::new(PlanTables::shipped()),
+        usage: h.usage.clone().unwrap(),
+    }
+    .sample_all(Duration::from_secs(2))
+    .await;
+    let windows = h.router.spend_windows().await.unwrap();
+    let (_, window) = windows
+        .iter()
+        .find(|(id, _)| id == "a")
+        .expect("the router reads the seat as usage-based");
+    let answer = (window.reset, window.reset_source);
+    up.shutdown().await;
+    answer
+}
+
+#[tokio::test]
+async fn a_start_reads_a_seats_spend_reset_from_the_newest_stored_head_that_named_one_before_any_head_arrives(
+) {
+    // The seat is created at 100 s, in bucket 0. The ledger holds a head row in bucket 300 whose reset lies ahead, a
+    // newer head row in bucket 600 with another reset ahead and a still newer poll row in bucket 900 with none. Catches
+    // a start that leaves the estimate, a read that takes the newest row whether it names a reset or not, and a read
+    // that takes the oldest.
+    let older_head = phoebis_ledger::ExtraUsageSampleRecord {
+        overage_reset: Some(5_000_000),
+        ..extra_row(300, SampleSource::Head, 0.1)
+    };
+    let newer_head = phoebis_ledger::ExtraUsageSampleRecord {
+        overage_reset: Some(6_000_000),
+        ..extra_row(600, SampleSource::Head, 0.2)
+    };
+    let poll = extra_row(900, SampleSource::Poll, 0.25);
+    assert_eq!(
+        spend_reset_behind_the_start(100_000, &[older_head, newer_head, poll]).await,
+        (6_000_000, SpendResetSource::Head),
+        "the newer head's reset, read as a head named it"
+    );
+}
+
+#[tokio::test]
+async fn a_sample_in_the_bucket_that_holds_the_accounts_creation_seeds_nothing() {
+    // An earlier holder of the id stored a head in bucket 600 whose reset lies ahead, and the seat is created later in
+    // that bucket, at 700 s. Catches a seed with no bound at the creation, and by this input a bound that admits the
+    // creation's bucket.
+    let earlier_holders_head = phoebis_ledger::ExtraUsageSampleRecord {
+        overage_reset: Some(6_000_000),
+        ..extra_row(600, SampleSource::Head, 0.2)
+    };
+    assert_eq!(
+        spend_reset_behind_the_start(700_000, &[earlier_holders_head]).await,
+        (2_678_400_000, SpendResetSource::Estimated),
+        "the estimate, 00:00 UTC on 1970-02-01, the first of the month after the clock's"
     );
 }

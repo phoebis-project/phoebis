@@ -508,9 +508,10 @@ pub async fn run_until(
         claims: claims.clone(),
     });
 
-    // Before the proxy listener binds, so the first request finds the dated ids and the samples in place; each
-    // half bounds itself by the same clock, and what is still running at the bound finishes in the background.
-    // The store and the usage service live in the admin state by now.
+    // Before the proxy listener binds, so the first request finds the dated ids and the samples in place. Each half
+    // bounds its upstream fetches by the same clock, and the quota half's ledger reads of the spend resets run ahead
+    // of that bound. What is still running at the bound finishes in the background. The store and the usage service
+    // live in the admin state by now.
     let startup = Duration::from_secs(config.routing.startup_fetch_seconds);
     let quota = QuotaPoll {
         ledger: ledger.clone(),

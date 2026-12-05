@@ -191,6 +191,9 @@ the first release, 0.1.0.
   so do the probe figures of a recipe that the router retained across the upgrade, until its agent's next request.
 - The routing log lists a session under a reservation's mark with the figures of the account that its own move would
   take.
+- After a restart, a usage-based seat's spend window takes its reset from the newest stored response head that named
+  one, where that reset still lies ahead, and a spent seat waits for that reset. The releases 0.1.0 and 0.2.0 read an
+  estimate there, the first of the next month, until the next head named a reset.
 
 ## 0.2.0
 
