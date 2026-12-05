@@ -44,7 +44,7 @@ impl Lifecycle {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct RecipeView {
     /// The account the agent is pinned to. Under `pin_moved` it still names the account the recipe was last answered
     /// on, whatever the pin names now. It is null while the recipe names no such account: from the agent's first

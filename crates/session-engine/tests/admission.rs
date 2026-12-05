@@ -106,7 +106,10 @@ async fn a_count_tokens_request_leaves_the_armed_recipe_alone() {
     observed.kind = Kind::CountTokens;
     r.engine.observe(BusEvent::RequestObserved(observed));
     assert_eq!(r.saved("main").await, armed);
-    assert_eq!(r.engine.recipes(), recipes);
+    assert_eq!(
+        serde_json::to_value(r.engine.recipes()).unwrap(),
+        serde_json::to_value(&recipes).unwrap()
+    );
 }
 
 #[tokio::test]
@@ -1418,8 +1421,8 @@ async fn an_oversized_request_invalidates_only_its_own_agent() {
         "{status:?}"
     );
     assert_eq!(
-        r.view("main"),
-        main,
+        serde_json::to_value(r.view("main")).unwrap(),
+        serde_json::to_value(&main).unwrap(),
         "the child's request did not touch main"
     );
 }
@@ -1808,10 +1811,10 @@ async fn a_compaction_leaves_the_armed_recipe_its_retained_bytes_and_its_reason_
     r.engine.observe(compaction(&r, "compaction"));
     assert_eq!(
         (
-            without_guard(&r, "main"),
+            serde_json::to_value(without_guard(&r, "main")).unwrap(),
             r.engine.stats().warming.retained_bytes
         ),
-        (armed, retained),
+        (serde_json::to_value(&armed).unwrap(), retained),
         "the compaction left the recipe, its schedule and its bytes as they stood"
     );
     assert_eq!(last_guard(&r, "main"), Some(Guard::Compaction));
@@ -1875,10 +1878,10 @@ async fn a_compaction_that_ends_short_keeps_the_previous_recipe(
     compact(&r, "compaction", "b", status, read, outcome);
     assert_eq!(
         (
-            without_guard(&r, "main"),
+            serde_json::to_value(without_guard(&r, "main")).unwrap(),
             r.engine.stats().warming.retained_bytes
         ),
-        (held, retained),
+        (serde_json::to_value(&held).unwrap(), retained),
         "{outcome:?}: the recipe, its schedule, its account and its probes stand as they stood"
     );
     assert_eq!(last_guard(&r, "main"), Some(Guard::Compaction));
@@ -2119,8 +2122,8 @@ async fn an_open_compaction_holds_the_recipe_unprobed_and_a_bus_gap_ends_it_as_a
     r.advance_attended(280_000).await;
     r.step().await;
     assert_eq!(
-        without_guard(&r, "main"),
-        armed,
+        serde_json::to_value(without_guard(&r, "main")).unwrap(),
+        serde_json::to_value(&armed).unwrap(),
         "the open compaction held the recipe unprobed and unmoved"
     );
     r.engine.bus_gap(1, 0);

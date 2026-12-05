@@ -244,8 +244,8 @@ async fn a_flush_writes_the_sessions_the_agents_and_the_recipes_and_a_restart_lo
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        view_of(&second, "session", "main").unwrap(),
-        r.view("main"),
+        serde_json::to_value(view_of(&second, "session", "main").unwrap()).unwrap(),
+        serde_json::to_value(r.view("main")).unwrap(),
         "every field of the agent's view reads back as it stood"
     );
     assert_eq!(
@@ -2375,8 +2375,8 @@ async fn a_flush_saves_an_unanswered_probe_with_what_its_credit_and_its_settleme
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        view_of(&second, "session", "main").unwrap(),
-        r.view("main"),
+        serde_json::to_value(view_of(&second, "session", "main").unwrap()).unwrap(),
+        serde_json::to_value(r.view("main")).unwrap(),
         "the restarted engine's view of the agent equals the first engine's"
     );
     // The save held the session attended, so for one lease length behind the load busy main keeps its word on the
@@ -2627,8 +2627,8 @@ async fn a_flush_saves_a_pending_probe_with_its_funding_coverage_unit_and_label_
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        view_of(&second, "session", "main").unwrap(),
-        r.view("main"),
+        serde_json::to_value(view_of(&second, "session", "main").unwrap()).unwrap(),
+        serde_json::to_value(r.view("main")).unwrap(),
         "the restarted engine's view of the agent equals the first engine's"
     );
 }
@@ -2720,8 +2720,8 @@ async fn a_flush_saves_the_class_of_a_seats_records_and_a_payload_from_before_th
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        view_of(&second, "session", "main").unwrap(),
-        r.view("main"),
+        serde_json::to_value(view_of(&second, "session", "main").unwrap()).unwrap(),
+        serde_json::to_value(r.view("main")).unwrap(),
         "the restarted engine's view of the agent equals the first engine's"
     );
     r.h.store
@@ -2819,8 +2819,8 @@ async fn a_saved_prior_with_no_end_keeps_its_recipe_at_the_load() {
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(
-        view_of(&second, "session", "main").unwrap(),
-        r.view("main"),
+        serde_json::to_value(view_of(&second, "session", "main").unwrap()).unwrap(),
+        serde_json::to_value(r.view("main")).unwrap(),
         "the restarted engine's view of the agent equals the first engine's"
     );
 }

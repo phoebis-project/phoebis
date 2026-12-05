@@ -513,11 +513,12 @@ async fn a_lapsed_lease_marks_the_session_unattended_and_a_same_instance_start_r
     // probe left. Main's word turns `unknown`, since nothing reports its state any more.
     assert_eq!(r.view("main").cause, reason);
     assert_eq!(
-        r.engine.recipes(),
-        vec![RecipeView {
+        serde_json::to_value(r.engine.recipes()).unwrap(),
+        serde_json::to_value(vec![RecipeView {
             agent_state: Lifecycle::Unknown,
             ..armed[0].clone()
-        }]
+        }])
+        .unwrap()
     );
     assert_eq!(
         r.event(json!({"event": "heartbeat"})).await.unwrap_err(),
