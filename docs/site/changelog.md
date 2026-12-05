@@ -331,9 +331,11 @@ the first release, 0.1.0.
 - The pool dialog's shedding preview and a shedding round's row in the Routing log tell two sessions apart whose ids
   join to one text.
 - A session view of the Analytics view with no request in the range reads a dash for each cost in the legend of "Write
-  cost vs read cost", where it read $0.00, or 0% under the Unit switch's Native position. The hover of each bucket reads
-  a dash there too, and under the Native position the card's subtitle reads a dash for each figure of the billed
-  requests, where it read $0.00.
+  cost vs read cost", where it read $0.00, or 0% under the Unit switch's Native position. Under a dollar position the
+  hover of a bucket draws nothing there, where it read $0.00, and both hold under Billed dollars or Dollar equivalent
+  for a range with no request of that side too. Under the Native position the card's subtitle reads a dash for each
+  figure of the billed requests in such a view, where it read $0.00, and the hover of a bucket with no request reads a
+  dash for each cost, where it read 0%, in such a view and in each session view with subscription requests.
 - The spoken label of the token bar in the Requests view's drawer reads "1 token" for a request of one token.
 
 ## 0.2.0
