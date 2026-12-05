@@ -3444,7 +3444,7 @@ fn sent_from(event: phoebis_bus::Event, class: &str, agent: &str) -> phoebis_bus
     event
 }
 
-/// `event`, a request's observation, under the request class `class` with a body that asks for the effort `effort`.
+/// `event`, a request's observation, carrying the request class `class` and the effort `effort`.
 fn asked(mut event: phoebis_bus::Event, class: &str, effort: &str) -> phoebis_bus::Event {
     if let phoebis_bus::Event::RequestObserved(observed) = &mut event {
         observed.client.request_class = Some(class.into());

@@ -66,11 +66,11 @@ pub(crate) struct PersistedWarming {
     #[serde(default)]
     pub entrypoint: Option<String>,
     /// Absent from a row saved before agents carried one, which loads as `None`, so the recipe's probes and skips key
-    /// the reserved client until the next admitted request sets it.
+    /// the reserved client until a turn of its agent arms the recipe again and completes.
     #[serde(default)]
     pub client_label: Option<String>,
     /// Absent from a row saved before agents carried one, which loads as `None`, so the recipe's probes and skips key
-    /// no class until the next admitted request sets it.
+    /// no class until a turn of its agent arms the recipe again and completes.
     #[serde(default)]
     pub request_class: Option<String>,
     /// Absent and loaded as `request_class` is, so the recipe's probes and skips key no effort until then.

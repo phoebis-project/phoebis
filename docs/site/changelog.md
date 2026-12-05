@@ -188,7 +188,8 @@ the first release, 0.1.0.
 - The keepalive's figures (the kept-warm savings, the skipped probes, the wasted probes and the early returns) file
   under the request class and the effort of their request, so a grouping by request class or by effort places them
   beside that request's own figures. The figures of the hours before the upgrade stay under no class and no effort, and
-  so do the probe figures of a recipe that the router retained across the upgrade, until its agent's next request.
+  so do the figures of each probe that a recipe retained across the upgrade sends or withholds before a turn of its
+  agent arms the recipe again and answers.
 - The routing log lists a session under a reservation's mark with the figures of the account that its own move would
   take.
 - After a restart, a usage-based seat's spend window takes its reset from the newest stored response head that named

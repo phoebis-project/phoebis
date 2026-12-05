@@ -2827,7 +2827,8 @@ async fn a_saved_prior_with_no_end_keeps_its_recipe_at_the_load() {
 
 /// A probe left unanswered at a save settles as wasted after the load, and a due probe the restored recipe withholds
 /// files its skip. Both rows key the client, the user agent, the request class and the effort of the request the recipe
-/// came from, so a restarted router files none of them under the reserved ones.
+/// came from, so a restarted router files neither the client nor the user agent under the reserved ones, and neither
+/// row under no class or no effort.
 #[tokio::test]
 async fn a_restored_recipes_settlement_and_skip_key_the_client_and_the_user_agent_of_its_request() {
     let mut r = rig(on_disk()).await;
