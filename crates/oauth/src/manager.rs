@@ -98,7 +98,8 @@ pub enum AcquireError {
     #[error("account has to be paired again")]
     ReauthRequired(Option<LandedMark>),
     /// The stored account is of another sign-in than the row the caller holds, so the call hands back nothing of the
-    /// stored one.
+    /// stored one. A stored bundle of another lifecycle or of another holder than the caller's row answers `Stale`:
+    /// the caller's row was replaced, and the call hands back nothing of the credential that replaced it.
     #[error("the account signed in again since the call was admitted")]
     Stale,
     #[error("account has no credentials")]
@@ -343,6 +344,13 @@ enum Lookup {
     Refused,
 }
 
+/// The answer of `remember`, whose doc says what each value means.
+enum Remembered {
+    AnotherSignIn,
+    NotServed,
+    Serve,
+}
+
 struct Inner {
     bundles: Mutex<HashMap<String, CacheSlot>>,
     clock: Clock,
@@ -389,6 +397,8 @@ impl CredentialManager {
     /// above the expectation, else the store is read once. The row's `state` answers the three refusals, so a leg
     /// pays no registry read while the snapshot lineage holds. A bundle ahead of the expectation is a refresh the
     /// router's reload has not caught up with, and it serves; one behind it is a cache a rotation outran.
+    /// A stored bundle of another lifecycle or of another holder than the caller's row answers `Stale`: the caller's
+    /// row was replaced, and the call hands back nothing of the credential that replaced it.
     ///
     /// A token valid beyond the refresh margin is answered as it is, otherwise the account's one refresh is
     /// joined or started. `enabled` is never read here. Whether a request may be served is an admission question
@@ -755,6 +765,7 @@ impl Inner {
     /// `expected`, else one store read where `read` says, which replaces the entry. A read an invalidation outran
     /// drops what it read, since a pairing may have committed under it, and runs once more; a second invalidation
     /// under that read answers what the cache holds by then.
+    /// A stored bundle of another sign-in than the row's answers `Stale`.
     async fn bundle(
         &self,
         account: &AccountRow,
@@ -777,8 +788,10 @@ impl Inner {
                     AcquireError::Unavailable(format!("the credential read failed: {error}"))
                 })??;
             let bundle = Arc::new(stored.ok_or(AcquireError::Unpaired)?);
-            if self.remember(account, bundle.clone(), epoch) {
-                return Ok(bundle);
+            match self.remember(account, bundle.clone(), epoch) {
+                Remembered::AnotherSignIn => return Err(AcquireError::Stale),
+                Remembered::NotServed => {}
+                Remembered::Serve => return Ok(bundle),
             }
             if retried {
                 return match self.lookup(account, expected).1 {
@@ -827,26 +840,34 @@ impl Inner {
             .map_or(0, |slot| slot.epoch)
     }
 
-    /// Keeps `bundle` as the account's entry under the row's incarnation, and answers whether the caller may serve
-    /// it: `false` when the slot's epoch moved past `epoch` since the caller read it, since an invalidation landed in
-    /// between and the bundle may be the one it replaced, and `false` for a bundle at or under a refused generation,
-    /// which is the one the mark is about. Under a held epoch, a bundle of another lifecycle than the row's is left
-    /// out, since its lineage is not the row's to vouch for; an entry the same lineage holds at a newer generation
-    /// stays, since a read that lost a race to a refresh commit would put the older one back; and a bundle past the
-    /// refused generation is a pairing's and ends the refusal.
-    fn remember(&self, account: &AccountRow, bundle: Arc<CredentialBundle>, epoch: u64) -> bool {
+    /// Keeps `bundle` as the account's entry under the row's incarnation, and answers whether the caller may serve it.
+    /// `NotServed` answers where the slot's epoch moved past `epoch` since the caller read it, since an invalidation
+    /// landed in between and the bundle may be the one it replaced, and for a bundle at or under a refused generation,
+    /// which is the one the mark is about. Under a held epoch, `AnotherSignIn` answers a bundle of another lifecycle or
+    /// of another holder than the row's and keeps no entry: the row was replaced, so the caller serves nothing of the
+    /// bundle. `Serve` answers each other bundle. An entry the same lineage holds at a newer generation stays, since a
+    /// read that lost a race to a refresh commit would put the older one back, and a bundle past the refused
+    /// generation is a pairing's and ends the refusal.
+    fn remember(
+        &self,
+        account: &AccountRow,
+        bundle: Arc<CredentialBundle>,
+        epoch: u64,
+    ) -> Remembered {
         let mut bundles = self.bundles.lock().expect(LOCK_POISONED);
         let slot = bundles.entry(account.id.clone()).or_default();
         if slot.epoch != epoch {
-            return false;
+            return Remembered::NotServed;
         }
-        if bundle.lifecycle_generation != account.lifecycle_generation {
-            return true;
+        if bundle.lifecycle_generation != account.lifecycle_generation
+            || bundle.holder != account.incarnation
+        {
+            return Remembered::AnotherSignIn;
         }
         let lineage = Refused::of(account, bundle.generation);
         if let Some(refused) = slot.refused.filter(|refused| refused.of_row(account)) {
             if lineage.credential_generation <= refused.credential_generation {
-                return false;
+                return Remembered::NotServed;
             }
             slot.refused = None;
         }
@@ -857,11 +878,12 @@ impl Inner {
         if !newer {
             slot.entry = Some(BundleEntry { lineage, bundle });
         }
-        true
+        Remembered::Serve
     }
 
     /// The token stored now, for a refresh whose own bundle an invalidation outran: one read under the current
-    /// epoch, and what the cache holds when a second invalidation outruns that one too.
+    /// epoch, and what the cache holds when a second invalidation outruns that one too. A stored bundle of another
+    /// sign-in than the row's answers `Stale` and hands back nothing of it.
     fn stored_now(&self, account: &AccountRow) -> Result<AccessToken, RefreshFailure> {
         let epoch = self.epoch(&account.id);
         let bundle = self
@@ -870,8 +892,10 @@ impl Inner {
             .map_err(store_failure)?
             .ok_or(RefreshFailure::Unpaired)?;
         let bundle = Arc::new(bundle);
-        if self.remember(account, bundle.clone(), epoch) {
-            return Ok(access_token(account, &bundle));
+        match self.remember(account, bundle.clone(), epoch) {
+            Remembered::AnotherSignIn => return Err(RefreshFailure::Stale),
+            Remembered::NotServed => {}
+            Remembered::Serve => return Ok(access_token(account, &bundle)),
         }
         match self.lookup(account, None).1 {
             Lookup::Hit(current) => Ok(access_token(account, &current)),
@@ -891,10 +915,10 @@ impl Inner {
         epoch: u64,
     ) -> Result<AccessToken, RefreshFailure> {
         let token = access_token(account, &bundle);
-        if !self.remember(account, Arc::new(bundle), epoch) {
-            return self.stored_now(account);
+        match self.remember(account, Arc::new(bundle), epoch) {
+            Remembered::AnotherSignIn | Remembered::NotServed => self.stored_now(account),
+            Remembered::Serve => Ok(token),
         }
-        Ok(token)
     }
 
     /// Traced under one span per call, so an operator reading logs for a failing account can follow one
@@ -1197,7 +1221,7 @@ impl Inner {
     ///
     /// The bundle is read again rather than served from the copy taken before the token request: a
     /// disconnect, a re-pair, or another caller's rotation can have replaced it in the meantime, and both
-    /// generations have to still match or the token in hand belongs to a slot that no longer exists.
+    /// generations and the holder have to still match or the token in hand belongs to a slot that no longer exists.
     fn stored_or(
         &self,
         account: &AccountRow,
@@ -1209,6 +1233,7 @@ impl Inner {
         };
         if stored.generation != bundle.generation
             || stored.lifecycle_generation != bundle.lifecycle_generation
+            || stored.holder != bundle.holder
             || stored.expires_at <= (self.clock)()
         {
             return Err(failure);
@@ -1785,7 +1810,10 @@ mod tests {
         };
         let bundle = Arc::new(store.credentials("a").unwrap().unwrap());
         assert!(
-            !manager.inner.remember(&account, bundle, epoch),
+            matches!(
+                manager.inner.remember(&account, bundle, epoch),
+                Remembered::NotServed
+            ),
             "the bundle the mark is about is not served"
         );
         assert!(

@@ -4004,8 +4004,9 @@ impl Relay {
     /// the credential is in hand), so a worker never waits behind the session memory's flush or an admin write
     /// while the lineage holds. A reload between selection and dispatch that moved the holder, the revision or the
     /// generation past the credential refuses `Stale`. A write landed but not yet swapped passes with the old row
-    /// and the cached credential, which belong together; a miss inside that window reads the newer credential,
-    /// which goes out under the old row for the one load the reload takes.
+    /// and the cached credential, which belong together. A miss inside that window reads the newer credential. One of
+    /// the row's own sign-in goes out under the old row for the one load the reload takes, and for one of another
+    /// sign-in the acquisition answers `Stale`, so nothing of it goes out.
     async fn credential(&self, account: &AccountRow) -> Result<Credential, NoCredential> {
         let expected = self.router.snapshot().credential_generation(&account.id);
         let credential = match account.kind {

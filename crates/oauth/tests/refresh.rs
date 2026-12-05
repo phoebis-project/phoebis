@@ -1618,6 +1618,126 @@ async fn a_refresh_read_that_fails_on_the_replacing_row_answers_stale_to_the_ear
     up.shutdown().await;
 }
 
+/// A bundle issued at `1_000_000` with an hour to its expiry, past the refresh margin until its last five minutes, so
+/// an acquisition serves it with no refresh.
+fn bundle_past_the_margin(access_token: &str) -> NewBundle {
+    NewBundle {
+        access_token: Secret::new(access_token),
+        refresh_token: Some(Secret::new("rt")),
+        issued_at: 1_000_000,
+        expires_at: 1_000_000 + 3_600_000,
+        refresh_expires_at: None,
+        scopes: "user:profile user:inference".into(),
+    }
+}
+
+/// Deletes account `a` and creates it again under its id, as an operator does, so the row stands under the next
+/// incarnation with each generation at 1 again.
+fn delete_and_create(store: &Store) {
+    store.delete_account("a", "test").unwrap();
+    store
+        .insert_account(&AccountRow {
+            identity: Some(phoebis_store::Identity {
+                account_uuid: "00000000-0000-4000-8000-000000000001".into(),
+                email: "test@example.invalid".into(),
+                organization_uuid: None,
+            }),
+            ..AccountRow::for_tests("a", AccountKind::Oauth)
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_acquisition_under_a_row_that_a_re_pairing_replaced_answers_stale_and_no_token() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![], now).await;
+    store
+        .commit_credentials("a", 1, 1, None, None, &bundle_past_the_margin("first"))
+        .unwrap();
+    let first = store.account("a").unwrap().unwrap();
+    // No acquisition under the first row ahead of the replacement, so no cached token of that row hides the stored
+    // bundle.
+    let lifecycle = store.bump_lifecycle("a", StateCause::Operator).unwrap();
+    store
+        .set_state("a", AccountState::Ready, StateCause::Operator)
+        .unwrap();
+    store
+        .commit_credentials(
+            "a",
+            1,
+            lifecycle,
+            None,
+            None,
+            &bundle_past_the_margin("second"),
+        )
+        .unwrap();
+    let answer = mgr.acquire_for(&first, Some(1)).await;
+    assert!(matches!(answer, Err(AcquireError::Stale)), "{answer:?}");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_acquisition_under_the_row_of_an_earlier_holder_answers_stale() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let (mgr, store, up) = manager_with(vec![], now).await;
+    store
+        .commit_credentials("a", 1, 1, None, None, &bundle_past_the_margin("first"))
+        .unwrap();
+    let first = store.account("a").unwrap().unwrap();
+    // No acquisition ahead of the replacement, for the reason the case above gives. The created row's lifecycle and its
+    // credential's generation read 1, as the first row's do.
+    delete_and_create(&store);
+    store
+        .commit_credentials("a", 2, 1, None, None, &bundle_past_the_margin("second"))
+        .unwrap();
+    let answer = mgr.acquire_for(&first, Some(1)).await;
+    assert!(matches!(answer, Err(AcquireError::Stale)), "{answer:?}");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_refresh_that_fails_behind_a_delete_and_a_create_answers_its_failure_and_no_token() {
+    let now = Arc::new(AtomicI64::new(1_120_000));
+    let rule = Rule {
+        path_prefix: "/v1/oauth/token".into(),
+        respond: Respond::Gated(Box::new(Respond::Json {
+            status: 503,
+            headers: vec![],
+            body: b"{}".to_vec(),
+        })),
+    };
+    let (mgr, store, up) = manager_with(vec![rule], now).await;
+    // 80 s left of a 400 s lifetime: inside the 100 s margin, so the acquisition refreshes the token while it works.
+    store
+        .commit_credentials("a", 1, 1, None, None, &old_bundle(1_200_000))
+        .unwrap();
+    let first = store.account("a").unwrap().unwrap();
+    let mgr = Arc::new(mgr);
+    let refreshing = tokio::spawn({
+        let mgr = mgr.clone();
+        async move { mgr.acquire_for(&first, None).await }
+    });
+    fake_upstream::wait_for(std::time::Duration::from_secs(5), || {
+        (token_posts(&up) == 1).then_some(())
+    })
+    .await;
+    // The created row's bundle reads both generations at 1, as the refreshed bundle does, and has not expired.
+    delete_and_create(&store);
+    store
+        .commit_credentials("a", 2, 1, None, None, &bundle_past_the_margin("second"))
+        .unwrap();
+    up.release();
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), refreshing)
+        .await
+        .expect("the call ended inside its bound")
+        .unwrap();
+    assert!(
+        matches!(answer, Err(AcquireError::Unavailable(_))),
+        "{answer:?}"
+    );
+    up.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_reauth_verdict_from_a_previous_incarnation_is_dropped() {
     let now = Arc::new(AtomicI64::new(1_000_000));

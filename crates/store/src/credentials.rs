@@ -70,6 +70,10 @@ pub struct CredentialBundle {
     /// The account lifecycle this bundle was committed under. A holder that captured the bundle before a
     /// slow request compares it to tell a rotation of the same slot from a disconnect and a re-pair.
     pub lifecycle_generation: u64,
+    /// The incarnation of the account's row that the credential stands under, read with the credential in one
+    /// statement. A delete and a create under one id restart each generation at 1, so the holder is what tells the two
+    /// rows' credentials apart.
+    pub holder: u64,
 }
 
 /// A credential's bookkeeping fields without its sealed tokens, for a view that shows nothing the caller
@@ -379,8 +383,18 @@ fn newest_resolved_attempts_in(
         .map_err(StoreError::from)
 }
 
-// (generation, sealed, nonce, issued_at, expires_at, refresh_expires_at, scopes, lifecycle_generation)
-type CredentialRow = (i64, Vec<u8>, Vec<u8>, i64, i64, Option<i64>, String, i64);
+// (generation, sealed, nonce, issued_at, expires_at, refresh_expires_at, scopes, lifecycle_generation, holder)
+type CredentialRow = (
+    i64,
+    Vec<u8>,
+    Vec<u8>,
+    i64,
+    i64,
+    Option<i64>,
+    String,
+    i64,
+    i64,
+);
 
 // (generation, sealed, nonce, refresh_expires_at) of the row a commit replaces
 type ReplacedRow = (i64, Vec<u8>, Vec<u8>, Option<i64>);
@@ -414,10 +428,11 @@ fn credentials_in(
 ) -> Result<Option<CredentialBundle>, StoreError> {
     let row: Option<CredentialRow> = conn
         .query_row(
-            "SELECT generation, sealed, nonce, issued_at, expires_at, refresh_expires_at, scopes, lifecycle_generation \
-             FROM credentials WHERE account_id = ?1",
+            "SELECT c.generation, c.sealed, c.nonce, c.issued_at, c.expires_at, c.refresh_expires_at, c.scopes, \
+             c.lifecycle_generation, a.incarnation \
+             FROM credentials c JOIN accounts a ON a.id = c.account_id WHERE c.account_id = ?1",
             params![account_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?)),
         )
         .optional()?;
     let Some((
@@ -429,6 +444,7 @@ fn credentials_in(
         refresh_expires_at,
         scopes,
         lifecycle_generation,
+        holder,
     )) = row
     else {
         return Ok(None);
@@ -445,6 +461,7 @@ fn credentials_in(
         scopes,
         generation: generation as u64,
         lifecycle_generation: lifecycle_generation as u64,
+        holder: holder as u64,
     }))
 }
 
@@ -937,6 +954,7 @@ impl Store {
             scopes: bundle.scopes.clone(),
             generation: new_generation,
             lifecycle_generation,
+            holder: incarnation,
         })
     }
 
