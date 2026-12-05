@@ -1990,6 +1990,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
         ],
         bodies: None,
     });
+    // The mirror writes the pin rows of the two selections above on its own task. Waiting for the second keeps both ids
+    // ahead of the events written by hand below on every capture.
+    events_landed(&parts, "pin_created", "session_id", "s-fixture-2", 1).await;
     // The session moved during this request's window, so the detail route lists the event beside it and the
     // decoder has a real one to read.
     parts.ledger.record(Record::Event(EventRecord {
@@ -6243,6 +6246,10 @@ async fn routing_stories(
             at: at(1),
         },
     ];
+    // The routing log lists the rows of one instant by their ids, and the mirror writes the router's four rows of this
+    // instant on its own task. Waiting for the two cooldowns, the last of the four, keeps all four ahead of the
+    // hand-written `window_cleared` at the same instant.
+    events_landed(parts, "cooldown_set", "request_id", "r-move", 2).await;
     for event in &routed {
         parts.ledger.record(Record::Event(
             phoebis_ledger::event_of(event).expect("the router's event has a row"),
