@@ -8106,4 +8106,36 @@ mod tests {
             "{steps:?}"
         );
     }
+
+    /// A pooled reader lent in autocommit holds one state from the body's first statement to its end, so a landing
+    /// that commits between the body's two counts reaches neither, and the same reader counts it once the helper has
+    /// returned.
+    #[test]
+    fn a_body_on_the_helper_reads_one_state_across_a_landing() {
+        let (db, _dir) = crate::db::open_temp();
+        let count = |c: &Connection| -> Result<i64, LedgerError> {
+            Ok(c.query_row("SELECT COUNT(*) FROM requests", [], |r| r.get(0))?)
+        };
+        let counts = db
+            .read_blocking(|c| {
+                let (before, during) = on_one_snapshot(c, |c| {
+                    let before = count(c)?;
+                    db.insert_request(
+                        &RequestRecord {
+                            id: "r1".into(),
+                            received_at: 1_000,
+                            canonical_model: "claude-sonnet-5".into(),
+                            kind: "inference".into(),
+                            ..Default::default()
+                        },
+                        &[],
+                        None,
+                    )?;
+                    Ok((before, count(c)?))
+                })?;
+                Ok((before, during, count(c)?))
+            })
+            .unwrap();
+        assert_eq!(counts, (0, 0, 1));
+    }
 }
