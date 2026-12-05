@@ -213,7 +213,8 @@ impl<S> HeadRecorder<S> {
                     } else {
                         self.head.extend_from_slice(&data[at..]);
                         // The held bytes were searched at the reads that brought them, and a blank line can span
-                        // two reads, so the search starts the longer pattern's three bytes ahead of this read's.
+                        // two reads, so the window reaches back far enough for a three-byte pattern whose last byte
+                        // arrived in this read.
                         scan_if_ended(&self.head, held.saturating_sub(3))
                     };
                     let (head, used) = match scanned {

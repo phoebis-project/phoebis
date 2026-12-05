@@ -559,8 +559,7 @@ impl SessionMemory {
         let loaded = self.load_entry(store.clone(), key, now).await;
         let resident = {
             let mut inner = self.inner.lock().unwrap();
-            // Unmarked ahead of each arm below. The lock is held, so nothing else can act on the key in
-            // between.
+            // The lock is held, so nothing else can act on the key in between.
             mark.remove(&mut inner);
             match loaded {
                 Some(entry)
@@ -1356,10 +1355,10 @@ mod tests {
         mem.record_request_id(&b, "acct", "req_b", 2_000).await;
         mem.flush(3_500).await;
         mem.record_request_id(&c, "acct", "req_c", 4_000).await; // evicts b, which is saved
-        mem.record_request_id(&d, "acct", "req_d", 5_000).await; // evicts c into the overlay
-        mem.record_request_id(&e, "acct", "req_e", 6_000).await; // evicts d. The overlay is full, c is shed
+        mem.record_request_id(&d, "acct", "req_d", 4_500).await; // evicts c into the overlay
+        mem.record_request_id(&e, "acct", "req_e", 5_000).await; // evicts d. The overlay is full, c is shed
         let unsaved: std::collections::HashSet<MemoryKey> = mem
-            .snapshot_dirty(6_000)
+            .snapshot_dirty(5_000)
             .into_iter()
             .map(|(k, _, _)| k)
             .collect();
