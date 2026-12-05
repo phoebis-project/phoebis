@@ -599,7 +599,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             // The store stamps the generation, moving a create that lands inside the previous holder's millisecond
             // one past it, and takes the incarnation. An `<id>@<generation>` selector or a `revision` built from
             // this answer has to name what the store wrote.
-            Ok(written) => Ok(Ok((written, now))),
+            Ok(written) => Ok(Ok((written, now, state.start_reload()))),
             Err(StoreError::PoolNotFound(_)) => {
                 Ok(Err(failure(StatusCode::NOT_FOUND, "pool not found")))
             }
@@ -609,13 +609,13 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         }
     })
     .await;
-    let (row, now) = match written {
+    let (row, now, reload) = match written {
         Ok(Ok(written)) => written,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
     };
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
-    let mut response = match reload_or_refuse(&state).await {
+    let mut response = match reload_or_refuse(reload).await {
         Err(refusal) => refusal,
         Ok(()) => match key_view(&state, &row, now).await {
             Ok(key) => (StatusCode::CREATED, Json(with_secret(key, &secret))).into_response(),
@@ -712,15 +712,15 @@ pub(crate) async fn patch(
             }
             Err(error) => return Ok(Err(feature_account_refusal(error))),
         }
-        Ok(Ok(row))
+        Ok(Ok((row, state.start_reload())))
     })
     .await;
-    let row = match written {
-        Ok(Ok(row)) => row,
+    let (row, reload) = match written {
+        Ok(Ok(written)) => written,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
     };
-    if let Err(refusal) = reload_or_refuse(&state).await {
+    if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
     }
     match key_view(&state, &row, (state.clock)()).await {
@@ -774,16 +774,16 @@ pub(crate) async fn rotate(
             {
                 return Ok(Err(store_failure(error)));
             }
-            Ok(Ok(now))
+            Ok(Ok((now, state.start_reload())))
         })
         .await
     };
-    let now = match written {
-        Ok(Ok(now)) => now,
+    let (now, reload) = match written {
+        Ok(Ok(written)) => written,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
     };
-    if let Err(refusal) = reload_or_refuse(&state).await {
+    if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
     }
     let row = match on_store(&state, move |state| Ok(api_key(state, &id))).await {
@@ -816,10 +816,11 @@ pub(crate) async fn revoke(
     Path(id): Path<String>,
 ) -> Response {
     let written = on_store(&state, move |state| {
-        state.store.revoke_api_key(&id, (state.clock)(), ACTOR)
+        state.store.revoke_api_key(&id, (state.clock)(), ACTOR)?;
+        Ok(state.start_reload())
     })
     .await;
-    answer_key_write(&state, written).await
+    answer_key_write(written).await
 }
 
 /// Delete a key.
@@ -840,14 +841,20 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let written = on_store(&state, move |state| state.store.delete_api_key(&id, ACTOR)).await;
-    answer_key_write(&state, written).await
+    let written = on_store(&state, move |state| {
+        state.store.delete_api_key(&id, ACTOR)?;
+        Ok(state.start_reload())
+    })
+    .await;
+    answer_key_write(written).await
 }
 
 /// The 204 a key's revoke or delete answers once the registry reloads, or the write's refusal.
-async fn answer_key_write(state: &AdminState, written: Result<(), StoreError>) -> Response {
+async fn answer_key_write(
+    written: Result<tokio::task::JoinHandle<Result<(), phoebis_routing::ReloadError>>, StoreError>,
+) -> Response {
     match written {
-        Ok(()) => reload_or_no_content(state).await,
+        Ok(reload) => reload_or_no_content(reload).await,
         Err(StoreError::KeyNotFound(_)) => failure(StatusCode::NOT_FOUND, "key not found"),
         Err(error) => store_failure(error),
     }

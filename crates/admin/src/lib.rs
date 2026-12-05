@@ -40,7 +40,7 @@ use phoebis_oauth::{
 };
 use phoebis_profile::Profile;
 use phoebis_relay::CatalogService;
-use phoebis_routing::RouterHandle;
+use phoebis_routing::{ReloadError, RouterHandle};
 use phoebis_session_engine::Engine;
 use phoebis_store::{NewBundle, Store, StoreError};
 use phoebis_transport::control::ControlClient;
@@ -130,6 +130,14 @@ impl AdminState {
         self.manager.invalidate(id);
         self.catalog.evict(id);
         self.usage.invalidate(id);
+    }
+
+    /// Starts the router's reload on a task of its own, which runs to its end whether or not the handler is left to
+    /// await it, so a write that asks for it as the last step of its store call publishes even where the client leaves
+    /// during that call.
+    pub(crate) fn start_reload(&self) -> tokio::task::JoinHandle<Result<(), ReloadError>> {
+        let router = self.router.clone();
+        tokio::spawn(async move { router.reload().await })
     }
 
     /// The quota poll over the handles this state holds, the ones the scheduler polls through.

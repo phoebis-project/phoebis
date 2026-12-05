@@ -4563,6 +4563,61 @@ async fn a_stale_key_edit_answers_404_when_the_key_is_deleted_while_it_is_saved(
     assert_eq!(json(answered).await["error"], "key not found");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_write_whose_client_left_during_its_store_call_still_reloads_the_router() {
+    let (app, _up, store, router) = common::admin_parts().await;
+    let cookie = login(&app, "admin-secret").await;
+    post(
+        &app,
+        "/admin/pools",
+        r#"{"id":"main","label":"Main","strategy":"priority"}"#,
+        Some(&cookie),
+    )
+    .await;
+    let created = json(
+        post(
+            &app,
+            "/admin/keys",
+            r#"{"id":"desktop","label":"Desktop","pool_id":"main"}"#,
+            Some(&cookie),
+        )
+        .await,
+    )
+    .await;
+    let secret = created["secret"].as_str().unwrap().to_string();
+    assert!(router.snapshot().authenticate(&secret, common::NOW).is_ok());
+    let hold = store.debug_hold_next_key_write();
+    let edit = tokio::spawn({
+        let (app, cookie) = (app.clone(), cookie.clone());
+        async move {
+            patch(
+                &app,
+                "/admin/keys/desktop",
+                r#"{"enabled":false}"#,
+                Some(&cookie),
+            )
+            .await
+        }
+    });
+    until_parked(|| hold.is_parked()).await;
+    // A client that closes its connection drops the handler's future where it waits, as the abort does here.
+    edit.abort();
+    assert!(edit.await.unwrap_err().is_cancelled());
+    hold.release();
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        (!store.api_key("desktop").unwrap().unwrap().enabled).then_some(())
+    })
+    .await;
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        router
+            .snapshot()
+            .authenticate(&secret, common::NOW)
+            .is_err()
+            .then_some(())
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_key_edit_with_the_fresh_stamp_lands_and_the_stamp_moves() {
     let (app, _up, store, _router) = common::admin_parts().await;

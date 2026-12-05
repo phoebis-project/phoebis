@@ -577,8 +577,13 @@ pub(crate) fn attachment_refusal(error: StoreError) -> Response {
 }
 
 /// The reload, then the guardrail as the registry holds it after the write, with its attachments.
-async fn publish(state: &Arc<AdminState>, id: &str, status: StatusCode) -> Response {
-    if let Err(refusal) = reload_or_refuse(state).await {
+async fn publish(
+    state: &Arc<AdminState>,
+    reload: tokio::task::JoinHandle<Result<(), phoebis_routing::ReloadError>>,
+    id: &str,
+    status: StatusCode,
+) -> Response {
+    if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
     }
     let id = id.to_string();
@@ -722,7 +727,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             let keys = input.keys.as_deref().unwrap_or_default();
             // The store takes the incarnation and the stamps inside the insert, so the answer reads the row back.
             match state.store.insert_guardrail(&row, pools, keys, ACTOR) {
-                Ok(_) => Ok(Ok(())),
+                Ok(_) => Ok(Ok(state.start_reload())),
                 // The check above reads outside the insert, so a create that lost the race for the id arrives here.
                 Err(StoreError::IdTaken(_)) => Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID))),
                 Err(error) => Ok(Err(attachment_refusal(error))),
@@ -730,13 +735,13 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         })
         .await
     };
-    match written {
-        Ok(Ok(())) => {}
+    let reload = match written {
+        Ok(Ok(reload)) => reload,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
-    }
+    };
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
-    let mut response = publish(&state, &id, StatusCode::CREATED).await;
+    let mut response = publish(&state, reload, &id, StatusCode::CREATED).await;
     response.extensions_mut().insert(CreatedId(id));
     response
 }
@@ -1104,7 +1109,7 @@ pub(crate) async fn patch(
                 input.keys.as_deref(),
                 ACTOR,
             ) {
-                Ok(_) => Ok(Ok(())),
+                Ok(_) => Ok(Ok(state.start_reload())),
                 Err(StoreError::Stale) => Ok(Err(stale_edit(STALE_EDIT))),
                 Err(StoreError::GuardrailNotFound(_)) => {
                     Ok(Err(failure(StatusCode::NOT_FOUND, "guardrail not found")))
@@ -1114,12 +1119,12 @@ pub(crate) async fn patch(
         })
         .await
     };
-    match written {
-        Ok(Ok(())) => {}
+    let reload = match written {
+        Ok(Ok(reload)) => reload,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
-    }
-    publish(&state, &id, StatusCode::OK).await
+    };
+    publish(&state, reload, &id, StatusCode::OK).await
 }
 
 /// Delete a guardrail.
@@ -1141,11 +1146,12 @@ pub(crate) async fn remove(
     Path(id): Path<String>,
 ) -> Response {
     match on_store(&state, move |state| {
-        state.store.delete_guardrail(&id, ACTOR)
+        state.store.delete_guardrail(&id, ACTOR)?;
+        Ok(state.start_reload())
     })
     .await
     {
-        Ok(()) => reload_or_no_content(&state).await,
+        Ok(reload) => reload_or_no_content(reload).await,
         Err(StoreError::GuardrailNotFound(_)) => {
             failure(StatusCode::NOT_FOUND, "guardrail not found")
         }

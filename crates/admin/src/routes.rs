@@ -712,17 +712,16 @@ async fn set_enabled(state: &Arc<AdminState>, id: &str, enabled: bool) -> Respon
             return Ok(Err(refusal));
         }
         match state.store.set_enabled(&id, enabled, accounts::ACTOR) {
-            Ok(()) => Ok(Ok(())),
+            Ok(()) => Ok(Ok(state.start_reload())),
             Err(error) => Ok(Err(account_write_failure(error))),
         }
     })
     .await;
     match written {
-        Ok(Ok(())) => {}
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(Ok(reload)) => reload_or_no_content(reload).await,
+        Ok(Err(refusal)) => refusal,
+        Err(error) => store_failure(error),
     }
-    reload_or_no_content(state).await
 }
 
 /// Disconnect the account's credential.
@@ -765,11 +764,11 @@ async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>
                 return Ok(Err(store_failure(error)));
             }
         }
-        Ok(Ok(()))
+        Ok(Ok(state.start_reload()))
     })
     .await;
     match written {
-        Ok(Ok(())) => reload_or_no_content(&state).await,
+        Ok(Ok(reload)) => reload_or_no_content(reload).await,
         Ok(Err(refusal)) => refusal,
         Err(error) => store_failure(error),
     }
@@ -1817,7 +1816,7 @@ async fn pairing_confirm(
     }
     // Kept for the answer to a hop the runtime could not run, which answers as a failed write of the closure does.
     let (session, owner) = (id.clone(), caller.session_id.clone());
-    // One call from the vault's take to the session's close, so a client that leaves during the hop cuts neither a
+    // One call from the vault's take to the reload's request, so a client that leaves during the hop cuts neither a
     // step behind a write nor a refusal's drop of the pending bundle.
     let confirmed = on_store(&state, move |state| {
         let conflict = |state: &AdminState, message: &'static str| {
@@ -2006,10 +2005,10 @@ async fn pairing_confirm(
         if let Err(error) = state.pairing.confirm(&id, &caller.session_id, now) {
             tracing::warn!(%error, "a confirmed pairing session could not be closed");
         }
-        Ok(Ok((row, created)))
+        Ok(Ok((row, created, state.start_reload())))
     })
     .await;
-    let (row, created) = match confirmed {
+    let (row, created, reload) = match confirmed {
         Ok(Ok(confirmed)) => confirmed,
         Ok(Err(refusal)) => return refusal,
         Err(error) => {
@@ -2018,7 +2017,7 @@ async fn pairing_confirm(
             return store_failure(error);
         }
     };
-    let mut response = match reload_or_refuse(&state).await {
+    let mut response = match reload_or_refuse(reload).await {
         Err(refusal) => refusal,
         Ok(()) => {
             // The first reading is taken now rather than left to the scheduler's next pass, so the account's
@@ -3889,8 +3888,16 @@ fn pairing_failure(error: PairingError) -> Response {
 
 /// The row is already written; a snapshot that could not be rebuilt is reported rather than hidden, because
 /// until the next successful reload the router still authenticates and routes by the old registry.
-pub(crate) async fn reload_or_refuse(state: &AdminState) -> Result<(), Response> {
-    match state.router.reload().await {
+pub(crate) async fn reload_or_refuse(
+    reload: tokio::task::JoinHandle<Result<(), ReloadError>>,
+) -> Result<(), Response> {
+    let reloaded = match reload.await {
+        Ok(reloaded) => reloaded,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        // The runtime cancels the reload's task only at its shutdown, which can leave the write unpublished.
+        Err(_) => return Err(registry_unavailable()),
+    };
+    match reloaded {
         Ok(()) => Ok(()),
         Err(ReloadError::Load(error)) => {
             tracing::error!(%error, "a registry write could not be published");
@@ -3901,8 +3908,10 @@ pub(crate) async fn reload_or_refuse(state: &AdminState) -> Result<(), Response>
 }
 
 /// The 204 a registry write answers once the snapshot reloads, or the reload's refusal.
-pub(crate) async fn reload_or_no_content(state: &AdminState) -> Response {
-    match reload_or_refuse(state).await {
+pub(crate) async fn reload_or_no_content(
+    reload: tokio::task::JoinHandle<Result<(), ReloadError>>,
+) -> Response {
+    match reload_or_refuse(reload).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(refusal) => refusal,
     }

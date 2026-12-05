@@ -210,18 +210,18 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             .store
             .create_account(&row, secret.as_ref(), now, ACTOR)?;
         state.catalog.evict(&row.id);
-        Ok(())
+        Ok(state.start_reload())
     })
     .await;
-    match written {
-        Ok(()) => {}
+    let reload = match written {
+        Ok(reload) => reload,
         // The check above is a read, and discovery runs between it and this insert, so a creation that lost a
         // race for the id arrives here.
         Err(StoreError::IdTaken(_)) => return failure(StatusCode::CONFLICT, DUPLICATE_ID),
         Err(error) => return store_failure(error),
-    }
+    };
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
-    let mut response = match reload_or_refuse(&state).await {
+    let mut response = match reload_or_refuse(reload).await {
         Err(refusal) => refusal,
         Ok(()) => {
             let read = id.clone();
@@ -380,7 +380,7 @@ pub(crate) async fn patch(
         || secret.is_some()
         || input.enabled.is_some()
         || cancellation.is_some();
-    if edits {
+    let reload = if edits {
         if sent_token.is_some_and(|token| !row.answers_edit_token(token)) {
             return stale_edit(STALE_EDIT);
         }
@@ -412,17 +412,20 @@ pub(crate) async fn patch(
                 if secret.is_some() {
                     state.catalog.evict(&id);
                 }
-                Ok(())
+                Ok(state.start_reload())
             })
             .await
         };
         match written {
-            Ok(()) => {}
+            Ok(reload) => reload,
             Err(StoreError::Stale) => return stale_edit(STALE_EDIT),
             Err(error) => return account_write_failure(error),
         }
-    }
-    if let Err(refusal) = reload_or_refuse(&state).await {
+    } else {
+        // No write stands behind this reload, so a client that leaves ahead of it cuts nothing.
+        state.start_reload()
+    };
+    if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
     }
     match on_store(&state, move |state| Ok(account(state, &id))).await {
@@ -453,13 +456,13 @@ pub(crate) async fn remove(
     let written = on_store(&state, move |state| {
         state.store.delete_account(&id, ACTOR)?;
         state.forget_account(&id, (state.clock)());
-        Ok(())
+        Ok(state.start_reload())
     })
     .await;
-    if let Err(error) = written {
-        return account_write_failure(error);
+    match written {
+        Ok(reload) => reload_or_no_content(reload).await,
+        Err(error) => account_write_failure(error),
     }
-    reload_or_no_content(&state).await
 }
 
 /// `GET /admin/accounts/{id}/catalog`'s query.
@@ -625,11 +628,11 @@ pub(crate) async fn clear_funding(
         {
             return Ok(Err(store_failure(error)));
         }
-        Ok(Ok(()))
+        Ok(Ok(state.start_reload()))
     })
     .await;
     match written {
-        Ok(Ok(())) => reload_or_no_content(&state).await,
+        Ok(Ok(reload)) => reload_or_no_content(reload).await,
         Ok(Err(refusal)) => refusal,
         Err(error) => store_failure(error),
     }

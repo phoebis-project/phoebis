@@ -710,7 +710,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             .insert_pool_with_members(&row, writes.as_deref(), ACTOR)
         {
             // The store takes the incarnation inside the insert, so the answer serializes the row it wrote.
-            Ok(written) => Ok(Ok(written)),
+            Ok(written) => Ok(Ok((written, state.start_reload()))),
             // The check above reads outside the insert, so a create that lost the race for the id arrives here.
             Err(StoreError::IdTaken(_)) => Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID))),
             // The row and its members are one transaction, so a refused member leaves no pool to name.
@@ -718,13 +718,13 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         }
     })
     .await;
-    let row = match written {
-        Ok(Ok(row)) => row,
+    let (row, reload) = match written {
+        Ok(Ok(written)) => written,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
     };
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
-    let mut response = publish(&state, &row, StatusCode::CREATED).await;
+    let mut response = publish(&state, reload, &row, StatusCode::CREATED).await;
     response.extensions_mut().insert(CreatedId(row.id));
     response
 }
@@ -747,8 +747,13 @@ fn membership_failure(error: StoreError) -> Response {
     }
 }
 
-async fn publish(state: &Arc<AdminState>, row: &PoolRow, status: StatusCode) -> Response {
-    if let Err(refusal) = reload_or_refuse(state).await {
+async fn publish(
+    state: &Arc<AdminState>,
+    reload: tokio::task::JoinHandle<Result<(), phoebis_routing::ReloadError>>,
+    row: &PoolRow,
+    status: StatusCode,
+) -> Response {
+    if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
     }
     match pool_context(state, Some(&row.id)).await {
@@ -836,15 +841,15 @@ pub(crate) async fn patch(
             }
             Err(error) => return Ok(Err(membership_failure(error))),
         }
-        Ok(Ok(row))
+        Ok(Ok((row, state.start_reload())))
     })
     .await;
-    let row = match written {
-        Ok(Ok(row)) => row,
+    let (row, reload) = match written {
+        Ok(Ok(written)) => written,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
     };
-    publish(&state, &row, StatusCode::OK).await
+    publish(&state, reload, &row, StatusCode::OK).await
 }
 
 /// Delete a pool.
@@ -866,8 +871,13 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    match on_store(&state, move |state| state.store.delete_pool(&id, ACTOR)).await {
-        Ok(()) => reload_or_no_content(&state).await,
+    match on_store(&state, move |state| {
+        state.store.delete_pool(&id, ACTOR)?;
+        Ok(state.start_reload())
+    })
+    .await
+    {
+        Ok(reload) => reload_or_no_content(reload).await,
         Err(StoreError::PoolInUse(_)) => failure(StatusCode::CONFLICT, "pool still has keys"),
         Err(StoreError::PoolNotFound(_)) => failure(StatusCode::NOT_FOUND, "pool not found"),
         Err(error) => store_failure(error),
@@ -921,15 +931,15 @@ pub(crate) async fn set_members(
             Ok(at) => row.updated_at = at,
             Err(error) => return Ok(Err(membership_failure(error))),
         }
-        Ok(Ok(row))
+        Ok(Ok((row, state.start_reload())))
     })
     .await;
-    let row = match written {
-        Ok(Ok(row)) => row,
+    let (row, reload) = match written {
+        Ok(Ok(written)) => written,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
     };
-    publish(&state, &row, StatusCode::OK).await
+    publish(&state, reload, &row, StatusCode::OK).await
 }
 
 /// The pools, one row each.
