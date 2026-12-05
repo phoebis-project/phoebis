@@ -3689,7 +3689,7 @@ async fn a_changed_listing_lands_a_catalog_row_and_the_released_first_purge_expi
 }
 
 #[tokio::test]
-async fn the_proxy_listener_binds_after_the_startup_fetch_or_its_bound_whichever_comes_first() {
+async fn the_proxy_listener_serves_after_the_startup_fetch_or_its_bound_whichever_comes_first() {
     let dir = tempfile::tempdir().unwrap();
     let key_path = dir.path().join("storage.key");
     std::fs::write(
@@ -3766,7 +3766,7 @@ async fn the_proxy_listener_binds_after_the_startup_fetch_or_its_bound_whichever
         },
     };
 
-    // Every startup fetch answers at once, so the proxy binds with the sample already recorded.
+    // Every startup fetch answers at once, so the proxy serves with the sample already recorded.
     {
         let up = FakeUpstream::start(vec![models_ok(), profile_ok(), usage_ok()]).await;
         std::fs::write(&ca_path, up.ca_pem()).unwrap();
@@ -3792,10 +3792,10 @@ async fn the_proxy_listener_binds_after_the_startup_fetch_or_its_bound_whichever
             let _ = stop_rx.await;
         }));
         let elapsed = first_success(proxy_port).await;
-        // Well under the 30 s default bound, with room for a loaded build host that stretches the bind past 1 s.
+        // Well under the 30 s default bound, with room for a loaded build host that delays the first answer past 1 s.
         assert!(
             elapsed < std::time::Duration::from_secs(5),
-            "the proxy listener took {elapsed:?} to bind, over the 5 s bound: the test proves it binds after the \
+            "the proxy listener took {elapsed:?} to answer, over the 5 s bound: the test proves it serves after the \
              startup fetch or its own bound, whichever comes first"
         );
         let client = reqwest::Client::builder()
@@ -3814,14 +3814,14 @@ async fn the_proxy_listener_binds_after_the_startup_fetch_or_its_bound_whichever
             .unwrap();
         assert!(
             !account["windows"].as_array().unwrap().is_empty(),
-            "the sample landed before the proxy listener bound: {account}"
+            "the sample landed before the proxy listener answered: {account}"
         );
         let _ = stop_tx.send(());
         server.await.unwrap().unwrap();
         up.shutdown().await;
     }
 
-    // The usage endpoint never answers within the one-second bound the file sets: the proxy still binds at
+    // The usage endpoint never answers within the one-second bound the file sets: the proxy still serves at
     // the bound, and the sample the stalled fetch would have carried has not landed yet.
     {
         let up = FakeUpstream::start(vec![
@@ -3905,7 +3905,7 @@ async fn the_proxy_listener_binds_after_the_startup_fetch_or_its_bound_whichever
         up.shutdown().await;
     }
 
-    // The catalog fetch fails and its retry sleeps `ERROR_HOLD`, sixty seconds: the proxy still binds at the
+    // The catalog fetch fails and its retry sleeps `ERROR_HOLD`, sixty seconds: the proxy still serves at the
     // bound, and the retry does not outlive `run` holding the store and its process lock.
     {
         let up = FakeUpstream::start(vec![
@@ -3963,6 +3963,92 @@ async fn the_proxy_listener_binds_after_the_startup_fetch_or_its_bound_whichever
         );
         up.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn a_start_whose_proxy_port_is_held_fails_with_no_request_at_the_upstream() {
+    // Each startup fetch is answered, so a start that fetched ahead of its binds leaves its requests here.
+    let up = FakeUpstream::start(vec![
+        Rule {
+            path_prefix: "/v1/models".into(),
+            respond: Respond::Json {
+                status: 200,
+                headers: vec![],
+                body: br#"{"data":[{"id":"claude-sonnet-4-5","type":"model"}]}"#.to_vec(),
+            },
+        },
+        Rule {
+            path_prefix: "/api/oauth/profile".into(),
+            respond: Respond::Json {
+                status: 200,
+                headers: vec![],
+                body: control_response(ControlFixture::Profile).to_vec(),
+            },
+        },
+        Rule {
+            path_prefix: "/api/oauth/usage".into(),
+            respond: Respond::Json {
+                status: 200,
+                headers: vec![],
+                body: control_response(ControlFixture::Usage).to_vec(),
+            },
+        },
+    ])
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let key_path = dir.path().join("storage.key");
+    std::fs::write(
+        &key_path,
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    )
+    .unwrap();
+    let db_path = dir.path().join("phoebis.sqlite");
+    let ca_path = dir.path().join("ca.pem");
+    std::fs::write(&ca_path, up.ca_pem()).unwrap();
+    seed_oauth_account(&db_path, &key_path);
+    let (admin_port, proxy_port, metrics_port) = (free_port(), free_port(), free_port());
+    let cfg_path = dir.path().join("config.yaml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            "admin:\n  listen: 127.0.0.1:{admin_port}\n  secret_env: TEST_HELD_PORT_ADMIN\n\
+             proxy:\n  listen: 127.0.0.1:{proxy_port}\n\
+             stats:\n  ledger_path: {ledger}\n  metrics_listen: 127.0.0.1:{metrics_port}\n\
+             storage:\n  encryption_key_file: {key}\n  path: {db}\n\
+             upstream:\n  resolve_override: {addr}\n  extra_ca_pem: {ca}\n",
+            ledger = dir.path().join("ledger.sqlite").display(),
+            key = key_path.display(),
+            db = db_path.display(),
+            addr = up.addr(),
+            ca = ca_path.display(),
+        ),
+    )
+    .unwrap();
+    let config = {
+        let _env = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::env::set_var("TEST_HELD_PORT_ADMIN", "admin-secret-001");
+        phoebis_router::config::load_unresolved(&cfg_path).unwrap()
+    };
+    let _held = TcpListener::bind(("127.0.0.1", proxy_port)).unwrap();
+    let refused = tokio::time::timeout(
+        SETTLE,
+        phoebis_router::app::run(config, std::future::pending()),
+    )
+    .await
+    .expect("the start refused rather than serving")
+    .unwrap_err();
+    let line = refused.to_string();
+    assert!(line.starts_with("binding proxy.listen"), "{line}");
+    let held: Vec<String> = up
+        .requests()
+        .into_iter()
+        .map(|request| request.line)
+        .collect();
+    assert!(
+        held.is_empty(),
+        "the start called the upstream ahead of its failed bind: {held:?}"
+    );
+    up.shutdown().await;
 }
 
 /// An OAuth account paired straight into the store, as the pairing flow leaves one.

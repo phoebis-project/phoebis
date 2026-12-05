@@ -493,11 +493,12 @@ measured from the one Claude Code release the profile records, every `routing.ca
 holds a failed read for sixty seconds before the account is read again ([routing](installation.md#routing)). No switch:
 the key sets the interval alone.
 
-**The startup fetch.** Before the proxy listener binds, the router fetches every enabled account's catalog and samples
-every polled account's usage, each bounded by `routing.startup_fetch_seconds` (default 30, 1 to 60, the bootstrap file
-refused at start with `routing.startup_fetch_seconds must be between 1 and 60, not {value}`), so the first request finds
-the dated ids and the samples in place. What is still running at the bound finishes in the background, and the
-scheduled poll's first slots lie one interval from there. The key bounds the wait and nothing turns the fetch off.
+**The startup fetch.** Before the proxy listener accepts a connection, the router fetches every enabled account's
+catalog and samples every polled account's usage, each bounded by `routing.startup_fetch_seconds` (default 30, 1 to 60,
+the bootstrap file refused at start with `routing.startup_fetch_seconds must be between 1 and 60, not {value}`), so the
+first request finds the dated ids and the samples in place. The ports are bound ahead of the fetch, so a connection made
+during it waits for the listener. What is still running at the bound finishes in the background, and the scheduled
+poll's first slots lie one interval from there. The key bounds the wait and nothing turns the fetch off.
 
 **The keepalive probes.** Under the pool's `keepalive.enabled` the router replays a kept request through the same
 handler as the client's own, as a probe, to keep its prompt cache warm ([Turning it on](keepalive.md#turning-it-on)). A

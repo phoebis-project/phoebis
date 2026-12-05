@@ -469,7 +469,6 @@ pub async fn run_until(
             usage: Some(usage.clone()),
         });
     let observer = spawn_observer(keepalive.clone());
-    let scheduler_tick = keepalive.spawn_scheduler();
     // Captured here so the metrics listener reads the engine's agent counts on every scrape without depending
     // on the session engine's crate.
     let keepalive_gauge_source = keepalive.gauge_source();
@@ -521,37 +520,9 @@ pub async fn run_until(
         claims: claims.clone(),
     });
 
-    // Before the proxy listener binds, so the first request finds the dated ids and the samples in place. Each half
-    // bounds its upstream fetches by the same clock, and the quota half's ledger reads of the spend resets run ahead
-    // of that bound. What is still running at the bound finishes in the background. The store and the usage service
-    // live in the admin state by now.
-    let startup = Duration::from_secs(config.routing.startup_fetch_seconds);
-    let quota = QuotaPoll {
-        ledger: ledger.clone(),
-        router: router_task.clone(),
-        store: admin.store.clone(),
-        tables: tables.clone(),
-        usage: admin.usage.clone(),
-    };
-    let (prefetched, sampled) = tokio::join!(catalog.prefetch(), quota.sample_all(startup));
-    tracing::info!(
-        catalogs_landed = prefetched.landed,
-        catalogs_failed = prefetched.failed,
-        catalogs_pending = prefetched.pending,
-        samples_reported = sampled.reported,
-        samples_failed = sampled.failed,
-        samples_pending = sampled.pending,
-        samples_paused = sampled.paused,
-        bound_seconds = config.routing.startup_fetch_seconds,
-        "startup fetch finished"
-    );
-    // Started only now: the startup step has just read every account, so the scheduler's first slots lie one
-    // interval plus their phase from here. The ledger aborts it before its channel closes.
-    ledger.track(quota.spawn());
-    let refresh = catalog.spawn_refresh(
-        Duration::from_secs(config.routing.catalog_refresh_seconds),
-        REFRESH_TICK,
-    );
+    // Each step of the start that can fail stands ahead of the first call that can reach the upstream. A start that
+    // fails behind such a call returns with a token refresh in flight, and the open attempt of that refresh costs the
+    // account its pairing at the next start.
     // Read before any bind, so a pair the start cannot serve refuses with its line and no port is taken.
     let proxy_tls = tls::load(PublicListener::Proxy, &config.proxy.tls)?;
     let admin_tls = tls::load(PublicListener::Admin, &config.admin.tls)?;
@@ -605,6 +576,40 @@ pub async fn run_until(
         )),
         None => None,
     };
+    // Spawned behind the binds, since its first tick can send a saved probe.
+    let scheduler_tick = keepalive.spawn_scheduler();
+
+    // The ports are bound by now and nothing accepts yet, so the first request finds the dated ids and the samples in
+    // place, and a connection made during the fetches waits. Each half bounds its upstream fetches by the same clock,
+    // and the quota half's ledger reads of the spend resets run ahead of that bound. What is still running at the bound
+    // finishes in the background. The store and the usage service live in the admin state by now.
+    let startup = Duration::from_secs(config.routing.startup_fetch_seconds);
+    let quota = QuotaPoll {
+        ledger: ledger.clone(),
+        router: router_task.clone(),
+        store: admin.store.clone(),
+        tables: tables.clone(),
+        usage: admin.usage.clone(),
+    };
+    let (prefetched, sampled) = tokio::join!(catalog.prefetch(), quota.sample_all(startup));
+    tracing::info!(
+        catalogs_landed = prefetched.landed,
+        catalogs_failed = prefetched.failed,
+        catalogs_pending = prefetched.pending,
+        samples_reported = sampled.reported,
+        samples_failed = sampled.failed,
+        samples_pending = sampled.pending,
+        samples_paused = sampled.paused,
+        bound_seconds = config.routing.startup_fetch_seconds,
+        "startup fetch finished"
+    );
+    // Started only now: the startup step has just read every account, so the scheduler's first slots lie one
+    // interval plus their phase from here. The ledger aborts it before its channel closes.
+    ledger.track(quota.spawn());
+    let refresh = catalog.spawn_refresh(
+        Duration::from_secs(config.routing.catalog_refresh_seconds),
+        REFRESH_TICK,
+    );
     tracing::info!(
         proxy = %tls::url(&config.proxy.tls, config.proxy.listen),
         admin = %tls::url(&config.admin.tls, config.admin.listen),

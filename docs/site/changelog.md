@@ -243,6 +243,12 @@ the first release, 0.1.0.
 - A request inside a refresh backoff is served with the stored token while another process writes the registry. The
   release 0.2.0 held such a request for up to ten seconds and then moved it to another account, or refused it where the
   pool had no other.
+- A start that cannot load a certificate or bind a port fails ahead of its calls to the upstream, and a connection made
+  while the start fetches waits for the listener. The releases 0.1.0 and 0.2.0 fetched each account's catalog and usage
+  first, so a token refresh that such a start cut left its account in need of a new pairing, and they refused a
+  connection made in that time. During a start's fetches `phoebis health` reports that the proxy sent no status line,
+  after its 3 seconds, where it reported a refused connection at once, and `phoebis status` waits for each of its admin
+  reads up to its `--timeout`.
 
 ## 0.2.0
 
