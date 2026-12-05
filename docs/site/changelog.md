@@ -240,6 +240,9 @@ the first release, 0.1.0.
   sign-in, the router stops placing requests on the account at once. The release 0.2.0 marked the account in the
   registry there and kept placing requests on it, none of which the account served, until the router next loaded its
   accounts.
+- A request inside a refresh backoff is served with the stored token while another process writes the registry. The
+  release 0.2.0 held such a request for up to ten seconds and then moved it to another account, or refused it where the
+  pool had no other.
 
 ## 0.2.0
 

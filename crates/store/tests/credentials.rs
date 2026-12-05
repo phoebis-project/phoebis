@@ -30,7 +30,7 @@ fn bundle(token: &str) -> NewBundle {
 
 /// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
 fn open_attempt(store: &Store, account_id: &str) -> u64 {
-    let read = store.read_for_refresh(account_id, |_| true, |_| true);
+    let read = store.read_for_refresh(account_id, true, |_| true, |_| true);
     match read
         .map_err(|failure| failure.error)
         .expect("the store reads the account")
@@ -138,7 +138,7 @@ fn disconnect_revokes_both_credential_kinds() {
     assert!(
         matches!(
             store
-                .read_for_refresh("a", |_| true, |_| true)
+                .read_for_refresh("a", true, |_| true, |_| true)
                 .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
@@ -294,7 +294,7 @@ fn deleting_an_account_ends_its_pending_refresh_attempt() {
     assert!(
         matches!(
             store
-                .read_for_refresh("a", |_| true, |_| true)
+                .read_for_refresh("a", true, |_| true, |_| true)
                 .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
@@ -374,7 +374,7 @@ fn an_in_flight_attempt_blocks_a_new_one_and_an_uncertain_one_does_not() {
     assert!(
         matches!(
             store
-                .read_for_refresh("a", |_| true, |_| true)
+                .read_for_refresh("a", true, |_| true, |_| true)
                 .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
@@ -385,7 +385,7 @@ fn an_in_flight_attempt_blocks_a_new_one_and_an_uncertain_one_does_not() {
     assert!(
         matches!(
             store
-                .read_for_refresh("a", |_| true, |_| true)
+                .read_for_refresh("a", true, |_| true, |_| true)
                 .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
@@ -451,7 +451,7 @@ fn a_commit_supersedes_an_attempt_left_open_by_the_bundle_it_replaces() {
     assert!(
         matches!(
             store
-                .read_for_refresh("a", |_| true, |_| true)
+                .read_for_refresh("a", true, |_| true, |_| true)
                 .map_err(|failure| failure.error)
                 .unwrap()
                 .map(|read| read.attempt),
@@ -582,7 +582,7 @@ fn only_one_refresh_attempt_can_be_pending() {
     let id = open_attempt(&store, "a");
     assert!(matches!(
         store
-            .read_for_refresh("a", |_| true, |_| true)
+            .read_for_refresh("a", true, |_| true, |_| true)
             .map_err(|failure| failure.error)
             .unwrap()
             .map(|read| read.attempt),
@@ -626,7 +626,7 @@ fn a_refresh_read_whose_row_declines_reads_no_credential() {
     drop(conn);
     let store = Store::open(&path, &key, wall()).unwrap();
 
-    let declined = store.read_for_refresh("a", |_| false, |_| true);
+    let declined = store.read_for_refresh("a", true, |_| false, |_| true);
     assert!(
         matches!(
             &declined,
@@ -637,7 +637,7 @@ fn a_refresh_read_whose_row_declines_reads_no_credential() {
     );
     assert!(
         matches!(
-            store.read_for_refresh("a", |_| true, |_| true),
+            store.read_for_refresh("a", true, |_| true, |_| true),
             Err(RefreshReadError {
                 error: StoreError::Crypto,
                 ..

@@ -960,8 +960,9 @@ impl Inner {
             .run_resuming(&self.store, move |store| {
                 store.read_for_refresh(
                     &id,
+                    no_backoff,
                     |account| row_refusal(account, held).is_none(),
-                    |bundle| bundle_stop(bundle, held, observed_generation).is_none() && no_backoff,
+                    |bundle| bundle_stop(bundle, held, observed_generation).is_none(),
                 )
             })
             .await;

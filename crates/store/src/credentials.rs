@@ -284,7 +284,7 @@ pub struct RefreshHistory {
 
 /// Whether the read for a refresh opened the account's attempt.
 pub enum RefreshAttempt {
-    /// `reads_bundle` or `open` declined, or no bundle stands.
+    /// The caller's `can_open` was false, `reads_bundle` or `open` declined, or no bundle stands.
     Declined,
     Opened(u64),
     /// Another attempt of the account is in flight.
@@ -1058,13 +1058,16 @@ impl Store {
     }
 
     /// Reads the account's row and its credential bundle and opens the refresh attempt under their lineage, in one
-    /// transaction. `reads_bundle` says whether the row lets the refresh go on to its bundle: where it declines, the
-    /// method answers the row with no bundle and `Declined` and reads no credential, so a bundle that cannot be read
-    /// hides no refusal that the row alone decides. `open` says whether the bundle lets the refresh go on. Both run
-    /// under the store's lock, so they read no store.
+    /// transaction. `can_open` says whether the read may open an attempt. With `false` it runs on a deferred
+    /// transaction and takes no write lock, so it answers while another process writes the registry. `reads_bundle`
+    /// says whether the row lets the refresh go on to its bundle: where it declines, the method answers the row with
+    /// no bundle and `Declined` and reads no credential, so a bundle that cannot be read hides no refusal that the row
+    /// alone decides. `open` says whether the bundle lets the refresh go on. Both run under the store's lock, so they
+    /// read no store.
     pub fn read_for_refresh(
         &self,
         account_id: &str,
+        can_open: bool,
         reads_bundle: impl FnOnce(&AccountRow) -> bool,
         open: impl FnOnce(&CredentialBundle) -> bool,
     ) -> Result<Option<RefreshRead>, RefreshReadError> {
@@ -1073,8 +1076,16 @@ impl Store {
             sign_in: None,
         };
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
+        // A read that can open no attempt writes nothing, so it takes no write lock and answers while another process
+        // writes the registry. The opening path keeps the lock from its begin, so no writer lands between its read and
+        // its attempt.
+        let behavior = if can_open {
+            rusqlite::TransactionBehavior::Immediate
+        } else {
+            rusqlite::TransactionBehavior::Deferred
+        };
         let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .transaction_with_behavior(behavior)
             .map_err(|error| unread(error.into()))?;
         let Some(account) = account_in(&tx, account_id).map_err(unread)? else {
             return Ok(None);
@@ -1090,7 +1101,7 @@ impl Store {
         // sign-in.
         let behind_row = (|| -> Result<_, StoreError> {
             let bundle = credentials_in(&tx, &self.key, account_id)?;
-            let attempt = match bundle.as_ref().filter(|&bundle| open(bundle)) {
+            let attempt = match bundle.as_ref().filter(|&bundle| can_open && open(bundle)) {
                 Some(bundle) => open_attempt_in(&tx, &account, bundle, self.now_ms())?,
                 None => RefreshAttempt::Declined,
             };

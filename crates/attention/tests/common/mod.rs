@@ -359,7 +359,7 @@ pub fn usage_over(rig: &Rig, up: &FakeUpstream) -> Arc<UsageService> {
 
 /// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
 pub fn open_attempt(store: &Store, account_id: &str) -> u64 {
-    let read = store.read_for_refresh(account_id, |_| true, |_| true);
+    let read = store.read_for_refresh(account_id, true, |_| true, |_| true);
     match read
         .map_err(|failure| failure.error)
         .expect("the store reads the account")

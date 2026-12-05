@@ -183,7 +183,7 @@ async fn manager_on_file(
 
 /// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
 fn open_attempt(store: &Store, account_id: &str) -> u64 {
-    let read = store.read_for_refresh(account_id, |_| true, |_| true);
+    let read = store.read_for_refresh(account_id, true, |_| true, |_| true);
     match read
         .map_err(|failure| failure.error)
         .expect("the store reads the account")
@@ -601,6 +601,39 @@ async fn a_backoff_through_acquire_for_shows_up_as_the_credentials_last_error() 
             .as_deref(),
         Some("refresh is waiting out a backoff")
     );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_acquisition_inside_a_backoff_answers_the_stored_token_while_another_writer_holds_the_registry(
+) {
+    let now = Arc::new(AtomicI64::new(1_120_000));
+    let rule = Rule {
+        path_prefix: "/v1/oauth/token".into(),
+        respond: Respond::Json {
+            status: 503,
+            headers: vec![],
+            body: b"{}".to_vec(),
+        },
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let (mgr, store, up) = manager_on_file(vec![rule], now, &path).await;
+    // 80 s left of a 400 s lifetime: inside the margin, so each acquisition takes the refresh path while the stored
+    // token still works.
+    store
+        .commit_credentials("a", 1, 1, None, None, &old_bundle(1_200_000))
+        .unwrap();
+    // The 503 arms a backoff of a minute that the manager's clock never moves past.
+    mgr.acquire("a").await.unwrap();
+
+    // Another process holds the registry's write lock through the second acquisition.
+    let mut raw = rusqlite::Connection::open(&path).unwrap();
+    let held = raw
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    assert_eq!(mgr.acquire("a").await.unwrap().secret.expose(), "old");
+    drop(held);
     up.shutdown().await;
 }
 
@@ -2363,7 +2396,7 @@ async fn a_refresh_that_meets_an_attempt_in_flight_sends_nothing_and_answers_qua
         .unwrap();
     // Another refresh of the account in flight, opened through the store's read as the job opens its own.
     let staged = store
-        .read_for_refresh("a", |_| true, |_| true)
+        .read_for_refresh("a", true, |_| true, |_| true)
         .map_err(|failure| failure.error)
         .unwrap();
     assert!(matches!(

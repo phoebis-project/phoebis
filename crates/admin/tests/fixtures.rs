@@ -1515,7 +1515,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
     // A refresh of `worn-plan` that failed, settled as the token manager settles one, then its overage.
     let opened = parts
         .store
-        .read_for_refresh("worn-plan", |_| true, |_| true)
+        .read_for_refresh("worn-plan", true, |_| true, |_| true)
         .map_err(|failure| failure.error)
         .unwrap()
         .expect("worn-plan stands");
