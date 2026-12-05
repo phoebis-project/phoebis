@@ -417,7 +417,7 @@ async fn in_a_warming_pool_only_a_clients_inference_with_the_keys_permission_car
     let mut sub = bus.subscribe("test", Delivery::Durable);
     let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
     let mut pool = h.store.pool("main").unwrap().unwrap();
-    pool.keepalive_json = r#"{"enabled":true}"#.into();
+    pool.keepalive_json = r#"{"enabled": true}"#.into();
     h.store.update_pool(&pool, pool.updated_at, "test").unwrap();
     h.router.reload().await.unwrap();
     let sent = body(BodyFixture::Oauth);

@@ -797,14 +797,16 @@ impl Trace {
         // through. A registry write that lands between this request's snapshot and the engine's read can turn the
         // warming on for a request whose body stayed here, and the engine then arms no recipe until the agent's next
         // request.
-        let warming = self.kind == Kind::Inference
-            && key.is_some_and(|key| key.companion_permissions.keepalive)
-            && pool.is_some_and(|pool| {
-                serde_json::from_str::<serde_json::Value>(&pool.keepalive_json).is_ok_and(
-                    |policy| policy.get("enabled") == Some(&serde_json::Value::Bool(true)),
-                )
-            });
-        let body = if body_capture_hours > 0 || warming {
+        let warming = || {
+            self.kind == Kind::Inference
+                && key.is_some_and(|key| key.companion_permissions.keepalive)
+                && pool.is_some_and(|pool| {
+                    serde_json::from_str::<serde_json::Value>(&pool.keepalive_json).is_ok_and(
+                        |policy| policy.get("enabled") == Some(&serde_json::Value::Bool(true)),
+                    )
+                })
+        };
+        let body = if body_capture_hours > 0 || warming() {
             body
         } else {
             Bytes::new()
