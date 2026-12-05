@@ -382,7 +382,19 @@ pub(crate) fn key_clause(
             }
         })
         .collect();
-    clauses.push(format!("({})", parts.join(" OR ")));
+    clauses.push(format!("({})", any_of(parts)));
+}
+
+/// `terms` joined by `OR` in pairs, each pair in parentheses, to a tree whose depth grows with the logarithm of the
+/// count. SQLite bounds the depth of an expression, and a chain of `OR` is as deep as its count of terms.
+fn any_of(mut terms: Vec<String>) -> String {
+    while terms.len() > 1 {
+        terms = terms
+            .chunks(2)
+            .map(|pair| format!("({})", pair.join(" OR ")))
+            .collect();
+    }
+    terms.pop().unwrap_or_default()
 }
 
 /// One clause matching any of `patterns` against `column` under the wildcard grammar of `crate::pattern`;

@@ -224,6 +224,9 @@ the first release, 0.1.0.
   `check-config` refuses a configuration file that names one address for two listeners or an `admin.secret_env` that is
   no name of an environment variable (an empty name, or one with `=` or a NUL byte). The releases 0.1.0 and 0.2.0
   printed such a file as valid and failed at the start. Each other command that loads the file refuses it too.
+- The request list and the Analytics reads answer a `keys` filter of a thousand keys and more. The releases 0.1.0 and
+  0.2.0 answered `500` there, which the Requests and the Analytics view showed where "Select all" picked about a
+  thousand keys.
 
 ## 0.2.0
 

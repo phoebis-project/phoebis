@@ -2656,6 +2656,54 @@ async fn the_request_log_reads_a_key_selector_by_lifetime() {
 }
 
 #[tokio::test]
+async fn a_keys_filter_past_a_thousand_selectors_lists_the_named_keys_requests() {
+    let parts = common::admin_parts_full().await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let now = common::NOW;
+    // Both rows at generation 1200, so only the key's id tells them apart.
+    for (id, key) in [("r-desktop", "desktop"), ("r-laptop", "laptop")] {
+        parts
+            .db
+            .insert_request(
+                &RequestRecord {
+                    key_generation: 1_200,
+                    ..request(
+                        id,
+                        now - 60_000,
+                        Some(key),
+                        "claude-sonnet-5",
+                        "succeeded",
+                        200,
+                        "inference",
+                    )
+                },
+                &[attempt(id, "direct", 200)],
+                None,
+            )
+            .unwrap();
+    }
+    // 1,199 lifetimes of `desktop` that hold no request, then the one that holds `r-desktop`.
+    let selectors: Vec<String> = (1..=1_200)
+        .map(|generation| format!("desktop@{generation}"))
+        .collect();
+    let answer = get(
+        &parts.app,
+        &format!("/admin/requests?keys={}&limit=500", selectors.join(",")),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(answer.status(), 200);
+    let body = json(answer).await;
+    let ids: Vec<&str> = body["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["r-desktop"]);
+}
+
+#[tokio::test]
 async fn the_dashboard_reads_the_day_and_the_pins_and_the_account_list_the_newest_sample() {
     let parts = common::admin_parts_full().await;
     let now = common::NOW;
