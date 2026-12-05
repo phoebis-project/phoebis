@@ -75,7 +75,8 @@ async fn a_spend_cap_answer_excludes_the_account_and_the_exhaustion_claims_overa
     up.shutdown().await;
 }
 
-/// A harness over `up` whose one account is the usage-based seat `a`, with its tier stored and reloaded into the router.
+/// A harness over `up` whose one account is the usage-based seat `a`, with its tier stored and reloaded into the
+/// router.
 async fn seat_harness(up: &FakeUpstream) -> Harness {
     let h = harness(up, &[oauth("a", A, 0)], PoolSpec::default()).await;
     h.store

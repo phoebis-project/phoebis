@@ -124,7 +124,8 @@ async fn manager_with(
     manager_with_store(rules, now, store).await
 }
 
-/// `manager_with` over `store`, with account `a` added to it.
+/// A manager on the clock `now` over `store` with account `a` added, its control client resolving to a fake upstream on
+/// `rules` and trusting its CA.
 async fn manager_with_store(
     rules: Vec<Rule>,
     now: Arc<AtomicI64>,
