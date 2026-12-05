@@ -251,6 +251,9 @@ export interface ShedPreview {
   held: ShedHeld[];
   /** The members over the round's line, in the order the Members group lists them. */
   hot: ShedHot[];
+  /** The members that `held`, `unknown`, `unsaved` or `reservation.unread` names, each once by its id, since two
+   *  accounts can share a label. */
+  named: number;
   /** The pool's switch is off: no round runs, whatever the projection reads. */
   off: boolean;
   /**
@@ -261,6 +264,8 @@ export interface ShedPreview {
    * no member is over its line and where a round marks a session.
    */
   quiet: ShedCause | 'warm' | null;
+  /** The members the pass read: each member but an API-key one, which no round reads. */
+  reached: number;
   /**
    * The Fable reservation's part, with the option on, under Pace and with load shedding on: in the members' order, the
    * members whose reservation round runs (`labels`) with what those rounds would mark, the members under their
@@ -431,6 +436,10 @@ export function shedPreview(
   const held: ShedHeld[] = [];
   const unknown: string[] = [];
   const unsaved: string[] = [];
+  // By id, since a member can stand in two of the lists, `held` and `reservation.unread`, and two accounts can share a
+  // label.
+  const namedIds = new Set<string>();
+  let reached = 0;
   let closest: ShedPreview['closest'] = null;
   let covered = 0;
   // Only Pace holds a reservation back, and the option adds a test to the round the switch runs.
@@ -537,6 +546,7 @@ export function shedPreview(
   const reservationRounds: Round[] = [];
   for (const { account, end, short } of listed) {
     if (account.kind === 'api_key') continue;
+    reached += 1;
     const onAccount = [...(byAccount.get(account.id) ?? [])]
       // The router walks an account's pins in key, session, agent and model order as bytes, which settles ties in the
       // sorts below.
@@ -554,6 +564,7 @@ export function shedPreview(
     // can fire a round behind the save that the served figures cannot tell, while one under the hold fires none.
     if (pool.slowDown && !savedSlowDown && !heldNow && five !== null && five.projection !== null && five.projection > pool.fiveHourCeiling) {
       unsaved.push(account.label);
+      namedIds.add(account.id);
       continue;
     }
     const thresholdEdited = pool.slowDown && entry !== null && thresholdMs !== entry.thresholdMs;
@@ -567,6 +578,7 @@ export function shedPreview(
     // figure at another instant, which the route does not serve.
     if (thresholdEdited && !ruledOut && !heldNow && five !== null && five.horizon !== null && Date.parse(five.horizon) - thresholdMs > now) {
       unknown.push(account.label);
+      namedIds.add(account.id);
       continue;
     }
     const lineAt = (id: ShedWindow, w: RateLimitWindow, horizon: number) => lineOf(pool, id, w.resetsAt === null ? null : Date.parse(w.resetsAt), end, horizon, now);
@@ -598,7 +610,10 @@ export function shedPreview(
     // A young 5-hour window under its line changes nothing in the round, so only one over it names its member: that
     // is the round the hold took away. Under an edited threshold the stretch figure stands at another instant, so it
     // names no round.
-    if (heldNow && !thresholdEdited && fiveRead !== null && fiveRead.projection > fiveRead.line) held.push({ ageMs: now - start, holdMs: 2 * windowMs, id: account.id, label: account.label });
+    if (heldNow && !thresholdEdited && fiveRead !== null && fiveRead.projection > fiveRead.line) {
+      held.push({ ageMs: now - start, holdMs: 2 * windowMs, id: account.id, label: account.label });
+      namedIds.add(account.id);
+    }
     const fired = read.find((w) => w.projection > w.line);
     if (fired === undefined) {
       // The room to each window's own ceiling ranks them, since the two kinds of window read different ceilings.
@@ -620,7 +635,10 @@ export function shedPreview(
       // 7-day window, a share that the route does not serve, so where one stands among them the preview cannot read
       // the round.
       if (round.walked.every((p) => p.burn === null)) {
-        (round.walked.some((p) => p.dollars) ? reserved.unread : reserved.unburned).push(account.label);
+        if (round.walked.some((p) => p.dollars)) {
+          reserved.unread.push(account.label);
+          namedIds.add(account.id);
+        } else reserved.unburned.push(account.label);
         continue;
       }
       reservationRounds.push(round);
@@ -642,8 +660,10 @@ export function shedPreview(
     covered,
     held,
     hot,
+    named: namedIds.size,
     off: !pool.loadShedding,
     quiet: windows.quiet,
+    reached,
     reservation: { ...reserved, ...reservations },
     sessions: windows.sessions,
     unknown,
@@ -690,8 +710,10 @@ const roundLine = (quiet: ShedPreview['quiet'], noun: string, marks: string): st
  * their rounds would mark or why they would mark none, then each member under its reservation with no session of
  * another model to move, then each one with no session with a priced burn to move, then each one whose round the served
  * figures cannot read, then each member whose 5-hour round the hold keeps back, then each member whose stretch round
- * the edited threshold leaves unknown, then each member whose stretch round waits for the pool's save. A 5-hour horizon
- * reads its clock time, a weekly one the span to it.
+ * the edited threshold leaves unknown, then each member whose stretch round waits for the pool's save. With no member
+ * over the ceiling, the sentence of the closest opens with `No other member` where a member stands in `held`,
+ * `unknown`, `unsaved` or `reservation.unread`, and it leaves where those lists name each member that the pass reached.
+ * A 5-hour horizon reads its clock time, a weekly one the span to it.
  */
 export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()): string {
   const off = preview.off ? ['Load shedding is off: no round runs.'] : [];
@@ -715,7 +737,11 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
   if (hot.length === 0) {
     const at = closest === null ? '' : closest.window === '5h' ? `at ${instant(closest.horizon, now)}` : `in ${fmtDuration(closest.horizon - now)}`;
     const nearest = closest === null ? '' : `: the closest is ${closest.label}, ${WINDOW_SHORT[closest.window]} ${percentText(closest.projection)} ${at}`;
-    return [...off, `No member projects over the ceiling on any window${nearest}.`, ...reserved, ...held, ...unknown, ...unsaved].join(' ');
+    // A member that a later sentence holds back or cannot read may project over the ceiling, so the opening speaks of
+    // the others alone, and of none where those sentences name each member that the pass reached.
+    const first = preview.named === 0 ? 'No member' : preview.named < preview.reached ? 'No other member' : null;
+    const opening = first === null ? [] : [`${first} projects over the ceiling on any window${nearest}.`];
+    return [...off, ...opening, ...reserved, ...held, ...unknown, ...unsaved].join(' ');
   }
   const over = `${plural(hot.length, 'member')} ${noun(hot.length, 'projects', 'project')} over the ceiling: ${hot.map((h) => h.label).join(', ')}.`;
   if (preview.off) return [...off, over, ...held, ...unknown, ...unsaved].join(' ');

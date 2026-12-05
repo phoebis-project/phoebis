@@ -707,23 +707,24 @@ horizon, where the router's test fires nothing.
 
 With the switch off the Preview opens on `Load shedding is off: no round runs.` and names the projection alone. It reads
 `No member projects over the ceiling on any window: the closest is {label}, {window} {p} {horizon}.` while no member's
-projection passes its window's ceiling, the closest being the member window with the least room under its own ceiling,
-and otherwise `1 member projects over the ceiling: {label}.` or `{n} members project over the ceiling: {list}.`,
-followed by `A round there would mark {k} sessions ({warm} warm), {excess} of the excess, to move to a sibling with
-runway.` (`1 session (1 warm)` for one), by `No sibling has runway for them, so nothing would be marked.` where a
-session the round's walk reached has no sibling with runway for it, or by `A round there would mark no session:` with
-the first reason that holds, `each is too small to move.` where a session the walk reached is a sliver under the round's
-mark share, `none is priced.` where one it reached has no priced burn, `each would leave its member too little burn.`
-where the round's guard keeps one, `the sessions already marked cover it.` where a session stands under a mark already,
-or `each is warm.` where Warm sessions is never and every session the walk holds that burns is warm. Where a round walks
-no session, the reason says why each was left out: `none draws that window.`, `each agent has ended.` or `each holds
-state on its account, which a move would lose.`, then `none burns.` where the sessions burn nothing on the window.
-Otherwise the reason is `none is priced.`, as where the members over the ceiling hold no session or while the Shed cap
-(%) field holds 0. With `Fable reservation shedding` on, under the Pace strategy and with load shedding on, the line
-adds, for the members no window fired on whose 7-day room is smaller than their Fable reservation and that hold a
-session of another model that a round can move, `1 member holds less 7-day room than its Fable reservation: {label}.` or
-`{n} members hold less 7-day room than their Fable reservation: {list}.`, followed by
-`A round there would mark {k} non-Fable sessions ({warm} warm), to move to a sibling with runway.`
+projection passes its window's ceiling, the closest being the member window with the least room under its own ceiling.
+Beside a member that the line holds back or cannot read, that sentence opens with `No other member`, and it leaves where
+the line names each member so. Otherwise the line reads `1 member projects over the ceiling: {label}.` or `{n} members
+project over the ceiling: {list}.`, followed by `A round there would mark {k} sessions ({warm} warm), {excess} of the
+excess, to move to a sibling with runway.` (`1 session (1 warm)` for one), by `No sibling has runway for them, so
+nothing would be marked.` where a session the round's walk reached has no sibling with runway for it, or by `A round
+there would mark no session:` with the first reason that holds, `each is too small to move.` where a session the walk
+reached is a sliver under the round's mark share, `none is priced.` where one it reached has no priced burn, `each would
+leave its member too little burn.` where the round's guard keeps one, `the sessions already marked cover it.` where a
+session stands under a mark already, or `each is warm.` where Warm sessions is never and every session the walk holds
+that burns is warm. Where a round walks no session, the reason says why each was left out: `none draws that window.`,
+`each agent has ended.` or `each holds state on its account, which a move would lose.`, then `none burns.` where the
+sessions burn nothing on the window. Otherwise the reason is `none is priced.`, as where the members over the ceiling
+hold no session or while the Shed cap (%) field holds 0. With `Fable reservation shedding` on, under the Pace strategy
+and with load shedding on, the line adds, for the members no window fired on whose 7-day room is smaller than their
+Fable reservation and that hold a session of another model that a round can move, `1 member holds less 7-day room than
+its Fable reservation: {label}.` or `{n} members hold less 7-day room than their Fable reservation: {list}.`, followed
+by `A round there would mark {k} non-Fable sessions ({warm} warm), to move to a sibling with runway.`
 (`1 non-Fable session (1 warm)` for one), by `No sibling has runway for them, so nothing would be marked.` where a
 session the round's walk reached has no sibling with runway for it, or by
 `A round there would mark no non-Fable session: {reason}`, with the reason that the round's own word gives. A member

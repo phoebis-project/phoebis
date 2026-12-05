@@ -325,6 +325,7 @@ the first release, 0.1.0.
   table scroll sideways there, with its last columns past the card's edge.
 - The pool dialog's shedding preview says where a member's stretch round waits for the pool's save.
 - The pool dialog's shedding preview says where a reservation round cannot be read for a member in overage.
+- The pool dialog's shedding preview opens with "No other member" beside a member that it holds back or cannot read.
 
 ## 0.2.0
 

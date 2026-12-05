@@ -465,8 +465,28 @@ test('a held member with no other window over the ceiling is named beside the cl
   assert.deepEqual([preview.hot.length, preview.closest], [0, { horizon: NOW + 5 * HOUR, label: 'hot', projection: 0.4, window: '7d' }]);
   // The closest weekly window reads the span to its horizon, whose spelling the duration format decides.
   const said = d.shedPreviewLine(preview, NOW);
-  assert.ok(said.startsWith('No member projects over the ceiling on any window: the closest is hot, 7d 40 % in '), said);
+  assert.ok(said.startsWith('No other member projects over the ceiling on any window: the closest is hot, 7d 40 % in '), said);
   assert.ok(said.endsWith(heldSentence('hot', '10 min')), said);
+});
+
+test('a member that the line both holds back and cannot read counts once, so the line opens with No other member', () => {
+  // res's 5-hour window opened ten minutes ago and projects past the wall at its reset, so the hold keeps its round
+  // back. Its 7-day room of 0.2 stands under its reservation of 0.25, and its two pins of another model are served in
+  // dollars, so the preview cannot read its reservation round. cool is read under every ceiling, so one of the two
+  // members is named.
+  const base = fresh('res', 1.09, 0.85, 4 * HOUR + 50 * MINUTE);
+  const res = { ...base, fableWindow: win('7d_fable', 0.3, 5 * HOUR), windows: [base.windows[0], { ...base.windows[1], utilization: 0.8 }] };
+  const dollars = [pin('res', 's1', 0.03, false, { burnUnit: 'usd' }), pin('res', 's2', 0.02, false, { burnUnit: 'usd' })];
+  const preview = previewOf(pool([res, cool], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, member('cool')], strategy: 'pace' }), [res, cool], dollars, NOW);
+  const said = d.shedPreviewLine(preview, NOW);
+  assert.ok(said.startsWith('No other member projects over the ceiling on any window'), said);
+});
+
+test('a line that holds back each member the pass reached opens with the held sentence', () => {
+  // hot's 5-hour window opened ten minutes ago and projects past the wall at its reset, and hot is the pool's one
+  // member, so no other member is left for a first sentence.
+  const young = fresh('hot', 1.09, 0.4, 4 * HOUR + 50 * MINUTE);
+  assert.equal(line([young], []), heldSentence('hot', '10 min'));
 });
 
 test('a passed reset with no new one starts the window at the reset', () => {
@@ -772,7 +792,7 @@ test('a member under its reservation whose walked pins are served in dollars rea
   assert.deepEqual(preview.reservation, { idle: [], labels: [], quiet: null, sessions: 0, unburned: [], unread: ['res'], warm: 0 });
   assert.equal(
     d.shedPreviewLine(preview, NOW),
-    'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. res is under its Fable reservation, and its round cannot be read from the served figures, so the preview marks nothing for it.',
+    'No other member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. res is under its Fable reservation, and its round cannot be read from the served figures, so the preview marks nothing for it.',
   );
 });
 
