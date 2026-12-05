@@ -83,9 +83,9 @@ the first release, 0.1.0.
   Claude Code sends neither, so an operator has nothing to do.
 - A new session is placed on a warm prefix by its content only where its tools and system prompt match that prefix too.
   An entry that an earlier build stored holds no record of them and places as before, until this build writes it again.
-  A request that repeats a warm message boundary under other tools or another system prompt than those that the
-  boundary's entry records, and whose response confirms no message boundary, ends that entry's warmth, and the routing
-  log holds no `warm_prefix_expired` event for it.
+  An inference request that the upstream accepts, that repeats a warm message boundary under other tools or another
+  system prompt than those that the boundary's entry records, and whose answer confirms no message boundary, ends that
+  entry's warmth, and the routing log holds no `warm_prefix_expired` event for it.
 - A failed request between two cold probes no longer resets the count that pauses a recipe.
 - At the byte cap the recipes of silent sessions leave first, then a key over its equal share loses its own, so an
   operator can read `evicted` on a recipe of a busy or parked agent.
@@ -337,10 +337,11 @@ the only way back to 0.1.0.
   reset, or with `503` `accounts_unavailable` where the window names no reset. 0.1.0 sent such a request upstream. An
   operator who wants such requests served sets the pool's overage to `allow`. A request sent fast is not refused, since
   it draws usage credits and no plan window.
-- The router prices the thinking that a move drops from the accounts' organizations, so a move inside one organization
-  is priced with no drop unless a pair of the model showed a drop under the end user's reason. A pair of two
-  organizations can show such a drop too. The registry moves to schema 12 at the first start of this build: 0.1.0 does
-  not open it afterwards, and the backup taken ahead of the upgrade is the way back.
+- The router prices the thinking that a move drops from the accounts' organizations where the pair of accounts holds no
+  fact of its own, so such a move inside one organization is priced with no drop unless a pair of the model showed a
+  drop under the end user's reason. A pair of two organizations can show such a drop too. The registry moves to schema
+  12 at the first start of this build: 0.1.0 does not open it afterwards, and the backup taken ahead of the upgrade is
+  the way back.
 - For Fable 5.2, Haiku 5.5, Mythos 5.2 and Sonnet 5.5 the router prices the thinking that a move between accounts of two
   organizations drops from the first such move on, with no move that showed the drop first.
 - For four kinds of request (a keepalive probe, a non-portable request, a request that follows a session's account state
