@@ -326,8 +326,9 @@ the only way back to 0.1.0.
   operator who wants such requests served sets the pool's overage to `allow`. A request sent fast is not refused, since
   it draws usage credits and no plan window.
 - The router prices the thinking that a move drops from the accounts' organizations, so a move inside one organization
-  is priced with no drop until one is seen there. The registry moves to schema 12 at the first start of this build:
-  0.1.0 does not open it afterwards, and the backup taken ahead of the upgrade is the way back.
+  is priced with no drop unless a pair of the model showed a drop under the end user's reason. A pair of two
+  organizations can show such a drop too. The registry moves to schema 12 at the first start of this build: 0.1.0 does
+  not open it afterwards, and the backup taken ahead of the upgrade is the way back.
 - For Fable 5.2, Haiku 5.5, Mythos 5.2 and Sonnet 5.5 the router prices the thinking that a move between accounts of two
   organizations drops from the first such move on, with no move that showed the drop first.
 - For four kinds of request (a keepalive probe, a non-portable request, a request that follows a session's account state
