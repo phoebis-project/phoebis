@@ -769,11 +769,9 @@ async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_
     )
     .await;
     let app = h.app.clone();
-    // An answer's id is remembered only for a request that carried or received the member, so every body here
-    // carries the client's own.
     let resp = app
         .clone()
-        .oneshot(cli_request_with_member("s-1"))
+        .oneshot(cli_request("s-1", None, None))
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
@@ -791,7 +789,7 @@ async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_
     );
     let resp = app
         .clone()
-        .oneshot(cli_request_with_member("s-1"))
+        .oneshot(cli_request("s-1", None, None))
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
@@ -804,7 +802,7 @@ async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_
     );
     let resp = app
         .clone()
-        .oneshot(cli_request_with_member("s-1"))
+        .oneshot(cli_request("s-1", None, None))
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
