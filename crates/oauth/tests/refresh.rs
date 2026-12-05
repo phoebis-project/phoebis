@@ -101,8 +101,8 @@ fn the_code_grant_body_matches_the_captured_fixture() {
     );
 }
 
-fn store_with_account(clock: phoebis_store::Clock) -> Arc<Store> {
-    let store = Arc::new(Store::open_in_memory(&StorageKey::generate(), clock).unwrap());
+fn store_with_account(store: Store) -> Arc<Store> {
+    let store = Arc::new(store);
     store
         .insert_account(&AccountRow {
             identity: Some(phoebis_store::Identity {
@@ -120,14 +120,15 @@ async fn manager_with(
     rules: Vec<Rule>,
     now: Arc<AtomicI64>,
 ) -> (CredentialManager, Arc<Store>, FakeUpstream) {
-    manager_with_store_clock(rules, now, common::wall()).await
+    let store = Store::open_in_memory(&StorageKey::generate(), common::wall()).unwrap();
+    manager_with_store(rules, now, store).await
 }
 
-/// `manager_with` over a store that stamps its rows from `store_clock`.
-async fn manager_with_store_clock(
+/// `manager_with` over `store`, with account `a` added to it.
+async fn manager_with_store(
     rules: Vec<Rule>,
     now: Arc<AtomicI64>,
-    store_clock: phoebis_store::Clock,
+    store: Store,
 ) -> (CredentialManager, Arc<Store>, FakeUpstream) {
     let up = FakeUpstream::start(rules).await;
     let p = claude_code_2_1_310_linux_x64();
@@ -137,7 +138,7 @@ async fn manager_with_store_clock(
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { Some(addr) }) as ResolveFuture);
     let control = Arc::new(ControlClient::new(p, b.build(), resolver));
-    let store = store_with_account(store_clock);
+    let store = store_with_account(store);
     let n = now.clone();
     let clock: phoebis_oauth::Clock = Arc::new(move || n.load(Ordering::SeqCst));
     (
@@ -147,38 +148,14 @@ async fn manager_with_store_clock(
     )
 }
 
-/// `manager_with` over a store on the file at `path`, for a case that writes a row through a raw connection.
+/// `manager_with_store` over a store on the file at `path`, for a case that writes a row through a raw connection.
 async fn manager_on_file(
     rules: Vec<Rule>,
     now: Arc<AtomicI64>,
     path: &std::path::Path,
 ) -> (CredentialManager, Arc<Store>, FakeUpstream) {
-    let up = FakeUpstream::start(rules).await;
-    let p = claude_code_2_1_310_linux_x64();
-    let mut b = connector_builder(p, Plane::Control).unwrap();
-    phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { Some(addr) }) as ResolveFuture);
-    let control = Arc::new(ControlClient::new(p, b.build(), resolver));
-    let store = Arc::new(Store::open(path, &StorageKey::generate(), common::wall()).unwrap());
-    store
-        .insert_account(&AccountRow {
-            identity: Some(phoebis_store::Identity {
-                account_uuid: "00000000-0000-4000-8000-000000000001".into(),
-                email: "test@example.invalid".into(),
-                organization_uuid: None,
-            }),
-            ..AccountRow::for_tests("a", AccountKind::Oauth)
-        })
-        .unwrap();
-    let n = now.clone();
-    let clock: phoebis_oauth::Clock = Arc::new(move || n.load(Ordering::SeqCst));
-    (
-        CredentialManager::new(store.clone(), control, p, clock),
-        store,
-        up,
-    )
+    let store = Store::open(path, &StorageKey::generate(), common::wall()).unwrap();
+    manager_with_store(rules, now, store).await
 }
 
 /// Opens the account's refresh attempt through the store's one read, as the refresh job does, and answers its id.
@@ -501,10 +478,14 @@ async fn a_repeated_backoff_failure_leaves_the_credentials_last_error_row_untouc
     // write would leave without moving the manager past its backoff.
     let stamped = Arc::new(AtomicI64::new(1_000_000));
     let at = stamped.clone();
-    let (mgr, store, up) = manager_with_store_clock(
+    let (mgr, store, up) = manager_with_store(
         vec![rule],
         now.clone(),
-        Arc::new(move || at.load(Ordering::SeqCst)),
+        Store::open_in_memory(
+            &StorageKey::generate(),
+            Arc::new(move || at.load(Ordering::SeqCst)),
+        )
+        .unwrap(),
     )
     .await;
     store
@@ -1041,7 +1022,8 @@ async fn manager_without_upstream(now: Arc<AtomicI64>) -> (CredentialManager, Ar
         connector_builder(p, Plane::Control).unwrap().build(),
         resolver,
     ));
-    let store = store_with_account(common::wall());
+    let store =
+        store_with_account(Store::open_in_memory(&StorageKey::generate(), common::wall()).unwrap());
     let n = now.clone();
     let clock: phoebis_oauth::Clock = Arc::new(move || n.load(Ordering::SeqCst));
     (
@@ -1441,15 +1423,12 @@ fn refusing_until_released() -> Rule {
     }
 }
 
-/// A bundle past its expiry, so an acquisition refreshes it, under its own refresh token.
+/// `old_bundle` issued at 0 and past its expiry, so an acquisition refreshes it, under its own refresh token.
 fn expired_bundle(refresh_token: &str) -> NewBundle {
     NewBundle {
-        access_token: Secret::new("old"),
         refresh_token: Some(Secret::new(refresh_token)),
         issued_at: 0,
-        expires_at: 1,
-        refresh_expires_at: None,
-        scopes: "user:profile user:inference".into(),
+        ..old_bundle(1)
     }
 }
 

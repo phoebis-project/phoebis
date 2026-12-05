@@ -75,10 +75,9 @@ async fn a_spend_cap_answer_excludes_the_account_and_the_exhaustion_claims_overa
     up.shutdown().await;
 }
 
-#[tokio::test]
-async fn a_pool_its_seats_spend_cap_exhausts_claims_the_spend_window_until_its_reset() {
-    let up = FakeUpstream::start(vec![]).await;
-    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
+/// A harness over `up` whose one account is the usage-based seat `a`, with its tier stored and reloaded into the router.
+async fn seat_harness(up: &FakeUpstream) -> Harness {
+    let h = harness(up, &[oauth("a", A, 0)], PoolSpec::default()).await;
     h.store
         .set_profile(
             "a",
@@ -90,6 +89,13 @@ async fn a_pool_its_seats_spend_cap_exhausts_claims_the_spend_window_until_its_r
         )
         .unwrap();
     h.router.reload().await.unwrap();
+    h
+}
+
+#[tokio::test]
+async fn a_pool_its_seats_spend_cap_exhausts_claims_the_spend_window_until_its_reset() {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = seat_harness(&up).await;
     let now = h.clock.load(Ordering::SeqCst);
     let reset = now + 3_600_000;
     h.router
@@ -163,18 +169,7 @@ async fn a_seats_row_keeps_the_share_its_refusal_named_across_a_reading_taken_ah
         ),
     }])
     .await;
-    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
-    h.store
-        .set_profile(
-            "a",
-            r#"{"organization":{"rate_limit_tier":"default_claude_zero"}}"#,
-            &phoebis_store::SubscriptionRow {
-                tier: Some("default_claude_zero".into()),
-                ..phoebis_store::SubscriptionRow::default()
-            },
-        )
-        .unwrap();
-    h.router.reload().await.unwrap();
+    let h = seat_harness(&up).await;
     h.router.report(seat_poll(0.80, NOW - 10_000)).await;
     h.app
         .clone()
