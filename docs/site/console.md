@@ -736,28 +736,29 @@ under its reservation whose sessions are each a Fable session or one that a roun
 `{label} is under its Fable reservation, and no session of another model is there to move.` A member under its
 reservation where each session that a round would walk holds no priced burn runs no round too, and the line reads
 `{label} is under its Fable reservation, and no session with a priced burn is there to move.` Where the route serves the
-burn of each session that the round would walk in dollars, as it does for a member in overage, the preview cannot read
-the round: the line reads `{label} is under its Fable reservation, and its round cannot be read from the served figures,
-so the preview marks nothing for it.` and marks nothing there. Otherwise the line says nothing of the reservation. A
-member whose 5-hour window is under the hold is read on its next window in the order, and where its 5-hour projection
-reads over the ceiling, the line names the round the hold took away: `{label}'s 5-hour window is {age} old, under the
-hold of {hold}, so its round reads the next window.` With the Slow-down switch on, where the Stretch (s) field holds a
-value other than the stored one and a member that holds a slow-down entry has that value or less left to the horizon of
-its 5-hour window, outside the hold, the member reads no 5-hour round. A member whose 5-hour window is under the hold
-reads its next window under an edited value too, and the line then names no round that the hold took away. A value above
-the stored one reads no 5-hour round either for a member whose stored stretch figure stands at or under the 5-hour
-ceiling, and the member is read on its next window. Under each other edited value the preview cannot replay the stretch
-round of such a member, one with a slow-down entry and a 5-hour window outside the hold, from the served figures: it
-lists the member with `{label}'s stretch round under the edited threshold cannot be read from the served figures, so the
-preview marks nothing for it.` and marks nothing there. Such a member also leaves the closest window's sentence, the
-list of members over the ceiling and the reservation line. Where the form turns the slow-down on while the saved pool
-runs none, or the pool is not saved yet, no account serves a stretch figure: the preview lists each member whose 5-hour
-projection reads over the ceiling, unless its 5-hour window is under the hold, with `{label}'s stretch round cannot be
-read until the pool is saved with its slow-down, so the preview marks nothing for it.` and marks nothing there. `{p}` is
-a whole percent with a space before the sign (`99 %`), `{horizon}` `at` a clock time on the 5-hour window and `in` a
-span on a weekly one (`in 5h`), `{window}` the window's label (`5h`, `7d` or `7-day Fable`), `{excess}` a percent an
-hour with one decimal (`9.5 %/h`), `{list}` the members in the Members group's order, and `{age}` and `{hold}` spans to
-the minute (`45 min`, `1 h`).
+burn of one such session in dollars, as it does for a member in overage, the preview cannot read the round: the line
+reads `{label} is under its Fable reservation, and its round cannot be read from the served figures, so the preview
+marks nothing for it.` and marks nothing there. Otherwise the line says nothing of the reservation. A member whose
+5-hour window is under the hold is read on its next window in the order, and where its 5-hour projection reads over the
+ceiling, the line names the round the hold took away: `{label}'s 5-hour window is {age} old, under the hold of {hold},
+so its round reads the next window.` With the Slow-down switch on, where the Stretch (s) field holds a value other than
+the stored one and a member that holds a slow-down entry has that value or less left to the horizon of its 5-hour
+window, outside the hold, the member reads no 5-hour round. A member whose 5-hour window is under the hold reads its
+next window under an edited value too, and the line then names no round that the hold took away. A value above the
+stored one reads no 5-hour round either for a member whose stored stretch figure stands at or under the 5-hour ceiling,
+and the member is read on its next window. Under each other edited value the preview cannot replay the stretch round of
+such a member, one with a slow-down entry and a 5-hour window outside the hold, from the served figures: it lists the
+member with `{label}'s stretch round under the edited threshold cannot be read from the served figures, so the preview
+marks nothing for it.` and marks nothing there. Such a member also leaves the closest window's sentence, the list of
+members over the ceiling and the reservation line. Where the form turns the slow-down on while the saved pool runs none,
+or the pool is not saved yet, no account serves a stretch figure: the preview lists each member whose 5-hour projection
+reads over the ceiling and whose 5-hour window has more than the Stretch (s) value left to its horizon, unless that
+window is under the hold, with `{label}'s stretch round cannot be read until the pool is saved with its slow-down, so
+the preview marks nothing for it.` and marks nothing there. A member with that value or less left reads no 5-hour round
+and is read on its next window. `{p}` is a whole percent with a space before the sign (`99 %`), `{horizon}` `at` a clock
+time on the 5-hour window and `in` a span on a weekly one (`in 5h`), `{window}` the window's label (`5h`, `7d` or `7-day
+Fable`), `{excess}` a percent an hour with one decimal (`9.5 %/h`), `{list}` the members in the Members group's order,
+and `{age}` and `{hold}` spans to the minute (`45 min`, `1 h`).
 
 Slow-down, in the expert view, opens on "The slow-down holds each request of a session before it is forwarded, so an
 account whose sessions would pass the ceiling before the reset reaches it under the ceiling instead. A session waits its

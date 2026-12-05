@@ -8360,14 +8360,17 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
         ok: JSON.stringify(off) === JSON.stringify(['false', 'Slow-down is off: no request is held.']) && JSON.stringify(on) === JSON.stringify(['true', 'No member is slowed.']) && slowSwitch()?.getAttribute('aria-checked') === 'false',
         missing: [JSON.stringify(off), JSON.stringify(on)],
       });
-      // nightly projects 104 %, primary 112 % and secondary 100 % at their 5-hour resets (mock/accounts.ts), each over
-      // all's 5-hour ceiling of 75 % (mock/pools.ts), and each window opened more than the hour of the hold ago. The
-      // stored pool runs no slow-down, so no account serves a stretch figure for it. The opening sentence is the
-      // subject of the preview's other checks.
+      // nightly projects 104 % at its 5-hour reset 3 h 41 min out, primary 112 % at its reset 2 h 14 min out and
+      // secondary 100 % at its reset 25 min out (mock/accounts.ts), each over all's 5-hour ceiling of 75 % and each
+      // window opened more than the hour of the hold ago. The stored pool runs no slow-down, so no account serves a
+      // stretch figure for it. all's stretch threshold of 9,000 s (mock/pools.ts) leaves nightly's horizon less the
+      // threshold ahead, so the save can fire its stretch round, while primary's and secondary's have come. So each of
+      // those two reads its next window: secondary's 7-day window at 80.8 %, past all's weekly 78 %, fires a round that
+      // prices none of its sessions, and primary's reads under it.
       results.push({
-        name: '/pools the shedding preview names each member whose 5-hour projection reads over the ceiling as not known while the slow-down turned on in the dialog is not saved',
+        name: '/pools the shedding preview names a member whose stretch round the save of a slow-down turned on in the dialog can still fire, and reads each other member on its next window',
         ok: shedOn.endsWith(
-          "nightly's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it. primary's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it. secondary's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.",
+          "1 member projects over the ceiling: secondary. A round there would mark no session: none is priced. nightly's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.",
         ),
         missing: [shedOn],
       });

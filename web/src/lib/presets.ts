@@ -265,7 +265,7 @@ export interface ShedPreview {
    * where those words differ `rounds` names them.
    */
   quiet: ShedCause | 'warm' | null;
-  /** The members the pass read: each member but an API-key one, which no round reads. */
+  /** The members the pass read: each member whose account loaded, but an API-key one, which no round reads. */
   reached: number;
   /**
    * The Fable reservation's part, with the option on, under Pace and with load shedding on: in the members' order, the
@@ -291,8 +291,8 @@ export interface ShedPreview {
   unknown: string[];
   /** The members whose stretch round waits for the pool's save, in the members' order: the form turns the slow-down on
    *  over a pool saved with none or not saved yet, so no account serves a stretch figure, the 5-hour projection passes
-   *  the 5-hour ceiling, and the 5-hour window is not under the hold. The preview reads no window and no reservation
-   *  for them and marks nothing. */
+   *  the 5-hour ceiling, the 5-hour horizon less the form's threshold lies ahead, and the 5-hour window is not under
+   *  the hold. The preview reads no window and no reservation for them and marks nothing. */
   unsaved: string[];
   warm: number;
 }
@@ -325,20 +325,20 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * test in its place: the `stretchProjection` of the account's slow-down entry against the 5-hour ceiling, at the
  * window's served horizon less the form's threshold. The router serves an entry on a pool saved with the slow-down
  * alone, so where `savedSlowDown`, the saved pool's switch and false for a pool not saved yet, reads off, a member
- * whose 5-hour projection passes the 5-hour ceiling stands in `unsaved`, unless its 5-hour window is under the hold.
- * Each other account with no entry reads no 5-hour window, and neither does one where that instant lies at or before
- * `now`, whichever side of the entry's threshold the form's lies on, as the router fires nothing there. Where the
- * form's threshold equals the entry's, an entry with no figure reads no 5-hour window either, and so does an entry
- * whose figure stands at or under the 5-hour ceiling where the form's threshold lies above the entry's, since the
- * figure at that earlier instant reads no more than the stored one. Under each other value of the form's threshold the
- * served figure cannot tell the round, so the member stands in `unknown`, an entry with no figure among them, unless
- * its 5-hour window is under the hold. The stretch round reads each pin's burn over the entry's realized speed where it
- * is above 0, as the router's demand does, and each other round the served burn. The excess runs from the line to the
- * horizon. A 5-hour window younger than twice the pool's burn average fires under neither test, under any threshold of
- * the form, and the member reads its next window, as the router holds the round. With the slow-down on, such a member
- * stands in `held` only where the form's threshold equals the entry's, since its stretch figure stands at the entry's
- * instant. With no member over its line, the closest window is the one with the least room to its own ceiling, a 5-hour
- * window under an edited threshold left out.
+ * whose 5-hour projection passes the 5-hour ceiling stands in `unsaved` where that instant lies ahead of `now`, unless
+ * its 5-hour window is under the hold. Each other account with no entry reads no 5-hour window, and neither does one
+ * where that instant lies at or before `now`, whichever side of the entry's threshold the form's lies on, as the router
+ * fires nothing there. Where the form's threshold equals the entry's, an entry with no figure reads no 5-hour window
+ * either, and so does an entry whose figure stands at or under the 5-hour ceiling where the form's threshold lies above
+ * the entry's, since the figure at that earlier instant reads no more than the stored one. Under each other value of
+ * the form's threshold the served figure cannot tell the round, so the member stands in `unknown`, an entry with no
+ * figure among them, unless its 5-hour window is under the hold. The stretch round reads each pin's burn over the
+ * entry's realized speed where it is above 0, as the router's demand does, and each other round the served burn. The
+ * excess runs from the line to the horizon. A 5-hour window younger than twice the pool's burn average fires under
+ * neither test, under any threshold of the form, and the member reads its next window, as the router holds the round.
+ * With the slow-down on, such a member stands in `held` only where the form's threshold equals the entry's, since its
+ * stretch figure stands at the entry's instant. With no member over its line, the closest window is the one with the
+ * least room to its own ceiling, a 5-hour window under an edited threshold left out.
  *
  * The round walks the pins the pool's pins route answers on the member, a pin the Sessions list hides among them, since
  * the router's round walks each pin under the pool's keys. A pin stands under a mark where its own mark names its
@@ -538,10 +538,11 @@ export function shedPreview(
   };
   type Round = ReturnType<typeof walkOn>;
   /**
-   * What `rounds` mark, and why they mark nothing, read as one round, as `ShedPreview.quiet` states the rule. The
-   * router runs a round per member, each with its own word, which `rounds` reads by the same rule over each round
-   * alone, one entry per member, where those words differ, so the line gives each member its own reason. The word is
-   * null and `rounds` empty where no round ran or one marked a session, and `rounds` is empty where the words agree.
+   * What the rounds mark, and why they mark nothing, read as one round, as `ShedPreview.quiet` states the rule. The
+   * router runs a round per member, each with its own word, which the returned `rounds` reads by the same rule over
+   * each round alone, one entry per member, where those words differ, so the line gives each member its own reason. The
+   * word is null and the returned `rounds` empty where no round ran or one marked a session, and that list is empty
+   * where the words agree.
    */
   const outcomeOf = (rounds: Round[]): { quiet: ShedCause | 'warm' | null; rounds: ShedPreview['rounds']; sessions: number; warm: number } => {
     const taken = rounds.flatMap((round) => round.taken);
@@ -575,8 +576,9 @@ export function shedPreview(
     // nothing, as the router reads it.
     const heldNow = start !== null && start < now && now - start < 2 * windowMs;
     // Over a pool saved without the slow-down no account serves a stretch figure, so a 5-hour window over its ceiling
-    // can fire a round behind the save that the served figures cannot tell, while one under the hold fires none.
-    if (pool.slowDown && !savedSlowDown && !heldNow && five !== null && five.projection !== null && five.projection > pool.fiveHourCeiling) {
+    // can fire a round behind the save that the served figures cannot tell, while one under the hold, or one whose
+    // horizon less the threshold has come, fires none.
+    if (pool.slowDown && !savedSlowDown && !heldNow && five !== null && five.projection !== null && five.projection > pool.fiveHourCeiling && five.horizon !== null && Date.parse(five.horizon) - thresholdMs > now) {
       unsaved.push(account.label);
       namedIds.add(account.id);
       continue;

@@ -871,6 +871,25 @@ test('a slow-down that the form turns on over a pool saved without it names a me
   assert.ok(said.endsWith(" eager's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it."), said);
 });
 
+test('a slow-down that the form turns on over a pool saved without it reads a member whose 5-hour horizon less the threshold has come on its next window', () => {
+  // soon's 5-hour window projects 109 % at its reset 20 minutes out, over the 5-hour ceiling of 90, and less than the
+  // form's 30 minutes is left to its horizon, so the saved slow-down fires no stretch round there. Its 7-day window's
+  // 40 % fires nothing.
+  const soon = { ...fresh('soon', 1.09, 0.4, 20 * MINUTE), slowDown: null };
+  const calm = { ...cool, slowDown: null };
+  const preview = previewOf(pool([soon, calm], { slowDown: true }), [soon, calm], [], NOW, false);
+  assert.deepEqual({ hot: preview.hot, unsaved: preview.unsaved }, { hot: [], unsaved: [] });
+});
+
+test('a slow-down that the form turns on over a pool saved without it reads a member under the hold on its next window', () => {
+  // hot's 5-hour window opened ten minutes ago, under the hold of an hour, so it fires no round whatever its stretch
+  // figure would read. Its 7-day window's 97 % five hours out, over the weekly ceiling of 90, fires.
+  const young = { ...fresh('hot', 1.09, 0.97, 4 * HOUR + 50 * MINUTE), slowDown: null };
+  const calm = { ...cool, slowDown: null };
+  const preview = previewOf(pool([young, calm], { slowDown: true }), [young, calm], [], NOW, false);
+  assert.deepEqual({ hot: preview.hot.map((h) => [h.label, h.window]), unsaved: preview.unsaved }, { hot: [['hot', '7d']], unsaved: [] });
+});
+
 test("a slowed member's stretch figure fires no round once the horizon less the threshold has come", () => {
   // The route serves the figure the last selection stored, and the router's test reads none at or behind that instant.
   // A reset 31 minutes out puts the instant a minute ahead, and one 30 minutes out puts it at now.
