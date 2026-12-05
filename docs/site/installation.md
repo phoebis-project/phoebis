@@ -680,10 +680,11 @@ unknown field, named in the error. How a cooldown and the failover use the timin
 Defaults whole. `expire_after_seconds` is how long a session stays in the Sessions view behind the later of its last
 request and its mod's last report, after which it leaves with any keepalive recipe, and `non_companion_idle_seconds` how
 much sooner a session no companion reports leaves the view, past the latest of its newest pin use, its last request and,
-where its companion ended the session, that end, its pin staying to the expiry. `expire_after_seconds` is also how long
-the registry keeps the facts that a companion mod reports of the session itself (its branch, its paths, its repository
-and its title), counted from the session's last report. The three `memory_` keys bound the relay's memory of a session's
-previous request id and prompt id, the record behind `cc_prev_req` ([client](client.md#the-environment-block)).
+where its companion ended the session, that end, its pin lasting for its pool's `affinity_ttl_seconds` from its last
+use. `expire_after_seconds` is also how long the registry keeps the facts that a companion mod reports of the session
+itself (its branch, its paths, its repository and its title), counted from the session's last report. The three
+`memory_` keys bound the relay's memory of a session's previous request id and prompt id, the record behind
+`cc_prev_req` ([client](client.md#the-environment-block)).
 
 `max_agents` and `max_sessions` are read once at start, so a change takes a restart. `max_sessions` counts the sessions
 that hold a slot, from a session's first request until its end, so neither a registered session that has sent nothing
