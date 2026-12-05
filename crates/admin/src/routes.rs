@@ -626,29 +626,42 @@ async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
     // One read, so a row and its extras are one state of the registry.
     let read = on_store(&state, |state| match state.store.accounts_with_extras() {
         Ok(pairs) => {
-            let (rows, extras): (Vec<_>, BTreeMap<_, _>) = pairs
-                .into_iter()
-                .map(|(row, extras)| {
-                    let id = row.id.clone();
-                    (row, (id, extras))
-                })
-                .unzip();
-            Ok((rows, Ok(extras)))
+            let (rows, extras): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
+            Ok((rows, extras, None))
         }
-        // The joined read fails whole on one row whose extras do not decode, so the list takes its rows alone and still
-        // answers every account.
-        Err(error) => state.store.accounts().map(|rows| (rows, Err(error))),
+        // The joined read fails whole on one row whose extras do not decode, so the list takes its rows alone and each
+        // row reads its own: every account still answers, and that row alone answers no profile and no term.
+        Err(error) => state.store.accounts().map(|rows| {
+            let extras = rows
+                .iter()
+                .map(|row| {
+                    state
+                        .store
+                        .account_extras_of(&row.id)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default()
+                })
+                .collect();
+            (rows, extras, Some(error))
+        }),
     })
     .await;
-    let (rows, extras) = match read {
+    let (rows, extras, failed) = match read {
         Ok(read) => read,
         Err(error) => return store_failure(error),
     };
+    if let Some(error) = failed {
+        tracing::warn!(
+            %error,
+            "the account view could not read the stored profiles and terms, so each account reads its own"
+        );
+    }
     // One ask for what every row shares: the router and the ledger each answer once for the whole list.
-    let ctx = account_context(&state, &rows, extras).await;
+    let ctx = account_context(&state, &rows).await;
     let mut accounts = Vec::with_capacity(rows.len());
-    for row in &rows {
-        accounts.push(account_view(&state, row, &ctx).await);
+    for (row, extras) in rows.iter().zip(&extras) {
+        accounts.push(account_view(&state, row, extras, &ctx));
     }
     Json(AccountList { accounts }).into_response()
 }
@@ -2514,9 +2527,6 @@ pub(crate) struct AccountContext {
     pub extra_polled: Vec<phoebis_ledger::ExtraUsageSampleRecord>,
     /// The newest extra-usage row per account that carries a share, which a later head naming the reset alone lacks.
     pub extra_share: Vec<phoebis_ledger::ExtraUsageSampleRecord>,
-    /// Each account's profile, subscription and term, read once, a list's in the read that answers its rows. A row the
-    /// read lacks, one deleted since or every row after a failed read, reads its own.
-    pub extras: BTreeMap<String, phoebis_store::AccountExtras>,
     /// The router's retry instant per `funding_required` account.
     pub funding_retries: BTreeMap<String, i64>,
     /// The router's windows per account, predicted at its clock, as the usage `GET` reads them.
@@ -2620,7 +2630,6 @@ fn slow_down_view(ctx: &AccountContext, account_id: &str) -> Option<AccountSlowD
 pub(crate) async fn account_context(
     state: &Arc<AdminState>,
     rows: &[AccountRow],
-    extras: Result<BTreeMap<String, AccountExtras>, StoreError>,
 ) -> AccountContext {
     let now = (state.clock)();
     let hour = phoebis_ledger::hour_of(now);
@@ -2644,20 +2653,6 @@ pub(crate) async fn account_context(
     })
     .await
     .unwrap_or_default();
-    // The whole read fails on one row that does not decode, so each account then reads its own and that row alone
-    // answers no profile and no term.
-    let extras = extras.unwrap_or_else(|error| {
-        tracing::warn!(
-            // An `Option` records nothing at `None`, so a list's line names no account.
-            account = match rows {
-                [row] => Some(tracing::field::display(&row.id)),
-                _ => None,
-            },
-            %error,
-            "the account view could not read the stored profiles and terms, so each account reads its own"
-        );
-        BTreeMap::new()
-    });
     let credentials = rows
         .iter()
         .map(|row| row.id.clone())
@@ -2721,7 +2716,6 @@ pub(crate) async fn account_context(
         extra,
         extra_polled,
         extra_share,
-        extras,
         funding_retries: funding_retries.unwrap_or_default().into_iter().collect(),
         held: held.unwrap_or_default().into_iter().collect(),
         lifetime,
@@ -3200,23 +3194,43 @@ pub(crate) struct Verify {
 /// and must not be.
 pub(crate) async fn account_json(state: &Arc<AdminState>, row: &AccountRow) -> Account {
     let account_id = row.id.clone();
-    let extras = on_store(state, move |state| {
-        state.store.account_extras_of(&account_id)
+    let (extras, failed) = on_store(state, move |state| {
+        Ok(match state.store.account_extras_of(&account_id) {
+            Ok(extras) => (extras.unwrap_or_default(), None),
+            // The warning says that each account reads its own, so the account reads its extras once more before it
+            // takes the defaults.
+            Err(error) => (
+                state
+                    .store
+                    .account_extras_of(&account_id)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
+                Some(error),
+            ),
+        })
     })
     .await
-    .map(|extras| {
-        extras
-            .map(|extras| (row.id.clone(), extras))
-            .into_iter()
-            .collect()
-    });
-    let ctx = account_context(state, std::slice::from_ref(row), extras).await;
-    account_view(state, row, &ctx).await
+    .unwrap_or_else(|error| (AccountExtras::default(), Some(error)));
+    if let Some(error) = failed {
+        tracing::warn!(
+            account = %row.id,
+            %error,
+            "the account view could not read the stored profiles and terms, so each account reads its own"
+        );
+    }
+    let ctx = account_context(state, std::slice::from_ref(row)).await;
+    account_view(state, row, &extras, &ctx)
 }
 
 /// The view over a context the caller already holds, so listing every account asks the router and the
 /// ledger once.
-async fn account_view(state: &Arc<AdminState>, row: &AccountRow, ctx: &AccountContext) -> Account {
+fn account_view(
+    state: &Arc<AdminState>,
+    row: &AccountRow,
+    extras: &AccountExtras,
+    ctx: &AccountContext,
+) -> Account {
     let overage = ctx.overages.get(&row.id);
     let standing = ctx.credentials.get(&row.id);
     let credential = standing.and_then(|s| s.metadata.as_ref().ok()?.as_ref());
@@ -3235,22 +3249,6 @@ async fn account_view(state: &Arc<AdminState>, row: &AccountRow, ctx: &AccountCo
             )
         })
         .and_then(|attempt| attempt.resolved_at.map(|at| (at, attempt.detail.clone())));
-    // A row the context lacks reads its own and warns nothing, since a failed whole read already warned.
-    let read_extras;
-    let extras = match ctx.extras.get(&row.id) {
-        Some(extras) => extras,
-        None => {
-            let account_id = row.id.clone();
-            read_extras = on_store(state, move |state| {
-                state.store.account_extras_of(&account_id)
-            })
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-            &read_extras
-        }
-    };
     let profile = extras.profile.as_ref().map(|p| AccountProfile {
         billing_type: p["organization"]["billing_type"].clone(),
         display_name: p["account"]["display_name"].clone(),

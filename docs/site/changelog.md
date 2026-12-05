@@ -227,6 +227,9 @@ the first release, 0.1.0.
 - The request list and the Analytics reads answer a `keys` filter of a thousand keys and more. The releases 0.1.0 and
   0.2.0 answered `500` there, which the Requests and the Analytics view showed where "Select all" picked about a
   thousand keys.
+- The warning that the account list writes when it cannot read the stored profiles and terms names no account, also
+  where the registry holds one account. The releases 0.1.0 and 0.2.0 wrote the field `account` on that line for a
+  registry of one account. A log filter that picks that line by the field picks it by its text instead.
 
 ## 0.2.0
 
