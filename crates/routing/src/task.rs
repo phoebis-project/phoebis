@@ -1583,8 +1583,8 @@ pub struct WindowProjection {
     /// At the horizon.
     pub projection: f64,
     pub horizon: i64,
-    /// The earlier of the reading's reset and the account's end, the instant the quota left is discarded, `None` with
-    /// neither. `horizon` lies no further than five hours out, so the two differ where the wall lies further.
+    /// The earlier of the reading's reset and the account's end, `None` with neither. `horizon` lies no further than
+    /// five hours out, so the two differ where the wall lies further.
     pub wall: Option<i64>,
     /// Share per hour, the account's `burn_shares` on the window.
     pub burn: f64,

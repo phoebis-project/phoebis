@@ -3465,13 +3465,13 @@ fn replace_expired(
 /// counts the pin from the moment it lands, the copy keeps its price and a later move prices its rewrite from a figure.
 /// `replaced` is any row of the pin the placement replaces and hands over, `moving` among them, whose thinking sums of
 /// the holders `snapshot` carries and whose compaction mark the new row takes on. A row idle past `LAPSED_AGENT_MS` is
-/// replaced and not handed over. `live` is the live pin among the rows of
-/// `replaced`, whose burn copies the new row takes where no `moving` row and no `lapsed` record stand. A row that its
-/// pool left stands in `replaced` alone, so the new row takes none of its burn. `lapsed` is a returning agent's record,
-/// or the one a row idle past the TTL stands in for: with no `moving` row the new row takes its burn copies, decayed
-/// from the placement on, and where it replaces no row its sums and its mark. The request that reads the mark writes
-/// the new row without it. Each other request carries a marked source's mark with the source's last prompt, which the
-/// turn behind it compares its body with.
+/// replaced and not handed over. `live` is the live pin among the rows of `replaced`, whose burn copies the new row
+/// takes where no `moving` row and no `lapsed` record stand. A row that its pool left stands in `replaced` alone, so
+/// the new row takes none of its burn. `lapsed` is a returning agent's record, or the one a row idle past the TTL
+/// stands in for: with no `moving` row the new row takes its burn copies, decayed from the placement on, and where it
+/// replaces no row its sums and its mark. The request that reads the mark writes the new row without it. Each other
+/// request carries a marked source's mark with the source's last prompt, which the turn behind it compares its body
+/// with.
 #[allow(clippy::too_many_arguments)]
 fn fresh_pin(
     request: &SelectRequest,
@@ -6283,20 +6283,20 @@ struct Waiting {
 /// account with no read fires nothing on the window. Every other window's test is the projection at its horizon over
 /// the limit the horizon's bound sets, strictly, on the achieved burn: the wall, 1.0, under `HorizonBound::Wall`, since
 /// the quota left at the horizon is lost, and the window's ceiling under `HorizonBound::Span`. It fires once the window
-/// has read over since `stamp` names for `min((wall - over_since) / 4, 2 *
-/// burn_average_ms)`, `wall` being the wall instant, where the projection's burn reaches 1.0 as `wall_of` reads it now,
-/// and the wait the cap alone while no burn reaches it, so a burst toward a near wall instant fires early, a slow climb
-/// waits, and one large turn's charge, which moves the prediction before the burn average has absorbed it, fires no
-/// round at the selection it lands on. The stamp stays the first reading over the window's own ceiling, so a window
-/// that crosses the wall at an end or a reset horizon has spent the part of its wait it read between the two lines,
-/// which confirms the climb as the wait would. On a weekly window at a ceiling of 1.0 the two lines are one, so its
-/// wait runs whole from the crossing. Replayed over the recorded projection at the default burn average, with the
-/// ceiling as the line at every horizon, this wait fires 12 rounds while the window reads under the ceiling (2 on a
-/// window still under it at the horizon) where a quarter of the time to the horizon capped at the dwell fires 56 (33),
-/// falsely fires on 1 window of 32 against 11, costs 170,044 tokens of rewrites and missed wall instants against
-/// 6,990,451, and fires 2 minutes before a wall instant the horizon's quarter misses and 159 minutes before another. A
-/// window inside its wait yields to the next. Neither test fires on a window whose prediction already reads 1.0 or
-/// more, which stands in no `waiting` list either, since a round has nothing left to save there.
+/// has read over since `stamp` names for `min((wall - over_since) / 4, 2 * burn_average_ms)`, `wall` being the wall
+/// instant, where the projection's burn reaches 1.0 as `wall_of` reads it now, and the wait the cap alone while no burn
+/// reaches it, so a burst toward a near wall instant fires early, a slow climb waits, and one large turn's charge,
+/// which moves the prediction before the burn average has absorbed it, fires no round at the selection it lands on. The
+/// stamp stays the first reading over the window's own ceiling, so a window that crosses the wall under
+/// `HorizonBound::Wall` has spent the part of its wait it read between the two lines, which confirms the climb as the
+/// wait would. On a weekly window at a ceiling of 1.0 the two lines are one, so its wait runs whole from the crossing.
+/// Replayed over the recorded projection at the default burn average, with the ceiling as the line at every horizon,
+/// this wait fires 12 rounds while the window reads under the ceiling (2 on a window still under it at the horizon)
+/// where a quarter of the time to the horizon capped at the dwell fires 56 (33), falsely fires on 1 window of 32
+/// against 11, costs 170,044 tokens of rewrites and missed wall instants against 6,990,451, and fires 2 minutes before
+/// a wall instant the horizon's quarter misses and 159 minutes before another. A window inside its wait yields to the
+/// next. Neither test fires on a window whose prediction already reads 1.0 or more, which stands in no `waiting` list
+/// either, since a round has nothing left to save there.
 ///
 /// A 5-hour window whose age `young` names, under twice the pool's burn average, fires under neither test and yields to
 /// the next window as a waiting one does, since the burn average still carries the previous window's burst over the
@@ -6326,7 +6326,8 @@ fn trigger_of(
             let projection = read.stretch_projection(now)?;
             let horizon = read.stretch_horizon();
             let to_horizon = seconds(horizon - now);
-            // A burn of nothing at the ceiling reads a stretch of the whole time to the reset with nothing to remove.
+            // A burn of nothing at the ceiling reads a stretch of the whole time to the read's horizon with nothing to
+            // remove.
             return (projection > limit).then_some(Trigger {
                 window,
                 utilization: read.utilization,
@@ -6555,19 +6556,18 @@ pub(crate) enum Healed {
 /// mark heals in each state in which that test no longer fires, but for a window that reads spent. A 5-hour mark on a
 /// pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies nearer
 /// than the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
-/// projection at the read's horizon less the threshold, or the prediction where that
-/// instant has passed, since no horizon lies
-/// ahead to price. Where the stretch reads over the threshold with its horizon ahead, the mark heals when the stretch
-/// test's projection reads at or under the window's ceiling, the line that test fires over, and answers that projection
-/// with the ceiling as its limit. Every other mark heals when the projection on its window at its horizon, on the
-/// achieved burn, reads at or under the round's limit for that horizon, which the round's test passes only strictly
-/// over: under `HorizonBound::Wall` the wall, where the quota left is lost, and under `HorizonBound::Span` the ceiling.
-/// On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no
-/// model week also stands while the account's 7-day room reads under its reservation, since a mark of the reservation's
-/// round would otherwise heal on the projection alone before its pin moved. A mark heals with no figure
-/// (`Healed::Unread`) where no test reads its window on the account any more: the account holds no reading of the
-/// window, or no round reads the account, as for an API-key account, a usage-based seat, or under the stretch test an
-/// account whose tier the profile has not priced. A mark on a window that reads spent stands under both tests, since
+/// projection at the read's horizon less the threshold, or the prediction where that instant has passed, since no
+/// horizon lies ahead to price. Where the stretch reads over the threshold with its horizon ahead, the mark heals when
+/// the stretch test's projection reads at or under the window's ceiling, the line that test fires over, and answers
+/// that projection with the ceiling as its limit. Every other mark heals when the projection on its window at its
+/// horizon, on the achieved burn, reads at or under the round's limit for that horizon, which the round's test passes
+/// only strictly over: under `HorizonBound::Wall` the wall, where the quota left is lost, and under
+/// `HorizonBound::Span` the ceiling. On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose
+/// model draws no model week also stands while the account's 7-day room reads under its reservation, since a mark of
+/// the reservation's round would otherwise heal on the projection alone before its pin moved. A mark heals with no
+/// figure (`Healed::Unread`) where no test reads its window on the account any more: the account holds no reading of
+/// the window, or no round reads the account, as for an API-key account, a usage-based seat, or under the stretch test
+/// an account whose tier the profile has not priced. A mark on a window that reads spent stands under both tests, since
 /// the spent rule decides its pin. `None` for a mark that stands.
 fn healed(
     state: &RoutingState,
@@ -6587,8 +6587,8 @@ fn healed(
         if read.utilization >= 1.0 {
             return None;
         }
-        // With the reset nearer than the threshold the slow-down alone holds the window to its reset, as the round's
-        // test reads it, so the mark has nothing left to shed.
+        // With the read's horizon nearer than the threshold the slow-down alone holds the window to the horizon, as the
+        // round's test reads it, so the mark has nothing left to shed.
         if read.stretch_ms > read.threshold_ms && read.stretch_horizon() > now {
             // A stretch record would carry a stretch over its threshold, which the routing log words as a reset nearer
             // than the threshold, so this heal is recorded as the projection's.
@@ -7655,10 +7655,10 @@ fn shed_round(
         reads[index] = read;
     }
     let (outcome, reason) = if marks.is_empty() {
-        // The deepest class in the order `no_runway`, `sliver`, `off_window`, `ended`, `account_bound`,
-        // `no_burn`, `unpriced`, `last_pin`, `standing`: a walked pin's skip, or where no pin was walked a left-out
-        // pin's own word. `unpriced` where neither names a class, since no priced burn was there to remove.
-        // `no_runway` leads, the word the attention list's shed condition reads.
+        // The deepest class in the order `no_runway`, `sliver`, `off_window`, `ended`, `account_bound`, `no_burn`,
+        // `unpriced`, `last_pin`, `standing`: a walked pin's skip, or where no pin was walked a left-out pin's own
+        // word. `unpriced` where neither names a class, since no priced burn was there to remove. `no_runway` leads,
+        // the word the attention list's shed condition reads.
         let mut skips: Vec<RoundSkip> = reads.iter().filter_map(|read| read.skip).collect();
         if ordered.is_empty() {
             skips.extend(left_out.iter().map(|(_, word)| *word));

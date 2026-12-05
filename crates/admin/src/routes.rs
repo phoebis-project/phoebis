@@ -2920,8 +2920,8 @@ pub(crate) struct AccountWindow {
 #[derive(serde::Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountSlowDownView {
-    /// The burn the 5-hour window can still carry to the window's reset, or the account's end where it comes first,
-    /// over the demand, from 0 to 1: under 1 the account is slowed.
+    /// The burn the 5-hour window can still carry to the read's horizon over the demand, from 0 to 1: under 1 the
+    /// account is slowed.
     pub factor: f64,
     /// The speed the holds realized, which the demand divides the pins' burn by.
     pub speed: f64,
@@ -2931,8 +2931,8 @@ pub(crate) struct AccountSlowDownView {
     /// The share of the factor the holds apply, from 0 to 1 by the selection's own rule: 1 at the ceiling or once one
     /// burn average has passed since `since`, 0 at a factor of 1. Null outside a span.
     pub ramp: Option<f64>,
-    /// How long before the window's reset, or the account's end where it comes first, the sessions' unpaced demand
-    /// would pass the window's ceiling, 0 when it never does.
+    /// How long before the read's horizon the sessions' unpaced demand would pass the window's ceiling, 0 when it never
+    /// does.
     pub stretch_ms: i64,
     /// The pool's `slow_down_stretch_seconds` at the read, in milliseconds.
     pub threshold_ms: i64,
