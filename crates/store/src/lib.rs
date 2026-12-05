@@ -1127,13 +1127,6 @@ impl RecoveryStore {
         prepare(&mut self.conn, schema::MIGRATIONS)
     }
 
-    /// `prepare_recovery` over a chain the test names, so a failing step can be driven whatever the build's own chain
-    /// holds.
-    #[cfg(test)]
-    fn prepare_recovery_with(&mut self, migrations: &[(u32, &str)]) -> Result<(), StoreError> {
-        prepare(&mut self.conn, migrations)
-    }
-
     /// One transaction over a schema `prepare_recovery` moved: the canary, the credentials, the API-key secrets, the
     /// recipe bodies and the facts that a companion reported go, every oauth account reads `disconnected` and every
     /// api_key account `unpaired` under `cause` with its lifecycle generation and revision stepped, open and uncertain
@@ -2131,6 +2124,15 @@ mod tests {
         }
     }
 
+    /// `prepare_recovery` over a chain the test names, so a failing step can be driven whatever the build's own chain
+    /// holds.
+    fn prepare_recovery_with(
+        recovery: &mut RecoveryStore,
+        migrations: &[(u32, &str)],
+    ) -> Result<(), StoreError> {
+        prepare(&mut recovery.conn, migrations)
+    }
+
     #[test]
     fn a_failing_recovery_preparation_leaves_the_sealed_rows() {
         let dir = tempfile::tempdir().unwrap();
@@ -2141,9 +2143,11 @@ mod tests {
         // Dropped first, since the recovery's open takes the process lock the store holds.
         drop(store);
         let mut recovery = Store::open_for_recovery(&db).unwrap();
-        let error = recovery
-            .prepare_recovery_with(&[(schema::SCHEMA_VERSION + 1, "THIS IS NOT SQL;")])
-            .unwrap_err();
+        let error = prepare_recovery_with(
+            &mut recovery,
+            &[(schema::SCHEMA_VERSION + 1, "THIS IS NOT SQL;")],
+        )
+        .unwrap_err();
         assert!(matches!(error, StoreError::Sqlite(_)), "{error:?}");
         assert_eq!(recovery.sealed_counts().unwrap().credentials, 1);
         drop(recovery);

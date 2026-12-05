@@ -11171,7 +11171,9 @@ async fn the_marks_and_the_dwell_gate_survive_a_restart() {
     ] {
         store.upsert_pin(&pin).unwrap();
     }
-    store.replace_shed_round("p", "a", 1, AT - 60_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, AT - 60_000))
+        .unwrap();
     let now = Arc::new(AtomicI64::new(AT));
     let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
     // a reads over the ceiling with nothing burning and its window past its wait, so the trigger fires and the loaded
@@ -12017,9 +12019,11 @@ async fn the_purge_tick_writes_the_round_cut_past_the_longest_dwell() {
     second_pool(&store, 1_800);
     // p's round is past p's own dwell and inside q's, the longest of the snapshot's pools, which sets the cut, and q's
     // round is past q's dwell.
-    store.replace_shed_round("p", "a", 1, AT - 900_000).unwrap();
     store
-        .replace_shed_round("q", "a", 1, AT - 2_000_000)
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, AT - 900_000))
+        .unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("q", "a", 1, AT - 2_000_000))
         .unwrap();
     let now = Arc::new(AtomicI64::new(AT));
     let _handle = spawn(
@@ -12066,7 +12070,9 @@ async fn after_a_restart_a_spent_pin_moves_to_a_sibling_whatever_its_former_pool
         .upsert_pin(&stored_pin(&store, "s1", "x", 1, 0.0))
         .unwrap();
     // q's round on a a minute before the restart, run while a was q's member, and p never ran one there.
-    store.replace_shed_round("q", "a", 1, AT - 60_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("q", "a", 1, AT - 60_000))
+        .unwrap();
     let now = Arc::new(AtomicI64::new(AT));
     let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
     handle.report(windows("x", 1.0, 0.1, AT)).await;
@@ -12124,8 +12130,12 @@ async fn the_load_counts_name_the_standing_marks_and_the_stale_round_rows() {
     }
     // p's round a minute ago is inside its 900-second dwell. q's round is past its 600-second dwell, so its row is
     // stale.
-    store.replace_shed_round("p", "a", 1, AT - 60_000).unwrap();
-    store.replace_shed_round("q", "a", 1, AT - 700_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, AT - 60_000))
+        .unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("q", "a", 1, AT - 700_000))
+        .unwrap();
     let handle = spawn(store, Arc::new(|| AT), RouterConfig::default()).unwrap();
     let counts = handle.load_counts();
     assert_eq!(
@@ -19236,7 +19246,9 @@ async fn a_classifier_call_goes_to_the_account_its_judged_turn_ended_on_past_a_m
     store
         .upsert_pin(&marked(stored_pin(&store, "s1", "a", 1, 0.0), AT - 60_000))
         .unwrap();
-    store.replace_shed_round("p", "a", 1, AT - 60_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, AT - 60_000))
+        .unwrap();
     let now = Arc::new(AtomicI64::new(AT));
     let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
     past_the_wait(&handle, &store, "a", AT).await;

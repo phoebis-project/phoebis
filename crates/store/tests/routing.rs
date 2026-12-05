@@ -1537,10 +1537,16 @@ fn round_row(
 #[test]
 fn a_round_replaces_the_pools_row_on_the_account_and_loads_back() {
     let store = store_with(&["a", "b"]);
-    store.replace_shed_round("p", "a", 1, 1_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, 1_000))
+        .unwrap();
     // Another pool's round on the account and the pool's round on another account stand apart from it.
-    store.replace_shed_round("q", "a", 1, 1_500).unwrap();
-    store.replace_shed_round("p", "b", 1, 1_500).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("q", "a", 1, 1_500))
+        .unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "b", 1, 1_500))
+        .unwrap();
     store
         .write_routing(|tx| tx.replace_shed_round("p", "a", 1, 2_000))
         .unwrap();
@@ -1584,7 +1590,9 @@ fn a_pins_mark_round_trips_leaves_with_the_pin_and_the_round_row_stays() {
         ..pin("k", "s1", "claude-sonnet-5", "a")
     };
     store.upsert_pin(&marked).unwrap();
-    store.replace_shed_round("p", "a", 1, 1_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, 1_000))
+        .unwrap();
     assert_eq!(
         store.load_routing().unwrap().pins,
         vec![marked.clone()],
@@ -1630,12 +1638,16 @@ fn a_replaced_account_s_rounds_do_not_load() {
     seed_accounts(&store, &["a"]);
     assert_eq!(store.account("a").unwrap().unwrap().incarnation, 2);
     // A round formed against the deleted holder and written after the replacement took the id.
-    store.replace_shed_round("p", "a", 1, 1_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, 1_000))
+        .unwrap();
     assert!(
         store.load_routing().unwrap().shed_rounds.is_empty(),
         "the previous holder's round is never read back"
     );
-    store.replace_shed_round("p", "a", 2, 2_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 2, 2_000))
+        .unwrap();
     assert_eq!(
         loaded_rounds(&store),
         vec![round_row("p", "a", 2, 2_000)],
@@ -1646,8 +1658,12 @@ fn a_replaced_account_s_rounds_do_not_load() {
 #[test]
 fn a_deleted_account_takes_its_round_rows() {
     let store = store_with(&["a", "b"]);
-    store.replace_shed_round("p", "a", 1, 1_000).unwrap();
-    store.replace_shed_round("p", "b", 1, 1_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, 1_000))
+        .unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "b", 1, 1_000))
+        .unwrap();
     store.delete_account("a", "test").unwrap();
     // The purge with no cut counts every row the table still holds.
     assert_eq!(
@@ -1660,9 +1676,15 @@ fn a_deleted_account_takes_its_round_rows() {
 #[test]
 fn rounds_past_the_cut_are_purged_and_newer_ones_stay() {
     let store = store_with(&["a", "b"]);
-    store.replace_shed_round("p", "a", 1, 1_000).unwrap();
-    store.replace_shed_round("q", "a", 1, 5_000).unwrap();
-    store.replace_shed_round("p", "b", 1, 4_000).unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "a", 1, 1_000))
+        .unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("q", "a", 1, 5_000))
+        .unwrap();
+    store
+        .write_routing(|tx| tx.replace_shed_round("p", "b", 1, 4_000))
+        .unwrap();
     assert_eq!(
         store.purge_shed_rounds_before(4_000).unwrap(),
         1,

@@ -54,7 +54,7 @@ pub use hold::INSPECT_BUFFER;
 pub use identity::{
     identifier_byte, is_filed_word, is_valid_agent_id, is_valid_id, MAX_FILED_WORD_LEN,
 };
-pub use memory::{MemoryKey, MEMORY_CAP, MEMORY_IDLE_MS};
+pub use memory::{MEMORY_CAP, MEMORY_IDLE_MS};
 pub use messages::{
     new_request_id, router, Accounting, AccountingSource, Limits, Probe, ProbeObstacle, Relay,
     RelayOutcome, ShutdownMark, MEMORY_FLUSH_INTERVAL,

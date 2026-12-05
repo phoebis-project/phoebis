@@ -795,20 +795,6 @@ impl Store {
         self.routing_commit(|conn| upsert_credits_on(conn, row))
     }
 
-    /// Writes the pool's round on the account, replacing the one before it. `incarnation` is the account's at the
-    /// round.
-    pub fn replace_shed_round(
-        &self,
-        pool_id: &str,
-        account_id: &str,
-        incarnation: u64,
-        round_at: i64,
-    ) -> Result<(), StoreError> {
-        self.routing_transaction(|tx| {
-            replace_shed_round_on(tx, pool_id, account_id, incarnation, round_at)
-        })
-    }
-
     pub fn purge_shed_rounds_before(&self, before: i64) -> Result<usize, StoreError> {
         self.routing_transaction(|tx| purge_shed_rounds_before_on(tx, before))
     }
@@ -828,7 +814,8 @@ fn all_resolutions(conn: &Connection) -> Result<Vec<ResolutionRow>, StoreError> 
     Ok(rows)
 }
 
-/// The routing writes on one open transaction. Each is the inner form of the public method of the same name.
+/// The routing writes on one open transaction. Each is the inner form of `Store`'s method of the same name, where one
+/// exists.
 pub struct RoutingTx<'a> {
     pub(crate) clock: &'a Clock,
     pub(crate) tx: &'a Transaction<'a>,
@@ -876,6 +863,8 @@ impl RoutingTx<'_> {
         rekey_resolution_on(self.tx, rekey)
     }
 
+    /// Writes the pool's round on the account, replacing the one before it. `incarnation` is the account's at the
+    /// round.
     pub fn replace_shed_round(
         &mut self,
         pool_id: &str,

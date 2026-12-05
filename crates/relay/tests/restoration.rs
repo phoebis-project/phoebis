@@ -9,11 +9,11 @@ use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
-use phoebis_relay::{MemoryKey, CLASSIFIER_BETA};
+use phoebis_relay::CLASSIFIER_BETA;
 use phoebis_routing::RefusalFacts;
 use phoebis_store::{
-    AccountKind, ApiKeyRow, CompanionPermissions, KeyFeatureAccounts, MemoryStore, RulesMode,
-    StorageKey, Store,
+    AccountKind, ApiKeyRow, CompanionPermissions, KeyFeatureAccounts, MemoryKey, MemoryStore,
+    RulesMode, StorageKey, Store,
 };
 use tower::ServiceExt;
 

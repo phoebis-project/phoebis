@@ -89,11 +89,6 @@ impl CreditStore {
             .filter(|entry| entry.live(now))
             .map(|entry| entry.issuer.clone())
     }
-
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.inner.lock().expect(CREDITS_POISONED).len()
-    }
 }
 
 #[cfg(test)]
@@ -134,7 +129,7 @@ mod tests {
         );
         store.record(digest_of("cred-def"), "a", 1, CREDIT_TTL_MS + 1);
         assert_eq!(
-            store.len(),
+            store.inner.lock().expect(CREDITS_POISONED).len(),
             1,
             "the next record drops the expired entry from memory"
         );
@@ -146,7 +141,10 @@ mod tests {
         for n in 0..=CREDIT_CAP {
             store.record(digest_of(&format!("cred-{n}")), "b", 1, n as i64);
         }
-        assert_eq!(store.len(), CREDIT_CAP);
+        assert_eq!(
+            store.inner.lock().expect(CREDITS_POISONED).len(),
+            CREDIT_CAP
+        );
         let now = CREDIT_CAP as i64;
         assert_eq!(store.issuer(&digest_of("cred-0"), now), None);
         assert_eq!(store.issuer(&digest_of("cred-1"), now), issued("b", 1));
@@ -162,13 +160,16 @@ mod tests {
         store.record(digest_of("cred-abc"), "a", 1, 0);
         store.record(digest_of("cred-first"), "a", 1, 1);
         store.record(digest_of("cred-abc"), "b", 2, 2);
-        assert_eq!(store.len(), 2);
+        assert_eq!(store.inner.lock().expect(CREDITS_POISONED).len(), 2);
         assert_eq!(store.issuer(&digest_of("cred-abc"), 3), issued("b", 2));
         // The second record stamped the entry anew, so the cap reaches the token recorded between the two first.
         for n in 0..CREDIT_CAP - 1 {
             store.record(digest_of(&format!("cred-{n}")), "c", 1, 3 + n as i64);
         }
-        assert_eq!(store.len(), CREDIT_CAP);
+        assert_eq!(
+            store.inner.lock().expect(CREDITS_POISONED).len(),
+            CREDIT_CAP
+        );
         let now = 3 + CREDIT_CAP as i64;
         assert_eq!(store.issuer(&digest_of("cred-first"), now), None);
         assert_eq!(store.issuer(&digest_of("cred-abc"), now), issued("b", 2));
