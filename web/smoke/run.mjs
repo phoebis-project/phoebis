@@ -21298,6 +21298,9 @@ await forView('/analytics', async () => {
   };
   const tableRows = (title) => [...page.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === title)?.querySelectorAll('tbody td.mono').length ?? 0;
   const downText = page.text();
+  // The failed page mounts no panel, so its selected tab has none to name.
+  const downTab = page.container.querySelector('.section-bar [role="tab"][aria-selected="true"]');
+  const downControls = downTab?.getAttribute('aria-controls') ?? null;
   const downChoices = await choices();
   outage.recover();
   [...page.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Try again')?.click();
@@ -21331,6 +21334,11 @@ await forView('/analytics', async () => {
       rollupsOnAccounts === 1 &&
       accountRows > 0,
     missing: [`down ${downChoices.join(',')}`, `up ${upChoices.join(',')}`, `traffic ${traffic}`, `also mounted ${others.join(',')}`, `Traffic by key ${trafficRows}`, JSON.stringify(reads), `rollups on Accounts ${rollupsOnAccounts}`, `Accounts in range ${accountRows}`],
+  });
+  results.push({
+    name: '/analytics under a page-wide outage the selected section tab names no panel',
+    ok: downTab !== null && downControls === null,
+    missing: [`selected tab ${downTab?.id ?? 'none'} controls ${downControls ?? 'nothing'}`],
   });
   page.unmount();
 });

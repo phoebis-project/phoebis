@@ -345,6 +345,8 @@ the first release, 0.1.0.
   the tab's tiles and charts draw from the view's own answers with no second load, and under Native the Probes by
   outcome chart does. The releases 0.1.0 and 0.2.0 requested both a second time and drew the tab's skeletons until the
   second answers arrived.
+- Under a failed read the Analytics view draws no panel, and its selected tab names none. In the releases 0.1.0 and
+  0.2.0 the tab's `aria-controls` named a panel that the page did not hold.
 
 ## 0.2.0
 

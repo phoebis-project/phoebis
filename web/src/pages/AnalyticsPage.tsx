@@ -785,7 +785,7 @@ export function AnalyticsPage() {
           </p>
         )}
 
-        <SectionBar sections={SECTIONS} shown={tab} onChoose={chooseTab} offset={filtersHeight} />
+        <SectionBar sections={SECTIONS} shown={tab} onChoose={chooseTab} offset={filtersHeight} panelDrawn={shown} />
 
         {failure !== null && (
           <ErrorState title="Could not load the analytics for these filters" body={failure} retry={retry} />
