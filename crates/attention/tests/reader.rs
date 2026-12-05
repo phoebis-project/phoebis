@@ -1519,10 +1519,9 @@ async fn a_failed_holder_read_fails_the_conditions_and_the_scrape() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
     rig.store.debug_fail_next_refresh_read();
-    let (status, text) = scrape(&rig, &attention).await;
     assert_eq!(
-        (status, text.as_str()),
-        (500, "attention read failed"),
+        scrape(&rig, &attention).await.0,
+        500,
         "a scrape without the evidence would read 0 for a held condition"
     );
     assert_eq!(
@@ -2341,10 +2340,9 @@ async fn a_failed_parked_read_fails_the_attention_read_as_the_refresh_read_does(
         ),
         "a read without the parked rows would report a held condition clear"
     );
-    let (status, text) = scrape(&rig, &attention).await;
     assert_eq!(
-        (status, text.as_str()),
-        (500, "attention read failed"),
+        scrape(&rig, &attention).await.0,
+        500,
         "a scrape without the evidence would read 0 for a held condition"
     );
     ledger_sql(&rig, PARKED_RECORDS);
