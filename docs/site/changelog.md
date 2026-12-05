@@ -102,13 +102,15 @@ the first release, 0.1.0.
   moves to schema 14 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup
   taken ahead of the upgrade is the way back.
 - The relay reads the `cch=` field of the billing line as a JSON decoder reads the line, so a run of bytes that begins
-  inside an escape no longer counts as the field. A line with such a run ahead of its field is refused `client_drift`,
-  where the releases 0.1.0 and 0.2.0 took the run for the field and could relay the body with its real field unchecked.
-  So is a line that holds a `cch=` name with no readable digits ahead of its field, which both releases relayed where
-  the hash of the field reproduced. A line whose first `cch=` field is spelled with an escape ahead of the field that
-  the relay scans is refused `400 body_shape`, where both releases checked the scanned field alone, and so is a line
-  whose one field has a digit or its closing `;` spelled with an escape, which both releases refused `client_drift`.
-  Claude Code writes no such line, so an operator has nothing to do.
+  inside an escape no longer counts as the field. A line whose first `cch=` field, as a decoder reads it, is spelled
+  with an escape is refused `400 body_shape`, whatever else the line holds. Each other line that holds such a run ahead
+  of its field, or such a run and no field, is refused `client_drift`, and so is a line that holds a `cch=` name that
+  reads as no field ahead of its field. The releases 0.1.0 and 0.2.0 took such a run for the field and could relay its
+  body unchecked, and they relayed a line with such a name where the hash of its field reproduced. They refused a first
+  field spelled with an escape `400 body_shape` only where the line's raw bytes held no `cch=`: elsewhere they checked
+  another field or a run and could relay the body, or refused the line `client_drift` where they read no field, as for a
+  line whose one field had a digit or its closing `;` spelled with an escape. Claude Code writes no such line, so an
+  operator has nothing to do.
 - On an inference request the relay reads the `metadata.user_id` string against the form that Claude Code writes, an
   object with one `account_uuid` key at its top level and a string behind it. A request whose string repeats the key,
   holds it in another place, holds a value that the relay cannot replace whole, or carries an object that the JSON

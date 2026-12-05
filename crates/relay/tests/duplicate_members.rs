@@ -534,6 +534,26 @@ async fn a_first_field_spelled_with_an_escape_ahead_of_the_scanned_field_is_refu
 }
 
 #[tokio::test]
+async fn a_line_whose_one_field_has_its_closing_mark_spelled_with_an_escape_is_refused_for_its_shape(
+) {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // `\u003b` spells the field's closing mark, so the scan reads no field where a decoder reads one.
+    let closing = with_billing_line(
+        r"x-anthropic-billing-header: cc_version=2.1.269; cc_entrypoint=sdk-cli; cch=01234\u003b",
+    );
+    let (status, code, text) = send(&h, "/v1/messages", &closing).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(
+        text.contains("billing stamp the relay can neither check nor restamp"),
+        "{text}"
+    );
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_billing_line_the_strict_decoder_cannot_read_is_refused_for_its_shape() {
     let up = FakeUpstream::start(vec![ok_rule()]).await;
     let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
