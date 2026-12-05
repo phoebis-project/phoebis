@@ -170,9 +170,10 @@ the first release, 0.1.0.
   line of a chain contradiction still names the version, and the versions that are no release share one line per hour. A
   query or an alert on the series of such a version reads `other` instead.
 - An upstream answer coded with zstd that ends inside its frame no longer passes as a whole answer. The relay ends such
-  a streamed answer with an error and files it as `stream_undecodable`, where the releases 0.1.0 and 0.2.0 filed
-  `stream_incomplete` or the head's own outcome, and it answers `502 upstream_undecodable` for such an error answer,
-  where the releases forwarded the part that had arrived under the upstream's status.
+  a streamed answer with an error and, where no `error` event came ahead of the cut, files it as `stream_undecodable`,
+  where the releases 0.1.0 and 0.2.0 filed `stream_incomplete` or the head's own outcome. For such an error answer it
+  answers `502 upstream_undecodable`, where the releases forwarded what had decoded of the part that arrived, under the
+  upstream's status.
 - The router reads the storage key file through one open descriptor and stops one byte past the longest valid form, so a
   longer file is refused as an invalid key without being read whole, where the releases 0.1.0 and 0.2.0 read a file of
   any size to its end. The owner and mode warnings come from the open file, so for a key file that the process cannot
