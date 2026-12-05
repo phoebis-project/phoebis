@@ -2317,8 +2317,8 @@ async fn a_session_at_the_agent_limit_frees_a_slot_when_its_released_record_leav
 }
 
 /// A flush saves the one probe nobody answered with the band and the exchange instant that its settlement reads after a
-/// restart. A restarted engine then loads the agent with the view the first engine gives, and for one lease length
-/// behind the load main still reads busy in its lifecycle, in the busy count and in the summary's state.
+/// restart. A restarted engine then loads the agent with the view the first engine gives, and right behind the load
+/// main still reads busy in its lifecycle, in the busy count and in the summary's state.
 #[tokio::test]
 async fn a_flush_saves_an_unanswered_probe_with_its_band_and_its_exchange_instant_and_a_restart_loads_it(
 ) {
