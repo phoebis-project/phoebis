@@ -209,6 +209,12 @@ the first release, 0.1.0.
   `Origin` in ASCII, none, or the admin secret as a bearer token in place of the session cookie. A logout clears the
   session cookie under the login's rule, with `Secure` where the admin listener terminates TLS or the request carries
   `X-Forwarded-Proto: https`.
+- The `404` of a pairing session that another admin session owns reads `pairing session not found`, as the `404` of an
+  unknown id does. A script that told the two texts apart reads one text. A pairing whose code exchange ends after the
+  pairing's ten-minute deadline answers its callback as an expired session, where the releases 0.1.0 and 0.2.0 answered
+  the callback with the account's identity and refused the confirm that followed as expired. Where the upstream rejects
+  such an exchange, the callback still answers `502` with the upstream's detail, and the pairing's session reads
+  `expired`, where it read `failed`.
 
 ## 0.2.0
 

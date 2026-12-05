@@ -1655,7 +1655,7 @@ async fn pairing_show(
     params(("id" = String, Path, description = "The pairing session's id")),
     responses(
         (status = 204, description = "The session is canceled."),
-        (status = 404, description = "- `pairing session not found`\n- `admin session does not own this pairing session`", body = ErrorBody, example = json!({"error": "pairing session not found"})),
+        (status = 404, description = "`pairing session not found`", body = ErrorBody, example = json!({"error": "pairing session not found"})),
         (status = 409, description = "- `pairing session expired`\n- `pairing session already consumed`", body = ErrorBody, example = json!({"error": "pairing session expired"})),
     ),
 )]
@@ -1685,7 +1685,7 @@ async fn pairing_cancel(
     responses(
         (status = 200, description = "The identity the upstream answered.", body = Exchanged),
         (status = 400, description = "- `body must carry the callback url, or a code and a state`\n- `callback does not match the registered redirect`\n- `invalid callback: <detail>`\n- `state does not match the pairing session`", body = ErrorBody, example = json!({"error": "body must carry the callback url, or a code and a state"})),
-        (status = 404, description = "- `pairing session not found`\n- `admin session does not own this pairing session`", body = ErrorBody, example = json!({"error": "pairing session not found"})),
+        (status = 404, description = "`pairing session not found`", body = ErrorBody, example = json!({"error": "pairing session not found"})),
         (status = 409, description = "- `pairing session expired`\n- `pairing session already consumed`\n- `pairing session did not accept the callback`\n- `the pairing session was closed while the code was being exchanged`", body = ErrorBody, example = json!({"error": "pairing session expired"})),
         (status = 502, description = "The upstream's detail, never the token itself, when the exchange is rejected.", body = ErrorBody, example = json!({"error": "<the upstream's detail>"})),
     ),
@@ -1724,12 +1724,16 @@ async fn pairing_callback(
             "pairing session did not accept the callback",
         );
     };
-    let (identity, bundle, profile) = match exchange(&state, &session, code).await {
+    let exchanged = exchange(&state, &session, code).await;
+    // The exchange is a call to the upstream, so what follows it is dated by a clock read behind it.
+    let now = (state.clock)();
+    let (identity, bundle, profile) = match exchanged {
         Ok(exchanged) => exchanged,
         // The authorization code is spent whether or not the exchange worked, so a rejected one ends the
         // session rather than leaving it in flight: the account would otherwise stay busy for the rest of
-        // the ten-minute deadline with nothing able to finish it. The operator is told the same thing the
-        // session now records.
+        // the ten-minute deadline with nothing able to finish it. The operator is told the upstream's detail.
+        // The session records the same words unless a cancel or the pairing's deadline ended it while the
+        // exchange ran, and such a session keeps that end.
         Err(detail) => {
             state.vault.discard(&id, now);
             let _ = state.pairing.fail(&id, &caller.session_id, &detail, now);
@@ -1783,7 +1787,7 @@ async fn pairing_callback(
     params(("id" = String, Path, description = "The pairing session's id")),
     responses(
         (status = 200, description = "The account, the confirmed status, and `first_poll_in_flight`, true when the confirm started the account's first usage poll.", body = Confirmed),
-        (status = 404, description = "- `pairing session not found`\n- `admin session does not own this pairing session`\n- `account not found`", body = ErrorBody, example = json!({"error": "pairing session not found"})),
+        (status = 404, description = "- `pairing session not found`\n- `account not found`", body = ErrorBody, example = json!({"error": "pairing session not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
         (status = 409, description = "- `pairing session expired`\n- `pairing session already consumed`\n- `pairing session has no exchanged credential`\n- `the account was disconnected while pairing`\n- `the credential changed while pairing, so start the pairing again`\n- `{label} holds a credential sealed under another storage key, so disconnect it before pairing again`, which carries the `sealed_under_another_key` code\n- `this slot is already paired to a different upstream account`\n- `that upstream account is already paired to another slot`\n- `an account with this id exists`",
@@ -3888,6 +3892,10 @@ fn pairing_failure(error: PairingError) -> Response {
         PairingError::Invalid(_) | PairingError::RedirectMismatch | PairingError::StateMismatch => {
             StatusCode::BAD_REQUEST
         }
+    };
+    let error = match error {
+        PairingError::Forbidden => PairingError::NotFound,
+        other => other,
     };
     failure(status, &error.to_string())
 }

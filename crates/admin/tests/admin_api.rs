@@ -6392,6 +6392,160 @@ async fn a_confirmation_from_another_admin_session_changes_nothing() {
 }
 
 #[tokio::test]
+async fn a_callback_from_another_admin_session_reads_as_an_unknown_id() {
+    use common::{json, login, post};
+    let (app, _up) = common::admin_app().await;
+    let owner = login(&app, "admin-secret").await;
+    let other = login(&app, "admin-secret").await;
+    let started = json(
+        post(
+            &app,
+            "/admin/oauth/sessions",
+            r#"{"account_id":"business","login":"claude_ai"}"#,
+            Some(&owner),
+        )
+        .await,
+    )
+    .await;
+    let id = started["id"].as_str().unwrap();
+    let state = started["authorization_url"]
+        .as_str()
+        .unwrap()
+        .split("state=")
+        .nth(1)
+        .unwrap();
+    // A body that parses, so both answers come from the pairing's lookup and not from the body's check.
+    let body = format!(r#"{{"code":"CODE123","state":"{state}"}}"#);
+    let foreign = post(
+        &app,
+        &format!("/admin/oauth/sessions/{id}/callback"),
+        &body,
+        Some(&other),
+    )
+    .await;
+    let unknown = post(
+        &app,
+        "/admin/oauth/sessions/unknown/callback",
+        &body,
+        Some(&other),
+    )
+    .await;
+    assert_eq!(
+        (foreign.status(), json(foreign).await),
+        (unknown.status(), json(unknown).await),
+        "a non-owner cannot tell a pairing that it does not own from one that does not exist"
+    );
+}
+
+/// Starts a pairing for `business`, posts its callback from a task of its own and answers once the fake read the
+/// exchange's token call, so a case can step the clock while the exchange waits on the token endpoint's gate. Answers
+/// the pairing's id, its deadline and the callback's status.
+async fn a_callback_held_at_its_token_call(
+    parts: &common::Sweepable,
+    cookie: &str,
+) -> (String, i64, tokio::task::JoinHandle<axum::http::StatusCode>) {
+    use common::{json, post};
+    let started = json(
+        post(
+            &parts.app,
+            "/admin/oauth/sessions",
+            r#"{"account_id":"business","login":"claude_ai"}"#,
+            Some(cookie),
+        )
+        .await,
+    )
+    .await;
+    let id = started["id"].as_str().unwrap().to_string();
+    let redirect = started["redirect_uri"].as_str().unwrap();
+    let state = started["authorization_url"]
+        .as_str()
+        .unwrap()
+        .split("state=")
+        .nth(1)
+        .unwrap();
+    let callback = tokio::spawn({
+        let app = parts.app.clone();
+        let path = format!("/admin/oauth/sessions/{id}/callback");
+        let body = format!(r#"{{"url":"{redirect}?code=CODE123&state={state}"}}"#);
+        let cookie = cookie.to_string();
+        async move { post(&app, &path, &body, Some(&cookie)).await.status() }
+    });
+    fake_upstream::wait_for(std::time::Duration::from_secs(5), || {
+        (sent(&parts.up, "POST /v1/oauth/token") == 1).then_some(())
+    })
+    .await;
+    (id, started["expires_at"].as_i64().unwrap(), callback)
+}
+
+#[tokio::test]
+async fn a_rejected_exchange_ends_its_pairing_at_the_instant_behind_the_exchange() {
+    use common::{get, login, NOW};
+    use std::sync::atomic::Ordering;
+    let parts = common::admin_parts_sweepable().await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    parts.up.set_rule_after(
+        0,
+        "/v1/oauth/token",
+        fake_upstream::Respond::Gated(Box::new(fake_upstream::Respond::Json {
+            status: 400,
+            headers: vec![],
+            body: br#"{"error":"invalid_grant"}"#.to_vec(),
+        })),
+    );
+    let (id, _, callback) = a_callback_held_at_its_token_call(&parts, &cookie).await;
+    parts.clock_cell.store(NOW + 90_000, Ordering::SeqCst);
+    parts.up.release_one().await;
+    assert_eq!(callback.await.unwrap(), 502);
+
+    let inside = NOW + 600_000;
+    parts.clock_cell.store(inside, Ordering::SeqCst);
+    assert_eq!(
+        (parts.vault.sweep(inside), parts.pairing.sweep(inside)),
+        (0, 0),
+        "the pairing ended when its exchange did, so it outlives ten minutes from its start"
+    );
+    let path = format!("/admin/oauth/sessions/{id}");
+    assert_eq!(get(&parts.app, &path, Some(&cookie)).await.status(), 200);
+    let after = NOW + 690_000;
+    assert_eq!(
+        (parts.vault.sweep(after), parts.pairing.sweep(after)),
+        (1, 1),
+        "both leave ten minutes after the exchange's end"
+    );
+}
+
+#[tokio::test]
+async fn an_exchange_that_ends_behind_the_pairings_deadline_answers_its_callback_as_expired() {
+    use common::{get, json, login};
+    use std::sync::atomic::Ordering;
+    let parts = common::admin_parts_sweepable().await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    parts.up.set_rule_after(
+        0,
+        "/v1/oauth/token",
+        fake_upstream::Respond::Gated(Box::new(fake_upstream::Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: phoebis_profile::fixtures::control_response(
+                phoebis_profile::fixtures::ControlFixture::Token,
+            )
+            .to_vec(),
+        })),
+    );
+    let (id, deadline, callback) = a_callback_held_at_its_token_call(&parts, &cookie).await;
+    parts.clock_cell.store(deadline + 1, Ordering::SeqCst);
+    parts.up.release_one().await;
+    assert_eq!(
+        callback.await.unwrap(),
+        409,
+        "an exchange that ends past the deadline leaves a pairing that no confirm can complete"
+    );
+    let path = format!("/admin/oauth/sessions/{id}");
+    let shown = json(get(&parts.app, &path, Some(&cookie)).await).await;
+    assert_eq!(shown["status"], "expired");
+}
+
+#[tokio::test]
 async fn an_abandoned_exchange_is_swept_at_its_deadline() {
     use common::login;
     let (app, _up, _store, _router, vault) = common::admin_parts_with_vault().await;

@@ -862,12 +862,14 @@ pub async fn admin_parts_with_vault() -> (
 }
 
 /// The unpaired app with what the router's sweeper sweeps, and the clock the routes read, for the tests that
-/// step time past a pairing's end and sweep as the sweeper would.
+/// step time past a pairing's end and sweep as the sweeper would. The upstream lets a test hold a pairing's
+/// exchange while it steps the clock.
 pub struct Sweepable {
     pub app: Router,
     pub clock_cell: Arc<AtomicI64>,
     pub pairing: Arc<PairingSessions>,
     pub sessions: Arc<Sessions>,
+    pub up: FakeUpstream,
     pub vault: Arc<PairingVault>,
 }
 
@@ -878,6 +880,7 @@ pub async fn admin_parts_sweepable() -> Sweepable {
         clock_cell: parts.clock_cell,
         pairing: parts.pairing,
         sessions: parts.sessions,
+        up: parts.up,
         vault: parts.vault,
     }
 }
