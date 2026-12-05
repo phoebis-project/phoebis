@@ -19235,6 +19235,36 @@ fn a_horizon_at_the_end_or_the_window_s_own_reset_fires_a_round_and_keeps_a_mark
 }
 
 #[test]
+fn a_five_hour_reading_whose_reset_lies_a_year_ahead_reads_a_horizon_five_hours_ahead_under_the_wall(
+) {
+    // A 5-hour window discards its quota no later than five hours ahead, so a reset a year out bounds the horizon at
+    // five hours and keeps the wall. a's two warm pins burn 0.05 of the window an hour and take its 0.8 to 1.05 there,
+    // past the wall, where the span's bound would test the window's ceiling of 0.95.
+    let terms = tier_terms(&["a", "b"]);
+    let s = snapshot_with_terms(shedding_pool(Shedding::default()), terms);
+    let mut st = rounding(vec![
+        burning("s1", "a", 4.0, true, T),
+        burning("s0", "a", 1.0, true, T),
+    ]);
+    st.record_sample(
+        "a",
+        refreshing(0.8, T + 365 * 24 * HOUR, T + 72 * HOUR, T),
+        0,
+    );
+    st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T), 0);
+    past_the_wait(&mut st, &s, "p", "a", T);
+    let round = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng())
+        .shed_round
+        .expect("a 5-hour window past the wall five hours out fires")
+        .facts;
+    assert_eq!(
+        (round.window.as_str(), round.horizon, round.ceiling),
+        ("five_hour", T + 5 * HOUR, 1.0),
+        "a reset a year out reads five hours ahead under the wall"
+    );
+}
+
+#[test]
 fn a_static_placement_records_the_three_rung_lines_and_the_partitions() {
     let s = tiered(Pool {
         members: vec![("a", 0), ("b", 1)],

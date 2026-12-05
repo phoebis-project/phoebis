@@ -3777,11 +3777,13 @@ impl HorizonBound {
     }
 }
 
-/// The 5-hour horizon is the earlier of the reading's reset (`now + FIVE_HOUR_MS` for a reading past its reset with
-/// none, since the window opens with the next request and runs five hours) and the account's end, the weekly horizon
-/// the earliest of `now + FIVE_HOUR_MS`, the reset and the end. An end at or before `now` makes the horizon `now`. The
-/// bound names which of them set it: an end or a weekly reset tied with the five-hour bound reads `Wall`, since the
-/// tied instant still discards the quota left at it.
+/// The 5-hour horizon is the earliest of the reading's reset (`now + FIVE_HOUR_MS` for a reading past its reset with
+/// none, since the window opens with the next request and runs five hours), `now + FIVE_HOUR_MS` and the account's
+/// end, the weekly horizon the earliest of `now + FIVE_HOUR_MS`, the reset and the end. An end at or before `now` makes
+/// the horizon `now`. The bound names which of them set it: an end or a weekly reset tied with the five-hour bound
+/// reads `Wall`, since the tied instant still discards the quota left at it. A 5-hour reset further ahead than five
+/// hours still reads `Wall`, since a 5-hour window discards its quota no later than five hours ahead, and such a reset
+/// comes from a host clock behind the upstream's or from a reading that no window can hold.
 pub(crate) fn horizon_of(
     window: &str,
     reading: &WindowReading,
@@ -3790,7 +3792,9 @@ pub(crate) fn horizon_of(
 ) -> (i64, HorizonBound) {
     let length = now.saturating_add(FIVE_HOUR_MS);
     let (horizon, bound) = match reading.reset {
-        Some(reset) if window == FIVE_HOUR || reset <= length => (reset, HorizonBound::Wall),
+        Some(reset) if window == FIVE_HOUR || reset <= length => {
+            (reset.min(length), HorizonBound::Wall)
+        }
         _ => (length, HorizonBound::Span),
     };
     let (horizon, bound) = match end {
