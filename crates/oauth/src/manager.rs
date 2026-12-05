@@ -664,10 +664,11 @@ impl CredentialManager {
     /// attempt's. The relay reads it to wait out a short backoff on the same account rather than spend another
     /// account on a request whose own credential may work again in seconds.
     ///
-    /// `None` when nothing holds the account off or the clock is past the instant: an entry left by a refresh that
-    /// failed before reading it is not this failure's backoff, and a wait of zero on it would spend the request's
-    /// one hold. At the instant itself it still reads as armed, so a clock that reaches it between the arming and
-    /// this read ends the wait rather than skipping the retry.
+    /// `None` when nothing holds the account off or the clock is past the instant. An entry stays past its instant only
+    /// while no refresh job of the account has run since the instant passed and no `invalidate` has run since its
+    /// arming. It holds nothing off then, and a wait of zero on it would spend the request's one hold. At the instant
+    /// itself it still reads as armed, so a clock that reaches it between the arming and this read ends the wait rather
+    /// than skipping the retry.
     pub fn backoff(&self, account_id: &str) -> Option<Backoff> {
         let now = (self.inner.clock)();
         self.inner
@@ -1731,7 +1732,8 @@ mod tests {
         // A clock stepped to the instant ends the wait on it; the backoff still reads as the one armed.
         arm(now);
         assert_eq!(manager.backoff("a").map(|backoff| backoff.until), Some(now));
-        // What a refresh that failed before `holding_off` leaves behind, since nothing dropped it.
+        // A past entry, which stays while no refresh job of the account has run since the instant passed and no
+        // `invalidate` has run since its arming.
         arm(now - 1);
         assert_eq!(manager.backoff("a"), None);
         up.shutdown().await;

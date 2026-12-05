@@ -394,7 +394,7 @@ pub struct PurgedHistory {
     pub changes: u64,
 }
 
-/// What one cut of the stored facts removed.
+/// What one `Store::purge_companion_facts` call removed, over the cut of each kind that the call gave a cutoff.
 #[derive(Debug, Default)]
 pub struct PurgedFacts {
     pub agents: u64,

@@ -90,7 +90,7 @@ impl Pool {
             .retain(|key, _| key.account_id != account_id);
     }
 
-    /// `send_upgrade` over the pool's connector. The connection enters no idle list.
+    /// `send_upgrade` over the pool's connector and its resolver. The connection enters no idle list.
     pub async fn send_upgrade(
         &self,
         req: RawRequest,

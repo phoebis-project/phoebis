@@ -192,8 +192,9 @@ impl ControlClient {
     }
 }
 
-/// One fresh connection through `connector`, the head as the caller built it, and the answer with a `101` as a final
-/// head. `connect_timeout` and `head_timeout` bound what they bound in `ControlClient::send_streaming`.
+/// One fresh connection through `connector` to the address that `resolver` gives `host`, the head as the caller built
+/// it, and the answer with a `101` as a final head. `connect_timeout` and `head_timeout` bound what they bound in
+/// `ControlClient::send_streaming`.
 pub(crate) async fn send_upgrade(
     connector: &SslConnector,
     resolver: &Resolver,

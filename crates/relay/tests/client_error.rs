@@ -1,7 +1,9 @@
 //! A client error on the request that created its session's pin releases that pin: the pin never served, so the
-//! session's next request is placed afresh with the figures that the released pin's record keeps, and one that holds
-//! another reference than a web search result or an advisor result returns to that account through the record. A pin
-//! that already served keeps its place, and a throttle keeps the cooldown path.
+//! session's next request is placed afresh with the figures that the released pin's record keeps. A reference is a part
+//! of the body that points at state that one account holds: a top-level `container`, a `file_id` on a block or in its
+//! `source`, or a block whose type ends in `_tool_result`, a web fetch result aside. Where that request holds another
+//! reference than a web search result or an advisor result, it returns through the record to the account that the pin
+//! stood on. A pin that already served keeps its place, and a throttle keeps the cooldown path.
 
 mod common;
 

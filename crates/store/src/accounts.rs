@@ -262,7 +262,11 @@ const ACCOUNT_SELECT: &str =
 
 static ALL_ACCOUNTS: LazyLock<String> = LazyLock::new(|| format!("{ACCOUNT_SELECT} ORDER BY id"));
 
-/// Shared by `Store::account` and the account edit, which reads the row it changes inside its own transaction.
+/// Shared by `Store::account`, `write_plan_ended`, `Store::read_for_refresh` and the account edit. `Store::account`
+/// reads the row on the store's connection with no transaction of its own, and so does `write_plan_ended` behind its
+/// conditional write, to tell an unknown id from a flag that already read as asked. `Store::read_for_refresh` and the
+/// account edit read it inside a transaction of their own, the first ahead of the credential bundle and the refresh
+/// attempt, the second ahead of the write that changes the row.
 pub(crate) fn account_in(
     conn: &rusqlite::Connection,
     id: &str,
