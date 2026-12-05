@@ -6,7 +6,8 @@ rust-version.workspace = true
 version.workspace = true
 
 [features]
-# The embedded fixture files of the pinned client build, which only test code reads.
+# The embedded fixture files of the pinned client build and of the build whose capture recorded the three count heads,
+# which only test code reads.
 test-support = []
 
 [dependencies]
