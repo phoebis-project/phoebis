@@ -869,8 +869,8 @@ test('a raised stretch threshold over a stored figure at the 5-hour ceiling name
   // The form's 45 minutes stand above the stored 30, and the 5-hour window opened two hours ago, past the hold of an
   // hour. The stored figure of 90 % stands at the 5-hour ceiling of 90, so no 5-hour round fires. That figure reads at
   // the stored instant and the form's threshold sets an earlier one, so it names no room to the 5-hour ceiling either,
-  // though it stands nearer that ceiling than the 7-day window's 40 % five hours out stands to the weekly ceiling of 90.
-  // cool's 7-day 20 % leaves more room than that.
+  // though it stands nearer that ceiling than the 7-day window's 40 % five hours out stands to the weekly ceiling of
+  // 90. cool's 7-day 20 % leaves more room than that.
   const slow = stretched('slow', 0.97, 0.9);
   const calm = { ...cool, slowDown: null };
   const p = previewOf(pool([slow, calm], { slowDown: true, slowDownStretchSeconds: 2_700 }), [slow, calm], [], NOW);
