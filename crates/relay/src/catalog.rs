@@ -62,7 +62,6 @@ const SERVED_REFRESHED_POISONED: &str = "catalog served-refresh map poisoned by 
 const MISMATCHED_POISONED: &str = "catalog mismatched-triple set poisoned by a prior panic";
 const LISTINGS_POISONED: &str = "catalog previous-listing map poisoned by a prior panic";
 const ON_CHANGE_POISONED: &str = "catalog change hook poisoned by a prior panic";
-const WARMTH_POISONED: &str = "catalog warmth poisoned by a prior panic";
 
 #[derive(Debug, thiserror::Error)]
 pub enum DiscoveryError {
@@ -131,16 +130,6 @@ pub struct Prefetched {
     pub pending: usize,
 }
 
-/// How far the cache is from answering a resolution: `Warm` once any enabled account's listing landed and its
-/// moves were acknowledged in this lifetime and never earlier, `Filling` while a fill is in flight and nothing
-/// has landed, `Cold` otherwise.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Warmth {
-    Cold,
-    Filling,
-    Warm,
-}
-
 pub struct CatalogService {
     clock: Clock,
     manager: Arc<CredentialManager>,
@@ -163,7 +152,6 @@ pub struct CatalogService {
     /// Held across the whole of `publish`, so two fills landing together derive, hand to the router, and insert
     /// one after the other rather than racing each other's read of `published`.
     publishing: tokio::sync::Mutex<()>,
-    warmth: Mutex<Warmth>,
     fills_in_flight: watch::Sender<usize>,
     startup_bound: Duration,
     /// The clock reading of each account's last served-model refresh, rate-limiting `note_served`.
@@ -228,7 +216,6 @@ impl CatalogService {
             published: Mutex::new(published),
             listed: Mutex::new(HashSet::new()),
             publishing: tokio::sync::Mutex::new(()),
-            warmth: Mutex::new(Warmth::Cold),
             fills_in_flight: watch::Sender::new(0),
             startup_bound,
             served_refreshed: Mutex::new(HashMap::new()),
@@ -351,9 +338,6 @@ impl CatalogService {
                     .spawn(async move { service.publish(fetched_at).await });
                 if let Err(error) = handle.await {
                     tracing::warn!(%error, "a catalog publication task did not finish cleanly");
-                }
-                if reread.as_ref().is_some_and(|row| row.enabled) {
-                    *self.warmth.lock().expect(WARMTH_POISONED) = Warmth::Warm;
                 }
             }
         }
@@ -578,17 +562,12 @@ impl CatalogService {
         }
         let mut rx = self.fills_in_flight.subscribe();
         if *rx.borrow() > 0 {
-            // The count, not the warmth, gates the wait: a listing that landed for one account leaves the
-            // service `Warm` while another account's fill, the one that will resolve this spelling, is still
-            // in flight.
+            // The wait holds while any fill is in flight, whatever listings landed already: the account whose
+            // fill is still in flight can be the one whose listing resolves this spelling.
             let _ = tokio::time::timeout(self.startup_bound, rx.wait_for(|n| *n == 0)).await;
         }
         self.lookup(spelling)
             .unwrap_or_else(|| spelling.to_string())
-    }
-
-    pub fn warmth(&self) -> Warmth {
-        *self.warmth.lock().expect(WARMTH_POISONED)
     }
 
     /// One `fetch` per enabled `Ready` account, concurrently, awaited up to the startup bound; a fetch still
@@ -729,28 +708,12 @@ impl CatalogService {
         }
     }
 
-    /// The count leaves zero: `Filling` opens unless the cache is already `Warm`.
     fn raise_in_flight(&self) {
         self.fills_in_flight.send_modify(|n| *n += 1);
-        let mut warmth = self.warmth.lock().expect(WARMTH_POISONED);
-        if *warmth == Warmth::Cold {
-            *warmth = Warmth::Filling;
-        }
     }
 
-    /// The count returns to zero: `Cold` resumes unless a landed publication already made the cache `Warm`.
     fn lower_in_flight(&self) {
-        let mut at_zero = false;
-        self.fills_in_flight.send_modify(|n| {
-            *n -= 1;
-            at_zero = *n == 0;
-        });
-        if at_zero {
-            let mut warmth = self.warmth.lock().expect(WARMTH_POISONED);
-            if *warmth != Warmth::Warm {
-                *warmth = Warmth::Cold;
-            }
-        }
+        self.fills_in_flight.send_modify(|n| *n -= 1);
     }
 
     /// Credential resolution for the list fetch, shared with the admin route's own verification of a staged

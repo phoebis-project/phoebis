@@ -40,8 +40,8 @@ pub use body::{
 pub use cache_ttl::{CacheTtl, CacheTtlPolicy, ModelTtl, TtlBranch};
 pub use casing::OriginalHead;
 pub use catalog::{
-    Catalog, CatalogChange, CatalogService, DiscoveryError, Warmth, EFFORT_LEVELS, ERROR_HOLD,
-    MAX_BODY, REFRESH_TICK,
+    Catalog, CatalogChange, CatalogService, DiscoveryError, EFFORT_LEVELS, ERROR_HOLD, MAX_BODY,
+    REFRESH_TICK,
 };
 pub use chains::Chains;
 pub use classify::{Cooldown, Verdict, SPEND_CAP_REASON};

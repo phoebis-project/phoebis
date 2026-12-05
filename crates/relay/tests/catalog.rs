@@ -9,7 +9,7 @@ use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event};
-use phoebis_relay::{DiscoveryError, Warmth, ERROR_HOLD, MAX_BODY};
+use phoebis_relay::{DiscoveryError, ERROR_HOLD, MAX_BODY};
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, CompanionPermissions, CooldownScope,
     KeyFeatureAccounts, NewBundle, RekeyWrite, ResolutionRow, RulesMode, Secret, StorageKey, Store,
@@ -388,13 +388,17 @@ async fn a_dropped_fetch_future_lowers_the_in_flight_count_so_a_later_miss_does_
     fut.abort();
     let _ = fut.await;
     h.catalog_up.release();
+    // On the paused clock a miss that waited for a fill would move the clock to its bound.
+    tokio::time::pause();
+    let start = tokio::time::Instant::now();
     let canonical = h.catalog.canonical_for("claude-nope").await;
     assert_eq!(canonical, "claude-nope");
-    assert_ne!(
-        h.catalog.warmth(),
-        Warmth::Filling,
+    assert_eq!(
+        tokio::time::Instant::now(),
+        start,
         "the count returned to zero rather than sticking above it"
     );
+    tokio::time::resume();
 }
 
 #[tokio::test]
@@ -548,7 +552,8 @@ async fn the_first_request_after_a_restart_carries_the_dated_id_from_the_persist
         PoolSpec::default(),
     )
     .await;
-    assert_eq!(h.catalog.warmth(), Warmth::Cold);
+    let a = h.store.account("a").unwrap().unwrap();
+    assert!(h.catalog.fetch(&a).await.error.is_some());
     // On the paused clock a miss that waited for a fill would move the clock to its bound.
     tokio::time::pause();
     let start = tokio::time::Instant::now();
@@ -633,7 +638,8 @@ async fn a_cold_services_request_waits_the_bound_then_falls_back_to_the_spelling
     );
     h.catalog_up.release();
     wait_for(Duration::from_secs(2), || {
-        (h.catalog.warmth() == Warmth::Warm).then_some(())
+        (h.catalog.lookup("claude-sonnet-4-5").as_deref() == Some("claude-sonnet-4-5-20250929"))
+            .then_some(())
     })
     .await;
     let resp = h
@@ -692,7 +698,8 @@ async fn a_failed_startup_fetch_answers_at_once_and_is_retried_in_the_background
     assert_eq!(resp.status(), 200);
     past_the_error_hold().await;
     wait_for(Duration::from_secs(2), || {
-        (h.catalog.warmth() == Warmth::Warm).then_some(())
+        (h.catalog.lookup("claude-sonnet-4-5").as_deref() == Some("claude-sonnet-4-5-20250929"))
+            .then_some(())
     })
     .await;
     let resp = h
@@ -734,20 +741,24 @@ async fn a_startup_fetch_still_pending_at_the_bound_is_retried_once_it_lands_an_
         json_list(&["claude-sonnet-4-5-20250929"]),
     );
     let h = harness_with_catalog(&up, catalog_up, &[oauth("a", A, 0)], PoolSpec::default()).await;
-    assert_eq!(
-        h.catalog.warmth(),
-        Warmth::Filling,
+    // On the paused clock the miss's wait for the gated fill is the bound itself.
+    tokio::time::pause();
+    let start = tokio::time::Instant::now();
+    assert_eq!(h.catalog.canonical_for("claude-nope").await, "claude-nope");
+    let elapsed = start.elapsed();
+    tokio::time::resume();
+    assert!(
+        elapsed >= STARTUP_BOUND,
         "still gated past the startup bound"
     );
     h.catalog_up.release();
     // The gated answer's error lands first; the retry it starts then sleeps the hold.
-    wait_for(Duration::from_secs(2), || {
-        (h.catalog.warmth() == Warmth::Cold).then_some(())
-    })
-    .await;
+    let a = h.store.account("a").unwrap().unwrap();
+    assert!(h.catalog.fetch(&a).await.error.is_some());
     past_the_error_hold().await;
     wait_for(Duration::from_secs(2), || {
-        (h.catalog.warmth() == Warmth::Warm).then_some(())
+        (h.catalog.lookup("claude-sonnet-4-5").as_deref() == Some("claude-sonnet-4-5-20250929"))
+            .then_some(())
     })
     .await;
     assert_eq!(
@@ -1075,7 +1086,9 @@ async fn a_persisted_newer_mapping_is_not_moved_back_by_an_older_startup_listing
         PoolSpec::default(),
     )
     .await;
-    assert_eq!(h.catalog.warmth(), Warmth::Warm);
+    let a = h.store.account("a").unwrap().unwrap();
+    assert_eq!(h.catalog.fetch(&a).await.models.len(), 1);
+    assert_eq!(listings_for(&h.catalog_up), 1);
     assert_eq!(
         h.catalog.lookup("claude-sonnet-4-5").as_deref(),
         Some("claude-sonnet-4-5-20251101")
@@ -1157,7 +1170,12 @@ async fn a_fast_unrelated_listing_does_not_release_a_request_the_gated_account_w
         PoolSpec::default(),
     )
     .await;
-    assert_eq!(h.catalog.warmth(), Warmth::Warm, "b's listing landed");
+    let b = h.store.account("b").unwrap().unwrap();
+    assert_eq!(
+        h.catalog.fetch(&b).await.models.len(),
+        1,
+        "b's listing landed"
+    );
     let app = h.app.clone();
     let task = tokio::spawn(async move {
         app.oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
@@ -1203,7 +1221,12 @@ async fn a_dated_id_and_an_exactly_listed_spelling_skip_the_miss_wait_but_an_unl
         PoolSpec::default(),
     )
     .await;
-    assert_eq!(h.catalog.warmth(), Warmth::Warm, "b's listing landed");
+    let b = h.store.account("b").unwrap().unwrap();
+    assert_eq!(
+        h.catalog.fetch(&b).await.models.len(),
+        2,
+        "b's listing landed"
+    );
     // On the paused clock a call that waited on a's gated fill would move the clock to its bound.
     tokio::time::pause();
     for spelling in ["claude-opus-5", "claude-sonnet-4-5-20250929"] {
@@ -1292,7 +1315,8 @@ async fn a_failed_fetch_is_retried_first_after_the_error_hold() {
     tokio::time::advance(Duration::from_secs(2)).await;
     tokio::time::resume();
     wait_for(Duration::from_secs(2), || {
-        (h.catalog.warmth() == Warmth::Warm).then_some(())
+        (h.catalog.lookup("claude-sonnet-4-5").as_deref() == Some("claude-sonnet-4-5-20250929"))
+            .then_some(())
     })
     .await;
     assert_eq!(
