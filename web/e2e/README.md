@@ -408,7 +408,12 @@ primary and nightly on Pace before nightly's overage, its Pick station's rows re
 candidate table of a placement whose candidate projects three windows (in the mock pass, on a load of its own once the
 log's shot is taken: the story's subagent placement on primary two minutes before the pass's instant, a Projection cell
 of its card holding a line for each of the three windows, the table inside its wrap at 1280 by 800 with nothing
-scrolling sideways, each column's width recorded), the subscription end editor (its checkbox label reading Canceled in
+scrolling sideways, each column's width recorded), the widest candidate table (in the mock pass, on a load of its own
+once the log's shot is taken, under the mock's switch that adds a placement whose candidate holds three projected
+windows in their widest figures, readings 3 h 59 min old that read as predicted and the weekly horizons at the account's
+end: a Projection cell of its card holding a line for each of the three windows, the table inside its wrap at 1280 by
+800 with nothing scrolling sideways, its window cells taking further lines, the count of projected windows, the wrap's
+two widths and the width of each column recorded), the subscription end editor (its checkbox label reading Canceled in
 the type of the Ends label beside it), the hint a confirmed pairing draws in the Usage card while the first reading is
 in flight (in the mock pass, after the view's shot, read whole with its closing period against the note of the story's
 API-key account annex in type, ink, line height, margin and place), the catalog popup and its columns (Model and Name

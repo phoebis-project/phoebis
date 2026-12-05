@@ -36,7 +36,7 @@ import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, 
 import { createRng } from './rng';
 import { round } from './round';
 import { POLL_INTERVAL_MS, ROUTING_LOG_KINDS, WINDOW_DROP_MARGIN, claimDetail, cursorInteger, dropDetail, getDecision, inList, listRoutingLog, routingCursorOf, subscriptionPair, wholePoints } from './routingLog';
-import { ROUTING_EVENTS, SUMMARIES } from './routingLog';
+import { ROUTING_EVENTS, SUMMARIES, WIDE_RECORD, WIDE_SUMMARY } from './routingLog';
 import { ACCOUNT_ROLLUP_SAMPLE, INHERITED_FEATURE_ACCOUNTS, KEEPALIVE_OVERVIEW_SAMPLE, KEY_SAMPLE, NO_FEATURE_ACCOUNTS, PAIRING_SAMPLE, POOL_SAMPLE } from './samples';
 import { DAY, HOUR, MINUTE, NOW, ago, ahead, hourCeil, iso, startOfHour } from './time';
 
@@ -327,6 +327,13 @@ const buildMismatch = (): boolean => switchSet(BUILD_MISMATCH_KEY);
 const OTHER_BUILD = '0'.repeat(40);
 
 /**
+ * Set to add one decision record to the routing log whose candidate holds three projected windows in their widest
+ * figures, the widest row that the router writes.
+ */
+export const WIDE_DECISION_KEY = 'phoebis.mockWideDecision';
+const wideDecision = (): boolean => switchSet(WIDE_DECISION_KEY);
+
+/**
  * The account hours the route answers. The drawn hours stand for the ledger's folds on an account that holds a window
  * reading. An API-key account, a deleted one and a subscription row with no window reading take the folds of the
  * routing log's events instead, each booked to its hour as the ledger books it: a pin created, a pin moved in on its
@@ -369,17 +376,20 @@ const REPORTED_FROM = reportedFromOf(ALL_ROLLUPS);
 const NO_REQUESTS = new Map<string, RequestLog>();
 /**
  * The ledger's read sets as the routes fold them: the story's, and an empty form of each for a fresh installation, so
- * a route that reads its rows here answers the empty store's switch with no test of its own.
+ * a route that reads its rows here answers the empty store's switch with no test of its own. `WIDE_DECISION_KEY` adds
+ * the widest decision's record and its routing log row beside the story's.
  */
 const ledger = () => {
   const empty = emptyStore();
+  const wide = wideDecision();
   return {
     accountHours: empty ? [] : ACCOUNT_HOURS,
     accountRollups: empty ? [] : ACCOUNT_ROLLUPS,
     attention: empty ? [] : ATTENTION,
     catalog: empty ? [] : CATALOG,
     dayRows: empty ? [] : DAY_ROWS,
-    decisionOf: (requestId: string, seq: number): DecisionRecord | null => (empty ? null : getDecision(requestId, seq)),
+    decisionOf: (requestId: string, seq: number): DecisionRecord | null =>
+      empty ? null : wide && requestId === WIDE_SUMMARY.requestId && seq === WIDE_SUMMARY.seq ? WIDE_RECORD : getDecision(requestId, seq),
     featureCalls: empty ? [] : FEATURE_CALLS,
     keepalive: empty ? EMPTY_KEEPALIVE_OVERVIEW : KEEPALIVE_OVERVIEW,
     keepalive30d: empty ? EMPTY_KEEPALIVE_OVERVIEW : KEEPALIVE_OVERVIEW_30D,
@@ -391,7 +401,7 @@ const ledger = () => {
     requests: empty ? [] : REQUESTS,
     rollups: empty ? [] : ALL_ROLLUPS,
     routingEvents: empty ? [] : ROUTING_EVENTS,
-    summaries: empty ? [] : SUMMARIES,
+    summaries: empty ? [] : wide ? [WIDE_SUMMARY, ...SUMMARIES] : SUMMARIES,
   };
 };
 /**

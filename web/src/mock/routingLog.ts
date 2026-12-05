@@ -3877,3 +3877,113 @@ export const ROUTING_LOG_KINDS: readonly string[] = [...DECISION_KIND_VALUES, 'p
 export function getDecision(requestId: string, seq: number): DecisionRecord | null {
   return DECISIONS.get(`${requestId}/${seq}`) ?? null;
 }
+
+/** The request of the routing log's widest decision, an id that no request of the story holds. */
+const WIDE_ID = 'req_c47e2a90-d15';
+const WIDE_ACCOUNT = 'evening';
+const WIDE_SESSION = 'b5e19c47-2d8a-4f31-9c06-7a3e5d2f8b14';
+/** Three minutes before the story's instant, on its clock. */
+const WIDE_AT = clock(14, 27);
+/** The readings are 3 h 59 min old: the 5-hour window opened at its reading, so its reset still stands ahead. */
+const WIDE_READ_AT = WIDE_AT - (3 * HOUR + 59 * MINUTE);
+/** The canceled subscription ends inside five hours, so its end is the horizon of each weekly window. */
+const WIDE_END = WIDE_AT + 4 * HOUR + 59 * MINUTE;
+const WIDE_WEEK_RESET = startOfDay(WIDE_AT) + 5 * DAY + 9 * HOUR;
+/** The share of each plan window that the pool's sessions on the account burn per hour. */
+const WIDE_BURN = { five_hour: 0.06, seven_day: 0.012, seven_day_fable: 0.004 };
+/** Pace's spare rate on the 7-day window: its room of 0.19 over the hours to the account's end, less its burn. */
+const WIDE_SCORE = 0.19 / ((WIDE_END - WIDE_AT) / HOUR) - WIDE_BURN.seven_day;
+
+/** A plan window of the wide decision's candidate, with its lead and its projection as the router reads them. */
+function wideWindowOf(name: keyof typeof WIDE_BURN, utilization: number, reset: number): RecordCandidate['windows'][string] {
+  const horizon = horizonOf(name, iso(reset), WIDE_END, WIDE_AT).at;
+  return {
+    ageMs: WIDE_AT - WIDE_READ_AT,
+    ahead: name === 'seven_day_fable' ? null : round3(leadOf({ resetsAt: iso(reset), utilization }, hoursOfKey(name) * HOUR, WIDE_AT, WIDE_END)),
+    demand: name === 'five_hour' ? WIDE_BURN.five_hour : null,
+    horizon: iso(horizon),
+    observedAt: iso(WIDE_READ_AT),
+    projection: round3(utilization + (WIDE_BURN[name] * (horizon - WIDE_AT)) / HOUR),
+    reserved: 0,
+    reset: iso(reset),
+    source: 'predicted',
+    utilization,
+  };
+}
+
+/**
+ * A placement whose candidate draws the widest row of the candidates table that the router writes: each window reads a
+ * predicted reading 3 h 59 min old, and each weekly window projects to the end of the account's canceled subscription.
+ * The story holds no such decision, so the mock lists it behind its switch alone (`WIDE_DECISION_KEY`).
+ */
+export const WIDE_RECORD: DecisionRecord = {
+  candidates: [
+    {
+      accountId: WIDE_ACCOUNT, allowanceKnown: true, budget: [], burn: WIDE_BURN, cooldowns: [], credits: null, enabled: true, factor: null, fit: 'fits', inFlight: 0, inFlightCap: 16,
+      inOverage: false, incarnation: 1, kind: 'oauth', obstacle: null, overage: null,
+      pace: { burn: WIDE_BURN.seven_day, deadline: iso(WIDE_END), end: iso(WIDE_END), fableReservation: null, hours: (WIDE_END - WIDE_AT) / HOUR, remaining: 0.19, reset: iso(WIDE_WEEK_RESET), score: WIDE_SCORE, window: 'seven_day' },
+      partition: null, planTier: 'max_20x', prefix: NO_PREFIX, priority: 0, rank: 1,
+      // The 7-day runway to its ceiling with the request's rewrite and burn. The 5-hour one runs past its reset, which
+      // the row reads as unbounded, so the weekly window binds.
+      binding: 'seven_day',
+      runwayMs: 14 * HOUR + 22 * MINUTE,
+      score: WIDE_SCORE, state: 'ready',
+      term: { canceled: true, ended: false, endsAt: iso(WIDE_END), since: iso(WIDE_AT - 200 * DAY), trialEndsAt: null, windingDown: false },
+      tier: [0, 0, 0], verdict: 'chosen',
+      windows: {
+        five_hour: wideWindowOf('five_hour', 0.84, WIDE_READ_AT + FIVE_HOURS),
+        seven_day: wideWindowOf('seven_day', 0.81, WIDE_WEEK_RESET),
+        seven_day_fable: wideWindowOf('seven_day_fable', 0.47, startOfDay(WIDE_AT) + 6 * DAY + 3 * HOUR),
+      },
+    },
+  ],
+  outcome: {
+    accountId: WIDE_ACCOUNT, cause: null, cohortHold: null,
+    completion: {
+      cacheMapWritten: [{ accountId: WIDE_ACCOUNT, depth: 1, prefixTokens: 46_800, tier: 'message', ttlMs: 300_000 }], cacheReadTokens: 0, cacheWriteTokens: 46_800,
+      completedAt: iso(WIDE_AT + 52_000), freed: false, heldMs: null, hit: false, inputTokens: 1_400, inputTransformations: null, promisedTokens: null, status: 200,
+    },
+    exhaustion: null, fromAccountId: null, hold: null, inOverage: false, kind: 'placed', markCleared: null, pinEvents: [{ kind: 'pin_created', reason: null }],
+    pinWritten: { action: 'created', epoch: 1, hashesStamped: true, lane: 'claude-sonnet-5|standard|none|-', refreshStamped: true }, refusal: null,
+    reservation: { accountId: WIDE_ACCOUNT, burn: { five_hour: 0.01, seven_day: 0.0012 }, expiresAt: iso(WIDE_AT + RESERVATION_MS), rewrite: { five_hour: 0.00145, seven_day: 0.00017 } },
+    rule: null, rung: null, shedMarks: null, strategy: 'pace', tier: [0, 0, 0], upstreamModel: 'claude-sonnet-5',
+  },
+  pin: { accountId: null, createdAt: null, cycleMs: null, epoch: null, found: 'none', idleMs: null, incarnation: null, lane: null, lastRefreshAt: null, lastUsedAt: null, marked: false, markedAt: null, markedOn: null, markedWindow: null, refreshAgeMs: null, released: [], shed: null, slowDownUntil: null, warmth: null, warmthCause: null },
+  pinReason: null,
+  raw: null,
+  request: {
+    agentId: 'main', at: iso(WIDE_AT), attempt: 1, attempted: [], bodyTokens: 48_200, canonicalModel: 'claude-sonnet-5', chain: { boundaries: 1, staticBoundaries: 2, staticHash: true }, clientClass: 'claude_code',
+    flags: { contextCompacted: false, count: false, fast: false, marker: false, portable: true, probe: false }, holds: [], keyGeneration: WIDE_AT - 41 * DAY, keyId: 'tablet',
+    lane: { effort: '-', speed: 'standard', thinking: 'none' }, parentAgentId: null, poolId: 'dusk', registryRevision: 412, requestClass: null, requestId: WIDE_ID, seq: 1, sessionId: WIDE_SESSION,
+  },
+  requestId: WIDE_ID,
+  seq: 1,
+  settings: {
+    affinityMode: 'always', affinityTtlSeconds: 600, burnAverageSeconds: 1_800, fableReservationShedding: false, fiveHourCeiling: 0.95, inFlightCap: 16, legacy: null, loadShedding: true, migrateWhenSpent: true,
+    minSharedPrefixTokens: 20_000, overageMoveGraceMinutes: 30, overagePolicy: 'prefer_plan', poolUpdatedAt: iso(WIDE_AT - 9 * DAY), preferSubscription: true, retryInPlaceSeconds: 60, returnToPlan: 'always',
+    returnToPlanDwellSeconds: 900, sessionPlacement: 'by_warm_prefix', shedCap: 0.2, shedDwellSeconds: 900, slowDown: false, slowDownHoldSeconds: 120, slowDownStretchSeconds: 9_000, strategy: 'pace',
+    subagentPlacement: 'by_strategy', warmSessions: 'when_needed', weeklyCeiling: 1, windDownMinutes: 30,
+  },
+  version: 3,
+  walk: [
+    step('pin', 'none', [fact('found', 'none')]),
+    step('eligible', 'match', [fact('standing', 'eligible', null, WIDE_ACCOUNT)]),
+    step('partitions', 'match', [fact('spent', 'off'), fact('at_cap', 0), fact('no_fit', 0), fact('ladder', 'fits'), fact('winding_down', 0)]),
+    step('rung:content', 'none', [fact('reason', 'no_entry')]),
+    step('rung:with_main', 'none', [fact('reason', 'class')]),
+    step('rung:static', 'none', [fact('reason', 'cache_gate')]),
+    step('pick', 'chosen', [fact('strategy', 'pace'), fact('tier', ['0', '0', '0']), fact('score', WIDE_SCORE, 'percent_per_hour', WIDE_ACCOUNT), fact('burn', WIDE_BURN.seven_day, 'percent_per_hour', WIDE_ACCOUNT), fact('ties', [WIDE_ACCOUNT]), fact('drawn', false)]),
+    step('reserve', 'booked', [
+      fact('account_id', WIDE_ACCOUNT, null, WIDE_ACCOUNT), fact('reserved_five_hour', 0.00145, 'percent', WIDE_ACCOUNT), fact('reserved_seven_day', 0.00017, 'percent', WIDE_ACCOUNT),
+      fact('burn_five_hour', 0.01, 'percent_per_hour', WIDE_ACCOUNT), fact('burn_seven_day', 0.0012, 'percent_per_hour', WIDE_ACCOUNT), fact('expires_at', WIDE_AT + RESERVATION_MS, 'time', WIDE_ACCOUNT), fact('attempt', 1, 'count', WIDE_ACCOUNT),
+    ]),
+  ],
+};
+
+/** The routing log's row of `WIDE_RECORD`. */
+export const WIDE_SUMMARY: DecisionSummary = {
+  type: 'decision', accountId: WIDE_ACCOUNT, agentId: 'main', at: iso(WIDE_AT), attempt: 1, attemptCount: 1, by: { kind: 'strategy', tier: [0, 0, 0], value: 'pace' },
+  cache: { hit: false, inputTokens: 1_400, promisedTokens: null, readTokens: 0 }, exhaustion: null, fact: [summaryFact('pick', 'only candidate', 'text')], fast: false, fromAccountId: null, hold: null,
+  keyId: 'tablet', kind: 'placed', model: 'claude-sonnet-5', poolId: 'dusk', probe: false, refusal: null, requestId: WIDE_ID, rule: null, rung: null, runnerUp: null,
+  score: { accountId: WIDE_ACCOUNT, score: WIDE_SCORE, unit: 'percent_per_hour' }, seq: 1, sessionId: WIDE_SESSION, skipped: 0, status: 200, strategy: 'pace', tier: [0, 0, 0], warmth: null,
+};

@@ -320,6 +320,9 @@ the first release, 0.1.0.
   of the request log, where its log grew past the count that its "Partial" line names. Where more than one page of 500
   rows lands between two reloads, the reload reads further pages until it meets a row that the view holds, where the
   releases 0.1.0 and 0.2.0 read the first page alone and left the other new rows out of the sums.
+- The candidates table of the Routing log view's decision card takes further lines in its window cells where the table
+  would pass its card, as on a record with wide figures or in a narrow window. The releases 0.1.0 and 0.2.0 let the
+  table scroll sideways there, with its last columns past the card's edge.
 
 ## 0.2.0
 

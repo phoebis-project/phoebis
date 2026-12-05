@@ -2849,7 +2849,8 @@ textarea.input {
   font-size: 11.5px;
 }
 
-/* Packed cells so the eleven columns fit the card at both viewports with nothing to scroll sideways. */
+/* Packed cells so the eleven columns fit the card at both viewports with nothing to scroll sideways. A table that still
+   passes its card wraps its window cells under the class below. */
 .decision-card__candidates {
   font-size: 12.5px;
 }
@@ -2878,6 +2879,13 @@ textarea.input {
 .decision-card__candidates td.num,
 .decision-card__window {
   white-space: nowrap;
+}
+
+/* Set by the card where its unwrapped table passes the wrap: the window cells and their detail lines then take
+   further lines. */
+.decision-card__candidates--wrapped td.decision-card__window,
+.decision-card__candidates--wrapped .decision-card__window .sub {
+  white-space: normal;
 }
 
 .decision-card__candidates .sub {

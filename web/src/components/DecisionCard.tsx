@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '@/api';
 import type { DecisionRecord, DecisionSummary } from '@/api/types';
@@ -6,7 +6,7 @@ import { ChipView, Chips, chipValue, rowValue } from '@/components/ChipView';
 import { DecisionStrip } from '@/components/DecisionStrip';
 import { EntryChips } from '@/components/EntryChips';
 import { Badge, CopyButton, DescribedCell, ErrorState, KeyValue } from '@/components/ui/primitives';
-import { failedFirst, useAsync } from '@/lib/hooks';
+import { failedFirst, useAsync, useResizeObserver } from '@/lib/hooks';
 import {
   aroundRequest,
   aroundSubject,
@@ -79,6 +79,22 @@ function Card({ now, onWiden, record, row }: { now: number; onWiden: (link: LogL
     ...(row.sessionId !== null ? [{ label: 'this session', link: { session: row.sessionId, ...aroundSubject(at, now) } }] : []),
     ...(row.accountId !== null ? [{ label: 'this account', link: { accounts: [row.accountId], ...aroundRequest(at, null, now) } }] : []),
   ];
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  // Each line of a window cell stays on one line while the table fits its card. A table that wraps no longer overflows,
+  // so each measure reads the need of the unwrapped table, ahead of the paint.
+  const measure = () => {
+    const table = tableRef.current;
+    const wrap = wrapRef.current;
+    if (table === null || wrap === null) return;
+    table.classList.remove('decision-card__candidates--wrapped');
+    const need = wrap.scrollWidth > wrap.clientWidth;
+    table.classList.toggle('decision-card__candidates--wrapped', need);
+  };
+  useLayoutEffect(() => {
+    measure();
+  });
+  useResizeObserver(wrapRef, measure);
   return (
     <div className="decision-card">
       <div className="decision-card__verdict">
@@ -99,8 +115,8 @@ function Card({ now, onWiden, record, row }: { now: number; onWiden: (link: LogL
       {record.candidates.length > 0 && (
         <section>
           <h4 className="decision-card__title">Candidates, by rank</h4>
-          <div className="table-wrap">
-            <table className="table decision-card__candidates">
+          <div ref={wrapRef} className="table-wrap">
+            <table ref={tableRef} className="table decision-card__candidates">
               <thead>
                 <tr>
                   <th>Account</th>

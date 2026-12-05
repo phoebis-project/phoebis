@@ -11298,6 +11298,24 @@ async function routingLogPickLine(theme) {
 }
 
 /**
+ * The open card's candidate table, read in the page: its wrap's client and scroll widths, each head's text and width,
+ * and the most projected windows that a candidate's Projection cell draws. Null where no open card draws the table.
+ */
+function candidateTableOf() {
+  const table = document.querySelector('.routing-log__panel .decision-card .decision-card__candidates');
+  const wrap = table?.closest('.table-wrap');
+  if (!table || !wrap) return null;
+  const cells = [...table.querySelectorAll(':scope > tbody > tr')].map((tr) => tr.querySelector(':scope > td.decision-card__projection'));
+  return {
+    client: wrap.clientWidth,
+    columns: [...table.querySelectorAll(':scope > thead > tr > th')].map((th) => [th.textContent ?? '', Math.round(th.getBoundingClientRect().width * 10) / 10]),
+    scroll: wrap.scrollWidth,
+    // A cell draws one element a line, and a dash stands alone, so three elements are three projected windows.
+    windows: Math.max(0, ...cells.map((td) => td?.children.length ?? 0)),
+  };
+}
+
+/**
  * The candidate table of a placement whose candidate projects each of the three windows, the most lines that a
  * Projection cell holds: at 1280 by 800 the table needs no more than its wrap's width, so nothing scrolls sideways
  * and the Verdict column stays in view. Each column's width is recorded. The story's subagent placement on primary,
@@ -11319,24 +11337,50 @@ async function candidateTableFits(theme) {
       say(`the placement ${id}/1 opened to no card on its request's page`);
       return;
     }
-    const read = await page.evaluate(() => {
-      const table = document.querySelector('.routing-log__panel .decision-card .decision-card__candidates');
-      const wrap = table?.closest('.table-wrap');
-      if (!table || !wrap) return null;
-      const cells = [...table.querySelectorAll(':scope > tbody > tr')].map((tr) => tr.querySelector(':scope > td.decision-card__projection'));
-      return {
-        client: wrap.clientWidth,
-        columns: [...table.querySelectorAll(':scope > thead > tr > th')].map((th) => [th.textContent ?? '', Math.round(th.getBoundingClientRect().width * 10) / 10]),
-        scroll: wrap.scrollWidth,
-        // A cell draws one element a line, and a dash stands alone, so three elements are three projected windows.
-        windows: Math.max(0, ...cells.map((td) => td?.children.length ?? 0)),
-      };
-    });
+    const read = await page.evaluate(candidateTableOf);
     measurements.push(`${theme} /routing-log a placement's candidate table at 1280 by 800 ${JSON.stringify(read)}`);
     if (read === null) say(`the placement ${id}/1 draws no candidate table`);
     else if (read.windows < 3) say(`no candidate of the placement ${id}/1 projects three windows (the most is ${read.windows}), so the fit has no full Projection cell to read`);
     else if (read.scroll > read.client) say(`the candidate table of the placement ${id}/1 needs ${read.scroll}px of its wrap's ${read.client}px at 1280 by 800, its columns ${JSON.stringify(read.columns)}`);
   } finally {
+    await atRest();
+    await loadAtOrigin('/routing-log', '.routing-log__table');
+  }
+}
+
+/** The mock's switch that adds the decision record of the candidate table's widest row. */
+const WIDE_DECISION_SWITCH = 'phoebis.mockWideDecision';
+
+/**
+ * The candidate table of the widest row that the router writes, on the decision that the mock adds under its switch:
+ * each of the candidate's three windows reads a predicted reading 3 h 59 min old, and each weekly window projects to
+ * the end of the account's subscription. At 1280 by 800 the table needs no more than its wrap's width, so the Verdict
+ * column stays in view while the window cells take further lines. Each column's width is recorded. The decision opens
+ * on its request's page a quarter hour either side of its instant, three minutes before the pass's, and the switch
+ * leaves before the bare log loads again. A card with no candidate of three projected windows fails by name, since its
+ * narrower table would pass with nothing to read. Only the mock holds the switch, so only the story's pass reads it.
+ */
+async function wideCandidateTableFits(theme) {
+  const say = (what) => failures.push(`${theme} /routing-log: ${what}`);
+  const id = 'req_c47e2a90-d15';
+  const at = clockOrigin - 3 * 60_000;
+  const quarter = 15 * 60_000;
+  const rowAt = `.routing-log__table tbody tr[data-row="${id}/1"]`;
+  try {
+    await page.evaluate((key) => localStorage.setItem(key, '1'), WIDE_DECISION_SWITCH);
+    await loadAtOrigin(`/routing-log?request=${id}&from=${new Date(at - quarter).toISOString()}&to=${new Date(at + quarter).toISOString()}`, rowAt);
+    const row = page.locator(rowAt);
+    if ((await row.count()) === 0 || !(await openDecision(row))) {
+      say(`the wide decision ${id}/1 opened to no card on its request's page`);
+      return;
+    }
+    const read = await page.evaluate(candidateTableOf);
+    measurements.push(`${theme} /routing-log the wide decision's candidate table at 1280 by 800 ${JSON.stringify(read)}`);
+    if (read === null) say(`the wide decision ${id}/1 draws no candidate table`);
+    else if (read.windows < 3) say(`the candidate of the wide decision ${id}/1 projects ${read.windows} windows, not three, so the table has no full Projection cell to read`);
+    else if (read.scroll > read.client) say(`the candidate table of the wide decision ${id}/1 needs ${read.scroll}px of its wrap's ${read.client}px at 1280 by 800, its columns ${JSON.stringify(read.columns)}`);
+  } finally {
+    await page.evaluate((key) => localStorage.removeItem(key), WIDE_DECISION_SWITCH);
     await atRest();
     await loadAtOrigin('/routing-log', '.routing-log__table');
   }
@@ -14743,6 +14787,7 @@ try {
       if (view.path === '/routing-log' && mock) await routingLogPickLine(theme);
       if (view.path === '/routing-log' && mock) await routingLogPaceHover(theme);
       if (view.path === '/routing-log' && mock) await candidateTableFits(theme);
+      if (view.path === '/routing-log' && mock) await wideCandidateTableFits(theme);
       // Before the fork link, whose base row stays marked current: the shots draw the rows at rest.
       if (view.path === '/sessions' && mock) await sessionsOpenShots(theme);
       if (view.path === '/sessions') await forkLink(theme);
