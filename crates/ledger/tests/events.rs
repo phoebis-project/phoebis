@@ -3894,6 +3894,100 @@ fn a_drop_written_more_than_an_hour_behind_its_claim_lists_its_row_with_the_clai
 }
 
 #[test]
+fn a_drop_joins_a_used_claim_whose_answer_came_between_its_fall_and_its_own_instant() {
+    let (db, _dir) = common::temp_ledger();
+    let now = 100 * DAY;
+    let reset = now + 2 * DAY;
+    let fell_at = now - DAY;
+    let dropped_at = fell_at + 10 * 60_000;
+    // The claim's answer came a second behind the first reading that showed the fall, and the poll behind the profile
+    // read wrote the drop ten minutes on. Eleven points left: only the claim's list reads the window cleared.
+    for row in [
+        used_claim("a", &["seven_day_fable"], fell_at + 1_000),
+        event_of(&RouterEvent::WindowDropped {
+            account_id: "a".into(),
+            window: "seven_day_fable".into(),
+            utilization_before: 0.70,
+            utilization: 0.11,
+            reset,
+            plan: None,
+            tier: None,
+            pair_changed: false,
+            fell_at,
+            at: dropped_at,
+        })
+        .expect("a dropped row"),
+    ] {
+        db.insert_event(&row).unwrap();
+    }
+    let rows = db
+        .read_blocking(|c| {
+            unused_allowance(c, &["a".into()], now - 30 * DAY, now, &BTreeMap::new())
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![reset_row(
+            "a",
+            "seven_day_fable",
+            reset,
+            1.0 - 0.70,
+            dropped_at,
+            "claim"
+        )]
+    );
+}
+
+#[test]
+fn an_earlier_drop_of_a_range_keeps_its_claim_where_a_later_drop_follows() {
+    let (db, _dir) = common::temp_ledger();
+    let now = 100 * DAY;
+    let reset = now + 2 * DAY;
+    let earlier = now - DAY;
+    let later = earlier + 3 * 3_600_000;
+    // Each drop is written at its fall, three hours apart, and the claim stands five minutes ahead of the earlier one.
+    // Eleven points left on each: only a claim's list reads a window cleared.
+    let dropped = |at| {
+        event_of(&RouterEvent::WindowDropped {
+            account_id: "a".into(),
+            window: "seven_day_fable".into(),
+            utilization_before: 0.70,
+            utilization: 0.11,
+            reset,
+            plan: None,
+            tier: None,
+            pair_changed: false,
+            fell_at: at,
+            at,
+        })
+        .expect("a dropped row")
+    };
+    for row in [
+        used_claim("a", &["seven_day_fable"], earlier - 5 * 60_000),
+        dropped(earlier),
+        dropped(later),
+    ] {
+        db.insert_event(&row).unwrap();
+    }
+    let rows = db
+        .read_blocking(|c| {
+            unused_allowance(c, &["a".into()], now - 30 * DAY, now, &BTreeMap::new())
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![reset_row(
+            "a",
+            "seven_day_fable",
+            reset,
+            1.0 - 0.70,
+            earlier,
+            "claim"
+        )]
+    );
+}
+
+#[test]
 fn a_cleared_drop_under_a_changed_pair_reads_plan_changed_and_one_beside_a_used_claim_reads_claim()
 {
     let (db, _dir) = common::temp_ledger();

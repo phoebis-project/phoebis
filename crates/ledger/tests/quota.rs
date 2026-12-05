@@ -2437,6 +2437,59 @@ async fn a_plan_change_whose_reload_failed_is_reloaded_at_the_next_profile_read_
     up.shutdown().await;
 }
 
+#[tokio::test]
+async fn a_read_behind_a_landed_reload_asks_for_no_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let store = Arc::new(Store::open(&path, &StorageKey::generate(), wall()).unwrap());
+    let (db, _dir) = common::temp_ledger();
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    let h = harness_on(
+        store,
+        Arc::new(db),
+        &up,
+        &[oauth("a", A, 0)],
+        (0, None),
+        LedgerConfig::default(),
+        true,
+    )
+    .await;
+    store_first_pair(&h).await;
+    let row = h.store.account("a").unwrap().unwrap();
+    let poll = QuotaPoll {
+        ledger: h.ledger.clone(),
+        router: h.router.clone(),
+        store: h.store.clone(),
+        tables: Arc::new(PlanTables::shipped()),
+        usage: h.usage.clone().unwrap(),
+    };
+    // A read stores a Team plan on another tier and its reload fails, and the next read's owed reload lands.
+    up.add_credential_rule(
+        A,
+        "/api/oauth/profile",
+        team_on_the_pro_tier_profile_rule().respond,
+    );
+    rename_table(&path, "api_key_retired_secrets", "retired_gone");
+    poll.refresh_profile(&row).await;
+    rename_table(&path, "retired_gone", "api_key_retired_secrets");
+    poll.refresh_profile(&row).await;
+    let reloaded = h.router.snapshot();
+    assert_eq!(
+        (reloaded.plan("a"), reloaded.tier("a")),
+        (Some("team"), Some("default_claude_ai")),
+        "the owed reload landed"
+    );
+    // A pause that the store holds and that no reload brought to the router.
+    h.store.set_enabled("a", false, "test").unwrap();
+    poll.refresh_profile(&row).await;
+    assert_eq!(
+        h.router.snapshot().account("a").map(|account| account.enabled),
+        Some(true),
+        "a read that finds the stored term unchanged and owes no reload leaves the snapshot as it stands"
+    );
+    up.shutdown().await;
+}
+
 /// The weekly drops among the router's events since the last read, as `(window, before, after, pair_changed)`, read
 /// behind a round trip through the router, so a report sent ahead of it has had its turn.
 async fn drops_of(

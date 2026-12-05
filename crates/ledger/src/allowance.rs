@@ -192,18 +192,20 @@ fn events_of<T: serde::de::DeserializeOwned>(
 /// plus one `term_ended` row per weekly window with a reading before each account's end in `term_ends` that lies at or
 /// after `from`. The read keeps the listed accounts and answers no row for an empty list, since the ledger holds no
 /// account kind: the caller lists the `oauth` accounts it answers for. A drop joins the newest `used`
-/// `limit_reset_claimed` of its account in the `CLAIM_JOIN_MS` before it: where that claim carries a parsed answer, the
-/// drop cleared its window where the answer's `cleared` list names it, and with no such claim, or one with no parsed
-/// answer, where the drop's figure after reads under 5 points. A cleared drop reads `plan_changed` where no claim with
-/// a parsed answer joins it and its event's `pair_changed` is true, and `claim` otherwise. A drop that only lowered its
-/// window lists no row. A term end's row reads the last reading before the end of a week still open at it (its reset at
-/// or after the end), a row stored under `seven_day_overage_included` folded into `seven_day_fable` with the newer
-/// reading standing, and a reading with no utilization skipped. A reading with no reset instant shows no open week. A
-/// reset of an account in `term_ends` at or after its end is left out, so the week the end cut short counts once, and
-/// so is a drop at or after the end. Ordered by account, window, then week and `observed_at`, each newest first. A week
-/// opens at its newest reset and holds each row whose reset `same_reset` joins with that one, so a week's reset stands
-/// ahead of a drop inside that week. No rollup and no stored figure: the history is the events the purge still holds.
-/// Each `TermEnd` holds the account's end and the pairs of its `term_ended` rows.
+/// `limit_reset_claimed` of its account that stands at or before the drop's own instant and no more than
+/// `CLAIM_JOIN_MS` ahead of its fall, the instant that its detail's `fell_at` names, or ahead of its own instant on a
+/// drop stored before the member: where that claim carries a parsed answer, the drop cleared its window where the
+/// answer's `cleared` list names it, and with no such claim, or one with no parsed answer, where the drop's figure
+/// after reads under 5 points. A cleared drop reads `plan_changed` where no claim with a parsed answer joins it and its
+/// event's `pair_changed` is true, and `claim` otherwise. A drop that only lowered its window lists no row. A term
+/// end's row reads the last reading before the end of a week still open at it (its reset at or after the end), a row
+/// stored under `seven_day_overage_included` folded into `seven_day_fable` with the newer reading standing, and a
+/// reading with no utilization skipped. A reading with no reset instant shows no open week. A reset of an account in
+/// `term_ends` at or after its end is left out, so the week the end cut short counts once, and so is a drop at or after
+/// the end. Ordered by account, window, then week and `observed_at`, each newest first. A week opens at its newest
+/// reset and holds each row whose reset `same_reset` joins with that one, so a week's reset stands ahead of a drop
+/// inside that week. No rollup and no stored figure: the history is the events the purge still holds. Each `TermEnd`
+/// holds the account's end and the pairs of its `term_ended` rows.
 pub fn unused_allowance(
     conn: &Connection,
     accounts: &[String],
@@ -283,7 +285,7 @@ pub fn unused_allowance(
             .and_then(|claims| {
                 claims
                     .iter()
-                    .find(|(claimed, _)| *claimed <= fell_at && fell_at - *claimed <= CLAIM_JOIN_MS)
+                    .find(|(claimed, _)| *claimed <= at && fell_at - *claimed <= CLAIM_JOIN_MS)
             })
             .map(|(_, claim)| claim)
             .filter(|claim| claim.result.is_some());
