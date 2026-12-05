@@ -768,9 +768,9 @@ test('a session spend part reads the dollars each serving account billed', () =>
 });
 
 test('a session reads its placements, its first request, its last turn and its last request, and an agent entry its own first request', () => {
-  // No other check reads these wire keys by name: `mock-sync` takes the 0 and the null a misread answers for the shape
-  // of the right read, and the mock's rows reach the pages without the decoder. Each instant differs, so a crossed
-  // read fails.
+  // No other check reads the last turn's and the last request's wire keys by name: `mock-sync` takes the null a
+  // misread answers for the shape of the right read, and the mock's rows reach the pages without the decoder. Each
+  // instant differs, so a crossed read fails.
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
   const entry = { ...row.agent_requests[0], first_request_at: 1_791_718_000_000 };
   const s = d.decodeSession({ ...row, agent_requests: [entry], first_request_at: 1_791_717_000_000, last_inference_at: 1_791_720_000_000, last_request_at: 1_791_720_600_000, placements: 3 });
@@ -824,7 +824,9 @@ test('a session row decodes each member that the capture holds with a value of i
   const s1 = row('s1');
   const dropped = row('s-dropped');
   const fast = row('s-fast');
+  const laptop = row('s-laptop');
   const moved = row('s-moved');
+  const released = row('s5-released');
   const slowed = row('s-slowed');
   // No captured row holds `fast` apart from every other flag, so it stands on a pinned row, where a read off `pinned`
   // reads true.
@@ -841,6 +843,11 @@ test('a session row decodes each member that the capture holds with a value of i
       shed: { at: '2026-10-10T11:16:41.000Z', from: 'direct', reason: 'cooldown' }, userAgent: 'claude-cli/2.1.310 (external, cli)',
     },
   );
+  assert.equal(released.companionSince, '2026-10-11T12:08:40.000Z', 'companion_since as the s5-released row holds it');
+  // No captured row holds `warm` apart from every other flag: `s-fixture` reads it true beside `pinned`, and
+  // `s5-released` reads it false beside `account_bound`, `fast` and `historical`.
+  assert.deepEqual([fixtureRow.warm, released.warm], [true, false], 'warm on two rows, a pair that tells it from a read off a neighbor flag');
+  assert.equal(laptop.placements, 2, 'placements on a row whose agent count reads 1');
 });
 
 test('an agent line decodes each member that the capture holds with a value of its own', () => {
@@ -2566,10 +2573,11 @@ test("a session row reads main's effort and every agent line with all its member
 
 test("a session row and its line decode the round's three facts", () => {
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
-  // The built row carries the end, which no captured row reads true, and the row and its line carry a move's cost and
-  // size, each figure apart from every other, so a member read under its neighbor's wire name reads another's figure.
-  // The captured rows carry the fast flag where it reads true, since a flag missing from the wire reads null on a row
-  // and false on a line, and the drop's two figures.
+  // The one captured row that reads the end true reads it beside a pin, and the built row sets the end, the one flag
+  // that its copy of s1 changes, beside s1's own pin, so neither row tells the end from a read off `pinned`. The row
+  // and its line carry a move's cost and size, each figure apart from every other, so a member read under its
+  // neighbor's wire name reads another's figure. The captured rows carry the fast flag where it reads true, since a
+  // flag missing from the wire reads null on a row and false on a line, and the drop's two figures.
   const { burn_at: _b, ...sent } = agentLine('7b2e', 'claude-haiku-4-5', { move_cost: 0.0004, move_size: 14_000 });
   const s = d.decodeSession({ ...row, agent_contexts: [sent], ended: true, move_cost: 0.0021, move_size: 31_000 });
   const [line] = s.agentContexts;
