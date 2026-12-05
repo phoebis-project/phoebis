@@ -4370,13 +4370,15 @@ test("a session's placements count no seeded creation of a pin that a subagent h
 // Catches a count that counts a creation that a helper's request placed, and one that adds the seeded pin's creation
 // beside such a creation. The notebook session 6d2f8b40 (its row of `sessionSpec` in web/src/mock/operations.ts) holds
 // a seeded pin of main whose creation the log does not hold, so the count adds that creation. A creation of main in the
-// log is the seeded pin's own: flagged, it counts for no session, as the route leaves it out, and with no flag it counts
-// once.
+// log is the seeded pin's own: flagged, it counts for no session, as the route leaves it out, and with no flag it
+// counts once.
 test("a session's placements leave out a creation of main that a helper's request placed", async () => {
   const s = await pinned;
   const NOTEBOOK = '6d2f8b40-1e7a-4c95-a3d8-7b5e0c9f2a61';
   const ofSession = (x) => x.keyId === 'notebook' && x.sessionId === NOTEBOOK;
   assert.equal(s.lib.ROUTING_EVENTS.filter((e) => ofSession(e) && e.agentId === 'main' && (e.kind === 'pin_created' || e.kind === 'pin_migrated')).length, 0, "main's pin events in the log");
+  const row = s.sessions.find((x) => !x.historical && ofSession(x));
+  assert.equal(row?.placements, 1, "the seeded pin's creation");
   const countWith = (detail) => {
     const created = { agentId: 'main', at: '2026-09-16T12:55:00.000Z', detail, keyId: 'notebook', kind: 'pin_created', sessionId: NOTEBOOK };
     const listed = s.lib.sessionsListedAt(s.now, s.lib.SESSIONS, s.settings.sessions.nonCompanionIdleSeconds, s.lib.REQUESTS, [...s.lib.ROUTING_EVENTS, created]);
