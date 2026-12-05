@@ -1890,9 +1890,9 @@ fn close_run(entry: &mut UnpricedModel) {
 }
 
 /// One fold of the routing conditions at `now` on the purge task's connection, off the runtime thread. The windows
-/// completed since the last tick are read and priced ahead of the write transaction and written on it with the
-/// conditions, so `meter_drift` reads the ratios this tick wrote and a failed fold writes neither. A fold that fails
-/// leaves the last one's rows, which the next tick replaces.
+/// completed since the last tick and the routing conditions are read on one snapshot ahead of the write transaction,
+/// the conditions over the tick's own rows beside the stored ones, so `meter_drift` reads the ratios of this tick. A
+/// batch waits behind the writes alone, and a fold that fails leaves the last one's rows.
 async fn fold_conditions(
     db: &Arc<LedgerDb>,
     pricing: &Arc<Pricing>,
@@ -1903,20 +1903,7 @@ async fn fold_conditions(
     let prices = pricing.revisions();
     let tables = tables.clone();
     let folded = blocking(db, move |db| {
-        db.purge(|conn| {
-            // Read and priced on one snapshot before the write lock is taken, so a batch waits behind the 30-day
-            // delete, the inserts and the conditions fold alone. The read transaction ends before the write begins,
-            // since one that turns to writing is refused once the writer committed past its snapshot.
-            let rows = {
-                let read = conn.transaction()?;
-                crate::reconcile::reconcile_read(&read, &prices, &tables, request_cutoff, now)?
-            };
-            let tx = crate::db::begin_write(conn)?;
-            crate::reconcile::reconcile_write(&tx, &rows, now)?;
-            crate::rollup::fold_routing_conditions(&tx, &tables, now)?;
-            tx.commit()?;
-            Ok(())
-        })
+        db.purge(|conn| crate::rollup::fold_tick(conn, &prices, &tables, request_cutoff, now))
     })
     .await;
     if let Err(error) = folded {

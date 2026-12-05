@@ -12,6 +12,7 @@ use phoebis_bus::Kind;
 use phoebis_relay::{identifier_byte, is_filed_word, EFFORT_LEVELS, MAX_FILED_WORD_LEN};
 use phoebis_routing::{under_account_reason, window_length_ms, PinUsage, DAY_MS, HOUR_MS, WEEK_MS};
 
+use crate::db::begin_write;
 #[cfg(test)]
 use crate::histogram::bucket_index;
 use crate::histogram::Histogram;
@@ -24,7 +25,7 @@ use crate::query::{
     SHEDDING_ROUND, SLOW_DOWN_ENDED, SLOW_DOWN_STARTED, WINDOW_CLEARED, WINDOW_DROPPED,
     WINDOW_RESET, WINDOW_SPENT,
 };
-use crate::reconcile::{newest_rows, ReconciliationRow};
+use crate::reconcile::{newest_rows, reconcile_read, reconcile_write, ReconciliationRow};
 use crate::record::{AttemptRecord, EventRecord, KeepaliveDelta, RequestRecord};
 use crate::LedgerError;
 
@@ -1762,7 +1763,41 @@ struct Held {
     detail: serde_json::Value,
 }
 
-/// The five routing conditions, written whole into `routing_conditions`. Four read the trailing 24 hours of events:
+/// One tick of the hourly fold at `now`: the windows that closed since the last tick are read and priced, and the
+/// routing conditions are read, on one read transaction, then one write transaction holds the reconciliation's rows
+/// and the conditions' delete and inserts. A batch of the writer waits behind the writes alone, and a tick that fails
+/// writes neither.
+pub fn fold_tick(
+    conn: &mut Connection,
+    prices: &PriceRevisions,
+    tables: &PlanTables,
+    request_cutoff: Option<i64>,
+    now: i64,
+) -> Result<(), LedgerError> {
+    // The windows are read and priced on one snapshot before the write lock is taken, and the routing conditions are
+    // read on the same snapshot, so a batch waits behind the 30-day delete, the conditions' delete and the inserts
+    // alone. The read transaction ends before the write begins, since one that turns to writing is refused once the
+    // writer committed past its snapshot.
+    let (rows, held) = {
+        let read = conn.transaction()?;
+        let rows = reconcile_read(&read, prices, tables, request_cutoff, now)?;
+        let held = read_routing_conditions(&read, tables, &rows, now)?;
+        (rows, held)
+    };
+    let tx = begin_write(conn)?;
+    reconcile_write(&tx, &rows, now)?;
+    write_routing_conditions(&tx, &held, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// The conditions of one fold by kind and subject, as `read_routing_conditions` answers them and
+/// `write_routing_conditions` writes them.
+type Conditions = BTreeMap<(RoutingKind, &'static str, String), Held>;
+
+/// The five routing conditions at `now` that `write_routing_conditions` writes, answered from reads alone: the trailing
+/// 24 hours of events, the slow-down spans standing at the day's cutoff, the hourly rollups' held time, the newest
+/// round ahead of each account's newest wall and the reconciled windows. Four read the trailing 24 hours of events:
 /// `shed_no_runway` per pool from its rounds that marked nothing for want of a destination with runway, each until a
 /// later event on its account refunds its window (a `window_reset`, `window_cleared` or `window_dropped` naming that
 /// window, or a `limit_reset_claimed` whose `cleared` lists it),
@@ -1780,16 +1815,18 @@ struct Held {
 /// `projection_error` is one less the round's projection, after a stretch round its `early_ms` is the reset the wall's
 /// `window_spent` names less the wall's instant, 0 at or after the reset, and after a round the Fable reservation fired
 /// or with no round both are null. The fifth, `meter_drift`, reads the reconciled windows that ended inside
-/// `DRIFT_HOLD_MS` of `now`: per account, the newest row of each window with a rise of at least `MIN_RISE`, held while
-/// any reads outside `RATIO_LOW` to `RATIO_HIGH` over a priced share of at least `MIN_RISE`, `since` the oldest off
-/// row's `window_end` or `now` where that end lies after it, its detail naming the off windows and the cost model
-/// `tables` holds, since the fix is that file rather than a pool setting. The ledger reads no registry, so a detail
-/// names its settings and the reader adds a pool's values.
-pub fn fold_routing_conditions(
+/// `DRIFT_HOLD_MS` of `now`, the stored ones beside `tick`, the rows the same tick reconciled ahead of their write: per
+/// account, the newest row of each window with a rise of at least `MIN_RISE`, held while any reads outside `RATIO_LOW`
+/// to `RATIO_HIGH` over a priced share of at least `MIN_RISE`, `since` the oldest off row's `window_end` or `now` where
+/// that end lies after it, its detail naming the off windows and the cost model `tables` holds, since the fix is that
+/// file rather than a pool setting. The ledger reads no registry, so a detail names its settings and the reader adds a
+/// pool's values.
+fn read_routing_conditions(
     tx: &Transaction<'_>,
     tables: &PlanTables,
+    tick: &[ReconciliationRow],
     now: i64,
-) -> Result<(), LedgerError> {
+) -> Result<Conditions, LedgerError> {
     struct Row {
         at: i64,
         kind: String,
@@ -2120,7 +2157,7 @@ pub fn fold_routing_conditions(
         );
     }
 
-    for (account, rows) in newest_rows(tx, now)? {
+    for (account, rows) in newest_rows(tx, tick, now)? {
         let off: Vec<&ReconciliationRow> = rows.iter().filter(|row| row.off()).collect();
         // A row stored before slid runs wrote none, or one a reading without an instant closed, can end after `now`.
         let Some(since) = off
@@ -2158,9 +2195,18 @@ pub fn fold_routing_conditions(
             },
         );
     }
+    Ok(held)
+}
 
+/// Writes the conditions that `read_routing_conditions` answered whole into `routing_conditions`, on the caller's
+/// write transaction: the table's rows leave and one row per condition lands, computed at `now`.
+fn write_routing_conditions(
+    tx: &Transaction<'_>,
+    held: &Conditions,
+    now: i64,
+) -> Result<(), LedgerError> {
     tx.execute("DELETE FROM routing_conditions", [])?;
-    for ((kind, subject_kind, subject_id), row) in &held {
+    for ((kind, subject_kind, subject_id), row) in held {
         tx.execute(
             "INSERT INTO routing_conditions (kind, subject_kind, subject_id, pool_id, since, count, detail_json, \
              computed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",

@@ -365,8 +365,8 @@ pub fn reconcile_read(
 }
 
 /// Drops the rows whose window ended more than 30 days before `now` and writes `rows` with `INSERT OR IGNORE`, on
-/// the caller's write transaction. The hourly fold calls it before it folds the routing conditions on the same
-/// transaction, so `meter_drift` reads the windows the same tick closed.
+/// the caller's write transaction. The hourly fold reads the routing conditions ahead of this write, over the tick's
+/// own rows beside the stored ones, and writes them on the same transaction.
 pub fn reconcile_write(
     tx: &Transaction<'_>,
     rows: &[ReconciliationRow],
@@ -609,28 +609,37 @@ pub fn read_reconciliations(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Per account, the newest row of each window among those whose rise is at least `MIN_RISE` and whose window ended
-/// after `now - DRIFT_HOLD_MS`, by window: what the hourly fold reads for `meter_drift`. Both selects read the bound,
-/// so a window's newest row is its newest inside it, and a row outside it holds nothing while the route still answers
-/// it for its 30 days. The ledger cannot tell an OAuth account, so every account with such a row answers, and the
-/// attention reader gives OAuth accounts their series.
+/// Per account, the newest row of each window among the stored rows and `tick` (the rows a tick reconciled ahead of
+/// their write) whose rise is at least `MIN_RISE` and whose window ended after `now - DRIFT_HOLD_MS`, by window: what
+/// the hourly fold reads for `meter_drift`. The stored rows are read whole, which their 30-day retention keeps small,
+/// so one filter reads both and a window's newest row is its newest inside the bound whichever of the two holds it. A
+/// row outside the bound holds nothing while the route still answers it for its 30 days. The ledger cannot tell an
+/// OAuth account, so every account with such a row answers, and the attention reader gives OAuth accounts their series.
 pub fn newest_rows(
     conn: &Connection,
+    tick: &[ReconciliationRow],
     now: i64,
 ) -> Result<BTreeMap<String, Vec<ReconciliationRow>>, LedgerError> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM window_reconciliations w WHERE observed_rise >= ?1 AND window_end > ?2 \
-         AND window_end = (SELECT MAX(window_end) FROM window_reconciliations \
-          WHERE account_id = w.account_id AND window = w.window AND observed_rise >= ?1 AND window_end > ?2) \
-         ORDER BY account_id, window"
-    ))?;
+    let stored = conn
+        .prepare(&format!("SELECT {COLUMNS} FROM window_reconciliations"))?
+        .query_map([], row_to_reconciliation)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut newest: BTreeMap<(String, String), ReconciliationRow> = BTreeMap::new();
+    for row in stored.into_iter().chain(tick.iter().cloned()) {
+        if row.observed_rise < MIN_RISE || row.window_end <= now - DRIFT_HOLD_MS {
+            continue;
+        }
+        let key = (row.account_id.clone(), row.window.clone());
+        if newest
+            .get(&key)
+            .is_none_or(|held| held.window_end < row.window_end)
+        {
+            newest.insert(key, row);
+        }
+    }
     let mut out: BTreeMap<String, Vec<ReconciliationRow>> = BTreeMap::new();
-    for row in stmt.query_map(
-        params![MIN_RISE, now - DRIFT_HOLD_MS],
-        row_to_reconciliation,
-    )? {
-        let row = row?;
-        out.entry(row.account_id.clone()).or_default().push(row);
+    for ((account, _), row) in newest {
+        out.entry(account).or_default().push(row);
     }
     Ok(out)
 }

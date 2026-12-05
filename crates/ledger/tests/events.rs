@@ -920,14 +920,10 @@ fn the_three_routing_conditions_fold_from_the_days_events_and_clear_when_the_day
     reconciled(&db, "h", "five_hour", t - 4 * HOUR, 0.5, 0.25, 2.0, 3);
     reconciled(&db, "h", "five_hour", t + HOUR, 0.3, 0.3, 1.0, 2);
     let tables = phoebis_ledger::test_tables::subscription_costs();
+    let prices = phoebis_ledger::test_tables::api_prices();
     let fold = |now: i64| {
-        db.write(|c| {
-            let tx = c.transaction()?;
-            phoebis_ledger::fold_routing_conditions(&tx, &tables, now)?;
-            tx.commit()?;
-            Ok(())
-        })
-        .unwrap()
+        db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, now))
+            .unwrap()
     };
     let now = t + 3 * HOUR;
     fold(now);
@@ -1062,13 +1058,9 @@ fn a_wall_names_the_ceiling_of_its_windows_kind_beside_the_shed_cap() {
         db.insert_event(&row).unwrap();
     }
     let tables = phoebis_ledger::test_tables::subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        phoebis_ledger::fold_routing_conditions(&tx, &tables, t + HOUR)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    let prices = phoebis_ledger::test_tables::api_prices();
+    db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, t + HOUR))
+        .unwrap();
     let rows = db
         .read_blocking(phoebis_ledger::routing_conditions)
         .unwrap();
@@ -1178,18 +1170,14 @@ fn a_no_runway_round_stops_counting_once_a_later_event_on_its_account_refunds_it
         ),
     ];
     let tables = phoebis_ledger::test_tables::subscription_costs();
+    let prices = phoebis_ledger::test_tables::api_prices();
     let folded = |events: &[EventRecord]| {
         let (db, _dir) = common::temp_ledger();
         for event in events {
             db.insert_event(event).unwrap();
         }
-        db.write(|c| {
-            let tx = c.transaction()?;
-            phoebis_ledger::fold_routing_conditions(&tx, &tables, t + 3 * HOUR)?;
-            tx.commit()?;
-            Ok(())
-        })
-        .unwrap();
+        db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, t + 3 * HOUR))
+            .unwrap();
         db.read_blocking(phoebis_ledger::routing_conditions)
             .unwrap()
             .into_iter()
@@ -1241,13 +1229,9 @@ fn a_window_cleared_after_a_spent_window_ends_its_reach_so_the_move_before_it_ho
         db.insert_event(&row).unwrap();
     }
     let tables = phoebis_ledger::test_tables::subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        phoebis_ledger::fold_routing_conditions(&tx, &tables, t + HOUR)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    let prices = phoebis_ledger::test_tables::api_prices();
+    db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, t + HOUR))
+        .unwrap();
     let rows = db
         .read_blocking(phoebis_ledger::routing_conditions)
         .unwrap();
@@ -1307,13 +1291,9 @@ fn a_weekly_wall_reads_no_projection_error_from_a_round_on_the_five_hour_window(
     // `a`'s week charged half the table, under the band's floor.
     reconciled(&db, "a", "seven_day", t + HOUR, 0.1, 0.2, 0.5, 6);
     let tables = phoebis_ledger::test_tables::subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        phoebis_ledger::fold_routing_conditions(&tx, &tables, t + 2 * HOUR)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    let prices = phoebis_ledger::test_tables::api_prices();
+    db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, t + 2 * HOUR))
+        .unwrap();
     let rows = db
         .read_blocking(phoebis_ledger::routing_conditions)
         .unwrap();
@@ -1363,13 +1343,9 @@ fn the_drift_dates_from_its_oldest_off_windows_end_and_never_after_the_fold() {
     reconciled(&db, "ahead", "five_hour", t + 2 * HOUR, 0.5, 0.25, 2.0, 3);
     reconciled(&db, "ended", "five_hour", t - HOUR, 0.5, 0.25, 2.0, 3);
     let tables = phoebis_ledger::test_tables::subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        phoebis_ledger::fold_routing_conditions(&tx, &tables, t)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    let prices = phoebis_ledger::test_tables::api_prices();
+    db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, t))
+        .unwrap();
     let rows = db
         .read_blocking(phoebis_ledger::routing_conditions)
         .unwrap();
@@ -1437,13 +1413,9 @@ fn a_wall_after_a_slow_down_round_reads_how_early_it_came_and_the_account_rollup
     }
     fold_events(&db, &events);
     let tables = phoebis_ledger::test_tables::subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        phoebis_ledger::fold_routing_conditions(&tx, &tables, t + 2 * HOUR)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    let prices = phoebis_ledger::test_tables::api_prices();
+    db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, t + 2 * HOUR))
+        .unwrap();
     let rows = db
         .read_blocking(phoebis_ledger::routing_conditions)
         .unwrap();
@@ -1526,13 +1498,9 @@ fn a_wall_after_a_round_the_fable_reservation_fired_reads_no_projection_error() 
         db.insert_event(&row).unwrap();
     }
     let tables = phoebis_ledger::test_tables::subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        phoebis_ledger::fold_routing_conditions(&tx, &tables, t + 2 * HOUR)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    let prices = phoebis_ledger::test_tables::api_prices();
+    db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, t + 2 * HOUR))
+        .unwrap();
     let rows = db
         .read_blocking(phoebis_ledger::routing_conditions)
         .unwrap();
@@ -1640,13 +1608,9 @@ fn slowed_long_at(
         db.insert_event(row).unwrap();
     }
     let tables = phoebis_ledger::test_tables::subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        phoebis_ledger::fold_routing_conditions(&tx, &tables, now)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    let prices = phoebis_ledger::test_tables::api_prices();
+    db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, now))
+        .unwrap();
     db.read_blocking(phoebis_ledger::routing_conditions)
         .unwrap()
         .into_iter()

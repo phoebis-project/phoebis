@@ -5,9 +5,9 @@
 mod common;
 use phoebis_ledger::test_tables::{api_prices, subscription_costs, JANUARY_2026};
 use phoebis_ledger::{
-    bucket_of, fold_routing_conditions, newest_rows, read_reconciliations, reconcile_read,
-    reconcile_write, routing_conditions, AttemptRecord, LedgerDb, QuotaSampleRecord,
-    ReconciliationRow, RequestRecord, SampleSource, MIN_RISE, RATIO_HIGH, RATIO_LOW,
+    bucket_of, fold_tick, newest_rows, read_reconciliations, routing_conditions, AttemptRecord,
+    LedgerDb, QuotaSampleRecord, ReconciliationRow, RequestRecord, SampleSource, MIN_RISE,
+    RATIO_HIGH, RATIO_LOW,
 };
 use phoebis_routing::{FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_FABLE};
 use phoebis_store::AccountKind;
@@ -160,23 +160,16 @@ fn head_reading(window: &str, at: i64, utilization: f64, reset_at: i64) -> Quota
     }
 }
 
-/// One hourly reconciliation at `now` on the test tables with nothing purged.
+/// One tick of the hourly fold at `now` on the test tables with nothing purged.
 fn fold(db: &LedgerDb, now: i64) {
     fold_under(db, None, now);
 }
 
-/// `fold` under the requests' retention cutoff `request_cutoff`, in the fold's order: the read pass, then the write on
-/// a transaction of its own.
+/// `fold` under the requests' retention cutoff `request_cutoff`, through the tick that the ledger's task runs.
 fn fold_under(db: &LedgerDb, request_cutoff: Option<i64>, now: i64) {
     let (prices, tables) = (api_prices(), subscription_costs());
-    db.write(|c| {
-        let rows = reconcile_read(c, &prices, &tables, request_cutoff, now)?;
-        let tx = c.transaction()?;
-        reconcile_write(&tx, &rows, now)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    db.write(|c| fold_tick(c, &prices, &tables, request_cutoff, now))
+        .unwrap();
 }
 
 /// The rows of the trailing 30 days at `now`, every account's.
@@ -326,7 +319,7 @@ fn a_five_point_rise_between_whole_percent_readings_meets_the_least_rise() {
     served(&db, "r1", SONNET, SATURDAY + 5 * MINUTE, 2, None);
     let now = reset + HOUR;
     fold(&db, now);
-    let newest = db.read_blocking(|c| newest_rows(c, now)).unwrap();
+    let newest = db.read_blocking(|c| newest_rows(c, &[], now)).unwrap();
     let rows = newest.get("a").map(Vec::as_slice).unwrap_or_default();
     assert_eq!(
         rows.iter().map(|r| r.window.as_str()).collect::<Vec<_>>(),
@@ -544,13 +537,8 @@ fn the_fold_holds_no_meter_drift_from_a_zero_the_next_reading_reverses() {
     a_run_with_a_reversed_zero(&db, reset);
     fold(&db, now);
     let tables = subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        fold_routing_conditions(&tx, &tables, now)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    db.write(|c| fold_tick(c, &api_prices(), &tables, None, now))
+        .unwrap();
     let held = db.read_blocking(routing_conditions).unwrap();
     assert_eq!(
         held.iter()
@@ -847,13 +835,8 @@ fn a_drift_holds_only_where_the_rise_and_the_priced_share_both_reach_the_least_r
     })
     .unwrap();
     let tables = subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        fold_routing_conditions(&tx, &tables, now)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    db.write(|c| fold_tick(c, &api_prices(), &tables, None, now))
+        .unwrap();
     let held = db.read_blocking(routing_conditions).unwrap();
     assert_eq!(
         held.iter()
@@ -1236,7 +1219,7 @@ fn the_drift_reads_the_windows_that_ended_inside_eight_days_while_the_route_keep
         Ok(())
     })
     .unwrap();
-    let newest = db.read_blocking(|c| newest_rows(c, now)).unwrap();
+    let newest = db.read_blocking(|c| newest_rows(c, &[], now)).unwrap();
     assert_eq!(
         newest.keys().map(String::as_str).collect::<Vec<_>>(),
         ["fresh"],
@@ -1251,13 +1234,8 @@ fn the_drift_reads_the_windows_that_ended_inside_eight_days_while_the_route_keep
         "the route keeps every row of the trailing 30 days with its ratio"
     );
     let tables = subscription_costs();
-    db.write(|c| {
-        let tx = c.transaction()?;
-        fold_routing_conditions(&tx, &tables, now)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .unwrap();
+    db.write(|c| fold_tick(c, &api_prices(), &tables, None, now))
+        .unwrap();
     let held = db.read_blocking(routing_conditions).unwrap();
     assert_eq!(
         held.iter()
@@ -1266,6 +1244,85 @@ fn the_drift_reads_the_windows_that_ended_inside_eight_days_while_the_route_keep
             .collect::<Vec<_>>(),
         ["fresh"],
         "a row outside the eight days holds nothing: {held:?}"
+    );
+}
+
+#[test]
+fn a_window_that_a_tick_closes_off_the_band_holds_meter_drift_in_that_ticks_fold() {
+    let reset = SATURDAY + HOUR;
+    let now = SATURDAY + 2 * HOUR;
+    let (db, _dir) = common::temp_ledger();
+    // The window of `a` ahead of the one the tick closes, stored inside the band, so a fold that reads the stored rows
+    // alone, or keeps the stored row over the tick's, holds no drift.
+    db.write(|c| {
+        c.execute(
+            "INSERT INTO window_reconciliations (account_id, window, window_end, first_reading_at, \
+             last_reading_at, observed_rise, predicted_share, ratio, requests, computed_at) \
+             VALUES ('a', 'five_hour', ?1, ?1, ?1, 0.2, 0.2, 1.0, 1, ?1)",
+            [SATURDAY - HOUR],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    // The next window rose 0.30 over the 0.10 of ten Sonnet units, three times its share, and its reset passed an hour
+    // before the tick.
+    db.insert_samples(
+        &[
+            reading(FIVE_HOUR, SATURDAY, 0.10, reset),
+            reading(FIVE_HOUR, SATURDAY + 20 * MINUTE, 0.40, reset),
+        ],
+        None,
+    )
+    .unwrap();
+    served(&db, "r1", SONNET, SATURDAY + 5 * MINUTE, 10, None);
+    fold(&db, now);
+    let held = db.read_blocking(routing_conditions).unwrap();
+    assert_eq!(
+        held.iter()
+            .filter(|r| r.kind.as_str() == "meter_drift")
+            .map(|r| (r.subject_id.as_str(), r.since))
+            .collect::<Vec<_>>(),
+        [("a", reset)],
+        "the window the tick closed is the newest, so the same tick's fold holds the drift from its end: {held:?}"
+    );
+}
+
+#[test]
+fn a_light_window_that_a_tick_closes_leaves_a_stored_off_band_window_its_meter_drift() {
+    let reset = SATURDAY + HOUR;
+    let now = SATURDAY + 2 * HOUR;
+    let (db, _dir) = common::temp_ledger();
+    // The window of `a` ahead of the one the tick closes, stored at twice the table.
+    db.write(|c| {
+        c.execute(
+            "INSERT INTO window_reconciliations (account_id, window, window_end, first_reading_at, \
+             last_reading_at, observed_rise, predicted_share, ratio, requests, computed_at) \
+             VALUES ('a', 'five_hour', ?1, ?1, ?1, 0.5, 0.25, 2.0, 1, ?1)",
+            [SATURDAY - HOUR],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    // The next window rose 0.02 over the 0.02 of two Sonnet units: inside the band, and under the least rise.
+    db.insert_samples(
+        &[
+            reading(FIVE_HOUR, SATURDAY, 0.10, reset),
+            reading(FIVE_HOUR, SATURDAY + 20 * MINUTE, 0.12, reset),
+        ],
+        None,
+    )
+    .unwrap();
+    served(&db, "r1", SONNET, SATURDAY + 5 * MINUTE, 2, None);
+    fold(&db, now);
+    let held = db.read_blocking(routing_conditions).unwrap();
+    assert_eq!(
+        held.iter()
+            .filter(|r| r.kind.as_str() == "meter_drift")
+            .map(|r| (r.subject_id.as_str(), r.since))
+            .collect::<Vec<_>>(),
+        [("a", SATURDAY - HOUR)],
+        "a rise under the least rise counts nothing, so the window the tick closed leaves the stored one's drift: \
+         {held:?}"
     );
 }
 
