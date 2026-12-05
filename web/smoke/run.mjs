@@ -23938,8 +23938,10 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         const readOf = (label) => [tileOf(label)?.querySelector('.stat__value')?.textContent?.trim() ?? '', tileOf(label)?.querySelector('.stat__note')?.textContent?.trim() ?? '', tileOf(label)?.querySelector('.stat__value')?.classList.contains('is-critical') ?? false];
         const read = readOf('Probe cost').slice(0, 2);
         const saving = [readOf('Saved by probes'), readOf('Net saving')];
+        const outcomes = [...page.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Probes by outcome');
+        const outcomeLegend = [...(outcomes?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
         page.unmount();
-        return { read, saving };
+        return { outcomeLegend, read, saving };
       };
       const underWhole = await tileUnder('all');
       const underBilled = await tileUnder('usd');
@@ -23967,7 +23969,8 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       });
       // With Include probes on the view's own breakdown counts the probes, so the tile reads it under the whole and its
       // funded read under a dollar side, each with the figures of its position above.
-      const onWhole = (await tileUnder('all', true)).read;
+      const toggledWhole = await tileUnder('all', true);
+      const onWhole = toggledWhole.read;
       const onBilled = (await tileUnder('usd', true)).read;
       results.push({
         name: "/analytics with Include probes on under All in dollars the Probe cost tile reads every probe of the view's own breakdown",
@@ -23978,6 +23981,13 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         name: '/analytics with Include probes on under Billed dollars the Probe cost tile reads the probes an overage paid for alone',
         ok: template !== undefined && usd(onBilled) === 0.8 && count(onBilled) === 8 && onBilled[1].endsWith(', billed'),
         missing: [`template ${template?.key}`, `billed ${JSON.stringify(onBilled)}`],
+      });
+      // Probes by outcome waits on the view's own series and breakdown there too, and its legend counts the stub's
+      // probes: 5, 3 and 2 OK in the three groups, and none held, skipped or failed.
+      results.push({
+        name: "/analytics with Include probes on under All in dollars the Probes by outcome legend counts every probe of the view's own breakdown",
+        ok: template !== undefined && JSON.stringify(toggledWhole.outcomeLegend) === JSON.stringify([['OK', '10'], ['Held', '0'], ['Skipped', '0'], ['Failed', '0']]),
+        missing: [`template ${template?.key}`, `probes by outcome ${JSON.stringify(toggledWhole.outcomeLegend)}`],
       });
       delete api.getAnalyticsBreakdown;
     }
