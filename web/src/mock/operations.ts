@@ -1352,9 +1352,9 @@ function refusalOnlyRows(): Session[] {
 SESSIONS.push(...refusalOnlyRows());
 
 /**
- * Two sessions written after the recipes rather than rolled, so every drawn row and recipe keeps its rolls, and neither
- * has reached the ledger. On the laptop, a companion session whose main has sent auxiliary calls alone while its
- * subagent works: main's auxiliary pin draws no line and holds no recipe, so the row falls back to the subagent's
+ * Two sessions written after the recipes rather than rolled, so every drawn row and recipe keeps its rolls, and the
+ * ledger holds no request of either. On the laptop, a companion session whose main has sent auxiliary calls alone while
+ * its subagent works: main's auxiliary pin draws no line and holds no recipe, so the row falls back to the subagent's
  * conversation pin and the mod's one recipe is the subagent's. On fleet, a session no mod reports whose main and
  * subagent each hold a pin on the contract seat, the subagent's last used past its five-minute cache TTL.
  */
