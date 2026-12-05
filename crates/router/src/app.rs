@@ -193,14 +193,27 @@ pub async fn run_until(
         POOL_MAX_IDLE,
         POOL_IDLE_TTL,
     ));
-    let monotonic_origin = std::time::Instant::now();
+    // The hold on an account's usage reads ends on this clock. Where the system has a boot clock, it counts a suspend
+    // of the host, so a hold set ahead of one ends with the upstream's own wait. Either source is monotonic, so a step
+    // of the wall clock moves no hold.
+    let monotonic: phoebis_oauth::MonotonicClock = match boot_clock_ms() {
+        Some(boot_origin) => Arc::new(move || {
+            boot_clock_ms()
+                .expect("the boot clock that answered at the start answers each later read")
+                .saturating_sub(boot_origin)
+        }),
+        None => {
+            let monotonic_origin = std::time::Instant::now();
+            Arc::new(move || phoebis_routing::saturating_ms(monotonic_origin.elapsed()))
+        }
+    };
     let usage = Arc::new(UsageService::new(
         manager.clone(),
         control.clone(),
         profile,
         config.usage.refresh_concurrency,
         clock.clone(),
-        Arc::new(move || phoebis_routing::saturating_ms(monotonic_origin.elapsed())),
+        monotonic,
     ));
     // Loaded ahead of the routing task, which prices every burn through it from its first renewal on.
     let pricing = Arc::new(load_pricing(&config.stats)?);
@@ -869,6 +882,30 @@ pub async fn run_until(
     }
     drop(pool);
     served
+}
+
+/// Milliseconds on the system's monotonic clock that counts a suspend of the host, `None` where the system has none
+/// or its read fails.
+#[cfg(target_os = "linux")]
+// `time_t` and `c_long` are 32 bits wide on a 32-bit Linux, where the casts widen.
+#[allow(clippy::unnecessary_cast)]
+fn boot_clock_ms() -> Option<i64> {
+    let mut at = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `at` is a valid `timespec` that the call fills, and the clock id is a constant of the system.
+    let read = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut at) };
+    (read == 0).then(|| {
+        (at.tv_sec as i64)
+            .saturating_mul(1_000)
+            .saturating_add(at.tv_nsec as i64 / 1_000_000)
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn boot_clock_ms() -> Option<i64> {
+    None
 }
 
 /// The routing task's burn prices and peak band: the model's two share tables, its 5-hour and its 7-day share per

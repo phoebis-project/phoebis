@@ -216,6 +216,9 @@ the first release, 0.1.0.
   the callback with the account's identity and refused the confirm that followed as expired. Where the upstream rejects
   such an exchange, the callback still answers `502` with the upstream's detail, and the pairing's session reads
   `expired`, where it read `failed`.
+- On a Linux host, a hold on an account's usage reads ends on time behind a suspend of the host. The release 0.2.0 ran
+  the hold on a clock that stops while the host is suspended, so a hold that was running at a suspend ended later by the
+  time that the host slept.
 
 ## 0.2.0
 
