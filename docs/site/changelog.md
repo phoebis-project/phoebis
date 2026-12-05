@@ -279,7 +279,8 @@ the only way back to 0.1.0.
 - The turn that confirms a compaction carries no previous size and counts no expiry between turns.
 - A pin keeps the cache TTL of the request that last refreshed it, so a helper call behind a turn no longer shortens it.
 - The routing log's event for an expired warm prefix is written when the entry's cache lifetime ends, where it waited
-  for the pool's affinity TTL before. An entry that the cache never confirmed writes no such event.
+  for the pool's affinity TTL before. An entry that the cache never confirmed writes no such event, and neither does a
+  warm entry that a report of another cache lane overwrites, where 0.1.0 wrote one at the pool's affinity TTL.
 - The routing log's event for an expired warm prefix names when its entry was written, as `written_at` on its `deepest`.
 - The probe counts of the analytics routes and of the Cache warming overview answer `unsent_failed`, the failed probes
   that the router refused before any attempt.

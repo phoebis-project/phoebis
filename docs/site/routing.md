@@ -390,7 +390,7 @@ no tier. A static tier the response read from and a tier it only read keep their
 markers at both TTLs keeps each marker's. The router keeps an entry until the pool's affinity TTL has passed since its
 last write, or until its account leaves. The routing log's `warm_prefix_expired` event marks the end of the entry's own
 cache lifetime, which can come well before that, or the entry's removal where the pool's affinity TTL or its account
-ends first.
+ends first. A warm entry that a report of another cache lane, key or account overwrites writes no such event.
 
 The eligible set starts from every account that can serve the canonical model: enabled, paired or keyed, `ready` or
 `funding_required` past its retry instant, off cooldown, and not already tried by this request. A request sent fast is
