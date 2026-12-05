@@ -1804,7 +1804,7 @@ async fn a_compaction_leaves_the_armed_recipe_its_retained_bytes_and_its_reason_
 }
 
 /// A compaction that fails or is canceled leaves the old context the live one: after its selection on another account
-/// than the recipe's, its head and its usage, the recipe, its schedule, its account and the probe it paid for stand as
+/// than the recipe's, its head and its usage, the recipe, its schedule, its account and the probes it paid for stand as
 /// they stood before the compaction, nothing settled, and the schedule resumes on that recipe. A probe in flight
 /// across the compaction lands its result beside the probe that stood unanswered, and main's idle window still counts
 /// from the turn before it.
