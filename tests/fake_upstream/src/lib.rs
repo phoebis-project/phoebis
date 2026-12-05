@@ -1,6 +1,7 @@
 //! Loopback HTTP(S) upstream double: records every request verbatim and answers per configured rule, terminating
 //! TLS for the `api.anthropic.com` / `platform.claude.com` SNI, for the SANs `start_tls_for` is given, or
-//! speaking plain HTTP via `start_plain`.
+//! speaking plain HTTP via `start_plain`. A request that carries both `Content-Length` and the chunked coding is
+//! neither recorded nor answered by a rule: the double answers it `400` and closes the connection.
 
 mod capture;
 
@@ -833,7 +834,7 @@ async fn serve_requests<S: AsyncRead + AsyncWrite + Unpin>(
         };
         let recorded = match read {
             Ok(Some(r)) => r,
-            Ok(None) => return, // the peer closed cleanly between requests
+            Ok(None) => return, // the peer closed cleanly between requests, or the double refused the head
             Err(_) => return,   // a malformed or truncated head leaves nothing to answer
         };
         in_request.store(true, Ordering::SeqCst);
@@ -1043,7 +1044,7 @@ const MAX_HEAD: usize = 64 * 1024;
 
 /// Reimplemented rather than reusing `phoebis_transport::response`'s head-and-framing logic: the fake exists to check
 /// the transport crate's behavior, so it must not share the code under test.
-async fn read_request<S: AsyncRead + Unpin>(
+async fn read_request<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     buf: &mut BytesMut,
     connection: u64,
@@ -1075,12 +1076,22 @@ async fn read_request<S: AsyncRead + Unpin>(
                     .iter()
                     .find(|(n, _)| n.eq_ignore_ascii_case("content-length"))
                     .and_then(|(_, v)| v.trim().parse::<usize>().ok());
-                // A declared length wins, so a head carrying both is read the way the framing rules say.
-                let chunked = content_length.is_none()
-                    && headers.iter().any(|(n, v)| {
-                        n.eq_ignore_ascii_case("transfer-encoding")
-                            && v.to_ascii_lowercase().contains("chunked")
-                    });
+                let chunked = headers.iter().any(|(n, v)| {
+                    n.eq_ignore_ascii_case("transfer-encoding")
+                        && v.to_ascii_lowercase().contains("chunked")
+                });
+                // RFC 9112 section 6.3 has the chunked coding override a `Content-Length` and calls a message with
+                // both an error, and section 6.1 lets a server reject such a request and makes it close the
+                // connection behind its answer. A real upstream can read the chunked coding instead, but the double
+                // refuses, so a router that writes both framings fails its suite.
+                if chunked
+                    && headers
+                        .iter()
+                        .any(|(n, _)| n.eq_ignore_ascii_case("content-length"))
+                {
+                    write_json(stream, 400, Vec::new(), Vec::new()).await?;
+                    return Ok(None);
+                }
                 break (line, headers, content_length, chunked, n);
             }
             httparse::Status::Partial => {
