@@ -429,11 +429,11 @@ fn tagged(der: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
         .map(|(_, contents, rest)| (contents, rest))
 }
 
-/// The critical flag and the value of the extension `id` in the certificate `der`, `None` for a certificate without
-/// it or with a length the walk cannot follow. BoringSSL's binding offers no read of the name constraint, so the walk
-/// reads the certificate's encoding, and the basic constraints and the key usage take the same walk. A name constraint
-/// with the same subtrees in the same order has one DER form, so a compare of its value hangs on no default of the
-/// library that wrote it.
+/// The critical flag and the value of the extension `id` in the certificate `der`, `None` for a certificate without it
+/// or with a length the walk cannot follow. BoringSSL's binding offers no read of the name constraint, so the walk
+/// reads the certificate's encoding, and the basic constraints and the key usage take the same walk, so one reader
+/// finds each extension that the read checks. A name constraint with the same subtrees in the same order has one DER
+/// form, so a compare of its value hangs on no default of the library that wrote it.
 fn extension<'a>(der: &'a [u8], id: &[u8]) -> Option<(bool, &'a [u8])> {
     /// The context tag 3 of the certificate's body, which holds its extensions.
     const EXTENSIONS: u8 = 0xa3;
