@@ -53,7 +53,8 @@ phoebis-ledger = { path = "../ledger" }
 phoebis-profile = { path = "../profile", features = ["test-support"] }
 # An integration test builds the library without `cfg(test)`, so the counter it reads needs the feature on.
 phoebis-relay = { path = ".", features = ["debug-hooks"] }
-# The router task's report hold, which the conversation climb's wait tests park a report behind.
+# The router task's loop park and its stamp of a window over the projection test's ceiling, which the in-flight
+# and credit token cases call.
 phoebis-routing = { path = "../routing", features = ["debug-hooks"] }
 phoebis-store = { path = "../store", features = ["debug-hooks", "test-support"] }
 reqwest = { workspace = true }

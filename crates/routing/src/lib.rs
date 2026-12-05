@@ -59,6 +59,8 @@ pub use state::{
     MAX_BUCKETS_PER_ACCOUNT, OUTPUT_TOKENS_BUCKET, REQUESTS_BUCKET, SEVEN_DAY, SEVEN_DAY_FABLE,
     WEEK_MS,
 };
+#[cfg(any(test, feature = "debug-hooks"))]
+pub use task::LoopPark;
 pub use task::{
     credits_from_usage, same_reset, sample_from_usage, saturating_ms, spawn, under_account_reason,
     whole_points, AccountProjection, AccountSlowDown, BandWeight, BurnRates, LoadCounts,
@@ -68,8 +70,6 @@ pub use task::{
     PIN_EXPIRED, PIN_MIGRATED, RESET_SLACK_MS, SPENT_MARGIN, UNATTRIBUTED_POOL, WINDOW_DROP_POINTS,
     WRITER_DEPTH,
 };
-#[cfg(any(test, feature = "debug-hooks"))]
-pub use task::{LoopPark, ReportHold};
 pub use windows::{
     account_window_id, model_week, window_for, window_length_ms, SEVEN_DAY_OVERAGE_INCLUDED,
 };

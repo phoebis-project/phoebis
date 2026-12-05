@@ -1457,23 +1457,19 @@ impl InFlight {
     /// The slot is read, not reserved: the caller's next selection charges it, or finds that another request's
     /// selection already did.
     pub async fn wait_for_slot(&self, account_id: &str, cap: u32, deadline: Instant) -> bool {
-        wait_until(
-            &self.0.freed,
-            Some(deadline),
-            || self.account(account_id) < cap,
-            || {},
-        )
+        wait_until(&self.0.freed, Some(deadline), || {
+            self.account(account_id) < cap
+        })
         .await
     }
 }
 
 /// Resolves true once `ready` reads true, else at `deadline` with its last read. `None` waits with no timer, for a
-/// runtime that may not drive one. `on_wait` runs after each read that found it false, before the wait.
+/// runtime that may not drive one.
 pub async fn wait_until(
     notify: &Notify,
     deadline: Option<Instant>,
     ready: impl Fn() -> bool,
-    on_wait: impl Fn(),
 ) -> bool {
     loop {
         // Registered before `ready` is read, so a wake landing between the read and the wait still wakes this
@@ -1484,7 +1480,6 @@ pub async fn wait_until(
         if ready() {
             return true;
         }
-        on_wait();
         match deadline {
             Some(deadline) => {
                 if tokio::time::timeout_at(deadline, woken).await.is_err() {

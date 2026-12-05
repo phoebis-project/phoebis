@@ -1350,16 +1350,8 @@ enum Command {
     /// The sequence number an affinity report took at enqueue, `None` for every other report.
     Report(Report, Option<u64>),
     #[cfg(any(test, feature = "debug-hooks"))]
-    HoldReports {
-        reply: oneshot::Sender<()>,
-    },
-    #[cfg(any(test, feature = "debug-hooks"))]
     Park {
         release: oneshot::Receiver<()>,
-        reply: oneshot::Sender<()>,
-    },
-    #[cfg(any(test, feature = "debug-hooks"))]
-    ReleaseReports {
         reply: oneshot::Sender<()>,
     },
     #[cfg(any(test, feature = "debug-hooks"))]
@@ -1429,9 +1421,6 @@ struct ReportSequence {
     next: Mutex<u64>,
     applied: AtomicU64,
     applied_notify: Notify,
-    /// Notified when a wait registers on a sequence `applied` has not reached; read by `ReportHold::waiter`.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    waiter_registered: Notify,
 }
 
 impl ReportSequence {
@@ -1904,15 +1893,9 @@ impl RouterHandle {
 
     /// Resolves true once the task has applied the report numbered `seq`, false at `deadline`.
     pub async fn wait_for_report(&self, seq: u64, deadline: Instant) -> bool {
-        wait_until(
-            &self.reports.applied_notify,
-            Some(deadline),
-            || self.applied_report() >= seq,
-            || {
-                #[cfg(any(test, feature = "debug-hooks"))]
-                self.reports.waiter_registered.notify_one();
-            },
-        )
+        wait_until(&self.reports.applied_notify, Some(deadline), || {
+            self.applied_report() >= seq
+        })
         .await
     }
 
@@ -2124,21 +2107,10 @@ impl RouterHandle {
 }
 
 /// Compiled only under the `debug-hooks` feature, which a dependent's dev-dependency turns on, so a release build
-/// carries no way to stall the task's reports, to put an event of its own on the task's broadcast or to stamp a
-/// window of the projection test.
+/// carries no way to park the task's loop, to put an event of its own on the task's broadcast or to stamp a window of
+/// the projection test.
 #[cfg(any(test, feature = "debug-hooks"))]
 impl RouterHandle {
-    /// Answers once the task parks every affinity report it receives, unapplied and with the watermark behind
-    /// it, until the hold is released; every other command is served as usual.
-    pub async fn hold_reports(&self) -> ReportHold {
-        self.ask(|reply| Command::HoldReports { reply })
-            .await
-            .expect("the router task is running");
-        ReportHold {
-            handle: self.clone(),
-        }
-    }
-
     /// Stamps `window` of the projection test on the account as over the ceiling since `at` under the reading's
     /// `reset`, as `RoutingState::stamp_projection_over` does, answering once the task has the stamp, so a selection
     /// sent after it reads it.
@@ -2199,28 +2171,6 @@ impl Drop for LoopPark {
     }
 }
 
-/// The task's affinity reports parked from `RouterHandle::hold_reports` until `release`.
-#[cfg(any(test, feature = "debug-hooks"))]
-pub struct ReportHold {
-    handle: RouterHandle,
-}
-
-#[cfg(any(test, feature = "debug-hooks"))]
-impl ReportHold {
-    /// Resolves once a `wait_for_report` has registered on a sequence the watermark has not reached.
-    pub async fn waiter(&self) {
-        self.handle.reports.waiter_registered.notified().await;
-    }
-
-    /// Applies the parked reports in their order, publishes the watermark, and answers once that is done.
-    pub async fn release(self) {
-        self.handle
-            .ask(|reply| Command::ReleaseReports { reply })
-            .await
-            .expect("the router task is running");
-    }
-}
-
 impl ConversationLookup for RouterHandle {
     /// The snapshot's own incarnation reading, so a stale conversation never outlives the account it named.
     fn conversation(&self, query: &ConversationQuery<'_>) -> Option<ConversationMatch> {
@@ -2263,9 +2213,6 @@ struct Task {
     purge_held: bool,
     /// Whether a purge ran since the start: the first one announces the restored state again.
     purged: bool,
-    /// The affinity reports a test's hold keeps unapplied, in queue order; `None` while no hold is on.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    parked: Option<Vec<(Report, u64)>>,
     pending: Pending,
     /// The weekly falls a head or a poll showed, per account and window, each waiting for the answer of the account's
     /// profile read or for `DROP_WAIT_MS`, which a later poll under the same reset reads in place of the stored
@@ -2436,8 +2383,6 @@ pub fn spawn(
         handle_tx: tx.downgrade(),
         invalidated: HashMap::new(),
         load_waiters: None,
-        #[cfg(any(test, feature = "debug-hooks"))]
-        parked: None,
         purge_held,
         purged: false,
         pending,
@@ -2468,9 +2413,6 @@ pub fn spawn(
                     Some(Command::Shutdown { reply }) => {
                         // Nothing queued behind the shutdown is served: the handles that sent it are done.
                         close_mailbox(&task.pending, &mut rx);
-                        // A held report lands with the drain like any other, ahead of the ones queued after it.
-                        #[cfg(any(test, feature = "debug-hooks"))]
-                        task.release_reports();
                         while let Some(command) = rx.recv().await {
                             if matches!(
                                 command,
@@ -3902,16 +3844,6 @@ impl Task {
             }
             Command::StateMoved { rows } => self.state_moved(rows),
             #[cfg(any(test, feature = "debug-hooks"))]
-            Command::HoldReports { reply } => {
-                self.parked.get_or_insert_with(Vec::new);
-                let _ = reply.send(());
-            }
-            #[cfg(any(test, feature = "debug-hooks"))]
-            Command::ReleaseReports { reply } => {
-                self.release_reports();
-                let _ = reply.send(());
-            }
-            #[cfg(any(test, feature = "debug-hooks"))]
             Command::Park { release, reply } => {
                 let _ = reply.send(());
                 // Awaited inside the loop, so no command is taken until the guard drops.
@@ -4224,11 +4156,6 @@ impl Task {
     /// Applies the report, then for an affinity report publishes its number: a report `moved_past` passes over
     /// is drained the same, so a waiter on it never waits out its bound.
     fn numbered_report(&mut self, report: Report, seq: Option<u64>) {
-        #[cfg(any(test, feature = "debug-hooks"))]
-        if let (Some(parked), Some(seq)) = (self.parked.as_mut(), seq) {
-            parked.push((report, seq));
-            return;
-        }
         self.report(report);
         if let Some(seq) = seq {
             self.reports.publish(seq);
@@ -4250,14 +4177,6 @@ impl Task {
     fn final_drain(&mut self) {
         for report in take_final(&self.pending).into_values() {
             self.report(report);
-        }
-    }
-
-    #[cfg(any(test, feature = "debug-hooks"))]
-    fn release_reports(&mut self) {
-        for (report, seq) in self.parked.take().unwrap_or_default() {
-            self.report(report);
-            self.reports.publish(seq);
         }
     }
 

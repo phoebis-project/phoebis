@@ -9931,21 +9931,21 @@ async fn an_affinity_report_takes_a_sequence_at_enqueue_and_the_wait_sees_it_app
     assert!(handle.wait_for_report(2, deadline).await);
     assert_eq!(handle.applied_report(), 2);
 
-    let hold = handle.hold_reports().await;
+    let park = handle.park_loop().await;
     assert_eq!(
         handle
             .report(Report::Affinity(affinity_report(&handle, "a", 2_000)))
             .await,
         Some(3)
     );
-    // A query queues behind the report, so its answer proves the task reached the report and parked it.
-    handle.pins().await.unwrap();
     assert_eq!(
         handle.applied_report(),
         2,
-        "the held report stays unapplied while the task serves the commands behind it"
+        "the queued report stays unapplied while the loop is parked"
     );
-    hold.release().await;
+    drop(park);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    assert!(handle.wait_for_report(3, deadline).await);
     assert_eq!(handle.applied_report(), 3);
 
     // The bound reads tokio's clock, paused from here so the wait ends at its deadline whatever the host's load.
