@@ -650,6 +650,7 @@ impl LedgerDb {
         .await
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn insert_samples(
         &self,
         quota: &[QuotaSampleRecord],
