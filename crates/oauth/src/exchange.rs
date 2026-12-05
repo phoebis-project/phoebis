@@ -269,6 +269,13 @@ pub fn parse_token_response(body: &[u8]) -> Result<TokenResponse, OauthError> {
     if raw.access_token.is_empty() {
         return Err(OauthError::Malformed("empty access token".into()));
     }
+    // The access token goes out in a header line of each request under the account, where a line break would split
+    // the head, and no working token holds a control byte. The refresh token goes out in a body and in no header.
+    if raw.access_token.bytes().any(|b| b.is_ascii_control()) {
+        return Err(OauthError::Malformed(
+            "the access token holds a control character".into(),
+        ));
+    }
     // A non-positive lifetime would make the bundle expire the moment it is stored, so every acquire would
     // rotate again; that is a broken response, not a token.
     if raw.expires_in <= 0 {
@@ -381,6 +388,15 @@ mod tests {
     #[test]
     fn a_non_positive_lifetime_is_not_a_token() {
         let body = br#"{"access_token":"a","expires_in":0}"#;
+        assert!(matches!(
+            parse_token_response(body),
+            Err(OauthError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn an_access_token_that_holds_a_line_feed_is_malformed() {
+        let body = br#"{"access_token":"a\nb","expires_in":3600}"#;
         assert!(matches!(
             parse_token_response(body),
             Err(OauthError::Malformed(_))

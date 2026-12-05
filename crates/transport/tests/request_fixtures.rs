@@ -124,3 +124,63 @@ async fn every_write_failure_reports_the_progress_it_reached() {
         .await
         .expect("a healthy writer succeeds");
 }
+
+#[tokio::test]
+async fn a_head_that_would_split_is_refused_with_nothing_written() {
+    let request = |name: &str, value: &str| RawRequest {
+        method: "GET",
+        target: "/v1/models".into(),
+        headers: vec![
+            ("Host".into(), "api.anthropic.com".into()),
+            (name.into(), value.into()),
+        ],
+        body: Bytes::new(),
+    };
+    for (name, value) in [
+        ("x-api-key", "key-part\rkey-tail"),
+        ("x-api-key", "key-part\nkey-tail"),
+        ("x-api-key", "key-part\0key-tail"),
+        ("x-api\nkey", "key-part"),
+    ] {
+        let mut w = Budget::new(usize::MAX, false);
+        let err = write_request(&mut w, &request(name, value), None)
+            .await
+            .expect_err("a head that would split is refused");
+        assert_eq!(err.progress, WriteProgress::Unsent, "{name:?}: {value:?}");
+        assert!(
+            w.taken.is_empty(),
+            "nothing is written for {name:?}: {value:?}"
+        );
+    }
+    let mut w = Budget::new(usize::MAX, false);
+    let err = write_request(&mut w, &request("x-api-key", "key-part\nkey-tail"), None)
+        .await
+        .expect_err("a value with a line feed is refused");
+    let text = err.error.to_string();
+    assert!(text.contains("x-api-key"), "{text}");
+    assert!(
+        !text.contains("key-part") && !text.contains("key-tail"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn a_head_whose_value_holds_a_tab_is_written() {
+    let req = RawRequest {
+        method: "GET",
+        target: "/v1/models".into(),
+        headers: vec![
+            ("Host".into(), "api.anthropic.com".into()),
+            ("x-api-key".into(), "key-part\tkey-tail".into()),
+        ],
+        body: Bytes::new(),
+    };
+    let mut w = Budget::new(usize::MAX, false);
+    write_request(&mut w, &req, None)
+        .await
+        .expect("a tab is written as given");
+    assert_eq!(
+        w.taken,
+        b"GET /v1/models HTTP/1.1\r\nHost: api.anthropic.com\r\nx-api-key: key-part\tkey-tail\r\n\r\n"
+    );
+}

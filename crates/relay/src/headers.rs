@@ -352,7 +352,8 @@ fn sent_lines<'a>(
     }
 }
 
-/// The header an account of `kind` presents `secret` in, spelled once for the messages and the models requests.
+/// The header an account of `kind` presents `secret` in, spelled once for the messages and the models requests. The
+/// secret's bytes are checked where the secret enters and where the head is written.
 pub(crate) fn credential_header(kind: AccountKind, secret: &Secret) -> (String, String) {
     match kind {
         AccountKind::ApiKey => ("x-api-key".into(), secret.expose().into()),

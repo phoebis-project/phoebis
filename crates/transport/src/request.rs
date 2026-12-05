@@ -60,11 +60,26 @@ pub fn serialize_head(req: &RawRequest) -> Vec<u8> {
     out
 }
 
+/// A header name or value that holds CR, LF or NUL is refused ahead of the first byte: it would split the head. Each
+/// other byte is written as given.
 pub async fn write_request<W: AsyncWrite + Unpin>(
     w: &mut W,
     req: &RawRequest,
     progress: Option<&ProgressCell>,
 ) -> Result<(), WriteFailure> {
+    if let Some((name, _)) = req
+        .headers
+        .iter()
+        .find(|(name, value)| splits_head(name) || splits_head(value))
+    {
+        return Err(WriteFailure {
+            progress: WriteProgress::Unsent,
+            error: std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("the header {name} holds a line break or a NUL byte"),
+            ),
+        });
+    }
     // One buffer for the head and the body, offered to the writer whole, at the cost of one copy of a body the
     // request limit bounds: no write is issued for the head alone.
     let mut wire = serialize_head(req);
@@ -87,6 +102,10 @@ pub async fn write_request<W: AsyncWrite + Unpin>(
         });
     }
     Ok(())
+}
+
+fn splits_head(text: &str) -> bool {
+    text.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
 }
 
 pub fn parse_head(raw: &[u8]) -> Result<(String, Vec<(String, String)>), TransportError> {

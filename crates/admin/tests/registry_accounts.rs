@@ -101,6 +101,33 @@ async fn creating_an_api_key_account_verifies_it_and_a_rejected_key_is_refused()
 }
 
 #[tokio::test]
+async fn a_create_whose_secret_holds_a_line_break_answers_400() {
+    let (app, _up) = common::admin_app().await;
+    let cookie = login(&app, "admin-secret").await;
+    let refused = post(
+        &app,
+        "/admin/accounts",
+        r#"{"id":"split","kind":"api_key","label":"Split","secret":"sk-ant-api03-A\r\nB"}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(refused.status(), 400);
+    assert_eq!(
+        json(refused).await["error"].as_str(),
+        Some("secret holds a control character")
+    );
+    let listed = json(get(&app, "/admin/accounts", Some(&cookie)).await).await;
+    assert!(
+        listed["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["id"] != "split"),
+        "the refused create left no row"
+    );
+}
+
+#[tokio::test]
 async fn a_creation_whose_key_check_fails_at_the_endpoint_is_refused_and_leaves_no_row() {
     let (app, up) = common::admin_app().await;
     let cookie = login(&app, "admin-secret").await;
@@ -239,6 +266,34 @@ async fn a_replacement_whose_key_check_fails_at_the_endpoint_leaves_the_stored_k
             .iter()
             .any(|(n, v)| n == "x-api-key" && v == "sk-ant-api03-DOWN"),
         "discovery ran with the staged secret"
+    );
+}
+
+#[tokio::test]
+async fn a_patch_whose_secret_holds_a_line_break_answers_400() {
+    let (app, _up, store, _router) = common::admin_parts().await;
+    let cookie = login(&app, "admin-secret").await;
+    let refused = patch(
+        &app,
+        "/admin/accounts/direct",
+        r#"{"secret":"sk-ant-api03-A\r\nB"}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(refused.status(), 400);
+    assert_eq!(
+        json(refused).await["error"].as_str(),
+        Some("secret holds a control character")
+    );
+    assert_eq!(
+        store
+            .api_key_credential("direct")
+            .unwrap()
+            .unwrap()
+            .0
+            .expose(),
+        common::API_KEY,
+        "the stored key is still the live one"
     );
 }
 

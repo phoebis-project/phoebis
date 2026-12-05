@@ -124,6 +124,21 @@ fn valid_slug(id: &str) -> bool {
             .all(|(i, b)| b.is_ascii_lowercase() || b.is_ascii_digit() || (b == b'-' && i > 0))
 }
 
+/// The secret of a create or a patch. A key holds no control byte, and a line break in one would split the head of
+/// each request that presents it, so the refusal names the cause where the operator pastes the key.
+// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
+// pointer chase and nothing else.
+#[allow(clippy::result_large_err)]
+fn checked_secret(value: &str) -> Result<Secret, Response> {
+    if value.bytes().any(|b| b.is_ascii_control()) {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "secret holds a control character",
+        ));
+    }
+    Ok(Secret::new(value))
+}
+
 /// Create an account.
 ///
 /// The console pairs an OAuth account through `POST /admin/oauth/sessions` with `new` and never calls this route
@@ -136,7 +151,7 @@ fn valid_slug(id: &str) -> bool {
     request_body(content = CreateAccountInput, content_type = "application/json"),
     responses(
         (status = 201, description = "The account's fields, the same shape `GET /admin/accounts/{id}` answers.", body = crate::routes::Account),
-        (status = 400, description = "- `body must be a JSON object`\n- `body must carry id, kind, and label`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `label is at most 256 bytes`\n- `kind must be oauth or api_key`\n- `an oauth account is paired, not keyed`\n- `an api_key account needs a secret`\n- `credential rejected by the upstream`", body = ErrorBody, example = json!({"error": "body must carry id, kind, and label"})),
+        (status = 400, description = "- `body must be a JSON object`\n- `body must carry id, kind, and label`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `label is at most 256 bytes`\n- `kind must be oauth or api_key`\n- `an oauth account is paired, not keyed`\n- `an api_key account needs a secret`\n- `secret holds a control character`\n- `credential rejected by the upstream`", body = ErrorBody, example = json!({"error": "body must carry id, kind, and label"})),
         (status = 404, description = "`account not found`: the row left between the create and its read-back.", body = ErrorBody, example = json!({"error": "account not found"})),
         (status = 409, description = "`an account with this id exists`", body = ErrorBody, example = json!({"error": "an account with this id exists"})),
         (status = 500, response = StorageFailure),
@@ -197,7 +212,10 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         },
         state_cause: StateCause::Operator,
     };
-    let secret = input.secret.map(|s| Secret::new(&s));
+    let secret = match input.secret.as_deref().map(checked_secret).transpose() {
+        Ok(secret) => secret,
+        Err(refusal) => return refusal,
+    };
     // The key is verified before the row exists, so a refused creation leaves nothing behind.
     if let Some(secret) = &secret {
         if let Err(refusal) = verify_staged(&state, &row, secret).await {
@@ -272,7 +290,7 @@ async fn verify_staged(
     request_body(content = PatchAccountInput, content_type = "application/json"),
     responses(
         (status = 200, description = "The account's fields, the same shape as `GET /admin/accounts/{id}`.", body = crate::routes::Account),
-        (status = 400, description = "- `body must be a JSON object`\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n- `label is at most 256 bytes`\n- `only an api_key account has a secret`\n- `only an oauth account is canceled`\n- `subscription_ends_at needs canceled`\n- `canceled needs subscription_ends_at`\n- `credential rejected by the upstream`", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = "- `body must be a JSON object`\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n- `label is at most 256 bytes`\n- `only an api_key account has a secret`\n- `only an oauth account is canceled`\n- `subscription_ends_at needs canceled`\n- `canceled needs subscription_ends_at`\n- `secret holds a control character`\n- `credential rejected by the upstream`", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "`account not found`", body = ErrorBody, example = json!({"error": "account not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
@@ -363,7 +381,10 @@ pub(crate) async fn patch(
         Err(error) => return store_failure(error),
     };
     let label = input.label.as_deref().unwrap_or(&row.label);
-    let secret = input.secret.as_deref().map(Secret::new);
+    let secret = match input.secret.as_deref().map(checked_secret).transpose() {
+        Ok(secret) => secret,
+        Err(refusal) => return refusal,
+    };
     if let Some(secret) = &secret {
         // Staged, never written: the row the store holds is untouched until discovery has passed, and the
         // verification below has to see what the patch would land, not what is stored now.

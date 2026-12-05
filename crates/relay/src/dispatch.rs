@@ -22,7 +22,8 @@ pub(crate) const UPSTREAM_AUTHORITY: &str = phoebis_store::INFERENCE_HOST;
 
 /// The wait before the one retry of a request whose connection could not be opened: it gives a listener that
 /// refused, or a handshake that failed, a moment to come back. A reused connection that died on the write is retried
-/// at once, because the host answered on it a moment before.
+/// at once, because the host answered on it a moment before, and so is a head that the transport refused ahead of its
+/// first byte.
 pub(crate) const CONNECT_RETRY_WAIT: Duration = Duration::from_secs(1);
 
 pub(crate) struct Sent<C> {
@@ -46,7 +47,8 @@ pub(crate) enum AttemptFailure {
     Unresolved,
     /// The request was never written whole into a live connection, so nothing upstream can have acted on it.
     /// `connect` says no connection was opened at all (the checkout's error, the handshake's error or the connect
-    /// bound's expiry), as against a checked-out connection that died on the write.
+    /// bound's expiry), as against a checked-out connection that died on the write or a head that the transport
+    /// refused ahead of its first byte.
     #[error("the request never reached the upstream: {detail}")]
     Unsent { detail: String, connect: bool },
 }
