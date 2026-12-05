@@ -231,11 +231,11 @@ the first release, 0.1.0.
   where the registry holds one account. The releases 0.1.0 and 0.2.0 wrote the field `account` on that line for a
   registry of one account. A log filter that picks that line by the field picks it by its text instead.
 - A request no longer goes upstream with the token of another sign-in than the one that the router placed it on: a
-  request to the model goes to another account, and a claude.ai feature call is refused with `403` as for an account
-  that is not ready. In the releases 0.1.0 and 0.2.0 a request took the token of the sign-in that replaced its own where
-  a disconnect and a new pairing, or a delete and a create under the same id, landed between the request's placement and
-  its token, and the request then spent the allowance of the replacing sign-in where the router had not yet loaded the
-  change.
+  request to the model goes to another account, and a claude.ai feature call is refused as for an account that is not
+  ready or whose refresh failed. In the releases 0.1.0 and 0.2.0 a request took the token of the sign-in that replaced
+  its own where a disconnect and a new pairing, or a delete and a create under the same id, landed between the request's
+  placement and its token, and the request then spent the allowance of the replacing sign-in where the router had not
+  yet loaded the change.
 - Where the refresh that finds out that an account has to be paired again ran for a request of the account's earlier
   sign-in, the router stops placing requests on the account at once. The release 0.2.0 marked the account in the
   registry there and kept placing requests on it, none of which the account served, until the router next loaded its
