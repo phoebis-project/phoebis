@@ -367,10 +367,12 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * the 7-day window. A null reservation, a missing 7-day window, one with no projection and one whose reset has passed,
  * which reads a room of 1, fire nothing. The router waits before each round, and the preview reads no wait.
  *
- * The preview parts from the router's record in two places. A round whose walked pins that burn are each warm under
+ * The preview parts from the router's record in three places. A round whose walked pins that burn are each warm under
  * `never` reads `warm`, where the record reads `unpriced`. A target of zero or less reads no word, where the record
- * reads `standing` for a pin under a standing mark. A pin whose move cost reads null prices at 0 in the pick, as the
- * router's pick prices it.
+ * reads `standing` for a pin under a standing mark. A slowed member's burns divide by the entry's served speed, which
+ * the router folds one step of its average further behind the read whose stretch figure it stores, so it stands one
+ * step of the average away from the speed under the served figure. A pin whose move cost reads null prices at 0 in the
+ * pick, as the router's pick prices it.
  */
 export function shedPreview(
   pool: Pick<Pool, 'burnAverageSeconds' | 'fableReservationShedding' | 'fiveHourCeiling' | 'loadShedding' | 'shedCap' | 'slowDown' | 'slowDownStretchSeconds' | 'strategy' | 'warmSessions' | 'weeklyCeiling' | 'windDownMinutes'> & {
