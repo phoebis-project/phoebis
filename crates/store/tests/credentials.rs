@@ -1,6 +1,7 @@
 use phoebis_store::{
     crypto, AccountKind, AccountRow, AccountState, AttemptOutcome, Identity, NewBundle,
-    OutcomeWord, RefreshAttempt, Secret, StateCause, StorageKey, Store, StoreError,
+    OutcomeWord, RefreshAttempt, RefreshReadError, Secret, StateCause, StorageKey, Store,
+    StoreError,
 };
 use serde_json::json;
 
@@ -621,7 +622,10 @@ fn a_refresh_read_whose_row_declines_reads_no_credential() {
     assert!(
         matches!(
             store.read_for_refresh("a", |_| true, |_| true),
-            Err(StoreError::Crypto)
+            Err(RefreshReadError {
+                error: StoreError::Crypto,
+                ..
+            })
         ),
         "a row that lets the refresh go on reads the credential"
     );

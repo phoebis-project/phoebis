@@ -1576,6 +1576,49 @@ async fn an_acquisition_whose_row_was_replaced_under_it_takes_no_token_of_the_re
 }
 
 #[tokio::test]
+async fn a_refresh_read_that_fails_on_the_replacing_row_answers_stale_to_the_earlier_sign_in() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let (mgr, store, up) = manager_on_file(vec![], now.clone(), &path).await;
+    store
+        .commit_credentials(
+            "a",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new("at-1"),
+                refresh_token: Some(Secret::new("rt")),
+                issued_at: 1_000_000,
+                expires_at: 4_600_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
+    let first = store.account("a").unwrap().unwrap();
+    // An hour from its expiry the token stands past its margin of five minutes, so the call caches it with no refresh.
+    mgr.acquire_for(&first, None).await.unwrap();
+    // A minute from its expiry the cached token stands inside its margin, so the next call refreshes it.
+    now.store(4_540_000, Ordering::SeqCst);
+    // No invalidate follows, as for a caller whose cache hit came ahead of the pairing's invalidate.
+    sign_in_again(&store, "rt2");
+    // Bytes that the key does not open, so the refresh read fails behind its read of the replacing row.
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute(
+        "UPDATE credentials SET sealed = zeroblob(length(sealed)) WHERE account_id = 'a'",
+        [],
+    )
+    .unwrap();
+    drop(raw);
+    let answer = mgr.acquire_for(&first, None).await;
+    assert!(matches!(answer, Err(AcquireError::Stale)), "{answer:?}");
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_reauth_verdict_from_a_previous_incarnation_is_dropped() {
     let now = Arc::new(AtomicI64::new(1_000_000));
     let rule = Rule {

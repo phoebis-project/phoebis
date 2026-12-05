@@ -184,7 +184,7 @@ pub use backup::{snapshot, BackupError, RETRY_PAUSE};
 pub use credentials::{
     AttemptOutcome, CredentialBundle, CredentialMetadata, CredentialStanding, LastAttempt,
     NewBundle, OutcomeWord, PendingAttempt, RefreshAttempt, RefreshHistory, RefreshRead,
-    ResolvedAttempt, Secret, Settled,
+    RefreshReadError, ResolvedAttempt, Secret, Settled,
 };
 pub use engine_state::{
     keepalive_aad, CompanionAgentRow, CompanionSessionRow, EngineBatch, EngineState, FactsKey,

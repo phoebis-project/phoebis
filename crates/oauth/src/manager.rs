@@ -943,13 +943,16 @@ impl Inner {
         // sign-in can tell that the refresh was not its own.
         let read = read
             .map_err(|error| {
-                RefreshFailure::Unavailable(format!("the refresh read failed: {error}"))
+                (
+                    RefreshFailure::Unavailable(format!("the refresh read failed: {error}")),
+                    None,
+                )
             })
-            .and_then(|read| read.map_err(store_failure))
-            .and_then(|read| read.ok_or(RefreshFailure::Unpaired))
-            .map_err(|failure| Failed {
+            .and_then(|read| read.map_err(|error| (store_failure(error.error), error.sign_in)))
+            .and_then(|read| read.ok_or((RefreshFailure::Unpaired, None)))
+            .map_err(|(failure, sign_in)| Failed {
                 failure,
-                sign_in: held,
+                sign_in: sign_in.or(held),
             })?;
         let sign_in = Some(read.account.sign_in());
         self.refresh_row(read, epoch, observed_generation, held, backoff)

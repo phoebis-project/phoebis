@@ -294,6 +294,13 @@ pub struct RefreshRead {
     pub bundle: Option<CredentialBundle>,
 }
 
+/// A refresh read's failure, with the sign-in of the row that it read where the failure came behind that read.
+#[derive(Debug)]
+pub struct RefreshReadError {
+    pub error: StoreError,
+    pub sign_in: Option<(u64, u64)>,
+}
+
 impl LastAttempt {
     /// `None` for an attempt still in flight.
     pub fn settled(&self) -> Option<Settled> {
@@ -1098,10 +1105,16 @@ impl Store {
         account_id: &str,
         reads_bundle: impl FnOnce(&AccountRow) -> bool,
         open: impl FnOnce(&CredentialBundle) -> bool,
-    ) -> Result<Option<RefreshRead>, StoreError> {
+    ) -> Result<Option<RefreshRead>, RefreshReadError> {
+        let unread = |error: StoreError| RefreshReadError {
+            error,
+            sign_in: None,
+        };
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let Some(account) = account_in(&tx, account_id)? else {
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|error| unread(error.into()))?;
+        let Some(account) = account_in(&tx, account_id).map_err(unread)? else {
             return Ok(None);
         };
         if !reads_bundle(&account) {
@@ -1111,12 +1124,21 @@ impl Store {
                 bundle: None,
             }));
         }
-        let bundle = credentials_in(&tx, &self.key, account_id)?;
-        let attempt = match bundle.as_ref().filter(|&bundle| open(bundle)) {
-            Some(bundle) => open_attempt_in(&tx, &account, bundle, self.now_ms())?,
-            None => RefreshAttempt::Declined,
-        };
-        tx.commit()?;
+        // The statements behind the row's read share one map, so none of them answers a failure without the row's
+        // sign-in.
+        let behind_row = (|| -> Result<_, StoreError> {
+            let bundle = credentials_in(&tx, &self.key, account_id)?;
+            let attempt = match bundle.as_ref().filter(|&bundle| open(bundle)) {
+                Some(bundle) => open_attempt_in(&tx, &account, bundle, self.now_ms())?,
+                None => RefreshAttempt::Declined,
+            };
+            tx.commit()?;
+            Ok((attempt, bundle))
+        })();
+        let (attempt, bundle) = behind_row.map_err(|error| RefreshReadError {
+            error,
+            sign_in: Some(account.sign_in()),
+        })?;
         Ok(Some(RefreshRead {
             account,
             attempt,
