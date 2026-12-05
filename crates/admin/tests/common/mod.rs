@@ -187,35 +187,15 @@ pub async fn admin_parts_full_on(store: Arc<Store>, clock_cell: Arc<AtomicI64>) 
     full_from(app_with(None, ACCOUNT_UUID, false, Some((store, clock_cell))).await)
 }
 
-/// The full harness over a store the caller holds, its ledger's event mirror ticking every `event_poll` rather than
-/// the default's 5 s, so a wait for the mirror's copy of a registry write costs a tick of that length. The same
-/// interval paces the writer's revision poll, which lands pending budget rows, and the retry of a failed spend read on
-/// the ledger's clock, so a budget row a seed provokes lands on that cadence as well. Its router prices a pin's rewrite
-/// through the shipped cost model, as `admin_parts_full_on_equivalent` wires it, and its pricer answers `factor` for
-/// the Fable week through `SharePricer::with_week_factor`, where the default pricer answers none.
-pub async fn admin_parts_full_on_polled(
-    store: Arc<Store>,
-    clock_cell: Arc<AtomicI64>,
-    event_poll: Duration,
-    factor: f64,
-) -> Full {
-    full_on_equivalent(
-        store,
-        clock_cell,
-        PlanTables::shipped(),
-        LedgerConfig {
-            event_poll,
-            ..LedgerConfig::default()
-        },
-        Some(factor),
-        None,
-    )
-    .await
-}
-
-/// `admin_parts_full_on_polled` with its router's pricer also pricing a pin's burn per window through `rate`, the
-/// closure `SharePricer::with_rate` takes, where that harness's pricer prices no burn: the capture prices the pins its
-/// rate names, so a round can mark one and the slow-down can slow its account, and every other pin stays unpriced.
+/// The full harness over a store the caller holds, its ledger's event mirror ticking every `event_poll` rather than the
+/// default's 5 s, so a wait for the mirror's copy of a registry write costs a tick of that length. The same interval
+/// paces the writer's revision poll, which lands pending budget rows, and the retry of a failed spend read on the
+/// ledger's clock, so a budget row a seed provokes lands on that cadence as well. Its router prices a pin's rewrite
+/// through the shipped cost model, as `admin_parts_full_on_equivalent` wires it, its pricer answers `factor` for the
+/// Fable week through `SharePricer::with_week_factor`, and it prices a pin's burn through `rate`, the closure
+/// `SharePricer::with_rate` takes, which answers the share of a window that a burn consumes per second by window and
+/// model, with the entrypoint, the tier and the instant beside them. The default pricer answers no factor and prices no
+/// burn.
 pub async fn admin_parts_full_on_polled_rated(
     store: Arc<Store>,
     clock_cell: Arc<AtomicI64>,
@@ -273,7 +253,7 @@ pub async fn admin_parts_full_on_equivalent_with_week_factor(
 /// The closure `SharePricer::with_rate` takes, boxed for the one build below.
 type BurnRate = dyn Fn(&str, Option<&str>, &str, &str, &PinBurn, i64) -> Option<f64> + Send + Sync;
 
-/// The one build of `admin_parts_full_on_equivalent`, `admin_parts_full_on_polled` and
+/// The one build of `admin_parts_full_on_equivalent`, `admin_parts_full_on_equivalent_with_week_factor` and
 /// `admin_parts_full_on_polled_rated`. Its pricer wires the equivalent and the regimes of the revision in force at each
 /// call from `costs`, as the router's start wires `SharePricer::with_equivalent` and `SharePricer::with_regimes`,
 /// answers `factor` for the Fable week where one is given and prices a pin's burn through `rate` where one is given, so
