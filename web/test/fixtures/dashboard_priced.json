@@ -1,0 +1,270 @@
+{
+  "route": "GET /admin/dashboard",
+  "body": {
+    "requests_24h": 19,
+    "tokens_24h": 42700,
+    "tokens_cached_24h": 18000,
+    "cost_24h": 0.07972499999999999,
+    "billed_24h": 0.0178,
+    "equivalent_24h": 0.00044616666666666665,
+    "error_rate_24h": 0.10526315789473684,
+    "top_error_code": "upstream_502",
+    "refused_24h": 2,
+    "top_refusal_code": "guardrail_blocked",
+    "hourly": [
+      {
+        "at": 1791633600000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791637200000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791640800000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791644400000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791648000000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791651600000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791655200000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791658800000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791662400000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791666000000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791669600000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791673200000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791676800000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791680400000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791684000000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791687600000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791691200000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791694800000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791698400000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791702000000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791705600000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791709200000,
+        "billed": 0.0,
+        "cost": 0.017625000000000002,
+        "equivalent": 0.00015666666666666666,
+        "errors": 0,
+        "refused": 0,
+        "requests": 1,
+        "tokens": 1800
+      },
+      {
+        "at": 1791712800000,
+        "billed": 0.0,
+        "cost": 0.0,
+        "equivalent": 0.0,
+        "errors": 0,
+        "refused": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      {
+        "at": 1791716400000,
+        "billed": 0.0142,
+        "cost": 0.04834999999999999,
+        "equivalent": 0.0002225,
+        "errors": 1,
+        "refused": 2,
+        "requests": 14,
+        "tokens": 34400
+      },
+      {
+        "at": 1791720000000,
+        "billed": 0.0036,
+        "cost": 0.013749999999999998,
+        "equivalent": 0.000067,
+        "errors": 1,
+        "refused": 0,
+        "requests": 4,
+        "tokens": 6500
+      }
+    ],
+    "sessions": {
+      "active_pins": 8
+    }
+  }
+}

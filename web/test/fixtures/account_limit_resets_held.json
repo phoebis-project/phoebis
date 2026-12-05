@@ -1,0 +1,33 @@
+{
+  "route": "POST /admin/accounts/worn-plan/limit-resets/read",
+  "body": {
+    "error": "the account is waiting out a rate limit",
+    "limit_resets": {
+      "cooldown_until": null,
+      "eligible": true,
+      "fable_week_share": 0.12,
+      "grants": [
+        {
+          "blocking": [],
+          "clears": [
+            "seven_day_fable"
+          ],
+          "ends_at": 1796083200000,
+          "id": "rg-worn-1",
+          "kind": "weekly",
+          "label": "Launch reset",
+          "reason": "needs_limit",
+          "resets_left": 1,
+          "resets_total": 1,
+          "starts_at": 1790812800000,
+          "state": "blocked",
+          "used_at": null
+        }
+      ],
+      "ineligible_reason": null,
+      "left": 1,
+      "read_at": 1791721000000,
+      "revision": 4294967296
+    }
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "route": "GET /admin/requests/r-refused/decisions/1",
+  "body": {
+    "request_id": "r-refused",
+    "seq": 1,
+    "version": 3,
+    "request": {
+      "request_id": "r-refused",
+      "attempt": 1,
+      "seq": 1,
+      "at": 1791721000000,
+      "received_at": 1791721000000,
+      "key_id": "retired",
+      "key_generation": 1791721000000,
+      "pool_id": "",
+      "session_id": "s-r-refused",
+      "agent_id": "main",
+      "parent_agent_id": null,
+      "client_class": "claude_code",
+      "request_class": null,
+      "canonical_model": "claude-sonnet-5",
+      "lane": {
+        "speed": "standard",
+        "thinking": "none",
+        "effort": "-"
+      },
+      "flags": {
+        "fast": false,
+        "count": false,
+        "probe": false,
+        "portable": true,
+        "marker": false,
+        "context_compacted": false
+      },
+      "chain": {
+        "static_boundaries": 0,
+        "boundaries": 0,
+        "static_hash": false
+      },
+      "attempted": [],
+      "holds": [],
+      "registry_revision": 92,
+      "body_tokens": null
+    },
+    "pin": null,
+    "pin_reason": "not_looked_up",
+    "settings": null,
+    "candidates": [],
+    "walk": [
+      {
+        "step": "admission",
+        "verdict": "refused",
+        "facts": [
+          {
+            "key": "reason",
+            "value": "the key is not in the registry",
+            "account_id": null,
+            "unit": null
+          }
+        ]
+      },
+      {
+        "step": "selection",
+        "verdict": "not_run",
+        "facts": []
+      }
+    ],
+    "outcome": {
+      "kind": "refused",
+      "account_id": null,
+      "from_account_id": null,
+      "upstream_model": null,
+      "tier": null,
+      "strategy": "",
+      "rule": null,
+      "rung": null,
+      "in_overage": false,
+      "pin_written": null,
+      "pin_events": [],
+      "hold": null,
+      "exhaustion": null,
+      "refusal": {
+        "kind": "key",
+        "code": "unknown",
+        "reason": "the key is not in the registry"
+      },
+      "cohort_hold": null,
+      "shed_marks": null,
+      "mark_cleared": null,
+      "reservation": null,
+      "cause": null,
+      "completion": null
+    }
+  }
+}

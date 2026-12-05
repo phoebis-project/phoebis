@@ -1,0 +1,61 @@
+{
+  "route": "POST /admin/keys",
+  "body": {
+    "id": "wall",
+    "label": "Wall",
+    "notes": "The hallway display",
+    "pool_id": "wake",
+    "enabled": true,
+    "revoked_at": null,
+    "expires_at": 1794313000000,
+    "model_rules": [],
+    "model_rules_mode": "extend",
+    "long_context_twins": true,
+    "companion_permissions": [
+      "allowance",
+      "keepalive"
+    ],
+    "body_capture_hours": 12,
+    "effective_body_capture_hours": 12,
+    "auto_mode_server": true,
+    "effective_auto_mode_server": true,
+    "feature_accounts": {
+      "artifacts": {
+        "mode": "inherit",
+        "account_id": null
+      },
+      "connectors": {
+        "mode": "inherit",
+        "account_id": null
+      }
+    },
+    "effective_feature_accounts": {
+      "artifacts": null,
+      "connectors": null
+    },
+    "prefix": "GsNUtPJ1",
+    "created_at": 1791721000000,
+    "updated_at": 1791721000000,
+    "revision": 6189767511104,
+    "rotated_at": null,
+    "last_used_at": null,
+    "retired_secret_last_used_at": null,
+    "sessions_on_retired_secret": 0,
+    "guardrails": [],
+    "pool_guardrails": [],
+    "usage_7d": {
+      "billed_usd": 0.0,
+      "cost_usd": 0.0,
+      "equivalent": 0.0,
+      "requests": 0,
+      "tokens": 0
+    },
+    "lifetime": {
+      "billed_usd": 0.0,
+      "cost_usd": 0.0,
+      "equivalent": 0.0,
+      "requests": 0
+    },
+    "secret": "phoebis-fixture"
+  }
+}

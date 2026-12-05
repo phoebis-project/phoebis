@@ -247,6 +247,45 @@
             }
           }
         ]
+      },
+      {
+        "account_id": "worn-plan",
+        "peak": {
+          "five_hour": 0.2,
+          "seven_day": null,
+          "seven_day_overage_included": null
+        },
+        "overage_seconds": 0,
+        "cooldown_seconds": 0,
+        "pins": {
+          "created": 1,
+          "migrated_in": 0,
+          "migrated_out": 0
+        },
+        "hours": [
+          {
+            "hour": 1791716400000,
+            "utilization_5h_max": 0.2,
+            "utilization_7d_max": null,
+            "utilization_7d_oi_max": null,
+            "overage_seconds": 0,
+            "cooldown_seconds": 0,
+            "pins_created": 1,
+            "pins_migrated_in": 0,
+            "pins_migrated_out": 0,
+            "windows": {
+              "five_hour": {
+                "utilization": 0.2,
+                "reset_at": 1791724600000,
+                "deadline": 1791724600000,
+                "lead": -0.3805555555555556,
+                "sampled_at": 1791717050000
+              },
+              "seven_day": null,
+              "seven_day_fable": null
+            }
+          }
+        ]
       }
     ]
   }

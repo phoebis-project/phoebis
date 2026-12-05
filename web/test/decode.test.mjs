@@ -1999,7 +1999,7 @@ test('a decision record decodes its six blocks and the completion', () => {
   assert.deepEqual(r.walk[5].facts[0], { accountId: null, key: 'depth', unit: 'count', value: 1 });
   assert.deepEqual(r.walk[1].facts[0], { accountId: 'business', key: 'standing', unit: null, value: 'eligible' });
   assert.deepEqual([r.outcome.kind, r.outcome.accountId, r.outcome.rung], ['placed', 'business', { depth: 1, prefixTokens: 31200, rung: 'static' }]);
-  assert.deepEqual(r.outcome.pinWritten, { action: 'created', epoch: 20, hashesStamped: true, lane: 'claude-sonnet-5|standard|none|-', refreshStamped: true });
+  assert.deepEqual(r.outcome.pinWritten, { action: 'created', epoch: 21, hashesStamped: true, lane: 'claude-sonnet-5|standard|none|-', refreshStamped: true });
   assert.deepEqual(r.outcome.pinEvents, [{ kind: 'pin_created', reason: null }]);
   assert.equal(r.outcome.completion.hit, true);
   assert.deepEqual(r.outcome.completion.cacheMapWritten, [{ accountId: 'business', depth: 1, prefixTokens: 31200, tier: 'message', ttlMs: 300_000 }]);
@@ -2059,19 +2059,19 @@ test("a refusal's record decodes its pin reason as not looked up", () => {
 test('request rows fold into analytics groups with the same sums the routes answer', () => {
   const page = d.decodeRequestPage(fixture('requests'));
   const [all] = d.foldGroups(page.requests, 'all');
-  assert.equal(all.requests, 17, 'the two requests the route flagged refused leave the count');
+  assert.equal(all.requests, 19, 'the two requests the route flagged refused leave the count');
   assert.equal(all.refused, 2, 'the fold counts them under refused');
   assert.deepEqual({ ...all.refusals }, { client_contract: 1, guardrail_blocked: 1 }, 'and under their codes');
   assert.equal(all.rejected, 0, 'and under no outcome');
   assert.ok(!('client_contract' in all.errors) && !('guardrail_blocked' in all.errors), JSON.stringify({ ...all.errors }));
-  assert.equal(all.succeeded, 15);
+  assert.equal(all.succeeded, 17);
   assert.equal(all.failed, 1, 'a stream that ended short is not a failure');
   assert.equal(all.incomplete, 1);
-  assert.equal(all.attempts, 18);
+  assert.equal(all.attempts, 20);
   assert.equal(all.failovers, 1);
-  assert.equal(all.tokens.cacheRead, 16500);
-  assert.equal(all.histograms.ttfbMs.reduce((a, b) => a + b, 0), 17);
-  assert.equal(all.cacheMissReasons.none, 14);
+  assert.equal(all.tokens.cacheRead, 17500);
+  assert.equal(all.histograms.ttfbMs.reduce((a, b) => a + b, 0), 19);
+  assert.equal(all.cacheMissReasons.none, 16);
   assert.equal(all.cacheMissReasons.pending, 1, 'a comparison still running counts under its own word');
   assert.equal(all.probes.ok, 0);
   assert.equal(all.probes.held, 0, 'a group folded from request rows counts no held probe');
@@ -2080,7 +2080,7 @@ test('request rows fold into analytics groups with the same sums the routes answ
   assert.equal(busy.webSearch, 3 + captured.usage.webSearch);
   assert.equal(busy.webFetch, 1 + captured.usage.webFetch);
   const byKey = inZone('UTC', () => d.foldGroups(page.requests, 'key'));
-  assert.deepEqual(byKey.map((g) => g.label), ['desktop', 'desktop (deleted, created Oct 11, 2026, 12:15)'], 'a reused id is one group per holder, as the breakdown answers it');
+  assert.deepEqual(byKey.map((g) => g.label), ['desktop', 'wall', 'desktop (deleted, created Oct 11, 2026, 12:15)'], 'a reused id is one group per holder, as the breakdown answers it');
   // No captured breakdown groups on effort, so the fold is where the dimension is proven.
   assert.deepEqual(d.foldGroups(page.requests, 'effort').map((g) => g.key), ['high']);
   assert.deepEqual(d.foldGroups([{ ...captured, shape: { ...captured.shape, effort: null } }], 'effort').map((g) => g.key), ['none'], 'a request that asked for no effort files under none, as the rollups file it');
@@ -2730,7 +2730,7 @@ test('a session fold keeps two holders of one key id apart and labels the earlie
   const groups = inZone('UTC', () => d.foldGroups(rows, 'key'));
   assert.deepEqual(
     groups.map((g) => [g.key, g.label, g.requests]),
-    [[`desktop@${live.keyGeneration}`, 'desktop', 16], [`desktop@${earlier.keyGeneration}`, 'desktop (deleted, created Oct 11, 2026, 12:15)', 1]],
+    [[`desktop@${live.keyGeneration}`, 'desktop', 16], ['wall@1791721000000', 'wall', 2], [`desktop@${earlier.keyGeneration}`, 'desktop (deleted, created Oct 11, 2026, 12:15)', 1]],
     'the key a group carries is the lifetime the requests route selects by',
   );
   assert.deepEqual(d.foldGroups([{ ...live, keyGeneration: 0, keyId: null }], 'key').map((g) => [g.key, g.label]), [['-@0', 'unattributed']]);
@@ -2769,12 +2769,12 @@ test('a session view folds every page the cursor names', () => {
   const load = async (cursor) => { calls += 1; return cursor === undefined ? pages[0] : pages[1]; };
   return d.loadSessionRequests(load, 20).then(({ partial, requests }) => {
     assert.equal(calls, 2);
-    assert.equal(requests.length, 19, 'both pages folded');
+    assert.equal(requests.length, 21, 'both pages folded');
     assert.equal(partial, false);
     return d.loadSessionRequests(async () => ({ nextCursor: 'more', requests: page.requests }), 2);
   }).then(({ partial, requests }) => {
     assert.equal(partial, true, 'the page bound marks the result partial');
-    assert.equal(requests.length, 38);
+    assert.equal(requests.length, 42);
   });
 });
 
@@ -2857,12 +2857,12 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   const [recipe] = fixture('keepalive_recipes').recipes.map(d.decodeRecipe);
   assert.deepEqual([recipe.state, recipe.cause, recipe.agentState, recipe.parkKind, recipe.probesToday, recipe.creditedToday], ['retained', 'scheduled', 'busy', null, 0, 0]);
   const ov = d.decodeKeepaliveOverview(fixture('keepalive_overview'));
-  assert.equal(ov.busGaps, 0, 'the captured router saw no gap');
-  assert.deepEqual(ov.limits, { agents: { count: 4, max: 1024 }, retainedBytes: { count: fixture('keepalive_overview').limits.retained_bytes.count, max: 268_435_456 }, sessions: { count: 2, max: 128 } }, 'each count beside the cap the bootstrap file sets');
+  assert.equal(ov.busGaps, 1, 'the captured router saw one gap');
+  assert.deepEqual(ov.limits, { agents: { count: 5, max: 1024 }, retainedBytes: { count: fixture('keepalive_overview').limits.retained_bytes.count, max: 268_435_456 }, sessions: { count: 3, max: 128 } }, 'each count beside the cap the bootstrap file sets');
   const [pool] = ov.pools;
   assert.deepEqual(
     [ov.pools.length, pool.poolId, pool.credited24h, pool.probes24h, pool.wasted24h, Object.keys(fixture('keepalive_overview').pools[0].wasted_reasons_24h).sort()],
-    [1, 'main', 0, 0, 0, [...d.WASTED_PROBE_REASONS].sort()],
+    [2, 'main', 0, 0, 0, [...d.WASTED_PROBE_REASONS].sort()],
     'the captured pool has the idle window it opened and no ledger rows yet, and the route names every wasted reason',
   );
   assert.deepEqual(
@@ -2875,7 +2875,7 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   assert.deepEqual([read.credited24h, read.wastedReasons24h.horizon, read.wastedReasons24h.idle_limit], [2, 1, 0], 'a reason the answer leaves out reads zero');
   const captured = fixture('keepalive_overview');
   assert.equal(d.decodeKeepaliveOverview({ ...captured, probes_24h: { ...captured.probes_24h, held: 2 } }).probes24h.held, 2, 'the held count reads off the route');
-  // The capture reads 0, which a missing field decodes to as well, so a nonzero copy proves the wire name.
+  // The capture reads 1, so a copy that reads 3 proves the wire name apart from the captured count.
   assert.equal(d.decodeKeepaliveOverview({ ...fixture('keepalive_overview'), bus_gaps: 3 }).busGaps, 3, 'the engine\'s gap count reads off the route');
   assert.equal(d.decodeKeepaliveOverview({ ...fixture('keepalive_overview'), instance_mismatches: 2 }).instanceMismatches, 2, "another instance's requests read off the route");
 });
@@ -2898,7 +2898,7 @@ test('a placement row and a member budget keep the figures the routes leave null
   assert.equal(d.decodeMemberBudget({ ...member, budget_period: 'week' }).budgetPeriod, 'month', 'a period outside the two reads as the store default');
   assert.deepEqual(
     fixture('analytics_budgets').members.map((m) => d.decodeMemberBudget(m).kind),
-    ['oauth', 'api_key'],
+    ['oauth', 'api_key', 'oauth', 'oauth'],
     "each row names its member's account kind, so the card can say a subscription member's spend is metered",
   );
   assert.equal(d.decodeMemberBudget({ ...member, kind: 'robot' }).kind, 'oauth', "a kind outside the two reads as the pool member's decoder reads it");

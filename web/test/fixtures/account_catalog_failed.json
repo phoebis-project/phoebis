@@ -1,0 +1,8 @@
+{
+  "route": "GET /admin/accounts/worn-plan/catalog?refresh=1",
+  "body": {
+    "models": [],
+    "fetched_at": 1791721000000,
+    "error": "the models endpoint answered 500"
+  }
+}

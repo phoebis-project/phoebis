@@ -77,6 +77,27 @@
         "revision": 6189767511104,
         "created_at": 1791721000000,
         "updated_at": 1791721000000
+      },
+      {
+        "id": "unflagged-beta",
+        "name": "Unflagged beta requests",
+        "description": "Requests that name no beta.",
+        "enabled": true,
+        "mode": "observe",
+        "action": "block",
+        "conditions": [
+          {
+            "subject": "header",
+            "operator": "absent",
+            "name": "anthropic-beta"
+          }
+        ],
+        "preset": null,
+        "pools": [],
+        "keys": [],
+        "revision": 6189767511104,
+        "created_at": 1791721000000,
+        "updated_at": 1791721000000
       }
     ]
   }

@@ -1,0 +1,75 @@
+{
+  "route": "GET /admin/routing-log?request=r-capped&limit=1",
+  "body": {
+    "rows": [
+      {
+        "type": "decision",
+        "request_id": "r-capped",
+        "seq": 3,
+        "attempt": 1,
+        "attempt_count": null,
+        "at": 1791721000000,
+        "kind": "exhausted",
+        "probe": false,
+        "key_id": "desktop",
+        "pool_id": "main",
+        "session_id": "s-r-capped",
+        "agent_id": "main",
+        "model": "claude-sonnet-5",
+        "account_id": null,
+        "from_account_id": null,
+        "by": {
+          "kind": "exhaustion",
+          "value": "untimed",
+          "tier": null
+        },
+        "fact": [
+          {
+            "key": "held",
+            "value": 60000,
+            "unit": "ms",
+            "entity": null
+          },
+          {
+            "key": "retry",
+            "value": "none",
+            "unit": "text",
+            "entity": null
+          },
+          {
+            "key": "answer",
+            "value": 429,
+            "unit": null,
+            "entity": null
+          }
+        ],
+        "rule": null,
+        "strategy": "pace",
+        "tier": null,
+        "rung": null,
+        "score": null,
+        "runner_up": null,
+        "skipped": 0,
+        "warmth": null,
+        "hold": null,
+        "exhaustion": {
+          "kind": "untimed",
+          "deadline": null,
+          "window": null,
+          "reason": null,
+          "obstacle": null,
+          "status": 429
+        },
+        "refusal": null,
+        "fast": false,
+        "cache": null,
+        "status": null
+      }
+    ],
+    "next_cursor": "1791721000000:1:r-capped/3",
+    "counts": {
+      "decisions": 3,
+      "events": 0
+    }
+  }
+}

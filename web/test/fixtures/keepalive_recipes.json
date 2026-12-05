@@ -85,6 +85,27 @@
         "state": "ended",
         "ttl_seconds": 0,
         "wake_at": null
+      },
+      {
+        "account_id": "worn-plan",
+        "agent_id": "main",
+        "agent_state": "parked",
+        "cause": "scheduled",
+        "credited_today": 0,
+        "deadline": 1791722200000,
+        "key_id": "wall",
+        "last_guard": "rearm",
+        "last_probe_at": 1791717300000,
+        "last_request_at": 1791717050000,
+        "model": "claude-sonnet-5",
+        "next_probe_at": 1791717540000,
+        "park_kind": "both",
+        "pool_id": "wake",
+        "probes_today": 1,
+        "session_id": "s9-wake",
+        "state": "retained",
+        "ttl_seconds": 300,
+        "wake_at": 1791721600000
       }
     ]
   }

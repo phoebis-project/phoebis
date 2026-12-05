@@ -859,6 +859,135 @@
           "reset_source": "estimated",
           "observed_at": 1791720900000
         }
+      },
+      {
+        "id": "worn-plan",
+        "companion_id": "324e575d",
+        "kind": "oauth",
+        "label": "Worn plan",
+        "enabled": true,
+        "canceled": false,
+        "plan_ended_at": null,
+        "state": "funding_required",
+        "funding_retry_at": 1791721300000,
+        "identity": {
+          "email": "worn@example.invalid",
+          "account_uuid": "00000000-0000-4000-8000-000000000019",
+          "organization_uuid": "00000000-0000-4000-8000-000000000020"
+        },
+        "credential": {
+          "access_expires_at": 1791724600000,
+          "refresh_expires_at": null,
+          "generation": 1,
+          "last_refresh_at": 1791721000000,
+          "last_error": "refresh rejected with status 503",
+          "quarantined": false
+        },
+        "lifecycle_generation": 1,
+        "revision": 4294967298,
+        "cooldowns": [],
+        "overage": {
+          "in_use": true,
+          "since": 1791720400000,
+          "reset": 1791724600000,
+          "observed_at": 1791720940000
+        },
+        "profile": {
+          "billing_type": "stripe_subscription",
+          "display_name": "Worn",
+          "has_extra_usage_enabled": true,
+          "organization_name": "Worn Org",
+          "organization_type": "claude_max",
+          "plan_display_name": null,
+          "rate_limit_tier": "default_claude_max_20x"
+        },
+        "subscription": {
+          "plan": "max",
+          "tier": null,
+          "since": 1788000000000,
+          "trial_ends_at": 1791980200000,
+          "ends_at": null
+        },
+        "windows": [
+          {
+            "id": "five_hour",
+            "utilization": 0.2,
+            "resets_at": 1791724600000,
+            "observed_at": 1791717050000,
+            "projection": null,
+            "horizon": null,
+            "burn": null,
+            "demand": null,
+            "lead": -0.6000000000000001
+          }
+        ],
+        "slow_down": null,
+        "fast_lane": null,
+        "feature_grants": [
+          "artifacts"
+        ],
+        "limit_resets": {
+          "cooldown_until": null,
+          "eligible": true,
+          "fable_week_share": 0.12,
+          "grants": [
+            {
+              "blocking": [],
+              "clears": [
+                "seven_day_fable"
+              ],
+              "ends_at": 1796083200000,
+              "id": "rg-worn-1",
+              "kind": "weekly",
+              "label": "Launch reset",
+              "reason": "needs_limit",
+              "resets_left": 1,
+              "resets_total": 1,
+              "starts_at": 1790812800000,
+              "state": "blocked",
+              "used_at": null
+            }
+          ],
+          "ineligible_reason": null,
+          "left": 1,
+          "read_at": 1791721000000,
+          "revision": 4294967296
+        },
+        "extra_usage": {
+          "currency": "USD",
+          "disabled_reason": "out_of_credits",
+          "in_use": false,
+          "is_enabled": false,
+          "monthly_limit": 2000,
+          "used_credits": 150,
+          "utilization": 0.075,
+          "observed_at": 1791720900000
+        },
+        "pool": {
+          "pool_id": "wake",
+          "priority": 0
+        },
+        "requests": {
+          "last_24h": 0,
+          "last_7d": 2,
+          "lifetime": 2
+        },
+        "usage": {
+          "error": null,
+          "fetched_at": 1791721000000,
+          "held_until": 1791721120000,
+          "poll": {
+            "backoff_since": 1791721000000,
+            "last_attempt_at": 1791721000000,
+            "last_clean_at": 1791721000000,
+            "last_error": "the usage endpoint rate-limited the account",
+            "last_outcome": "rate_limited",
+            "next_attempt_at": 1791721120000,
+            "rate_limited_in_a_row": 1
+          }
+        },
+        "usage_based": false,
+        "spend": null
       }
     ]
   }

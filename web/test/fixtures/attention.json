@@ -125,6 +125,21 @@
         }
       },
       {
+        "kind": "keepalive_bus_gaps",
+        "subject": {
+          "type": "router",
+          "id": "keepalive",
+          "label": "Keepalive"
+        },
+        "link": null,
+        "pools": [],
+        "since": 1791721060000,
+        "detail": {
+          "gaps": 1,
+          "last_at": 1791721000000
+        }
+      },
+      {
         "kind": "model_unpriced",
         "subject": {
           "type": "model",

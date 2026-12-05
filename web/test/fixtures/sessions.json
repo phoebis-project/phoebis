@@ -1875,6 +1875,156 @@
         "fork_depth": null
       },
       {
+        "key_id": "wall",
+        "key_generation": 1791721000000,
+        "session_id": "s9-wake",
+        "agent_id": null,
+        "model": "claude-sonnet-5",
+        "account_id": "worn-plan",
+        "placements": 0,
+        "pinned_at": null,
+        "last_used_at": null,
+        "last_request_at": 1791548200000,
+        "last_inference_at": 1791548200000,
+        "first_request_at": 1791548200000,
+        "user_agent": "claude-cli/2.1.310 (external, cli)",
+        "spend": {
+          "requests": 1,
+          "usd": 0.00355,
+          "billed_usd": {
+            "overage": 0.00355
+          },
+          "billed_usd_by_account": {
+            "worn-plan": 0.00355
+          },
+          "equivalent": 0.0,
+          "shares": {},
+          "probes": {
+            "requests": 1,
+            "usd": 0.000408,
+            "billed_usd": {},
+            "billed_usd_by_account": {},
+            "equivalent": 7.2e-7,
+            "shares": {
+              "worn-plan": {}
+            }
+          }
+        },
+        "day": {
+          "requests": {},
+          "usd": 0.0,
+          "billed_usd": {},
+          "equivalent": 0.0
+        },
+        "pinned": false,
+        "burn": null,
+        "burn_unit": null,
+        "burn_window": null,
+        "burn_equivalent": null,
+        "burn_usd": null,
+        "burn_at": null,
+        "runway_ms": null,
+        "runway_bounded": null,
+        "factor": null,
+        "speed": null,
+        "cycle_ms": null,
+        "cache_ttl_ms": null,
+        "warm": null,
+        "last_input_tokens": null,
+        "effort": null,
+        "last_refresh_at": null,
+        "shed": null,
+        "mark": null,
+        "ended": null,
+        "fast": null,
+        "account_bound": null,
+        "move_cost": null,
+        "move_size": null,
+        "move_drop_size": null,
+        "move_drop_cost": null,
+        "historical": false,
+        "companion": "silent",
+        "companion_since": 1791717050000,
+        "agents": 1,
+        "agent_contexts": [],
+        "agent_facts": [],
+        "agent_requests": [
+          {
+            "agent_id": "helper-1",
+            "model": "claude-sonnet-5-5",
+            "agent_type": "Explore",
+            "account_id": "worn-plan",
+            "last_request_at": 1791548200000,
+            "first_request_at": 1791548200000,
+            "spend": {
+              "requests": 1,
+              "usd": 0.00355,
+              "billed_usd": {
+                "overage": 0.00355
+              },
+              "billed_usd_by_account": {
+                "worn-plan": 0.00355
+              },
+              "equivalent": 0.0,
+              "shares": {},
+              "probes": {
+                "requests": 0,
+                "usd": 0.0,
+                "billed_usd": {},
+                "billed_usd_by_account": {},
+                "equivalent": 0.0,
+                "shares": {}
+              }
+            }
+          },
+          {
+            "agent_id": "main",
+            "model": "claude-sonnet-5",
+            "agent_type": null,
+            "account_id": null,
+            "last_request_at": null,
+            "first_request_at": null,
+            "spend": {
+              "requests": 0,
+              "usd": 0.0,
+              "billed_usd": {},
+              "billed_usd_by_account": {},
+              "equivalent": 0.0,
+              "shares": {},
+              "probes": {
+                "requests": 1,
+                "usd": 0.000408,
+                "billed_usd": {},
+                "billed_usd_by_account": {},
+                "equivalent": 7.2e-7,
+                "shares": {
+                  "worn-plan": {}
+                }
+              }
+            }
+          }
+        ],
+        "facts": {
+          "branch": null,
+          "cwd": null,
+          "project": null,
+          "repository": null,
+          "repository_root": null,
+          "title": null
+        },
+        "keepalive": {
+          "agent_id": "main",
+          "cause": "scheduled",
+          "last_guard": "rearm",
+          "next_probe_at": 1791717540000,
+          "state": "parked"
+        },
+        "lifecycle": "parked",
+        "presence_age_seconds": 3950,
+        "forked_from": null,
+        "fork_depth": null
+      },
+      {
         "key_id": "desktop",
         "key_generation": 1791721000000,
         "session_id": "s-finished",

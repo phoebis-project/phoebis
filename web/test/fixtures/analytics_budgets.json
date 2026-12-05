@@ -19,6 +19,24 @@
         "budget_period": "month",
         "spent_usd": 0.00715,
         "period_end": 1793491200000
+      },
+      {
+        "pool_id": "wake",
+        "account_id": "worn-plan",
+        "kind": "oauth",
+        "budget_usd": 5.0,
+        "budget_period": "day",
+        "spent_usd": 0.0,
+        "period_end": 1791763200000
+      },
+      {
+        "pool_id": "wake",
+        "account_id": "worn-plan",
+        "kind": "oauth",
+        "budget_usd": 0.001,
+        "budget_period": "month",
+        "spent_usd": 0.00355,
+        "period_end": 1793491200000
       }
     ]
   }

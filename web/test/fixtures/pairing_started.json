@@ -1,9 +1,9 @@
 {
   "route": "POST /admin/oauth/sessions",
   "body": {
-    "id": "HI6t69r9Th6rs2x1naXF8LQ_2pn1Av_R5PDXgn3PMcs",
-    "authorization_url": "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A65083%2Fcallback&scope=org%3Acreate_api_key%20user%3Aprofile%20user%3Ainference%20user%3Asessions%3Aclaude_code%20user%3Amcp_servers%20user%3Afile_upload%20user%3Aplugins&code_challenge=Mtc5Mn8GpvZd-JyNj9iuWwn1vQQQMyfjn0CN9oNZRIk&code_challenge_method=S256&state=1V8q9tBPsDyYPLcccaaP8n4EUinvho-BXaaMnBMKkvI",
-    "redirect_uri": "http://localhost:65083/callback",
+    "id": "-YyZRwdphYWXRAwCFV2VsSdjWgVDvgosBkl-hg8vU3A",
+    "authorization_url": "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A64676%2Fcallback&scope=org%3Acreate_api_key%20user%3Aprofile%20user%3Ainference%20user%3Asessions%3Aclaude_code%20user%3Amcp_servers%20user%3Afile_upload%20user%3Aplugins&code_challenge=DdQuZEtgb6y6LlKA6LPh-jTIBV1AzLrnVrStXUFJTmU&code_challenge_method=S256&state=VZ89tlKdmC23MSSuPUE4OslDOJCfgC4WnSVxgomfwoY",
+    "redirect_uri": "http://localhost:64676/callback",
     "expires_at": 1791721600000
   }
 }

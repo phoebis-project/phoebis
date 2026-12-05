@@ -1,0 +1,34 @@
+{
+  "route": "GET /admin/feature-calls?limit=2",
+  "body": {
+    "feature_calls": [
+      {
+        "account_id": "usage-seat",
+        "duration_ms": 240,
+        "error_code": null,
+        "feature": "artifacts",
+        "id": "fc-artifacts",
+        "key_id": "desktop",
+        "method": "POST",
+        "outcome": "forwarded",
+        "path": "/api/frame/artifacts",
+        "received_at": 1791720940000,
+        "status": 200
+      },
+      {
+        "account_id": "business",
+        "duration_ms": 240,
+        "error_code": null,
+        "feature": "connectors",
+        "id": "fc-connector",
+        "key_id": "desktop",
+        "method": "POST",
+        "outcome": "forwarded",
+        "path": "/v1/mcp/srv_example",
+        "received_at": 1791720880000,
+        "status": 200
+      }
+    ],
+    "next_cursor": "1791720880000:fc-connector"
+  }
+}

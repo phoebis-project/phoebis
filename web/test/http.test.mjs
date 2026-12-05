@@ -443,7 +443,7 @@ test('the placements read sends the range and the key and pool lists, the budget
   assert.deepEqual([...bare.searchParams.keys()], ['range'], 'an empty key or pool list is left off the query');
   assert.deepEqual([budgetsUrl.pathname, budgetsUrl.search], ['/admin/analytics/budgets', ''], 'the budgets route reads no query');
   assert.deepEqual(placements, [{ cacheReadTokens: 1_000, hitShare: 1, hits: 2, placements: 2, promisedTokens: 1_000, rung: 'content' }]);
-  assert.deepEqual(budgets.map((b) => [b.poolId, b.budgetUsd, b.budgetPeriod]), [['main', 30, 'month'], ['main', 50, 'month']]);
+  assert.deepEqual(budgets.map((b) => [b.poolId, b.budgetUsd, b.budgetPeriod]), [['main', 30, 'month'], ['main', 50, 'month'], ['wake', 5, 'day'], ['wake', 0.001, 'month']]);
   // The month end and the subscription's spend follow the capture's clock, so they are read from the capture.
   const wire = Object.fromEntries(bodies['/admin/analytics/budgets'].members.map((m) => [m.account_id, m]));
   const end = new Date(wire.direct.period_end).toISOString();
@@ -452,6 +452,9 @@ test('the placements read sends the range and the key and pool lists, the budget
     [
       ['business', 'oauth', wire.business.spent_usd, end],
       ['direct', 'api_key', 0.00715, end],
+      // worn-plan's one overage, r-shaped's 0.00355, falls two days before the capture clock: outside its day, inside its month.
+      ['worn-plan', 'oauth', 0, '2026-10-12T00:00:00.000Z'],
+      ['worn-plan', 'oauth', 0.00355, end],
     ],
   );
 });

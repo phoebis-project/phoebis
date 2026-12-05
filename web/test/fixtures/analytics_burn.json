@@ -2905,6 +2905,731 @@
         "cached_tokens": 0,
         "tokens": 0,
         "uncached_tokens": 0
+      },
+      {
+        "at": 1791633600000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791637200000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791640800000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791644400000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791648000000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791651600000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791655200000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791658800000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791662400000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791666000000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791669600000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791673200000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791676800000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791680400000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791684000000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791687600000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791691200000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791694800000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791698400000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791702000000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791705600000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791709200000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791712800000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
+      },
+      {
+        "at": 1791716400000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.000408,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": 7.2e-7,
+          "default_claude_max_20x": 7.2e-8,
+          "default_claude_max_5x": 1.44e-7
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": 5.4e-6,
+          "default_claude_max_20x": 2.7e-7,
+          "default_claude_max_5x": 1.08e-6
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": 0.0,
+          "default_claude_max_20x": 0.0,
+          "default_claude_max_5x": 0.0
+        },
+        "unpriced": false,
+        "cached_tokens": 2000,
+        "tokens": 2004,
+        "uncached_tokens": 4
+      },
+      {
+        "at": 1791720000000,
+        "group": "worn-plan",
+        "unit": "window_share",
+        "usd": 0.0,
+        "plan_usd": 0.0,
+        "five_hour_share": null,
+        "seven_day_share": null,
+        "model_week_share": null,
+        "equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "five_hour_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "fable_equivalent_by_tier": {
+          "default_claude_ai": null,
+          "default_claude_max_20x": null,
+          "default_claude_max_5x": null
+        },
+        "unpriced": false,
+        "cached_tokens": 0,
+        "tokens": 0,
+        "uncached_tokens": 0
       }
     ]
   }

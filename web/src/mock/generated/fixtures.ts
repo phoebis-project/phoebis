@@ -224,6 +224,86 @@ export const FIXTURES: Record<string, Fixture> = {
       "error": null
     }
   },
+  "account_catalog_failed": {
+    "route": "GET /admin/accounts/worn-plan/catalog?refresh=1",
+    "body": {
+      "models": [],
+      "fetched_at": 1791721000000,
+      "error": "the models endpoint answered 500"
+    }
+  },
+  "account_catalog_limits": {
+    "route": "GET /admin/accounts/worn-plan/catalog",
+    "body": {
+      "models": [
+        {
+          "id": "claude-sonnet-4-5",
+          "display_name": "Claude Sonnet 4.5",
+          "created_at": "2025-09-29T00:00:00Z",
+          "max_input_tokens": 1000000,
+          "max_tokens": 64000,
+          "effort_levels": []
+        }
+      ],
+      "fetched_at": 1791721000000,
+      "error": null
+    }
+  },
+  "account_limit_reset_refused": {
+    "route": "POST /admin/accounts/business/limit-resets/rg-business-2/use",
+    "body": {
+      "cleared": [],
+      "cooldown_until": 1791807400000,
+      "limit_resets": {
+        "cooldown_until": null,
+        "eligible": true,
+        "fable_week_share": null,
+        "grants": [
+          {
+            "blocking": [],
+            "clears": [
+              "seven_day_fable"
+            ],
+            "ends_at": 1796083200000,
+            "id": "rg-business-1",
+            "kind": "fable",
+            "label": "Launch reset",
+            "reason": null,
+            "resets_left": 1,
+            "resets_total": 1,
+            "starts_at": 1790812800000,
+            "state": "usable",
+            "used_at": null
+          },
+          {
+            "blocking": [],
+            "clears": [
+              "seven_day_fable"
+            ],
+            "ends_at": 1796083200000,
+            "id": "rg-business-2",
+            "kind": "fable",
+            "label": "Launch reset",
+            "reason": null,
+            "resets_left": 1,
+            "resets_total": 1,
+            "starts_at": 1790812800000,
+            "state": "waiting",
+            "used_at": null
+          }
+        ],
+        "ineligible_reason": null,
+        "left": 2,
+        "read_at": 1791721060000,
+        "revision": 4294967298
+      },
+      "outcome": "unsettled",
+      "reason": "cooldown",
+      "resets_left": 1,
+      "result": "refused",
+      "weekly_resets_at": 1792065600000
+    }
+  },
   "account_limit_reset_use": {
     "route": "POST /admin/accounts/business/limit-resets/rg-business-1/use",
     "body": {
@@ -330,6 +410,39 @@ export const FIXTURES: Record<string, Fixture> = {
       }
     }
   },
+  "account_limit_resets_held": {
+    "route": "POST /admin/accounts/worn-plan/limit-resets/read",
+    "body": {
+      "error": "the account is waiting out a rate limit",
+      "limit_resets": {
+        "cooldown_until": null,
+        "eligible": true,
+        "fable_week_share": 0.12,
+        "grants": [
+          {
+            "blocking": [],
+            "clears": [
+              "seven_day_fable"
+            ],
+            "ends_at": 1796083200000,
+            "id": "rg-worn-1",
+            "kind": "weekly",
+            "label": "Launch reset",
+            "reason": "needs_limit",
+            "resets_left": 1,
+            "resets_total": 1,
+            "starts_at": 1790812800000,
+            "state": "blocked",
+            "used_at": null
+          }
+        ],
+        "ineligible_reason": null,
+        "left": 1,
+        "read_at": 1791721000000,
+        "revision": 4294967296
+      }
+    }
+  },
   "account_quota": {
     "route": "GET /admin/accounts/business/quota?range=7d",
     "body": {
@@ -383,6 +496,18 @@ export const FIXTURES: Record<string, Fixture> = {
         }
       ],
       "extra_usage": [
+        {
+          "at": 1791548100000,
+          "is_enabled": false,
+          "in_use": false,
+          "monthly_limit": 5000,
+          "used_credits": 5000,
+          "utilization": 1,
+          "currency": "USD",
+          "disabled_reason": "out_of_credits",
+          "overage_reset": 1793491200000,
+          "source": "poll"
+        },
         {
           "at": 1791720900000,
           "is_enabled": true,
@@ -443,6 +568,72 @@ export const FIXTURES: Record<string, Fixture> = {
           "utilization": 40
         }
       ]
+    }
+  },
+  "account_usage_held": {
+    "route": "GET /admin/accounts/worn-plan/usage",
+    "body": {
+      "account_id": "worn-plan",
+      "error": null,
+      "extra_usage": {
+        "currency": "USD",
+        "disabled_reason": "out_of_credits",
+        "is_enabled": false,
+        "monthly_limit": 2000,
+        "used_credits": 150,
+        "utilization": 7.5
+      },
+      "fable_window": {
+        "key": "fable",
+        "resets_at": 1792065600000,
+        "utilization": 10
+      },
+      "fetched_at": 1791721000000,
+      "held_until": 1791721120000,
+      "identity_generation": 1,
+      "poll": {
+        "backoff_since": 1791721000000,
+        "last_attempt_at": 1791721000000,
+        "last_clean_at": 1791721000000,
+        "last_error": "the usage endpoint rate-limited the account",
+        "last_outcome": "rate_limited",
+        "next_attempt_at": 1791721120000,
+        "rate_limited_in_a_row": 1
+      },
+      "raw_keys": [
+        "five_hour",
+        "seven_day",
+        "limits",
+        "weekly_scoped_shares",
+        "extra_usage"
+      ],
+      "windows": [
+        {
+          "key": "five_hour",
+          "resets_at": 1791730800000,
+          "utilization": 20
+        },
+        {
+          "key": "seven_day",
+          "resets_at": 1792065600000,
+          "utilization": 30
+        }
+      ]
+    }
+  },
+  "account_usage_unread": {
+    "route": "GET /admin/accounts/reset-cooldown/usage",
+    "body": {
+      "account_id": "reset-cooldown",
+      "error": "the poll has not read this account yet",
+      "extra_usage": null,
+      "fable_window": null,
+      "fetched_at": null,
+      "held_until": null,
+      "identity_generation": 0,
+      "poll": null,
+      "raw_keys": [],
+      "windows": []
     }
   },
   "accounts": {
@@ -1306,6 +1497,135 @@ export const FIXTURES: Record<string, Fixture> = {
             "reset_source": "estimated",
             "observed_at": 1791720900000
           }
+        },
+        {
+          "id": "worn-plan",
+          "companion_id": "324e575d",
+          "kind": "oauth",
+          "label": "Worn plan",
+          "enabled": true,
+          "canceled": false,
+          "plan_ended_at": null,
+          "state": "funding_required",
+          "funding_retry_at": 1791721300000,
+          "identity": {
+            "email": "worn@example.invalid",
+            "account_uuid": "00000000-0000-4000-8000-000000000019",
+            "organization_uuid": "00000000-0000-4000-8000-000000000020"
+          },
+          "credential": {
+            "access_expires_at": 1791724600000,
+            "refresh_expires_at": null,
+            "generation": 1,
+            "last_refresh_at": 1791721000000,
+            "last_error": "refresh rejected with status 503",
+            "quarantined": false
+          },
+          "lifecycle_generation": 1,
+          "revision": 4294967298,
+          "cooldowns": [],
+          "overage": {
+            "in_use": true,
+            "since": 1791720400000,
+            "reset": 1791724600000,
+            "observed_at": 1791720940000
+          },
+          "profile": {
+            "billing_type": "stripe_subscription",
+            "display_name": "Worn",
+            "has_extra_usage_enabled": true,
+            "organization_name": "Worn Org",
+            "organization_type": "claude_max",
+            "plan_display_name": null,
+            "rate_limit_tier": "default_claude_max_20x"
+          },
+          "subscription": {
+            "plan": "max",
+            "tier": null,
+            "since": 1788000000000,
+            "trial_ends_at": 1791980200000,
+            "ends_at": null
+          },
+          "windows": [
+            {
+              "id": "five_hour",
+              "utilization": 0.2,
+              "resets_at": 1791724600000,
+              "observed_at": 1791717050000,
+              "projection": null,
+              "horizon": null,
+              "burn": null,
+              "demand": null,
+              "lead": -0.6000000000000001
+            }
+          ],
+          "slow_down": null,
+          "fast_lane": null,
+          "feature_grants": [
+            "artifacts"
+          ],
+          "limit_resets": {
+            "cooldown_until": null,
+            "eligible": true,
+            "fable_week_share": 0.12,
+            "grants": [
+              {
+                "blocking": [],
+                "clears": [
+                  "seven_day_fable"
+                ],
+                "ends_at": 1796083200000,
+                "id": "rg-worn-1",
+                "kind": "weekly",
+                "label": "Launch reset",
+                "reason": "needs_limit",
+                "resets_left": 1,
+                "resets_total": 1,
+                "starts_at": 1790812800000,
+                "state": "blocked",
+                "used_at": null
+              }
+            ],
+            "ineligible_reason": null,
+            "left": 1,
+            "read_at": 1791721000000,
+            "revision": 4294967296
+          },
+          "extra_usage": {
+            "currency": "USD",
+            "disabled_reason": "out_of_credits",
+            "in_use": false,
+            "is_enabled": false,
+            "monthly_limit": 2000,
+            "used_credits": 150,
+            "utilization": 0.075,
+            "observed_at": 1791720900000
+          },
+          "pool": {
+            "pool_id": "wake",
+            "priority": 0
+          },
+          "requests": {
+            "last_24h": 0,
+            "last_7d": 2,
+            "lifetime": 2
+          },
+          "usage": {
+            "error": null,
+            "fetched_at": 1791721000000,
+            "held_until": 1791721120000,
+            "poll": {
+              "backoff_since": 1791721000000,
+              "last_attempt_at": 1791721000000,
+              "last_clean_at": 1791721000000,
+              "last_error": "the usage endpoint rate-limited the account",
+              "last_outcome": "rate_limited",
+              "next_attempt_at": 1791721120000,
+              "rate_limited_in_a_row": 1
+            }
+          },
+          "usage_based": false,
+          "spend": null
         }
       ]
     }
@@ -1554,6 +1874,45 @@ export const FIXTURES: Record<string, Fixture> = {
               "pins_migrated_out": 1,
               "windows": {
                 "five_hour": null,
+                "seven_day": null,
+                "seven_day_fable": null
+              }
+            }
+          ]
+        },
+        {
+          "account_id": "worn-plan",
+          "peak": {
+            "five_hour": 0.2,
+            "seven_day": null,
+            "seven_day_overage_included": null
+          },
+          "overage_seconds": 0,
+          "cooldown_seconds": 0,
+          "pins": {
+            "created": 1,
+            "migrated_in": 0,
+            "migrated_out": 0
+          },
+          "hours": [
+            {
+              "hour": 1791716400000,
+              "utilization_5h_max": 0.2,
+              "utilization_7d_max": null,
+              "utilization_7d_oi_max": null,
+              "overage_seconds": 0,
+              "cooldown_seconds": 0,
+              "pins_created": 1,
+              "pins_migrated_in": 0,
+              "pins_migrated_out": 0,
+              "windows": {
+                "five_hour": {
+                  "utilization": 0.2,
+                  "reset_at": 1791724600000,
+                  "deadline": 1791724600000,
+                  "lead": -0.3805555555555556,
+                  "sampled_at": 1791717050000
+                },
                 "seven_day": null,
                 "seven_day_fable": null
               }
@@ -6339,12 +6698,12 @@ export const FIXTURES: Record<string, Fixture> = {
           "probes": {
             "failed": 0,
             "held": 0,
-            "ok": 0,
-            "plan_ok": 0,
+            "ok": 1,
+            "plan_ok": 1,
             "skipped": 0,
             "unsent_failed": 0
           },
-          "probe_cost_usd": 0,
+          "probe_cost_usd": 0.000408,
           "wasted_probes": 0,
           "wasted_probe_usd": 0,
           "wasted_probe_reasons": {},
@@ -6354,7 +6713,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_equivalent": null,
           "cache_equivalent": null,
           "probe_equivalent": {
-            "cost": 0,
+            "cost": 7.2e-7,
             "wasted": 0
           },
           "saving_usd": 0,
@@ -6395,6 +6754,24 @@ export const FIXTURES: Record<string, Fixture> = {
           "budget_usd": 50,
           "budget_period": "month",
           "spent_usd": 0.00715,
+          "period_end": 1793491200000
+        },
+        {
+          "pool_id": "wake",
+          "account_id": "worn-plan",
+          "kind": "oauth",
+          "budget_usd": 5,
+          "budget_period": "day",
+          "spent_usd": 0,
+          "period_end": 1791763200000
+        },
+        {
+          "pool_id": "wake",
+          "account_id": "worn-plan",
+          "kind": "oauth",
+          "budget_usd": 0.001,
+          "budget_period": "month",
+          "spent_usd": 0.00355,
           "period_end": 1793491200000
         }
       ]
@@ -9283,6 +9660,731 @@ export const FIXTURES: Record<string, Fixture> = {
           "at": 1791720000000,
           "group": "usage-seat",
           "unit": "usd",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791633600000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791637200000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791640800000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791644400000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791648000000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791651600000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791655200000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791658800000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791662400000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791666000000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791669600000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791673200000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791676800000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791680400000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791684000000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791687600000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791691200000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791694800000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791698400000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791702000000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791705600000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791709200000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791712800000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": null,
+            "default_claude_max_20x": null,
+            "default_claude_max_5x": null
+          },
+          "unpriced": false,
+          "cached_tokens": 0,
+          "tokens": 0,
+          "uncached_tokens": 0
+        },
+        {
+          "at": 1791716400000,
+          "group": "worn-plan",
+          "unit": "window_share",
+          "usd": 0,
+          "plan_usd": 0.000408,
+          "five_hour_share": null,
+          "seven_day_share": null,
+          "model_week_share": null,
+          "equivalent_by_tier": {
+            "default_claude_ai": 7.2e-7,
+            "default_claude_max_20x": 7.2e-8,
+            "default_claude_max_5x": 1.44e-7
+          },
+          "five_hour_equivalent_by_tier": {
+            "default_claude_ai": 0.0000054,
+            "default_claude_max_20x": 2.7e-7,
+            "default_claude_max_5x": 0.00000108
+          },
+          "fable_equivalent_by_tier": {
+            "default_claude_ai": 0,
+            "default_claude_max_20x": 0,
+            "default_claude_max_5x": 0
+          },
+          "unpriced": false,
+          "cached_tokens": 2000,
+          "tokens": 2004,
+          "uncached_tokens": 4
+        },
+        {
+          "at": 1791720000000,
+          "group": "worn-plan",
+          "unit": "window_share",
           "usd": 0,
           "plan_usd": 0,
           "five_hour_share": null,
@@ -16314,6 +17416,21 @@ export const FIXTURES: Record<string, Fixture> = {
           }
         },
         {
+          "kind": "keepalive_bus_gaps",
+          "subject": {
+            "type": "router",
+            "id": "keepalive",
+            "label": "Keepalive"
+          },
+          "link": null,
+          "pools": [],
+          "since": 1791721060000,
+          "detail": {
+            "gaps": 1,
+            "last_at": 1791721000000
+          }
+        },
+        {
           "kind": "model_unpriced",
           "subject": {
             "type": "model",
@@ -17141,6 +18258,276 @@ export const FIXTURES: Record<string, Fixture> = {
       }
     }
   },
+  "dashboard_priced": {
+    "route": "GET /admin/dashboard",
+    "body": {
+      "requests_24h": 19,
+      "tokens_24h": 42700,
+      "tokens_cached_24h": 18000,
+      "cost_24h": 0.07972499999999999,
+      "billed_24h": 0.0178,
+      "equivalent_24h": 0.00044616666666666665,
+      "error_rate_24h": 0.10526315789473684,
+      "top_error_code": "upstream_502",
+      "refused_24h": 2,
+      "top_refusal_code": "guardrail_blocked",
+      "hourly": [
+        {
+          "at": 1791633600000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791637200000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791640800000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791644400000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791648000000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791651600000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791655200000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791658800000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791662400000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791666000000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791669600000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791673200000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791676800000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791680400000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791684000000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791687600000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791691200000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791694800000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791698400000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791702000000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791705600000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791709200000,
+          "billed": 0,
+          "cost": 0.017625000000000002,
+          "equivalent": 0.00015666666666666666,
+          "errors": 0,
+          "refused": 0,
+          "requests": 1,
+          "tokens": 1800
+        },
+        {
+          "at": 1791712800000,
+          "billed": 0,
+          "cost": 0,
+          "equivalent": 0,
+          "errors": 0,
+          "refused": 0,
+          "requests": 0,
+          "tokens": 0
+        },
+        {
+          "at": 1791716400000,
+          "billed": 0.0142,
+          "cost": 0.04834999999999999,
+          "equivalent": 0.0002225,
+          "errors": 1,
+          "refused": 2,
+          "requests": 14,
+          "tokens": 34400
+        },
+        {
+          "at": 1791720000000,
+          "billed": 0.0036,
+          "cost": 0.013749999999999998,
+          "equivalent": 0.000067,
+          "errors": 1,
+          "refused": 0,
+          "requests": 4,
+          "tokens": 6500
+        }
+      ],
+      "sessions": {
+        "active_pins": 8
+      }
+    }
+  },
   "decision": {
     "route": "GET /admin/requests/r-static/decisions/1",
     "body": {
@@ -17182,7 +18569,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         "attempted": [],
         "holds": [],
-        "registry_revision": 77,
+        "registry_revision": 86,
         "body_tokens": 0
       },
       "pin": {
@@ -17588,7 +18975,7 @@ export const FIXTURES: Record<string, Fixture> = {
         "in_overage": false,
         "pin_written": {
           "action": "created",
-          "epoch": 20,
+          "epoch": 21,
           "lane": "claude-sonnet-5|standard|none|-",
           "refresh_stamped": true,
           "hashes_stamped": true
@@ -17674,7 +19061,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "direct"
         ],
         "holds": [],
-        "registry_revision": 77,
+        "registry_revision": 86,
         "body_tokens": 0
       },
       "pin": {
@@ -18106,7 +19493,7 @@ export const FIXTURES: Record<string, Fixture> = {
         "in_overage": false,
         "pin_written": {
           "action": "created",
-          "epoch": 19,
+          "epoch": 20,
           "lane": "claude-sonnet-5|standard|none|-",
           "refresh_stamped": true,
           "hashes_stamped": false
@@ -18153,6 +19540,101 @@ export const FIXTURES: Record<string, Fixture> = {
           "completed_at": null,
           "input_transformations": null
         }
+      }
+    }
+  },
+  "decision_refused": {
+    "route": "GET /admin/requests/r-refused/decisions/1",
+    "body": {
+      "request_id": "r-refused",
+      "seq": 1,
+      "version": 3,
+      "request": {
+        "request_id": "r-refused",
+        "attempt": 1,
+        "seq": 1,
+        "at": 1791721000000,
+        "received_at": 1791721000000,
+        "key_id": "retired",
+        "key_generation": 1791721000000,
+        "pool_id": "",
+        "session_id": "s-r-refused",
+        "agent_id": "main",
+        "parent_agent_id": null,
+        "client_class": "claude_code",
+        "request_class": null,
+        "canonical_model": "claude-sonnet-5",
+        "lane": {
+          "speed": "standard",
+          "thinking": "none",
+          "effort": "-"
+        },
+        "flags": {
+          "fast": false,
+          "count": false,
+          "probe": false,
+          "portable": true,
+          "marker": false,
+          "context_compacted": false
+        },
+        "chain": {
+          "static_boundaries": 0,
+          "boundaries": 0,
+          "static_hash": false
+        },
+        "attempted": [],
+        "holds": [],
+        "registry_revision": 92,
+        "body_tokens": null
+      },
+      "pin": null,
+      "pin_reason": "not_looked_up",
+      "settings": null,
+      "candidates": [],
+      "walk": [
+        {
+          "step": "admission",
+          "verdict": "refused",
+          "facts": [
+            {
+              "key": "reason",
+              "value": "the key is not in the registry",
+              "account_id": null,
+              "unit": null
+            }
+          ]
+        },
+        {
+          "step": "selection",
+          "verdict": "not_run",
+          "facts": []
+        }
+      ],
+      "outcome": {
+        "kind": "refused",
+        "account_id": null,
+        "from_account_id": null,
+        "upstream_model": null,
+        "tier": null,
+        "strategy": "",
+        "rule": null,
+        "rung": null,
+        "in_overage": false,
+        "pin_written": null,
+        "pin_events": [],
+        "hold": null,
+        "exhaustion": null,
+        "refusal": {
+          "kind": "key",
+          "code": "unknown",
+          "reason": "the key is not in the registry"
+        },
+        "cohort_hold": null,
+        "shed_marks": null,
+        "mark_cleared": null,
+        "reservation": null,
+        "cause": null,
+        "completion": null
       }
     }
   },
@@ -18214,6 +19696,40 @@ export const FIXTURES: Record<string, Fixture> = {
         }
       ],
       "next_cursor": null
+    }
+  },
+  "feature_calls_page": {
+    "route": "GET /admin/feature-calls?limit=2",
+    "body": {
+      "feature_calls": [
+        {
+          "account_id": "usage-seat",
+          "duration_ms": 240,
+          "error_code": null,
+          "feature": "artifacts",
+          "id": "fc-artifacts",
+          "key_id": "desktop",
+          "method": "POST",
+          "outcome": "forwarded",
+          "path": "/api/frame/artifacts",
+          "received_at": 1791720940000,
+          "status": 200
+        },
+        {
+          "account_id": "business",
+          "duration_ms": 240,
+          "error_code": null,
+          "feature": "connectors",
+          "id": "fc-connector",
+          "key_id": "desktop",
+          "method": "POST",
+          "outcome": "forwarded",
+          "path": "/v1/mcp/srv_example",
+          "received_at": 1791720880000,
+          "status": 200
+        }
+      ],
+      "next_cursor": "1791720880000:fc-connector"
     }
   },
   "guardrail_created": {
@@ -18417,6 +19933,30 @@ export const FIXTURES: Record<string, Fixture> = {
       ]
     }
   },
+  "guardrail_test_key": {
+    "route": "POST /admin/guardrails/test",
+    "body": {
+      "sample": {
+        "key_id": "desktop",
+        "limit": 50,
+        "window_hours": 72
+      },
+      "totals": {
+        "sampled": 1,
+        "matched": 0,
+        "unmatched": 1,
+        "indeterminate": 0
+      },
+      "requests": [
+        {
+          "id": "r-captured",
+          "received_at": 1791720940000,
+          "verdict": "unmatched",
+          "condition": 0
+        }
+      ]
+    }
+  },
   "guardrails": {
     "route": "GET /admin/guardrails",
     "body": {
@@ -18496,6 +20036,27 @@ export const FIXTURES: Record<string, Fixture> = {
           "revision": 6189767511104,
           "created_at": 1791721000000,
           "updated_at": 1791721000000
+        },
+        {
+          "id": "unflagged-beta",
+          "name": "Unflagged beta requests",
+          "description": "Requests that name no beta.",
+          "enabled": true,
+          "mode": "observe",
+          "action": "block",
+          "conditions": [
+            {
+              "subject": "header",
+              "operator": "absent",
+              "name": "anthropic-beta"
+            }
+          ],
+          "preset": null,
+          "pools": [],
+          "keys": [],
+          "revision": 6189767511104,
+          "created_at": 1791721000000,
+          "updated_at": 1791721000000
         }
       ]
     }
@@ -18508,13 +20069,13 @@ export const FIXTURES: Record<string, Fixture> = {
         "idle": 1,
         "parked": 0
       },
-      "bus_gaps": 0,
+      "bus_gaps": 1,
       "expired_between_turns_24h": 1,
       "instance_mismatches": 0,
-      "last_bus_gap_at": null,
+      "last_bus_gap_at": 1791721000000,
       "limits": {
         "agents": {
-          "count": 4,
+          "count": 5,
           "max": 1024
         },
         "retained_bytes": {
@@ -18522,7 +20083,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "max": 268435456
         },
         "sessions": {
-          "count": 2,
+          "count": 3,
           "max": 128
         }
       },
@@ -18606,13 +20167,93 @@ export const FIXTURES: Record<string, Fixture> = {
             "replaced": 0,
             "session_ended": 0
           }
+        },
+        {
+          "credited_24h": 0,
+          "early_return_24h": 0,
+          "idle_returns": [
+            {
+              "from_seconds": 0,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 300
+            },
+            {
+              "from_seconds": 300,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 900
+            },
+            {
+              "from_seconds": 900,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 1800
+            },
+            {
+              "from_seconds": 1800,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 3600
+            },
+            {
+              "from_seconds": 3600,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 7200
+            },
+            {
+              "from_seconds": 7200,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 14400
+            },
+            {
+              "from_seconds": 14400,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 28800
+            },
+            {
+              "from_seconds": 28800,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 57600
+            },
+            {
+              "from_seconds": 57600,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": 115200
+            },
+            {
+              "from_seconds": 115200,
+              "reached": 0,
+              "returned": 0,
+              "to_seconds": null
+            }
+          ],
+          "pool_id": "wake",
+          "probes_24h": 1,
+          "wasted_24h": 0,
+          "wasted_reasons_24h": {
+            "cold_return": 0,
+            "evicted": 0,
+            "expired": 0,
+            "horizon": 0,
+            "idle_limit": 0,
+            "parked_limit": 0,
+            "released": 0,
+            "replaced": 0,
+            "session_ended": 0
+          }
         }
       ],
       "probes_24h": {
         "failed": 0,
         "held": 0,
-        "ok": 0,
-        "plan_ok": 0,
+        "ok": 1,
+        "plan_ok": 1,
         "skipped": 0,
         "unsent_failed": 0
       }
@@ -18705,6 +20346,27 @@ export const FIXTURES: Record<string, Fixture> = {
           "state": "ended",
           "ttl_seconds": 0,
           "wake_at": null
+        },
+        {
+          "account_id": "worn-plan",
+          "agent_id": "main",
+          "agent_state": "parked",
+          "cause": "scheduled",
+          "credited_today": 0,
+          "deadline": 1791722200000,
+          "key_id": "wall",
+          "last_guard": "rearm",
+          "last_probe_at": 1791717300000,
+          "last_request_at": 1791717050000,
+          "model": "claude-sonnet-5",
+          "next_probe_at": 1791717540000,
+          "park_kind": "both",
+          "pool_id": "wake",
+          "probes_today": 1,
+          "session_id": "s9-wake",
+          "state": "retained",
+          "ttl_seconds": 300,
+          "wake_at": 1791721600000
         }
       ]
     }
@@ -18750,6 +20412,67 @@ export const FIXTURES: Record<string, Fixture> = {
         "connectors": "business"
       },
       "prefix": "KxtrG2cq",
+      "created_at": 1791721000000,
+      "updated_at": 1791721000000,
+      "revision": 6189767511104,
+      "rotated_at": null,
+      "last_used_at": null,
+      "retired_secret_last_used_at": null,
+      "sessions_on_retired_secret": 0,
+      "guardrails": [],
+      "pool_guardrails": [],
+      "usage_7d": {
+        "billed_usd": 0,
+        "cost_usd": 0,
+        "equivalent": 0,
+        "requests": 0,
+        "tokens": 0
+      },
+      "lifetime": {
+        "billed_usd": 0,
+        "cost_usd": 0,
+        "equivalent": 0,
+        "requests": 0
+      },
+      "secret": "phoebis-fixture"
+    }
+  },
+  "key_created_full": {
+    "route": "POST /admin/keys",
+    "body": {
+      "id": "wall",
+      "label": "Wall",
+      "notes": "The hallway display",
+      "pool_id": "wake",
+      "enabled": true,
+      "revoked_at": null,
+      "expires_at": 1794313000000,
+      "model_rules": [],
+      "model_rules_mode": "extend",
+      "long_context_twins": true,
+      "companion_permissions": [
+        "allowance",
+        "keepalive"
+      ],
+      "body_capture_hours": 12,
+      "effective_body_capture_hours": 12,
+      "auto_mode_server": true,
+      "effective_auto_mode_server": true,
+      "feature_accounts": {
+        "artifacts": {
+          "mode": "inherit",
+          "account_id": null
+        },
+        "connectors": {
+          "mode": "inherit",
+          "account_id": null
+        }
+      },
+      "effective_feature_accounts": {
+        "artifacts": null,
+        "connectors": null
+      },
+      "prefix": "GsNUtPJ1",
       "created_at": 1791721000000,
       "updated_at": 1791721000000,
       "revision": 6189767511104,
@@ -18913,7 +20636,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "artifacts": null,
             "connectors": null
           },
-          "prefix": "LIQiouKR",
+          "prefix": "fc8xy9Vf",
           "created_at": 1791720160000,
           "updated_at": 1791720160000,
           "revision": 6189766671104,
@@ -18970,7 +20693,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "artifacts": null,
             "connectors": null
           },
-          "prefix": "GsNUtPJ1",
+          "prefix": "gYLv-ByO",
           "created_at": 1791721000000,
           "updated_at": 1791721000000,
           "revision": 6189767511104,
@@ -18993,25 +20716,82 @@ export const FIXTURES: Record<string, Fixture> = {
             "equivalent": 0,
             "requests": 0
           }
+        },
+        {
+          "id": "wall",
+          "label": "Wall",
+          "notes": "The hallway display",
+          "pool_id": "wake",
+          "enabled": false,
+          "revoked_at": 1791721000000,
+          "expires_at": 1794313000000,
+          "model_rules": [],
+          "model_rules_mode": "extend",
+          "long_context_twins": true,
+          "companion_permissions": [
+            "allowance",
+            "keepalive"
+          ],
+          "body_capture_hours": 12,
+          "effective_body_capture_hours": 12,
+          "auto_mode_server": true,
+          "effective_auto_mode_server": true,
+          "feature_accounts": {
+            "artifacts": {
+              "mode": "inherit",
+              "account_id": null
+            },
+            "connectors": {
+              "mode": "inherit",
+              "account_id": null
+            }
+          },
+          "effective_feature_accounts": {
+            "artifacts": null,
+            "connectors": null
+          },
+          "prefix": "LIQiouKR",
+          "created_at": 1791721000000,
+          "updated_at": 1791721000002,
+          "revision": 6189767511106,
+          "rotated_at": 1791721000000,
+          "last_used_at": 1791721000000,
+          "retired_secret_last_used_at": 1791721000000,
+          "sessions_on_retired_secret": 0,
+          "guardrails": [],
+          "pool_guardrails": [],
+          "usage_7d": {
+            "billed_usd": 0.00355,
+            "cost_usd": 0.0071,
+            "equivalent": 0.0000235,
+            "requests": 2,
+            "tokens": 3600
+          },
+          "lifetime": {
+            "billed_usd": 0.00355,
+            "cost_usd": 0.0071,
+            "equivalent": 0.0000235,
+            "requests": 2
+          }
         }
       ]
     }
   },
   "oauth_session": {
-    "route": "GET /admin/oauth/sessions/HI6t69r9Th6rs2x1naXF8LQ_2pn1Av_R5PDXgn3PMcs",
+    "route": "GET /admin/oauth/sessions/-YyZRwdphYWXRAwCFV2VsSdjWgVDvgosBkl-hg8vU3A",
     "body": {
       "account_id": "business",
       "expires_at": 1791721600000,
-      "id": "HI6t69r9Th6rs2x1naXF8LQ_2pn1Av_R5PDXgn3PMcs",
+      "id": "-YyZRwdphYWXRAwCFV2VsSdjWgVDvgosBkl-hg8vU3A",
       "status": "pending"
     }
   },
   "pairing_started": {
     "route": "POST /admin/oauth/sessions",
     "body": {
-      "id": "HI6t69r9Th6rs2x1naXF8LQ_2pn1Av_R5PDXgn3PMcs",
-      "authorization_url": "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A65083%2Fcallback&scope=org%3Acreate_api_key%20user%3Aprofile%20user%3Ainference%20user%3Asessions%3Aclaude_code%20user%3Amcp_servers%20user%3Afile_upload%20user%3Aplugins&code_challenge=Mtc5Mn8GpvZd-JyNj9iuWwn1vQQQMyfjn0CN9oNZRIk&code_challenge_method=S256&state=1V8q9tBPsDyYPLcccaaP8n4EUinvho-BXaaMnBMKkvI",
-      "redirect_uri": "http://localhost:65083/callback",
+      "id": "-YyZRwdphYWXRAwCFV2VsSdjWgVDvgosBkl-hg8vU3A",
+      "authorization_url": "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A64676%2Fcallback&scope=org%3Acreate_api_key%20user%3Aprofile%20user%3Ainference%20user%3Asessions%3Aclaude_code%20user%3Amcp_servers%20user%3Afile_upload%20user%3Aplugins&code_challenge=DdQuZEtgb6y6LlKA6LPh-jTIBV1AzLrnVrStXUFJTmU&code_challenge_method=S256&state=VZ89tlKdmC23MSSuPUE4OslDOJCfgC4WnSVxgomfwoY",
+      "redirect_uri": "http://localhost:64676/callback",
       "expires_at": 1791721600000
     }
   },
@@ -20490,7 +22270,7 @@ export const FIXTURES: Record<string, Fixture> = {
             {
               "id": "laptop",
               "label": "Laptop",
-              "prefix": "LIQiouKR",
+              "prefix": "fc8xy9Vf",
               "enabled": true
             }
           ],
@@ -20849,7 +22629,7 @@ export const FIXTURES: Record<string, Fixture> = {
             {
               "id": "tablet",
               "label": "Tablet",
-              "prefix": "GsNUtPJ1",
+              "prefix": "gYLv-ByO",
               "enabled": true
             }
           ],
@@ -20859,6 +22639,376 @@ export const FIXTURES: Record<string, Fixture> = {
           "billed_24h": 0,
           "equivalent_24h": 0,
           "active_pins": 2,
+          "traffic_24h": [
+            {
+              "at": 1791633600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791637200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791640800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791644400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791648000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791651600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791655200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791658800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791662400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791666000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791669600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791673200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791676800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791680400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791684000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791687600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791691200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791694800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791698400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791702000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791705600000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791709200000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791712800000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791716400000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            },
+            {
+              "at": 1791720000000,
+              "requests": 0,
+              "failed": 0,
+              "tokens": 0,
+              "cost_usd": 0,
+              "billed_usd": 0,
+              "equivalent": 0
+            }
+          ],
+          "guardrails": [],
+          "warnings": []
+        },
+        {
+          "id": "wake",
+          "label": "Wake",
+          "enabled": true,
+          "strategy": "pace",
+          "prefer_subscription": true,
+          "affinity_ttl_seconds": 3600,
+          "overage_policy": "prefer_plan",
+          "affinity_mode": "always",
+          "subagent_placement": "by_strategy",
+          "session_placement": "by_strategy",
+          "min_shared_prefix_tokens": 20000,
+          "five_hour_ceiling": 0.95,
+          "weekly_ceiling": 1,
+          "model_rules": [],
+          "load_shedding": true,
+          "fable_reservation_shedding": false,
+          "shed_cap": 0.5,
+          "burn_average_seconds": 1800,
+          "shed_dwell_seconds": 900,
+          "migrate_when_spent": true,
+          "warm_sessions": "when_needed",
+          "slow_down": false,
+          "slow_down_stretch_seconds": 9000,
+          "slow_down_hold_seconds": 120,
+          "retry_in_place_seconds": 60,
+          "in_flight_cap": 16,
+          "overage_move_grace_minutes": 30,
+          "wind_down_minutes": 30,
+          "return_to_plan": "always",
+          "return_to_plan_dwell_seconds": 900,
+          "moves_per_hour": {},
+          "keepalive": {
+            "enabled": true,
+            "max_idle_seconds": 3600,
+            "max_parked_seconds": 1800,
+            "scheduled_horizon_seconds": 900
+          },
+          "keepalive_resolved": {
+            "break_even_seconds": {
+              "min": 11760,
+              "max": 158760
+            },
+            "horizon_seconds": {
+              "min": 900,
+              "max": 900
+            },
+            "idle_seconds": {
+              "min": 3600,
+              "max": 3600
+            },
+            "idle_share": {
+              "min": 0.022222222222222223,
+              "max": 0.3
+            },
+            "parked_seconds": {
+              "min": 1800,
+              "max": 1800
+            }
+          },
+          "cache_ttl": {
+            "enabled": false,
+            "inject_when_absent": false,
+            "metered": {
+              "main": "5m",
+              "models": [],
+              "subagent": "5m"
+            },
+            "plan": {
+              "main": "1h",
+              "models": [],
+              "subagent": "1h"
+            }
+          },
+          "cache_diagnostics": false,
+          "thinking_diagnostics": false,
+          "auto_mode_server": true,
+          "feature_accounts": {
+            "artifacts": null,
+            "connectors": null
+          },
+          "body_capture_hours": 0,
+          "created_at": 1791721000000,
+          "updated_at": 1791721000000,
+          "revision": 6189767511104,
+          "members": [
+            {
+              "account_id": "worn-plan",
+              "priority": 0,
+              "eligible": "unavailable",
+              "regime_fits": [
+                {
+                  "regime": null,
+                  "fit": "fits",
+                  "runway_ms": null
+                },
+                {
+                  "regime": "interactive",
+                  "fit": "fits",
+                  "runway_ms": null
+                }
+              ],
+              "kind": "oauth",
+              "budget_daily_usd": 5,
+              "budget_monthly_usd": 0.001,
+              "budget_until": 1793491200000,
+              "spends": [
+                {
+                  "period": "day",
+                  "spent_usd": 0,
+                  "period_end": 1791763200000
+                },
+                {
+                  "period": "month",
+                  "spent_usd": 0.00355,
+                  "period_end": 1793491200000
+                }
+              ],
+              "active_pins": 0,
+              "pace_score": 0.013888888888888888,
+              "fable_reservation": null,
+              "burn": null,
+              "factor": null,
+              "speed": null
+            }
+          ],
+          "keys": [
+            {
+              "id": "wall",
+              "label": "Wall",
+              "prefix": "LIQiouKR",
+              "enabled": false
+            }
+          ],
+          "status": "exhausted",
+          "requests_24h": 0,
+          "cost_24h": 0,
+          "billed_24h": 0,
+          "equivalent_24h": 0,
+          "active_pins": 0,
           "traffic_24h": [
             {
               "at": 1791633600000,
@@ -24813,10 +26963,984 @@ export const FIXTURES: Record<string, Fixture> = {
           "guardrails": [],
           "refused": false,
           "fallback_digest": null
+        },
+        {
+          "id": "r-shaped",
+          "at": 1791548200000,
+          "finished_at": 1791548200900,
+          "key_id": "wall",
+          "key_generation": 1791721000000,
+          "pool_id": "wake",
+          "account_id": "worn-plan",
+          "session_id": "s9-wake",
+          "agent_id": "helper-1",
+          "parent_agent_id": "main",
+          "model": "claude-sonnet-5-5",
+          "canonical_model": "claude-sonnet-5-5",
+          "kind": "inference",
+          "origin": "client",
+          "transport": "sse",
+          "request_class": null,
+          "auto_mode": null,
+          "classifier": null,
+          "forked_from": null,
+          "fork_depth": null,
+          "status": 200,
+          "outcome": "succeeded",
+          "error_code": null,
+          "client_drift": null,
+          "client_contract": null,
+          "ttfb_ms": 120,
+          "ttft_ms": 300,
+          "duration_ms": 900,
+          "request_bytes": null,
+          "response_bytes": 18204,
+          "cache_marker": true,
+          "kept_warm": false,
+          "captured_bodies": false,
+          "response_truncated": false,
+          "user_agent": "claude-cli/2.1.310 (external, cli)",
+          "client": "claude-code/cli",
+          "agent_type": "Explore",
+          "compaction": "auto",
+          "context_compacted": null,
+          "prev_tool_ms": null,
+          "turn_origin": null,
+          "shape": {
+            "context_edits": [
+              "clear_thinking_20251015"
+            ],
+            "effort": "high",
+            "max_tokens": 32000,
+            "message_count": 1,
+            "requested_service_tier": "auto",
+            "requested_speed": "fast",
+            "system_blocks": 4,
+            "temperature": 0.7,
+            "thinking_budget": 31999,
+            "thinking_type": "enabled",
+            "tool_count": 12
+          },
+          "usage": {
+            "cache_read": 500,
+            "cache_write_1h": 0,
+            "cache_write_5m": 200,
+            "input": 1000,
+            "output": 100,
+            "thinking": 40,
+            "web_fetch": 0,
+            "web_search": 0
+          },
+          "cost_usd": 0.00355,
+          "cost_shares": null,
+          "cost_equivalent": null,
+          "share_reason": null,
+          "tier": null,
+          "phases": {
+            "received_at": 1791548200000,
+            "selected_at": 1791548200000,
+            "written_at": 1791548200030,
+            "head_at": 1791548200120,
+            "first_content_at": 1791548200300,
+            "stream_end_at": 1791548200850,
+            "finished_at": 1791548200900
+          },
+          "attempts": [
+            {
+              "index": 1,
+              "account_id": "worn-plan",
+              "account_kind": "oauth",
+              "outcome": "succeeded",
+              "upstream_status": 200,
+              "upstream_request_id": "req_r-shaped_1",
+              "upstream_message_id": "msg_r-shaped_1",
+              "started_at": 1791548200000,
+              "duration_ms": 400,
+              "ttfb_ms": 120,
+              "ttft_ms": 300,
+              "cache_miss_reason": "none",
+              "previous_input_tokens": null,
+              "entry_expired": null,
+              "agent_released": null,
+              "service_tier": "standard",
+              "client_drift": "hash",
+              "cooldown_set": null,
+              "windows": [
+                {
+                  "id": "five_hour",
+                  "utilization": 0.4,
+                  "resets_at": 1791551800000
+                }
+              ],
+              "overage_in_use": true,
+              "usage_based": false,
+              "estimated_usd": 0.00355,
+              "selection": null,
+              "response": {
+                "cleared_input_tokens": 2000,
+                "inference_geo": "us",
+                "input_transformations": null,
+                "refusal_category": null,
+                "refusal_recommended_model": null,
+                "served_model": "claude-sonnet-5-5-20260901",
+                "speed": "standard",
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "\n\nEND"
+              },
+              "tier": null,
+              "issued_digest": null
+            }
+          ],
+          "held": null,
+          "diagnostics_source": null,
+          "thinking_diagnostics_source": "router",
+          "guardrail_id": null,
+          "guardrails": [],
+          "refused": false,
+          "fallback_digest": null
+        },
+        {
+          "id": "r-shaped-refusal",
+          "at": 1791548199400,
+          "finished_at": 1791548200300,
+          "key_id": "wall",
+          "key_generation": 1791721000000,
+          "pool_id": "wake",
+          "account_id": "worn-plan",
+          "session_id": null,
+          "agent_id": "main",
+          "parent_agent_id": null,
+          "model": "claude-sonnet-5-5",
+          "canonical_model": "claude-sonnet-5-5",
+          "kind": "inference",
+          "origin": "client",
+          "transport": "sse",
+          "request_class": null,
+          "auto_mode": null,
+          "classifier": null,
+          "forked_from": null,
+          "fork_depth": null,
+          "status": 200,
+          "outcome": "succeeded",
+          "error_code": null,
+          "client_drift": null,
+          "client_contract": null,
+          "ttfb_ms": 120,
+          "ttft_ms": 300,
+          "duration_ms": 900,
+          "request_bytes": null,
+          "response_bytes": null,
+          "cache_marker": true,
+          "kept_warm": false,
+          "captured_bodies": false,
+          "response_truncated": false,
+          "user_agent": "claude-cli/2.1.310 (external, cli)",
+          "client": "claude-code/cli",
+          "agent_type": null,
+          "compaction": null,
+          "context_compacted": null,
+          "prev_tool_ms": null,
+          "turn_origin": null,
+          "shape": {
+            "context_edits": [
+              "clear_thinking_20251015"
+            ],
+            "effort": "high",
+            "max_tokens": 32000,
+            "message_count": 1,
+            "requested_service_tier": null,
+            "requested_speed": null,
+            "system_blocks": 4,
+            "temperature": null,
+            "thinking_budget": 31999,
+            "thinking_type": "enabled",
+            "tool_count": 12
+          },
+          "usage": {
+            "cache_read": 500,
+            "cache_write_1h": 0,
+            "cache_write_5m": 200,
+            "input": 1000,
+            "output": 100,
+            "thinking": 40,
+            "web_fetch": 0,
+            "web_search": 0
+          },
+          "cost_usd": 0.00355,
+          "cost_shares": {},
+          "cost_equivalent": 0.0000235,
+          "share_reason": null,
+          "tier": null,
+          "phases": {
+            "received_at": 1791548199400,
+            "selected_at": 1791548199400,
+            "written_at": 1791548199430,
+            "head_at": 1791548199520,
+            "first_content_at": 1791548199700,
+            "stream_end_at": 1791548200250,
+            "finished_at": 1791548200300
+          },
+          "attempts": [
+            {
+              "index": 1,
+              "account_id": "worn-plan",
+              "account_kind": "oauth",
+              "outcome": "succeeded",
+              "upstream_status": 200,
+              "upstream_request_id": "req_r-shaped-refusal_1",
+              "upstream_message_id": "msg_r-shaped-refusal_1",
+              "started_at": 1791548199400,
+              "duration_ms": 400,
+              "ttfb_ms": 120,
+              "ttft_ms": null,
+              "cache_miss_reason": "none",
+              "previous_input_tokens": null,
+              "entry_expired": null,
+              "agent_released": null,
+              "service_tier": null,
+              "client_drift": null,
+              "cooldown_set": null,
+              "windows": [
+                {
+                  "id": "five_hour",
+                  "utilization": 0.4,
+                  "resets_at": 1791551799400
+                }
+              ],
+              "overage_in_use": null,
+              "usage_based": false,
+              "estimated_usd": 0.00355,
+              "selection": null,
+              "response": {
+                "cleared_input_tokens": null,
+                "inference_geo": "us",
+                "input_transformations": null,
+                "refusal_category": "harmful_request",
+                "refusal_recommended_model": "claude-sonnet-5",
+                "served_model": null,
+                "speed": "standard",
+                "stop_reason": "refusal",
+                "stop_sequence": null
+              },
+              "tier": null,
+              "issued_digest": null
+            }
+          ],
+          "held": null,
+          "diagnostics_source": null,
+          "thinking_diagnostics_source": null,
+          "guardrail_id": null,
+          "guardrails": [],
+          "refused": false,
+          "fallback_digest": null
         }
       ],
       "next_cursor": null,
-      "landed_through": 1791721000018
+      "landed_through": 1791721000020
+    }
+  },
+  "requests_page": {
+    "route": "GET /admin/requests?limit=5",
+    "body": {
+      "requests": [
+        {
+          "id": "r-1",
+          "at": 1791721000000,
+          "finished_at": 1791721000900,
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
+          "pool_id": "main",
+          "account_id": "business",
+          "session_id": "s-fixture",
+          "agent_id": "main",
+          "parent_agent_id": null,
+          "model": "claude-sonnet-5",
+          "canonical_model": "claude-sonnet-5",
+          "kind": "inference",
+          "origin": "client",
+          "transport": "sse",
+          "request_class": null,
+          "auto_mode": null,
+          "classifier": null,
+          "forked_from": null,
+          "fork_depth": null,
+          "status": 200,
+          "outcome": "succeeded",
+          "error_code": null,
+          "client_drift": null,
+          "client_contract": null,
+          "ttfb_ms": 120,
+          "ttft_ms": 300,
+          "duration_ms": 900,
+          "request_bytes": null,
+          "response_bytes": null,
+          "cache_marker": true,
+          "kept_warm": false,
+          "captured_bodies": false,
+          "response_truncated": false,
+          "user_agent": "claude-cli/2.1.310 (external, cli)",
+          "client": "claude-code/cli",
+          "agent_type": null,
+          "compaction": null,
+          "context_compacted": null,
+          "prev_tool_ms": null,
+          "turn_origin": null,
+          "shape": {
+            "context_edits": [
+              "clear_thinking_20251015"
+            ],
+            "effort": "high",
+            "max_tokens": 32000,
+            "message_count": 1,
+            "requested_service_tier": null,
+            "requested_speed": null,
+            "system_blocks": 4,
+            "temperature": null,
+            "thinking_budget": 31999,
+            "thinking_type": "enabled",
+            "tool_count": 12
+          },
+          "usage": {
+            "cache_read": 500,
+            "cache_write_1h": 0,
+            "cache_write_5m": 200,
+            "input": 1000,
+            "output": 100,
+            "thinking": 40,
+            "web_fetch": 0,
+            "web_search": 0
+          },
+          "cost_usd": 0.0036,
+          "cost_shares": {
+            "five_hour": 0.0000088125,
+            "seven_day": 0.00000235
+          },
+          "cost_equivalent": 0.0000235,
+          "share_reason": null,
+          "tier": "default_claude_max_20x",
+          "phases": {
+            "received_at": 1791721000000,
+            "selected_at": 1791721000000,
+            "written_at": 1791721000030,
+            "head_at": 1791721000120,
+            "first_content_at": 1791721000300,
+            "stream_end_at": 1791721000850,
+            "finished_at": 1791721000900
+          },
+          "attempts": [
+            {
+              "index": 1,
+              "account_id": "business",
+              "account_kind": "oauth",
+              "outcome": "succeeded",
+              "upstream_status": 200,
+              "upstream_request_id": "req_r-1_1",
+              "upstream_message_id": "msg_r-1_1",
+              "started_at": 1791721000000,
+              "duration_ms": 400,
+              "ttfb_ms": 120,
+              "ttft_ms": null,
+              "cache_miss_reason": "none",
+              "previous_input_tokens": 4000,
+              "entry_expired": true,
+              "agent_released": false,
+              "service_tier": null,
+              "client_drift": null,
+              "cooldown_set": null,
+              "windows": [
+                {
+                  "id": "five_hour",
+                  "utilization": 0.4,
+                  "resets_at": 1791724600000
+                }
+              ],
+              "overage_in_use": null,
+              "usage_based": false,
+              "estimated_usd": 0.0036,
+              "selection": null,
+              "response": {
+                "cleared_input_tokens": null,
+                "inference_geo": "us",
+                "input_transformations": {
+                  "thinking_dropped.prefix_binding_mismatch": {
+                    "blocks": 2,
+                    "first_message": 1
+                  }
+                },
+                "refusal_category": null,
+                "refusal_recommended_model": null,
+                "served_model": null,
+                "speed": "standard",
+                "stop_reason": "end_turn",
+                "stop_sequence": null
+              },
+              "tier": "default_claude_max_20x",
+              "issued_digest": null
+            }
+          ],
+          "held": null,
+          "diagnostics_source": null,
+          "thinking_diagnostics_source": null,
+          "guardrail_id": null,
+          "guardrails": [],
+          "refused": false,
+          "fallback_digest": null
+        },
+        {
+          "id": "r-placed",
+          "at": 1791720970000,
+          "finished_at": 1791720970900,
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
+          "pool_id": "main",
+          "account_id": "direct",
+          "session_id": "s3",
+          "agent_id": "main",
+          "parent_agent_id": null,
+          "model": "claude-sonnet-5",
+          "canonical_model": "claude-sonnet-5",
+          "kind": "inference",
+          "origin": "client",
+          "transport": "sse",
+          "request_class": null,
+          "auto_mode": null,
+          "classifier": null,
+          "forked_from": null,
+          "fork_depth": null,
+          "status": 200,
+          "outcome": "succeeded",
+          "error_code": null,
+          "client_drift": null,
+          "client_contract": null,
+          "ttfb_ms": 120,
+          "ttft_ms": 300,
+          "duration_ms": 900,
+          "request_bytes": null,
+          "response_bytes": null,
+          "cache_marker": true,
+          "kept_warm": false,
+          "captured_bodies": false,
+          "response_truncated": false,
+          "user_agent": "claude-cli/2.1.310 (external, cli)",
+          "client": "claude-code/cli",
+          "agent_type": null,
+          "compaction": null,
+          "context_compacted": null,
+          "prev_tool_ms": null,
+          "turn_origin": null,
+          "shape": {
+            "context_edits": [
+              "clear_thinking_20251015"
+            ],
+            "effort": "high",
+            "max_tokens": 32000,
+            "message_count": 1,
+            "requested_service_tier": null,
+            "requested_speed": null,
+            "system_blocks": 4,
+            "temperature": null,
+            "thinking_budget": 31999,
+            "thinking_type": "enabled",
+            "tool_count": 12
+          },
+          "usage": {
+            "cache_read": 500,
+            "cache_write_1h": 0,
+            "cache_write_5m": 200,
+            "input": 1000,
+            "output": 100,
+            "thinking": 40,
+            "web_fetch": 0,
+            "web_search": 0
+          },
+          "cost_usd": 0.0036,
+          "cost_shares": null,
+          "cost_equivalent": null,
+          "share_reason": null,
+          "tier": null,
+          "phases": {
+            "received_at": 1791720970000,
+            "selected_at": 1791720970000,
+            "written_at": 1791720970030,
+            "head_at": 1791720970120,
+            "first_content_at": 1791720970300,
+            "stream_end_at": 1791720970850,
+            "finished_at": 1791720970900
+          },
+          "attempts": [
+            {
+              "index": 1,
+              "account_id": "direct",
+              "account_kind": "api_key",
+              "outcome": "succeeded",
+              "upstream_status": 200,
+              "upstream_request_id": "req_r-placed_1",
+              "upstream_message_id": "msg_r-placed_1",
+              "started_at": 1791720970000,
+              "duration_ms": 400,
+              "ttfb_ms": 120,
+              "ttft_ms": null,
+              "cache_miss_reason": "not_requested",
+              "previous_input_tokens": null,
+              "entry_expired": null,
+              "agent_released": null,
+              "service_tier": null,
+              "client_drift": null,
+              "cooldown_set": null,
+              "windows": [
+                {
+                  "id": "five_hour",
+                  "utilization": 0.4,
+                  "resets_at": 1791724570000
+                }
+              ],
+              "overage_in_use": null,
+              "usage_based": false,
+              "estimated_usd": 0.0036,
+              "selection": {
+                "placement": {
+                  "rung": "content",
+                  "depth": 2,
+                  "prefix_tokens": 500
+                }
+              },
+              "response": {
+                "cleared_input_tokens": null,
+                "inference_geo": "us",
+                "input_transformations": null,
+                "refusal_category": null,
+                "refusal_recommended_model": null,
+                "served_model": null,
+                "speed": "standard",
+                "stop_reason": "end_turn",
+                "stop_sequence": null
+              },
+              "tier": null,
+              "issued_digest": null
+            }
+          ],
+          "held": null,
+          "diagnostics_source": null,
+          "thinking_diagnostics_source": null,
+          "guardrail_id": null,
+          "guardrails": [],
+          "refused": false,
+          "fallback_digest": null
+        },
+        {
+          "id": "r-captured",
+          "at": 1791720940000,
+          "finished_at": 1791720940900,
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
+          "pool_id": "main",
+          "account_id": "business",
+          "session_id": "s1",
+          "agent_id": "main",
+          "parent_agent_id": null,
+          "model": "claude-sonnet-5-5",
+          "canonical_model": "claude-sonnet-5-5",
+          "kind": "inference",
+          "origin": "client",
+          "transport": "sse",
+          "request_class": null,
+          "auto_mode": null,
+          "classifier": null,
+          "forked_from": null,
+          "fork_depth": null,
+          "status": 200,
+          "outcome": "succeeded",
+          "error_code": null,
+          "client_drift": null,
+          "client_contract": null,
+          "ttfb_ms": 120,
+          "ttft_ms": 300,
+          "duration_ms": 900,
+          "request_bytes": null,
+          "response_bytes": null,
+          "cache_marker": false,
+          "kept_warm": false,
+          "captured_bodies": true,
+          "response_truncated": false,
+          "user_agent": "claude-cli/2.1.310 (external, cli)",
+          "client": "claude-code/cli",
+          "agent_type": null,
+          "compaction": null,
+          "context_compacted": null,
+          "prev_tool_ms": null,
+          "turn_origin": null,
+          "shape": {
+            "context_edits": [
+              "clear_thinking_20251015"
+            ],
+            "effort": "high",
+            "max_tokens": 32000,
+            "message_count": 1,
+            "requested_service_tier": null,
+            "requested_speed": null,
+            "system_blocks": 4,
+            "temperature": null,
+            "thinking_budget": 31999,
+            "thinking_type": "enabled",
+            "tool_count": 12
+          },
+          "usage": {
+            "cache_read": 0,
+            "cache_write_1h": 0,
+            "cache_write_5m": 0,
+            "input": 1000,
+            "output": 100,
+            "thinking": 40,
+            "web_fetch": 0,
+            "web_search": 0
+          },
+          "cost_usd": 0.003,
+          "cost_shares": {
+            "five_hour": 0.0000075,
+            "seven_day": 0.000002
+          },
+          "cost_equivalent": 0.00002,
+          "share_reason": null,
+          "tier": "default_claude_max_20x",
+          "phases": {
+            "received_at": 1791720940000,
+            "selected_at": 1791720940000,
+            "written_at": 1791720940030,
+            "head_at": 1791720940120,
+            "first_content_at": 1791720940300,
+            "stream_end_at": 1791720940850,
+            "finished_at": 1791720940900
+          },
+          "attempts": [
+            {
+              "index": 1,
+              "account_id": "business",
+              "account_kind": "oauth",
+              "outcome": "succeeded",
+              "upstream_status": 200,
+              "upstream_request_id": "req_r-captured_1",
+              "upstream_message_id": "msg_r-captured_1",
+              "started_at": 1791720940000,
+              "duration_ms": 400,
+              "ttfb_ms": 120,
+              "ttft_ms": null,
+              "cache_miss_reason": "pending",
+              "previous_input_tokens": null,
+              "entry_expired": null,
+              "agent_released": null,
+              "service_tier": null,
+              "client_drift": null,
+              "cooldown_set": null,
+              "windows": [
+                {
+                  "id": "five_hour",
+                  "utilization": 0.4,
+                  "resets_at": 1791724540000
+                }
+              ],
+              "overage_in_use": null,
+              "usage_based": false,
+              "estimated_usd": 0.003,
+              "selection": null,
+              "response": {
+                "cleared_input_tokens": null,
+                "inference_geo": "us",
+                "input_transformations": null,
+                "refusal_category": null,
+                "refusal_recommended_model": null,
+                "served_model": null,
+                "speed": "standard",
+                "stop_reason": "end_turn",
+                "stop_sequence": null
+              },
+              "tier": "default_claude_max_20x",
+              "issued_digest": null
+            }
+          ],
+          "held": null,
+          "diagnostics_source": "client",
+          "thinking_diagnostics_source": null,
+          "guardrail_id": null,
+          "guardrails": [],
+          "refused": false,
+          "fallback_digest": null
+        },
+        {
+          "id": "r-failed",
+          "at": 1791720880000,
+          "finished_at": 1791720880900,
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
+          "pool_id": "main",
+          "account_id": "business",
+          "session_id": "s2",
+          "agent_id": "main",
+          "parent_agent_id": null,
+          "model": "claude-sonnet-5-5",
+          "canonical_model": "claude-sonnet-5-5",
+          "kind": "inference",
+          "origin": "client",
+          "transport": "sse",
+          "request_class": null,
+          "auto_mode": null,
+          "classifier": null,
+          "forked_from": null,
+          "fork_depth": null,
+          "status": 502,
+          "outcome": "failed",
+          "error_code": "upstream_502",
+          "client_drift": "hash",
+          "client_contract": null,
+          "ttfb_ms": 120,
+          "ttft_ms": 300,
+          "duration_ms": 900,
+          "request_bytes": null,
+          "response_bytes": null,
+          "cache_marker": true,
+          "kept_warm": false,
+          "captured_bodies": false,
+          "response_truncated": false,
+          "user_agent": "claude-cli/2.1.310 (external, cli)",
+          "client": "claude-code/cli",
+          "agent_type": null,
+          "compaction": null,
+          "context_compacted": null,
+          "prev_tool_ms": null,
+          "turn_origin": null,
+          "shape": {
+            "context_edits": [
+              "clear_thinking_20251015"
+            ],
+            "effort": "high",
+            "max_tokens": 32000,
+            "message_count": 1,
+            "requested_service_tier": null,
+            "requested_speed": null,
+            "system_blocks": 4,
+            "temperature": null,
+            "thinking_budget": 31999,
+            "thinking_type": "enabled",
+            "tool_count": 12
+          },
+          "usage": {
+            "cache_read": 500,
+            "cache_write_1h": 0,
+            "cache_write_5m": 200,
+            "input": 1000,
+            "output": 100,
+            "thinking": 40,
+            "web_fetch": 0,
+            "web_search": 0
+          },
+          "cost_usd": 0.00355,
+          "cost_shares": {
+            "five_hour": 0.0000088125,
+            "seven_day": 0.00000235
+          },
+          "cost_equivalent": 0.0000235,
+          "share_reason": null,
+          "tier": "default_claude_max_20x",
+          "phases": {
+            "received_at": 1791720880000,
+            "selected_at": 1791720880000,
+            "written_at": 1791720880030,
+            "head_at": 1791720880120,
+            "first_content_at": 1791720880300,
+            "stream_end_at": 1791720880850,
+            "finished_at": 1791720880900
+          },
+          "attempts": [
+            {
+              "index": 1,
+              "account_id": "business",
+              "account_kind": "oauth",
+              "outcome": "upstream_error",
+              "upstream_status": 502,
+              "upstream_request_id": "req_r-failed_1",
+              "upstream_message_id": null,
+              "started_at": 1791720880000,
+              "duration_ms": 400,
+              "ttfb_ms": 120,
+              "ttft_ms": null,
+              "cache_miss_reason": "none",
+              "previous_input_tokens": null,
+              "entry_expired": null,
+              "agent_released": null,
+              "service_tier": null,
+              "client_drift": null,
+              "cooldown_set": null,
+              "windows": [
+                {
+                  "id": "five_hour",
+                  "utilization": 0.4,
+                  "resets_at": 1791724480000
+                }
+              ],
+              "overage_in_use": null,
+              "usage_based": false,
+              "estimated_usd": 0.00355,
+              "selection": null,
+              "response": {
+                "cleared_input_tokens": null,
+                "inference_geo": "us",
+                "input_transformations": null,
+                "refusal_category": null,
+                "refusal_recommended_model": null,
+                "served_model": null,
+                "speed": "standard",
+                "stop_reason": "end_turn",
+                "stop_sequence": null
+              },
+              "tier": "default_claude_max_20x",
+              "issued_digest": null
+            }
+          ],
+          "held": null,
+          "diagnostics_source": null,
+          "thinking_diagnostics_source": null,
+          "guardrail_id": null,
+          "guardrails": [],
+          "refused": false,
+          "fallback_digest": null
+        },
+        {
+          "id": "r-worker-2",
+          "at": 1791717401000,
+          "finished_at": 1791717401900,
+          "key_id": "desktop",
+          "key_generation": 1791721000000,
+          "pool_id": "main",
+          "account_id": "direct",
+          "session_id": "s1",
+          "agent_id": "worker-2",
+          "parent_agent_id": null,
+          "model": "claude-sonnet-5-5",
+          "canonical_model": "claude-sonnet-5-5",
+          "kind": "inference",
+          "origin": "client",
+          "transport": "sse",
+          "request_class": "subagent",
+          "auto_mode": null,
+          "classifier": null,
+          "forked_from": null,
+          "fork_depth": null,
+          "status": 200,
+          "outcome": "succeeded",
+          "error_code": null,
+          "client_drift": null,
+          "client_contract": null,
+          "ttfb_ms": 120,
+          "ttft_ms": 300,
+          "duration_ms": 900,
+          "request_bytes": null,
+          "response_bytes": null,
+          "cache_marker": true,
+          "kept_warm": false,
+          "captured_bodies": false,
+          "response_truncated": false,
+          "user_agent": "claude-cli/2.1.310 (external, cli)",
+          "client": "claude-code/cli",
+          "agent_type": null,
+          "compaction": null,
+          "context_compacted": null,
+          "prev_tool_ms": null,
+          "turn_origin": null,
+          "shape": {
+            "context_edits": [
+              "clear_thinking_20251015"
+            ],
+            "effort": "high",
+            "max_tokens": 32000,
+            "message_count": 1,
+            "requested_service_tier": null,
+            "requested_speed": null,
+            "system_blocks": 4,
+            "temperature": null,
+            "thinking_budget": 31999,
+            "thinking_type": "enabled",
+            "tool_count": 12
+          },
+          "usage": {
+            "cache_read": 500,
+            "cache_write_1h": 0,
+            "cache_write_5m": 200,
+            "input": 1000,
+            "output": 100,
+            "thinking": 40,
+            "web_fetch": 0,
+            "web_search": 0
+          },
+          "cost_usd": 0.00355,
+          "cost_shares": null,
+          "cost_equivalent": null,
+          "share_reason": null,
+          "tier": null,
+          "phases": {
+            "received_at": 1791717401000,
+            "selected_at": 1791717401000,
+            "written_at": 1791717401030,
+            "head_at": 1791717401120,
+            "first_content_at": 1791717401300,
+            "stream_end_at": 1791717401850,
+            "finished_at": 1791717401900
+          },
+          "attempts": [
+            {
+              "index": 1,
+              "account_id": "direct",
+              "account_kind": "api_key",
+              "outcome": "succeeded",
+              "upstream_status": 200,
+              "upstream_request_id": "req_r-worker-2_1",
+              "upstream_message_id": "msg_r-worker-2_1",
+              "started_at": 1791717401000,
+              "duration_ms": 400,
+              "ttfb_ms": 120,
+              "ttft_ms": null,
+              "cache_miss_reason": "none",
+              "previous_input_tokens": null,
+              "entry_expired": null,
+              "agent_released": null,
+              "service_tier": null,
+              "client_drift": null,
+              "cooldown_set": null,
+              "windows": [
+                {
+                  "id": "five_hour",
+                  "utilization": 0.4,
+                  "resets_at": 1791721001000
+                }
+              ],
+              "overage_in_use": null,
+              "usage_based": false,
+              "estimated_usd": 0.00355,
+              "selection": null,
+              "response": {
+                "cleared_input_tokens": null,
+                "inference_geo": "us",
+                "input_transformations": null,
+                "refusal_category": null,
+                "refusal_recommended_model": null,
+                "served_model": null,
+                "speed": "standard",
+                "stop_reason": "end_turn",
+                "stop_sequence": null
+              },
+              "tier": null,
+              "issued_digest": null
+            }
+          ],
+          "held": null,
+          "diagnostics_source": null,
+          "thinking_diagnostics_source": null,
+          "guardrail_id": null,
+          "guardrails": [],
+          "refused": false,
+          "fallback_digest": null
+        }
+      ],
+      "next_cursor": "1791717401000:r-worker-2",
+      "landed_through": 1791721000020
     }
   },
   "routing_log": {
@@ -24825,7 +27949,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "rows": [
         {
           "type": "event",
-          "id": 170,
+          "id": 190,
           "at": 1791721060000,
           "kind": "router_started",
           "account_id": null,
@@ -24843,15 +27967,15 @@ export const FIXTURES: Record<string, Fixture> = {
             "shedding_rounds_stale": 1,
             "windows_loaded": 2,
             "affinity_entries_loaded": 5,
-            "down_since": 1791721000065,
+            "down_since": 1791721000067,
             "stopped_at": null,
             "holds_lost": true
           }
         },
         {
           "type": "event",
-          "id": 130,
-          "at": 1791721000065,
+          "id": 148,
+          "at": 1791721000067,
           "kind": "registry_changed",
           "account_id": null,
           "key_id": null,
@@ -24874,7 +27998,55 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 128,
+          "id": 146,
+          "at": 1791721000066,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "main",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_updated",
+            "target": "main",
+            "diff": {
+              "subagent_placement": {
+                "from": "by_cohort",
+                "to": "by_strategy"
+              }
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 145,
+          "at": 1791721000065,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "main",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_updated",
+            "target": "main",
+            "diff": {
+              "subagent_placement": {
+                "from": "by_strategy",
+                "to": "by_cohort"
+              }
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 144,
           "at": 1791721000064,
           "kind": "registry_changed",
           "account_id": null,
@@ -24898,7 +28070,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 125,
+          "id": 141,
           "at": 1791721000063,
           "kind": "registry_changed",
           "account_id": null,
@@ -24922,7 +28094,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 124,
+          "id": 140,
           "at": 1791721000062,
           "kind": "registry_changed",
           "account_id": null,
@@ -24956,7 +28128,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 123,
+          "id": 136,
           "at": 1791721000061,
           "kind": "registry_changed",
           "account_id": null,
@@ -26010,7 +29182,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 122,
+          "id": 135,
           "at": 1791721000060,
           "kind": "registry_changed",
           "account_id": null,
@@ -27064,7 +30236,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 121,
+          "id": 134,
           "at": 1791721000059,
           "kind": "registry_changed",
           "account_id": null,
@@ -27088,7 +30260,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 120,
+          "id": 133,
           "at": 1791721000058,
           "kind": "registry_changed",
           "account_id": null,
@@ -27112,7 +30284,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 119,
+          "id": 132,
           "at": 1791721000057,
           "kind": "registry_changed",
           "account_id": null,
@@ -27136,7 +30308,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 118,
+          "id": 131,
           "at": 1791721000056,
           "kind": "registry_changed",
           "account_id": null,
@@ -27160,7 +30332,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 117,
+          "id": 130,
           "at": 1791721000055,
           "kind": "registry_changed",
           "account_id": null,
@@ -27184,7 +30356,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 116,
+          "id": 129,
           "at": 1791721000054,
           "kind": "registry_changed",
           "account_id": null,
@@ -27208,7 +30380,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 115,
+          "id": 128,
           "at": 1791721000053,
           "kind": "registry_changed",
           "account_id": null,
@@ -27232,7 +30404,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 114,
+          "id": 127,
           "at": 1791721000052,
           "kind": "registry_changed",
           "account_id": null,
@@ -27256,7 +30428,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 113,
+          "id": 126,
           "at": 1791721000051,
           "kind": "registry_changed",
           "account_id": null,
@@ -27280,7 +30452,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 112,
+          "id": 125,
           "at": 1791721000050,
           "kind": "registry_changed",
           "account_id": null,
@@ -27304,7 +30476,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 111,
+          "id": 124,
           "at": 1791721000049,
           "kind": "registry_changed",
           "account_id": null,
@@ -27328,7 +30500,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 110,
+          "id": 123,
           "at": 1791721000048,
           "kind": "registry_changed",
           "account_id": null,
@@ -27352,7 +30524,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 109,
+          "id": 122,
           "at": 1791721000047,
           "kind": "registry_changed",
           "account_id": null,
@@ -27376,7 +30548,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 108,
+          "id": 121,
           "at": 1791721000046,
           "kind": "registry_changed",
           "account_id": null,
@@ -27400,7 +30572,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 107,
+          "id": 120,
           "at": 1791721000045,
           "kind": "registry_changed",
           "account_id": null,
@@ -27424,7 +30596,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 106,
+          "id": 119,
           "at": 1791721000044,
           "kind": "registry_changed",
           "account_id": null,
@@ -27448,7 +30620,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 105,
+          "id": 118,
           "at": 1791721000043,
           "kind": "registry_changed",
           "account_id": null,
@@ -27472,7 +30644,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 104,
+          "id": 117,
           "at": 1791721000042,
           "kind": "registry_changed",
           "account_id": null,
@@ -27496,7 +30668,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 103,
+          "id": 116,
           "at": 1791721000041,
           "kind": "registry_changed",
           "account_id": null,
@@ -27520,7 +30692,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 102,
+          "id": 115,
           "at": 1791721000040,
           "kind": "registry_changed",
           "account_id": null,
@@ -27544,7 +30716,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 101,
+          "id": 114,
           "at": 1791721000039,
           "kind": "registry_changed",
           "account_id": null,
@@ -27568,7 +30740,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 100,
+          "id": 113,
           "at": 1791721000038,
           "kind": "registry_changed",
           "account_id": null,
@@ -27592,7 +30764,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 99,
+          "id": 112,
           "at": 1791721000037,
           "kind": "registry_changed",
           "account_id": null,
@@ -27616,7 +30788,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 98,
+          "id": 111,
           "at": 1791721000036,
           "kind": "registry_changed",
           "account_id": null,
@@ -27640,7 +30812,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 97,
+          "id": 110,
           "at": 1791721000035,
           "kind": "registry_changed",
           "account_id": null,
@@ -27664,7 +30836,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 96,
+          "id": 109,
           "at": 1791721000034,
           "kind": "registry_changed",
           "account_id": null,
@@ -27688,7 +30860,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 95,
+          "id": 108,
           "at": 1791721000033,
           "kind": "registry_changed",
           "account_id": null,
@@ -27712,7 +30884,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 94,
+          "id": 107,
           "at": 1791721000032,
           "kind": "registry_changed",
           "account_id": null,
@@ -27736,7 +30908,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 93,
+          "id": 106,
           "at": 1791721000031,
           "kind": "registry_changed",
           "account_id": null,
@@ -27760,7 +30932,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 92,
+          "id": 105,
           "at": 1791721000030,
           "kind": "registry_changed",
           "account_id": null,
@@ -27784,7 +30956,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 91,
+          "id": 104,
           "at": 1791721000029,
           "kind": "registry_changed",
           "account_id": null,
@@ -27808,7 +30980,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 90,
+          "id": 103,
           "at": 1791721000028,
           "kind": "registry_changed",
           "account_id": null,
@@ -27832,7 +31004,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 89,
+          "id": 102,
           "at": 1791721000027,
           "kind": "registry_changed",
           "account_id": null,
@@ -27856,7 +31028,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 88,
+          "id": 101,
           "at": 1791721000026,
           "kind": "registry_changed",
           "account_id": null,
@@ -27880,7 +31052,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 87,
+          "id": 100,
           "at": 1791721000025,
           "kind": "registry_changed",
           "account_id": null,
@@ -27904,7 +31076,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 86,
+          "id": 99,
           "at": 1791721000024,
           "kind": "registry_changed",
           "account_id": null,
@@ -27928,7 +31100,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 85,
+          "id": 98,
           "at": 1791721000023,
           "kind": "registry_changed",
           "account_id": null,
@@ -27952,7 +31124,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 84,
+          "id": 97,
           "at": 1791721000022,
           "kind": "registry_changed",
           "account_id": null,
@@ -27976,7 +31148,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 83,
+          "id": 96,
           "at": 1791721000021,
           "kind": "registry_changed",
           "account_id": null,
@@ -28000,7 +31172,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 82,
+          "id": 95,
           "at": 1791721000020,
           "kind": "registry_changed",
           "account_id": null,
@@ -28024,7 +31196,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 81,
+          "id": 94,
           "at": 1791721000019,
           "kind": "registry_changed",
           "account_id": null,
@@ -28048,7 +31220,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 80,
+          "id": 93,
           "at": 1791721000018,
           "kind": "registry_changed",
           "account_id": null,
@@ -28072,7 +31244,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 79,
+          "id": 92,
           "at": 1791721000017,
           "kind": "registry_changed",
           "account_id": null,
@@ -28096,7 +31268,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 78,
+          "id": 91,
           "at": 1791721000016,
           "kind": "registry_changed",
           "account_id": null,
@@ -28120,7 +31292,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 77,
+          "id": 90,
           "at": 1791721000015,
           "kind": "registry_changed",
           "account_id": null,
@@ -28144,7 +31316,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 76,
+          "id": 89,
           "at": 1791721000014,
           "kind": "registry_changed",
           "account_id": null,
@@ -28168,7 +31340,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 75,
+          "id": 88,
           "at": 1791721000013,
           "kind": "registry_changed",
           "account_id": null,
@@ -28192,7 +31364,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 74,
+          "id": 87,
           "at": 1791721000012,
           "kind": "registry_changed",
           "account_id": null,
@@ -28216,7 +31388,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 73,
+          "id": 86,
           "at": 1791721000011,
           "kind": "registry_changed",
           "account_id": null,
@@ -28240,7 +31412,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 72,
+          "id": 85,
           "at": 1791721000010,
           "kind": "registry_changed",
           "account_id": null,
@@ -28264,7 +31436,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 71,
+          "id": 84,
           "at": 1791721000009,
           "kind": "registry_changed",
           "account_id": null,
@@ -28288,7 +31460,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 70,
+          "id": 83,
           "at": 1791721000008,
           "kind": "registry_changed",
           "account_id": null,
@@ -28312,7 +31484,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 69,
+          "id": 82,
           "at": 1791721000007,
           "kind": "registry_changed",
           "account_id": null,
@@ -28336,7 +31508,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 68,
+          "id": 81,
           "at": 1791721000006,
           "kind": "registry_changed",
           "account_id": null,
@@ -28360,7 +31532,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 67,
+          "id": 80,
           "at": 1791721000005,
           "kind": "registry_changed",
           "account_id": null,
@@ -28384,7 +31556,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 66,
+          "id": 79,
           "at": 1791721000004,
           "kind": "registry_changed",
           "account_id": null,
@@ -28408,7 +31580,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 65,
+          "id": 78,
           "at": 1791721000003,
           "kind": "registry_changed",
           "account_id": null,
@@ -28432,7 +31604,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 64,
+          "id": 77,
           "at": 1791721000002,
           "kind": "registry_changed",
           "account_id": null,
@@ -28691,7 +31863,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "fact": [
             {
               "key": "epoch",
-              "value": 19,
+              "value": 20,
               "unit": "count",
               "entity": null
             }
@@ -28707,6 +31879,75 @@ export const FIXTURES: Record<string, Fixture> = {
             "verdict": "untouched",
             "cause": "probe"
           },
+          "hold": null,
+          "exhaustion": null,
+          "refusal": null,
+          "fast": false,
+          "cache": null,
+          "status": null
+        },
+        {
+          "type": "decision",
+          "request_id": "r-pick",
+          "seq": 1,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791721000000,
+          "kind": "placed",
+          "probe": false,
+          "key_id": "kiosk",
+          "pool_id": "stand-by",
+          "session_id": "s-r-pick",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": "reset-cooldown",
+          "from_account_id": null,
+          "by": {
+            "kind": "strategy",
+            "value": "pace",
+            "tier": [
+              0,
+              0,
+              0
+            ]
+          },
+          "fact": [
+            {
+              "key": "gap",
+              "value": 0.000992063492063492,
+              "unit": "percent_per_hour",
+              "entity": null
+            },
+            {
+              "key": "over",
+              "value": "reset-used",
+              "unit": null,
+              "entity": {
+                "kind": "account",
+                "id": "reset-used"
+              }
+            }
+          ],
+          "rule": null,
+          "strategy": "pace",
+          "tier": [
+            0,
+            0,
+            0
+          ],
+          "rung": null,
+          "score": {
+            "account_id": "reset-cooldown",
+            "score": 0.006944444444444444,
+            "unit": "percent_per_hour"
+          },
+          "runner_up": {
+            "account_id": "reset-used",
+            "score": 0.005952380952380952,
+            "unit": "percent_per_hour"
+          },
+          "skipped": 1,
+          "warmth": null,
           "hold": null,
           "exhaustion": null,
           "refusal": null,
@@ -28951,6 +32192,65 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "decision",
+          "request_id": "r-head-wait",
+          "seq": 1,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791721000000,
+          "kind": "held",
+          "probe": false,
+          "key_id": "desktop",
+          "pool_id": "main",
+          "session_id": "s-warm",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": "direct",
+          "from_account_id": null,
+          "by": {
+            "kind": "hold",
+            "value": "rewrite",
+            "tier": null
+          },
+          "fact": [
+            {
+              "key": "until",
+              "value": 1791721120000,
+              "unit": "time",
+              "entity": null
+            }
+          ],
+          "rule": null,
+          "strategy": "pace",
+          "tier": null,
+          "rung": null,
+          "score": null,
+          "runner_up": null,
+          "skipped": 0,
+          "warmth": {
+            "verdict": "refresh",
+            "cause": "chainless"
+          },
+          "hold": {
+            "account_id": "direct",
+            "cohort": null,
+            "bound_ms": 120000,
+            "reason": "rewrite",
+            "until": 1791721120000,
+            "factor": null,
+            "speed": null,
+            "stretch_ms": null,
+            "threshold_ms": null,
+            "cycle_ms": null,
+            "waits_for": "r-move"
+          },
+          "exhaustion": null,
+          "refusal": null,
+          "fast": false,
+          "cache": null,
+          "status": null
+        },
+        {
+          "type": "decision",
           "request_id": "r-exhausted",
           "seq": 1,
           "attempt": 1,
@@ -28995,6 +32295,285 @@ export const FIXTURES: Record<string, Fixture> = {
             "obstacle": null,
             "status": 429
           },
+          "refusal": null,
+          "fast": false,
+          "cache": null,
+          "status": null
+        },
+        {
+          "type": "decision",
+          "request_id": "r-damped-2",
+          "seq": 1,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791721000000,
+          "kind": "held",
+          "probe": false,
+          "key_id": "tablet",
+          "pool_id": "slowed",
+          "session_id": "s-slowed",
+          "agent_id": "main",
+          "model": "claude-sonnet-4-6",
+          "account_id": "slowed-plan",
+          "from_account_id": null,
+          "by": {
+            "kind": "hold",
+            "value": "slow_down",
+            "tier": null
+          },
+          "fact": [
+            {
+              "key": "until",
+              "value": 1791721060000,
+              "unit": "time",
+              "entity": null
+            },
+            {
+              "key": "factor",
+              "value": 0.34318654453696706,
+              "unit": null,
+              "entity": null
+            }
+          ],
+          "rule": null,
+          "strategy": "priority",
+          "tier": null,
+          "rung": null,
+          "score": null,
+          "runner_up": null,
+          "skipped": 0,
+          "warmth": {
+            "verdict": "refresh",
+            "cause": "chainless"
+          },
+          "hold": {
+            "account_id": "slowed-plan",
+            "cohort": null,
+            "bound_ms": 60000,
+            "reason": "slow_down",
+            "until": 1791721060000,
+            "factor": 0.34318654453696706,
+            "speed": 0.9523809523809524,
+            "stretch_ms": 7093585,
+            "threshold_ms": 600000,
+            "cycle_ms": 1200000
+          },
+          "exhaustion": null,
+          "refusal": null,
+          "fast": false,
+          "cache": null,
+          "status": null
+        },
+        {
+          "type": "decision",
+          "request_id": "r-damped-1",
+          "seq": 1,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791721000000,
+          "kind": "renewed",
+          "probe": false,
+          "key_id": "tablet",
+          "pool_id": "slowed",
+          "session_id": "s-slowed",
+          "agent_id": "main",
+          "model": "claude-sonnet-4-6",
+          "account_id": "slowed-plan",
+          "from_account_id": null,
+          "by": {
+            "kind": "none",
+            "value": "",
+            "tier": null
+          },
+          "fact": [
+            {
+              "key": "idle",
+              "value": 1200000,
+              "unit": "ms",
+              "entity": null
+            }
+          ],
+          "rule": null,
+          "strategy": "priority",
+          "tier": null,
+          "rung": null,
+          "score": null,
+          "runner_up": null,
+          "skipped": 0,
+          "warmth": {
+            "verdict": "refresh",
+            "cause": "chainless"
+          },
+          "hold": null,
+          "exhaustion": null,
+          "refusal": null,
+          "fast": false,
+          "cache": null,
+          "status": null
+        },
+        {
+          "type": "decision",
+          "request_id": "r-credits-fast",
+          "seq": 1,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791721000000,
+          "kind": "exhausted",
+          "probe": false,
+          "key_id": "kiosk",
+          "pool_id": "stand-by",
+          "session_id": "s-r-credits-fast",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": null,
+          "from_account_id": null,
+          "by": {
+            "kind": "exhaustion",
+            "value": "fast_credits",
+            "tier": null
+          },
+          "fact": [
+            {
+              "key": "cause",
+              "value": "out_of_credits",
+              "unit": "text",
+              "entity": null
+            }
+          ],
+          "rule": null,
+          "strategy": "pace",
+          "tier": null,
+          "rung": null,
+          "score": null,
+          "runner_up": null,
+          "skipped": 0,
+          "warmth": null,
+          "hold": null,
+          "exhaustion": {
+            "kind": "fast_credits",
+            "deadline": null,
+            "window": null,
+            "reason": "out_of_credits",
+            "obstacle": null,
+            "status": 429
+          },
+          "refusal": null,
+          "fast": true,
+          "cache": null,
+          "status": null
+        },
+        {
+          "type": "decision",
+          "request_id": "r-cooled-probe",
+          "seq": 1,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791721000000,
+          "kind": "exhausted",
+          "probe": true,
+          "key_id": "desktop",
+          "pool_id": "main",
+          "session_id": "s-static",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": null,
+          "from_account_id": null,
+          "by": {
+            "kind": "exhaustion",
+            "value": "pinned",
+            "tier": null
+          },
+          "fact": [
+            {
+              "key": "retry",
+              "value": 1791721600000,
+              "unit": "time",
+              "entity": null
+            }
+          ],
+          "rule": null,
+          "strategy": "pace",
+          "tier": null,
+          "rung": null,
+          "score": null,
+          "runner_up": null,
+          "skipped": 0,
+          "warmth": {
+            "verdict": "untouched",
+            "cause": "probe"
+          },
+          "hold": null,
+          "exhaustion": {
+            "kind": "pinned",
+            "deadline": 1791721600000,
+            "window": null,
+            "reason": null,
+            "obstacle": "cooldown",
+            "status": 429
+          },
+          "refusal": null,
+          "fast": false,
+          "cache": null,
+          "status": null
+        },
+        {
+          "type": "decision",
+          "request_id": "r-cohort",
+          "seq": 1,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791721000000,
+          "kind": "held",
+          "probe": false,
+          "key_id": "desktop",
+          "pool_id": "main",
+          "session_id": "s-cohort",
+          "agent_id": "worker-c",
+          "model": "claude-sonnet-5",
+          "account_id": "business",
+          "from_account_id": null,
+          "by": {
+            "kind": "hold",
+            "value": "cohort",
+            "tier": null
+          },
+          "fact": [
+            {
+              "key": "in_flight",
+              "value": "1/1",
+              "unit": "text",
+              "entity": null
+            }
+          ],
+          "rule": null,
+          "strategy": "pace",
+          "tier": [
+            0,
+            0,
+            0
+          ],
+          "rung": null,
+          "score": {
+            "account_id": "business",
+            "score": 0.004642857142857143,
+            "unit": "percent_per_hour"
+          },
+          "runner_up": null,
+          "skipped": 0,
+          "warmth": null,
+          "hold": {
+            "account_id": "business",
+            "cohort": "business",
+            "bound_ms": 60000,
+            "reason": "cap",
+            "until": null,
+            "factor": null,
+            "speed": null,
+            "stretch_ms": null,
+            "threshold_ms": null,
+            "cycle_ms": null
+          },
+          "exhaustion": null,
           "refusal": null,
           "fast": false,
           "cache": null,
@@ -29300,7 +32879,51 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 169,
+          "id": 189,
+          "at": 1791721000000,
+          "kind": "fast_credits_changed",
+          "account_id": "reset-used",
+          "key_id": null,
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": null,
+          "detail": {
+            "before": null,
+            "after": {
+              "enabled": false,
+              "disabled_reason": "out_of_credits",
+              "utilization": 1
+            },
+            "blocked_before": null,
+            "blocked_after": "out_of_credits",
+            "observed_at": 1791721000000
+          }
+        },
+        {
+          "type": "event",
+          "id": 188,
+          "at": 1791721000000,
+          "kind": "pin_created",
+          "account_id": "reset-cooldown",
+          "key_id": "kiosk",
+          "pool_id": "stand-by",
+          "session_id": "s-r-pick",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "request_id": null,
+          "actor": null,
+          "detail": {
+            "agent_id": "main",
+            "epoch": 25,
+            "auxiliary_only": false
+          }
+        },
+        {
+          "type": "event",
+          "id": 187,
           "at": 1791721000000,
           "kind": "limit_reset_claimed",
           "account_id": "business",
@@ -29322,7 +32945,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "label": "Launch reset",
             "outcome": "used",
             "reason": null,
-            "request_id": "559f3db6-529d-482d-b731-24ae3d41383a",
+            "request_id": "a2e4face-bbec-4815-8d6c-855119bddb1d",
             "resets_left": 0,
             "result": "reset",
             "status": 200,
@@ -29331,7 +32954,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 148,
+          "id": 166,
           "at": 1791721000000,
           "kind": "window_cleared",
           "account_id": "business",
@@ -29353,7 +32976,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 141,
+          "id": 159,
           "at": 1791721000000,
           "kind": "cooldown_set",
           "account_id": "direct",
@@ -29374,7 +32997,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 140,
+          "id": 158,
           "at": 1791721000000,
           "kind": "cooldown_set",
           "account_id": "business",
@@ -29395,7 +33018,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 139,
+          "id": 157,
           "at": 1791721000000,
           "kind": "cooldown_cleared",
           "account_id": "business",
@@ -29413,7 +33036,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 138,
+          "id": 156,
           "at": 1791721000000,
           "kind": "fast_credits_changed",
           "account_id": "business",
@@ -29438,7 +33061,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 137,
+          "id": 155,
           "at": 1791721000000,
           "kind": "overage_ended",
           "account_id": "business",
@@ -29455,7 +33078,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 135,
+          "id": 153,
           "at": 1791721000000,
           "kind": "pin_migrated",
           "account_id": "direct",
@@ -29469,7 +33092,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "detail": {
             "agent_id": "main",
             "from_account": "business",
-            "epoch": 23,
+            "epoch": 24,
             "reason": "spent",
             "fit": "fits",
             "runway_ms": null,
@@ -29480,7 +33103,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 134,
+          "id": 152,
           "at": 1791721000000,
           "kind": "window_spent",
           "account_id": "business",
@@ -29501,7 +33124,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 133,
+          "id": 151,
           "at": 1791721000000,
           "kind": "registry_changed",
           "account_id": "business",
@@ -29525,7 +33148,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 132,
+          "id": 150,
           "at": 1791721000000,
           "kind": "pin_migrated",
           "account_id": "direct",
@@ -29539,7 +33162,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "detail": {
             "agent_id": "main",
             "from_account": "business",
-            "epoch": 22,
+            "epoch": 23,
             "reason": "paused",
             "fit": "fits",
             "runway_ms": null,
@@ -29553,7 +33176,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 131,
+          "id": 149,
           "at": 1791721000000,
           "kind": "registry_changed",
           "account_id": "business",
@@ -29577,7 +33200,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 129,
+          "id": 147,
           "at": 1791721000000,
           "kind": "pin_created",
           "account_id": "business",
@@ -29590,13 +33213,13 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 21,
+            "epoch": 22,
             "auxiliary_only": false
           }
         },
         {
           "type": "event",
-          "id": 127,
+          "id": 143,
           "at": 1791721000000,
           "kind": "pin_created",
           "account_id": "business",
@@ -29609,13 +33232,13 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 20,
+            "epoch": 21,
             "auxiliary_only": false
           }
         },
         {
           "type": "event",
-          "id": 126,
+          "id": 142,
           "at": 1791721000000,
           "kind": "pin_created",
           "account_id": "business",
@@ -29628,13 +33251,153 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 19,
+            "epoch": 20,
             "auxiliary_only": false
           }
         },
         {
           "type": "event",
-          "id": 48,
+          "id": 139,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": "kiosk",
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "key_created",
+            "target": "kiosk",
+            "diff": {
+              "label": "Kiosk",
+              "pool_id": "stand-by",
+              "enabled": true,
+              "expires_at": null,
+              "model_rules": [],
+              "model_rules_mode": "extend",
+              "long_context_twins": true,
+              "companion_permissions": [
+                "allowance",
+                "keepalive"
+              ],
+              "body_capture_hours": null,
+              "prefix": "sBgDh8Hg",
+              "auto_mode_server": null,
+              "feature_accounts": {
+                "artifacts": {
+                  "mode": "inherit",
+                  "account_id": null
+                },
+                "connectors": {
+                  "mode": "inherit",
+                  "account_id": null
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 138,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "stand-by",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_members_set",
+            "target": "stand-by",
+            "diff": {
+              "members": [
+                {
+                  "account_id": "reset-cooldown",
+                  "priority": 0,
+                  "budget_daily_usd": null,
+                  "budget_monthly_usd": null
+                },
+                {
+                  "account_id": "reset-used",
+                  "priority": 0,
+                  "budget_daily_usd": null,
+                  "budget_monthly_usd": null
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 137,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "stand-by",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_created",
+            "target": "stand-by",
+            "diff": {
+              "label": "Stand-by",
+              "enabled": true,
+              "strategy": "pace",
+              "affinity_ttl_seconds": 3600,
+              "overage_policy": "prefer_plan",
+              "five_hour_ceiling": 0.95,
+              "weekly_ceiling": 1,
+              "model_rules": [],
+              "body_capture_hours": 0,
+              "prefer_subscription": true,
+              "shed_cap": 0.5,
+              "burn_average_seconds": 1800,
+              "shed_dwell_seconds": 900,
+              "load_shedding": true,
+              "fable_reservation_shedding": false,
+              "migrate_when_spent": true,
+              "warm_sessions": "when_needed",
+              "slow_down": false,
+              "slow_down_stretch_seconds": 9000,
+              "slow_down_hold_seconds": 120,
+              "retry_in_place_seconds": 60,
+              "in_flight_cap": 16,
+              "overage_move_grace_minutes": 30,
+              "wind_down_minutes": 30,
+              "return_to_plan": "always",
+              "return_to_plan_dwell_seconds": 900,
+              "cache_ttl": {},
+              "cache_diagnostics": false,
+              "thinking_diagnostics": false,
+              "affinity_mode": "always",
+              "subagent_placement": "by_strategy",
+              "session_placement": "by_strategy",
+              "min_shared_prefix_tokens": 20000,
+              "auto_mode_server": true,
+              "feature_accounts": {
+                "artifacts": null,
+                "connectors": null
+              },
+              "keepalive.enabled": false,
+              "keepalive.max_idle_seconds": 3600,
+              "keepalive.max_parked_seconds": null,
+              "keepalive.scheduled_horizon_seconds": null
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 61,
           "at": 1791721000000,
           "kind": "registry_changed",
           "account_id": null,
@@ -29661,7 +33424,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "keepalive"
               ],
               "body_capture_hours": null,
-              "prefix": "GsNUtPJ1",
+              "prefix": "gYLv-ByO",
               "auto_mode_server": null,
               "feature_accounts": {
                 "artifacts": {
@@ -29678,7 +33441,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 47,
+          "id": 60,
           "at": 1791721000000,
           "kind": "registry_changed",
           "account_id": null,
@@ -29706,7 +33469,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 46,
+          "id": 59,
           "at": 1791721000000,
           "kind": "registry_changed",
           "account_id": null,
@@ -29768,7 +33531,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 42,
+          "id": 55,
           "at": 1791721000000,
           "kind": "limit_reset_claimed",
           "account_id": "reset-used",
@@ -29797,7 +33560,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 38,
+          "id": 51,
           "at": 1791721000000,
           "kind": "agent_registered",
           "account_id": null,
@@ -29817,7 +33580,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 37,
+          "id": 50,
           "at": 1791721000000,
           "kind": "agent_registered",
           "account_id": null,
@@ -29837,7 +33600,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 36,
+          "id": 49,
           "at": 1791721000000,
           "kind": "agent_registered",
           "account_id": null,
@@ -29857,7 +33620,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 35,
+          "id": 48,
           "at": 1791721000000,
           "kind": "agent_registered",
           "account_id": null,
@@ -29877,7 +33640,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 34,
+          "id": 47,
           "at": 1791721000000,
           "kind": "agent_registered",
           "account_id": null,
@@ -29897,7 +33660,48 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 25,
+          "id": 38,
+          "at": 1791721000000,
+          "kind": "agent_registered",
+          "account_id": null,
+          "key_id": "desktop",
+          "pool_id": null,
+          "session_id": "s1",
+          "agent_id": "main",
+          "model": null,
+          "request_id": null,
+          "actor": null,
+          "detail": {
+            "agent_id": "main",
+            "event": "session_start",
+            "key_id": "desktop",
+            "session_id": "s1"
+          }
+        },
+        {
+          "type": "event",
+          "id": 37,
+          "at": 1791721000000,
+          "kind": "budget_reached",
+          "account_id": "worn-plan",
+          "key_id": null,
+          "pool_id": "wake",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": "r-shaped",
+          "actor": null,
+          "detail": {
+            "period": "month",
+            "budget_usd": 0.001,
+            "spent_usd": 0.00355,
+            "period_end": 1793491200000,
+            "source_request_id": "r-shaped"
+          }
+        },
+        {
+          "type": "event",
+          "id": 36,
           "at": 1791721000000,
           "kind": "cooldown_set",
           "account_id": "business",
@@ -29918,27 +33722,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 24,
-          "at": 1791721000000,
-          "kind": "agent_registered",
-          "account_id": null,
-          "key_id": "desktop",
-          "pool_id": null,
-          "session_id": "s1",
-          "agent_id": "main",
-          "model": null,
-          "request_id": null,
-          "actor": null,
-          "detail": {
-            "agent_id": "main",
-            "event": "session_start",
-            "key_id": "desktop",
-            "session_id": "s1"
-          }
-        },
-        {
-          "type": "event",
-          "id": 15,
+          "id": 27,
           "at": 1791721000000,
           "kind": "pin_created",
           "account_id": "direct",
@@ -29951,13 +33735,13 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 2,
+            "epoch": 3,
             "auxiliary_only": false
           }
         },
         {
           "type": "event",
-          "id": 14,
+          "id": 26,
           "at": 1791721000000,
           "kind": "pin_created",
           "account_id": "business",
@@ -29970,8 +33754,277 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 1,
+            "epoch": 2,
             "auxiliary_only": false
+          }
+        },
+        {
+          "type": "event",
+          "id": 25,
+          "at": 1791721000000,
+          "kind": "account_state_changed",
+          "account_id": "worn-plan",
+          "key_id": null,
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": null,
+          "detail": {
+            "from": "ready",
+            "to": "funding_required",
+            "cause": "funding_refused",
+            "detail": "Your credit balance is too low"
+          }
+        },
+        {
+          "type": "event",
+          "id": 23,
+          "at": 1791721000000,
+          "kind": "refresh_failed",
+          "account_id": "worn-plan",
+          "key_id": null,
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": null,
+          "detail": {
+            "cause": "503",
+            "error": "refresh rejected with status 503"
+          }
+        },
+        {
+          "type": "event",
+          "id": 22,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": "wall",
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "key_revoked",
+            "target": "wall",
+            "diff": {}
+          }
+        },
+        {
+          "type": "event",
+          "id": 21,
+          "at": 1791721000000,
+          "kind": "pin_expired",
+          "account_id": "worn-plan",
+          "key_id": "wall",
+          "pool_id": "wake",
+          "session_id": "s9-wake",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "request_id": null,
+          "actor": null,
+          "detail": {
+            "agent_id": "main",
+            "reasons": [
+              "expired"
+            ]
+          }
+        },
+        {
+          "type": "event",
+          "id": 18,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": "wall",
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "key_rotated",
+            "target": "wall",
+            "diff": {
+              "prefix": "LIQiouKR",
+              "previous_secret_until": 1791721900000
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 17,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": "wall",
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "key_created",
+            "target": "wall",
+            "diff": {
+              "label": "Wall",
+              "pool_id": "wake",
+              "enabled": true,
+              "expires_at": 1794313000000,
+              "model_rules": [],
+              "model_rules_mode": "extend",
+              "long_context_twins": true,
+              "companion_permissions": [
+                "allowance",
+                "keepalive"
+              ],
+              "body_capture_hours": 12,
+              "prefix": "GsNUtPJ1",
+              "auto_mode_server": true,
+              "feature_accounts": {
+                "artifacts": {
+                  "mode": "inherit",
+                  "account_id": null
+                },
+                "connectors": {
+                  "mode": "inherit",
+                  "account_id": null
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 16,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "wake",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_members_set",
+            "target": "wake",
+            "diff": {
+              "members": [
+                {
+                  "account_id": "worn-plan",
+                  "priority": 0,
+                  "budget_daily_usd": 5,
+                  "budget_monthly_usd": 0.001
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 15,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": "wake",
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "pool_created",
+            "target": "wake",
+            "diff": {
+              "label": "Wake",
+              "enabled": true,
+              "strategy": "pace",
+              "affinity_ttl_seconds": 3600,
+              "overage_policy": "prefer_plan",
+              "five_hour_ceiling": 0.95,
+              "weekly_ceiling": 1,
+              "model_rules": [],
+              "body_capture_hours": 0,
+              "prefer_subscription": true,
+              "shed_cap": 0.5,
+              "burn_average_seconds": 1800,
+              "shed_dwell_seconds": 900,
+              "load_shedding": true,
+              "fable_reservation_shedding": false,
+              "migrate_when_spent": true,
+              "warm_sessions": "when_needed",
+              "slow_down": false,
+              "slow_down_stretch_seconds": 9000,
+              "slow_down_hold_seconds": 120,
+              "retry_in_place_seconds": 60,
+              "in_flight_cap": 16,
+              "overage_move_grace_minutes": 30,
+              "wind_down_minutes": 30,
+              "return_to_plan": "always",
+              "return_to_plan_dwell_seconds": 900,
+              "cache_ttl": {},
+              "cache_diagnostics": false,
+              "thinking_diagnostics": false,
+              "affinity_mode": "always",
+              "subagent_placement": "by_strategy",
+              "session_placement": "by_strategy",
+              "min_shared_prefix_tokens": 20000,
+              "auto_mode_server": true,
+              "feature_accounts": {
+                "artifacts": null,
+                "connectors": null
+              },
+              "keepalive.enabled": true,
+              "keepalive.max_idle_seconds": 3600,
+              "keepalive.max_parked_seconds": 1800,
+              "keepalive.scheduled_horizon_seconds": 900
+            }
+          }
+        },
+        {
+          "type": "event",
+          "id": 14,
+          "at": 1791721000000,
+          "kind": "registry_changed",
+          "account_id": null,
+          "key_id": null,
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": "admin",
+          "detail": {
+            "kind": "guardrail_created",
+            "target": "unflagged-beta",
+            "diff": {
+              "name": "Unflagged beta requests",
+              "description": "Requests that name no beta.",
+              "enabled": true,
+              "mode": "observe",
+              "action": "block",
+              "conditions": [
+                {
+                  "subject": "header",
+                  "operator": "absent",
+                  "name": "anthropic-beta"
+                }
+              ],
+              "preset_id": null,
+              "preset_version": null,
+              "pools": [],
+              "keys": []
+            }
           }
         },
         {
@@ -30435,10 +34488,25 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 136,
+          "id": 154,
           "at": 1791720940000,
           "kind": "overage_started",
           "account_id": "business",
+          "key_id": null,
+          "pool_id": null,
+          "session_id": null,
+          "agent_id": null,
+          "model": null,
+          "request_id": null,
+          "actor": null,
+          "detail": null
+        },
+        {
+          "type": "event",
+          "id": 24,
+          "at": 1791720940000,
+          "kind": "overage_started",
+          "account_id": "worn-plan",
           "key_id": null,
           "pool_id": null,
           "session_id": null,
@@ -30506,7 +34574,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 41,
+          "id": 54,
           "at": 1791720460000,
           "kind": "pin_created",
           "account_id": "business",
@@ -30519,13 +34587,13 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "c9d4",
-            "epoch": 9,
+            "epoch": 10,
             "auxiliary_only": false
           }
         },
         {
           "type": "event",
-          "id": 40,
+          "id": 53,
           "at": 1791720460000,
           "kind": "agent_registered",
           "account_id": null,
@@ -30545,7 +34613,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 39,
+          "id": 52,
           "at": 1791720460000,
           "kind": "agent_registered",
           "account_id": null,
@@ -30565,7 +34633,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 60,
+          "id": 73,
           "at": 1791720251000,
           "kind": "cooldown_cleared",
           "account_id": "spare-plan",
@@ -30640,7 +34708,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 59,
+          "id": 72,
           "at": 1791720221000,
           "kind": "pin_migrated",
           "account_id": "runway-plan",
@@ -30654,7 +34722,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "detail": {
             "agent_id": "main",
             "from_account": "spare-plan",
-            "epoch": 16,
+            "epoch": 17,
             "reason": "cooldown",
             "fit": "fits",
             "runway_ms": null,
@@ -30669,7 +34737,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 58,
+          "id": 71,
           "at": 1791720220500,
           "kind": "cooldown_set",
           "account_id": "spare-plan",
@@ -30742,7 +34810,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 57,
+          "id": 70,
           "at": 1791720220000,
           "kind": "pin_created",
           "account_id": "spare-plan",
@@ -30755,13 +34823,13 @@ export const FIXTURES: Record<string, Fixture> = {
           "actor": null,
           "detail": {
             "agent_id": "main",
-            "epoch": 15,
+            "epoch": 16,
             "auxiliary_only": false
           }
         },
         {
           "type": "event",
-          "id": 51,
+          "id": 64,
           "at": 1791720160000,
           "kind": "registry_changed",
           "account_id": null,
@@ -30788,7 +34856,7 @@ export const FIXTURES: Record<string, Fixture> = {
                 "keepalive"
               ],
               "body_capture_hours": null,
-              "prefix": "LIQiouKR",
+              "prefix": "fc8xy9Vf",
               "auto_mode_server": null,
               "feature_accounts": {
                 "artifacts": {
@@ -30805,7 +34873,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 50,
+          "id": 63,
           "at": 1791720160000,
           "kind": "registry_changed",
           "account_id": null,
@@ -30839,7 +34907,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 49,
+          "id": 62,
           "at": 1791720160000,
           "kind": "registry_changed",
           "account_id": null,
@@ -30948,7 +35016,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 63,
+          "id": 76,
           "at": 1791719800000,
           "kind": "slow_down_started",
           "account_id": "slowed-plan",
@@ -30969,7 +35037,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 151,
+          "id": 169,
           "at": 1791719320000,
           "kind": "slow_down_ended",
           "account_id": "business",
@@ -30990,7 +35058,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 43,
+          "id": 56,
           "at": 1791719200000,
           "kind": "window_dropped",
           "account_id": "business",
@@ -31012,7 +35080,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 144,
+          "id": 162,
           "at": 1791718840000,
           "kind": "mark_cleared",
           "account_id": "business",
@@ -31037,7 +35105,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 145,
+          "id": 163,
           "at": 1791718480000,
           "kind": "reservation_expired",
           "account_id": "business",
@@ -31060,7 +35128,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 168,
+          "id": 186,
           "at": 1791718420000,
           "kind": "registry_changed",
           "account_id": null,
@@ -31088,7 +35156,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 167,
+          "id": 185,
           "at": 1791718360000,
           "kind": "refresh_uncertain",
           "account_id": "business",
@@ -31106,7 +35174,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 166,
+          "id": 184,
           "at": 1791718300000,
           "kind": "refresh_failed",
           "account_id": "business",
@@ -31124,7 +35192,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 44,
+          "id": 57,
           "at": 1791718300000,
           "kind": "window_dropped",
           "account_id": "business",
@@ -31147,7 +35215,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 165,
+          "id": 183,
           "at": 1791718240000,
           "kind": "refresh_succeeded",
           "account_id": "business",
@@ -31166,7 +35234,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 164,
+          "id": 182,
           "at": 1791718180000,
           "kind": "account_state_changed",
           "account_id": "business",
@@ -31186,7 +35254,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 163,
+          "id": 181,
           "at": 1791718120000,
           "kind": "ledger_gap",
           "account_id": null,
@@ -31204,7 +35272,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 150,
+          "id": 168,
           "at": 1791718120000,
           "kind": "slow_down_started",
           "account_id": "business",
@@ -31225,7 +35293,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 162,
+          "id": 180,
           "at": 1791718060000,
           "kind": "budget_period_ended",
           "account_id": "business",
@@ -31244,7 +35312,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 161,
+          "id": 179,
           "at": 1791718000000,
           "kind": "budget_reached",
           "account_id": "business",
@@ -31265,7 +35333,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 160,
+          "id": 178,
           "at": 1791717940000,
           "kind": "catalog_changed",
           "account_id": "business",
@@ -31288,7 +35356,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 154,
+          "id": 172,
           "at": 1791717880000,
           "kind": "poll_backoff_ended",
           "account_id": "business",
@@ -31308,7 +35376,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 143,
+          "id": 161,
           "at": 1791717820000,
           "kind": "mark_cleared",
           "account_id": "business",
@@ -31333,7 +35401,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 153,
+          "id": 171,
           "at": 1791717760000,
           "kind": "poll_backoff_started",
           "account_id": "business",
@@ -31354,7 +35422,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 149,
+          "id": 167,
           "at": 1791717700000,
           "kind": "window_reset",
           "account_id": "business",
@@ -31377,7 +35445,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 157,
+          "id": 175,
           "at": 1791717640000,
           "kind": "poll_failed",
           "account_id": "business",
@@ -31397,7 +35465,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 147,
+          "id": 165,
           "at": 1791717640000,
           "kind": "wind_down_started",
           "account_id": "business",
@@ -31416,7 +35484,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 159,
+          "id": 177,
           "at": 1791717580000,
           "kind": "plan_restored",
           "account_id": "business",
@@ -31436,7 +35504,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 146,
+          "id": 164,
           "at": 1791717580000,
           "kind": "warm_prefix_expired",
           "account_id": "direct",
@@ -31464,7 +35532,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 158,
+          "id": 176,
           "at": 1791717520000,
           "kind": "plan_ended",
           "account_id": "business",
@@ -31484,7 +35552,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 156,
+          "id": 174,
           "at": 1791717520000,
           "kind": "poll_backoff_ended",
           "account_id": "business",
@@ -31504,7 +35572,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 142,
+          "id": 160,
           "at": 1791717520000,
           "kind": "shedding_round",
           "account_id": "business",
@@ -31574,7 +35642,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 155,
+          "id": 173,
           "at": 1791717460000,
           "kind": "poll_backoff_started",
           "account_id": "business",
@@ -31595,7 +35663,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 152,
+          "id": 170,
           "at": 1791717460000,
           "kind": "shedding_round",
           "account_id": "business",
@@ -31677,7 +35745,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 20,
+          "id": 32,
           "at": 1791717400900,
           "kind": "stream_interrupted",
           "account_id": "business",
@@ -31698,7 +35766,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 19,
+          "id": 31,
           "at": 1791717400350,
           "kind": "model_permitted",
           "account_id": "direct",
@@ -31721,7 +35789,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 18,
+          "id": 30,
           "at": 1791717400300,
           "kind": "model_rejected",
           "account_id": "business",
@@ -31741,7 +35809,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 17,
+          "id": 29,
           "at": 1791717400200,
           "kind": "pin_expired",
           "account_id": "business",
@@ -31762,7 +35830,7 @@ export const FIXTURES: Record<string, Fixture> = {
         },
         {
           "type": "event",
-          "id": 16,
+          "id": 28,
           "at": 1791717400100,
           "kind": "pin_migrated",
           "account_id": "business",
@@ -31833,6 +35901,81 @@ export const FIXTURES: Record<string, Fixture> = {
         }
       ],
       "next_cursor": null
+    }
+  },
+  "routing_log_request": {
+    "route": "GET /admin/routing-log?request=r-capped&limit=1",
+    "body": {
+      "rows": [
+        {
+          "type": "decision",
+          "request_id": "r-capped",
+          "seq": 3,
+          "attempt": 1,
+          "attempt_count": null,
+          "at": 1791721000000,
+          "kind": "exhausted",
+          "probe": false,
+          "key_id": "desktop",
+          "pool_id": "main",
+          "session_id": "s-r-capped",
+          "agent_id": "main",
+          "model": "claude-sonnet-5",
+          "account_id": null,
+          "from_account_id": null,
+          "by": {
+            "kind": "exhaustion",
+            "value": "untimed",
+            "tier": null
+          },
+          "fact": [
+            {
+              "key": "held",
+              "value": 60000,
+              "unit": "ms",
+              "entity": null
+            },
+            {
+              "key": "retry",
+              "value": "none",
+              "unit": "text",
+              "entity": null
+            },
+            {
+              "key": "answer",
+              "value": 429,
+              "unit": null,
+              "entity": null
+            }
+          ],
+          "rule": null,
+          "strategy": "pace",
+          "tier": null,
+          "rung": null,
+          "score": null,
+          "runner_up": null,
+          "skipped": 0,
+          "warmth": null,
+          "hold": null,
+          "exhaustion": {
+            "kind": "untimed",
+            "deadline": null,
+            "window": null,
+            "reason": null,
+            "obstacle": null,
+            "status": 429
+          },
+          "refusal": null,
+          "fast": false,
+          "cache": null,
+          "status": null
+        }
+      ],
+      "next_cursor": "1791721000000:1:r-capped/3",
+      "counts": {
+        "decisions": 3,
+        "events": 0
+      }
     }
   },
   "session": {
@@ -33719,6 +37862,156 @@ export const FIXTURES: Record<string, Fixture> = {
           "fork_depth": null
         },
         {
+          "key_id": "wall",
+          "key_generation": 1791721000000,
+          "session_id": "s9-wake",
+          "agent_id": null,
+          "model": "claude-sonnet-5",
+          "account_id": "worn-plan",
+          "placements": 0,
+          "pinned_at": null,
+          "last_used_at": null,
+          "last_request_at": 1791548200000,
+          "last_inference_at": 1791548200000,
+          "first_request_at": 1791548200000,
+          "user_agent": "claude-cli/2.1.310 (external, cli)",
+          "spend": {
+            "requests": 1,
+            "usd": 0.00355,
+            "billed_usd": {
+              "overage": 0.00355
+            },
+            "billed_usd_by_account": {
+              "worn-plan": 0.00355
+            },
+            "equivalent": 0,
+            "shares": {},
+            "probes": {
+              "requests": 1,
+              "usd": 0.000408,
+              "billed_usd": {},
+              "billed_usd_by_account": {},
+              "equivalent": 7.2e-7,
+              "shares": {
+                "worn-plan": {}
+              }
+            }
+          },
+          "day": {
+            "requests": {},
+            "usd": 0,
+            "billed_usd": {},
+            "equivalent": 0
+          },
+          "pinned": false,
+          "burn": null,
+          "burn_unit": null,
+          "burn_window": null,
+          "burn_equivalent": null,
+          "burn_usd": null,
+          "burn_at": null,
+          "runway_ms": null,
+          "runway_bounded": null,
+          "factor": null,
+          "speed": null,
+          "cycle_ms": null,
+          "cache_ttl_ms": null,
+          "warm": null,
+          "last_input_tokens": null,
+          "effort": null,
+          "last_refresh_at": null,
+          "shed": null,
+          "mark": null,
+          "ended": null,
+          "fast": null,
+          "account_bound": null,
+          "move_cost": null,
+          "move_size": null,
+          "move_drop_size": null,
+          "move_drop_cost": null,
+          "historical": false,
+          "companion": "silent",
+          "companion_since": 1791717050000,
+          "agents": 1,
+          "agent_contexts": [],
+          "agent_facts": [],
+          "agent_requests": [
+            {
+              "agent_id": "helper-1",
+              "model": "claude-sonnet-5-5",
+              "agent_type": "Explore",
+              "account_id": "worn-plan",
+              "last_request_at": 1791548200000,
+              "first_request_at": 1791548200000,
+              "spend": {
+                "requests": 1,
+                "usd": 0.00355,
+                "billed_usd": {
+                  "overage": 0.00355
+                },
+                "billed_usd_by_account": {
+                  "worn-plan": 0.00355
+                },
+                "equivalent": 0,
+                "shares": {},
+                "probes": {
+                  "requests": 0,
+                  "usd": 0,
+                  "billed_usd": {},
+                  "billed_usd_by_account": {},
+                  "equivalent": 0,
+                  "shares": {}
+                }
+              }
+            },
+            {
+              "agent_id": "main",
+              "model": "claude-sonnet-5",
+              "agent_type": null,
+              "account_id": null,
+              "last_request_at": null,
+              "first_request_at": null,
+              "spend": {
+                "requests": 0,
+                "usd": 0,
+                "billed_usd": {},
+                "billed_usd_by_account": {},
+                "equivalent": 0,
+                "shares": {},
+                "probes": {
+                  "requests": 1,
+                  "usd": 0.000408,
+                  "billed_usd": {},
+                  "billed_usd_by_account": {},
+                  "equivalent": 7.2e-7,
+                  "shares": {
+                    "worn-plan": {}
+                  }
+                }
+              }
+            }
+          ],
+          "facts": {
+            "branch": null,
+            "cwd": null,
+            "project": null,
+            "repository": null,
+            "repository_root": null,
+            "title": null
+          },
+          "keepalive": {
+            "agent_id": "main",
+            "cause": "scheduled",
+            "last_guard": "rearm",
+            "next_probe_at": 1791717540000,
+            "state": "parked"
+          },
+          "lifecycle": "parked",
+          "presence_age_seconds": 3950,
+          "forked_from": null,
+          "fork_depth": null
+        },
+        {
           "key_id": "desktop",
           "key_generation": 1791721000000,
           "session_id": "s-finished",
@@ -34769,7 +39062,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "dead": [],
       "ledger": {
         "schema_version": 11,
-        "written": 114,
+        "written": 133,
         "dropped": 0,
         "write_failures": 0,
         "write_retries": 0,
@@ -34847,13 +39140,13 @@ export const FIXTURES: Record<string, Fixture> = {
       "gaps": [],
       "keepalive": {
         "bus_gaps": 0,
-        "retained_bytes": 232,
+        "retained_bytes": 648,
         "running_probes": 0
       },
       "sessions": {
-        "agents": 4,
-        "entries": 4,
-        "live": 2
+        "agents": 5,
+        "entries": 5,
+        "live": 3
       }
     }
   },

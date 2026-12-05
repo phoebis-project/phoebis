@@ -1,0 +1,55 @@
+{
+  "route": "POST /admin/accounts/business/limit-resets/rg-business-2/use",
+  "body": {
+    "cleared": [],
+    "cooldown_until": 1791807400000,
+    "limit_resets": {
+      "cooldown_until": null,
+      "eligible": true,
+      "fable_week_share": null,
+      "grants": [
+        {
+          "blocking": [],
+          "clears": [
+            "seven_day_fable"
+          ],
+          "ends_at": 1796083200000,
+          "id": "rg-business-1",
+          "kind": "fable",
+          "label": "Launch reset",
+          "reason": null,
+          "resets_left": 1,
+          "resets_total": 1,
+          "starts_at": 1790812800000,
+          "state": "usable",
+          "used_at": null
+        },
+        {
+          "blocking": [],
+          "clears": [
+            "seven_day_fable"
+          ],
+          "ends_at": 1796083200000,
+          "id": "rg-business-2",
+          "kind": "fable",
+          "label": "Launch reset",
+          "reason": null,
+          "resets_left": 1,
+          "resets_total": 1,
+          "starts_at": 1790812800000,
+          "state": "waiting",
+          "used_at": null
+        }
+      ],
+      "ineligible_reason": null,
+      "left": 2,
+      "read_at": 1791721060000,
+      "revision": 4294967298
+    },
+    "outcome": "unsettled",
+    "reason": "cooldown",
+    "resets_left": 1,
+    "result": "refused",
+    "weekly_resets_at": 1792065600000
+  }
+}

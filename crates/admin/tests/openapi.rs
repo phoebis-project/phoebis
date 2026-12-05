@@ -28,10 +28,16 @@ const EXAMPLE_FILES: &[&str] = &[
     "accounts",
     "account",
     "account_catalog",
+    "account_catalog_failed",
+    "account_catalog_limits",
     "account_limit_reset_use",
+    "account_limit_reset_refused",
     "account_limit_resets",
+    "account_limit_resets_held",
     "account_quota",
     "account_usage",
+    "account_usage_held",
+    "account_usage_unread",
     "analytics_accounts",
     "analytics_breakdown",
     "analytics_breakdown_accounts",
@@ -48,15 +54,18 @@ const EXAMPLE_FILES: &[&str] = &[
     "analytics_unused_allowance",
     "attention",
     "dashboard",
+    "dashboard_priced",
     "guardrails",
     "guardrail_created",
     "guardrail_presets",
     "guardrail_show",
     "guardrail_test",
+    "guardrail_test_key",
     "keepalive_overview",
     "keepalive_recipes",
     "keys",
     "key_created",
+    "key_created_full",
     "key_models",
     "replay",
     "replay_held",
@@ -67,12 +76,16 @@ const EXAMPLE_FILES: &[&str] = &[
     "pool_pins",
     "pricing",
     "feature_calls",
+    "feature_calls_page",
     "requests",
+    "requests_page",
     "request",
     "request_bodies",
     "decision",
     "decision_pick",
+    "decision_refused",
     "routing_log",
+    "routing_log_request",
     "sessions",
     "sessions_costs",
     "settings",
@@ -85,6 +98,12 @@ const EXAMPLE_FILES: &[&str] = &[
 const CORPUS: &[(&str, Option<(&str, u16)>)] = &[
     ("account", Some(("account_show", 200))),
     ("account_catalog", Some(("account_catalog", 200))),
+    ("account_catalog_failed", Some(("account_catalog", 200))),
+    ("account_catalog_limits", Some(("account_catalog", 200))),
+    (
+        "account_limit_reset_refused",
+        Some(("account_limit_reset_use", 200)),
+    ),
     (
         "account_limit_reset_use",
         Some(("account_limit_reset_use", 200)),
@@ -93,8 +112,14 @@ const CORPUS: &[(&str, Option<(&str, u16)>)] = &[
         "account_limit_resets",
         Some(("account_limit_resets_read", 200)),
     ),
+    (
+        "account_limit_resets_held",
+        Some(("account_limit_resets_read", 200)),
+    ),
     ("account_quota", Some(("account_quota", 200))),
     ("account_usage", Some(("account_usage", 200))),
+    ("account_usage_held", Some(("account_usage", 200))),
+    ("account_usage_unread", Some(("account_usage", 200))),
     ("accounts", Some(("accounts_list", 200))),
     ("analytics_accounts", Some(("analytics_accounts", 200))),
     ("analytics_breakdown", Some(("analytics_breakdown", 200))),
@@ -127,17 +152,22 @@ const CORPUS: &[(&str, Option<(&str, u16)>)] = &[
     ),
     ("attention", Some(("attention_show", 200))),
     ("dashboard", Some(("dashboard_show", 200))),
+    ("dashboard_priced", Some(("dashboard_show", 200))),
     ("decision", Some(("request_decision", 200))),
     ("decision_pick", Some(("request_decision", 200))),
+    ("decision_refused", Some(("request_decision", 200))),
     ("feature_calls", Some(("feature_calls_list", 200))),
+    ("feature_calls_page", Some(("feature_calls_list", 200))),
     ("guardrail_created", Some(("guardrails_create", 201))),
     ("guardrail_presets", Some(("guardrail_presets", 200))),
     ("guardrail_show", Some(("guardrail_show", 200))),
     ("guardrail_test", Some(("guardrails_test", 200))),
+    ("guardrail_test_key", Some(("guardrails_test", 200))),
     ("guardrails", Some(("guardrails_list", 200))),
     ("keepalive_overview", Some(("keepalive_overview", 200))),
     ("keepalive_recipes", Some(("keepalive_recipes", 200))),
     ("key_created", Some(("keys_create", 201))),
+    ("key_created_full", Some(("keys_create", 201))),
     ("key_models", Some(("key_models", 200))),
     ("keys", Some(("keys_list", 200))),
     ("oauth_session", Some(("pairing_show", 200))),
@@ -151,7 +181,9 @@ const CORPUS: &[(&str, Option<(&str, u16)>)] = &[
     ("request", Some(("request_show", 200))),
     ("request_bodies", Some(("request_bodies", 200))),
     ("requests", Some(("requests_list", 200))),
+    ("requests_page", Some(("requests_list", 200))),
     ("routing_log", Some(("routing_log_list", 200))),
+    ("routing_log_request", Some(("routing_log_list", 200))),
     ("session", Some(("session_show", 200))),
     ("sessions", Some(("sessions_list", 200))),
     ("sessions_costs", Some(("sessions_costs", 200))),
@@ -380,6 +412,136 @@ fn omitted_nullable(
         }),
         _ => None,
     }
+}
+
+/// The paths that each operation reaching them answers as null by construction, so no capture can fill them.
+const NULL_BY_CONSTRUCTION: &[&str] = &[
+    // `request_events` reads a request's events by its session or its id, and the two writers that set an actor, the
+    // `limit_reset_claimed` row and the mirror's `registry_changed` row, leave both columns null.
+    "Event/actor",
+    // `create` writes `last_used_at: None`, and no other operation answers a created key.
+    "KeyCreated/last_used_at",
+    // `create` writes `retired_secret_last_used_at: None`, and no other operation answers a created key.
+    "KeyCreated/retired_secret_last_used_at",
+    // `create` writes `revoked_at: None`, and no other operation answers a created key.
+    "KeyCreated/revoked_at",
+    // `create` writes `rotated_at: None`, and no other operation answers a created key.
+    "KeyCreated/rotated_at",
+];
+
+/// The paths that a supported operation fills but no capture of this corpus can hold.
+const NOT_CAPTURED: &[&str] = &[
+    // Stamped when the ledger's channel drops a record, and a channel that drops would lose the capture's own seed.
+    "LedgerStats/last_gap_at",
+    // A price file's path on the capture's host, which two captures would not agree on.
+    "PricingSource/path",
+    // A price file's path on the capture's host, which two captures would not agree on.
+    "Storage/api_prices_path",
+    // A price file's path on the capture's host, which two captures would not agree on.
+    "Storage/subscription_costs_path",
+];
+
+/// Each path of the two lists that the record holds a value at, so neither list can hide a member that turned live.
+fn listed_yet_filled(record: &BTreeMap<String, bool>) -> Vec<&'static str> {
+    NULL_BY_CONSTRUCTION
+        .iter()
+        .chain(NOT_CAPTURED)
+        .filter(|path| record.get(**path) == Some(&true))
+        .copied()
+        .collect()
+}
+
+/// Notes in `record` whether `value` holds a value at each schema path that the walk reaches. A null fits every
+/// nullable type, so a member that no capture holds as a value leaves its declared type unread by the corpus case. A
+/// path starts at the innermost component that the walk entered through a `$ref`, or at `path` above the first one,
+/// since a component declares a member's type once for every operation that answers it. An array's index and a map's
+/// key fold to one segment, so the rows of a list share their paths. The walk takes the branches of
+/// `omitted_nullable`, and at each object it notes each member that the schema declares, one that the body leaves out
+/// among them.
+fn note_values(
+    document: &Value,
+    validators: &mut BTreeMap<String, jsonschema::Validator>,
+    schema: &Value,
+    value: &Value,
+    path: &str,
+    record: &mut BTreeMap<String, bool>,
+) {
+    if value.is_null() {
+        return;
+    }
+    if let Some(reference) = schema["$ref"].as_str() {
+        let name = reference.rsplit('/').next().unwrap();
+        let target = &document["components"]["schemas"][name];
+        return note_values(document, validators, target, value, name, record);
+    }
+    for member in schema["allOf"].as_array().into_iter().flatten() {
+        note_values(document, validators, member, value, path, record);
+    }
+    for key in ["anyOf", "oneOf"] {
+        let Some(members) = schema[key].as_array() else {
+            continue;
+        };
+        let values: Vec<&Value> = members.iter().filter(|m| m["type"] != "null").collect();
+        let member = match values.as_slice() {
+            [one] => one,
+            _ => values
+                .iter()
+                .find(|m| fits(document, validators, m, value))
+                .unwrap_or_else(|| panic!("{path}: the value fits no member of its {key}")),
+        };
+        note_values(document, validators, member, value, path, record);
+    }
+    match value {
+        Value::Object(members) => {
+            let properties = schema["properties"].as_object();
+            for (name, property) in properties.into_iter().flatten() {
+                let below = format!("{path}/{name}");
+                note(record, &below, members.get(name));
+                if let Some(member) = members.get(name) {
+                    note_values(document, validators, property, member, &below, record);
+                }
+            }
+            let rest = &schema["additionalProperties"];
+            if !rest.is_object() {
+                return;
+            }
+            let below = format!("{path}/{{}}");
+            for (_, member) in members
+                .iter()
+                .filter(|(name, _)| !properties.is_some_and(|p| p.contains_key(*name)))
+            {
+                note(record, &below, Some(member));
+                note_values(document, validators, rest, member, &below, record);
+            }
+        }
+        Value::Array(items) => {
+            let below = format!("{path}/[]");
+            for item in items {
+                note(record, &below, Some(item));
+                note_values(document, validators, &schema["items"], item, &below, record);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Marks the path filled where `member` holds a value, and notes it unfilled where the body holds null or leaves the
+/// member out.
+fn note(record: &mut BTreeMap<String, bool>, path: &str, member: Option<&Value>) {
+    *record.entry(path.to_string()).or_default() |= member.is_some_and(|m| !m.is_null());
+}
+
+/// Whether a body of the account rollups holds a window with a sample, read by `sampled_at`, the member that the
+/// window's schema requires for the sample's instant. Each hour lists the base windows as null until a sample fills
+/// one, so a body with hours and no sample answers false.
+fn holds_a_sample(body: &Value) -> bool {
+    body["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|account| account["hours"].as_array().into_iter().flatten())
+        .flat_map(|hour| hour["windows"].as_object().into_iter().flatten())
+        .any(|(_, window)| !window["sampled_at"].is_null())
 }
 
 #[tokio::test]
@@ -753,6 +915,7 @@ async fn every_fixture_validates_against_the_answer_schema_its_table_row_names()
     files.sort();
     let mut seen = BTreeSet::new();
     let mut validators = BTreeMap::new();
+    let mut record = BTreeMap::new();
     for path in &files {
         let stem = path.file_stem().unwrap().to_str().unwrap();
         seen.insert(stem);
@@ -791,9 +954,42 @@ async fn every_fixture_validates_against_the_answer_schema_its_table_row_names()
                 "{stem}.json leaves out {pointer}, which {operation_id} {status} admits as null"
             );
         }
+        note_values(
+            &document,
+            &mut validators,
+            schema,
+            &file["body"],
+            &format!("{operation_id} {status}"),
+            &mut record,
+        );
+        if stem == "analytics_accounts" {
+            assert!(
+                holds_a_sample(&file["body"]),
+                "analytics_accounts.json holds no sample in any window"
+            );
+        }
     }
     let rows: BTreeSet<&str> = table.keys().copied().collect();
     assert_eq!(rows, seen, "every row of the corpus table names a file");
+    let unfilled: Vec<String> = record
+        .iter()
+        .filter(|(path, filled)| {
+            !**filled
+                && !NULL_BY_CONSTRUCTION.contains(&path.as_str())
+                && !NOT_CAPTURED.contains(&path.as_str())
+        })
+        .map(|(path, _)| {
+            format!(
+                "no capture holds a value at {path}, so the corpus does not read its declared type"
+            )
+        })
+        .collect();
+    assert!(unfilled.is_empty(), "{}", unfilled.join("\n"));
+    let stale = listed_yet_filled(&record);
+    assert!(
+        stale.is_empty(),
+        "a capture holds a value at {stale:?}, which a list names as holding none"
+    );
 
     // A captured body with one member renamed must fail, which proves the root reaches the schema it names rather
     // than accepting every body.
@@ -810,6 +1006,79 @@ async fn every_fixture_validates_against_the_answer_schema_its_table_row_names()
     let error = schema_error(&document, "key_models", 200, &renamed)
         .expect("a body with a renamed member fails its schema");
     assert!(error.starts_with("at \"/rules/1\""), "{error}");
+}
+
+/// The first guard of the corpus case reads the walk's record, so a walk that took a null for a value, or noted
+/// nothing, would let a member that each capture answers as null pass.
+#[tokio::test]
+async fn the_walk_names_a_nullable_member_unfilled_where_the_body_answers_it_as_null() {
+    let (_app, _up, document) = document().await;
+    let file: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures_dir().join("request.json")).unwrap(),
+    )
+    .unwrap();
+    let mut body = file["body"].clone();
+    assert!(
+        body["stream_cut"].is_object(),
+        "request.json carries a stream cut"
+    );
+    body["stream_cut"] = Value::Null;
+    let mut record = BTreeMap::new();
+    note_values(
+        &document,
+        &mut BTreeMap::new(),
+        answer_schema(&document, "request_show", 200),
+        &body,
+        "request_show 200",
+        &mut record,
+    );
+    assert_eq!(
+        record.get("RequestDetail/stream_cut"),
+        Some(&false),
+        "{record:?}"
+    );
+}
+
+/// The lists excuse their paths from the first guard, so a check that read no list would let a member that a later
+/// change fills stay excused while it turned null again.
+#[tokio::test]
+async fn a_listed_path_that_a_body_fills_fails_the_lists_check() {
+    let (_app, _up, document) = document().await;
+    let file: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures_dir().join("key_created.json")).unwrap(),
+    )
+    .unwrap();
+    let mut body = file["body"].clone();
+    body["revoked_at"] = Value::from(1_791_721_000_000_i64);
+    let mut record = BTreeMap::new();
+    note_values(
+        &document,
+        &mut BTreeMap::new(),
+        answer_schema(&document, "keys_create", 201),
+        &body,
+        "keys_create 201",
+        &mut record,
+    );
+    assert_eq!(listed_yet_filled(&record), ["KeyCreated/revoked_at"]);
+}
+
+/// The second guard of the corpus case reads `holds_a_sample`, so a helper that answered true for windows with no
+/// sample would let a capture of the account rollups leave each window's members unread.
+#[tokio::test]
+async fn an_account_rollup_whose_windows_hold_no_sample_answers_no_sample() {
+    let file: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures_dir().join("analytics_accounts.json")).unwrap(),
+    )
+    .unwrap();
+    let mut body = file["body"].clone();
+    for account in body["accounts"].as_array_mut().unwrap() {
+        for hour in account["hours"].as_array_mut().unwrap() {
+            for (_, window) in hour["windows"].as_object_mut().unwrap() {
+                *window = Value::Null;
+            }
+        }
+    }
+    assert!(!holds_a_sample(&body));
 }
 
 #[tokio::test]

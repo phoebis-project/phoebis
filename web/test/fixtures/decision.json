@@ -39,7 +39,7 @@
       },
       "attempted": [],
       "holds": [],
-      "registry_revision": 77,
+      "registry_revision": 86,
       "body_tokens": 0
     },
     "pin": {
@@ -445,7 +445,7 @@
       "in_overage": false,
       "pin_written": {
         "action": "created",
-        "epoch": 20,
+        "epoch": 21,
         "lane": "claude-sonnet-5|standard|none|-",
         "refresh_stamped": true,
         "hashes_stamped": true

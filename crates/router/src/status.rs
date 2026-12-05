@@ -1219,10 +1219,11 @@ mod tests {
                 .unwrap()
         };
         // `lab` and its two members, then `main` and the fixture's three members on priorities 0, 1 and 2, then
-        // `retired` and its one member, then `runway` and its two members, then `slowed` and its one member.
+        // `retired` and its one member, then `runway` and its two members, then `slowed` and its one member, then
+        // `wake` and its one member.
         assert_eq!(
             pools_block.len(),
-            14,
+            16,
             "one line per pool and member: {screen}"
         );
         assert!(

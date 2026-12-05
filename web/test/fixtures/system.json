@@ -10,7 +10,7 @@
     "dead": [],
     "ledger": {
       "schema_version": 11,
-      "written": 114,
+      "written": 133,
       "dropped": 0,
       "write_failures": 0,
       "write_retries": 0,
@@ -88,13 +88,13 @@
     "gaps": [],
     "keepalive": {
       "bus_gaps": 0,
-      "retained_bytes": 232,
+      "retained_bytes": 648,
       "running_probes": 0
     },
     "sessions": {
-      "agents": 4,
-      "entries": 4,
-      "live": 2
+      "agents": 5,
+      "entries": 5,
+      "live": 3
     }
   }
 }

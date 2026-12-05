@@ -1,0 +1,15 @@
+{
+  "route": "GET /admin/accounts/reset-cooldown/usage",
+  "body": {
+    "account_id": "reset-cooldown",
+    "error": "the poll has not read this account yet",
+    "extra_usage": null,
+    "fable_window": null,
+    "fetched_at": null,
+    "held_until": null,
+    "identity_generation": 0,
+    "poll": null,
+    "raw_keys": [],
+    "windows": []
+  }
+}

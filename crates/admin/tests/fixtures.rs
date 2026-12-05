@@ -19,8 +19,8 @@ use phoebis_ledger::{
 };
 use phoebis_routing::{lane_key, ClientClass, HoldReason};
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, CooldownScope, Identity, NewBundle, PinKey, Secret,
-    StateCause, StorageKey, Store, SubscriptionRow,
+    AccountKind, AccountRow, AccountState, AttemptOutcome, CooldownScope, Identity, NewBundle,
+    PinKey, Secret, StateCause, StorageKey, Store, SubscriptionRow,
 };
 use serde_json::{json as j, Value};
 
@@ -122,13 +122,12 @@ fn shape_reads_a_member_that_only_a_later_element_of_an_array_carries() {
 
 /// Every secret this capture plants or the router mints for it, bound where it is created so a seed that
 /// grows a new one has to name it here as well. The two literals are the harness's own configuration.
-fn planted(access_token: &str, refresh_token: &str, key_secrets: &[&str]) -> Vec<String> {
+fn planted(tokens: &[&str], key_secrets: &[&str]) -> Vec<String> {
     let mut needles: Vec<String> = ["admin-secret", "sk-ant-"]
         .into_iter()
         .map(str::to_string)
         .collect();
-    needles.push(access_token.into());
-    needles.push(refresh_token.into());
+    needles.extend(tokens.iter().map(|token| token.to_string()));
     needles.extend(key_secrets.iter().map(|secret| secret.to_string()));
     needles
 }
@@ -492,6 +491,25 @@ async fn mirror_caught_up(parts: &common::Full, baseline: u64) {
     .await;
 }
 
+/// Waits until the ledger holds `count` events of `kind` whose `column` reads `value`. A write that lands its row on its
+/// own task, as the router's events and the mirror's rows do, is waited for before the next one, so the rows keep
+/// their order and their ids on every capture.
+async fn events_landed(parts: &common::Full, kind: &str, column: &str, value: &str, count: i64) {
+    let query = format!("SELECT COUNT(*) FROM events WHERE kind = ?1 AND {column} = ?2");
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        let landed = parts
+            .db
+            .read_blocking(|c| {
+                Ok(c.query_row(&query, rusqlite::params![kind, value], |r| {
+                    r.get::<_, i64>(0)
+                })?)
+            })
+            .unwrap();
+        (landed == count).then_some(())
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn every_route_is_captured_and_holds_its_shape() {
     // `StorageKey` reads a fixed key from a file alone.
@@ -521,6 +539,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
     // Both tokens are bound rather than written inline, so the no-secret guard reads the exact values this seed plants.
     let access_token = "oat-fixture";
     let refresh_token = "ort-fixture";
+    // A pair of `worn-plan`'s own, so the fake answers its reads apart from the accounts that share the pair above.
+    let worn_access_token = "oat-worn";
+    let worn_refresh_token = "ort-worn";
     // A Max 5x account that the pool `slowed` below slows, so the account fixtures carry the slow-down entry the router
     // writes, its `slow_down` the one member of an account row that no other seed gives a value. Paired on the seed's
     // two bound tokens with its tier named ahead of the router's start, so the snapshot the router loads holds it and
@@ -637,6 +658,50 @@ async fn every_route_is_captured_and_holds_its_shape() {
             },
         )
         .unwrap();
+    // `worn-plan`: a Max 20x account on its own token pair whose row carries the members no other account gives a
+    // value: a trial's end, a funding retry, an overage, a refresh's last instant and error, a poll's backoff and a
+    // blocked limit reset. Paired ahead of the router's start as `slowed-plan` is, so the mirror counts no pairing of it,
+    // and its id sorts after `usage-seat`, so the account list keeps its rows' places.
+    store
+        .insert_account(&AccountRow {
+            label: "Worn plan".into(),
+            identity: Some(Identity {
+                account_uuid: "00000000-0000-4000-8000-000000000019".into(),
+                email: "worn@example.invalid".into(),
+                organization_uuid: Some("00000000-0000-4000-8000-000000000020".into()),
+            }),
+            state_cause: StateCause::Paired,
+            ..AccountRow::for_tests("worn-plan", AccountKind::Oauth)
+        })
+        .unwrap();
+    store
+        .commit_credentials(
+            "worn-plan",
+            1,
+            1,
+            None,
+            None,
+            &NewBundle {
+                access_token: Secret::new(worn_access_token),
+                refresh_token: Some(Secret::new(worn_refresh_token)),
+                issued_at: common::NOW,
+                expires_at: common::NOW + 3_600_000,
+                refresh_expires_at: None,
+                scopes: "user:profile user:inference".into(),
+            },
+        )
+        .unwrap();
+    store.set_profile(
+        "worn-plan",
+        r#"{"account":{"uuid":"x","email":"worn@example.invalid","display_name":"Worn"},"organization":{"uuid":"y","name":"Worn Org","organization_type":"claude_max","billing_type":"stripe_subscription","rate_limit_tier":"default_claude_max_20x","has_extra_usage_enabled":true}}"#,
+        // No tier is stored, so the router prices no plan window of the account and its probe adds no point to the
+        // burn series, whose last subscription point a console case reads.
+        &SubscriptionRow {
+            tier: None,
+            since: Some(1_788_000_000_000),
+            trial_ends_at: Some(common::NOW + 3 * 86_400_000),
+        },
+    ).unwrap();
     // `business` and `direct` read bound on `claude-fable-5`, the model of `s-dropped` and of no other pin, so that pin's
     // move to `direct` drops the thinking it holds of `business` and the pin fixtures carry a drop's size and cost, two
     // members that no other seed gives a value. Stored ahead of the router's start, which loads the pairs once.
@@ -956,7 +1021,15 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .to_string();
     // The key's generation is the stamp the store gave it, read back rather than assumed.
     let key_generation = parts.store.api_key("desktop").unwrap().unwrap().created_at;
-    let planted = planted(access_token, refresh_token, &[&key_secret]);
+    let planted = planted(
+        &[
+            access_token,
+            refresh_token,
+            worn_access_token,
+            worn_refresh_token,
+        ],
+        &[&key_secret],
+    );
     let mut key_created = created.clone();
     // No fixture carries a secret shaped like a real one, so the stand-in stays whatever the capture mints.
     key_created["secret"] = j!("phoebis-fixture");
@@ -980,6 +1053,497 @@ async fn every_route_is_captured_and_holds_its_shape() {
     );
     let response = post(app, "/admin/guardrails", r#"{"id":"large-auxiliary","name":"Large auxiliary requests","description":"Auxiliary requests that ask for more than 4096 output tokens.","mode":"enforce","conditions":[{"subject":"request_class","operator":"equals","value":"auxiliary"},{"subject":"body","operator":"gt","path":"max_tokens","value":"4096"}],"keys":["desktop"]}"#, Some(&cookie)).await;
     assert_eq!(response.status(), 201, "the enforcing guardrail is created");
+    // A guardrail on a header, attached to nothing, so the guardrail fixtures carry the condition's header name. Its id
+    // and name sort after the two above, so the lists keep their rows' places.
+    let response = post(app, "/admin/guardrails", r#"{"id":"unflagged-beta","name":"Unflagged beta requests","description":"Requests that name no beta.","conditions":[{"subject":"header","operator":"absent","name":"anthropic-beta"}]}"#, Some(&cookie)).await;
+    assert_eq!(response.status(), 201, "the header guardrail is created");
+    // The pool `wake` over `worn-plan` with the keepalive's two park bounds and a member's day budget beside a month's
+    // that the member's overage below reaches, and its key `wall` with each member a key's create takes, so the pool,
+    // key and created key fixtures carry them. Its label sorts after Slowed's and the key's after Tablet's, so the lists
+    // keep their rows' places. The key is used, rotated, used under its retired secret and revoked, as the store writes
+    // each of the four when the relay authenticates a request and when the routes rotate and revoke.
+    let response = post(app, "/admin/pools", r#"{"id":"wake","label":"Wake","strategy":"pace","members":[{"account_id":"worn-plan","priority":0,"budget_daily_usd":5.0,"budget_monthly_usd":0.001}],"keepalive":{"enabled":true,"max_parked_seconds":1800,"scheduled_horizon_seconds":900}}"#, Some(&cookie)).await;
+    assert_eq!(response.status(), 201, "the pool wake is created");
+    let wall = json(post(app, "/admin/keys", r#"{"id":"wall","label":"Wall","pool_id":"wake","notes":"The hallway display","expires_at":1794313000000,"body_capture_hours":12,"auto_mode_server":true}"#, Some(&cookie)).await).await;
+    let wall_secret = wall["secret"]
+        .as_str()
+        .expect("a created key answers its secret once")
+        .to_string();
+    let wall_generation = parts.store.api_key("wall").unwrap().unwrap().created_at;
+    parts
+        .store
+        .touch_api_key("wall", now - 600_000, false, None)
+        .unwrap();
+    let rotated = json(post(app, "/admin/keys/wall/rotate", "", Some(&cookie)).await).await;
+    let wall_rotated_secret = rotated["secret"]
+        .as_str()
+        .expect("a rotation answers its new secret once")
+        .to_string();
+    parts
+        .store
+        .touch_api_key("wall", now, true, rotated["rotated_at"].as_i64())
+        .unwrap();
+    let planted = crate::planted(
+        &[
+            access_token,
+            refresh_token,
+            worn_access_token,
+            worn_refresh_token,
+        ],
+        &[&key_secret, &wall_secret, &wall_rotated_secret],
+    );
+    let mut wall_created = wall.clone();
+    wall_created["secret"] = j!("phoebis-fixture");
+    hold(
+        &planted,
+        "key_created_full",
+        "POST /admin/keys",
+        wall_created,
+    );
+    mirror_caught_up(&parts, baseline).await;
+    // `worn-plan`'s reads, each answered by a rule of its own token: a usage body with each figure of the extra usage
+    // and the Fable week with its share, a limit reset that the upstream blocks, and a listing whose model names its
+    // token limits, then the listing's read failing and the usage read held by a 429. The limit resets' rule stands
+    // ahead of the usage read's, whose path its own starts with, since the fake answers the first rule that matches.
+    parts.up.add_credential_rule(
+        worn_access_token,
+        common::LIMIT_RESETS_PATH,
+        fake_upstream::Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"cedar_ember":{"eligible":true,"grants":[{"clears":["seven_day_overage_included"],"ends_at":"2026-12-01T00:00:00Z","id":"rg-worn-1","label":"Launch reset","resets_left":1,"resets_total":1,"starts_at":"2026-10-01T00:00:00Z","unavailable_reason":"needs_limit","usable_now":false}]}}"#.to_vec(),
+        },
+    );
+    parts.up.add_credential_rule(
+        worn_access_token,
+        "/api/oauth/usage",
+        fake_upstream::Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"five_hour":{"utilization":20.0,"resets_at":"2026-10-11T15:00:00Z"},"seven_day":{"utilization":30.0,"resets_at":"2026-10-15T12:00:00Z"},"limits":[{"kind":"weekly_scoped","scope":{"model":{"display_name":"Fable 5"}},"percent":10.0,"resets_at":"2026-10-15T12:00:00Z"}],"weekly_scoped_shares":[{"limit_index":0,"used_percent_of_weekly":12.0}],"extra_usage":{"is_enabled":false,"monthly_limit":2000,"used_credits":150,"utilization":7.5,"currency":"USD","disabled_reason":"out_of_credits"}}"#.to_vec(),
+        },
+    );
+    parts.up.add_credential_rule(
+        worn_access_token,
+        "/v1/models",
+        fake_upstream::Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"data":[{"id":"claude-sonnet-4-5","type":"model","display_name":"Claude Sonnet 4.5","created_at":"2025-09-29T00:00:00Z","max_input_tokens":1000000,"max_tokens":64000}]}"#.to_vec(),
+        },
+    );
+    parts.usage.poll("worn-plan").await.unwrap();
+    let read = parts.usage.limit_resets("worn-plan").await.unwrap();
+    assert!(read.is_some(), "the fake answers worn-plan's block");
+    let response = get(app, "/admin/accounts/worn-plan/catalog", Some(&cookie)).await;
+    assert_eq!(response.status(), 200, "worn-plan's listing answers");
+    hold(
+        &planted,
+        "account_catalog_limits",
+        "GET /admin/accounts/worn-plan/catalog",
+        json(response).await,
+    );
+    parts.up.push_credential_rule(
+        worn_access_token,
+        "/v1/models",
+        fake_upstream::Respond::Json {
+            status: 500,
+            headers: vec![],
+            body: br#"{"type":"error","error":{"type":"api_error","message":"Internal server error"}}"#.to_vec(),
+        },
+    );
+    let response = get(
+        app,
+        "/admin/accounts/worn-plan/catalog?refresh=1",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), 200, "worn-plan's failed listing answers");
+    hold(
+        &planted,
+        "account_catalog_failed",
+        "GET /admin/accounts/worn-plan/catalog?refresh=1",
+        json(response).await,
+    );
+    parts.up.push_credential_rule(
+        worn_access_token,
+        "/api/oauth/usage",
+        fake_upstream::Respond::Json {
+            status: 429,
+            headers: vec![],
+            body:
+                br#"{"type":"error","error":{"type":"rate_limit_error","message":"Rate limited"}}"#
+                    .to_vec(),
+        },
+    );
+    let _ = parts.usage.poll("worn-plan").await;
+    // The poll's row of the extra usage it read, as the poll stores one, with the reason the credits stand off.
+    parts
+        .db
+        .insert_samples(
+            &[],
+            Some(&ExtraUsageSampleRecord {
+                account_id: "worn-plan".into(),
+                bucket: phoebis_ledger::bucket_of(now - 60_000),
+                is_enabled: false,
+                in_use: Some(false),
+                monthly_limit: Some(2_000),
+                used_credits: Some(150),
+                utilization: Some(0.075),
+                currency: Some("USD".into()),
+                disabled_reason: Some("out_of_credits".into()),
+                overage_reset: None,
+                source: phoebis_ledger::SampleSource::Poll,
+                spend_limit_minor: None,
+                spend_used_minor: None,
+                spend_percent: None,
+                spend_currency: None,
+                spend_exponent: None,
+            }),
+        )
+        .unwrap();
+    // The hold the 429 set refuses the limit resets read too, which answers the sentence beside the stored member.
+    let response = post(
+        app,
+        "/admin/accounts/worn-plan/limit-resets/read",
+        "",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), 200, "the held read answers");
+    hold(
+        &planted,
+        "account_limit_resets_held",
+        "POST /admin/accounts/worn-plan/limit-resets/read",
+        json(response).await,
+    );
+    let response = get(app, "/admin/accounts/worn-plan/usage", Some(&cookie)).await;
+    assert_eq!(response.status(), 200, "worn-plan's usage answers");
+    hold(
+        &planted,
+        "account_usage_held",
+        "GET /admin/accounts/worn-plan/usage",
+        json(response).await,
+    );
+    // An account the poll never read answers the poll's sentence in place of a snapshot.
+    let response = get(app, "/admin/accounts/reset-cooldown/usage", Some(&cookie)).await;
+    assert_eq!(response.status(), 200, "reset-cooldown's usage answers");
+    hold(
+        &planted,
+        "account_usage_unread",
+        "GET /admin/accounts/reset-cooldown/usage",
+        json(response).await,
+    );
+    let worn = parts.store.account("worn-plan").unwrap().unwrap();
+    // `s9-wake`: a companion session under `wall` whose main ran one turn on `worn-plan` an hour back and then parked
+    // on a background command and a scheduled wake, with the person seen at the terminal since, so the session fixtures
+    // carry its presence, the recipe fixtures its park, and the engine's tick probes the turn's entry through the relay
+    // ahead of its expiry. The turn and the probe run on a clock stepped back to their instants, and no admin route is
+    // asked while it stands. Its id sorts after `s9-quiet`, and it runs ahead of `worn-plan`'s overage and funding
+    // refusal, which would refuse the probe.
+    parts.up.add_credential_rule(
+        worn_access_token,
+        "/v1/messages",
+        fake_upstream::Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"id":"msg_probe_wake","type":"message","role":"assistant","model":"claude-sonnet-5","content":[],"stop_reason":"max_tokens","stop_sequence":null,"usage":{"input_tokens":4,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0,"output_tokens":0}}"#.to_vec(),
+        },
+    );
+    // The probe runs a minute and forty seconds before the routing log's hour, since the relay names a relayed request
+    // by a random id that a decision row of the hour would carry into the capture.
+    let wake_probe_at = now - 3_700_000;
+    let wake_turn_at = wake_probe_at - 250_000;
+    parts
+        .clock_cell
+        .store(wake_turn_at, std::sync::atomic::Ordering::SeqCst);
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &wall_rotated_secret,
+        j!({
+            "protocol": 1,
+            "event": "session_start",
+            "session_id": "s9-wake",
+            "instance_id": "i-wake",
+            "sequence": 1
+        }),
+    )
+    .await;
+    let wake_snapshot = parts.router.snapshot();
+    let wall_row = wake_snapshot
+        .key("wall")
+        .expect("the wall key is in the snapshot")
+        .clone();
+    let answer = parts
+        .router
+        .select(phoebis_routing::SelectRequest {
+            key_id: "wall".into(),
+            key_generation: wall_generation,
+            candidates: phoebis_routing::resolve(
+                &wake_snapshot,
+                &wall_row,
+                "claude-sonnet-5",
+                "claude-sonnet-5",
+            )
+            .expect("the wake pool allows claude-sonnet-5"),
+            now: wake_turn_at,
+            received_at: wake_turn_at,
+            ..asked(&parts, key_generation, "r-wake", 1, Some("s9-wake"))
+        })
+        .await
+        .unwrap();
+    let wake_pin = match &answer.result {
+        phoebis_routing::SelectResult::Selected(selection) => selection
+            .pin
+            .clone()
+            .expect("a session's selection holds a pin"),
+        other => panic!("worn-plan answers the wake session's turn, not {other:?}"),
+    };
+    drop(answer);
+    events_landed(&parts, "pin_created", "session_id", "s9-wake", 1).await;
+    parts
+        .router
+        .report(phoebis_routing::Report::PinRenewed {
+            pin: wake_pin,
+            now: wake_turn_at + 900,
+            usage: Some(phoebis_routing::PinUsage {
+                input: 2_000,
+                ..phoebis_routing::PinUsage::default()
+            }),
+            keepalive: false,
+            cache_ttl_ms: 300_000,
+            fast: false,
+            turn_end: phoebis_routing::RenewalEnd::Turn,
+            thinking_tokens: None,
+            input_transformations: None,
+        })
+        .await;
+    parts.keepalive.observe(Event::RequestObserved(RequestObserved {
+        request_id: "k-wake".into(),
+        origin: Origin::Client,
+        kind: Kind::Inference,
+        key_id: Some("wall".into()),
+        key_generation: wall_generation,
+        pool_id: Some("wake".into()),
+        session_id: Some("s9-wake".into()),
+        agent_id: Some("main".into()),
+        parent_agent_id: None,
+        instance_id: None,
+        model: "claude-sonnet-5".into(),
+        canonical_model: "claude-sonnet-5".into(),
+        wire_model: "claude-sonnet-5".into(),
+        stream: false,
+        headers: vec![
+            ("x-api-key".into(), wall_rotated_secret.clone()),
+            ("content-type".into(), "application/json".into()),
+            ("user-agent".into(), "claude-cli/2.1.310 (external, cli)".into()),
+            ("x-claude-code-session-id".into(), "s9-wake".into()),
+            ("x-claude-code-request-class".into(), "main".into()),
+        ],
+        body: bytes::Bytes::from(
+            r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"metadata":{"user_id":"{\"device_id\":\"test-device\",\"account_uuid\":\"\",\"session_id\":\"s9-wake\"}"}}"#,
+        ),
+        body_capture_hours: 0,
+        shape: RequestShape::default(),
+        static_hash: None,
+        boundaries: Vec::new().into(),
+        marked: Vec::new().into(),
+        client: phoebis_bus::ClientFacts::default(),
+        auto_mode: None,
+        fork: phoebis_bus::Fork::default(),
+        presented_retired: false,
+        rotation_at: None,
+        guardrail_id: None,
+        guardrails: Vec::new(),
+        received_at: wake_turn_at,
+        fallback_digest: None,
+        cache_marker: false,
+    }));
+    parts
+        .keepalive
+        .observe(Event::AccountSelected(AccountSelected {
+            request_id: "k-wake".into(),
+            attempt: 1,
+            account_id: "worn-plan".into(),
+            incarnation: worn.incarnation,
+            account_kind: "oauth".into(),
+            usage_based: false,
+            pin_epoch: Some(1),
+            started_at: wake_turn_at,
+            cache_ttl_ms: None,
+            selection: None,
+            previous_input_tokens: None,
+            entry_expired: None,
+            agent_released: None,
+        }));
+    parts
+        .keepalive
+        .observe(Event::RequestComplete(RequestComplete {
+            request_id: "k-wake".into(),
+            key_id: Some("wall".into()),
+            pool_id: Some("wake".into()),
+            origin: Origin::Client,
+            kind: Kind::Inference,
+            attempt: 1,
+            account_id: Some("worn-plan".into()),
+            outcome: phoebis_bus::Outcome::Succeeded,
+            status: 200,
+            usage: Some(Usage {
+                cache_write_5m_tokens: Some(2_000),
+                ..Default::default()
+            }),
+            response: ResponseFacts::default(),
+            ttfb_ms: None,
+            ttfc_ms: None,
+            error_code: None,
+            client_drift: None,
+            client_contract: None,
+            client_version: None,
+            response_bytes: None,
+            response_chunks: None,
+            held: None,
+            diagnostics: None,
+            thinking_diagnostics: None,
+            message_id: Some("msg_k-wake_1".into()),
+            skipped_events: 0,
+            interruption: None,
+            classifier: None,
+            finished_at: wake_turn_at,
+        }));
+    // Each report names no generation, so it learns the current one from the refusal, as the mod does.
+    for (sequence, mut body) in [
+        (
+            2,
+            j!({ "event": "activity", "agent_id": "main", "kind": "presence" }),
+        ),
+        (
+            3,
+            j!({ "event": "state", "agent_id": "main", "state": "parked", "park_kind": "both", "deadline": now + 1_200_000, "wake_at": now + 600_000 }),
+        ),
+    ] {
+        body["protocol"] = 1.into();
+        body["session_id"] = "s9-wake".into();
+        body["instance_id"] = "i-wake".into();
+        body["sequence"] = sequence.into();
+        let (_, refused) =
+            common::report_answer(&parts.keepalive, &wall_rotated_secret, &body).await;
+        if let Some(generation) = refused["request_generation"].as_u64() {
+            body["request_generation"] = generation.into();
+        }
+        common::report_as_the_mod(&parts.keepalive, &wall_rotated_secret, body).await;
+    }
+    // The poll's sample of the hour, as the probe's answer reads the window's figure, so the account's hour in the
+    // analytics carries a 5-hour peak.
+    parts
+        .db
+        .insert_samples(
+            &[QuotaSampleRecord {
+                account_id: "worn-plan".into(),
+                bucket: phoebis_ledger::bucket_of(wake_turn_at),
+                window: "five_hour".into(),
+                utilization: Some(0.2),
+                reset_at: Some(now + 3_600_000),
+                source: phoebis_ledger::SampleSource::Poll,
+                observed_at: wake_turn_at,
+            }],
+            None,
+        )
+        .unwrap();
+    parts
+        .clock_cell
+        .store(wake_probe_at, std::sync::atomic::Ordering::SeqCst);
+    // The tick finds the turn's entry due and probes it through the relay, and the seed goes on once the probe's answer
+    // settled the recipe and its row landed, so each capture reads both. The waits read the engine and the ledger, since
+    // no admin route is asked while the clock stands back.
+    parts.keepalive.step().await;
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        let recipes = serde_json::to_value(parts.keepalive.recipes()).unwrap();
+        let settled = recipes
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["session_id"] == "s9-wake" && r["cause"] != "probing");
+        let landed = parts
+            .db
+            .read_blocking(|c| {
+                Ok(c.query_row(
+                    "SELECT COUNT(*) FROM requests WHERE session_id = 's9-wake' AND kind = 'probe'",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )?)
+            })
+            .unwrap();
+        (settled && landed == 1).then_some(())
+    })
+    .await;
+    parts
+        .clock_cell
+        .store(now, std::sync::atomic::Ordering::SeqCst);
+    // A reload at the capture's instant drops the session's pin, unused past the pool's TTL, ahead of the writes below.
+    parts.router.reload().await.unwrap();
+    events_landed(&parts, "pin_expired", "session_id", "s9-wake", 1).await;
+    let response = post(app, "/admin/keys/wall/revoke", "", Some(&cookie)).await;
+    assert!(response.status().is_success(), "the key wall is revoked");
+    mirror_caught_up(&parts, baseline).await;
+    // A refresh of `worn-plan` that failed, settled as the token manager settles one, then its overage and the funding
+    // refusal that marks its retry.
+    let opened = parts
+        .store
+        .read_for_refresh("worn-plan", |_| true, |_| true)
+        .unwrap()
+        .expect("worn-plan stands");
+    let phoebis_store::RefreshAttempt::Opened(attempt_id) = opened.attempt else {
+        panic!("the refresh of worn-plan opens an attempt");
+    };
+    parts
+        .store
+        .resolve_refresh_attempt(
+            attempt_id,
+            worn.incarnation,
+            AttemptOutcome::Failed {
+                cause: "503".into(),
+                detail: "refresh rejected with status 503".into(),
+            },
+        )
+        .unwrap();
+    events_landed(&parts, "refresh_failed", "account_id", "worn-plan", 1).await;
+    parts
+        .router
+        .report(phoebis_routing::Report::Overage {
+            account_id: "worn-plan".into(),
+            evidence: phoebis_routing::OverageEvidence {
+                in_use: true,
+                since: Some(now - 600_000),
+                reset: Some(now + 3_600_000),
+                observed_at: now - 60_000,
+                source: phoebis_routing::EvidenceSource::Head,
+                incarnation: worn.incarnation,
+            },
+            incarnation: worn.incarnation,
+        })
+        .await;
+    events_landed(&parts, "overage_started", "account_id", "worn-plan", 1).await;
+    parts
+        .router
+        .report(phoebis_routing::Report::AccountState {
+            account_id: "worn-plan".into(),
+            state: AccountState::FundingRequired,
+            incarnation: worn.incarnation,
+            lifecycle_generation: worn.lifecycle_generation,
+            credential_generation: 1,
+            cause: StateCause::FundingRefused,
+            detail: Some("Your credit balance is too low".into()),
+            dispatched_ordinal: None,
+        })
+        .await;
+    events_landed(
+        &parts,
+        "account_state_changed",
+        "account_id",
+        "worn-plan",
+        1,
+    )
+    .await;
     mirror_caught_up(&parts, baseline).await;
     // A real selection through the router, so `sessions.json` captures a pinned row and the trace below is the
     // shape `select` actually serializes, not a hand-built stand-in.
@@ -1292,6 +1856,32 @@ async fn every_route_is_captured_and_holds_its_shape() {
     ] {
         parts.db.insert_samples(&[], Some(&extra)).unwrap();
     }
+    // A poll of `business` two days back that read its extra usage off, with the overage's reset, so the quota capture
+    // carries both members. It is older than the sample of the last day that the account rows read, so they keep theirs.
+    parts
+        .db
+        .insert_samples(
+            &[],
+            Some(&ExtraUsageSampleRecord {
+                account_id: "business".into(),
+                bucket: phoebis_ledger::bucket_of(now - 2 * 86_400_000),
+                is_enabled: false,
+                in_use: Some(false),
+                monthly_limit: Some(5_000),
+                used_credits: Some(5_000),
+                utilization: Some(1.0),
+                currency: Some("USD".into()),
+                disabled_reason: Some("out_of_credits".into()),
+                overage_reset: Some(common::month_end()),
+                source: phoebis_ledger::SampleSource::Poll,
+                spend_limit_minor: None,
+                spend_used_minor: None,
+                spend_percent: None,
+                spend_currency: None,
+                spend_exponent: None,
+            }),
+        )
+        .unwrap();
     let hour_ago = now - 3_600_000;
     parts.ledger.record(Record::Request {
         request: RequestRecord {
@@ -1902,6 +2492,97 @@ async fn every_route_is_captured_and_holds_its_shape() {
         )],
         bodies: None,
     });
+    // Two requests of the key `wall` on `worn-plan` two days back, out of every figure of the trailing day, so the
+    // request rows carry the members no other row gives a value: a subagent's request of `s9-wake` with the client's
+    // hints, its body's shape and its answer's facts, served in overage, and an answer refused with a model recommended
+    // in its place. They are older than every other row, so the list keeps its rows' places, and the session's agent
+    // lines, which read its whole life, carry the subagent's type.
+    let shaped_at = now - 2 * DAY;
+    // The model cooldown's row above lands on the router's own task, so it is waited for, which keeps it ahead of the
+    // budget's crossing below on every capture.
+    events_landed(&parts, "cooldown_set", "account_id", "business", 1).await;
+    parts.ledger.record(Record::Request {
+        request: RequestRecord {
+            pool_id: Some("wake".into()),
+            agent_id: Some("helper-1".into()),
+            parent_agent_id: Some("main".into()),
+            agent_type: Some("Explore".into()),
+            compaction: Some("auto".into()),
+            response_bytes: Some(18_204),
+            thinking_diagnostics_source: Some("router".into()),
+            temperature: Some(0.7),
+            requested_speed: Some("fast".into()),
+            requested_service_tier: Some("auto".into()),
+            ..request(
+                wall_generation,
+                "r-shaped",
+                shaped_at,
+                "wall",
+                "s9-wake",
+                200,
+                "succeeded",
+            )
+        },
+        attempts: vec![AttemptRecord {
+            ttfc_ms: Some(300),
+            service_tier: Some("standard".into()),
+            client_drift: Some("hash".into()),
+            overage_in_use: Some(true),
+            stop_reason: Some("stop_sequence".into()),
+            stop_sequence: Some("\n\nEND".into()),
+            served_model: Some("claude-sonnet-5-5-20260901".into()),
+            cleared_input_tokens: Some(2_000),
+            ..attempt("r-shaped", 1, "worn-plan", 200, "succeeded", shaped_at)
+        }],
+        bodies: None,
+    });
+    let refusal_at = shaped_at - 600;
+    parts.ledger.record(Record::Request {
+        request: RequestRecord {
+            pool_id: Some("wake".into()),
+            session_id: None,
+            ..request(
+                wall_generation,
+                "r-shaped-refusal",
+                refusal_at,
+                "wall",
+                "s9-wake",
+                200,
+                "succeeded",
+            )
+        },
+        attempts: vec![AttemptRecord {
+            stop_reason: Some("refusal".into()),
+            refusal_category: Some("harmful_request".into()),
+            refusal_recommended_model: Some("claude-sonnet-5".into()),
+            ..attempt(
+                "r-shaped-refusal",
+                1,
+                "worn-plan",
+                200,
+                "succeeded",
+                refusal_at,
+            )
+        }],
+        bodies: None,
+    });
+    // The overage's dollars reach the member's month, and the ledger dates the crossing by its clock, so the seed waits
+    // for the row while the clock stands at the capture's instant.
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        parts
+            .db
+            .read_blocking(|c| {
+                Ok(c.query_row(
+                    "SELECT COUNT(*) FROM events WHERE kind = 'budget_reached' AND account_id = 'worn-plan'",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )?)
+            })
+            .unwrap()
+            .eq(&1)
+            .then_some(())
+    })
+    .await;
     common::report_as_the_mod(
         &parts.keepalive,
         &key_secret,
@@ -2677,10 +3358,19 @@ async fn every_route_is_captured_and_holds_its_shape() {
             finished_at: now,
         }));
     let ready = wait_json(app, "/admin/requests", &cookie, |v| {
-        v["requests"].as_array().unwrap().len() == 19
+        v["requests"].as_array().unwrap().len() == 21
     })
     .await;
     hold(&planted, "requests", "GET /admin/requests", ready);
+    // A page of five, so the list's page carries the cursor past it.
+    let response = get(app, "/admin/requests?limit=5", Some(&cookie)).await;
+    assert_eq!(response.status(), 200, "a page of the request log answers");
+    hold(
+        &planted,
+        "requests_page",
+        "GET /admin/requests?limit=5",
+        json(response).await,
+    );
     // A later turn of `worker-1` on a second model, so the companion row's entry for the agent sums its requests over
     // both models and names the newer one's. It lands after the requests capture, so the request list keeps its rows,
     // and after the session's first request, so the session's fork stands.
@@ -2739,6 +3429,31 @@ async fn every_route_is_captured_and_holds_its_shape() {
         )],
         bodies: None,
     });
+    // The dashboard while each plan-funded row of the day prices, ahead of the row below that prices nothing, so a
+    // capture carries the day's Pro-week figure. The wait reads the Fable row landed, the last one ahead of it.
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        parts
+            .db
+            .read_blocking(|c| {
+                Ok(c.query_row(
+                    "SELECT COUNT(*) FROM requests WHERE id = 'r-fable'",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )?)
+            })
+            .unwrap()
+            .eq(&1)
+            .then_some(())
+    })
+    .await;
+    let response = get(app, "/admin/dashboard", Some(&cookie)).await;
+    assert_eq!(response.status(), 200, "the dashboard answers");
+    hold(
+        &planted,
+        "dashboard_priced",
+        "GET /admin/dashboard",
+        json(response).await,
+    );
     // A plan-funded answer on a model the shipped cost model does not list, so it has no weight, so the attention
     // capture holds the unpriced model's item and the analytics captures a null figure beside priced ones. An unlisted
     // id rather than a listed unweighted one, so a revision that weighs a listed model moves nothing here. It lands
@@ -3274,9 +3989,19 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .expect("a created key answers its secret once")
         .to_string();
     let planted = crate::planted(
-        access_token,
-        refresh_token,
-        &[&key_secret, &tablet_secret, &laptop_secret],
+        &[
+            access_token,
+            refresh_token,
+            worn_access_token,
+            worn_refresh_token,
+        ],
+        &[
+            &key_secret,
+            &wall_secret,
+            &wall_rotated_secret,
+            &tablet_secret,
+            &laptop_secret,
+        ],
     );
     let tablet_generation = parts.store.api_key("tablet").unwrap().unwrap().created_at;
     let laptop_generation = parts.store.api_key("laptop").unwrap().unwrap().created_at;
@@ -4092,6 +4817,19 @@ async fn every_route_is_captured_and_holds_its_shape() {
         "GET /admin/feature-calls",
         feature_calls,
     );
+    // A page of two of the four calls, so the page carries the cursor past it.
+    let response = get(app, "/admin/feature-calls?limit=2", Some(&cookie)).await;
+    assert_eq!(
+        response.status(),
+        200,
+        "a page of the feature calls answers"
+    );
+    hold(
+        &planted,
+        "feature_calls_page",
+        "GET /admin/feature-calls?limit=2",
+        json(response).await,
+    );
     // The route reads the block again, so the fake answers `business`'s once more and the read lands the same block at
     // the same instant, which leaves every capture after it as it was.
     parts.up.set_rule_after(
@@ -4129,6 +4867,21 @@ async fn every_route_is_captured_and_holds_its_shape() {
         "POST /admin/guardrails/test",
         json(response).await,
     );
+    // The same dry run over the key's requests, so the sample names the key it read.
+    let response = post(
+        app,
+        "/admin/guardrails/test",
+        r#"{"guardrail":"subagent-status-summary","key_id":"desktop","limit":50}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), 200, "the key's dry run answers");
+    hold(
+        &planted,
+        "guardrail_test_key",
+        "POST /admin/guardrails/test",
+        json(response).await,
+    );
     // Main goes idle and a tick opens its idle window, so the overview carries a pool's row with its ten buckets for
     // the console to decode. It is read after the others, which show main busy. Main's report names no generation, so
     // it learns the current one from the refusal, as the mod does.
@@ -4156,6 +4909,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
     )
     .await;
     parts.keepalive.step().await;
+    // The engine's subscriber fell behind the bus once, as its lag entry records it, so the overview carries the gap's
+    // instant.
+    parts.keepalive.bus_gap(1, 0);
     let response = get(app, "/admin/keepalive/overview", Some(&cookie)).await;
     assert_eq!(response.status(), 200);
     hold(
@@ -4227,6 +4983,43 @@ async fn every_route_is_captured_and_holds_its_shape() {
         &format!("GET {shown}"),
         json(response).await,
     );
+
+    // The pool `stand-by` over two accounts of no pool and its key `kiosk`, the routing log's story of a Pace pick
+    // between two members of one tier. Created behind every capture of the pools, the keys and the pairing, so those
+    // files keep their rows and the ids minted before them.
+    let response = post(app, "/admin/pools", r#"{"id":"stand-by","label":"Stand-by","strategy":"pace","members":[{"account_id":"reset-cooldown","priority":0},{"account_id":"reset-used","priority":0}]}"#, Some(&cookie)).await;
+    assert_eq!(response.status(), 201, "the stand-by pool is created");
+    let kiosk = json(
+        post(
+            app,
+            "/admin/keys",
+            r#"{"id":"kiosk","label":"Kiosk","pool_id":"stand-by"}"#,
+            Some(&cookie),
+        )
+        .await,
+    )
+    .await;
+    let kiosk_secret = kiosk["secret"]
+        .as_str()
+        .expect("a created key answers its secret once")
+        .to_string();
+    let planted = crate::planted(
+        &[
+            access_token,
+            refresh_token,
+            worn_access_token,
+            worn_refresh_token,
+        ],
+        &[
+            &key_secret,
+            &wall_secret,
+            &wall_rotated_secret,
+            &tablet_secret,
+            &laptop_secret,
+            &kiosk_secret,
+        ],
+    );
+    mirror_caught_up(&parts, baseline).await;
 
     // The routing log's hour, seeded after every other capture so its stories leave those files as they were.
     drop(selected);
@@ -4359,13 +5152,49 @@ async fn every_route_is_captured_and_holds_its_shape() {
         phases["written_at"].as_i64().unwrap() < phases["head_at"].as_i64().unwrap(),
         "the serving attempt's write precedes the request's head: {phases}"
     );
+    // A refusal's record, which names why it looked up no pin.
+    let refused_route = "/admin/requests/r-refused/decisions/1";
+    let refused = wait_json(app, refused_route, &cookie, |record| {
+        record["pin_reason"].is_string()
+    })
+    .await;
+    // The decisions of one request under its filter, a page of one, so the page carries the cursor and the counts.
+    let request_log_route = "/admin/routing-log?request=r-capped&limit=1";
+    let request_log = json(get(app, request_log_route, Some(&cookie)).await).await;
     for (name, route, body) in [
         ("decision", decision_route.to_string(), decision),
         ("decision_pick", pick_route.to_string(), pick),
+        ("decision_refused", refused_route.to_string(), refused),
         ("routing_log", log_route, log),
+        (
+            "routing_log_request",
+            request_log_route.to_string(),
+            request_log,
+        ),
     ] {
         hold(&planted, name, &format!("GET {route}"), body);
     }
+    // A second use of `business`'s resets that the upstream refused, naming why and the two instants the claim answer
+    // carries, so a capture holds them. It follows the routing log's capture, so the log's hour keeps its rows.
+    parts.up.set_rule_after(
+        0,
+        common::CLAIM_PATH,
+        fake_upstream::Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"result":"refused","reason":"cooldown","resets_left":1,"cleared":[],"cooldown_until":"2026-10-12T12:16:40Z","weekly_resets_at":"2026-10-15T12:00:00Z"}"#
+                .to_vec(),
+        },
+    );
+    let refused_use_route = "/admin/accounts/business/limit-resets/rg-business-2/use";
+    let response = post(app, refused_use_route, "", Some(&cookie)).await;
+    assert_eq!(response.status(), 200, "the refused use answers");
+    hold(
+        &planted,
+        "account_limit_reset_refused",
+        &format!("POST {refused_use_route}"),
+        json(response).await,
+    );
 
     // The seat, which the key selects for Artifacts, becomes the pool's own Artifacts choice too and then passes its
     // plan's end, so the attention list holds an item of each kind of selection under the ended account. The pool's
@@ -4670,6 +5499,31 @@ async fn routing_stories(
         other => panic!("the account at its cap holds the request, not {other:?}"),
     };
 
+    // Held on its cohort: under the pool's cohort placement, which the story sets and takes back, a marked subagent of
+    // a fresh session whose static prefix is warm on business waits there while the account stands at its cap.
+    patched(r#"{"subagent_placement":"by_cohort"}"#).await;
+    mirror_caught_up(parts, baseline).await;
+    let cohort = parts
+        .router
+        .select(SelectRequest {
+            agent_id: "worker-c".into(),
+            parent_agent_id: Some("main".into()),
+            static_boundaries: Arc::from([static_hash.to_string()]),
+            marker: true,
+            attempted: vec!["direct".into()],
+            ..asked(parts, key_generation, "r-cohort", 1, Some("s-cohort"))
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(&cohort.result, SelectResult::Held(hold) if hold.cohort.as_deref() == Some("business")),
+        "the subagent waits on its cohort's account, not {:?}",
+        cohort.result
+    );
+    drop(cohort);
+    patched(r#"{"subagent_placement":"by_strategy"}"#).await;
+    mirror_caught_up(parts, baseline).await;
+
     // Held, then exhausted: with both members at their cap no slot frees within the pool's 60-second bound, so the
     // relay marks the wait run out, passes the other member over once the request's one bound has passed, and the
     // selection after finds both attempted with no leg dialed, answered as a pool at its cap. Its id sorts below the
@@ -4810,8 +5664,98 @@ async fn routing_stories(
     assert_eq!(account_of(&moved), "direct");
     drop(moved);
 
+    // Held for the move's head: the session's next request arrives before the head of the request that moved it. Each
+    // id of the stories below sorts below the held and exhausted stories' above, whose rows the console's decoder tests
+    // read first among the rows of one instant.
+    let rewrite = parts
+        .router
+        .select(asked(
+            parts,
+            key_generation,
+            "r-head-wait",
+            1,
+            Some("s-warm"),
+        ))
+        .await
+        .unwrap();
+    assert!(
+        matches!(&rewrite.result, SelectResult::Held(hold) if hold.reason == HoldReason::Rewrite),
+        "the moved pin's next request waits for the move's head, not {:?}",
+        rewrite.result
+    );
+    drop(rewrite);
+
+    // Held by the slow-down: two more turns of `s-slowed` under `tablet`, inside the span its second turn opened. The
+    // first measures the pin's cycle from the second turn's dispatch, and the second waits its part of the plan.
+    let tablet_generation = parts.store.api_key("tablet").unwrap().unwrap().created_at;
+    let slowed_turn = |request_id: &str| {
+        let snapshot = parts.router.snapshot();
+        let tablet_row = snapshot
+            .key("tablet")
+            .expect("the tablet key is in the snapshot")
+            .clone();
+        SelectRequest {
+            key_id: "tablet".into(),
+            key_generation: tablet_generation,
+            canonical_model: SLOWED_MODEL.into(),
+            folded_model: SLOWED_MODEL.into(),
+            candidates: phoebis_routing::resolve(
+                &snapshot,
+                &tablet_row,
+                SLOWED_MODEL,
+                SLOWED_MODEL,
+            )
+            .expect("the slowed pool allows the model"),
+            lane: lane_key(SLOWED_MODEL, "standard", "none", "-"),
+            ..asked(parts, key_generation, request_id, 1, Some("s-slowed"))
+        }
+    };
+    let measured = parts
+        .router
+        .select(slowed_turn("r-damped-1"))
+        .await
+        .unwrap();
+    let slowed_pin = match &measured.result {
+        SelectResult::Selected(selection) => selection
+            .pin
+            .clone()
+            .expect("a session's selection holds a pin"),
+        other => panic!("the slowed session's turn answers a selection, not {other:?}"),
+    };
+    drop(measured);
+    // The turn's answer read 9,000 input tokens, so the pin's burn holds the window over its ceiling at the next turn.
+    parts
+        .router
+        .report(Report::PinRenewed {
+            pin: slowed_pin,
+            now,
+            usage: Some(phoebis_routing::PinUsage {
+                input: 9_000,
+                ..phoebis_routing::PinUsage::default()
+            }),
+            keepalive: false,
+            cache_ttl_ms: 300_000,
+            fast: false,
+            turn_end: phoebis_routing::RenewalEnd::Turn,
+            thinking_tokens: None,
+            input_transformations: None,
+        })
+        .await;
+    let slowed = parts
+        .router
+        .select(slowed_turn("r-damped-2"))
+        .await
+        .unwrap();
+    assert!(
+        matches!(&slowed.result, SelectResult::Held(hold) if hold.reason == HoldReason::SlowDown),
+        "the slowed pin's turn waits its part, not {:?}",
+        slowed.result
+    );
+    drop(slowed);
+
     // Overage entered and left, and a credits reading that stops fast mode. A pending reading of an account is
-    // replaced by a newer one, so each edge's row is waited for before the reading that ends it is sent.
+    // replaced by a newer one, so each edge's row is waited for before the reading that ends it is sent. The wait reads
+    // `business`'s rows alone, since `worn-plan` entered overage ahead of the stories.
     for (in_use, at, kind) in [
         (true, now - 60_000, "overage_started"),
         (false, now, "overage_ended"),
@@ -4835,11 +5779,11 @@ async fn routing_stories(
             let rows = parts
                 .db
                 .read_blocking(|c| {
-                    Ok(
-                        c.query_row("SELECT COUNT(*) FROM events WHERE kind = ?1", [kind], |r| {
-                            r.get::<_, i64>(0)
-                        })?,
-                    )
+                    Ok(c.query_row(
+                        "SELECT COUNT(*) FROM events WHERE kind = ?1 AND account_id = 'business'",
+                        [kind],
+                        |r| r.get::<_, i64>(0),
+                    )?)
                 })
                 .unwrap();
             (rows > 0).then_some(())
@@ -4870,7 +5814,8 @@ async fn routing_stories(
     .await;
     assert_eq!(cleared.status(), 204);
 
-    // Exhausted: every member cooling.
+    // Exhausted: every member cooling. Between the two cooldowns a keepalive probe of `s-static`'s pin, whose account
+    // cools while its sibling could serve, answers its pin's standing.
     for account_id in ["business", "direct"] {
         parts
             .router
@@ -4894,6 +5839,30 @@ async fn routing_stories(
                 incarnation: 1,
             })
             .await;
+        if account_id == "business" {
+            let pinned = parts
+                .router
+                .select(SelectRequest {
+                    probe: Some(phoebis_routing::Holder {
+                        account_id: "business".into(),
+                        incarnation: 1,
+                    }),
+                    portability: Portability::Hold,
+                    static_boundaries: Arc::from([static_hash.to_string()]),
+                    marker: true,
+                    ..asked(parts, key_generation, "r-cooled-probe", 1, Some("s-static"))
+                })
+                .await
+                .unwrap();
+            assert!(
+                matches!(
+                    pinned.result,
+                    SelectResult::Exhausted(phoebis_routing::Exhaustion::Pinned { .. })
+                ),
+                "the probe answers its pin's cooling account, not {:?}",
+                pinned.result
+            );
+        }
     }
     let exhausted = parts
         .router
@@ -5387,6 +6356,113 @@ async fn routing_stories(
         &format!("POST {used_route}"),
         json(response).await,
     );
+
+    // A Pace pick between the two members of `stand-by`, one tier with no reading on either, so the row names the
+    // runner-up beside the score. Then a fast request on one of them after a credits reading that stops fast mode
+    // there, answered as the credits' exhaustion with its reason.
+    let kiosk_generation = parts.store.api_key("kiosk").unwrap().unwrap().created_at;
+    // `reset-cooldown`'s week reads half used, so the pick takes `reset-used` and names the other the runner-up, where an
+    // even score would leave the order to the tie's draw.
+    parts
+        .router
+        .report(Report::Sample {
+            account_id: "reset-cooldown".into(),
+            sample: phoebis_routing::UtilizationSample {
+                observed_at: now,
+                ..Default::default()
+            }
+            .with(
+                phoebis_routing::SEVEN_DAY,
+                phoebis_routing::WindowReading {
+                    utilization: 0.5,
+                    reset: Some(now + 3 * 86_400_000),
+                    observed_at: now,
+                    source: phoebis_routing::WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+            incarnation: parts
+                .router
+                .snapshot()
+                .account("reset-cooldown")
+                .expect("the reset-cooldown account is in the snapshot")
+                .incarnation,
+            source_request_id: None,
+        })
+        .await;
+    let kiosk_request = |request_id: &str, fast: bool, only: Option<&str>| {
+        let snapshot = parts.router.snapshot();
+        let kiosk_row = snapshot
+            .key("kiosk")
+            .expect("the kiosk key is in the snapshot")
+            .clone();
+        let lane = if fast { "fast" } else { "standard" };
+        SelectRequest {
+            key_id: "kiosk".into(),
+            key_generation: kiosk_generation,
+            candidates: phoebis_routing::resolve(
+                &snapshot,
+                &kiosk_row,
+                "claude-sonnet-5",
+                "claude-sonnet-5",
+            )
+            .expect("the stand-by pool allows claude-sonnet-5")
+            .into_iter()
+            .filter(|c| only.is_none_or(|account| c.account_id == account))
+            .collect(),
+            lane: lane_key("claude-sonnet-5", lane, "none", "-"),
+            fast,
+            ..asked(parts, key_generation, request_id, 1, None)
+        }
+    };
+    let picked = parts
+        .router
+        .select(kiosk_request("r-pick", false, None))
+        .await
+        .unwrap();
+    assert!(
+        matches!(&picked.result, SelectResult::Selected(_)),
+        "a member of stand-by answers the pick, not {:?}",
+        picked.result
+    );
+    drop(picked);
+    events_landed(parts, "pin_created", "session_id", "s-r-pick", 1).await;
+    let used = parts
+        .router
+        .snapshot()
+        .account("reset-used")
+        .expect("the reset-used account is in the snapshot")
+        .incarnation;
+    parts
+        .router
+        .report(Report::Credits {
+            account_id: "reset-used".into(),
+            state: phoebis_routing::CreditsState {
+                enabled: false,
+                disabled_reason: Some("out_of_credits".into()),
+                utilization: Some(1.0),
+                observed_at: now,
+                incarnation: used,
+            },
+            incarnation: used,
+        })
+        .await;
+    events_landed(parts, "fast_credits_changed", "account_id", "reset-used", 1).await;
+    let fast = parts
+        .router
+        .select(kiosk_request("r-credits-fast", true, Some("reset-used")))
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            &fast.result,
+            SelectResult::Exhausted(phoebis_routing::Exhaustion::FastCredits { .. })
+        ),
+        "the fast request meets the credits' refusal, not {:?}",
+        fast.result
+    );
+    drop(fast);
 
     // The start row lands last, a minute past the capture's instant on a clock stepped by the same minute, so the
     // writer dates its `down_since` from the newest row seeded before it. A story added later lands above this seed.

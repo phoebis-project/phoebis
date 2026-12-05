@@ -1,0 +1,51 @@
+{
+  "route": "GET /admin/accounts/worn-plan/usage",
+  "body": {
+    "account_id": "worn-plan",
+    "error": null,
+    "extra_usage": {
+      "currency": "USD",
+      "disabled_reason": "out_of_credits",
+      "is_enabled": false,
+      "monthly_limit": 2000,
+      "used_credits": 150,
+      "utilization": 7.5
+    },
+    "fable_window": {
+      "key": "fable",
+      "resets_at": 1792065600000,
+      "utilization": 10.0
+    },
+    "fetched_at": 1791721000000,
+    "held_until": 1791721120000,
+    "identity_generation": 1,
+    "poll": {
+      "backoff_since": 1791721000000,
+      "last_attempt_at": 1791721000000,
+      "last_clean_at": 1791721000000,
+      "last_error": "the usage endpoint rate-limited the account",
+      "last_outcome": "rate_limited",
+      "next_attempt_at": 1791721120000,
+      "rate_limited_in_a_row": 1
+    },
+    "raw_keys": [
+      "five_hour",
+      "seven_day",
+      "limits",
+      "weekly_scoped_shares",
+      "extra_usage"
+    ],
+    "windows": [
+      {
+        "key": "five_hour",
+        "resets_at": 1791730800000,
+        "utilization": 20.0
+      },
+      {
+        "key": "seven_day",
+        "resets_at": 1792065600000,
+        "utilization": 30.0
+      }
+    ]
+  }
+}

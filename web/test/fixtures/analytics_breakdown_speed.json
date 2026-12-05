@@ -927,12 +927,12 @@
         "probes": {
           "failed": 0,
           "held": 0,
-          "ok": 0,
-          "plan_ok": 0,
+          "ok": 1,
+          "plan_ok": 1,
           "skipped": 0,
           "unsent_failed": 0
         },
-        "probe_cost_usd": 0.0,
+        "probe_cost_usd": 0.000408,
         "wasted_probes": 0,
         "wasted_probe_usd": 0.0,
         "wasted_probe_reasons": {},
@@ -942,7 +942,7 @@
         "cost_equivalent": null,
         "cache_equivalent": null,
         "probe_equivalent": {
-          "cost": 0.0,
+          "cost": 7.2e-7,
           "wasted": 0.0
         },
         "saving_usd": 0.0,
