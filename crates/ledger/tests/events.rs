@@ -2869,7 +2869,8 @@ async fn a_row_born_ready_by_a_pairing_records_its_transition_from_unpaired() {
 }
 
 #[tokio::test]
-async fn a_tick_whose_accounts_read_fails_logs_a_running_count_and_writes_no_deleted_row() {
+async fn a_tick_whose_reads_fail_logs_each_read_under_one_running_count_and_writes_no_deleted_row()
+{
     let up = FakeUpstream::start(vec![]).await;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("router.sqlite");
@@ -2885,30 +2886,56 @@ async fn a_tick_whose_accounts_read_fails_logs_a_running_count_and_writes_no_del
     )
     .await;
     let (lines, _sink) = capture_tracing();
-    // A second connection on the store's file takes the table away, so each tick's read of the accounts fails while
-    // its reads of the change log and the refresh attempts still pass.
-    let conn = rusqlite::Connection::open(&path).unwrap();
+    // A second connection on the store's file takes the tables of the tick's three reads away in one transaction.
+    // The renames land ahead of this case's first await behind the harness, so the mirror's first tick finds them gone.
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
     conn.busy_timeout(Duration::from_secs(5)).unwrap();
-    conn.execute_batch("ALTER TABLE accounts RENAME TO accounts_gone")
+    let gone = conn.transaction().unwrap();
+    gone.execute_batch("ALTER TABLE accounts RENAME TO accounts_gone")
         .unwrap();
-    let counts = wait_for_async(Duration::from_secs(5), || async {
-        let counts: Vec<String> = lines
+    gone.execute_batch("ALTER TABLE registry_changes RENAME TO registry_changes_gone")
+        .unwrap();
+    gone.execute_batch("ALTER TABLE refresh_attempts RENAME TO refresh_attempts_gone")
+        .unwrap();
+    gone.commit().unwrap();
+    let pairs = wait_for_async(Duration::from_secs(5), || async {
+        let pairs: Vec<(String, String)> = lines
             .lock()
             .unwrap()
             .iter()
-            .filter(|line| line.contains(r#"read="accounts""#))
             .filter_map(|line| {
-                line.split(' ')
-                    .find_map(|field| field.strip_prefix("failed="))
-                    .map(str::to_string)
+                let field = |name: &str| {
+                    line.split(' ')
+                        .find_map(|field| field.strip_prefix(name))
+                        .map(|value| value.trim_matches('"').to_string())
+                };
+                Some((field("read=")?, field("failed=")?))
             })
             .collect();
-        (counts.len() >= 2).then(|| counts[..2].to_vec())
+        (pairs.len() >= 6).then(|| pairs[..6].to_vec())
     })
     .await;
-    assert_eq!(counts, ["1", "2"], "the count runs on across the ticks");
-    conn.execute_batch("ALTER TABLE accounts_gone RENAME TO accounts")
+    let pair = |read: &str, failed: &str| (read.to_string(), failed.to_string());
+    assert_eq!(
+        pairs,
+        [
+            pair("registry_changes", "1"),
+            pair("refresh_attempts", "2"),
+            pair("accounts", "3"),
+            pair("registry_changes", "4"),
+            pair("refresh_attempts", "5"),
+            pair("accounts", "6"),
+        ],
+        "each failed read logs its own word under one count that runs on across the ticks"
+    );
+    let back = conn.transaction().unwrap();
+    back.execute_batch("ALTER TABLE accounts_gone RENAME TO accounts")
         .unwrap();
+    back.execute_batch("ALTER TABLE registry_changes_gone RENAME TO registry_changes")
+        .unwrap();
+    back.execute_batch("ALTER TABLE refresh_attempts_gone RENAME TO refresh_attempts")
+        .unwrap();
+    back.commit().unwrap();
     h.store
         .set_state("a", AccountState::ReauthRequired, StateCause::Operator)
         .unwrap();
