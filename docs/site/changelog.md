@@ -194,6 +194,9 @@ the first release, 0.1.0.
 - After a restart, a usage-based seat's spend window takes its reset from the newest stored response head that named
   one, where that reset still lies ahead, and a spent seat waits for that reset. The releases 0.1.0 and 0.2.0 read an
   estimate there, the first of the next month, until the next head named a reset.
+- A re-paired account starts with no refresh backoff. The releases 0.1.0 and 0.2.0 kept the backoff of the earlier
+  sign-in, so a refresh that a `401` forced for the new credential sent no token request until that backoff ended, at
+  most 15 minutes later.
 
 ## 0.2.0
 

@@ -477,14 +477,23 @@ impl CredentialManager {
         self.acquire_with(&account, None, Read::Inline).await
     }
 
-    /// Drops the account's cached bundle: a credential committed from outside the manager (a pairing, a
-    /// disconnect) is served on the next call rather than after the cached one expires. A refusal recorded against
-    /// the replaced credential goes with it.
+    /// Drops the account's cached bundle, the refusal recorded against the replaced credential and the refresh backoff
+    /// of the earlier sign-in, so a credential committed from outside the manager (a pairing, a disconnect) is served
+    /// on the next call and inherits none of them. The slot it inserts for an id with none moves the epoch under a
+    /// read of the id that is out, so that read does not cache the credential the pairing replaced.
     pub fn invalidate(&self, account_id: &str) {
-        let mut bundles = self.inner.bundles.lock().expect(LOCK_POISONED);
-        let slot = bundles.entry(account_id.to_string()).or_default();
-        slot.outrun();
-        slot.refused = None;
+        // Released ahead of the backoff's lock, since the manager never holds the two at once.
+        {
+            let mut bundles = self.inner.bundles.lock().expect(LOCK_POISONED);
+            let slot = bundles.entry(account_id.to_string()).or_default();
+            slot.outrun();
+            slot.refused = None;
+        }
+        self.inner
+            .not_before
+            .lock()
+            .expect(LOCK_POISONED)
+            .remove(account_id);
     }
 
     /// Refuses the lineage of a token the upstream rejected on a replay, as a landed mark refuses its own: the token
@@ -1676,6 +1685,40 @@ mod tests {
         arm(now - 1);
         assert_eq!(manager.backoff("a"), None);
         assert_eq!(manager.backoff_until("a"), None);
+        up.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_invalidate_clears_the_backoff_so_a_forced_refresh_reaches_the_upstream() {
+        let now = 1_000_000;
+        let (manager, store, up) = manager_at(now).await;
+        store
+            .commit_credentials(
+                "a",
+                1,
+                1,
+                None,
+                None,
+                &bundle_at("stored", now, now + 3_600_000),
+            )
+            .unwrap();
+        manager
+            .inner
+            .arm_backoff("a", SERVER_ERROR_BACKOFF_MS, Armed::Uncertain);
+        manager.invalidate("a");
+        let answer = manager
+            .refresh_now(&store.account("a").unwrap().unwrap(), 1)
+            .await;
+        assert_eq!(
+            up.requests().len(),
+            1,
+            "the forced refresh sends its token request, and it answered {answer:?}"
+        );
+        assert_eq!(
+            answer.unwrap().generation,
+            2,
+            "the token is the refresh's own commit, past the stored generation 1"
+        );
         up.shutdown().await;
     }
 
