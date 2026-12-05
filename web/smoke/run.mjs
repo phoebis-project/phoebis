@@ -26887,6 +26887,29 @@ await forView('/sessions', async () => {
   });
 });
 await forView('/sessions', async () => {
+  // A released record leaves the engine at its release plus the pool's longest cache lifetime, while the session that
+  // its mod ended stays listed with `none` and the instant of the end, so a session ended behind its requests can stand
+  // with no line. The story's registered row stands in for such a session, staged with that word, that instant, main's
+  // released word and a last request ahead of the end, and still no spend and no agent's requests.
+  const REGISTERED_ID = '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43';
+  const { listSessions } = api;
+  api.listSessions = async (...args) => (await listSessions.apply(api, args)).map((s) => (s.sessionId === REGISTERED_ID ? { ...s, agentRequests: [], companion: 'none', companionSince: '2026-09-16T14:25:00.000Z', lastRequestAt: '2026-09-16T14:20:00.000Z', lifecycle: 'released', spend: null } : s));
+  const registered = (await api.listSessions()).find((s) => !s.historical && s.sessionId === REGISTERED_ID);
+  const page = await mount('/sessions?finished=1');
+  const tr = registered === undefined ? null : page.container.querySelector(`[id="${sessionRowId(registered)}"]`);
+  tr?.click();
+  await page.settle(150);
+  const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+  const none = detail?.querySelector('.agents__none > span:not(.badge)')?.textContent?.trim() ?? null;
+  page.unmount();
+  api.listSessions = listSessions;
+  results.push({
+    name: '/sessions the open row of a session that its mod ended behind its requests says that it ended',
+    ok: none === 'Nothing is scheduled because the session ended.',
+    missing: [none ?? 'no missing recipe sentence on the ended row'],
+  });
+});
+await forView('/sessions', async () => {
   // A failed accounts read leaves every account cell bare, so one line under the bar says why.
   failNextCall('listAccounts', '/admin/accounts', 'registry locked');
   const page = await mount('/sessions');

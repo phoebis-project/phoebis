@@ -312,8 +312,10 @@ the first release, 0.1.0.
 - The Keys view's layout and the Requests view's drawer switch by the width of the content, as the Cache warming grid,
   the Dashboard's bottom row, the day tiles and the routing log's Model column do, so in a browser that draws a classic
   scrollbar both switch at a window that is wider by the scrollbar.
-- An open Sessions row of a session that its companion mod ended before a first request reads "Nothing is scheduled
-  because the session ended before it sent a request.", where it said that the session has sent no request yet.
+- An open Sessions row of a session that its companion mod ended says so. Where the session sent no request it reads
+  "Nothing is scheduled because the session ended before it sent a request.", where it said that the session has sent no
+  request yet. Where the session sent requests and holds no recipe line it reads "Nothing is scheduled because the
+  session ended.", where it said that the last request left no cacheable prefix to replay.
 
 ## 0.2.0
 
