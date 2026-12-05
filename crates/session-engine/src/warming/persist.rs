@@ -342,7 +342,7 @@ fn unit_of(word: &str) -> Option<SavingsUnit> {
 }
 
 /// A word the payload carries for an optional value: `None` reads as none, and a word `parse` does not know refuses
-/// the row.
+/// the observation.
 fn optional<T>(word: Option<String>, parse: impl FnOnce(&str) -> Option<T>) -> Option<Option<T>> {
     match word {
         None => Some(None),
@@ -560,7 +560,8 @@ impl PersistedObservation {
         let prior = match self.prior {
             None => None,
             Some(prior) => {
-                // A word this build does not know refuses the row, even on a prior with no end that the restore drops.
+                // A word this build does not know refuses the observation, even on a prior with no end that the restore
+                // drops. The load keeps the agent and its warming and lists the observation as unopened.
                 let unit = optional(prior.unit, unit_of)?;
                 prior.until.map(|until| PriorCoverage {
                     account: prior.account,

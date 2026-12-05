@@ -1616,7 +1616,8 @@ impl Answered {
 }
 
 /// The most named accounts that the event page reads an arm each for. SQLite refuses a compound of more than 500 terms
-/// and the route caps no list, so a longer list keeps the one read under the Account filter's OR.
+/// and the route caps no list, so a longer list keeps the one read under the Account filter's OR. This bound of 64 lies
+/// far under that limit.
 const ACCOUNT_ARMS: usize = 64;
 
 /// One statement's clauses and their arguments, over alias `d` for the decisions or `e` for the events.
@@ -1921,7 +1922,8 @@ fn decision_rows(
 /// the moves, each with the page's clauses, order and limit, and the `UNION` lists a move between two named accounts
 /// once. Each account's arm seeks its index in the page's order and stops at a page. The moves' arm reads the range's
 /// moves in that order until it holds a page, since no index leads with `from_account_id`, so it reads each move of the
-/// range where the named accounts left few.
+/// range where the named accounts left few. A list longer than `ACCOUNT_ARMS` keeps the one read under the Account
+/// filter's OR.
 fn event_rows_statement(
     mut statement: LogStatement,
     dir: Direction,
@@ -4207,8 +4209,10 @@ enum Piece {
 }
 
 impl Sides {
-    /// The sides of each of `hours` on `conn`, as `boundary_hours` answers them. Each reader loads them with that
-    /// hour's stored rows on one snapshot, so a request that lands during the read joins both or neither.
+    /// The sides of each of `hours` on `conn`, as `boundary_hours` answers them. A reader loads them inside the
+    /// transaction of its read of that hour's stored rows, so a request that lands during the read joins both or
+    /// neither. The one reader that holds no transaction is the budget read `member_spends`, which runs on the writer's
+    /// connection between two of the writer's batches, so no request lands during it.
     fn load(
         conn: &Connection,
         prices: &PriceRevisions,
@@ -7108,12 +7112,13 @@ mod tests {
     }
 
     /// Each named account's arm and the moves' arm seek an index of their own within the range in the page's order, so
-    /// each stops at a page and none sorts its rows ahead of the merge, on an empty ledger and on statistics shaped
-    /// like a live file's, where the table holds thousands of events, an account hundreds and a kind fewer. The moves'
-    /// arm names its kind for its seek, since no index leads with `from_account_id`, and an arm that read two accounts
-    /// would sort their rows.
+    /// none sorts its rows ahead of the merge, on an empty ledger and on statistics shaped like a live file's, where
+    /// the table holds thousands of events, an account hundreds and a kind fewer. Each account's arm stops at a page.
+    /// The moves' arm reads the range's moves until it holds a page, so it reads each move of the range where the named
+    /// accounts left few. It names its kind for its seek, since no index leads with `from_account_id`, and an arm that
+    /// read two accounts would sort their rows.
     #[test]
-    fn the_event_page_under_an_account_filter_seeks_both_arms_and_scans_no_range() {
+    fn the_event_page_under_an_account_filter_seeks_each_arm_and_scans_no_range() {
         let arms_seek_in_order = |accounts: &[&str]| {
             let filter = RoutingLogFilter {
                 from: 0,

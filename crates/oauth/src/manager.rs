@@ -252,8 +252,9 @@ impl RefreshCause {
     }
 }
 
-/// Where the store reads of a credential run: an acquisition's read of a cache miss, and a forced refresh's reads of
-/// the row and the bundle.
+/// Where the store calls of a credential run: an acquisition's read of a cache miss and its record of a failure, a
+/// forced refresh's reads of the row and the bundle, the metadata read of `refuse_rejected` and the refresh job's
+/// `read_for_refresh`.
 #[derive(Clone, Copy)]
 enum Read {
     /// On a blocking thread: a leg's worker serves other requests rather than wait on the store's connection.
