@@ -6551,6 +6551,22 @@ async fn routing_stories(
         fast.result
     );
     drop(fast);
+    // The capture's wait on the routing log reads the set of decision kinds, which an earlier exhausted row fills, so
+    // it could read the hour before the router's write of this decision lands.
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        let rows = parts
+            .db
+            .read_blocking(|c| {
+                Ok(c.query_row(
+                    "SELECT COUNT(*) FROM decisions WHERE request_id = ?1",
+                    ["r-credits-fast"],
+                    |r| r.get::<_, i64>(0),
+                )?)
+            })
+            .unwrap();
+        (rows > 0).then_some(())
+    })
+    .await;
 
     // The start row lands last, a minute past the capture's instant on a clock stepped by the same minute, so the
     // writer dates its `down_since` from the newest row seeded before it. A story added later lands above this seed.
