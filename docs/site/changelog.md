@@ -337,6 +337,9 @@ the first release, 0.1.0.
   figure of the billed requests in such a view, where it read $0.00, and the hover of a bucket with no request reads a
   dash for each cost, where it read 0%, in such a view and in each session view with subscription requests.
 - The spoken label of the token bar in the Requests view's drawer reads "1 token" for a request of one token.
+- With Include probes off, the Cache warming tab of a session view of the Analytics view reads no "No traffic in this
+  range." where the session's range holds probes alone. Where none of them was a billed probe, the release 0.2.0 drew
+  that sentence above a table that listed the session's pool, and 0.1.0 drew it above an empty table.
 
 ## 0.2.0
 

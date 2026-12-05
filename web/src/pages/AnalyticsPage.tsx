@@ -591,7 +591,8 @@ export function AnalyticsPage() {
     const ends = all.length <= 3 ? all : [all[0], all[1], all[all.length - 1]];
     return partialEndsOf(ends.map((p) => ({ at: Date.parse(p.at) })), { fromMs: read.fromMs, toMs: read.endMs }, read.readAt, true);
   };
-  const groups = useMemo(() => (stale ? [] : sessionId === null ? (breakdown.data ?? []) : foldGroups(kept, groupBy, foldOptions, latest)), [stale, sessionId, breakdown.data, kept, groupBy, foldOptions, latest]);
+  // In a session view the Cache warming tab's empty sentence counts the probes that the tab's table and totals count.
+  const groups = useMemo(() => (stale ? [] : sessionId === null ? (breakdown.data ?? []) : foldGroups(kept, groupBy, tab === 'cache-warming' ? warmingFoldOptions : foldOptions, latest)), [stale, sessionId, breakdown.data, kept, groupBy, tab, warmingFoldOptions, foldOptions, latest]);
   // Every group table but Traffic leaves out a group of refused requests alone.
   const requestGroups = useMemo(() => groups.filter(countsRequest), [groups]);
   const byPoolAnswer = byPool.current;
@@ -700,7 +701,8 @@ export function AnalyticsPage() {
   const billedWarmingPoints = nativeWarming ? (billedWarmingSeries.current?.points ?? null) : null;
   const warmingLoading = warmingSeries.current === null || (nativeWarming && billedWarmingSeries.current === null);
   // Under the whole the chart's legend reads the tab's breakdown, and under a dollar side it sums the chart's own
-  // buckets. In a session view the bars draw the page's fold of the log and the legend reads the tab's totals.
+  // buckets. In a session view Probes by outcome draws no bar and a dash in each legend cell, since a request row
+  // measures no probe outcome.
   const fundedProbes = includeProbes ? series : probeSeries;
   const probePoints = (funded ? fundedProbes : warmingSeries).current?.points ?? null;
   const { probeBuckets, probeTotals } = useMemo(() => {

@@ -23804,9 +23804,10 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
     }
     {
       // Under the Include probes toggle off a session view's fold drops a pool whose rows are probes a plan paid for,
-      // as the route does, while the Cache warming tab counts probe rows whatever the toggle says. So a session of two
-      // such probes lists their pool in the by-pool table, and the tab's fold of request rows reads the Kept warm tile
-      // and the Probes by outcome legend as not in the request log, where the page's empty fold would sum to zero.
+      // as the route does, while the Cache warming tab counts probe rows whatever the toggle says, its empty sentence
+      // among them. So a session of two such probes lists their pool in the by-pool table with no "No traffic in this
+      // range." above it, and the tab's fold of request rows reads the Kept warm tile and the Probes by outcome legend
+      // as not in the request log, since a request row holds no warming facts.
       const planRow = requests.find((r) => r.sessionId !== null && r.kind !== 'probe' && r.status === 200 && costUnitOf(r, 'native', null).kind === 'equivalent');
       const probeOf = (n) => ({ ...planRow, id: `${planRow?.id}-probe-${n}`, kind: 'probe', poolId: 'warmer' });
       const listRequests = api.listRequests;
@@ -23819,17 +23820,19 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const keptWarm = [...page.container.querySelectorAll('#cache-warming > .tiles-row > .stat')].find((x) => x.querySelector('.stat__label')?.textContent?.trim() === 'Kept warm')?.querySelector('.stat__value')?.textContent?.trim() ?? null;
       const outcomes = [...page.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Probes by outcome');
       const outcomeLegend = [...(outcomes?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
+      const emptySentence = page.text().includes('No traffic in this range.');
       page.unmount();
       api.listRequests = listRequests;
       results.push({
-        name: "/analytics a session view's Cache warming tab lists a pool whose rows are plan-funded probes with the Include probes toggle off",
-        ok: planRow !== undefined && JSON.stringify(pools) === JSON.stringify(['warmer']) && keptWarm === '-' && JSON.stringify(outcomeLegend) === JSON.stringify([['OK', '-'], ['Held', '-'], ['Skipped', '-'], ['Failed', '-']]),
-        missing: [`plan row ${planRow?.id}`, `pools ${JSON.stringify(pools)}`, `kept warm ${keptWarm}`, `probes by outcome ${JSON.stringify(outcomeLegend)}`],
+        name: `/analytics a session view's Cache warming tab lists a pool whose rows are plan-funded probes and draws no "No traffic in this range." above its table with the Include probes toggle off`,
+        ok: planRow !== undefined && JSON.stringify(pools) === JSON.stringify(['warmer']) && !emptySentence && keptWarm === '-' && JSON.stringify(outcomeLegend) === JSON.stringify([['OK', '-'], ['Held', '-'], ['Skipped', '-'], ['Failed', '-']]),
+        missing: [`plan row ${planRow?.id}`, `pools ${JSON.stringify(pools)}`, `empty sentence ${emptySentence}`, `kept warm ${keptWarm}`, `probes by outcome ${JSON.stringify(outcomeLegend)}`],
       });
     }
     {
-      // A session view whose request log answers no row in its range folds no group, and its Cache warming figures still
-      // read as not in the request log, where the sum of the empty fold would read zero.
+      // A session view whose request log answers no row in its range folds no group, so its Cache warming tab draws "No
+      // traffic in this range.", and the tab's figures still read as not in the request log, where the sum of the empty
+      // fold would read zero.
       const sessionId = requests.find((r) => r.sessionId !== null)?.sessionId ?? null;
       const listRequests = api.listRequests;
       api.listRequests = async () => ({ nextCursor: null, requests: [] });
@@ -23839,12 +23842,13 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const keptWarm = [...page.container.querySelectorAll('#cache-warming > .tiles-row > .stat')].find((x) => x.querySelector('.stat__label')?.textContent?.trim() === 'Kept warm')?.querySelector('.stat__value')?.textContent?.trim() ?? null;
       const outcomes = [...page.container.querySelectorAll('#cache-warming .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Probes by outcome');
       const outcomeLegend = [...(outcomes?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
+      const emptySentence = page.text().includes('No traffic in this range.');
       page.unmount();
       api.listRequests = listRequests;
       results.push({
-        name: "/analytics a session view with no request in its range reads the Kept warm tile and the Probes by outcome legend as not in the request log",
-        ok: sessionId !== null && keptWarm === '-' && JSON.stringify(outcomeLegend) === JSON.stringify([['OK', '-'], ['Held', '-'], ['Skipped', '-'], ['Failed', '-']]),
-        missing: [`session ${sessionId}`, `kept warm ${keptWarm}`, `probes by outcome ${JSON.stringify(outcomeLegend)}`],
+        name: `/analytics a session view with no request in its range draws "No traffic in this range." on its Cache warming tab and reads the Kept warm tile and the Probes by outcome legend as not in the request log`,
+        ok: sessionId !== null && emptySentence && keptWarm === '-' && JSON.stringify(outcomeLegend) === JSON.stringify([['OK', '-'], ['Held', '-'], ['Skipped', '-'], ['Failed', '-']]),
+        missing: [`session ${sessionId}`, `empty sentence ${emptySentence}`, `kept warm ${keptWarm}`, `probes by outcome ${JSON.stringify(outcomeLegend)}`],
       });
     }
     {
