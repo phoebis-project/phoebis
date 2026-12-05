@@ -1331,7 +1331,7 @@ results.push({ name: 'the shell carries the mark beside the name and no couplet'
 {
   // The Sessions card's grid counts the live sessions' lines as the Sessions view's summary line counts the rows its
   // bare address keeps, both read at the clock origin: 40 agents, the lines less the released ones with main counted
-  // where no line names it, and 12 busy, 7 idle and 4 parked by lifecycle word. The three finished sessions stay out of
+  // where no line names it, and 11 busy, 7 idle and 4 parked by lifecycle word. The three finished sessions stay out of
   // both, and nightly's notebook row (`sessionSpec[19]`), whose mod went silent beside main's idle recipe, counts idle.
   // Laptop's two sessions no mod reports, 4ef130f1 and c52dbc8e, add three agents with no word: main on each and
   // c52dbc8e's subagent 4d1a.
@@ -1346,7 +1346,7 @@ results.push({ name: 'the shell carries the mark beside the name and no couplet'
   const summary = line === null ? null : { Agents: line[1], Busy: line[2], Idle: line[3], Parked: line[4] };
   results.push({
     name: "/ the Sessions card's Agents, Busy, Idle and Parked count the live sessions' lines as the Sessions view's summary line counts them",
-    ok: JSON.stringify(grid) === JSON.stringify({ Agents: '40', Busy: '12', Idle: '7', Parked: '4' }) && JSON.stringify(summary) === JSON.stringify(grid),
+    ok: JSON.stringify(grid) === JSON.stringify({ Agents: '40', Busy: '11', Idle: '7', Parked: '4' }) && JSON.stringify(summary) === JSON.stringify(grid),
     missing: [JSON.stringify(grid), subtitle || 'no summary line'],
   });
 }
@@ -29759,7 +29759,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     });
   }
   {
-    // The summary line under the card's title, over the rows the filters keep: the 40 agents the Agents cells count, 12
+    // The summary line under the card's title, over the rows the filters keep: the 40 agents the Agents cells count, 11
     // busy, 7 idle and 4 parked among them, nightly's notebook row (`sessionSpec[19]`) idle, since its mod went silent
     // beside main's idle recipe, the 110 client requests of the 24 whole hours before the current hour and the current
     // hour so far, which the rows' `day` folds, laptop's 4ef130f1 and c52dbc8e adding six and seven, and a dash for
@@ -29781,7 +29781,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     const parts = /^(.*) · (.*) requests and (.*) \+ (\$[\d.]+) in 24 h$/.exec(subtitle);
     results.push({
       name: "/sessions the card's summary line reads the agents by word, the day's requests and spend, and the dollars billed beside it, and the title its sentence on hover",
-      ok: card?.querySelector('.card__title [title]')?.getAttribute('title') === 'One row per session. Open a row for its agents, its routing and its cache warming.' && parts !== null && parts[1] === '40 agents: 12 busy, 7 idle, 4 parked' && parts[2] === '110' && parts[3] === '-' && parts[4] === '$1.61',
+      ok: card?.querySelector('.card__title [title]')?.getAttribute('title') === 'One row per session. Open a row for its agents, its routing and its cache warming.' && parts !== null && parts[1] === '40 agents: 11 busy, 7 idle, 4 parked' && parts[2] === '110' && parts[3] === '-' && parts[4] === '$1.61',
       missing: [subtitle, card?.querySelector('.card__title')?.outerHTML ?? 'no title'],
     });
   }
@@ -29843,8 +29843,8 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   {
     // The notebook session studio's stretch round marked (`MARKED_SESSION_IDS[0]` and `STRETCH_MARK` in
     // mock/operations.ts) reads the `leaving` badge with the mark's account, its 5-hour window and its instant on
-    // hover. No story row carries the engine's unknown word, so a read hands it to the story's first session, whose
-    // mod reports it.
+    // hover. No story row reads the engine's unknown word as its own Status, which a silent session's busy subagent
+    // carries on its line alone, so a read hands it to the story's first session, whose mod reports it.
     const MARKED_ID = '9c2d7e4a-3b81-4f59-a6e0-1d8c5b7a2e93';
     const markedRow = live(MARKED_ID);
     const { listSessions } = api;
@@ -29862,7 +29862,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     });
     results.push({
       name: "/sessions a reported row whose main the engine cannot tell reads unknown with its sentence",
-      ok: JSON.stringify(badgeOf(unknown)) === JSON.stringify({ cls: 'badge badge--neutral', dot: true, text: 'unknown', title: "The reporter could not tell this agent's state." }),
+      ok: JSON.stringify(badgeOf(unknown)) === JSON.stringify({ cls: 'badge badge--neutral', dot: true, text: 'unknown', title: "The mod stopped reporting while this agent was busy, or the reporter could not tell this agent's state." }),
       missing: [JSON.stringify(badgeOf(unknown))],
     });
   }

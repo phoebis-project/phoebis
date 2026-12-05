@@ -83,7 +83,7 @@ const LIFECYCLE_HINT: Record<StatusWord, string> = {
   parked: 'Stopped while a background command, a subagent or a scheduled wakeup is open. Probed under the parked and horizon rules and the idle window.',
   registered: 'The mod registered this agent and no real request has reached the router from it yet',
   released: 'The mod released this agent, a subagent that finished or the main conversation. Its recipe is gone.',
-  unknown: "The reporter could not tell this agent's state.",
+  unknown: "The mod stopped reporting while this agent was busy, or the reporter could not tell this agent's state.",
   unreported: 'No companion mod reports this agent, so the router holds no lifecycle word for it.',
 };
 const STATE_TONE: Record<RecipeState, BadgeTone> = { ended: 'neutral', held: 'neutral', not_retained: 'neutral', paused: 'warning', retained: 'good' };

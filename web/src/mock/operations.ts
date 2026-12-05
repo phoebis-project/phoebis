@@ -856,8 +856,11 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
     // The engine holds no measured TTL from an agent's first request, or from a selection on another account, to the
     // next answer with cache evidence, and none at all for a recipe that never armed. The router sends 0 for each.
     const ttlSeconds = unarmed ? 0 : model.includes('haiku') ? 300 : 3_600;
-    // Main reads its session's lifecycle word, a subagent whose park ran out is still parked, and the others are busy.
-    const agentState: Lifecycle = j === 0 ? mainState : cause === 'parked_limit' ? 'parked' : 'busy';
+    // Main reads its session's lifecycle word, and a subagent whose park ran out is still parked. Each other agent is
+    // busy, and the router words a busy agent unknown from the tick that turns its session silent to its mod's next
+    // report.
+    const reported: Lifecycle = j === 0 ? mainState : cause === 'parked_limit' ? 'parked' : 'busy';
+    const agentState: Lifecycle = reported === 'busy' && spec.companion === 'silent' ? 'unknown' : reported;
     // The two parked mains: one on a background command with its deadline, one on a wakeup three days out. Neither
     // time is drawn, so the rows after them keep their rolls.
     const parkKind = agentState !== 'parked' ? null : cause === 'horizon' ? 'scheduled' : 'background';
