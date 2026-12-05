@@ -353,6 +353,43 @@ async fn a_logout_under_a_token_shaped_cookie_that_fails_verification_leaves_the
     assert_eq!(json(shown).await["persistent"], true);
 }
 
+/// Both operands of the login's `Secure` rule: a front's `X-Forwarded-Proto: https` on a plain listener, and a
+/// listener that terminates TLS.
+#[tokio::test]
+async fn the_logouts_clear_carries_secure_where_the_login_set_it() {
+    use common::{delete, send_fronted};
+    const CLEAR: &str = "phoebis_admin=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0; Secure";
+    let lines = |response: &axum::http::Response<axum::body::Body>| -> Vec<String> {
+        response
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    };
+    let (plain, _up) = common::admin_app().await;
+    let fronted = send_fronted(
+        &plain,
+        "DELETE",
+        "/admin/session",
+        "",
+        None,
+        "https://phoebis.example",
+        "phoebis.example",
+        "https",
+    )
+    .await;
+    assert_eq!(fronted.status(), 204);
+    let (tls, _up) = common::admin_app_tls().await;
+    let terminated = delete(&tls, "/admin/session", None).await;
+    assert_eq!(terminated.status(), 204);
+    assert_eq!(
+        [lines(&fronted), lines(&terminated)],
+        [[CLEAR], [CLEAR]],
+        "behind a front's https, then under TLS: one line, the clear with the attribute"
+    );
+}
+
 #[tokio::test]
 async fn a_foreign_origin_is_refused_and_a_missing_one_is_admitted() {
     use common::{json, login, post, post_from, send_with_host};
@@ -379,6 +416,23 @@ async fn a_foreign_origin_is_refused_and_a_missing_one_is_admitted() {
     );
     let none = post(&parts.app, pause, "", Some(&cookie)).await;
     assert_ne!(none.status(), 403, "curl sends no Origin");
+}
+
+/// A session's write whose `Origin` holds a character outside ASCII, as a client that is no browser can send it.
+#[tokio::test]
+async fn a_write_whose_origin_does_not_read_answers_403() {
+    use common::{login, post_from};
+    let (app, _up) = common::admin_app().await;
+    let cookie = login(&app, "admin-secret").await;
+    let unreadable = post_from(
+        &app,
+        "/admin/accounts/business/pause",
+        "",
+        Some(&cookie),
+        "http://b\u{fc}cher.example",
+    )
+    .await;
+    assert_eq!(unreadable.status(), 403);
 }
 
 /// A page on this host over plain HTTP could drive a bodiless write with a cookie some browsers send across

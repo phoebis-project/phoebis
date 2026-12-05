@@ -204,6 +204,11 @@ the first release, 0.1.0.
 - The Last error of an account's credential takes no refresh failure of an earlier sign-in. In the releases 0.1.0 and
   0.2.0 such a failure could land on the present credential where it arrived behind a disconnect and a new pairing, and
   the Credential list showed it until that credential's next successful refresh.
+- An admin write without a bearer token whose `Origin` header holds a byte outside ASCII is refused with `403`, where
+  the releases 0.1.0 and 0.2.0 treated it as a write with no `Origin`. A script that sends such a header sends an
+  `Origin` in ASCII, none, or the admin secret as a bearer token in place of the session cookie. A logout clears the
+  session cookie under the login's rule, with `Secure` where the admin listener terminates TLS or the request carries
+  `X-Forwarded-Proto: https`.
 
 ## 0.2.0
 

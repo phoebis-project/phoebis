@@ -323,14 +323,19 @@ fn admit(
     // header on a plain listener only costs the forger the `http://` origin it would need. The login is checked
     // too: a forced login is the one mutation an unauthenticated caller can reach.
     if bearer.is_none() && mutation {
-        if let Some(origin) = request.headers().get(ORIGIN).and_then(|v| v.to_str().ok()) {
+        if let Some(origin) = request.headers().get(ORIGIN) {
             let host = request
                 .headers()
                 .get(HOST)
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
             let https_only = state.tls || forwarded_https(request.headers());
-            if !same_authority(origin, host, https_only) {
+            // An `Origin` with a byte outside ASCII, which `to_str` refuses, is still a presented one: read as
+            // absent, it would pass as the operator's own hand.
+            if !origin
+                .to_str()
+                .is_ok_and(|origin| same_authority(origin, host, https_only))
+            {
                 return Some(failure(StatusCode::FORBIDDEN, "origin is not allowed"));
             }
         }
@@ -560,7 +565,7 @@ async fn login(State(state): State<Arc<AdminState>>, headers: HeaderMap, body: B
     tag = "Session",
     responses(
         (status = 204, description = "The session is ended and the browser's cookie cleared. A kept login's logout ends every kept login, each browser's included, and the answer carries the clear alone.",
-            headers(("Set-Cookie" = String, description = "`phoebis_admin=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0`"))),
+            headers(("Set-Cookie" = String, description = "`phoebis_admin=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0`, with `; Secure` where the admin listener terminates TLS or the request carries `X-Forwarded-Proto: https`"))),
         (status = 500, response = StorageFailure),
     ),
     security(),
@@ -583,7 +588,8 @@ async fn logout(
     }
     // Clearing the browser's copy as well keeps a logged-out tab from presenting a cookie this process
     // would only reject.
-    set_cookie(StatusCode::NO_CONTENT, &session_cookie("", Some(0), false))
+    let secure = state.tls || forwarded_https(&headers);
+    set_cookie(StatusCode::NO_CONTENT, &session_cookie("", Some(0), secure))
 }
 
 /// Whether the cookie the console holds still names a session.
