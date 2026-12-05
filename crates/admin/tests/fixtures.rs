@@ -1156,7 +1156,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             body: br#"{"data":[{"id":"claude-sonnet-4-5","type":"model","display_name":"Claude Sonnet 4.5","created_at":"2025-09-29T00:00:00Z","max_input_tokens":1000000,"max_tokens":64000}]}"#.to_vec(),
         },
     );
-    parts.usage.poll("worn-plan").await.unwrap();
+    parts.usage.poll_reporting("worn-plan").await.unwrap();
     let read = parts.usage.limit_resets("worn-plan").await.unwrap();
     assert!(read.is_some(), "the fake answers worn-plan's block");
     let response = get(app, "/admin/accounts/worn-plan/catalog", Some(&cookie)).await;
@@ -1200,7 +1200,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
                     .to_vec(),
         },
     );
-    let _ = parts.usage.poll("worn-plan").await;
+    let _ = parts.usage.poll_reporting("worn-plan").await;
     // The poll's row of the extra usage it read, as the poll stores one, with the reason the credits stand off.
     parts
         .db
