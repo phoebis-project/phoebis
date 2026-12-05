@@ -13,7 +13,7 @@ const ACCEPT_ENCODING: &str = "gzip, compress, deflate, br";
 const CONTENT_TYPE_JSON: &str = "application/json";
 const USAGE_BETA: &str = "oauth-2025-04-20";
 
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 pub enum OauthError {
     #[error("malformed control response: {0}")]
     Malformed(String),
@@ -23,6 +23,18 @@ pub enum OauthError {
     /// must not, so the parses of those two alone build this variant.
     #[error("control response is not valid JSON: {0}")]
     UsageJson(String),
+}
+
+// serde's message quotes the value that it refused, which a token body must never show, so `Debug` hides the inner
+// error as `Display` does.
+impl std::fmt::Debug for OauthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OauthError::Malformed(detail) => f.debug_tuple("Malformed").field(detail).finish(),
+            OauthError::Json(_) => f.write_str("Json"),
+            OauthError::UsageJson(detail) => f.debug_tuple("UsageJson").field(detail).finish(),
+        }
+    }
 }
 
 pub(crate) fn usage_json(error: serde_json::Error) -> OauthError {
@@ -353,6 +365,17 @@ mod tests {
             !error.to_string().contains("sk-ant-oat01-PLACEHOLDER"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn the_debug_text_of_a_json_error_holds_no_part_of_the_refused_value() {
+        let body = br#"{"access_token":"a","expires_in":"refused-value-7f3a"}"#;
+        let Err(error) = parse_token_response(body) else {
+            panic!("a string lifetime is not a token");
+        };
+        assert!(matches!(error, OauthError::Json(_)), "{error}");
+        let printed = format!("{error:?}");
+        assert!(!printed.contains("refused-value-7f3a"), "{printed}");
     }
 
     #[test]

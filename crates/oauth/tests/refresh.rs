@@ -603,6 +603,33 @@ async fn a_backoff_through_acquire_for_shows_up_as_the_credentials_last_error() 
     up.shutdown().await;
 }
 
+/// The upstream's code holds 3 times `a`, a line feed and 66 times `b`. The stored text drops the line feed and
+/// keeps the first 64 bytes, 3 times `a` and 61 times `b`.
+#[tokio::test]
+async fn a_refused_refreshs_code_past_the_bound_is_stored_cut_and_printable() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let rule = Rule {
+        path_prefix: "/v1/oauth/token".into(),
+        respond: Respond::Json {
+            status: 400,
+            headers: vec![],
+            body: br#"{"error":"aaa\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}"#.to_vec(),
+        },
+    };
+    let (mgr, store, up) = manager_with(vec![rule], now).await;
+    store
+        .commit_credentials("a", 1, 1, None, None, &old_bundle(1))
+        .unwrap();
+
+    assert!(mgr.acquire("a").await.is_err());
+    let metadata = store.credential_metadata("a").unwrap().unwrap();
+    assert_eq!(
+        metadata.last_error.as_deref(),
+        Some("refresh rejected with status 400 (aaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)")
+    );
+    up.shutdown().await;
+}
+
 fn token_answer() -> Respond {
     Respond::Json {
         status: 200,

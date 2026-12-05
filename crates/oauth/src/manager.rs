@@ -1090,17 +1090,20 @@ impl Inner {
                 );
             }
         };
-        let code = error_code(&payload);
+        let raw_code = error_code(&payload);
+        let code = raw_code.as_deref().map(bounded_code);
         tracing::debug!(status = head.status, code, "refresh response status read");
 
         if head.status != 200 {
             let cause = RefreshCause::Rejected {
                 status: head.status,
-                code: code.clone(),
+                code,
             };
             // The refresh token is gone, and no retry brings it back; only re-pairing does.
+            // The compare reads the code as it came. A filter ahead of it would turn a code with a control byte
+            // inside it into `invalid_grant` and mark a usable account for pairing again.
             if head.status == 401
-                || (head.status == 400 && code.as_deref() == Some("invalid_grant"))
+                || (head.status == 400 && raw_code.as_deref() == Some("invalid_grant"))
             {
                 return Err(self.refused_for_good(attempt, &account, &bundle, cause, None));
             }
@@ -1546,6 +1549,19 @@ fn error_code(body: &[u8]) -> Option<String> {
             .and_then(Value::as_str)
             .map(str::to_string),
     }
+}
+
+/// The most bytes of an upstream refusal code that the router keeps. The code is the upstream's text and goes into
+/// the attempt's failure text, the store and the log.
+const ERROR_CODE_MAX: usize = 64;
+
+/// `code` as the router keeps it: its printable ASCII bytes alone, cut at `ERROR_CODE_MAX`.
+fn bounded_code(code: &str) -> String {
+    code.bytes()
+        .filter(|byte| (0x20..=0x7e).contains(byte))
+        .take(ERROR_CODE_MAX)
+        .map(char::from)
+        .collect()
 }
 
 /// `Retry-After` as a delay in milliseconds, in both of the forms the header takes, clamped to `max_ms`. The
