@@ -11,7 +11,7 @@ use phoebis_profile::catalog::{MODELS_TARGET, MODELS_USER_AGENT};
 pub use phoebis_routing::listing::CatalogRow;
 use phoebis_routing::listing::{snapshot_date, undated, undated_id};
 use phoebis_routing::RouterHandle;
-use phoebis_store::{AccountKind, AccountRow, AccountState, Secret, Store};
+use phoebis_store::{AccountKind, AccountRow, AccountState, Secret, Store, StoreError};
 use phoebis_transport::decode::{decoder, encoding};
 use phoebis_transport::pool::{Pool, PoolKey};
 use phoebis_transport::request::{write_request, RawRequest};
@@ -320,7 +320,12 @@ impl CatalogService {
         // The commit-time fence: a slot read or filled for one credential must never answer for the next, so
         // the row is re-read and both the generation (bumped independently of a slot's existence, so a fill
         // that started before the account even had one still loses) and the holder it names must still match.
-        let reread = self.store.account(&account.id).ok().flatten();
+        let account_id = account.id.clone();
+        let reread = self
+            .read_store(move |store| store.account(&account_id))
+            .await
+            .ok()
+            .flatten();
         let still_current = reread.as_ref().is_some_and(|row| SlotKey::of(row) == key);
         let current_generation = self.generation(&key.account_id);
         if still_current && current_generation == generation {
@@ -397,7 +402,7 @@ impl CatalogService {
             loop {
                 tokio::time::sleep(tick).await;
                 let now = (service.clock)();
-                let accounts = service.ready_accounts();
+                let accounts = service.ready_accounts().await;
                 for account in accounts {
                     if service.slot_due(&account, every, now) && !service.fill_in_flight(&account) {
                         service.refresh(&account).await;
@@ -477,7 +482,7 @@ impl CatalogService {
         }
         let service = Arc::clone(self);
         self.tasks.spawn(async move {
-            let Some(row) = service.ready_row(&triple.0) else {
+            let Some(row) = service.ready_row(&triple.0).await else {
                 return;
             };
             let refreshed = service.refresh(&row).await;
@@ -592,7 +597,7 @@ impl CatalogService {
     /// `ERROR_HOLD` up to one hour, until it lands, the row leaves `Ready`, or `shutdown` cancels it.
     pub async fn prefetch(self: &Arc<Self>) -> Prefetched {
         let deadline = tokio::time::Instant::now() + self.startup_bound;
-        let accounts = self.ready_accounts();
+        let accounts = self.ready_accounts().await;
         let handles: Vec<(AccountRow, JoinHandle<Catalog>)> = accounts
             .into_iter()
             .map(|account| {
@@ -661,7 +666,7 @@ impl CatalogService {
                     _ = service.stop.cancelled() => return,
                     _ = tokio::time::sleep(backoff) => {}
                 }
-                let Some(row) = service.ready_row(&account.id) else {
+                let Some(row) = service.ready_row(&account.id).await else {
                     return;
                 };
                 if service.refresh(&row).await.error.is_none() {
@@ -681,8 +686,8 @@ impl CatalogService {
     async fn publish(&self, now: i64) {
         let _serialized = self.publishing.lock().await;
         let enabled: HashSet<String> = self
-            .store
-            .accounts()
+            .read_store(Store::accounts)
+            .await
             .unwrap_or_default()
             .into_iter()
             .filter(|a| a.enabled)
@@ -774,7 +779,11 @@ impl CatalogService {
             }
             (AccountKind::ApiKey, Some(staged)) => credential_header(AccountKind::ApiKey, staged),
             (AccountKind::ApiKey, None) => {
-                let stored = match self.store.api_key_secret(&account.id) {
+                let account_id = account.id.clone();
+                let stored = match self
+                    .read_store(move |store| store.api_key_secret(&account_id))
+                    .await
+                {
                     Ok(secret) => secret,
                     Err(error) => {
                         tracing::warn!(
@@ -830,10 +839,26 @@ impl CatalogService {
         Ok((status, body))
     }
 
+    /// Runs a read of the store on the blocking pool, so the worker that awaits it serves other tasks rather than wait
+    /// on the store's one connection. A panic of the read resumes on the caller, which it unwinds as a read on the
+    /// caller's own task would, and a hop that the runtime cannot run reads as a failed read of the store.
+    async fn read_store<T, F>(&self, read: F) -> Result<T, StoreError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Store) -> Result<T, StoreError> + Send + 'static,
+    {
+        let store = Arc::clone(&self.store);
+        match tokio::task::spawn_blocking(move || read(&store)).await {
+            Ok(answer) => answer,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Err(error) => Err(StoreError::Io(std::io::Error::from(error))),
+        }
+    }
+
     /// The store's enabled `Ready` accounts, none when the store cannot list them.
-    fn ready_accounts(&self) -> Vec<AccountRow> {
-        self.store
-            .accounts()
+    async fn ready_accounts(&self) -> Vec<AccountRow> {
+        self.read_store(Store::accounts)
+            .await
             .unwrap_or_default()
             .into_iter()
             .filter(is_ready)
@@ -841,9 +866,10 @@ impl CatalogService {
     }
 
     /// The account's current row while it is enabled and `Ready`.
-    fn ready_row(&self, account_id: &str) -> Option<AccountRow> {
-        self.store
-            .account(account_id)
+    async fn ready_row(&self, account_id: &str) -> Option<AccountRow> {
+        let account_id = account_id.to_string();
+        self.read_store(move |store| store.account(&account_id))
+            .await
             .ok()
             .flatten()
             .filter(is_ready)
