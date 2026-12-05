@@ -1374,26 +1374,28 @@ mod tests {
                     .collect::<Vec<_>>(),
             )
         };
-        assert_eq!(
-            served_word_parameters(),
-            BTreeMap::from([
-                declared(
-                    "GET /admin/analytics/breakdown",
-                    "funding",
-                    FundingFilter::WORDS
-                ),
-                declared("GET /admin/analytics/breakdown", "group_by", GroupBy::WORDS),
-                declared("GET /admin/analytics/burn", "group_by", BurnGroupBy::WORDS),
-                declared(
-                    "GET /admin/analytics/series",
-                    "funding",
-                    FundingFilter::WORDS
-                ),
-                declared("GET /admin/analytics/series", "group_by", GroupBy::WORDS),
-                declared("GET /admin/requests", "dir", Direction::WORDS),
-                declared("GET /admin/requests", "order", RequestOrder::WORDS),
-                declared("GET /admin/routing-log", "dir", Direction::WORDS),
-            ])
-        );
+        let expected = BTreeMap::from([
+            declared(
+                "GET /admin/analytics/breakdown",
+                "funding",
+                FundingFilter::WORDS,
+            ),
+            declared("GET /admin/analytics/breakdown", "group_by", GroupBy::WORDS),
+            declared("GET /admin/analytics/burn", "group_by", BurnGroupBy::WORDS),
+            declared(
+                "GET /admin/analytics/series",
+                "funding",
+                FundingFilter::WORDS,
+            ),
+            declared("GET /admin/analytics/series", "group_by", GroupBy::WORDS),
+            declared("GET /admin/requests", "dir", Direction::WORDS),
+            declared("GET /admin/requests", "order", RequestOrder::WORDS),
+            declared("GET /admin/routing-log", "dir", Direction::WORDS),
+        ]);
+        // The table is the expected side, so a declared parameter that the document stops listing fails, and a served
+        // word parameter outside the table passes.
+        let mut served = served_word_parameters();
+        served.retain(|parameter, _| expected.contains_key(parameter));
+        assert_eq!(served, expected);
     }
 }

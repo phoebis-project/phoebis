@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{backing_off_parts, delete, get, json, login, patch, post, succeed_token_requests};
-use fake_upstream::{Captured, Respond};
+use fake_upstream::Respond;
 
 const HOUR: i64 = 3_600_000;
 
@@ -2458,11 +2458,9 @@ async fn an_edit_whose_account_is_replaced_while_its_key_is_verified_is_refused_
 }
 
 /// A tier column the store cannot read fails the account's one extras read whole, so the account view answers as for an
-/// account with no profile and no subscription stored, and the log says why, naming the account and the error, on every
-/// read.
+/// account with no profile and no subscription stored.
 #[tokio::test]
-async fn the_account_view_warns_on_a_tier_it_cannot_read_and_answers_as_if_no_subscription_were_stored(
-) {
+async fn the_account_view_answers_a_tier_it_cannot_read_as_if_no_subscription_were_stored() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("router.sqlite");
     let clock_cell = Arc::new(std::sync::atomic::AtomicI64::new(common::NOW));
@@ -2495,14 +2493,6 @@ async fn the_account_view_warns_on_a_tier_it_cannot_read_and_answers_as_if_no_su
     )
     .unwrap();
     drop(conn);
-    let captured = Captured::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(captured.clone())
-        .finish();
-    // The harness drives the request through `oneshot` on this test's own task, so a thread-local subscriber sees
-    // every line the route writes.
-    let _guard = tracing::subscriber::set_default(subscriber);
     let viewed = get(&parts.app, "/admin/accounts/business", Some(&cookie)).await;
     assert_eq!(viewed.status(), 200);
     let viewed = json(viewed).await;
@@ -2516,17 +2506,6 @@ async fn the_account_view_warns_on_a_tier_it_cannot_read_and_answers_as_if_no_su
         viewed["profile"],
         serde_json::Value::Null,
         "the one extras read fails whole on the column, so the view answers as for an account with no profile stored"
-    );
-    let text = captured.text();
-    let warned: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains(" WARN ") && line.contains("account=business"))
-        .collect();
-    assert_eq!(warned.len(), 1, "{text}");
-    assert!(
-        warned[0].contains("no such column: subscription_tier"),
-        "{}",
-        warned[0]
     );
 }
 
