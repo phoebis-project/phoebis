@@ -193,7 +193,7 @@ pub async fn run_until(
         POOL_MAX_IDLE,
         POOL_IDLE_TTL,
     ));
-    // The hold on an account's usage reads ends on this clock. Where the system has a boot clock, it counts a suspend
+    // The hold on an account's usage reads ends on this clock. On Linux it reads the boot clock, which counts a suspend
     // of the host, so a hold set ahead of one ends with the upstream's own wait. Either source is monotonic, so a step
     // of the wall clock moves no hold.
     let monotonic: phoebis_oauth::MonotonicClock = match boot_clock_ms() {
@@ -884,8 +884,8 @@ pub async fn run_until(
     served
 }
 
-/// Milliseconds on the system's monotonic clock that counts a suspend of the host, `None` where the system has none
-/// or its read fails.
+/// Milliseconds on the system's monotonic clock that counts a suspend of the host, `None` on a system other than Linux
+/// or where its read fails.
 #[cfg(target_os = "linux")]
 // `time_t` and `c_long` are 32 bits wide on a 32-bit Linux, where the casts widen.
 #[allow(clippy::unnecessary_cast)]
