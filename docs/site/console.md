@@ -1299,32 +1299,31 @@ subtitle ("1 request presented a fallback token"), and under a client or user ag
 and under a session filter every session's, which its subtitle then names, its links carrying the client pattern and no
 session, plain under a user agent filter as the Misses by reason counts are), Failovers, Migration rewrites with its
 moves (one bar per move reason, stacked by the destination's fit, `fits`, `rewrite only`, `least bad`, `ending`, `spent`
-or `unknown`, each
-segment titled `{fit} {n}` and the bar labeled with the reason's total, and under them "Held by the slow-down", a bar
-per bucket of the time the slow-down held requests in the warning tone, its hover `12 requests held 14 min in all`, `no
-request held` on a bucket that held none, and its legend line the range's sum, or `none in range` with no chart),
-Requests by speed, Effort levels, then at full width the card "Guardrails" ("Matches by guardrail in range, every key")
-with one row per guardrail that matched in the range as Guardrail, Observed, Blocked and "Blocked bytes", reading the
-range alone and no other filter, a guardrail the registry no longer holds as `{id} (deleted)` and "No guardrail matched
-in this range." where none did ([Guardrails](guardrails.md)), and the table Traffic by the chosen group with Requests,
-OK, Rate limited, Failed, Incomplete, Client canceled, Exhausted, Rejected, Refused, Error rate, Failovers, Search and
-Fetch, the Requests header reading "The refused requests are left out, see the Refused column" on hover, the Client
-canceled header "Requests the client canceled. They are left out of the error rate", the Error rate header "The refused
-requests and the client's cancels are left out, see the Refused and Client canceled columns" and the Refused header the
-Dashboard's Refused tile hover. Under the model grouping a request refused before it resolved a model groups under "no
-model", which the Cache by model table leaves out, and a group with no request, as that one, reads a muted dash in its
-Error rate cell, as the head's `{pct}` reads a dash where the range rated no request. A group that counts no request
-leaves the Latency and Cache group tables. The Cost table and the Cost by chart keep such a group only where it still
-holds a cost, as a group of billed keepalive probes alone does, and Traffic keeps it for its Refused column. A request
-the router refused before any account was asked is counted in its group's Refused column and in the "Refusals by code"
-card, a guardrail's block on the Guardrails card's Blocked and "Blocked bytes" as well, and never in the request count,
-the outcome columns, the error rate, the cache figures or the latency. A request whose client left before its answer
-ended counts among its group's requests, and the head's errors, the Error rate column and Errors by code leave it out.
-The bars of Errors by code carry the upstream's own error types beside the router's words. Three of Traffic's cards
-follow fewer controls than the bar holds: Refusals by category follows every control but the Agent and Session filters,
-Migration rewrites the range and the Account filter, its "Held by the slow-down" chart the Pool filter too, and
-Guardrails the range alone. Each names the controls it ignores under its title while one of them is set, the chart under
-its legend line.
+or `unknown`, each segment titled `{fit} {n}` and the bar labeled with the reason's total, and under them "Held by the
+slow-down", a bar per bucket of the time the slow-down held requests in the warning tone, its hover `12 requests held 14
+min in all`, `no request held` on a bucket that held none, and its legend line the range's sum, or `none in range` with
+no chart), Requests by speed, Effort levels, then at full width the card "Guardrails" ("Matches by guardrail in range,
+every key") with one row per guardrail that matched in the range as Guardrail, Observed, Blocked and "Blocked bytes",
+reading the range alone and no other filter, a guardrail the registry no longer holds as `{id} (deleted)` and "No
+guardrail matched in this range." where none did ([Guardrails](guardrails.md)), and the table Traffic by the chosen
+group with Requests, OK, Rate limited, Failed, Incomplete, Client canceled, Exhausted, Rejected, Refused, Error rate,
+Failovers, Search and Fetch, the Requests header reading "The refused requests are left out, see the Refused column" on
+hover, the Client canceled header "Requests the client canceled. They are left out of the error rate", the Error rate
+header "The refused requests and the client's cancels are left out, see the Refused and Client canceled columns" and the
+Refused header the Dashboard's Refused tile hover. Under the model grouping a request refused before it resolved a model
+groups under "no model", which the Cache by model table leaves out, and a group with no request, as that one, reads a
+muted dash in its Error rate cell, as the head's `{pct}` reads a dash where the range rated no request. A group that
+counts no request leaves the Latency and Cache group tables. The Cost table and the Cost by chart keep such a group only
+where it still holds a cost, as a group of billed keepalive probes alone does, and Traffic keeps it for its Refused
+column. A request the router refused before any account was asked is counted in its group's Refused column and in the
+"Refusals by code" card, a guardrail's block on the Guardrails card's Blocked and "Blocked bytes" as well, and never in
+the request count, the outcome columns, the error rate, the cache figures or the latency. A request whose client left
+before its answer ended counts among its group's requests, and the head's errors, the Error rate column and Errors by
+code leave it out. The bars of Errors by code carry the upstream's own error types beside the router's words. Three of
+Traffic's cards follow fewer controls than the bar holds: Refusals by category follows every control but the Agent and
+Session filters, Migration rewrites the range and the Account filter, its "Held by the slow-down" chart the Pool filter
+too, and Guardrails the range alone. Each names the controls it ignores under its title while one of them is set, the
+chart under its legend line.
 
 Burn follows the page's grouping, and "Session (Burn only)" groups it by session while every other section keeps the key
 grouping, since no rollup carries a session. Of the filters, the Account, Key and Pool filters and the user agent groups
@@ -1969,55 +1968,54 @@ the strategy did not rank, then the ones a partition or a check dropped with the
 per window the candidate reports, the projection at the window's horizon, `5h 99% at 18:20` where the horizon is the
 reset and `7d 41% in 5 h` where it falls earlier, and Runway a span (`2 h 10 min`), `none` or `unbounded`, each a dash
 for a candidate the gate did not read, and Runway a dash for a member that has no allowance left or is inside its
-wind-down. The Projection cell's
-hover names the demand where it differs from the burn the window sees, `demand 12.86 %/h over burn 6.43 %/h at 0.5x`,
-with the candidate's slow-down factor. The Pace score stands under a header naming the window it read, `Spare rate,
-7-day per hour` or `Spare rate, 7-day Fable per hour` (`Pace` where no subscription candidate names one, and `Pace,
-7-day left per hour` on a version 1 record), each cell's hover reading `{pct} of the 7-day window left over {n} h to its
-reset at {time}, less {burn} of burn: {rate}.` (or `to its subscription's end at {time}`), or `{pct} of the 7-day window
-left, less {share} reserved for Fable, over {n} h to its reset at {time}, less {burn} of burn: {rate}.` where the
-candidate carries a reservation, followed by `Inside its tier, the highest spare rate wins.` The Pick station names the
-accounts whose scores tied, the runway that narrowed them where it did, and whether the draw chose among more than one,
-over a table with a row per scored account. On a request of a model without a week of its own, the table carries a
-"Fable reservation" column, a whole percent such as `12%` on each first-tier member that holds a reservation. Verdict
-carries the one chip that decided it (`429 on 5h until 14:55`, `model 404 until 15:24 for claude-opus-5`, `budget $1.10
-of $5.00`, `5h spent until 15:42`, `spend cap reached until 00:00`), whose hover says why the member was passed over, on
-a spent member with the reset it waits for (`its 5h window spent until 15:42`, `at its spend cap until 00:00`), and
-beside it a badge for a member whose fit fell short, on a placement's own member and on a move's destination alike,
-`rewrite only` or `least bad` in the warning tone and `ending` neutral, or `window spent` in the Pools card's tone for a
-placement's member that has no allowance left. A cooldown chip names the scope its words leave out after the reset, the
-model a cooldown holds. On the walk's exhausted line a chip reads its member's row words and hover where the member's
-own obstacle carries the chip's name, such as `429 on 5h until 15:42`, a chip whose member's obstacle is another reads
-the partition's word where its name is a partition's, such as `window spent` where a plan window or a model's week
-passed the member over, and the obstacle's label otherwise, and an operator chip reads its member's state words whatever
-the row's obstacle is. Three folds, "Request facts", "Pin and warmth" (a record that pins nothing reads why: classifier,
-not looked up or pinning off, and a pin that carries them reads Cycle and Slowed until) and `Settings in force since
-{time}` (which a guardrail's attach to or detach from the pool moves too, since the fence re-reads the pool's settings),
-stay closed until opened. In Pin and warmth, a stamped pin's Shed mark names the account it left, `shed from` after a
-shedding round and `failed over from` after a failover's landing, with the instant. The settings fold lists the pool's
-twenty-six settings in the card's order with Load shedding and Slow-down reading `on` or `off`, Stretch and Hold as
-spans, Return to plan as its word and Return dwell as a span or `at once` at 0, or "The key and its pool had left the
-registry". A refused record, which no pool setting entered, draws no settings fold, a guardrail block's among them,
-whose Admission line and Answer row carry `guardrail blocked` and the guardrail's name as a second chip. A record
-written before a setting existed reads `not recorded` for it, Load shedding, 5-hour ceiling and Weekly ceiling on a
-version 1 record and the five slow-down and return-to-plan settings on an older version 2 record. A record written
-before the router recorded Shed on the Fable reservation draws no row for that setting, so it lists twenty-five. A
-version 1 record lists after its twenty-five, each marked `(then)`, the three settings it carried that a later record
-does not. A record that carries the one ceiling a pool held before its 5-hour and weekly ceilings split reads that
-fraction on both the 5-hour ceiling and the Weekly ceiling rows. "Outcome" lists the pin written, the reservation (the
-account, the share per window and the expiry), the cache-map entries the answer wrote (`pending` until it ends), the
-cache read with the TTL tier of its deepest entry, over the promised prefix where the rung promised one and over the
-whole prompt, the read, the write and the input, where it promised none, the hold, reading `for the reset at {time}`
-where the request waited for a reset, or `for the slow-down until {time}` with the chips `speed 0.5x`, `stretch 42 min
-of 30 min`, `bound 2 min` and `cycle 20 s` where the slow-down held it, or `for the rewrite in flight of {request} until
-{time}` with `bound 2 min` where it waited for a moved pin's first head, a Cause on a failover's landing or a move with
-a cause (`429 on 5h` or `fast lane 429` for a cooldown, `re-auth required by credential refused` for a mark), the answer
-an exhaustion or a refusal gave, and the spend against a budget. With four entries or more, the cache-map row draws one
-chip per tier with its count and depth range, such as `message ×11 depth 1 to 11`, then its three deepest message
-depths, and its control "All {n} entries" lists every entry until "Latest 3" folds them again. The foot offers the three
-widenings after "Widen to", this minute, this session and this account, names the record's version as `Record v{n}`, and
-"Copy as JSON" copies the record route's answer whole. A record the retention purged reads "The record left with the
-retention", and one still loading "Loading the record".
+wind-down. The Projection cell's hover names the demand where it differs from the burn the window sees, `demand 12.86
+%/h over burn 6.43 %/h at 0.5x`, with the candidate's slow-down factor. The Pace score stands under a header naming the
+window it read, `Spare rate, 7-day per hour` or `Spare rate, 7-day Fable per hour` (`Pace` where no subscription
+candidate names one, and `Pace, 7-day left per hour` on a version 1 record), each cell's hover reading `{pct} of the
+7-day window left over {n} h to its reset at {time}, less {burn} of burn: {rate}.` (or `to its subscription's end at
+{time}`), or `{pct} of the 7-day window left, less {share} reserved for Fable, over {n} h to its reset at {time}, less
+{burn} of burn: {rate}.` where the candidate carries a reservation, followed by `Inside its tier, the highest spare rate
+wins.` The Pick station names the accounts whose scores tied, the runway that narrowed them where it did, and whether
+the draw chose among more than one, over a table with a row per scored account. On a request of a model without a week
+of its own, the table carries a "Fable reservation" column, a whole percent such as `12%` on each first-tier member that
+holds a reservation. Verdict carries the one chip that decided it (`429 on 5h until 14:55`, `model 404 until 15:24 for
+claude-opus-5`, `budget $1.10 of $5.00`, `5h spent until 15:42`, `spend cap reached until 00:00`), whose hover says why
+the member was passed over, on a spent member with the reset it waits for (`its 5h window spent until 15:42`, `at its
+spend cap until 00:00`), and beside it a badge for a member whose fit fell short, on a placement's own member and on a
+move's destination alike, `rewrite only` or `least bad` in the warning tone and `ending` neutral, or `window spent` in
+the Pools card's tone for a placement's member that has no allowance left. A cooldown chip names the scope its words
+leave out after the reset, the model a cooldown holds. On the walk's exhausted line a chip reads its member's row words
+and hover where the member's own obstacle carries the chip's name, such as `429 on 5h until 15:42`, a chip whose
+member's obstacle is another reads the partition's word where its name is a partition's, such as `window spent` where a
+plan window or a model's week passed the member over, and the obstacle's label otherwise, and an operator chip reads its
+member's state words whatever the row's obstacle is. Three folds, "Request facts", "Pin and warmth" (a record that pins
+nothing reads why: classifier, not looked up or pinning off, and a pin that carries them reads Cycle and Slowed until)
+and `Settings in force since {time}` (which a guardrail's attach to or detach from the pool moves too, since the fence
+re-reads the pool's settings), stay closed until opened. In Pin and warmth, a stamped pin's Shed mark names the account
+it left, `shed from` after a shedding round and `failed over from` after a failover's landing, with the instant. The
+settings fold lists the pool's twenty-six settings in the card's order with Load shedding and Slow-down reading `on` or
+`off`, Stretch and Hold as spans, Return to plan as its word and Return dwell as a span or `at once` at 0, or "The key
+and its pool had left the registry". A refused record, which no pool setting entered, draws no settings fold, a
+guardrail block's among them, whose Admission line and Answer row carry `guardrail blocked` and the guardrail's name as
+a second chip. A record written before a setting existed reads `not recorded` for it, Load shedding, 5-hour ceiling and
+Weekly ceiling on a version 1 record and the five slow-down and return-to-plan settings on an older version 2 record. A
+record written before the router recorded Shed on the Fable reservation draws no row for that setting, so it lists
+twenty-five. A version 1 record lists after its twenty-five, each marked `(then)`, the three settings it carried that a
+later record does not. A record that carries the one ceiling a pool held before its 5-hour and weekly ceilings split
+reads that fraction on both the 5-hour ceiling and the Weekly ceiling rows. "Outcome" lists the pin written, the
+reservation (the account, the share per window and the expiry), the cache-map entries the answer wrote (`pending` until
+it ends), the cache read with the TTL tier of its deepest entry, over the promised prefix where the rung promised one
+and over the whole prompt, the read, the write and the input, where it promised none, the hold, reading `for the reset
+at {time}` where the request waited for a reset, or `for the slow-down until {time}` with the chips `speed 0.5x`,
+`stretch 42 min of 30 min`, `bound 2 min` and `cycle 20 s` where the slow-down held it, or `for the rewrite in flight of
+{request} until {time}` with `bound 2 min` where it waited for a moved pin's first head, a Cause on a failover's landing
+or a move with a cause (`429 on 5h` or `fast lane 429` for a cooldown, `re-auth required by credential refused` for a
+mark), the answer an exhaustion or a refusal gave, and the spend against a budget. With four entries or more, the
+cache-map row draws one chip per tier with its count and depth range, such as `message ×11 depth 1 to 11`, then its
+three deepest message depths, and its control "All {n} entries" lists every entry until "Latest 3" folds them again. The
+foot offers the three widenings after "Widen to", this minute, this session and this account, names the record's version
+as `Record v{n}`, and "Copy as JSON" copies the record route's answer whole. A record the retention purged reads "The
+record left with the retention", and one still loading "Loading the record".
 
 An event row opens to a panel of pairs: When to the second, the account and the pool as links, then the kind's own
 pairs. An event that names a request ends with "Source request", which opens the log on that request a quarter hour
@@ -2026,44 +2024,43 @@ either side, and "Details", which opens the request's drawer. An account state c
 account's last row reads `deleted`. A pin moved panel names the account the pin left, the one it landed on, the reason
 and what moved it, where a rule's gate or the landing's placement read the destination, Destination fit (`fits`,
 `rewrite only`, `least bad`, `ending` for a landing on a member inside its wind-down, or `window spent` for a landing on
-a member that has no allowance left, both of which draw no
-Runway) and Runway (a span, `none` or `unbounded`), and on a failover's move its Cause, `429 on 5h` or `fast lane 429`
-for a cooldown and `re-auth required by credential refused` for a mark, in the account state panel's words. A shedding
-round's panel reads Started by, Trigger (`5h projection 104% at 18:20 over the wall` on the 5-hour window, which the
-round tests against the wall at its reset, `7d projection 102% in 5 h over the wall` on a weekly window whose reset is
-more than five hours away, which it tests against the pool's weekly ceiling, the wall at the default, `7d projection 96%
-in 5 h over the ceiling 95%` on the same window of a pool that holds a weekly reserve, `5h stretch 42 min over the
-threshold 30 min` for a round the stretch fired, followed by Demand, `12.0 %/h to the reset at 18:20`, or `7d room 30%
-under the Fable reservation 32%` for a round the reservation fired), Fired by (`the Fable reservation`, `the projection`
-or `the slow-down`), "Fable reservation" (the reserved share as a whole percent, on a round the reservation fired),
-Excess (`9.5 %/h`, which a round the reservation fired reads under "Walked burn", the burn of the pins the round
-walked), Cap with the target and the burn removed, Mark share (`10%`, the share of the burn left to shed that a pin's
-own burn must cover before the round marks it), Unit, Burn average, Warm sessions, the Pins table (Session, Agent,
-Warmth, Burn, Last prompt, Thinking dropped as the thinking the pin's move would drop, in tokens, which the round
-weighed at the output's weight beside the rewrite, with a dash for a pin that states none and no column on a round
-stored before the figure, Rewrite as the share of the chosen week the pin's rewrite takes, `0.111% Ultra week`, with
-`compared on the 7-day window` on hover naming the window the pick compared on, or on an earlier build's round, which
-names no rewrite unit, the figure as stored under its old label, Destination, Mark), Skipped (one chip per pin, its
-session and its reason, `off window` for a pin whose model does not draw the window that fired, `Fable model` for a
-Fable pin of a round the reservation fired, which the round leaves where it is, `ended` for a pin whose agent ended
-before the round read it, `no burn` for a pin with no priced burn on the fired window, and `sliver` for a pin the round
-left warm under its Mark share), Planned destinations, Outcome (`marked 2`, `nothing to mark: no runway`, `nothing to
-mark: sliver`, or, for a round that walked no pin, the word of the pin it left out, such as `nothing to mark: off
-window`), Next round after, Dwell and Survive a restart. A mark cleared panel reads the pin, Reason (`healed: the 5h
-projection read 91% under the wall` where the heal's horizon was the window's reset or the account's end and at the
-five-hour bound on a window whose ceiling is the wall, and `under the ceiling` at the five-hour bound on a window whose
-ceiling stands under it, `healed: the stretch read 24 min under the threshold 30 min` for a mark the stretch made,
-`healed: the reset came nearer than the threshold 30 min` for a mark the stretch made whose window's reset, or whose
-account's end where it comes first, came nearer than the threshold, the projection's words too for a mark the stretch
-made whose stretch test's projection read at or under the ceiling, `healed` alone where no test read the mark's window
-on its account any more, `moved` or `released`), Marked (when, on which account) and Standing for, and a reservation
-expired panel reads Request, Attempt, Cause, Reserved (`5h 10.4%`, `7d 1.2%`), Held for and the Effect `the booked share
-left the account's prediction`. A slow-down started panel reads Speed (`0.5x`), Stretch (`42 min of 30 min`, the
-threshold after `of`), Demand (`12.0 %/h`), Reset and the Effect `requests of the account's sessions wait their cycle
-times the slow-down up to the hold`, and a slow-down ended panel Lasted, Slowest (`0.35x`), Held (the waits of the
-span's holds summed, with the count of the holds beside it, labeled "holds") and the Effect `requests of the account's
-sessions pass unheld again`. Held can pass Lasted, since the span's holds can overlap and one hold can outlast the
-factor's return. The kinds and what each row records:
+a member that has no allowance left, both of which draw no Runway) and Runway (a span, `none` or `unbounded`), and on a
+failover's move its Cause, `429 on 5h` or `fast lane 429` for a cooldown and `re-auth required by credential refused`
+for a mark, in the account state panel's words. A shedding round's panel reads Started by, Trigger (`5h projection 104%
+at 18:20 over the wall` on the 5-hour window, which the round tests against the wall at its reset, `7d projection 102%
+in 5 h over the wall` on a weekly window whose reset is more than five hours away, which it tests against the pool's
+weekly ceiling, the wall at the default, `7d projection 96% in 5 h over the ceiling 95%` on the same window of a pool
+that holds a weekly reserve, `5h stretch 42 min over the threshold 30 min` for a round the stretch fired, followed by
+Demand, `12.0 %/h to the reset at 18:20`, or `7d room 30% under the Fable reservation 32%` for a round the reservation
+fired), Fired by (`the Fable reservation`, `the projection` or `the slow-down`), "Fable reservation" (the reserved share
+as a whole percent, on a round the reservation fired), Excess (`9.5 %/h`, which a round the reservation fired reads
+under "Walked burn", the burn of the pins the round walked), Cap with the target and the burn removed, Mark share
+(`10%`, the share of the burn left to shed that a pin's own burn must cover before the round marks it), Unit, Burn
+average, Warm sessions, the Pins table (Session, Agent, Warmth, Burn, Last prompt, Thinking dropped as the thinking the
+pin's move would drop, in tokens, which the round weighed at the output's weight beside the rewrite, with a dash for a
+pin that states none and no column on a round stored before the figure, Rewrite as the share of the chosen week the
+pin's rewrite takes, `0.111% Ultra week`, with `compared on the 7-day window` on hover naming the window the pick
+compared on, or on an earlier build's round, which names no rewrite unit, the figure as stored under its old label,
+Destination, Mark), Skipped (one chip per pin, its session and its reason, `off window` for a pin whose model does not
+draw the window that fired, `Fable model` for a Fable pin of a round the reservation fired, which the round leaves where
+it is, `ended` for a pin whose agent ended before the round read it, `no burn` for a pin with no priced burn on the
+fired window, and `sliver` for a pin the round left warm under its Mark share), Planned destinations, Outcome (`marked
+2`, `nothing to mark: no runway`, `nothing to mark: sliver`, or, for a round that walked no pin, the word of the pin it
+left out, such as `nothing to mark: off window`), Next round after, Dwell and Survive a restart. A mark cleared panel
+reads the pin, Reason (`healed: the 5h projection read 91% under the wall` where the heal's horizon was the window's
+reset or the account's end and at the five-hour bound on a window whose ceiling is the wall, and `under the ceiling` at
+the five-hour bound on a window whose ceiling stands under it, `healed: the stretch read 24 min under the threshold 30
+min` for a mark the stretch made, `healed: the reset came nearer than the threshold 30 min` for a mark the stretch made
+whose window's reset, or whose account's end where it comes first, came nearer than the threshold, the projection's
+words too for a mark the stretch made whose stretch test's projection read at or under the ceiling, `healed` alone where
+no test read the mark's window on its account any more, `moved` or `released`), Marked (when, on which account) and
+Standing for, and a reservation expired panel reads Request, Attempt, Cause, Reserved (`5h 10.4%`, `7d 1.2%`), Held for
+and the Effect `the booked share left the account's prediction`. A slow-down started panel reads Speed (`0.5x`), Stretch
+(`42 min of 30 min`, the threshold after `of`), Demand (`12.0 %/h`), Reset and the Effect `requests of the account's
+sessions wait their cycle times the slow-down up to the hold`, and a slow-down ended panel Lasted, Slowest (`0.35x`),
+Held (the waits of the span's holds summed, with the count of the holds beside it, labeled "holds") and the Effect
+`requests of the account's sessions pass unheld again`. Held can pass Lasted, since the span's holds can overlap and one
+hold can outlast the factor's return. The kinds and what each row records:
 
 | Event | What it records |
 | --- | --- |
@@ -2076,7 +2073,7 @@ factor's return. The kinds and what each row records:
 | fast credits changed | An account's usage credits for fast mode became available or unavailable. |
 | ledger gap | The ledger could not record a request whole, and the reason names what it is missing. |
 | limit reset claimed | An operator's use of a limit reset reached the upstream. The row names the grant, the request id, the upstream's result and reason as sent, the router's outcome (refused, unsettled or used), the windows it cleared, the count left and the HTTP status, or the transport error where no answer arrived. |
-| mark cleared | A shedding mark left a pin: it moved, was released, or its account's window read at or under its line again, the wall or the ceiling, or its stretch at or under the threshold or the window's reset, or the account's end where it comes first, nearer than the threshold, or no test read the window on the account any more. |
+| mark cleared | A shedding mark left a pin: it moved, was released, or its account's window read at or under its line again, the wall or the ceiling, or, for a mark that the stretch made, its stretch read at or under the threshold, or the window's reset, or the account's end where that comes first, came nearer than the threshold, or no test read the window on the account any more. |
 | model permitted | An account served a model another account had rejected. |
 | model rejected | An account answered 404 for a model, which cools that model on the account. |
 | overage ended | An account left overage at its 7-day reset. |

@@ -53,8 +53,8 @@ the first release, 0.1.0.
   for a model with a week of its own is placed on a pool whose plan windows are spent. Under `allow` an account whose
   plan window is spent no longer orders behind its plan-funded siblings for such a request. A move of a request sent
   fast can land on a sibling whose plan window is spent, so its cold pin leaves an account that is about to end.
-- The decision record of a request that the router refused for its account's spent allowance lists that account with
-  the verdict `out` and the partition `spent`, where 0.2.0 listed it as `not_needed` with no partition. The Routing log
+- The decision record of a request that the router refused for its account's spent allowance lists that account with the
+  verdict `out` and the partition `spent`, where 0.2.0 listed it as `not_needed` with no partition. The Routing log
   draws the account as out with `window spent`.
 - The router learns an account's organization from the upstream's answers, so an account that is paired again or moves
   to another organization is read under its present one, and an API-key account has an organization from its first
@@ -419,8 +419,8 @@ the only way back to 0.1.0.
 - The Sessions view's badge for a pin that holds state on its account reads `bound`, and its hover no longer says that
   no rule moves such a pin.
 - The "+N" hover of a Sessions row names each agent with its id behind its label.
-- An open Sessions row names a session that has sent no request and a session that no companion mod registered, each
-  in a sentence of its own.
+- An open Sessions row names a session that has sent no request and a session that no companion mod registered, each in
+  a sentence of its own.
 - The Accounts view's four weeks' total, where it reads a dash, names in its hover the plan of the first row of its
   column that prices nothing.
 - The Pools view's Regime picker lists a pool's regimes in the cost file's order, as the Plan rates tab of the Cost
@@ -434,12 +434,12 @@ the only way back to 0.1.0.
   Cache write names one of the two new columns.
 - The Time in cooldown column of the Analytics view's Accounts tab says on hover that it counts the account's own
   cooldown.
-- The routing log's Shed station names a Fable reservation that fires no round because no session there holds a
-  priced burn.
-- The pool dialog's shedding preview names a member under its Fable reservation whose sessions of another model hold
-  no priced burn, and predicts no round there.
-- The Cache cell of a Sessions row reads the agent that the router's summary names. A row none of whose agents holds
-  a recipe reads `no recipe`.
+- The routing log's Shed station names a Fable reservation that fires no round because no session there holds a priced
+  burn.
+- The pool dialog's shedding preview names a member under its Fable reservation whose sessions of another model hold no
+  priced burn, and predicts no round there.
+- The Cache cell of a Sessions row reads the agent that the router's summary names. A row none of whose agents holds a
+  recipe reads `no recipe`.
 - In the Cache warming details of a Sessions row, a recipe's line with no measured cache lifetime reads a dash in TTL.
 - The Dropped thinking blocks card of the Analytics view draws its uncovered state for a range that reaches back past
   the first whole hour of the reported count.

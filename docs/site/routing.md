@@ -882,19 +882,19 @@ clearing as `moved`. The round on the account still runs, since a cooldown can h
 never moves for utilization. A mark holds until the pin moves, is released or expires, or its account heals: when the
 account's projection on the marked window reads at or under the line its horizon sets (the wall at the account's end or
 the window's own reset, the window's own ceiling at the five-hour bound) at the pin's next request, or, for a mark the
-stretch made, when the stretch reads at or under `slow_down_stretch_seconds` or the window's reset, or the account's end
-where it comes first, lies nearer than it, or the stretch test's projection reads at or under the window's ceiling, the
-mark clears and the pin stays. A mark also heals where no test reads its window on the account any more: the account
-holds no reading of the window, or it became a usage-based seat. A mark on a window that reads spent stands. The spent
-rule decides its pin, and where that rule moves no pin, the shed rule can still move the pin for its mark. On a pool
-that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no model week heals only once the
-account's 7-day room also reads at or above its reservation, so a mark of the reservation's round stands while either
-test reads over and does not clear on the projection alone before its pin moves. A later round adds its marks beside the
-standing ones. `shed_dwell_seconds` (default 900) thus has two roles, the pause between two rounds on one account and
-the time a shed session keeps off the account that shed it. The marks live on the pins' rows in the registry, beside
-each account's last round, so a restart neither forgets a mark nor starts a fresh round inside the dwell. A held request
-does not survive one (the relay's open connection closes and the client retries), and the request log lists a request
-that the stop cut under `router_shutdown`.
+stretch made, when the stretch reads at or under `slow_down_stretch_seconds`, or when the window's reset, or the
+account's end where that comes first, lies nearer than it, or the stretch test's projection reads at or under the
+window's ceiling, the mark clears and the pin stays. A mark also heals where no test reads its window on the account any
+more: the account holds no reading of the window, or it became a usage-based seat. A mark on a window that reads spent
+stands. The spent rule decides its pin, and where that rule moves no pin, the shed rule can still move the pin for its
+mark. On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no model week heals
+only once the account's 7-day room also reads at or above its reservation, so a mark of the reservation's round stands
+while either test reads over and does not clear on the projection alone before its pin moves. A later round adds its
+marks beside the standing ones. `shed_dwell_seconds` (default 900) thus has two roles, the pause between two rounds on
+one account and the time a shed session keeps off the account that shed it. The marks live on the pins' rows in the
+registry, beside each account's last round, so a restart neither forgets a mark nor starts a fresh round inside the
+dwell. A held request does not survive one (the relay's open connection closes and the client retries), and the request
+log lists a request that the stop cut under `router_shutdown`.
 
 **Warmth** A pin stays warm while its last refresh is younger than the cache TTL in force for it. A `main`, `subagent`
 or `compaction` request ([`x-claude-code-request-class`](client.md#claude_code_gateway_hint_headers)) refreshes it, and
@@ -950,9 +950,9 @@ and the state's `cause`. A failover with neither, a 401 whose refresh failed wit
 not wait out, carries none. A mark that clears records `mark_cleared` with the reason `healed` (the account's projection
 on the marked window read at or under its line again, the wall at the window's reset or the account's end and the
 window's own ceiling at the five-hour bound, which the event names as `limit`, the window's ceiling too for a 5-hour
-mark of a pool that slows its pins, or, for a mark the stretch made, its stretch at or under the threshold or the
-window's reset, or the account's end where it comes first, nearer than the threshold, or no test read the window on the
-account any more), `moved` or `released`. A reservation that leaves without the usage that would have replaced it
+mark of a pool that slows its pins, or, for a mark the stretch made, its stretch read at or under the threshold, or the
+window's reset, or the account's end where that comes first, came nearer than the threshold, or no test read the window
+on the account any more), `moved` or `released`. A reservation that leaves without the usage that would have replaced it
 records `reservation_expired`, with the relay's word for a request that ended without usage (`canceled`, `exhausted`,
 `refused` or `transport_error`) or `timeout` for a booking an hour old. A pin released without a move records
 `pin_expired` with `reasons`, every fact the selection found against the account: `attempted`, `budget` (the pinned
@@ -1116,9 +1116,9 @@ moved horizon lies in the past, so no round fires however long the stretch reads
 window to its reset. At the default threshold a round moves sessions only when the demand would pass the ceiling two and
 a half hours before the reset, so inside a window's last two and a half hours the slow-down alone holds the account, and
 a shorter threshold, one that moves sessions earlier, is a pool's own setting. A mark the stretch made heals when, at
-the pin's next request, the stretch reads at or under the threshold, the window's reset, or the account's end where it
-comes first, lies nearer than the threshold, or the stretch test's projection reads at or under the ceiling. It stands
-while the window reads spent. The weekly windows keep the projection trigger on the achieved burn.
+the pin's next request, the stretch reads at or under the threshold, or when the window's reset, or the account's end
+where that comes first, lies nearer than the threshold, or the stretch test's projection reads at or under the ceiling.
+It stands while the window reads spent. The weekly windows keep the projection trigger on the achieved burn.
 
 The two switches are independent. With `slow_down` on and `load_shedding` off no round runs on any window and the
 slow-down holds the line to the cap, where the ceiling's margin absorbs what the cap cannot. The chain of last resorts
