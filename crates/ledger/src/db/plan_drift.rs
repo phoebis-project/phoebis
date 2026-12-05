@@ -268,7 +268,7 @@ fn decision() -> DecisionRow {
 /// returns it proves the readers see the new rows through two control plans of `CONTROL_SQL`: planted statistics that
 /// favor the key index, explained through a reader, then the analysis, then the same statement explained again, and
 /// the two plans differ, the second naming `requests_session`. Each control follows a bump of the pool's statistics
-/// generation through `debug_bump_statistics_generation`: a pooled reader loads its schema and `sqlite_stat1` at its
+/// generation through `bump_statistics_generation`: a pooled reader loads its schema and `sqlite_stat1` at its
 /// open, where the `cache_size` pragma loads the schema, and a re-analysis of a table that has statistics moves no
 /// schema cookie, so without the bump a control would plan on the statistics its reader loaded at its open. The plan
 /// cases that call `seeded` need no bump, since each plans on a fresh ledger over a copy of the analyzed file, whose
@@ -284,7 +284,7 @@ fn analyzed(db: &LedgerDb) {
         Ok(())
     })
     .unwrap();
-    db.debug_bump_statistics_generation();
+    db.bump_statistics_generation();
     let planted = plan(db, CONTROL_SQL, params!["main", "s007"]);
     assert!(
         seeks(&planted, "requests_key", &["key_id=?"]),
@@ -296,7 +296,7 @@ fn analyzed(db: &LedgerDb) {
         Ok(())
     })
     .unwrap();
-    db.debug_bump_statistics_generation();
+    db.bump_statistics_generation();
     let analyzed = plan(db, CONTROL_SQL, params!["main", "s007"]);
     assert!(
         seeks(&analyzed, "requests_session", &["session_id=?"]) && analyzed != planted,

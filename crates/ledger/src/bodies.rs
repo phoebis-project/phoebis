@@ -453,7 +453,7 @@ fn purge_hourly_rollups(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan_drift::{seeded, seeks, walks, PURGE_BINDS};
+    use crate::db::plan_drift::{seeded, seeks, walks, PURGE_BINDS};
 
     /// The plan lines SQLite reads for `sql` with both parameters bound.
     fn plan(db: &LedgerDb, sql: &str) -> Vec<String> {
@@ -742,7 +742,7 @@ mod tests {
     #[test]
     fn the_bodies_purge_slice_keeps_its_plan_under_statistics() {
         let (_dir, db) = seeded();
-        let steps = crate::plan_drift::plan(&db, EXPIRED_BODY_BYTES, PURGE_BINDS);
+        let steps = crate::db::plan_drift::plan(&db, EXPIRED_BODY_BYTES, PURGE_BINDS);
         assert!(
             seeks(&steps, "bodies_expires", &["expires_at<?"])
                 && !walks(&steps, &["bodies", "b", "requests", "r"]),
@@ -754,7 +754,7 @@ mod tests {
     fn the_request_family_purge_slices_keep_their_plans_under_statistics() {
         let (_dir, db) = seeded();
         for sql in [PURGE_ATTEMPTS, PURGE_REQUEST_GUARDRAILS, PURGE_REQUESTS] {
-            let steps = crate::plan_drift::plan(&db, sql, PURGE_BINDS);
+            let steps = crate::db::plan_drift::plan(&db, sql, PURGE_BINDS);
             assert!(
                 seeks(&steps, "requests_received", &["received_at<?"])
                     && !walks(&steps, &["attempts", "request_guardrails", "requests"]),
@@ -766,7 +766,7 @@ mod tests {
     #[test]
     fn the_decisions_purge_slice_keeps_its_plan_under_statistics() {
         let (_dir, db) = seeded();
-        let steps = crate::plan_drift::plan(&db, PURGE_DECISIONS, PURGE_BINDS);
+        let steps = crate::db::plan_drift::plan(&db, PURGE_DECISIONS, PURGE_BINDS);
         assert!(
             seeks(&steps, "decisions_at", &["at<?"]) && !walks(&steps, &["decisions"]),
             "{steps:?}"

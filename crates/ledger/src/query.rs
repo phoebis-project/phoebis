@@ -6712,8 +6712,8 @@ pub fn session_burn_series(
 mod tests {
     use super::*;
 
+    use crate::db::plan_drift::{plan, seeded, seeks, walks, FROM, KEY_GENERATION, TO};
     use crate::plan::entrypoint_of_client;
-    use crate::plan_drift::{plan, seeded, seeks, walks, FROM, KEY_GENERATION, TO};
     use crate::pricing::effective_instant;
     use crate::test_tables::{plan_of, plan_under};
 

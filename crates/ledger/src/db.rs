@@ -29,6 +29,9 @@ use crate::record::{
 };
 use crate::{schema, LedgerError};
 
+#[cfg(test)]
+pub(crate) mod plan_drift;
+
 /// How long a writing connection waits for the write lock while the other holds it. A batch holds it for
 /// milliseconds, and a purge slice, bounded in rows and for bodies in bytes, holds it for a fraction of this, so a
 /// write waits behind one slice at most. The registry waits as long.
@@ -55,9 +58,8 @@ const READER_CACHE_KIB: i64 = 32 * 1024;
 /// The rows an `ANALYZE` visits per index before it skips ahead (SQLite's approximate analysis,
 /// <https://www.sqlite.org/lang_analyze.html> section 5), so the start of a large file scans a bounded slice of each
 /// index rather than the file: the planner needs the ratio between two indexes, which the sample gets right, and the
-/// statements whose plan must hold name their index. Crate-visible, so the seeded plan pass analyzes under the limit
-/// the open uses.
-pub(crate) const ANALYSIS_LIMIT: i64 = 1_000;
+/// statements whose plan must hold name their index.
+const ANALYSIS_LIMIT: i64 = 1_000;
 
 /// The open's `PRAGMA optimize` mask (<https://www.sqlite.org/pragma.html#pragma_optimize>, the mask table):
 /// `0x10000` examines every table, and `0x2` runs `ANALYZE` where a table has no statistics or outgrew them. The
@@ -529,14 +531,6 @@ impl LedgerDb {
     #[doc(hidden)]
     pub fn debug_statistics_generation(&self) -> u64 {
         self.readers.generation.load(Ordering::SeqCst)
-    }
-
-    /// Moves the pooled readers' statistics generation as a refresh that changed `sqlite_stat1` moves it, so statistics
-    /// a test wrote by hand reach each reader at its next read.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    #[doc(hidden)]
-    pub fn debug_bump_statistics_generation(&self) {
-        self.bump_statistics_generation();
     }
 
     /// Caps the writer connection's file at the pages it holds once a vacuum has left none free, so the next insert
@@ -1770,9 +1764,7 @@ fn analyze_at_open(conn: &Connection) -> Result<(), LedgerError> {
 }
 
 /// `sqlite_stat1`'s rows as (`tbl`, `idx`, `stat`), ordered by all three so two reads of the same rows compare equal.
-pub(crate) fn stat1_rows(
-    conn: &Connection,
-) -> rusqlite::Result<Vec<(String, Option<String>, String)>> {
+fn stat1_rows(conn: &Connection) -> rusqlite::Result<Vec<(String, Option<String>, String)>> {
     let mut stmt =
         conn.prepare("SELECT tbl, idx, stat FROM sqlite_stat1 ORDER BY tbl, idx, stat")?;
     let rows = stmt
@@ -1792,7 +1784,7 @@ pub(crate) fn open_temp() -> (LedgerDb, tempfile::TempDir) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan_drift::{seeded, seeks, walks};
+    use crate::db::plan_drift::{seeded, seeks, walks};
     use crate::record::*;
     use phoebis_store::AccountKind;
     use std::future::Future;
@@ -2279,7 +2271,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap();
         write_statistics(&db, 1, 1_000);
-        db.debug_bump_statistics_generation();
+        db.bump_statistics_generation();
         assert!(
             plan(&db)
                 .iter()
@@ -2295,7 +2287,7 @@ mod tests {
             "a reader keeps its loaded statistics until the generation moves: {:?}",
             plan(&db)
         );
-        db.debug_bump_statistics_generation();
+        db.bump_statistics_generation();
         assert!(
             plan(&db)
                 .iter()
@@ -2317,7 +2309,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Arc::new(LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap());
         write_statistics(&db, 1, 1_000);
-        db.debug_bump_statistics_generation();
+        db.bump_statistics_generation();
         assert!(plan(&db)
             .iter()
             .any(|s| s.starts_with("SEARCH requests USING INDEX requests_key")));
@@ -2340,7 +2332,7 @@ mod tests {
         });
         on_taken.recv().unwrap();
         write_statistics(&db, 1_000, 1);
-        db.debug_bump_statistics_generation();
+        db.bump_statistics_generation();
         release.send(()).unwrap();
         let inside = held.join().unwrap();
         assert!(
@@ -2398,7 +2390,7 @@ mod tests {
         // open keep their descriptors, so moving the main file away fails the reopen and nothing else.
         let away = dir.path().join("away.sqlite");
         std::fs::rename(&path, &away).unwrap();
-        db.debug_bump_statistics_generation();
+        db.bump_statistics_generation();
         let failed = db.read_blocking(read_version);
         assert!(
             matches!(
@@ -3095,7 +3087,7 @@ mod tests {
     #[test]
     fn the_landing_stamp_read_keeps_its_plan_under_statistics() {
         let (_dir, db) = seeded();
-        let steps = crate::plan_drift::plan(&db, LANDING_STAMP_SQL, []);
+        let steps = crate::db::plan_drift::plan(&db, LANDING_STAMP_SQL, []);
         assert!(
             seeks(&steps, "requests_landed_at", &[]) && !walks(&steps, &["requests"]),
             "{steps:?}"
