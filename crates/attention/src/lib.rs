@@ -163,7 +163,7 @@ impl Attention {
         for (pool, since) in held {
             // A router that does not answer clears nothing, so the item stands until a read can ask.
             let members = self.router.projections(&pool).await;
-            if members.is_ok_and(|members| members.iter().any(reader::places)) {
+            if members.is_ok_and(|members| members.iter().any(|member| member.obstacle.is_none())) {
                 serving.push((pool, since));
             }
         }
@@ -201,10 +201,11 @@ impl Attention {
         let snapshot = self.router.snapshot();
         let routing_degraded = self.router.writer_status().degraded;
         let blocks = reader::blocks(&accounts);
-        let (polls, at_limit) = self
+        let rows = ledger.as_ref().map_or(&[][..], |l| l.routing.as_slice());
+        let (polls, wall_resets) = self
             .usage
             .as_deref()
-            .map(|usage| reader::usage_reads(usage, &accounts, &blocks))
+            .map(|usage| reader::usage_reads(usage, &accounts, &blocks, rows, now))
             .unwrap_or_default();
         let mut state = self.state.lock().expect(STATE_POISONED);
         reader::conditions(
@@ -224,7 +225,7 @@ impl Attention {
             self.feature_ca.as_ref(),
             &blocks,
             &polls,
-            &at_limit,
+            &wall_resets,
             &keepalive,
             now,
         )

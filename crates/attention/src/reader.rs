@@ -18,9 +18,7 @@ use phoebis_oauth::{
     grant_states, resets_left, Grant, GrantStatus, LimitResets, PollStatus, UsageService,
 };
 use phoebis_routing::term::end_of;
-use phoebis_routing::{
-    feature_ready, shed_cap, AccountProjection, Obstacle, RegistrySnapshot, DAY_MS,
-};
+use phoebis_routing::{feature_ready, shed_cap, Obstacle, RegistrySnapshot, DAY_MS};
 use phoebis_store::{
     AccountExtras, AccountKind, AccountRow, AccountState, Feature, PoolRow, RefreshHistory,
     ResolvedAttempt, Settled, Store, StoreError,
@@ -298,14 +296,6 @@ pub(crate) fn held_pools(state: &ReaderState) -> Vec<(String, i64)> {
         .iter()
         .map(|(pool, held)| (pool.clone(), held.since))
         .collect()
-}
-
-/// Whether the router would place a request on the member, the reading that the pools route words `eligible`.
-pub(crate) fn places(member: &AccountProjection) -> bool {
-    matches!(
-        member.obstacle,
-        None | Some(Obstacle::Attempted | Obstacle::Credits { .. })
-    )
 }
 
 /// One client version refused for drift since the process started. A cleared version keeps its record, so its series
@@ -632,54 +622,65 @@ pub(crate) struct ResetFacts {
 }
 
 /// Each asked account's stored block, parsed once per read for the reset-ending item and the wall's join both.
-pub(crate) fn blocks(
-    accounts: &[(AccountRow, AccountExtras)],
-) -> HashMap<&str, (&AccountRow, LimitResets)> {
+pub(crate) fn blocks(accounts: &[(AccountRow, AccountExtras)]) -> HashMap<&str, LimitResets> {
     accounts
         .iter()
         .filter_map(|(account, extras)| {
             let block = asked(account, extras)
                 .then(|| LimitResets::stored(extras))
                 .flatten()?;
-            Some((account.id.as_str(), (account, block)))
+            Some((account.id.as_str(), block))
         })
         .collect()
 }
 
-/// The usage service's reads of one pass by account id: each polled account's poll status, and the windows at their
-/// limit of each account in `blocks`, which a holding `wall_reached` joins. An account the service answers nothing for
-/// has no entry.
+/// The usage service's reads of one pass by account id: each polled account's poll status, and the wall's `reset` of
+/// each account that a `wall_reached` row of `rows` names, joined from its block in `blocks` and the windows the
+/// service reads at their limit for it. An account the service answers nothing for has no entry, and neither has one
+/// whose wall offers no reset.
 pub(crate) fn usage_reads<'a>(
     usage: &UsageService,
     accounts: &'a [(AccountRow, AccountExtras)],
-    blocks: &HashMap<&'a str, (&'a AccountRow, LimitResets)>,
+    blocks: &HashMap<&str, LimitResets>,
+    rows: &[RoutingCondition],
+    now: i64,
 ) -> (
     HashMap<&'a str, PollStatus>,
-    HashMap<&'a str, BTreeSet<String>>,
+    HashMap<&'a str, serde_json::Value>,
 ) {
     let polls = accounts
         .iter()
         .filter(|(account, _)| polled(account.kind, account.state))
         .filter_map(|(account, _)| Some((account.id.as_str(), usage.poll_status(&account.id)?)))
         .collect();
-    let at_limit = blocks
+    let walled: HashSet<&str> = rows
         .iter()
-        .filter_map(|(&id, (account, _))| Some((id, usage.windows_at_limit_for(account)?)))
+        .filter(|row| row.kind == RoutingKind::WallReached)
+        .map(|row| row.subject_id.as_str())
         .collect();
-    (polls, at_limit)
+    let wall_resets = accounts
+        .iter()
+        .filter(|(account, _)| walled.contains(account.id.as_str()))
+        .filter_map(|(account, _)| {
+            let id = account.id.as_str();
+            let reset = wall_reset(blocks.get(id)?, &usage.windows_at_limit_for(account)?, now)?;
+            Some((id, reset))
+        })
+        .collect();
+    (polls, wall_resets)
 }
 
 /// Every condition the router can tell about now: a series for every subject the kind applies to, holding or clear, so
 /// a cleared condition reads 0 on the scrape rather than vanishing. The metrics listener and the admin route read this
 /// one function, so a scrape and the dashboard never disagree. The caller reads the registry's `accounts` with their
 /// `refresh_facts` and their extras, the parked rows, the router's `snapshot` and writer flag, the usage service's
-/// `polls` and `at_limit` and the `serving` pools before it takes the reader's state, and a read that fails fails the
-/// whole answer, since a series answered without its evidence could clear a real alarm. `accounts` pairs each account
-/// with those extras, whose stored limit resets `limit_reset_ending` and the wall's `reset` read and whose state
-/// instants date the two account states and the `feature_account_unavailable` of an account that is not ready,
+/// `polls` and `wall_resets` and the `serving` pools before it takes the reader's state, and a read that fails fails
+/// the whole answer, since a series answered without its evidence could clear a real alarm. `accounts` pairs each
+/// account with those extras, whose stored limit resets `limit_reset_ending` and the wall's `reset` read and whose
+/// state instants date the two account states and the `feature_account_unavailable` of an account that is not ready,
 /// `blocks` holds those resets parsed, and `resets` carries the warning's days. `serving` names each held pool, with
 /// the `since` that its entry carried, where the router read a member eligible, and the pass clears each whose entry
-/// still carries it. `polls` and `at_limit` are empty where no usage service is built.
+/// still carries it. `polls` and `wall_resets` are empty where no usage service is built.
 /// `ledger` carries the parked rows, the fold's routing conditions and, by pool and key, the expiries between turns of
 /// the 24 whole hours before the current hour and the current hour so far. It is `None` where no ledger is built, and
 /// none of `ledger_record_parked`, `meter_drift`, the four routing conditions (`wall_reached`, `destination_spent`,
@@ -703,9 +704,9 @@ pub(crate) fn conditions(
     unpriced: &[UnpricedModel],
     pairs: Option<&[PairFacts]>,
     feature_ca: Option<&FeatureCaFacts>,
-    blocks: &HashMap<&str, (&AccountRow, LimitResets)>,
+    blocks: &HashMap<&str, LimitResets>,
     polls: &HashMap<&str, PollStatus>,
-    at_limit: &HashMap<&str, BTreeSet<String>>,
+    wall_resets: &HashMap<&str, serde_json::Value>,
     keepalive: &EngineStanding,
     now: i64,
 ) -> Result<Vec<Condition>, AttentionError> {
@@ -966,7 +967,7 @@ pub(crate) fn conditions(
         if polled(account.kind, account.state) {
             // A series from before the account's first poll status exists, as after a restart, reading 0.
             let status = polls.get(account.id.as_str());
-            let backoff_since = status.as_ref().and_then(|s| s.backoff_since);
+            let backoff_since = status.and_then(|s| s.backoff_since);
             let holds =
                 backoff_since.is_some_and(|since| since <= now - BACKOFF_ATTENTION_AFTER_MS);
             out.push(condition(
@@ -976,14 +977,14 @@ pub(crate) fn conditions(
                 json!({
                     "account": account.id,
                     "backoff_since": backoff_since,
-                    "next_attempt_at": status.as_ref().and_then(|s| s.next_attempt_at),
-                    "rate_limited_in_a_row": status.as_ref().map(|s| s.rate_limited_in_a_row),
+                    "next_attempt_at": status.and_then(|s| s.next_attempt_at),
+                    "rate_limited_in_a_row": status.map(|s| s.rate_limited_in_a_row),
                 }),
             ));
             if asked(account, extras) {
                 let (since, detail) = reset_ending(
                     &account.id,
-                    blocks.get(account.id.as_str()).map(|(_, block)| block),
+                    blocks.get(account.id.as_str()),
                     resets.warning_days,
                     now,
                 );
@@ -1012,7 +1013,11 @@ pub(crate) fn conditions(
     }
     if let Some(rows) = ledger.map(|l| l.routing.as_slice()) {
         out.extend(routing_conditions(
-            snapshot, &pools_of, accounts, rows, blocks, at_limit, now,
+            snapshot,
+            &pools_of,
+            accounts,
+            rows,
+            wall_resets,
         ));
     }
     // `bus_gaps` counts since the start, so the item reads the last gap's instant: on the counter alone it would
@@ -1122,18 +1127,16 @@ fn reset_ending(
 /// spent window. A row whose pool the snapshot holds gains `setting_values`, that pool's value of each setting the
 /// row's `setting` names, since the ledger reads no registry. A `wall_reached` or a `destination_spent` row that names
 /// no pool takes the values of the pool its account sits in at the read, where the account sits in exactly one pool
-/// that the registry holds. A holding `wall_reached` of an account the registry holds gains `reset` from the account's
-/// stored limit resets and the windows that `at_limit` reads at their limit for it. Both are joined at each read.
-/// A subject the registry no longer holds keeps its row's condition, labeled by its id and opening nothing, until
-/// the fold no longer writes the row.
+/// that the registry holds. A holding `wall_reached` of an account the registry holds gains `reset`, its entry in
+/// `wall_resets`, from the account's stored limit resets and the windows the usage service reads at their limit for it.
+/// Both are joined at each read. A subject the registry no longer holds keeps its row's condition, labeled by its id
+/// and opening nothing, until the fold no longer writes the row.
 fn routing_conditions(
     snapshot: &RegistrySnapshot,
     pools_of: &HashMap<String, Vec<String>>,
     accounts: &[(AccountRow, AccountExtras)],
     rows: &[RoutingCondition],
-    blocks: &HashMap<&str, (&AccountRow, LimitResets)>,
-    at_limit: &HashMap<&str, BTreeSet<String>>,
-    now: i64,
+    wall_resets: &HashMap<&str, serde_json::Value>,
 ) -> Vec<Condition> {
     // The first row per kind and subject answers, as a scan in order finds it.
     let mut by_subject: HashMap<(RoutingKind, &str), &RoutingCondition> = HashMap::new();
@@ -1267,11 +1270,8 @@ fn routing_conditions(
             if *kind == Kind::WallReached && held.is_some() {
                 // Joined at each read, as `setting_values` is: the fold writes the wall once an hour, so a member
                 // written there would offer a reset for up to an hour after it was used.
-                let reset = blocks.get(account_id.as_str()).and_then(|(_, block)| {
-                    wall_reset(block, at_limit.get(account_id.as_str())?, now)
-                });
-                if let Some(reset) = reset {
-                    detail["reset"] = reset;
+                if let Some(reset) = wall_resets.get(account_id.as_str()) {
+                    detail["reset"] = reset.clone();
                 }
             }
             out.push(account_condition(
