@@ -746,9 +746,13 @@ fn a_registry_a_newer_build_wrote_fails_check_config_naming_the_path_and_both_ve
     let config = config_file(dir.path(), "newer-registry", "");
     let registry = dir.path().join("router.sqlite");
     let key = StorageKey::from_file(&dir.path().join("storage.key")).unwrap();
-    Store::open(&registry, &key, wall())
+    drop(Store::open(&registry, &key, wall()).unwrap());
+    rusqlite::Connection::open(&registry)
         .unwrap()
-        .debug_set_schema_version(99)
+        .execute(
+            "UPDATE meta SET value = '99' WHERE key = 'schema_version'",
+            [],
+        )
         .unwrap();
     let out = check_config(&mut phoebis(), &config);
     assert_eq!(out.status.code(), Some(1), "{}", printed(&out));

@@ -930,17 +930,6 @@ impl Store {
         self.hooks.loads.fetch_add(1, Ordering::SeqCst);
         park_on(&self.hooks.load_hold);
     }
-
-    /// Stamps `meta.schema_version`, so a test can stand for a registry a newer build wrote.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    #[doc(hidden)]
-    pub fn debug_set_schema_version(&self, version: u32) -> Result<(), StoreError> {
-        self.conn.lock().expect(LOCK_POISONED).execute(
-            "UPDATE meta SET value = ?1 WHERE key = 'schema_version'",
-            params![version.to_string()],
-        )?;
-        Ok(())
-    }
 }
 
 /// Fails the call once a test armed `flag`, disarming it.
