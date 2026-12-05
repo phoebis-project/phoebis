@@ -69,11 +69,6 @@ export const hitUnderReason = (r: Pick<RequestLog, 'usage'>): boolean => {
   return u.cacheRead > 0 && 100 * u.cacheRead >= REASON_HIT_PERCENT * (u.cacheRead + u.cacheWrite5m + u.cacheWrite1h + u.input);
 };
 
-/** The words that the relay files itself as a cache miss reason, which name no diagnosed fault. */
-const RELAY_REASONS: readonly CacheMissReason[] = ['none', 'not_requested', 'not_returned', 'pending'];
-/** Whether a reason is one of `RELAY_REASONS`. */
-export const relayReason = (reason: CacheMissReason): boolean => RELAY_REASONS.includes(reason);
-
 /**
  * Whether a turn found its cache expired: its body carried a cache marker, and its serving attempt stored a usage
  * report, found the pin's entry past its lifetime and read under half the size the pin's last report left on that

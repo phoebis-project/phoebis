@@ -53,6 +53,11 @@ export function missReasonOrder(groups: readonly { cacheMissReasons: Record<Cach
 /** The `*_changed` reasons are the diagnosed divergences, each naming the part of the prompt the prefix broke at. */
 export const isDivergence = (reason: CacheMissReason) => reason.endsWith('_changed');
 
+/** The words that the relay files itself as a cache miss reason, which name no diagnosed fault. */
+const RELAY_REASONS: readonly CacheMissReason[] = ['none', 'not_requested', 'not_returned', 'pending'];
+/** Whether a reason is one of `RELAY_REASONS`. */
+export const relayReason = (reason: CacheMissReason): boolean => RELAY_REASONS.includes(reason);
+
 export const WASTED_PROBE_REASONS: WastedProbeReason[] = ['cold_return', 'evicted', 'expired', 'horizon', 'idle_limit', 'parked_limit', 'released', 'replaced', 'session_ended'];
 
 export const WASTED_PROBE_LABEL: Record<WastedProbeReason, string> = {
