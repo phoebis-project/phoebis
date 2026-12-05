@@ -26943,6 +26943,27 @@ await forView('/sessions', async () => {
   });
 });
 await forView('/sessions', async () => {
+  // The recipes read can trail the sessions read by a poll, so the summary can still name an agent whose line has
+  // ended at the idle limit. This answer ends both lines of the laptop session `c64358b5` (`sessionSpec[7]` in
+  // `web/src/mock/operations.ts`), main's and e90b's, at the idle limit, while its summary names e90b. An ended line
+  // keeps no prompt, so the Cache cell claims no recipe state and reads the dash.
+  const ROW_ID = 'c64358b5-b04f-4047-baf2-5e86716ea490';
+  const { listKeepaliveRecipes } = api;
+  api.listKeepaliveRecipes = async (...args) => (await listKeepaliveRecipes.apply(api, args)).map((r) => (r.sessionId === ROW_ID ? { ...r, cause: 'idle_limit', state: 'ended' } : r));
+  const row = (await api.listSessions()).find((s) => !s.historical && s.sessionId === ROW_ID);
+  const page = await mount('/sessions');
+  const sub = sessionCell(page, row === undefined ? null : page.container.querySelector(`[id="${sessionRowId(row)}"]`), 'Cache')?.querySelector('.sub');
+  const word = sub?.textContent?.trim() ?? null;
+  const muted = sub?.classList.contains('muted') === true;
+  page.unmount();
+  api.listKeepaliveRecipes = listKeepaliveRecipes;
+  results.push({
+    name: '/sessions a row whose summary names an agent while each listed line ended at the idle limit claims no recipe state',
+    ok: row?.keepalive.agentId === 'e90b' && word === '-' && muted,
+    missing: [`summary agent ${row?.keepalive.agentId ?? 'none'}`, `${word ?? 'no Cache cell word on the c64358b5 row'}${muted ? ' muted' : ''}`],
+  });
+});
+await forView('/sessions', async () => {
   // The story's registered session (the row that `web/src/mock/operations.ts` pushes behind `sessionSpec`) holds no
   // line, and no request of the seed carries its id, so its row reads no last request, no spend and no agent's
   // requests.

@@ -678,6 +678,12 @@ test('a paused usage-based seat that the form adds is no destination', () => {
   assert.deepEqual(addedSeat({ routingEnabled: false, status: 'paused' }), [0, 'no_runway']);
 });
 
+test('a usage-based seat that the form adds with its routing on and a flag on its status is no destination', () => {
+  // The router leaves a flagged account out ahead of each fit, as it leaves a paused one, so neither a nor t has a
+  // sibling to move to.
+  assert.deepEqual(addedSeat({ routingEnabled: true, status: 'reauth_required' }), [0, 'no_runway']);
+});
+
 test('a usage-based seat that the form adds with its routing on and no flag is a destination', () => {
   // a's 3 points an hour cover the target of 2.5, the cap's half of the 5, and its mark leaves t's 2 on hot.
   assert.deepEqual(addedSeat({ routingEnabled: true, status: 'ready' }), [1, null]);
@@ -857,6 +863,18 @@ test("a slowed member's stretch round reads its horizon off the served horizon l
   const ending = { ...base, canceled: true, subscription: { endsAt: ends, trialEndsAt: null }, windows: [{ ...base.windows[0], horizon: ends }, base.windows[1]] };
   const preview = previewOf(pool([ending], { slowDown: true }), [ending], [], NOW);
   assert.deepEqual(preview.hot.map((h) => [h.label, h.horizon, h.excess.toFixed(4)]), [['ending', NOW + 90 * MINUTE, '0.0400']]);
+});
+
+test('a raised stretch threshold over a stored figure at the 5-hour ceiling names no 5-hour window as the closest', () => {
+  // The form's 45 minutes stand above the stored 30, and the 5-hour window opened two hours ago, past the hold of an
+  // hour. The stored figure of 90 % stands at the 5-hour ceiling of 90, so no 5-hour round fires. That figure reads at
+  // the stored instant and the form's threshold sets an earlier one, so it names no room to the 5-hour ceiling either,
+  // though it stands nearer that ceiling than the 7-day window's 40 % five hours out stands to the weekly ceiling of 90.
+  // cool's 7-day 20 % leaves more room than that.
+  const slow = stretched('slow', 0.97, 0.9);
+  const calm = { ...cool, slowDown: null };
+  const p = previewOf(pool([slow, calm], { slowDown: true, slowDownStretchSeconds: 2_700 }), [slow, calm], [], NOW);
+  assert.deepEqual(p.closest, { horizon: NOW + 5 * HOUR, label: 'slow', projection: 0.4, window: '7d' });
 });
 
 test('a slow-down that the form turns on over a pool saved without it names a member over the 5-hour ceiling as not known and marks nothing', () => {
