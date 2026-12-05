@@ -284,11 +284,12 @@ pub struct CooldownRow {
     pub window: String,
     pub source_request_id: Option<String>,
     pub incarnation: u64,
-    /// The spend share that a credits reading must come under to lift the row, on an account row of a usage-based seat:
-    /// the share that the refusal's response named, 1.0 where it named none, and for a row of the window `retry_after`
-    /// or of a plan window the share that the router held when it dated the row, 1.0 where it held none. A plan
-    /// window's rate-limit row keeps that share, and no lift reads it, since such a row lifts on a credits reading with
-    /// room. `None` on each other row.
+    /// The spend share that a credits reading must come under to lift the row, on the account row and the model rows of
+    /// a usage-based seat: the share that the refusal's response named, 1.0 where it named none, and for a row of the
+    /// window `retry_after` or of a plan window the share that the router held when it dated the row, 1.0 where it held
+    /// none. Of the refusals that meet the row while it stands, the row keeps the higher share, and a refusal behind
+    /// its deadline brings its own. A plan window's rate-limit row keeps that share, and no lift reads it, since such a
+    /// row lifts on a credits reading with room. `None` on each other row.
     pub spend_share: Option<f64>,
 }
 
@@ -1296,7 +1297,10 @@ fn upsert_cooldown_on(conn: &Connection, row: &CooldownRow) -> Result<(), StoreE
     conn.prepare_cached("INSERT INTO cooldowns (account_id, scope, until, set_at, reason, window, source_request_id, incarnation, spend_share) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
          ON CONFLICT(account_id, scope) DO UPDATE SET \
            set_at = MAX(cooldowns.set_at, excluded.set_at), \
-           spend_share = CASE WHEN excluded.set_at > cooldowns.set_at THEN excluded.spend_share ELSE cooldowns.spend_share END, \
+           spend_share = CASE WHEN cooldowns.until <= excluded.set_at THEN excluded.spend_share \
+                              WHEN cooldowns.spend_share IS NULL THEN excluded.spend_share \
+                              WHEN excluded.spend_share IS NULL THEN cooldowns.spend_share \
+                              ELSE MAX(cooldowns.spend_share, excluded.spend_share) END, \
            reason = CASE WHEN excluded.until > cooldowns.until THEN excluded.reason ELSE cooldowns.reason END, \
            window = CASE WHEN excluded.until > cooldowns.until THEN excluded.window ELSE cooldowns.window END, \
            source_request_id = CASE WHEN excluded.until > cooldowns.until THEN excluded.source_request_id ELSE cooldowns.source_request_id END, \

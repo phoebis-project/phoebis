@@ -3629,7 +3629,9 @@ impl Relay {
                                     &account_id,
                                     &canonical_model,
                                     cooldown,
-                                    refused_share,
+                                    // The head of a committed stream is its 200 head, from before the refusal, so it
+                                    // names no share of the refusal.
+                                    None,
                                     mark.map(|(state, cause)| (state, cause, None)),
                                     pin,
                                     &request_id,
@@ -3707,7 +3709,9 @@ impl Relay {
             &ctx.account.id,
             &ctx.admitted.identity.canonical_model,
             cooldown,
-            refused_share,
+            // The head of a held stream whose first event is the rate limit is its 200 head, from before the refusal,
+            // so it names no share of the refusal.
+            refused_share.filter(|_| !rate_limit_event),
             mark.map(marked),
             hands_pin.then(|| ctx.selection.pin.clone()).flatten(),
             &ctx.admitted.trace.request_id,

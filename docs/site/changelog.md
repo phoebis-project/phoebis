@@ -271,6 +271,10 @@ the first release, 0.1.0.
   series. The releases 0.1.0 and 0.2.0 held the exhausted item until a request of the pool succeeded. At 16 holding
   versions they gave the next refused version an item and a series of its own and took the version that had held longest
   off the list, so a query or an alert on one version's series reads a seventeenth version under `other`.
+- A seat's model rate-limit cooldown lifts by the rule of its account cooldown, and a seat's cooldown keeps the highest
+  share that a refusal brought while it stands. The releases 0.1.0 and 0.2.0 lifted a seat's model rate-limit cooldown
+  at the first credits reading with room and kept the share of the refusal that was reported last. 0.2.0 took the share
+  of a stream's head for a rate limit inside that stream.
 
 ## 0.2.0
 

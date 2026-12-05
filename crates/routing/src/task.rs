@@ -4257,13 +4257,15 @@ impl Task {
                 row.set_at = (self.clock)();
                 row.incarnation = incarnation;
                 row.scope = self.state.canonical_scope(&row.scope);
-                // A seat's row keeps the line that a later spend reading must come under to lift it. A refusal at the
-                // cap keeps the share that its own response named, 1.0 where it named none, since the seat stood at
-                // its cap, so a poll that landed between the refusal and this instant does not lower it. A
-                // `Retry-After` alone names no cap, so the row keeps the share the state reads and lifts on a raised
-                // cap or a reset inside the wait. A plan window's row keeps the state's share too, and any reading
-                // with room lifts it.
-                row.spend_share = if row.scope == CooldownScope::Account {
+                // A seat's account row and its model rows keep the line that a later spend reading must come under to
+                // lift them. A refusal at the cap keeps the share that its own response named, 1.0 where it named
+                // none, since the seat stood at its cap, so a poll that landed between the refusal and this instant
+                // does not lower it. A `Retry-After` alone names no cap, so the row keeps the share the state reads
+                // and lifts on a raised cap or a reset inside the wait. A plan window's row keeps the state's share
+                // too, and any reading with room lifts it.
+                let keeps_share =
+                    matches!(row.scope, CooldownScope::Account | CooldownScope::Model(_));
+                row.spend_share = if keeps_share {
                     self.state
                         .spend_window(&self.snapshot(), &account_id, row.set_at)
                         .map(|window| {
@@ -4390,7 +4392,8 @@ impl Task {
                 // window, and a model's rate limit, which on an OAuth account (the only kind the poll reads) is its
                 // week's. The fast lane's rate limit and a model rejection stay, since the reading measures neither.
                 // A spend does not fall inside its window, so on a usage-based seat a share under the one held at the
-                // refusal is the first reading that shows room again.
+                // refusal is the first reading that shows room again. A seat's model row takes its account row's two
+                // rules: with room where it names a plan window, else only under its kept share.
                 let now = (self.clock)();
                 let mut lifted: Vec<CooldownScope> = self
                     .state
@@ -4398,7 +4401,14 @@ impl Task {
                     .filter(|row| observed_at > row.set_at)
                     .filter(|row| match row.scope {
                         CooldownScope::FastCredits => true,
-                        CooldownScope::Model(_) => row.reason == RATE_LIMIT_REASON,
+                        CooldownScope::Model(_) => {
+                            row.reason == RATE_LIMIT_REASON
+                                && (!snapshot.usage_based(&account_id)
+                                    || is_plan_window(&row.window)
+                                    || seat_share.is_some_and(|share| {
+                                        share < row.spend_share.unwrap_or(1.0)
+                                    }))
+                        }
                         CooldownScope::Account => {
                             (row.reason == RATE_LIMIT_REASON && is_plan_window(&row.window))
                                 || seat_share

@@ -2259,8 +2259,9 @@ impl RoutingState {
     }
 
     /// The later deadline always wins, as in the store, and `set_at` advances on its own whenever the
-    /// incoming rejection is the newer one. The spend share goes with `set_at`, so the row keeps the share of the
-    /// rejection whose `set_at` it keeps. True when either moved, which is what puts the row on the writer.
+    /// incoming rejection is the newer one. The row keeps the higher of the two spend shares while it stands, since a
+    /// spend does not fall inside its window. A row past its deadline takes the incoming share. True when the
+    /// deadline, `set_at` or the share moved, which is what puts the row on the writer.
     pub fn record_cooldown(&mut self, mut row: CooldownRow) -> bool {
         row.scope = self.canonical_scope(&row.scope);
         let key = (row.account_id.clone(), row.scope.clone());
@@ -2273,17 +2274,19 @@ impl RoutingState {
         // taken between the two rejections clears a row the upstream had just set again.
         let later_deadline = row.until > current.until;
         let later_rejection = row.set_at > current.set_at;
-        let (set_at, spend_share) = if later_rejection {
-            (row.set_at, row.spend_share)
-        } else {
-            (current.set_at, current.spend_share)
+        let set_at = current.set_at.max(row.set_at);
+        let spend_share = match (current.spend_share, row.spend_share) {
+            _ if current.until <= row.set_at => row.spend_share,
+            (Some(standing), Some(incoming)) => Some(standing.max(incoming)),
+            (standing, incoming) => standing.or(incoming),
         };
+        let share_moved = spend_share != current.spend_share;
         if later_deadline {
             *current = row;
         }
         current.set_at = set_at;
         current.spend_share = spend_share;
-        later_deadline || later_rejection
+        later_deadline || later_rejection || share_moved
     }
 
     /// The row held under `account_id` and `scope`, live or past its deadline. The map keys a row by its canonical

@@ -200,7 +200,7 @@ fn a_cooldown_records_when_it_was_set_and_the_winning_deadline_brings_its_own() 
     assert_eq!(
         (row.until, row.set_at, row.spend_share),
         (10_000, 2_000, Some(0.6)),
-        "the deadline that lost leaves the standing one in place, dated by the newer rejection, whose share it keeps"
+        "the deadline that lost leaves the standing one in place, dated by the newer rejection, with the higher share"
     );
     let mut longer = cooldown("a", "account", 20_000);
     longer.set_at = 3_000;
@@ -228,6 +228,48 @@ fn a_repeat_rejection_advances_the_set_time_under_the_standing_deadline() {
         (row.until, row.set_at),
         (10_000, 2_000),
         "the deadline stands and the row dates the latest rejection behind it"
+    );
+}
+
+#[test]
+fn a_cooldown_written_twice_keeps_the_higher_share_where_the_later_write_names_the_lower_one() {
+    let store = store_with(&["a"]);
+    let mut first = cooldown("a", "account", 10_000);
+    first.set_at = 1_000;
+    first.spend_share = Some(0.9);
+    store.upsert_cooldown(&first).unwrap();
+    let mut lower = cooldown("a", "account", 10_000);
+    lower.set_at = 2_000;
+    lower.spend_share = Some(0.6);
+    store.upsert_cooldown(&lower).unwrap();
+    assert_eq!(
+        store.load_routing().unwrap().cooldowns.pop().unwrap().spend_share,
+        Some(0.9),
+        "the later write names the lower share under the standing deadline, and the row keeps the higher one"
+    );
+}
+
+#[test]
+fn a_cooldown_written_behind_its_standing_rows_deadline_takes_the_new_share() {
+    let store = store_with(&["a"]);
+    let mut first = cooldown("a", "account", 10_000);
+    first.set_at = 1_000;
+    first.spend_share = Some(1.0);
+    store.upsert_cooldown(&first).unwrap();
+    let mut again = cooldown("a", "account", 20_000);
+    again.set_at = 12_000;
+    again.spend_share = Some(0.3);
+    store.upsert_cooldown(&again).unwrap();
+    assert_eq!(
+        store
+            .load_routing()
+            .unwrap()
+            .cooldowns
+            .pop()
+            .unwrap()
+            .spend_share,
+        Some(0.3),
+        "the standing row ended ahead of the write, which brings its own share"
     );
 }
 

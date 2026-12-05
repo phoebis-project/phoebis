@@ -1471,7 +1471,10 @@ the share. The account view reads the same lapse from the router wherever the ro
 credits read follows the same expiry: past the reset `org_spend_cap_reached` refuses none of the seat's fast requests,
 while the poll's own reason and a disabled flag still do. A `429` of the seat cools it as a whole under the window and
 until the reset that the response names, and the cooldown keeps the spend share that the response names in
-`anthropic-ratelimit-unified-overage-utilization`, 1.0 where it names none. A cooldown that a `Retry-After` alone timed,
+`anthropic-ratelimit-unified-overage-utilization`, 1.0 where it names none. A rate limit that arrives inside a stream
+names none, since the stream's head came ahead of the refusal. Where a second refusal arrives while the cooldown stands,
+the cooldown keeps the higher of the two shares, and a refusal behind the cooldown's end brings its own. A model's
+rate-limit cooldown of the seat keeps a share and lifts by the same rules. A cooldown that a `Retry-After` alone timed,
 or that names a plan window, keeps the share that the router held at the refusal, 1.0 where it held none. A poll's spend
 reading taken after the refusal that names a lower share lifts the cooldown, since a spend does not fall inside its
 window, as long as the reading has room: a share under one, no reason of its own and no disabled flag. A reading at or

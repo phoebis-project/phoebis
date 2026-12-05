@@ -721,6 +721,121 @@ async fn a_post_commit_cooldown_is_measured_from_the_error_events_arrival() {
     up.shutdown().await;
 }
 
+/// A usage-based seat's 200 head that names a spend share of 0.5 and a claim that is neither a plan window nor a retry
+/// wait: a cooldown under such a claim takes the share of its refusal, not the share that the router holds.
+fn seat_stream_head() -> Vec<(String, String)> {
+    vec![
+        (
+            "anthropic-ratelimit-unified-5h-status".into(),
+            "allowed".into(),
+        ),
+        (
+            "anthropic-ratelimit-unified-overage-utilization".into(),
+            "0.5".into(),
+        ),
+        (
+            "anthropic-ratelimit-unified-representative-claim".into(),
+            "overage".into(),
+        ),
+    ]
+}
+
+/// Classes the account `a` as a usage-based seat in the router's snapshot.
+async fn usage_based_seat(h: &Harness) {
+    h.store
+        .set_profile(
+            "a",
+            r#"{"organization":{"rate_limit_tier":"default_claude_zero"}}"#,
+            &phoebis_store::SubscriptionRow {
+                tier: Some("default_claude_zero".into()),
+                ..phoebis_store::SubscriptionRow::default()
+            },
+        )
+        .unwrap();
+    h.router.reload().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_rate_limit_inside_a_committed_stream_on_a_seat_keeps_a_share_of_one() {
+    let up = FakeUpstream::start(vec![]).await;
+    up.add_credential_rule(
+        A,
+        "/v1/messages",
+        Respond::Sse {
+            status: 200,
+            headers: seat_stream_head(),
+            events: vec![message_start(), rate_limit_error()],
+            delay_between: Duration::ZERO,
+        },
+    );
+    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
+    usage_based_seat(&h).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert!(
+        collect(resp).await.contains("rate_limit_error"),
+        "the stream committed ahead of the rate limit"
+    );
+    assert_eq!(
+        first_cooldown(&h).await.spend_share,
+        Some(1.0),
+        "the stream's 200 head came ahead of the refusal and names no share of it"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_rate_limit_as_the_first_event_of_a_held_stream_on_a_seat_keeps_a_share_of_one() {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Sse {
+            status: 200,
+            headers: vec![],
+            events: vec![message_start(), ev("message_stop", "{}")],
+            delay_between: Duration::ZERO,
+        },
+    }])
+    .await;
+    up.add_credential_rule(
+        A,
+        "/v1/messages",
+        Respond::Sse {
+            status: 200,
+            headers: seat_stream_head(),
+            events: vec![rate_limit_error()],
+            delay_between: Duration::ZERO,
+        },
+    );
+    let h = harness(
+        &up,
+        &[oauth("a", A, 0), oauth("b", B, 1)],
+        PoolSpec::default(),
+    )
+    .await;
+    usage_based_seat(&h).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome(&resp).account_id,
+        "b",
+        "the rate limit came ahead of the commit, so the request moved on"
+    );
+    assert_eq!(
+        first_cooldown(&h).await.spend_share,
+        Some(1.0),
+        "the stream's 200 head came ahead of the refusal and names no share of it"
+    );
+    up.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_pre_write_retry_adds_one_submission_and_every_account_is_dialled_once() {
     let up = FakeUpstream::start(vec![Rule {

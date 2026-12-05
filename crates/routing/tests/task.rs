@@ -7101,8 +7101,8 @@ async fn a_seat_refused_with_no_share_held_lifts_under_one() {
     );
 }
 
-/// The clock moves between the two refusals, since the router dates each by its own clock and a refusal at the
-/// standing instant moves nothing.
+/// The clock moves between the two refusals, since the router dates each by its own clock. The second names the
+/// higher share, which the row takes under the standing deadline at a later instant or at the same one.
 #[tokio::test]
 async fn a_reading_between_the_shares_of_two_refusals_lifts_the_seats_row() {
     let store = seeded_oauth(&["a"]);
@@ -7228,6 +7228,129 @@ async fn a_seats_row_with_no_stored_share_lifts_under_one() {
     assert_eq!(
         next_cleared(&mut events).await,
         (CooldownScope::Account, "recovered")
+    );
+}
+
+#[tokio::test]
+async fn a_seats_model_cooldown_that_a_retry_wait_alone_timed_stays_at_an_equal_share_and_lifts_under_a_lower_one(
+) {
+    let store = seeded_oauth(&["a"]);
+    usage_based_seat(&store, "a");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    handle.report(credits_at(true, None, Some(80.0), 500)).await;
+    handle
+        .report(cooled(
+            "a",
+            "model:claude-opus-5",
+            1_000 + 30_000,
+            "rate_limit",
+            "retry_after",
+        ))
+        .await;
+    assert_eq!(cooled_scopes(&handle).await, ["model:claude-opus-5"]);
+    handle
+        .report(credits_at(true, None, Some(80.0), 2_000))
+        .await;
+    assert_eq!(
+        cooled_scopes(&handle).await,
+        ["model:claude-opus-5"],
+        "a reading at the share the seat stood at leaves the row"
+    );
+    handle
+        .report(credits_at(true, None, Some(70.0), 3_000))
+        .await;
+    assert_eq!(
+        cooled_scopes(&handle).await,
+        Vec::<String>::new(),
+        "a reading under that share lifts the row"
+    );
+}
+
+#[tokio::test]
+async fn a_seats_model_cooldown_stays_at_a_credits_reading_that_names_no_utilization() {
+    let store = seeded_oauth(&["a"]);
+    usage_based_seat(&store, "a");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    handle
+        .report(cooled(
+            "a",
+            "model:claude-opus-5",
+            1_000 + 30_000,
+            "rate_limit",
+            "retry_after",
+        ))
+        .await;
+    assert_eq!(cooled_scopes(&handle).await, ["model:claude-opus-5"]);
+    handle.report(credits_at(true, None, None, 2_000)).await;
+    assert_eq!(
+        cooled_scopes(&handle).await,
+        ["model:claude-opus-5"],
+        "a reading with room that names no share shows no share under the row's"
+    );
+}
+
+#[tokio::test]
+async fn of_two_refusals_the_cooldown_keeps_the_higher_share_where_the_lower_ones_report_lands_last(
+) {
+    let store = seeded_oauth(&["a"]);
+    usage_based_seat(&store, "a");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    handle
+        .report(seat_refused(1_000 + 5 * HOUR, Some(0.9)))
+        .await;
+    assert_eq!(cooled_scopes(&handle).await, ["account"]);
+    now.store(2_000, Ordering::SeqCst);
+    handle
+        .report(seat_refused(1_000 + 5 * HOUR, Some(0.6)))
+        .await;
+    assert_eq!(
+        handle.cooldowns().await.unwrap()[0].spend_share,
+        Some(0.9),
+        "the later report names the lower share, and the row keeps the higher one"
+    );
+}
+
+#[tokio::test]
+async fn a_seat_refused_again_behind_its_cooldowns_end_keeps_the_new_refusals_share() {
+    let store = seeded_oauth(&["a"]);
+    usage_based_seat(&store, "a");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    handle.report(seat_refused(1_000 + HOUR, Some(1.0))).await;
+    // Read before the clock moves, so the purge's first tick runs while the row is live and leaves it.
+    assert_eq!(cooled_scopes(&handle).await, ["account"]);
+    now.store(1_000 + 2 * HOUR, Ordering::SeqCst);
+    handle
+        .report(seat_refused(1_000 + 7 * HOUR, Some(0.3)))
+        .await;
+    assert_eq!(
+        handle.cooldowns().await.unwrap()[0].spend_share,
+        Some(0.3),
+        "the standing row ended ahead of the second refusal, which brings its own share"
+    );
+}
+
+#[tokio::test]
+async fn two_refusals_at_one_instant_write_the_higher_share_to_the_store() {
+    let store = seeded_oauth(&["a"]);
+    usage_based_seat(&store, "a");
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    handle
+        .report(seat_refused(1_000 + 5 * HOUR, Some(0.6)))
+        .await;
+    assert_eq!(cooled_scopes(&handle).await, ["account"]);
+    handle
+        .report(seat_refused(1_000 + 5 * HOUR, Some(0.9)))
+        .await;
+    handle.shutdown().await.unwrap();
+    assert_eq!(
+        store.load_routing().unwrap().cooldowns[0].spend_share,
+        Some(0.9),
+        "the second refusal at the same instant names the higher share, and a restart loads it"
     );
 }
 
