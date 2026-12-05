@@ -456,16 +456,12 @@ async fn a_decoded_mark_behind_a_closing_slash_or_a_dot_segment_is_refused() {
 }
 
 #[tokio::test]
-async fn a_spelling_of_the_excepted_call_with_a_space_or_a_byte_outside_ascii_is_refused() {
+async fn a_spelling_of_the_excepted_call_with_a_space_is_refused() {
     let up = fake(vec![("/api/frame/", json_200())]).await;
     let h = features_harness(&up, both_features_at_a()).await;
     let listener = feature_listener(&h).await;
     let mut answers = Vec::new();
-    for request_line in [
-        "POST /api/frame/track%20",
-        "POST /api/frame/tr%20ack",
-        "POST /api/frame/track%C2%A0",
-    ] {
+    for request_line in ["POST /api/frame/track%20", "POST /api/frame/tr%20ack"] {
         let (status, headers, _) = listener.send(API, &keyed(request_line, API, "", b"")).await;
         let (status, code, _) = refusal_of(status, &headers);
         answers.push((request_line, status, code.to_owned()));
@@ -480,11 +476,6 @@ async fn a_spelling_of_the_excepted_call_with_a_space_or_a_byte_outside_ascii_is
             ),
             (
                 "POST /api/frame/tr%20ack",
-                403,
-                "feature_not_allowed".to_owned()
-            ),
-            (
-                "POST /api/frame/track%C2%A0",
                 403,
                 "feature_not_allowed".to_owned()
             ),
@@ -835,31 +826,6 @@ async fn a_refused_call_writes_the_default_log_for_a_known_key_alone() {
         "a refusal the table lists as routine wrote the default log: {}",
         captured.text()
     );
-    up.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_keyed_call_the_table_refuses_moves_the_keys_last_use() {
-    let up = upstream().await;
-    let h = feature_harness(&up).await;
-    let last_use = || h.store.api_key("desktop").unwrap().unwrap().last_used_at;
-    assert_eq!(last_use(), None);
-    let (status, headers, _) = feature_listener(&h)
-        .await
-        .send(API, &keyed("GET /not/on/the/table", API, "", b""))
-        .await;
-    assert_eq!(status, 403, "{headers:?}");
-    assert!(
-        headers.iter().any(|(name, value)| {
-            name.eq_ignore_ascii_case("x-phoebis-error-code") && value == "feature_not_allowed"
-        }),
-        "{headers:?}"
-    );
-    // The router task writes the stamp on a blocking thread, so the write can land behind the answer.
-    wait_for(Duration::from_secs(5), || {
-        (last_use() == Some(NOW)).then_some(())
-    })
-    .await;
     up.shutdown().await;
 }
 

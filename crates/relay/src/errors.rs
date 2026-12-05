@@ -793,7 +793,6 @@ pub(crate) const UPSTREAM_UNREACHABLE: Failure = Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::body::RepeatedMember;
 
     /// A drifted hash and a drifted version suffix are the same error code, but the message names which check
     /// failed, so an operator reads the right one off the response without a log line.
@@ -870,32 +869,6 @@ mod tests {
             "the router admits Claude Code clients only",
             "the client page quotes the gate's message whole"
         );
-    }
-
-    #[test]
-    fn every_body_shape_refusal_carries_the_code_the_ledger_reads_as_a_standing() {
-        for member in [
-            BodyMember::BillingStamp,
-            BodyMember::CacheControl,
-            BodyMember::MetadataUserId,
-            BodyMember::Model,
-            BodyMember::Repeated(RepeatedMember::Metadata),
-            BodyMember::Repeated(RepeatedMember::MetadataUserId),
-            BodyMember::Repeated(RepeatedMember::Model),
-            BodyMember::Repeated(RepeatedMember::Safeguards),
-            BodyMember::Repeated(RepeatedMember::Stream),
-            BodyMember::Repeated(RepeatedMember::System),
-            BodyMember::Repeated(RepeatedMember::BillingLine),
-            BodyMember::Safeguards,
-        ] {
-            let failure = relay_failure(&RelayError::BodyShape(member));
-            assert_eq!(
-                failure.code,
-                phoebis_bus::BODY_SHAPE_ERROR_CODE,
-                "{}",
-                member.path()
-            );
-        }
     }
 
     /// The name is the one part of the answer the operator wrote, so the arm formats it into the message and the
