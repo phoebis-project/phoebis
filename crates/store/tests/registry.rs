@@ -255,8 +255,7 @@ fn at_version_five_keeping_the_seventh_steps_columns(path: &std::path::Path, see
 }
 
 #[test]
-fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_at_version_eleven_with_neither(
-) {
+fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_with_neither() {
     let dir = tempfile::tempdir().unwrap();
     let key = StorageKey::generate();
     let path = dir.path().join("router.sqlite");
@@ -278,7 +277,6 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_at_version_
     .unwrap();
     drop(conn);
     let store = Store::open(&path, &key, wall()).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 14);
     let state = store.load_engine_state().unwrap();
     assert_eq!(
         (

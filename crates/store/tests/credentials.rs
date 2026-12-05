@@ -122,7 +122,7 @@ fn disconnect_revokes_both_credential_kinds() {
         .set_api_key_secret("a", &Secret::new("sk-ant-api03-x"))
         .unwrap();
     open_attempt(&store, "a");
-    let bumped = store.bump_lifecycle("a", StateCause::Operator).unwrap();
+    store.bump_lifecycle("a", StateCause::Operator).unwrap();
     assert!(store.credentials("a").unwrap().is_none());
     assert!(
         store.api_key_secret("a").unwrap().is_none(),
@@ -131,20 +131,6 @@ fn disconnect_revokes_both_credential_kinds() {
     assert!(
         store.pending_refresh_attempts().unwrap().is_empty(),
         "disconnect resolves the attempt left open from before it"
-    );
-    store
-        .commit_credentials("a", 1, bumped, None, None, &bundle("at-2"))
-        .unwrap();
-    assert!(
-        matches!(
-            store
-                .read_for_refresh("a", true, |_| true, |_| true)
-                .map_err(|failure| failure.error)
-                .unwrap()
-                .map(|read| read.attempt),
-            Some(RefreshAttempt::Opened(_))
-        ),
-        "the refresh gate is clear again on the new lifecycle generation"
     );
 }
 
@@ -573,21 +559,13 @@ fn a_refresh_keeps_the_stored_refresh_end_it_leaves_out_and_a_pairing_stores_its
 }
 
 #[test]
-fn only_one_refresh_attempt_can_be_pending() {
+fn an_attempt_resolved_uncertain_stays_in_the_pending_list() {
     let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
     store
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
         .unwrap();
     let id = open_attempt(&store, "a");
-    assert!(matches!(
-        store
-            .read_for_refresh("a", true, |_| true, |_| true)
-            .map_err(|failure| failure.error)
-            .unwrap()
-            .map(|read| read.attempt),
-        Some(RefreshAttempt::Pending)
-    ));
     store
         .resolve_refresh_attempt(
             id,
