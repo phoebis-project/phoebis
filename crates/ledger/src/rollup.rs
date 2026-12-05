@@ -1190,8 +1190,8 @@ const PROBE_UNSENT_FROM: &str = "probe_unsent_from";
 
 /// Whether a request that landed at `landed_at` was folded with `probe_unsent`: at or above `PROBE_UNSENT_FROM`. A row
 /// from before the landing stamp's column was folded before each step. Where the ledger holds no value under
-/// `PROBE_UNSENT_FROM`, each stamped request counts as folded with it, an arm that no ledger reaches, since ledger step
-/// 7 writes the key.
+/// `PROBE_UNSENT_FROM`, each stamped request counts as folded with `probe_unsent`, an arm that no ledger reaches, since
+/// ledger step 7 writes the key.
 fn folded_with_probe_unsent(
     tx: &Transaction<'_>,
     landed_at: Option<i64>,
