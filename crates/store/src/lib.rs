@@ -70,6 +70,9 @@ macro_rules! text_enum {
             /// Every word of the set, in declaration order.
             pub const WORDS: &[&str] = &[$($word),*];
 
+            /// Each variant, in the order of the declaration.
+            pub const ALL: [$name; [$($word),*].len()] = [$($name::$variant),*];
+
             pub const fn as_str(self) -> &'static str {
                 match self {
                     $($name::$variant => $word),*
@@ -753,11 +756,7 @@ impl Store {
         sessions_before_ms: i64,
     ) -> Result<PurgedFacts, StoreError> {
         let mut purged = PurgedFacts::default();
-        for kind in FactsKind::WORDS
-            .iter()
-            .copied()
-            .filter_map(FactsKind::parse)
-        {
+        for kind in FactsKind::ALL {
             // No wildcard arm, so a kind that joins `FactsKind` does not compile until it names its cutoff here.
             let (before_ms, total) = match kind {
                 FactsKind::Agents => (

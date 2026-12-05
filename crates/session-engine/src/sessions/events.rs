@@ -514,11 +514,10 @@ fn validate(event: Event) -> Result<Event, EventError> {
     Ok(event)
 }
 
-/// Each kind of stored facts that a registration's list does not name, read off the store's words.
+/// Each kind of stored facts that a registration's list does not name, in the order of `FactsKind`'s declaration.
 pub(crate) fn left_out(reported: &BTreeSet<FactsKind>) -> impl Iterator<Item = FactsKind> + '_ {
-    FactsKind::WORDS
-        .iter()
-        .filter_map(|word| FactsKind::parse(word))
+    FactsKind::ALL
+        .into_iter()
         .filter(|kind| !reported.contains(kind))
 }
 

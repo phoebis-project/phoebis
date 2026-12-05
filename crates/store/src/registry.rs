@@ -254,14 +254,10 @@ text_enum! {
     /// admin API, the records and the metrics use.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
     pub enum Feature {
+        // Alphabetical by word: `ALL` takes this order, and the admin answer `feature_grants` promises it.
         Artifacts => "artifacts",
         Connectors => "connectors",
     }
-}
-
-impl Feature {
-    /// Each feature, in the alphabetical order of the words.
-    pub const ALL: [Feature; 2] = [Feature::Artifacts, Feature::Connectors];
 }
 
 /// One value for each feature.
