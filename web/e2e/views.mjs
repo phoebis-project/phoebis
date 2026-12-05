@@ -9604,7 +9604,7 @@ async function requestDrawerCompact(theme) {
             : null,
         // The total that leads the bar's spoken label, the figure a zero segment count is judged against. The label
         // works it out from the usage alone, while the legend counts the segments, and reads "no tokens" at 0.
-        tokens: Number((/^([\d,]+) tokens\b/.exec(document.querySelector('.drawer .token-bar__track')?.getAttribute('aria-label') ?? '')?.[1] ?? '0').replace(/,/g, '')),
+        tokens: Number((/^([\d,]+) tokens?\b/.exec(document.querySelector('.drawer .token-bar__track')?.getAttribute('aria-label') ?? '')?.[1] ?? '0').replace(/,/g, '')),
       };
     });
   let chips = 0;

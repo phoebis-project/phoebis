@@ -51,7 +51,7 @@ export function tokenSegments(usage: Usage): TokenSegment[] {
 export function tokenBarLabel(usage: Usage): string {
   const total = tokensTotal(usage);
   if (total <= 0) return 'no tokens';
-  const kinds = `${fmtInt(total)} tokens: ${tokenSegments(usage)
+  const kinds = `${plural(total, 'token')}: ${tokenSegments(usage)
     .map((s) => `${s.label} ${fmtInt(s.count)}`)
     .join(', ')}`;
   return joinPresent([kinds, outputHover(usage)], '. ');

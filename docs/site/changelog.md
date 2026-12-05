@@ -334,6 +334,7 @@ the first release, 0.1.0.
   cost vs read cost", where it read $0.00, or 0% under the Unit switch's Native position. The hover of each bucket reads
   a dash there too, and under the Native position the card's subtitle reads a dash for each figure of the billed
   requests, where it read $0.00.
+- The spoken label of the token bar in the Requests view's drawer reads "1 token" for a request of one token.
 
 ## 0.2.0
 
