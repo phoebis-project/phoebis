@@ -585,11 +585,11 @@ never a `403`. A `session_start` under a key that was created again since the mo
 check with the same `401`, and the session of the key's present holder stays as it is. A start whose key is created
 again after the start passed the key check gets that `401` too where the router holds the session under the key's later
 generation. Where the router holds no such entry, the start is registered as any other start, and the first tick that
-reads the key's later generation ends its session. Every other refusal is the route's own JSON, `{"code": "<code>"}`,
-without the `x-phoebis-error-code` header, under `Cache-Control: no-store`, which every answer of the route carries. An
-`instance_conflict` adds `instance_id` when the instance that holds the session has ended or gone silent, so the mod can
-take it over, and `stale_request_generation` and `agent_released` add the agent's current `request_generation`, so the
-mod adopts it without a registration. The eighteen codes, by status:
+reads the key's deletion or its later generation ends its session. Every other refusal is the route's own JSON,
+`{"code": "<code>"}`, without the `x-phoebis-error-code` header, under `Cache-Control: no-store`, which every answer of
+the route carries. An `instance_conflict` adds `instance_id` when the instance that holds the session has ended or gone
+silent, so the mod can take it over, and `stale_request_generation` and `agent_released` add the agent's current
+`request_generation`, so the mod adopts it without a registration. The eighteen codes, by status:
 
 | Code | Status | When |
 | --- | --- | --- |
