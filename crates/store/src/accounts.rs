@@ -276,8 +276,7 @@ pub(crate) fn account_in(
     .map_err(StoreError::from)
 }
 
-/// Shared by the account config write and the feature account check, which read the kind alone inside their own
-/// transaction and so skip the decode of the whole row.
+/// The feature account check reads the kind alone inside its own transaction and so skips the decode of the whole row.
 pub(crate) fn account_kind_in(
     conn: &rusqlite::Connection,
     id: &str,

@@ -11,7 +11,7 @@ version.workspace = true
 # below, turn it on for a test build, so a release build carries none of them.
 debug-hooks = []
 # The exports of `decide`, `Decided`, `warmth_of` and `RoutingState`, which the crate itself reads in production and
-# suites read for their cases.
+# suites read for their cases, and the state's reads `cooldown` and `credits`, which suites alone call.
 test-support = []
 
 [dependencies]
