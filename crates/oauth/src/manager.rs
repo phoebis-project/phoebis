@@ -492,19 +492,24 @@ impl CredentialManager {
     /// handed it again from the cache or the store until the relay's report reaches the snapshot. A credential
     /// committed past `credential_generation`, by a pairing, ends the refusal, and one committed while the replay was
     /// upstream supersedes it: the slot's newer bundle or refusal stays as it is.
-    pub fn refuse_rejected(&self, account: &AccountRow, credential_generation: u64) {
-        // Read before the store, so an invalidation that lands after the read supersedes the refusal as well.
+    pub async fn refuse_rejected(&self, account: &AccountRow, credential_generation: u64) {
+        // Read ahead of the hop to the store, so an invalidation that lands during it supersedes the refusal as well.
         let epoch = self.inner.epoch(&account.id);
-        let superseded = self
-            .inner
-            .store
-            .credential_metadata(&account.id)
-            .is_ok_and(|stored| {
+        let id = account.id.clone();
+        let stored = Read::Blocking
+            .run_resuming(&self.inner.store, move |store| {
+                store.credential_metadata(&id)
+            })
+            .await;
+        // A hop that the runtime cannot run, as at its shutdown, reads as a failed store read: the refusal stands.
+        let superseded = stored.is_ok_and(|read| {
+            read.is_ok_and(|stored| {
                 stored.is_some_and(|stored| {
                     stored.lifecycle_generation != account.lifecycle_generation
                         || stored.generation > credential_generation
                 })
-            });
+            })
+        });
         if !superseded {
             self.inner.refuse(
                 &account.id,
@@ -918,15 +923,24 @@ impl Inner {
         // Read ahead of the store too, so the checks that run under the store's lock take no lock of the manager.
         let backoff = self.holding_off(account_id);
         // One state of the store, so the refresh token that goes out belongs to the row that was read.
-        let read = self.store.read_for_refresh(
-            account_id,
-            |account| row_refusal(account, held).is_none(),
-            |bundle| bundle_stop(bundle, held, observed_generation).is_none() && backoff.is_none(),
-        );
+        let id = account_id.to_owned();
+        let no_backoff = backoff.is_none();
+        let read = Read::Blocking
+            .run_resuming(&self.store, move |store| {
+                store.read_for_refresh(
+                    &id,
+                    |account| row_refusal(account, held).is_none(),
+                    |bundle| bundle_stop(bundle, held, observed_generation).is_none() && no_backoff,
+                )
+            })
+            .await;
         // A failure names the sign-in of the row that the job read, as its token does, so a joined caller of another
         // sign-in can tell that the refresh was not its own.
         let read = read
-            .map_err(store_failure)
+            .map_err(|error| {
+                RefreshFailure::Unavailable(format!("the refresh read failed: {error}"))
+            })
+            .and_then(|read| read.map_err(store_failure))
             .and_then(|read| read.ok_or(RefreshFailure::Unpaired))
             .map_err(|failure| Failed {
                 failure,

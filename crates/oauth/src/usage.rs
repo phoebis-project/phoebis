@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -1084,7 +1084,7 @@ impl UsageService {
     pub fn plan_ended(&self, account_id: &str) {
         let at = (self.inner.clock)();
         let edge = {
-            let mut cache = self.inner.cache.lock().expect(LOCK_POISONED);
+            let (mut cache, holder) = self.inner.cache_for_first_entry(account_id);
             match cache.get_mut(account_id) {
                 Some(entry) => {
                     entry.last_error = Some(PLAN_ENDED.into());
@@ -1104,7 +1104,7 @@ impl UsageService {
                     // A start reads the profile before any usage request, so the pause has no entry to name it on yet.
                     cache.insert(
                         account_id.to_string(),
-                        self.inner.first_entry(account_id, at, PLAN_ENDED),
+                        Inner::first_entry(account_id, holder, at, PLAN_ENDED),
                     );
                     None
                 }
@@ -1713,10 +1713,37 @@ impl Inner {
         }
     }
 
-    /// The cache entry of an account that has none yet, its holder read from the store, for an attempt at `at` that
-    /// failed with `error`.
-    fn first_entry(&self, account_id: &str, at: i64, error: &str) -> CachedEntry {
-        let identity = self.identity(account_id).unwrap_or_default();
+    /// The cache, locked, with the holder that the account's first entry takes where the cache holds no entry for it.
+    /// The holder is read from the store with the lock free, so no reader of the cache waits behind the registry, and
+    /// only where the first take of the lock finds no entry: an entry found there stays under the guard handed back,
+    /// and the holder reads `None`. A pairing whose invalidation falls between the two takes can leave a first entry
+    /// under the earlier holder, and the new sign-in waits out any hold that the entry carries. The polls read the true
+    /// state once a clean poll follows the hold, and not at the hold's end: a failed poll keeps the entry's holder.
+    fn cache_for_first_entry(
+        &self,
+        account_id: &str,
+    ) -> (
+        MutexGuard<'_, HashMap<String, CachedEntry>>,
+        Option<Identity>,
+    ) {
+        let cache = self.cache.lock().expect(LOCK_POISONED);
+        if cache.contains_key(account_id) {
+            return (cache, None);
+        }
+        drop(cache);
+        let holder = self.identity(account_id);
+        (self.cache.lock().expect(LOCK_POISONED), holder)
+    }
+
+    /// The cache entry of an account that has none yet, under the holder that the caller read from the store ahead of
+    /// the cache's lock, for an attempt at `at` that failed with `error`.
+    fn first_entry(
+        account_id: &str,
+        holder: Option<Identity>,
+        at: i64,
+        error: &str,
+    ) -> CachedEntry {
+        let identity = holder.unwrap_or_default();
         CachedEntry {
             fetched_at: at,
             identity,
@@ -2092,17 +2119,18 @@ impl Inner {
         retry_after: Option<i64>,
     ) {
         let edge = {
-            let mut cache = self.cache.lock().expect(LOCK_POISONED);
-            let edge = self.rate_limited_in(&mut cache, account_id, endpoint, at, retry_after);
+            let (mut cache, holder) = self.cache_for_first_entry(account_id);
+            let edge =
+                Inner::rate_limited_in(&mut cache, account_id, holder, endpoint, at, retry_after);
             self.backoff_hook(edge)
         };
         announce(edge);
     }
 
     fn rate_limited_in(
-        &self,
         cache: &mut HashMap<String, CachedEntry>,
         account_id: &str,
+        holder: Option<Identity>,
         endpoint: &'static str,
         at: Stamp,
         retry_after: Option<i64>,
@@ -2110,7 +2138,8 @@ impl Inner {
         match cache.get_mut(account_id) {
             Some(entry) => entry.rate_limited(account_id, endpoint, at, retry_after),
             None => {
-                let mut entry = self.first_entry(account_id, at.wall, "no usage fetched yet");
+                let mut entry =
+                    Inner::first_entry(account_id, holder, at.wall, "no usage fetched yet");
                 let edge = entry.rate_limited(account_id, endpoint, at, retry_after);
                 cache.insert(account_id.to_string(), entry);
                 edge

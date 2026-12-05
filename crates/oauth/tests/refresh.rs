@@ -2095,7 +2095,7 @@ async fn a_replay_refused_after_a_re_pairing_leaves_the_replacement_serving() {
         .commit_credentials("a", 1, 1, Some(replayed), None, &bundle("paired"))
         .unwrap();
     mgr.invalidate("a");
-    mgr.refuse_rejected(&row, replayed);
+    mgr.refuse_rejected(&row, replayed).await;
     assert_eq!(
         mgr.acquire("a").await.unwrap().secret.expose(),
         "paired",

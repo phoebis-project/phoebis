@@ -34,7 +34,8 @@ use crate::errors::{
 use crate::hold::INSPECT_BUFFER;
 use crate::identity::PendingReports;
 use crate::messages::{
-    cut_code, upstream_code, Guards, RelayOutcome, Trace, CANCELED, REFUSED, TRANSPORT_ERROR,
+    cut_code, upstream_code, AttemptGenerations, Guards, RelayOutcome, Trace, CANCELED, REFUSED,
+    TRANSPORT_ERROR,
 };
 use crate::observe::{answer_from_json, is_tool_use_delta, Answer};
 use crate::sse::{SkippingParser, SseEvent};
@@ -204,7 +205,7 @@ pub(crate) struct Renewal {
     /// The request's class, which with the answer's stop reason tells what the answer's end ended.
     pub class: TurnClass,
     /// The attempt's (incarnation, lifecycle, credential) generations, which fence a release.
-    pub generations: (u64, u64, u64),
+    pub generations: AttemptGenerations,
 }
 
 /// The class that a request's `x-claude-code-request-class` header names, which tells a renewal what the answer's
@@ -244,14 +245,13 @@ impl Renewal {
 
     /// The release of the pin, for an answer whose status `releases` holds.
     pub(crate) fn release(self, waiting: &mut Waiting) {
-        let (incarnation, lifecycle_generation, credential_generation) = self.generations;
         waiting.send(
             &self.router,
             Report::PinReleased {
                 pin: self.pin,
-                incarnation,
-                lifecycle_generation,
-                credential_generation,
+                incarnation: self.generations.incarnation,
+                lifecycle_generation: self.generations.lifecycle,
+                credential_generation: self.generations.credential,
             },
         );
     }

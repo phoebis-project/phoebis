@@ -3319,11 +3319,7 @@ impl Relay {
                 head_at,
             )
             .await;
-        let generations = (
-            ctx.account.incarnation,
-            ctx.account.lifecycle_generation,
-            ctx.credential_generation,
-        );
+        let generations = AttemptGenerations::of(&ctx);
         let refused_share = reading.unified.as_ref().and_then(|u| u.overage_utilization);
         // A mark this head forms carries the upstream's own words for it to the log's row.
         let marked = |(state, cause): (AccountState, StateCause)| {
@@ -3335,7 +3331,8 @@ impl Relay {
             // lineage at once, so no leg dials it again while the report below reaches the snapshot.
             Verdict::Refresh if ctx.replayed => {
                 self.manager
-                    .refuse_rejected(ctx.account, ctx.credential_generation);
+                    .refuse_rejected(ctx.account, ctx.credential_generation)
+                    .await;
                 (
                     None,
                     Some((AccountState::ReauthRequired, StateCause::AuthFailed)),
@@ -3456,9 +3453,9 @@ impl Relay {
                         .report(Report::AccountState {
                             account_id: ctx.account.id.clone(),
                             state: AccountState::Ready,
-                            incarnation: generations.0,
-                            lifecycle_generation: generations.1,
-                            credential_generation: generations.2,
+                            incarnation: generations.incarnation,
+                            lifecycle_generation: generations.lifecycle,
+                            credential_generation: generations.credential,
                             cause: StateCause::FundingRetry,
                             detail: None,
                             dispatched_ordinal: ctx.funding_ordinal,
@@ -3807,11 +3804,7 @@ impl Relay {
                 .unwrap_or(DEFAULT_CACHE_TTL_MS),
             fresh: ctx.fresh_pin,
             class: ctx.admitted.class,
-            generations: (
-                ctx.account.incarnation,
-                ctx.account.lifecycle_generation,
-                ctx.credential_generation,
-            ),
+            generations: AttemptGenerations::of(ctx),
         })
     }
 
@@ -5388,12 +5381,31 @@ enum Leg {
 /// message where the verdict read one.
 pub(crate) type Mark = (AccountState, StateCause, Option<String>);
 
+/// The three generations that an attempt ran under, which fence its reports against a later holder of the id, a later
+/// sign-in or a later credential.
+#[derive(Clone, Copy)]
+pub(crate) struct AttemptGenerations {
+    pub incarnation: u64,
+    pub lifecycle: u64,
+    pub credential: u64,
+}
+
+impl AttemptGenerations {
+    fn of(ctx: &Responding<'_>) -> AttemptGenerations {
+        AttemptGenerations {
+            incarnation: ctx.account.incarnation,
+            lifecycle: ctx.account.lifecycle_generation,
+            credential: ctx.credential_generation,
+        }
+    }
+}
+
 /// What a failover verdict tells the router, in order: the cooldown, or without one the end of the pin, then the
-/// mark. `generations` is the attempt's (incarnation, lifecycle, credential) triple, which fences the mark: a verdict
-/// about a credential that was replaced, or a holder the id lost, while the request was in flight lands nowhere.
-/// `refused_share` is the spend share that the refused head named, which the cooldown of a usage-based seat refused at
-/// its cap keeps. Between legs no client byte has gone out yet, so the response half awaits each report where it
-/// stands.
+/// mark. `generations` is the attempt's `AttemptGenerations`, whose members `incarnation`, `lifecycle` and `credential`
+/// fence the mark: a verdict about a credential that was replaced, or a holder the id lost, while the request was in
+/// flight lands nowhere. `refused_share` is the spend share that the refused head named, which the cooldown of a
+/// usage-based seat refused at its cap keeps. Between legs no client byte has gone out yet, so the response half awaits
+/// each report where it stands.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn failover_reports(
     account_id: &str,
@@ -5403,7 +5415,7 @@ pub(crate) fn failover_reports(
     mark: Option<Mark>,
     pin: Option<PinRef>,
     request_id: &str,
-    generations: (u64, u64, u64),
+    generations: AttemptGenerations,
     set_at: i64,
 ) -> Vec<Report> {
     let mut reports = Vec::new();
@@ -5416,7 +5428,7 @@ pub(crate) fn failover_reports(
             reason: cooldown.reason.to_string(),
             window: cooldown.window,
             source_request_id: Some(request_id.to_string()),
-            incarnation: generations.0,
+            incarnation: generations.incarnation,
             spend_share: None,
         };
         reports.push(Report::Cooldown {
@@ -5424,9 +5436,9 @@ pub(crate) fn failover_reports(
             row,
             refused_share,
             pin,
-            incarnation: generations.0,
-            lifecycle_generation: generations.1,
-            credential_generation: generations.2,
+            incarnation: generations.incarnation,
+            lifecycle_generation: generations.lifecycle,
+            credential_generation: generations.credential,
         });
     } else if let Some(pin) = pin {
         // A mark without a cooldown still ends the pin: the account cannot serve until an operator acts.
@@ -5434,18 +5446,18 @@ pub(crate) fn failover_reports(
             account_id: account_id.to_string(),
             pin,
             mark: mark.as_ref().map(|(state, cause, _)| (*state, *cause)),
-            incarnation: generations.0,
-            lifecycle_generation: generations.1,
-            credential_generation: generations.2,
+            incarnation: generations.incarnation,
+            lifecycle_generation: generations.lifecycle,
+            credential_generation: generations.credential,
         });
     }
     if let Some((state, cause, detail)) = mark {
         reports.push(Report::AccountState {
             account_id: account_id.to_string(),
             state,
-            incarnation: generations.0,
-            lifecycle_generation: generations.1,
-            credential_generation: generations.2,
+            incarnation: generations.incarnation,
+            lifecycle_generation: generations.lifecycle,
+            credential_generation: generations.credential,
             cause,
             detail,
             dispatched_ordinal: None,
