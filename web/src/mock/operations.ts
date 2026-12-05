@@ -1584,15 +1584,17 @@ export function foldSessionSpend(rows: readonly RequestLog[], session: Pick<Sess
 const listedThrough = (s: Pick<Session, 'companionSince' | 'lastRequestAt' | 'lastUsedAt'>): string | null => [s.lastUsedAt, s.lastRequestAt, s.companionSince].reduce(laterOf, null);
 
 /** The routing log's rows a placement count reads. */
-type PinEvent = Pick<RoutingEvent, 'agentId' | 'at' | 'keyId' | 'kind' | 'sessionId'>;
+type PinEvent = Pick<RoutingEvent, 'agentId' | 'at' | 'detail' | 'keyId' | 'kind' | 'sessionId'>;
 
 /**
  * Main's placements as the route counts them: its `pin_created` and `pin_migrated` events under the row's key and
- * session at or after the row's key generation, and on an earlier holder's row before the live key's. Where the story
- * seeds the row's session with a pin of main's whose creation the log does not hold, the count adds that creation,
- * since a router's ledger holds it. A seeded pin of a subagent adds none, since the route counts main's placements
- * alone. The added placement follows the seed rather than the listed row's pin, because the ledger keeps the event when
- * a write takes the pin, as a key's delete does.
+ * session at or after the row's key generation, and on an earlier holder's row before the live key's. A helper's
+ * placement, an event whose detail carries `auxiliary_only`, counts for no session, as the route leaves such an event
+ * out. Where the story seeds the row's session with a pin of main's whose creation the log does not hold, the count
+ * adds that creation, since a router's ledger holds it. A creation in the log, a helper's among them, is the ledger's
+ * record of that creation, so the seed adds none beside it. A seeded pin of a subagent adds none, since the route
+ * counts main's placements alone. The added placement follows the seed rather than the listed row's pin, because the
+ * ledger keeps the event when a write takes the pin, as a key's delete does.
  */
 const SEEDED_PINS: ReadonlySet<string> = new Set(SESSIONS.filter((x) => x.pinned && x.agentId === 'main').map((x) => activityOf(x.keyId, x.keyGeneration, x.sessionId)));
 const placementsOf = (s: Session, events: readonly PinEvent[]): number => {
@@ -1604,7 +1606,7 @@ const placementsOf = (s: Session, events: readonly PinEvent[]): number => {
   // An earlier holder's row can carry the key id and the session of a live key's pinned row, so the generation tells
   // the two apart.
   const seeded = SEEDED_PINS.has(activityOf(s.keyId, s.keyGeneration, s.sessionId));
-  return own.length + (seeded && !own.some((e) => e.kind === 'pin_created') ? 1 : 0);
+  return own.filter((e) => e.detail.auxiliary_only !== true).length + (seeded && !own.some((e) => e.kind === 'pin_created') ? 1 : 0);
 };
 
 /**

@@ -3562,10 +3562,14 @@ function buildEvents(): RoutingEvent[] {
       seeds.push({ accountId: e.accountId, agentId: typeof detail.agent_id === 'string' ? detail.agent_id : null, at: e.at, detail, keyId: e.keyId, kind: e.kind, model: e.model, poolId, requestId: typeof detail.source_request_id === 'string' ? detail.source_request_id : null, sessionId: e.sessionId });
     }
   }
+  // The router flags the pin of any agent that a request of a helper class placed, and a move carries the flag of the
+  // pin that it lands, so a creation and a move each read the class of the request that wrote them.
+  const placedByHelper = (requestId: string): boolean => !carriesConversation(requestById.get(requestId)!);
   for (const s of SUMMARIES) {
     const record = DECISIONS.get(`${s.requestId}/${s.seq}`);
     if (!record?.outcome.pinEvents.some((e) => e.kind === 'pin_created')) continue;
-    seeds.push({ accountId: s.accountId, agentId: s.agentId, at: s.at, detail: { agent_id: s.agentId, epoch: record.outcome.pinWritten?.epoch ?? null }, keyId: s.keyId, kind: 'pin_created', model: s.model, poolId: s.poolId, sessionId: s.sessionId });
+    const detail = { agent_id: s.agentId, epoch: record.outcome.pinWritten?.epoch ?? null, ...(placedByHelper(s.requestId) ? { auxiliary_only: true } : {}) };
+    seeds.push({ accountId: s.accountId, agentId: s.agentId, at: s.at, detail, keyId: s.keyId, kind: 'pin_created', model: s.model, poolId: s.poolId, sessionId: s.sessionId });
   }
   const heads = REQUESTS.flatMap((r) => r.attempts.map((a) => ({ a, at: attemptEnd(a), r }))).sort((x, y) => x.at - y.at);
   // The story's own spent edge, which the poll read before any answer's head: nightly's 5-hour window at its limit
@@ -3654,6 +3658,7 @@ function buildEvents(): RoutingEvent[] {
     // none.
     const cause = record?.outcome.cause;
     if (record) seed.detail.cause = cause ? { reason: cause.reason, scope: cause.scope, window: cause.window } : null;
+    if (s && placedByHelper(s.requestId)) seed.detail.auxiliary_only = true;
   }
 
   const primary = accountById.get('primary')!;
