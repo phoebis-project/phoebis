@@ -575,18 +575,18 @@ pub enum MoveCause {
 
 /// A mark the decision cleared: `healed` when the heal check found the window back at its test's line at the pin's
 /// request (the projection at or under its round's limit, or on a 5-hour mark of a pool that slows its pins the stretch
-/// at or under the threshold, the reset nearer than the threshold or the stretch test's projection at or under the
-/// ceiling) or found that no test reads the window on the account any more, `moved` when the pin left the account the
-/// mark was made on, `released` when the pool's load shedding was off at the pin's request.
+/// at or under the threshold, the read's horizon nearer than the threshold or the stretch test's projection at or under
+/// the ceiling) or found that no test reads the window on the account any more, `moved` when the pin left the account
+/// the mark was made on, `released` when the pool's load shedding was off at the pin's request.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct MarkClearedFacts {
     pub reason: &'static str,
     pub marked_at: i64,
     pub marked_on: String,
     pub marked_window: String,
-    /// The healing projection, on `healed`. Where the heal read the stretch it is the demand's at the reset less the
-    /// threshold, or the prediction where that instant has passed. `None` where no test reads the window on the
-    /// account any more.
+    /// The healing projection, on `healed`. Where the heal read the stretch it is the demand's at the read's horizon
+    /// less the threshold, or the prediction where that instant has passed. `None` where no test reads the window on
+    /// the account any more.
     pub projection: Option<f64>,
     /// The stretch and the pool's threshold the heal read, on a mark that healed on its stretch. None otherwise.
     pub stretch_ms: Option<i64>,
@@ -705,8 +705,8 @@ pub struct ShedRoundFacts {
     pub ceiling: f64,
     /// `projection` when the projection at the window's horizon fired the round, `slow_down` when the stretch did,
     /// `fable_reservation` when the account's 7-day room read under its Fable reservation. Under `slow_down` the
-    /// horizon is the reset less the threshold, and the projection, the excess and the pins' burn are the demand's.
-    /// Under `fable_reservation` the excess is the burn of the pins the round walked.
+    /// horizon is the read's horizon less the threshold, and the projection, the excess and the pins' burn are the
+    /// demand's. Under `fable_reservation` the excess is the burn of the pins the round walked.
     pub trigger: &'static str,
     /// The account's stretch when the stretch fired the round, `None` under `projection`.
     pub stretch_ms: Option<i64>,

@@ -3759,9 +3759,9 @@ pub(crate) fn keyed_in(snapshot: &RegistrySnapshot, pool: &PoolRow, p: &PinRow) 
         .is_some_and(|k| k.pool_id == pool.id)
 }
 
-/// What set a projection's horizon: the account's end and the window's own reset discard the quota left at them, so a
-/// round tests the wall there, and no reset is known at the five-hour bound, so the quota reads on and the round tests
-/// the ceiling.
+/// What set a projection's horizon. `Wall`: the account's end, the window's own reset, or five hours ahead on the
+/// 5-hour window whose reset lies further, which discard the quota left at them. `Span`: five hours ahead otherwise,
+/// with no reset inside them, where the quota reads on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HorizonBound {
     Wall,
@@ -6130,8 +6130,8 @@ pub(crate) struct Trigger {
     pub utilization: f64,
     pub projection: f64,
     pub horizon: i64,
-    /// The limit the test read: the wall where the projection's horizon is the account's end or the window's own
-    /// reset, the window's ceiling at the five-hour bound and under the stretch.
+    /// The limit the test read: the wall under the horizon's bound `HorizonBound::Wall`, the window's ceiling under
+    /// `HorizonBound::Span` and under the stretch.
     pub ceiling: f64,
     pub source: TriggerSource,
     /// The account's factor and the speed its demand was read at, where the account has a slow-down read.
@@ -6275,14 +6275,14 @@ struct Waiting {
 /// crosses, the average rate to remove over the span.
 ///
 /// On a pool that slows its pins the 5-hour window's test is the stretch: it fires once `over_since`, the instant the
-/// stretch first read over the threshold, is `SLOW_DOWN_WAIT_MS` past, with the horizon at the reset less the
-/// threshold and the demand's projection there over the ceiling. Removing the excess then brings the remaining
-/// demand's stretch to the threshold, so the round takes what the slow-down cannot cover. A reset nearer than the
-/// threshold puts that horizon at or before `now` and fires nothing, since the slow-down alone holds the window to its
-/// reset, and an account with no read fires nothing on the window. Every other window's test is the projection at its
-/// horizon over the limit the horizon's bound sets, strictly, on the achieved burn: the wall, 1.0, where the horizon is
-/// the account's end or the window's own reset, since the quota left there is lost, and the window's ceiling at the
-/// five-hour bound. It fires once the window has read over since `stamp` names for `min((wall - over_since) / 4, 2 *
+/// stretch first read over the threshold, is `SLOW_DOWN_WAIT_MS` past, with the demand's projection at the read's
+/// horizon less the threshold over the ceiling. Removing the excess then brings the remaining demand's stretch to the
+/// threshold, so the round takes what the slow-down cannot cover. A read's horizon nearer than the threshold puts that
+/// instant at or before `now` and fires nothing, since the slow-down alone holds the window to the horizon, and an
+/// account with no read fires nothing on the window. Every other window's test is the projection at its horizon over
+/// the limit the horizon's bound sets, strictly, on the achieved burn: the wall, 1.0, under `HorizonBound::Wall`, since
+/// the quota left at the horizon is lost, and the window's ceiling under `HorizonBound::Span`. It fires once the window
+/// has read over since `stamp` names for `min((wall - over_since) / 4, 2 *
 /// burn_average_ms)`, `wall` being the wall instant, where the projection's burn reaches 1.0 as `wall_of` reads it now,
 /// and the wait the cap alone while no burn reaches it, so a burst toward a near wall instant fires early, a slow climb
 /// waits, and one large turn's charge, which moves the prediction before the burn average has absorbed it, fires no
@@ -6554,13 +6554,14 @@ pub(crate) enum Healed {
 /// mark heals in each state in which that test no longer fires, but for a window that reads spent. A 5-hour mark on a
 /// pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies nearer
 /// than the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
-/// projection at the reset less the threshold, or the prediction where that instant has passed, since no horizon lies
+/// projection at the read's horizon less the threshold, or the prediction where that
+/// instant has passed, since no horizon lies
 /// ahead to price. Where the stretch reads over the threshold with its horizon ahead, the mark heals when the stretch
 /// test's projection reads at or under the window's ceiling, the line that test fires over, and answers that projection
 /// with the ceiling as its limit. Every other mark heals when the projection on its window at its horizon, on the
 /// achieved burn, reads at or under the round's limit for that horizon, which the round's test passes only strictly
-/// over: the wall at the account's end or the window's own reset, where the quota left is lost, and the ceiling at the
-/// five-hour bound. On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no
+/// over: under `HorizonBound::Wall` the wall, where the quota left is lost, and under `HorizonBound::Span` the ceiling.
+/// On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no
 /// model week also stands while the account's 7-day room reads under its reservation, since a mark of the reservation's
 /// round would otherwise heal on the projection alone before its pin moved. A mark heals with no figure
 /// (`Healed::Unread`) where no test reads its window on the account any more: the account holds no reading of the
