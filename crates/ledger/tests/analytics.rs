@@ -1,7 +1,7 @@
 //! Rollups for a synthetic day equal a direct aggregation of the raw rows for every group-by, the unattributed
 //! bucket included, and merged-histogram percentiles lie within one bucket of the exact ones.
 mod common;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use phoebis_ledger::{
@@ -3868,16 +3868,16 @@ async fn the_equivalent_split_s_four_kinds_sum_to_the_figure_and_the_cache_halve
     assert!(figure > 0.0, "{fable:?}");
     let split = fable.equivalent_split.as_ref().expect("the row priced");
     assert_eq!(
-        split.keys().copied().collect::<Vec<_>>(),
-        [
+        split.keys().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([
             "input",
             "cache_read",
             "cache_write",
             "output",
             "cache_write_5m",
             "cache_write_1h",
-            "thinking"
-        ],
+            "thinking",
+        ]),
         "{fable:?}"
     );
     let parts = [
@@ -4323,16 +4323,16 @@ async fn a_classifier_rows_cache_equivalents_and_split_read_zero_beside_its_zero
         .as_ref()
         .expect("the marked group's split is priced, not empty");
     assert_eq!(
-        marked_split.keys().copied().collect::<Vec<_>>(),
-        [
+        marked_split.keys().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([
             "input",
             "cache_read",
             "cache_write",
             "output",
             "cache_write_5m",
             "cache_write_1h",
-            "thinking"
-        ],
+            "thinking",
+        ]),
         "{marked:?}"
     );
     assert!(
