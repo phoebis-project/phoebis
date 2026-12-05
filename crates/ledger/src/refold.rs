@@ -255,7 +255,9 @@ fn rules_pass(
                     )?;
                 }
                 // Step 8 and each landing write the key themselves, so only this rule's pass can leave a reported hour
-                // without one, and the instant commits with the rule's done mark.
+                // without one, and the instant commits with the rule's done mark. The read stands ahead of the
+                // statement because the statement scans the rollup rows, which a stored key spares, and it goes through
+                // `meta_value` because the pass takes the key's presence alone.
                 if rules.contains(&FoldRule::TransformationsReported)
                     && phoebis_store::migrations::meta_value(tx, TRANSFORMATIONS_REPORTED_FROM)?
                         .is_none()

@@ -653,8 +653,8 @@ pub const THROUGHPUT_FLOOR_MS: u64 = 500;
 /// A fold rule, named by `as_str` in its `meta` row's key and in a rules cursor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FoldRule {
-    /// A short read past its entry's lifetime counts as an expiry between turns under each miss reason that does
-    /// not end in `_changed`. A fold without the rule counts it under no reason and the relay's own words alone.
+    /// A short read past its entry's lifetime counts as an expiry between turns under each miss reason that does not
+    /// end in `_changed`. A fold without the rule counts it under no reason and the relay's own words alone.
     ExpiryReason,
     /// An expiry between turns needs a cache marker on the body and an entry past its lifetime, and the expiries of the
     /// agents that were not released count under `EXPIRED_BETWEEN_TURNS_UNRELEASED` too.
@@ -1189,7 +1189,9 @@ impl AccountRollupRow {
 const PROBE_UNSENT_FROM: &str = "probe_unsent_from";
 
 /// Whether a request that landed at `landed_at` was folded with `probe_unsent`: at or above `PROBE_UNSENT_FROM`. A row
-/// from before the landing stamp's column was folded before each step.
+/// from before the landing stamp's column was folded before each step. Where the ledger holds no value under
+/// `PROBE_UNSENT_FROM`, each stamped request counts as folded with it, an arm that no ledger reaches, since ledger step
+/// 7 writes the key.
 fn folded_with_probe_unsent(
     tx: &Transaction<'_>,
     landed_at: Option<i64>,
