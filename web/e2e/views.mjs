@@ -11348,17 +11348,17 @@ async function candidateTableFits(theme) {
   }
 }
 
-/** The mock's switch that adds the decision record of the candidate table's widest row. */
+/** The mock's switch that adds the decision record of a wide candidate table. */
 const WIDE_DECISION_SWITCH = 'phoebis.mockWideDecision';
 
 /**
- * The candidate table of the widest row that the router writes, on the decision that the mock adds under its switch:
- * each of the candidate's three windows reads a predicted reading 3 h 59 min old, and each weekly window projects to
- * the end of the account's subscription. At 1280 by 800 the table needs no more than its wrap's width, so the Verdict
- * column stays in view while the window cells take further lines. Each column's width is recorded. The decision opens
- * on its request's page a quarter hour either side of its instant, three minutes before the pass's, and the switch
- * leaves before the bare log loads again. A card with no candidate of three projected windows fails by name, since its
- * narrower table would pass with nothing to read. Only the mock holds the switch, so only the story's pass reads it.
+ * A wide candidate table, on the decision that the mock adds under its switch: each of the candidate's three windows
+ * reads a predicted reading 3 h 59 min old, and each weekly window projects to the end of the account's subscription.
+ * At 1280 by 800 the table needs no more than its wrap's width, so the Verdict column stays in view while the window
+ * cells take further lines. Each column's width is recorded. The decision opens on its request's page a quarter hour
+ * either side of its instant, three minutes before the pass's, and the switch leaves before the bare log loads again. A
+ * card with no candidate of three projected windows fails by name, since its narrower table would pass with nothing to
+ * read. Only the mock holds the switch, so only the story's pass reads it.
  */
 async function wideCandidateTableFits(theme) {
   const say = (what) => failures.push(`${theme} /routing-log: ${what}`);

@@ -3878,7 +3878,7 @@ export function getDecision(requestId: string, seq: number): DecisionRecord | nu
   return DECISIONS.get(`${requestId}/${seq}`) ?? null;
 }
 
-/** The request of the routing log's widest decision, an id that no request of the story holds. */
+/** The request of the wide decision, an id that no request of the story holds. */
 const WIDE_ID = 'req_c47e2a90-d15';
 const WIDE_ACCOUNT = 'evening';
 const WIDE_SESSION = 'b5e19c47-2d8a-4f31-9c06-7a3e5d2f8b14';
@@ -3912,11 +3912,9 @@ function wideWindowOf(name: keyof typeof WIDE_BURN, utilization: number, reset: 
 }
 
 /**
- * A placement whose candidate draws the widest row of the candidates table that the router writes: each window reads a
- * predicted reading 3 h 59 min old, and each weekly window projects to the end of the account's canceled subscription.
- * The story holds no such decision, so the mock lists it behind its switch alone (`WIDE_DECISION_KEY`).
+ * The wide decision's record as the mock answers it, which its `raw` repeats, so the card's copy is the record itself.
  */
-export const WIDE_RECORD: DecisionRecord = {
+const WIDE_ANSWERED: Omit<DecisionRecord, 'raw'> = {
   candidates: [
     {
       accountId: WIDE_ACCOUNT, allowanceKnown: true, budget: [], burn: WIDE_BURN, cooldowns: [], credits: null, enabled: true, factor: null, fit: 'fits', inFlight: 0, inFlightCap: 16,
@@ -3950,7 +3948,6 @@ export const WIDE_RECORD: DecisionRecord = {
   },
   pin: { accountId: null, createdAt: null, cycleMs: null, epoch: null, found: 'none', idleMs: null, incarnation: null, lane: null, lastRefreshAt: null, lastUsedAt: null, marked: false, markedAt: null, markedOn: null, markedWindow: null, refreshAgeMs: null, released: [], shed: null, slowDownUntil: null, warmth: null, warmthCause: null },
   pinReason: null,
-  raw: null,
   request: {
     agentId: 'main', at: iso(WIDE_AT), attempt: 1, attempted: [], bodyTokens: 48_200, canonicalModel: 'claude-sonnet-5', chain: { boundaries: 1, staticBoundaries: 2, staticHash: true }, clientClass: 'claude_code',
     flags: { contextCompacted: false, count: false, fast: false, marker: false, portable: true, probe: false }, holds: [], keyGeneration: WIDE_AT - 41 * DAY, keyId: 'tablet',
@@ -3979,6 +3976,13 @@ export const WIDE_RECORD: DecisionRecord = {
     ]),
   ],
 };
+
+/**
+ * A placement whose candidates table needs more than its card's width: each window reads a predicted reading 3 h 59 min
+ * old, and each weekly window projects to the end of the account's canceled subscription. The story holds no such
+ * decision, so the mock lists it behind its switch alone (`WIDE_DECISION_KEY`).
+ */
+export const WIDE_RECORD: DecisionRecord = { ...WIDE_ANSWERED, raw: WIDE_ANSWERED };
 
 /** The routing log's row of `WIDE_RECORD`. */
 export const WIDE_SUMMARY: DecisionSummary = {

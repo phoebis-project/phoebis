@@ -327,8 +327,8 @@ const buildMismatch = (): boolean => switchSet(BUILD_MISMATCH_KEY);
 const OTHER_BUILD = '0'.repeat(40);
 
 /**
- * Set to add one decision record to the routing log whose candidate holds three projected windows in their widest
- * figures, the widest row that the router writes.
+ * Set to add one decision record to the routing log whose candidate holds three projected windows on readings 3 h 59
+ * min old, so its candidates table needs more than its card's width.
  */
 export const WIDE_DECISION_KEY = 'phoebis.mockWideDecision';
 const wideDecision = (): boolean => switchSet(WIDE_DECISION_KEY);
@@ -377,7 +377,7 @@ const NO_REQUESTS = new Map<string, RequestLog>();
 /**
  * The ledger's read sets as the routes fold them: the story's, and an empty form of each for a fresh installation, so
  * a route that reads its rows here answers the empty store's switch with no test of its own. `WIDE_DECISION_KEY` adds
- * the widest decision's record and its routing log row beside the story's.
+ * the wide decision's record and its routing log row beside the story's.
  */
 const ledger = () => {
   const empty = emptyStore();
