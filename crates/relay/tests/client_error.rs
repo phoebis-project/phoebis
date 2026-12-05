@@ -1,7 +1,7 @@
 //! A client error on the request that created its session's pin releases that pin: the pin never served, so the
 //! session's next request is placed afresh with the figures that the released pin's record keeps, and one that holds
-//! another reference than a web search result returns to that account through the record. A pin that already served
-//! keeps its place, and a throttle keeps the cooldown path.
+//! another reference than a web search result or an advisor result returns to that account through the record. A pin
+//! that already served keeps its place, and a throttle keeps the cooldown path.
 
 mod common;
 

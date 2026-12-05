@@ -63,8 +63,9 @@ pub enum Portability {
     /// The body references no account state.
     Portable,
     /// Each block that binds the body is a `web_search_tool_result` or an `advisor_tool_result`. A second account
-    /// refuses search results once and can refuse an advisor result, and the client then drops those blocks. A move
-    /// costs their content and the pin that the moved request wrote, which that refusal releases.
+    /// refuses search results once, and the client then drops them. A second account can refuse an advisor result, and
+    /// Claude Code 2.1.332 to 2.1.336 then drops the advisor blocks. Where such a refusal comes, a move costs the
+    /// dropped blocks' content and the pin that the moved request wrote, which the refusal releases.
     Release,
     /// The body holds a top-level `container`, a block with a `file_id` itself or in its `source`, or a block whose
     /// type ends in `_tool_result` and is not a web search, an advisor or a web fetch result.
