@@ -305,8 +305,9 @@ impl Refused {
     }
 }
 
-/// What a poll's fetch found beyond its snapshot, handed to the caller that started the fetch alone, so one fetch
-/// reports once however many callers joined it.
+/// What a poll's fetch found beyond its snapshot, handed to the caller that started the fetch or, where that caller
+/// left during it, to the first joined caller that reads the answer, so one fetch reports once however many callers
+/// joined it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PollIssue {
     Fault(PollFault),
@@ -743,7 +744,47 @@ fn ladder_step(in_a_row: u32) -> i64 {
 }
 
 type FetchOutcome = Result<(UsageSnapshot, Option<PollIssue>), String>;
-type SharedFetch = Joined<FetchOutcome>;
+type SharedFetch = Joined<Result<(UsageSnapshot, IssueSlot), String>>;
+
+/// A fetch's issue, shared by the fetch's callers so that one of them takes it, beside whether the caller that started
+/// the fetch left.
+#[derive(Clone, Default)]
+struct IssueSlot(Arc<Mutex<SlotState>>);
+
+#[derive(Default)]
+struct SlotState {
+    issue: Option<PollIssue>,
+    starter_left: bool,
+}
+
+impl IssueSlot {
+    fn state(&self) -> MutexGuard<'_, SlotState> {
+        self.0.lock().expect(LOCK_POISONED)
+    }
+
+    /// The issue for the starter, or for a joined caller once the starter left, taken so that no other caller reads
+    /// it. A joined caller that reads the answer ahead of a starter which is dropped before it resumes takes nothing,
+    /// and the issue goes unreported: the next fetch of the account raises a standing fault again.
+    fn claim(&self, started: bool) -> Option<PollIssue> {
+        let mut state = self.state();
+        if started || state.starter_left {
+            state.issue.take()
+        } else {
+            None
+        }
+    }
+}
+
+/// Held by the starter across its wait for the fetch and dropped with its call however that ends. A starter that read
+/// the answer took the issue already, so the drop hands the issue on only where the call was dropped during the fetch,
+/// as a refresh's handler is when its client goes away.
+struct StarterGuard(IssueSlot);
+
+impl Drop for StarterGuard {
+    fn drop(&mut self) {
+        self.0.state().starter_left = true;
+    }
+}
 
 type SharedResetsRead = Joined<Result<Option<LimitResets>, UsageError>>;
 
@@ -1048,15 +1089,10 @@ impl UsageService {
     /// The scheduled poll's and the admin refresh's read: the endpoint under the account's hold, joined to a fetch
     /// already out and written to the cache `latest` reads, so a poll beside a manual refresh makes one request and
     /// a held-down refresh button cannot turn into a stream of requests against an endpoint that rate-limits per
-    /// account. A held account answers its last snapshot with the error set.
-    pub async fn poll(&self, account_id: &str) -> Result<UsageSnapshot, UsageError> {
-        self.poll_reporting(account_id)
-            .await
-            .map(|(snapshot, _)| snapshot)
-    }
-
-    /// `poll` with the typed issue of the fetch this call started: `None` on a clean read, a held answer and a caller
-    /// joined to another's fetch.
+    /// account. A held account answers its last snapshot with the error set. The typed issue of the fetch goes to the
+    /// caller that started it, or, where that caller left during the fetch, to the first joined caller that reads the
+    /// answer, so one issue is reported once. The issue is `None` on a clean read, a held answer and a joined caller
+    /// whose starter still runs.
     pub async fn poll_reporting(
         &self,
         account_id: &str,
@@ -1239,17 +1275,25 @@ impl UsageService {
         &self,
         account_id: &str,
     ) -> Result<(UsageSnapshot, Option<PollIssue>), UsageError> {
+        let slot = IssueSlot::default();
         let (shared, started) = join_or_spawn(
             &self.inner,
             |inner| &inner.inflight,
             account_id,
             || Err("usage fetch panicked".to_string()),
-            |inner, id| async move { inner.fetch_and_cache(&id).await },
+            |inner, id| {
+                let slot = slot.clone();
+                async move {
+                    inner.fetch_and_cache(&id).await.map(|(snapshot, issue)| {
+                        slot.state().issue = issue;
+                        (snapshot, slot)
+                    })
+                }
+            },
         );
-        shared
-            .await
-            .map(|(snapshot, issue)| (snapshot, issue.filter(|_| started)))
-            .map_err(UsageError::Unavailable)
+        let _starter = started.then(|| StarterGuard(slot));
+        let (snapshot, slot) = shared.await.map_err(UsageError::Unavailable)?;
+        Ok((snapshot, slot.claim(started)))
     }
 
     /// The profile document, fetched now: the usage cache's `not_before` gates it and a 429 here counts against

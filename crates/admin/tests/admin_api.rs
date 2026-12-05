@@ -1449,6 +1449,17 @@ fn store_limit_resets(store: &phoebis_store::Store, block: serde_json::Value) {
     );
 }
 
+/// The snapshot of the read that the scheduled poll and the admin refresh take.
+async fn poll_snapshot(
+    usage: &phoebis_oauth::UsageService,
+    account_id: &str,
+) -> Result<phoebis_oauth::UsageSnapshot, phoebis_oauth::UsageError> {
+    usage
+        .poll_reporting(account_id)
+        .await
+        .map(|(snapshot, _)| snapshot)
+}
+
 /// The fake's answer to a usage read in the client's shape that carries `block`.
 fn limit_resets_answer(block: serde_json::Value) -> fake_upstream::Respond {
     fake_upstream::Respond::Json {
@@ -1599,7 +1610,7 @@ async fn the_account_row_answers_the_fable_weeks_share() {
         &h.store,
         serde_json::json!({"eligible": true, "grants": [reset_grant("rg-b-1")]}),
     );
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     let unshared = json(get(&h.app, "/admin/accounts/business", Some(&cookie)).await).await;
     assert_eq!(
         unshared["limit_resets"]["fable_week_share"],
@@ -1616,7 +1627,7 @@ async fn the_account_row_answers_the_fable_weeks_share() {
                 .to_vec(),
         },
     );
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     let shared = json(get(&h.app, "/admin/accounts/business", Some(&cookie)).await).await;
     assert_eq!(
         shared["limit_resets"]["fable_week_share"].as_f64(),
@@ -2105,7 +2116,7 @@ async fn the_reading_after_a_claim_is_one_sent_after_it() {
     );
     let held = tokio::spawn({
         let usage = h.usage.clone();
-        async move { usage.poll("business").await }
+        async move { poll_snapshot(&usage, "business").await }
     });
     fake_upstream::wait_for(std::time::Duration::from_secs(5), || {
         (sent(&h.up, "GET /api/oauth/usage ") == 1).then_some(())
@@ -2315,7 +2326,7 @@ async fn a_failed_reading_after_a_claim_is_not_asked_again() {
         serde_json::json!({"eligible": true, "grants": [reset_grant("rg-b-1")]}),
     );
     // The rig polls nothing on its own, so the clean reading from before the claim is this poll's.
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     h.clock_cell
         .fetch_add(1_000, std::sync::atomic::Ordering::SeqCst);
     h.up.set_rule_after(0, "/api/oauth/usage", upstream_failure());
@@ -4677,7 +4688,7 @@ async fn the_usage_get_answers_the_polls_latest_snapshot_and_standing_without_a_
     );
     assert_eq!(asked(), 0, "the GET never reads the endpoint itself");
 
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     let first = json(get(&h.app, path, Some(&cookie)).await).await;
     let second = json(get(&h.app, path, Some(&cookie)).await).await;
     assert_eq!(asked(), 1, "two GETs after the poll add no request");
@@ -5159,7 +5170,7 @@ async fn the_usage_get_says_no_credential_is_stored_for_a_disconnected_or_unpair
         ),
         "a paired account the poll has not read yet"
     );
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     let removed = delete(
         &h.app,
         "/admin/accounts/business/credentials",
@@ -5209,7 +5220,7 @@ async fn the_accounts_list_carries_each_oauth_rows_poll_standing_and_null_for_an
         created["usage"], no_credential,
         "a write answers the row with its block"
     );
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     let asked = || {
         h.up.requests()
             .iter()
@@ -5273,7 +5284,7 @@ async fn an_account_held_by_a_429_lists_its_hold_deadline() {
     };
     // The clean read comes first: a 429 over windows keeps them, and the list drops the error while they stand, so
     // the deadline is the one thing the hold adds to the block.
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     let clean = usage_of(&json(get(&h.app, "/admin/accounts", Some(&cookie)).await).await);
     assert!(clean["error"].is_null(), "{clean}");
     assert!(
@@ -5379,7 +5390,7 @@ async fn an_account_re_created_inside_a_hold_answers_the_unread_reason_beside_th
     use std::sync::atomic::Ordering;
     let h = common::admin_parts_polled().await;
     let cookie = login(&h.app, "admin-secret").await;
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     h.up.set_rule_after(
         0,
         "/api/oauth/usage",
@@ -5494,7 +5505,7 @@ async fn an_account_whose_snapshot_holds_no_windows_answers_the_windows_the_rout
             body: b"{}".to_vec(),
         },
     );
-    let refused = h.usage.poll("business").await.unwrap();
+    let refused = poll_snapshot(&h.usage, "business").await.unwrap();
     assert!(refused.windows.is_empty() && refused.error.is_some());
     let polled = json(get(&h.app, path, Some(&cookie)).await).await;
     assert!(
@@ -5661,7 +5672,7 @@ async fn business_with_both_windows_paths() -> (common::Polled, String, serde_js
             body: b"{}".to_vec(),
         },
     );
-    h.usage.poll("business").await.unwrap();
+    poll_snapshot(&h.usage, "business").await.unwrap();
     let before = wait_json(&h.app, "/admin/accounts/business", &cookie, |v| {
         !v["fast_lane"].is_null()
     })

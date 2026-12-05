@@ -22,7 +22,7 @@ use phoebis_ledger::{
     read_rollups, AttemptRecord, Metrics, PriceRevisions, Pricing, Record, RequestRecord,
     RollupSelect, EXPIRED_BETWEEN_TURNS,
 };
-use phoebis_oauth::PollOutcome;
+use phoebis_oauth::{PollOutcome, UsageError, UsageService, UsageSnapshot};
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, AccountUpdate, ApiKeyRow, AttemptOutcome, Cancellation,
     FeatureOverride, KeyFeatureAccounts, MemberWrite, NewBundle, PoolRow, Secret, StateCause,
@@ -1187,6 +1187,17 @@ async fn usage_upstream(status: u16) -> fake_upstream::FakeUpstream {
     .await
 }
 
+/// The snapshot of the read that the scheduled poll and the admin refresh take.
+async fn poll_snapshot(
+    usage: &UsageService,
+    account_id: &str,
+) -> Result<UsageSnapshot, UsageError> {
+    usage
+        .poll_reporting(account_id)
+        .await
+        .map(|(snapshot, _)| snapshot)
+}
+
 #[tokio::test]
 async fn a_poll_backoff_holds_thirty_minutes_into_a_run_of_429s_through_a_failed_poll_and_clears_on_a_clean_one(
 ) {
@@ -1205,10 +1216,10 @@ async fn a_poll_backoff_holds_thirty_minutes_into_a_run_of_429s_through_a_failed
         find(&before, Kind::PollBackoff, "direct").is_none(),
         "the poll never asks an API key"
     );
-    usage.poll("business").await.unwrap();
+    poll_snapshot(&usage, "business").await.unwrap();
     // A second 429 once the first step's two minutes have passed: the run keeps its start and climbs the ladder.
     rig.at(NOW + 29 * 60_000);
-    usage.poll("business").await.unwrap();
+    poll_snapshot(&usage, "business").await.unwrap();
     let short = read(&attention, NOW + BACKOFF_ATTENTION_AFTER_MS - 1).await;
     assert!(
         !find(&short, Kind::PollBackoff, "business").unwrap().holds,
@@ -1233,7 +1244,7 @@ async fn a_poll_backoff_holds_thirty_minutes_into_a_run_of_429s_through_a_failed
     // is no clean answer, so the run and its condition stand through it.
     up.set_rule_after(0, "/api/oauth/usage", usage_answer(500));
     rig.at(NOW + 29 * 60_000 + 240_000);
-    usage.poll("business").await.unwrap();
+    poll_snapshot(&usage, "business").await.unwrap();
     assert_eq!(
         usage.poll_status("business").unwrap().last_outcome,
         PollOutcome::Failed
@@ -1250,7 +1261,7 @@ async fn a_poll_backoff_holds_thirty_minutes_into_a_run_of_429s_through_a_failed
     );
     up.set_rule_after(0, "/api/oauth/usage", usage_answer(200));
     rig.at(NOW + 29 * 60_000 + 300_000);
-    usage.poll("business").await.unwrap();
+    poll_snapshot(&usage, "business").await.unwrap();
     assert_eq!(
         usage.poll_status("business").unwrap().last_outcome,
         PollOutcome::Clean
@@ -2851,7 +2862,7 @@ async fn the_wall_offers_a_reset_only_for_a_window_at_its_limit_now() {
         json!({ "eligible": true, "grants": [grant("rg-b-1", "2023-11-24T22:13:20Z")] }),
     );
 
-    usage.poll("business").await.unwrap();
+    poll_snapshot(&usage, "business").await.unwrap();
     let under = read(&attention, NOW).await;
     let wall = find(&under, Kind::WallReached, "business").unwrap();
     assert_eq!(
@@ -2862,7 +2873,7 @@ async fn the_wall_offers_a_reset_only_for_a_window_at_its_limit_now() {
 
     up.set_rule_after(0, "/api/oauth/usage", fable_week(100));
     rig.at(NOW + 5 * MINUTE);
-    usage.poll("business").await.unwrap();
+    poll_snapshot(&usage, "business").await.unwrap();
     let at_limit = read(&attention, NOW + 5 * MINUTE).await;
     let wall = find(&at_limit, Kind::WallReached, "business").unwrap();
     assert_eq!(
@@ -2908,7 +2919,7 @@ async fn a_reset_on_a_cooldown_clears_no_wall() {
         }),
     );
 
-    usage.poll("business").await.unwrap();
+    poll_snapshot(&usage, "business").await.unwrap();
     let conditions = read(&attention, NOW).await;
     let wall = find(&conditions, Kind::WallReached, "business").unwrap();
     assert_eq!(
@@ -2941,7 +2952,7 @@ async fn a_plan_that_ended_is_offered_no_reset() {
         &rig,
         json!({ "eligible": true, "grants": [grant("rg-b-1", "2023-11-18T22:13:20Z")] }),
     );
-    usage.poll("business").await.unwrap();
+    poll_snapshot(&usage, "business").await.unwrap();
 
     let asked = read(&attention, NOW).await;
     let item = find(&asked, Kind::LimitResetEnding, "business").unwrap();

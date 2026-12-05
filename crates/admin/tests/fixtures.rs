@@ -2984,7 +2984,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
         })
         .unwrap();
     // The GET reads no endpoint of its own, so the capture reads a clean poll's snapshot and standing.
-    parts.usage.poll("business").await.unwrap();
+    parts.usage.poll_reporting("business").await.unwrap();
     // The affinity report above stands for an earlier request, `r-0`, whose decision the ledger never stored, so its
     // cache map is the one orphan `system.json` counts. It is waited for, so every capture reads the same figure.
     let stats = parts.ledger.stats();

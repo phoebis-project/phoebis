@@ -234,7 +234,7 @@ mod service {
     use phoebis_oauth::{
         grant_states, parse_limit_resets, BackoffEdge, BackoffEndCause, ClaimOutcome, ClaimRefusal,
         Clock, CredentialManager, GrantStatus, LimitResets, MonotonicClock, PollFault, PollIssue,
-        PollOutcome, Refused, UsageError, UsageService,
+        PollOutcome, Refused, UsageError, UsageService, UsageSnapshot,
     };
     use phoebis_profile::{
         claude_code_2_1_310_linux_x64,
@@ -422,7 +422,7 @@ mod service {
         let service = Arc::new(service_for(&up, store_with_valid_bundle(), &now));
         let fetching = {
             let service = service.clone();
-            tokio::spawn(async move { service.poll("a").await })
+            tokio::spawn(async move { poll_snapshot(&service, "a").await })
         };
         let usage_requests = || {
             up.requests()
@@ -451,14 +451,14 @@ mod service {
         );
         // One second short of the fifteen minutes the hour asked for is capped to.
         now.store(1_000_000 + 899_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_some());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_some());
         assert_eq!(
             usage_requests(),
             1,
             "the commit behind the hold did not shorten it"
         );
         now.store(1_000_000 + 900_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_none());
         assert_eq!(usage_requests(), 2, "the hold ends at the cap");
         up.shutdown().await;
     }
@@ -493,6 +493,17 @@ mod service {
             .count()
     }
 
+    /// The snapshot of the read that the scheduled poll and the admin refresh take, for a case that reads no issue.
+    async fn poll_snapshot(
+        service: &UsageService,
+        account_id: &str,
+    ) -> Result<UsageSnapshot, UsageError> {
+        service
+            .poll_reporting(account_id)
+            .await
+            .map(|(snapshot, _)| snapshot)
+    }
+
     #[tokio::test]
     async fn a_first_fetch_that_is_rate_limited_backs_off_with_no_prior_snapshot() {
         let now = Arc::new(AtomicI64::new(1_000_000));
@@ -505,7 +516,7 @@ mod service {
                 .count()
         };
 
-        let first = service.poll("a").await.unwrap();
+        let first = poll_snapshot(&service, "a").await.unwrap();
         assert!(
             first.error.is_some(),
             "nothing was ever cached to fall back on"
@@ -513,9 +524,9 @@ mod service {
         assert_eq!(requests(), 1);
 
         now.store(1_030_000, Ordering::SeqCst); // 30 s later, inside the 120 s Retry-After
-        let second = service.poll("a").await.unwrap();
+        let second = poll_snapshot(&service, "a").await.unwrap();
         now.store(1_090_000, Ordering::SeqCst); // 90 s later, still inside it
-        let third = service.poll("a").await.unwrap();
+        let third = poll_snapshot(&service, "a").await.unwrap();
 
         assert_eq!(
             requests(),
@@ -535,15 +546,15 @@ mod service {
         let up = FakeUpstream::start(vec![rate_limited("3600")]).await;
         let service = service_for(&up, store_with_bundle_until(1_000_000 + 86_400_000), &now);
 
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(usage_requests(&up), 1);
 
         now.store(1_000_000 + 899_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_some());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_some());
         assert_eq!(usage_requests(&up), 1, "held one second short of the cap");
 
         now.store(1_000_000 + 900_000, Ordering::SeqCst);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(usage_requests(&up), 2, "the wait ends at the cap");
         up.shutdown().await;
     }
@@ -565,7 +576,7 @@ mod service {
         ));
         let polling = {
             let service = service.clone();
-            tokio::spawn(async move { service.poll("a").await })
+            tokio::spawn(async move { poll_snapshot(&service, "a").await })
         };
         wait_for(Duration::from_secs(5), || {
             (usage_requests(&up) == 1).then_some(())
@@ -612,7 +623,7 @@ mod service {
         let next_attempt_at =
             |service: &UsageService| service.poll_status("a").unwrap().next_attempt_at;
 
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(usage_requests(&up), 1);
 
         wall.store(1_789_996_400_000, Ordering::SeqCst);
@@ -623,7 +634,7 @@ mod service {
         );
 
         wall.store(1_790_003_600_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_some());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_some());
         assert_eq!(
             (usage_requests(&up), next_attempt_at(&service)),
             (1, Some(1_790_004_200_000)),
@@ -631,7 +642,7 @@ mod service {
         );
 
         monotonic.store(601_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_none());
         assert_eq!(
             (
                 usage_requests(&up),
@@ -661,7 +672,7 @@ mod service {
             move |edge: BackoffEdge| edges.lock().unwrap().push(edge)
         }));
 
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         let next_attempt_at = match edges.lock().unwrap().as_slice() {
             [BackoffEdge::Started {
                 next_attempt_at, ..
@@ -703,7 +714,7 @@ mod service {
         let service = Arc::new(service_for(&up, store_with_bundle_until(1), &now));
         let polling = {
             let service = service.clone();
-            tokio::spawn(async move { service.poll("a").await })
+            tokio::spawn(async move { poll_snapshot(&service, "a").await })
         };
         wait_for(Duration::from_secs(5), || {
             up.requests()
@@ -741,7 +752,7 @@ mod service {
             .enumerate()
         {
             now.store(at, Ordering::SeqCst);
-            service.poll("a").await.unwrap();
+            poll_snapshot(&service, "a").await.unwrap();
             let status = service.poll_status("a").unwrap();
             assert_eq!(
                 (
@@ -760,14 +771,14 @@ mod service {
             );
             if step == 0 {
                 assert_eq!(
-                    service.poll("a").await.unwrap().error.as_deref(),
+                    poll_snapshot(&service, "a").await.unwrap().error.as_deref(),
                     Some("the usage endpoint rate-limited the account"),
                     "the held answer names the endpoint, and the status says when it may be asked again"
                 );
             }
             now.store(at + wait_ms - 1, Ordering::SeqCst);
             assert!(
-                service.poll("a").await.unwrap().error.is_some(),
+                poll_snapshot(&service, "a").await.unwrap().error.is_some(),
                 "held one ms short of the wait"
             );
             assert_eq!(usage_requests(&up), step + 1, "no request inside the wait");
@@ -806,9 +817,9 @@ mod service {
         );
         let service = service_for(&up, store_with_bundle_until(1_000_000 + 86_400_000), &now);
 
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         now.store(1_120_000, Ordering::SeqCst);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(
             service.poll_status("a").unwrap().rate_limited_in_a_row,
             2,
@@ -821,7 +832,7 @@ mod service {
             move |edge: BackoffEdge| edges.lock().unwrap().push(edge)
         }));
         now.store(1_360_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_none());
         let status = service.poll_status("a").unwrap();
         assert_eq!(
             (
@@ -858,7 +869,7 @@ mod service {
             },
         );
         now.store(1_361_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_some());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_some());
         let status = service.poll_status("a").unwrap();
         assert_eq!(
             (
@@ -874,7 +885,7 @@ mod service {
 
         up.set_rule_after(4, "/api/oauth/usage", Respond::CloseAfterRequest);
         now.store(1_362_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_some());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_some());
         let status = service.poll_status("a").unwrap();
         assert_eq!(
             (
@@ -897,9 +908,9 @@ mod service {
         let up = FakeUpstream::start(vec![rate_limited_bare()]).await;
         let service = service_for(&up, store_with_bundle_until(1_000_000 + 86_400_000), &now);
 
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         now.store(1_120_000, Ordering::SeqCst);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         let edges = Arc::new(Mutex::new(Vec::new()));
         service.set_on_backoff(Arc::new({
             let edges = edges.clone();
@@ -964,7 +975,7 @@ mod service {
         let store = store_with_bundle_until(1_000_000 + 86_400_000);
         let service = service_for(&up, store.clone(), &now);
         let (lines, _sink) = crate::common::capture_tracing();
-        let clean = service.poll("a").await.unwrap();
+        let clean = poll_snapshot(&service, "a").await.unwrap();
         assert!(clean.error.is_none());
         assert!(
             service.profile("a").await.is_err(),
@@ -983,7 +994,7 @@ mod service {
 
         // Inside the profile's hold: the cached windows are no new reading.
         now.store(1_060_000, Ordering::SeqCst);
-        let held = service.poll("a").await.unwrap();
+        let held = poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(
             held.error.as_deref(),
             Some("the profile endpoint rate-limited the account"),
@@ -1007,7 +1018,7 @@ mod service {
 
         // Past the 120 s hold: the endpoint is read again.
         now.store(1_120_000, Ordering::SeqCst);
-        let fresh = service.poll("a").await.unwrap();
+        let fresh = poll_snapshot(&service, "a").await.unwrap();
         assert!(fresh.error.is_none());
         assert_eq!(fresh.fetched_at, 1_120_000);
         assert_eq!(usage_requests(&up), 2, "a fresh request at the hold's end");
@@ -1039,7 +1050,7 @@ mod service {
             body: control_response(ControlFixture::Usage).to_vec(),
         };
 
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(
             last_error(&service).as_deref(),
             Some("usage request rejected with status 503"),
@@ -1048,12 +1059,12 @@ mod service {
 
         up.set_rule_after(0, "/api/oauth/usage", clean());
         now.store(1_002_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_none());
         assert_eq!(last_error(&service), None, "a clean poll clears it");
 
         up.set_rule_after(0, "/api/oauth/usage", rate_limited_bare().respond);
         now.store(1_004_000, Ordering::SeqCst);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(
             last_error(&service).as_deref(),
             Some("the usage endpoint rate-limited the account"),
@@ -1062,7 +1073,7 @@ mod service {
 
         up.set_rule_after(0, "/api/oauth/usage", clean());
         now.store(1_125_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_none());
         assert_eq!(
             last_error(&service),
             None,
@@ -1085,13 +1096,13 @@ mod service {
         .await;
         let service = service_for(&up, store_with_bundle_until(1_000_000 + 86_400_000), &now);
 
-        let clean = service.poll("a").await.unwrap();
+        let clean = poll_snapshot(&service, "a").await.unwrap();
         let reading = clean.spend.expect("the seat fixture gives a reading");
         assert_eq!(clean.fetched_at, 1_000_000);
 
         up.set_rule_after(0, "/api/oauth/usage", rate_limited_bare().respond);
         now.store(1_002_000, Ordering::SeqCst);
-        let limited = service.poll("a").await.unwrap();
+        let limited = poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(limited.error.as_deref(), Some("usage request rate-limited"));
         assert_eq!(
             limited.spend.as_ref(),
@@ -1111,7 +1122,7 @@ mod service {
         );
         // Past the 429's two-minute hold, so the poll reaches the endpoint again.
         now.store(1_125_000, Ordering::SeqCst);
-        let failed = service.poll("a").await.unwrap();
+        let failed = poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(
             failed.error.as_deref(),
             Some("usage request rejected with status 500")
@@ -1159,7 +1170,7 @@ mod service {
         );
 
         now.store(1_121_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_none());
         assert_eq!(
             last_error(&service),
             None,
@@ -1209,7 +1220,7 @@ mod service {
         assert_eq!(profile_requests(), 1);
 
         now.store(1_000_000 + 899_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_some());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_some());
         assert!(service.profile("a").await.is_err());
         assert_eq!(
             (usage_requests(&up), profile_requests()),
@@ -1218,7 +1229,7 @@ mod service {
         );
 
         now.store(1_000_000 + 901_000, Ordering::SeqCst);
-        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_none());
         assert_eq!(
             usage_requests(&up),
             1,
@@ -1296,7 +1307,7 @@ mod service {
         .await;
         let store = store_with_bundle_until(1_000_000 + 86_400_000);
         let service = Arc::new(service_for(&up, store.clone(), &now));
-        assert!(service.poll("a").await.unwrap().error.is_none());
+        assert!(poll_snapshot(&service, "a").await.unwrap().error.is_none());
         up.set_rule_after(
             1,
             "/api/oauth/usage",
@@ -1309,7 +1320,7 @@ mod service {
         now.store(1_010_000, Ordering::SeqCst);
         let fetching = {
             let service = service.clone();
-            tokio::spawn(async move { service.poll("a").await })
+            tokio::spawn(async move { poll_snapshot(&service, "a").await })
         };
         wait_for(Duration::from_secs(5), || {
             (usage_requests(&up) == 2).then_some(())
@@ -1367,7 +1378,7 @@ mod service {
         let service = Arc::new(service_for(&up, store.clone(), &now));
         let old = {
             let service = service.clone();
-            tokio::spawn(async move { service.poll("a").await })
+            tokio::spawn(async move { poll_snapshot(&service, "a").await })
         };
         wait_for(Duration::from_secs(5), || {
             (usage_requests(&up) == 1).then_some(())
@@ -1384,7 +1395,7 @@ mod service {
             (2, 1),
             "the same generation under a new incarnation"
         );
-        let mut joined = std::pin::pin!(service.poll("a"));
+        let mut joined = std::pin::pin!(poll_snapshot(&service, "a"));
         assert!(
             futures::poll!(joined.as_mut()).is_pending(),
             "the replacement's poll joins the fetch still out"
@@ -1422,7 +1433,7 @@ mod service {
         .await;
         let store = store_with_bundle_until(1_000_000 + 86_400_000);
         let service = Arc::new(service_for(&up, store.clone(), &now));
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         assert!(
             service
                 .latest_for(&store.account("a").unwrap().unwrap())
@@ -1434,7 +1445,7 @@ mod service {
         up.set_rule_after(1, "/api/oauth/usage", Respond::Gated(Box::new(usage())));
         let old = {
             let service = service.clone();
-            tokio::spawn(async move { service.poll("a").await })
+            tokio::spawn(async move { poll_snapshot(&service, "a").await })
         };
         wait_for(Duration::from_secs(5), || {
             (usage_requests(&up) == 2).then_some(())
@@ -1475,7 +1486,7 @@ mod service {
         .await;
         let service = service_for(&up, store_with_valid_bundle(), &now);
 
-        let first = service.poll("a").await.unwrap();
+        let first = poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(first.fetched_at, 1_000_000);
         assert!(first.error.is_none());
 
@@ -1490,7 +1501,7 @@ mod service {
         );
         // A minute on, so the failed attempt's instant differs from the reading's.
         now.store(1_061_000, Ordering::SeqCst);
-        let second = service.poll("a").await.unwrap();
+        let second = poll_snapshot(&service, "a").await.unwrap();
         assert!(second.error.is_some(), "the failure is surfaced");
         assert_eq!(
             second.fetched_at, 1_000_000,
@@ -1542,7 +1553,7 @@ mod service {
             },
         );
         assert!(service.profile("business").await.is_err());
-        let usage = service.poll("business").await.unwrap();
+        let usage = poll_snapshot(&service, "business").await.unwrap();
         assert!(
             usage.error.is_some(),
             "the usage fetch waits out the profile endpoint's Retry-After"
@@ -1786,6 +1797,44 @@ mod service {
         up.shutdown().await;
     }
 
+    /// The starter is dropped ahead of the release, so it leaves during the fetch and never sees the answer, as the
+    /// handler of a refresh whose client left does.
+    #[tokio::test]
+    async fn one_of_two_callers_joined_to_a_fetch_whose_starter_left_reads_its_issue() {
+        let now = Arc::new(AtomicI64::new(1_000_000));
+        let up = FakeUpstream::start(vec![Rule {
+            path_prefix: "/api/oauth/usage".into(),
+            respond: Respond::Gated(Box::new(answering(500))),
+        }])
+        .await;
+        let service = service_for(&up, store_with_bundle_until(1_000_000 + 86_400_000), &now);
+        let mut starting = Box::pin(service.poll_reporting("a"));
+        assert!(
+            futures::poll!(starting.as_mut()).is_pending(),
+            "the first caller starts the fetch"
+        );
+        wait_for(Duration::from_secs(5), || {
+            (usage_requests(&up) == 1).then_some(())
+        })
+        .await;
+        let mut first = std::pin::pin!(service.poll_reporting("a"));
+        let mut second = std::pin::pin!(service.poll_reporting("a"));
+        assert!(
+            futures::poll!(first.as_mut()).is_pending()
+                && futures::poll!(second.as_mut()).is_pending(),
+            "both callers join the fetch still out"
+        );
+        drop(starting);
+        up.release();
+        let issues = [first.await.unwrap().1, second.await.unwrap().1];
+        assert_eq!(
+            issues.iter().filter(|issue| issue.is_some()).count(),
+            1,
+            "one fetch reports once, through one of its joined callers: {issues:?}"
+        );
+        up.shutdown().await;
+    }
+
     #[tokio::test]
     async fn a_usage_429_answers_no_issue_and_keeps_the_ladder() {
         let now = Arc::new(AtomicI64::new(1_000_000));
@@ -1941,7 +1990,7 @@ mod service {
         .await;
         let store = store_with_valid_bundle();
         let service = service_for(&up, store.clone(), &now);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         let block = service.limit_resets("a").await.unwrap();
         let row = store.account("a").unwrap().unwrap();
         let snapshot = service.latest_for(&row).unwrap();
@@ -1981,7 +2030,7 @@ mod service {
         ])
         .await;
         let service = service_for(&up, store_with_valid_bundle(), &now);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         let held = service.limit_resets("a").await;
         assert_eq!(
             (held.is_err(), requests_on(&up, LIMIT_RESETS_LINE)),
@@ -2012,7 +2061,7 @@ mod service {
         .await;
         let service = service_for(&up, store_with_valid_bundle(), &now);
         assert!(service.limit_resets("a").await.is_err());
-        let snapshot = service.poll("a").await.unwrap();
+        let snapshot = poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(
             (snapshot.error.is_some(), requests_on(&up, USAGE_LINE)),
             (true, 0),
@@ -2108,7 +2157,7 @@ mod service {
         ])
         .await;
         let service = service_for(&up, store_with_valid_bundle(), &now);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         service.limit_resets("a").await.unwrap();
         let requests = up.requests();
         let heads = |line: &str| {
@@ -2283,7 +2332,7 @@ mod service {
         .await;
         let store = store_for_claims(ORGANIZATION, &block_with(3, 3));
         let service = service_for(&up, store.clone(), &now);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         let row = store.account("a").unwrap().unwrap();
         service
             .claim_limit_reset(&row, "rg-a-1", None)
@@ -2736,7 +2785,7 @@ mod service {
             .await
             .unwrap();
 
-        let snapshot = service.poll("a").await.unwrap();
+        let snapshot = poll_snapshot(&service, "a").await.unwrap();
         assert_eq!(
             (snapshot.error, requests_on(&up, USAGE_LINE)),
             (None, 1),
@@ -2755,7 +2804,7 @@ mod service {
         .await;
         let store = store_for_claims(ORGANIZATION, &block_with(3, 3));
         let service = service_for(&up, store.clone(), &now);
-        service.poll("a").await.unwrap();
+        poll_snapshot(&service, "a").await.unwrap();
         let row = store.account("a").unwrap().unwrap();
         service
             .claim_limit_reset(&row, "rg-a-1", None)

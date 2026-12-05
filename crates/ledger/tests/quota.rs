@@ -16,7 +16,7 @@ use phoebis_ledger::{
     hourly_window_samples, latest_quota, lead_over_pace, unused_allowance, HourlyWindowSample,
     LedgerConfig, PlanTables, QuotaPoll, QuotaSampleRecord, SampleSource, Sampled, POLL_INTERVAL,
 };
-use phoebis_oauth::{ClaimOutcome, PollOutcome};
+use phoebis_oauth::{ClaimOutcome, PollOutcome, UsageError, UsageService, UsageSnapshot};
 use phoebis_routing::{
     EvidenceSource, Report, RouterEvent, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR,
     SEVEN_DAY, SEVEN_DAY_FABLE,
@@ -260,6 +260,18 @@ async fn resumed<T>(wait: impl Future<Output = T>) -> T {
     let answer = wait.await;
     tokio::time::pause();
     answer
+}
+
+/// The snapshot of the usage service's read that the quota poll takes. The issue is dropped, so a read through this
+/// helper records no fault.
+async fn poll_snapshot(
+    usage: &UsageService,
+    account_id: &str,
+) -> Result<UsageSnapshot, UsageError> {
+    usage
+        .poll_reporting(account_id)
+        .await
+        .map(|(snapshot, _)| snapshot)
 }
 
 fn secs(n: u64) -> Duration {
@@ -913,7 +925,7 @@ async fn a_slot_drawn_behind_a_fresh_reading_polls_an_interval_later_with_no_pro
         OAUTH_D,
         "00000000-0000-4000-8000-000000000198",
     );
-    resumed(usage.poll("b")).await.unwrap();
+    resumed(poll_snapshot(&usage, "b")).await.unwrap();
     step_to(&h, &up, &paused, secs(608)).await;
     assert_eq!(
         (usage_asked(&up, B), profile_asked(&up, B)),
@@ -970,7 +982,11 @@ async fn a_slot_whose_holders_first_reading_failed_counts_that_poll() {
         },
     );
     assert!(
-        resumed(usage.poll("b")).await.unwrap().error.is_some(),
+        resumed(poll_snapshot(&usage, "b"))
+            .await
+            .unwrap()
+            .error
+            .is_some(),
         "b's first reading failed and left a snapshot"
     );
     step_to(&h, &up, &paused, secs(608)).await;
@@ -1748,7 +1764,7 @@ async fn a_rate_limited_poll_writes_the_backoff_s_start_and_the_clean_one_its_en
         .usage
         .clone()
         .expect("the harness was built with the poll");
-    usage.poll("a").await.unwrap();
+    poll_snapshot(&usage, "a").await.unwrap();
     let clean_at = usage.poll_status("a").unwrap().last_clean_at;
     assert!(clean_at.is_some());
     up.push_credential_rule(A, "/api/oauth/usage", rate_limited_bare());
@@ -1874,7 +1890,7 @@ async fn a_run_the_poll_never_saw_start_ends_without_a_row() {
         .clone()
         .expect("the harness was built with the poll");
     // The startup step's read, before the scheduler registers its hook: the 429 opens a run no row starts.
-    usage.poll("a").await.unwrap();
+    poll_snapshot(&usage, "a").await.unwrap();
     assert!(usage.poll_status("a").unwrap().backoff_since.is_some());
     let paused = start_polling(&h, &up).await;
 
@@ -1910,12 +1926,12 @@ async fn a_run_after_an_invalidated_one_writes_its_own_start_and_end() {
         .expect("the harness was built with the poll");
 
     // A run starts, and a re-pairing drops the account's entry mid-run, so that run never ends.
-    resumed(usage.poll("a")).await.unwrap();
+    resumed(poll_snapshot(&usage, "a")).await.unwrap();
     usage.invalidate("a");
     // A second run starts on the next 429 and ends on the clean read after its two-minute hold.
-    resumed(usage.poll("a")).await.unwrap();
+    resumed(poll_snapshot(&usage, "a")).await.unwrap();
     h.clock.store(NOW + 121_000, Ordering::SeqCst);
-    resumed(usage.poll("a")).await.unwrap();
+    resumed(poll_snapshot(&usage, "a")).await.unwrap();
     assert_eq!(usage_asked(&up, A), 3);
     let rows = resumed(wait_for_async(Duration::from_secs(5), || async {
         let rows = backoff_rows(&h).await;
