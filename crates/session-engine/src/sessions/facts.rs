@@ -176,8 +176,9 @@ pub(crate) struct Decoded {
 }
 
 /// The stored rows of one read, decoded under this module's rules. A row of another record version, a row that did not
-/// open and a value that does not parse each read as no fact. The engine's read logs each such row, so its line keeps
-/// the target that an operator's filter selects.
+/// open and a value that does not parse each read as no fact. For each such row the engine's read
+/// (`Engine::stored_facts`) logs a warning with the key id and the session id of the row's session, under the target
+/// `phoebis_session_engine::engine::persist`.
 pub(crate) fn decode(rows: Vec<StoredFacts>) -> Decoded {
     // The title and the project rest in two rows, so a session's own set is joined ahead of the rules.
     let mut own: BTreeMap<SessionRowKey, RawSessionFacts> = BTreeMap::new();
@@ -393,7 +394,8 @@ fn reads_reduced(value: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// One row of the session `("key-tides", 4, "session-harbor")` as a read of the registry answers it.
+    /// One row of the session with the key id `key-tides`, the key generation 4 and the session id `session-harbor`, as
+    /// a read of the registry answers it.
     fn row(kind: FactsKind, agent_id: &str, record_version: u32, value: &[u8]) -> StoredFacts {
         StoredFacts {
             key: FactsKey {

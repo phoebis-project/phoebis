@@ -3,7 +3,7 @@ use phoebis_session_engine::{KeepaliveLimits, KeepalivePolicy, PolicyError};
 use serde_json::json;
 
 #[test]
-fn limits_and_policies_outside_their_bounds_are_refused() {
+fn a_limits_unknown_field_and_a_policy_outside_its_bounds_are_refused() {
     assert!(
         serde_json::from_str::<KeepaliveLimits>(r#"{"probe_enabled":true}"#).is_err(),
         "unknown fields reject the block"
