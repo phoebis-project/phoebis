@@ -226,7 +226,7 @@ figures from the proxy listener with the `curl` of [Your key's usage](#your-keys
 | GET | `/api/ready` | none | the same status, with `{"ready": true}` or `{"ready": false, "dead": [...]}` |
 | POST | `/v1/messages` | router key | relayed to the selected account |
 | POST | `/v1/messages/count_tokens` | router key | relayed, same failover loop, travels as sent |
-| GET | `/v1/usage` | router key | that key's own usage for the last 24 hours and 7 days, JSON or HTML by `Accept` |
+| GET | `/v1/usage` | router key | that key's own usage for the 24 whole hours and the 168 whole hours before the current hour, each with the current hour so far, JSON or HTML by `Accept` |
 | GET | `/v1/models` | router key | the models the key may route to, with a `[1m]` twin per long-context model |
 | GET | `/v1/models/{*id}` | router key | one row of that listing, or `404` |
 | POST | `/v0/companion/events` | router key | the companion mod's event report |
@@ -392,15 +392,16 @@ body's read ([claude.ai features](claude-ai-features.md#what-the-router-refuses-
 ## Your key's usage
 
 `GET /v1/usage` on the proxy listener answers the usage of the key that presents it, and of no other: requests, tokens
-and the estimated cost over the last 24 hours and the last 7 days, per model, with the key's label and pool. The figures
-are the router's hourly rollups under the key, the same rollups the operator's analytics read. A keepalive probe counts
-as no request, and a probe that the plan did not fund adds its dollars to the cost alone, so a model can read a cost
-beside no request. Each window counts a request that its client canceled under `canceled`, so `succeeded`, `failed`,
-`incomplete` and `canceled` sum to `requests`. Each window is summed from whole hourly buckets, so it starts at the top
-of an hour: the `from` the answer reports is that hour, up to an hour earlier than the window's name, and the figures
-cover it all. The figures are this key's own from its creation, filed under the generation it was created with, so a
-deleted key's rows stay with the key they belonged to and a later key under the same id never reads them. Nothing about
-the accounts is answered, and the secret never is.
+and the estimated cost over the 24 whole hours and over the 168 whole hours before the current hour, each with the
+current hour so far, per model, with the key's label and pool. The figures are the router's hourly rollups under the
+key, the same rollups the operator's analytics read. A keepalive probe counts as no request, and a probe that the plan
+did not fund adds its dollars to the cost alone, so a model can read a cost beside no request. Each window counts a
+request that its client canceled under `canceled`, so `succeeded`, `failed`, `incomplete` and `canceled` sum to
+`requests`. Each window is summed from whole hourly buckets, so it starts at the top of an hour: the `from` the answer
+reports is that hour, up to an hour earlier than the window's name, and the figures cover it all. The figures are this
+key's own from its creation, filed under the generation it was created with, so a deleted key's rows stay with the key
+they belonged to and a later key under the same id never reads them. Nothing about the accounts is answered, and the
+secret never is.
 
 ```sh
 curl -sS -H "Authorization: Bearer $CLAUDE_CODE_OAUTH_TOKEN" http://127.0.0.1:8317/v1/usage | jq .windows.\"24h\"

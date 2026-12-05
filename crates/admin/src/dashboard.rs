@@ -1,4 +1,5 @@
-//! The dashboard: the last day from the rollups and the live pin count.
+//! The dashboard: the 24 whole hours before the current hour and the current hour so far from the rollups and the live
+//! pin count.
 
 use std::sync::Arc;
 

@@ -88,13 +88,14 @@ pub(crate) struct AttentionItem {
     /// `keepalive_bus_gaps` carries `gaps` (the engine's gaps since the start) and `last_at` (the last gap's instant),
     /// `session_cap` carries `cap` (`sessions` or `agents`), `count`, `max` and `pct` (`count` over `max` as a
     /// fraction, 0 where `max` is 0), `keepalive_cap` carries the same four with the cap `retained`, and
-    /// `expired_between_turns` carries `expired` (the cache entries that expired between turns in the trailing 24 hours
-    /// while the keepalive still held their agent, on a pool whose keepalive policy is on, under a key that holds the
-    /// `keepalive` permission). `feature_account_unavailable` carries `account`, `label`, `obstacle` (`ended` for an
-    /// account past its subscription's end, `unready` for a stored state other than ready) and `selections`, one entry
-    /// per selection that names the account, a revoked key's left out, with `feature` (`artifacts` or `connectors`),
-    /// `key` (the key whose own selection it is, null for a pool's) and `pool` (the selecting pool, or the key's pool),
-    /// ordered by pool, a pool's own ahead of its keys', then by key and by feature.
+    /// `expired_between_turns` carries `expired` (the cache entries that expired between turns in the 24 whole hours
+    /// before the current hour and the current hour so far, while the keepalive still held their agent, on a pool whose
+    /// keepalive policy is on, under a key that holds the `keepalive` permission). `feature_account_unavailable`
+    /// carries `account`, `label`, `obstacle` (`ended` for an account past its subscription's end, `unready` for a
+    /// stored state other than ready) and `selections`, one entry per selection that names the account, a revoked key's
+    /// left out, with `feature` (`artifacts` or `connectors`), `key` (the key whose own selection it is, null for a
+    /// pool's) and `pool` (the selecting pool, or the key's pool), ordered by pool, a pool's own ahead of its keys',
+    /// then by key and by feature.
     #[schema(value_type = Object)]
     pub detail: Value,
 }
@@ -133,9 +134,10 @@ pub(crate) struct AttentionLink {
 /// `slowed_long`, `session_cap`, `keepalive_cap`, `expired_between_turns`) and the oldest first within a kind.
 /// `meter_drift`, `wall_reached`, `destination_spent`, `shed_no_runway` and `slowed_long` read the ledger: the
 /// reconciliation rows the hourly fold writes and the routing log of the trailing 24 hours. `expired_between_turns`
-/// reads the ledger's rollups of the trailing 24 hours. `limit_reset_ending` reads the registry's stored limit resets,
-/// and the `reset` member of `wall_reached` reads them with the poll's snapshot. The same reader feeds the
-/// `phoebis_attention` gauge on the metrics listener, so a scrape and this answer never disagree.
+/// reads the ledger's rollups of the 24 whole hours before the current hour and the current hour so far.
+/// `limit_reset_ending` reads the registry's stored limit resets, and the `reset` member of `wall_reached` reads them
+/// with the poll's snapshot. The same reader feeds the `phoebis_attention` gauge on the metrics listener, so a scrape
+/// and this answer never disagree.
 #[utoipa::path(
     get,
     path = "/admin/attention",

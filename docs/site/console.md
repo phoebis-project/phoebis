@@ -946,9 +946,10 @@ waits while a dialog or a row's menu is open. The pools and keys the dialog's pi
 again after a write, a dialog close and Refresh, never at the interval. The columns are Name (the description muted
 beneath), Mode (a badge `observe` or `enforce`), Enabled (`on`, or `off` muted), "Applies to" (`{n} pools, {m} keys`, `1
 pool, 0 keys` in the singular, the names on hover, `nowhere` muted when none), "Matches, 24h" (`{observed} observed`
-over `{blocked} blocked` from the last day's counts, a dash while unread) and Preset (the preset's name with `v{n}`, a
-`customized` badge where the conditions left the stamped version, an `update available` badge where the build ships a
-newer one, a dash without a stamp), and each row ends in its menu: Edit, Duplicate, Enable or Disable, "Switch to
+over `{blocked} blocked` from the counts of the 24 whole hours before the current hour and the current hour so far, a
+dash while unread) and Preset (the preset's name with `v{n}`, a `customized` badge where the conditions left the stamped
+version, an `update available` badge where the build ships a newer one, a dash without a stamp), and each row ends in
+its menu: Edit, Duplicate, Enable or Disable, "Switch to
 enforce" or "Switch to observe", and Delete. Duplicate opens the dialog in create mode with the source's fields, the
 name `{name} copy`, no attachment and the preset stamp kept, so the copy does not run twice on the source's keys and
 still says where it came from. Delete asks `Delete guardrail {name}`: "Removes the guardrail from every pool and key it

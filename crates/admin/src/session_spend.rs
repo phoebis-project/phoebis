@@ -1,6 +1,6 @@
 //! The sessions route's spend members in the wire's words: a session's spend apart from its probes', its agents'
-//! entries and its last day, from the figures `phoebis_ledger::session_figures` prices at the read off the ledger's
-//! per-session totals.
+//! entries and its day (the 24 whole hours before the current hour and the current hour so far), from the figures
+//! `phoebis_ledger::session_figures` prices at the read off the ledger's per-session totals.
 
 use std::collections::BTreeMap;
 

@@ -138,9 +138,9 @@ from the proxy listener:
 curl -sS -H "Authorization: Bearer <secret>" http://127.0.0.1:8317/v1/usage
 ```
 
-`GET /v1/usage` answers the requests, tokens and estimated cost of the key that presents it over the last 24 hours and
-the last 7 days, per model, with the key's label and pool, and nothing about the accounts
-([Your key's usage](client.md#your-keys-usage)).
+`GET /v1/usage` answers the requests, tokens and estimated cost of the key that presents it over the 24 whole hours and
+over the 168 whole hours before the current hour, each with the current hour so far, per model, with the key's label and
+pool, and nothing about the accounts ([Your key's usage](client.md#your-keys-usage)).
 
 ## Where next
 

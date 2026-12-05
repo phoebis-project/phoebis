@@ -1028,7 +1028,7 @@ pub(crate) struct SeriesPointView {
     pub groups: Vec<BreakdownRow>,
 }
 
-/// One hour of the dashboard's last day.
+/// One hour of the dashboard's day: the 24 whole hours before the current hour and the current hour so far.
 #[derive(Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HourPointView {

@@ -174,7 +174,8 @@ view the Guardrail filter in the Outcome group lists every guardrail of the regi
 guardrail matched, and the drawer's Guardrails section names each match in evaluation order with an `observed` or
 `blocked` badge ([Requests](console.md#requests)). The Analytics view's Traffic section carries a Guardrails card with
 the observed and blocked counts and the blocked bytes per guardrail over the range ([Analytics](console.md#analytics)),
-and the Guardrails view's "Matches, 24h" column reads the same counts for the last day.
+and the Guardrails view's "Matches, 24h" column reads the same counts for the 24 whole hours before the current hour and
+the current hour so far.
 
 When the matches are the requests you meant, run the test of the next section against the captured bodies of the pool or
 the key, which answers for each sampled request whether the definition matches and which condition decided. Then switch

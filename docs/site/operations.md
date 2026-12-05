@@ -312,18 +312,19 @@ file, a batch `retrying`, and after `writer:` the state writer's `deferred` writ
 [API reference](api-reference.md)). `attention:` lists every attention item on its own line under it as
 `{kind} {subject} since {HH:MM}`, in the items' order, or reads `attention: none`.
 
-Under `pools` each pool prints by id with its status, its member, key and pin counts and its requests in the last 24
-hours, then one line per member by priority, then account id: the account's label, its state (`paused` when routing is
-off on it), the member's eligibility, the five-hour and seven-day windows in whole percent (`-` with no sample) and the
-7-day Fable when the account has one, then the nearest reset as `resets {HH:MM}` or, under a cooldown, `until {HH:MM}
-{reason}`, with the scope ahead of the reason (`fast`, `fast_credits`, `model:{canonical}`) when the cooldown holds less
-than the whole account. A member in the `disconnected` or `reauth_required` state prints `-` under both windows, since
-the router answers it none. A usage-based seat prints its spend window in place of the windows, after its eligibility
-and outside the other members' columns: `spend {NN}%`, the spend and its cap in whole major units (`$1025 of $2500`, the
-spend alone without a cap, `-` without amounts, a currency other than USD by its code), then `resets {HH:MM}` for a
-head's reset, `resets {MM-DD} est` for the estimate on the first of the next month in UTC, or a cooldown as above. The
-block reads `pools: none` when no pool exists. `accounts in no pool` lists the accounts no pool holds, with their state,
-and is left out when there are none.
+Under `pools` each pool prints by id with its status, its member, key and pin counts and its requests of the 24 whole
+hours before the current hour and the current hour so far, which the output labels `requests/24h`, then one line per
+member by priority, then account id: the account's label, its state (`paused` when routing is off on it), the member's
+eligibility, the five-hour and seven-day windows in whole percent (`-` with no sample) and the 7-day Fable when the
+account has one, then the nearest reset as `resets {HH:MM}` or, under a cooldown, `until {HH:MM} {reason}`, with the
+scope ahead of the reason (`fast`, `fast_credits`, `model:{canonical}`) when the cooldown holds less than the whole
+account. A member in the `disconnected` or `reauth_required` state prints `-` under both windows, since the router
+answers it none. A usage-based seat prints its spend window in place of the windows, after its eligibility and outside
+the other members' columns: `spend {NN}%`, the spend and its cap in whole major units (`$1025 of $2500`, the spend alone
+without a cap, `-` without amounts, a currency other than USD by its code), then `resets {HH:MM}` for a head's reset,
+`resets {MM-DD} est` for the estimate on the first of the next month in UTC, or a cooldown as above. The block reads
+`pools: none` when no pool exists. `accounts in no pool` lists the accounts no pool holds, with their state, and is left
+out when there are none.
 
 The pins block is the sessions route's answer, one line per session that holds a pin: the route groups pins by key
 generation and session and prefers the main agent's pin, so a session whose subagent is pinned to another account shows
