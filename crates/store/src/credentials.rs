@@ -1027,17 +1027,6 @@ impl Store {
         )))
     }
 
-    /// The raw sealed blob of every credential row, for tests that assert plaintext is absent.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    #[doc(hidden)]
-    pub fn debug_dump_credentials_table(&self) -> Result<Vec<Vec<u8>>, StoreError> {
-        let conn = self.conn.lock().expect(LOCK_POISONED);
-        let mut stmt = conn.prepare("SELECT sealed FROM credentials")?;
-        let rows = stmt.query_map([], |row| row.get(0))?;
-        rows.collect::<rusqlite::Result<Vec<Vec<u8>>>>()
-            .map_err(StoreError::from)
-    }
-
     /// Attempts settled after a watermark, oldest first. Keyed on the resolution time rather than the id
     /// because an attempt opened early can settle late, and a mirror that walked ids would skip it; the id is
     /// the tie-breaker, so rows settled in the same millisecond page through without a gap. An attempt

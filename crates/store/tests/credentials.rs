@@ -46,7 +46,9 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 
 #[test]
 fn credentials_round_trip_encrypted_and_generation_increments() {
-    let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let store = Store::open(&path, &StorageKey::generate(), wall()).unwrap();
     store.insert_account(&account("a")).unwrap();
     let g1 = store
         .commit_credentials("a", 1, 1, None, None, &bundle("at-1"))
@@ -61,7 +63,14 @@ fn credentials_round_trip_encrypted_and_generation_increments() {
     assert_eq!(got.access_token.expose(), "at-2");
     assert_eq!(got.issued_at, 1_799_996_400_000);
     assert_eq!(got.generation, g2);
-    for sealed in store.debug_dump_credentials_table().unwrap() {
+    // The sealed column as the file holds it, read through a connection of the case's own.
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    let mut sealed_rows = raw.prepare("SELECT sealed FROM credentials").unwrap();
+    for sealed in sealed_rows
+        .query_map([], |row| row.get::<_, Vec<u8>>(0))
+        .unwrap()
+    {
+        let sealed = sealed.unwrap();
         assert!(
             !contains(&sealed, b"at-2"),
             "access token bytes found in a sealed blob"
