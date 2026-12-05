@@ -330,7 +330,7 @@ fn the_recovery_refuses_a_registry_another_process_holds_and_writes_no_key() {
 }
 
 #[test]
-fn a_key_file_that_opens_the_registrys_canary_is_refused_as_nothing_to_recover() {
+fn a_key_file_that_opens_the_registrys_canary_is_refused_and_leaves_the_registry() {
     let dir = tempfile::tempdir().unwrap();
     let config = config_file(dir.path());
     let old = key(OLD_KEY);
@@ -375,7 +375,7 @@ fn a_key_file_that_opens_the_rows_of_a_registry_without_a_canary_seals_one_witho
 }
 
 #[test]
-fn a_missing_registry_is_refused_as_nothing_to_recover_and_nothing_is_created() {
+fn a_missing_registry_is_refused_and_nothing_is_created() {
     let dir = tempfile::tempdir().unwrap();
     let config = config_file(dir.path());
     let out = recover_key(&config, &["--yes"], b"");
