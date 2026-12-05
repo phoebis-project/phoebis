@@ -4,19 +4,23 @@
 //! conditions its hourly fold wrote and the expiries between turns its rollups count from the ledger, the routing state
 //! writer's, the listeners' pairs and the feature CA from the router, the bus gaps and the caps from the keepalive
 //! engine, the poll's standing from the usage service, and the exhaustions and drift refusals from the request outcomes
-//! the bus arm keeps.
+//! the bus arm keeps, where a pass clears an exhaustion too once the router reads a member of its pool eligible again.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use phoebis_bus::{Event, Kind as RequestKind, Origin, Outcome};
+use phoebis_bus::{Event, Kind as RequestKind, Origin, Outcome, OTHER_VERSION};
 use phoebis_ledger::{
     asked, polled, RoutingCondition, RoutingKind, UnpricedModel, CEILING_SETTINGS,
     FIVE_HOUR_CEILING_SETTING, SHED_CAP_SETTING, SLOW_DOWN_STRETCH_SETTING, SLOW_SETTINGS,
     WALL_SETTINGS, WEEKLY_CEILING_SETTING,
 };
-use phoebis_oauth::{grant_states, resets_left, Grant, GrantStatus, LimitResets, UsageService};
+use phoebis_oauth::{
+    grant_states, resets_left, Grant, GrantStatus, LimitResets, PollStatus, UsageService,
+};
 use phoebis_routing::term::end_of;
-use phoebis_routing::{feature_ready, shed_cap, Obstacle, RegistrySnapshot, RouterHandle, DAY_MS};
+use phoebis_routing::{
+    feature_ready, shed_cap, AccountProjection, Obstacle, RegistrySnapshot, DAY_MS,
+};
 use phoebis_store::{
     AccountExtras, AccountKind, AccountRow, AccountState, Feature, PoolRow, RefreshHistory,
     ResolvedAttempt, Settled, Store, StoreError,
@@ -58,8 +62,9 @@ const KEEPALIVE: &str = "keepalive";
 /// The feature CA's subject, the key its warning line names in the router's commands too.
 pub const FEATURE_CA: &str = "features.ca";
 
-/// The most client versions the drift record holds. The version is the client's own user agent, so without a cap a
-/// caller sending refused stamps under ever new versions would grow the record and the scrape's series without bound.
+/// The most client versions the drift record holds beside the shared subject `other`. The version is the client's own
+/// user agent, so without a cap a caller sending refused stamps under ever new versions would grow the record and the
+/// scrape's series without bound.
 const DRIFT_SUBJECTS: usize = 16;
 
 /// Declared worst first, so the derived order is the ranking: a pool that serves nothing, a client build refused in
@@ -285,6 +290,24 @@ struct Exhausted {
     since: i64,
 }
 
+/// Each held pool with its entry's `since`, which a read hands back for the pools that serve again, so the pass clears
+/// an entry only while it still carries that `since`.
+pub(crate) fn held_pools(state: &ReaderState) -> Vec<(String, i64)> {
+    state
+        .exhausted
+        .iter()
+        .map(|(pool, held)| (pool.clone(), held.since))
+        .collect()
+}
+
+/// Whether the router would place a request on the member, the reading that the pools route words `eligible`.
+pub(crate) fn places(member: &AccountProjection) -> bool {
+    matches!(
+        member.obstacle,
+        None | Some(Obstacle::Attempted | Obstacle::Credits { .. })
+    )
+}
+
 /// One client version refused for drift since the process started. A cleared version keeps its record, so its series
 /// reads 0 under the same labels instead of vanishing, until a newer version needs its place.
 struct Drift {
@@ -295,8 +318,9 @@ struct Drift {
     trigger: String,
 }
 
-/// The bus arm's reading of one event: an exhausted outcome on a pool enters it and a succeeded one clears it, and a
-/// drift refusal activates its version until a client inference from that version succeeds.
+/// The bus arm's reading of one event: an exhausted outcome on a pool enters it and a succeeded one clears it, as does
+/// a read that finds a member of the pool eligible, and a drift refusal activates the subject that it files under until
+/// a client inference filed under that subject succeeds.
 pub(crate) fn observe(state: &mut ReaderState, event: &Event) {
     match event {
         Event::RequestComplete(c) => {
@@ -321,10 +345,22 @@ pub(crate) fn observe(state: &mut ReaderState, event: &Event) {
             // version clears on a relayed client inference without one.
             let version = phoebis_bus::version_subject(c.client_version.as_deref());
             if let Some(trigger) = &c.client_drift {
-                if !state.drift.contains_key(version) && state.drift.len() >= DRIFT_SUBJECTS {
-                    evict_drift(&mut state.drift);
-                }
-                let drift = state.drift.entry(version.into()).or_insert_with(|| Drift {
+                // `other` takes no room of the sixteen, so a version that files under it evicts nothing.
+                let versions = state
+                    .drift
+                    .keys()
+                    .filter(|held| held.as_str() != OTHER_VERSION)
+                    .count();
+                let subject = if version == OTHER_VERSION
+                    || state.drift.contains_key(version)
+                    || versions < DRIFT_SUBJECTS
+                    || evict_drift(&mut state.drift)
+                {
+                    version
+                } else {
+                    OTHER_VERSION
+                };
+                let drift = state.drift.entry(subject.into()).or_insert_with(|| Drift {
                     active: false,
                     key: None,
                     since: c.finished_at,
@@ -356,16 +392,20 @@ pub(crate) fn observe(state: &mut ReaderState, event: &Event) {
     }
 }
 
-/// Makes room for a new version at the cap: the cleared version whose run started first goes, else the holding one
-/// that has held longest, so a version refused now always reads.
-fn evict_drift(drift: &mut HashMap<String, Drift>) {
+/// Makes room for a new version at the cap: the cleared version whose run started first goes, and the answer says
+/// whether one went. Where none did, the new version files under the shared subject, so the cap takes no holding
+/// version off the list.
+fn evict_drift(drift: &mut HashMap<String, Drift>) -> bool {
     let oldest = drift
         .iter()
-        .min_by_key(|&(version, d)| (d.active, d.since, version))
+        .filter(|&(version, d)| !d.active && version != OTHER_VERSION)
+        .min_by_key(|&(version, d)| (d.since, version))
         .map(|(version, _)| version.clone());
-    if let Some(version) = oldest {
-        drift.remove(&version);
-    }
+    let Some(version) = oldest else {
+        return false;
+    };
+    drift.remove(&version);
+    true
 }
 
 /// A condition about a pool, one of the router's own components or a model. `card` names the pool whose card the
@@ -590,14 +630,55 @@ pub(crate) struct ResetFacts {
     pub warning_days: u32,
 }
 
+/// Each asked account's stored block, parsed once per read for the reset-ending item and the wall's join both.
+pub(crate) fn blocks(
+    accounts: &[(AccountRow, AccountExtras)],
+) -> HashMap<&str, (&AccountRow, LimitResets)> {
+    accounts
+        .iter()
+        .filter_map(|(account, extras)| {
+            let block = asked(account, extras)
+                .then(|| LimitResets::stored(extras))
+                .flatten()?;
+            Some((account.id.as_str(), (account, block)))
+        })
+        .collect()
+}
+
+/// The usage service's reads of one pass by account id: each polled account's poll status, and the windows at their
+/// limit of each account in `blocks`, which a holding `wall_reached` joins. An account the service answers nothing for
+/// has no entry.
+pub(crate) fn usage_reads<'a>(
+    usage: &UsageService,
+    accounts: &'a [(AccountRow, AccountExtras)],
+    blocks: &HashMap<&'a str, (&'a AccountRow, LimitResets)>,
+) -> (
+    HashMap<&'a str, PollStatus>,
+    HashMap<&'a str, BTreeSet<String>>,
+) {
+    let polls = accounts
+        .iter()
+        .filter(|(account, _)| polled(account.kind, account.state))
+        .filter_map(|(account, _)| Some((account.id.as_str(), usage.poll_status(&account.id)?)))
+        .collect();
+    let at_limit = blocks
+        .iter()
+        .filter_map(|(&id, (account, _))| Some((id, usage.windows_at_limit_for(account)?)))
+        .collect();
+    (polls, at_limit)
+}
+
 /// Every condition the router can tell about now: a series for every subject the kind applies to, holding or clear, so
 /// a cleared condition reads 0 on the scrape rather than vanishing. The metrics listener and the admin route read this
 /// one function, so a scrape and the dashboard never disagree. The caller reads the registry's `accounts` with their
-/// `refresh_facts` and their extras, and the parked rows, before it takes the reader's state, and a read that fails
-/// fails the whole answer, since a series answered without its evidence could clear a real alarm. `accounts` pairs each
-/// account with those extras, whose stored limit resets `limit_reset_ending` and the wall's `reset` read and whose
-/// state instants date the two account states and the `feature_account_unavailable` of an account that is not ready,
-/// and `resets` carries the warning's days.
+/// `refresh_facts` and their extras, the parked rows, the router's `snapshot` and writer flag, the usage service's
+/// `polls` and `at_limit` and the `serving` pools before it takes the reader's state, and a read that fails fails the
+/// whole answer, since a series answered without its evidence could clear a real alarm. `accounts` pairs each account
+/// with those extras, whose stored limit resets `limit_reset_ending` and the wall's `reset` read and whose state
+/// instants date the two account states and the `feature_account_unavailable` of an account that is not ready,
+/// `blocks` holds those resets parsed, and `resets` carries the warning's days. `serving` names each held pool, with
+/// the `since` that its entry carried, where the router read a member eligible, and the pass clears each whose entry
+/// still carries it. `polls` and `at_limit` are empty where no usage service is built.
 /// `ledger` carries the parked rows, the fold's routing conditions and, by pool and key, the expiries between turns of
 /// the 24 whole hours before the current hour and the current hour so far. It is `None` where no ledger is built, and
 /// none of `ledger_record_parked`, `meter_drift`, the four routing conditions (`wall_reached`, `destination_spent`,
@@ -613,32 +694,37 @@ pub(crate) fn conditions(
     accounts: &[(AccountRow, AccountExtras)],
     refresh_facts: &HashMap<String, RefreshHistory>,
     resets: &ResetFacts,
-    router: &RouterHandle,
+    snapshot: &RegistrySnapshot,
+    routing_degraded: bool,
+    serving: &[(String, i64)],
     ledger_degraded: bool,
     ledger: Option<&LedgerFacts>,
     unpriced: &[UnpricedModel],
     pairs: Option<&[PairFacts]>,
     feature_ca: Option<&FeatureCaFacts>,
-    usage: Option<&UsageService>,
+    blocks: &HashMap<&str, (&AccountRow, LimitResets)>,
+    polls: &HashMap<&str, PollStatus>,
+    at_limit: &HashMap<&str, BTreeSet<String>>,
     keepalive: &EngineStanding,
     now: i64,
 ) -> Result<Vec<Condition>, AttentionError> {
-    let snapshot = router.snapshot();
-    let pools_of = account_pools(&snapshot);
-    let selections_of = feature_selections(&snapshot);
-    // Each asked account's block is parsed once per read, for the reset-ending item and the wall's join both.
-    let blocks: HashMap<&str, (&AccountRow, LimitResets)> = accounts
-        .iter()
-        .filter_map(|(account, extras)| {
-            let block = asked(account, extras)
-                .then(|| LimitResets::stored(extras))
-                .flatten()?;
-            Some((account.id.as_str(), (account, block)))
-        })
-        .collect();
+    let pools_of = account_pools(snapshot);
+    let selections_of = feature_selections(snapshot);
     let mut out = Vec::new();
     // A deleted pool's exhaustion goes with it, so a pool created later under the same id starts clear.
     state.exhausted.retain(|id, _| snapshot.pool(id).is_some());
+    // An entry that a success removed and an exhaustion raised again after the router's read carries another `since`
+    // and stands. A second exhaustion keeps its entry's `since` and leaves with it, and the pool's next exhausted
+    // request raises the item again.
+    for (pool, since) in serving {
+        if state
+            .exhausted
+            .get(pool)
+            .is_some_and(|held| held.since == *since)
+        {
+            state.exhausted.remove(pool);
+        }
+    }
     for pool in snapshot.pools() {
         let held = state.exhausted.get(&pool.id);
         out.push(condition_for(
@@ -653,10 +739,7 @@ pub(crate) fn conditions(
     let mut seen = HashSet::new();
     // The two writers are the process's own components and a subject of their own, so the dashboard never reads a
     // stalled disk as an exhausted pool. Neither records when it degraded, so the first read that sees it dates it.
-    for (component, degraded) in [
-        ("ledger", ledger_degraded),
-        ("routing", router.writer_status().degraded),
-    ] {
+    for (component, degraded) in [("ledger", ledger_degraded), ("routing", routing_degraded)] {
         out.push(dated_condition(
             state,
             &mut seen,
@@ -798,7 +881,7 @@ pub(crate) fn conditions(
                 .unwrap_or_default();
             // The listener's own test, so the item holds while the account refuses the calls its selections send.
             // A deletion clears each selection that names the account, so `Deleted` never holds the item.
-            let (obstacle, since) = match feature_ready(&snapshot, &account.id, now) {
+            let (obstacle, since) = match feature_ready(snapshot, &account.id, now) {
                 Err(Obstacle::Unready) => (Some("unready"), Some(extras.state_changed_at)),
                 // The least of the term's ends, which is no later than the read wherever the term has ended, so a
                 // later end that still stands dates nothing.
@@ -881,7 +964,7 @@ pub(crate) fn conditions(
         }
         if polled(account.kind, account.state) {
             // A series from before the account's first poll status exists, as after a restart, reading 0.
-            let status = usage.and_then(|u| u.poll_status(&account.id));
+            let status = polls.get(account.id.as_str());
             let backoff_since = status.as_ref().and_then(|s| s.backoff_since);
             let holds =
                 backoff_since.is_some_and(|since| since <= now - BACKOFF_ATTENTION_AFTER_MS);
@@ -928,7 +1011,7 @@ pub(crate) fn conditions(
     }
     if let Some(rows) = ledger.map(|l| l.routing.as_slice()) {
         out.extend(routing_conditions(
-            &snapshot, &pools_of, accounts, rows, &blocks, usage, now,
+            snapshot, &pools_of, accounts, rows, blocks, at_limit, now,
         ));
     }
     // `bus_gaps` counts since the start, so the item reads the last gap's instant: on the counter alone it would
@@ -1039,16 +1122,16 @@ fn reset_ending(
 /// row's `setting` names, since the ledger reads no registry. A `wall_reached` or a `destination_spent` row that names
 /// no pool takes the values of the pool its account sits in at the read, where the account sits in exactly one pool
 /// that the registry holds. A holding `wall_reached` of an account the registry holds gains `reset` from the account's
-/// stored limit resets and the snapshot `usage` holds for it. Both are joined at each read. A subject the registry no
-/// longer holds keeps its row's condition, labeled by its id and opening nothing, until the fold no longer writes the
-/// row.
+/// stored limit resets and the windows that `at_limit` reads at their limit for it. Both are joined at each read.
+/// A subject the registry no longer holds keeps its row's condition, labeled by its id and opening nothing, until
+/// the fold no longer writes the row.
 fn routing_conditions(
     snapshot: &RegistrySnapshot,
     pools_of: &HashMap<String, Vec<String>>,
     accounts: &[(AccountRow, AccountExtras)],
     rows: &[RoutingCondition],
     blocks: &HashMap<&str, (&AccountRow, LimitResets)>,
-    usage: Option<&UsageService>,
+    at_limit: &HashMap<&str, BTreeSet<String>>,
     now: i64,
 ) -> Vec<Condition> {
     // The first row per kind and subject answers, as a scan in order finds it.
@@ -1183,12 +1266,9 @@ fn routing_conditions(
             if *kind == Kind::WallReached && held.is_some() {
                 // Joined at each read, as `setting_values` is: the fold writes the wall once an hour, so a member
                 // written there would offer a reset for up to an hour after it was used.
-                let reset = blocks
-                    .get(account_id.as_str())
-                    .and_then(|(account, block)| {
-                        let at_limit = usage?.windows_at_limit_for(account)?;
-                        wall_reset(block, &at_limit, now)
-                    });
+                let reset = blocks.get(account_id.as_str()).and_then(|(_, block)| {
+                    wall_reset(block, at_limit.get(account_id.as_str())?, now)
+                });
                 if let Some(reset) = reset {
                     detail["reset"] = reset;
                 }

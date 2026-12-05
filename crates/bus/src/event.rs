@@ -729,7 +729,7 @@ pub fn user_agent_of(headers: &[(String, String)]) -> Option<String> {
 const UNKNOWN_VERSION: &str = "unknown";
 
 /// The one subject of each client version that does not read as a release.
-const OTHER_VERSION: &str = "other";
+pub const OTHER_VERSION: &str = "other";
 
 const RELEASE_VERSION_MAX_BYTES: usize = 32;
 

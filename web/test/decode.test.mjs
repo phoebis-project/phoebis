@@ -3279,13 +3279,13 @@ test('an answer the console does not know is never a refusal', () => {
 test("an attention item decodes the route's shape, its start an instant and its detail passed through", () => {
   const [raw] = fixture('attention').items;
   assert.deepEqual(d.decodeAttention(raw), {
-    detail: { key: 'desktop', pool: 'main' },
+    detail: { key: 'desktop', pool: 'retired' },
     kind: 'pool_exhausted',
-    link: { id: 'main', page: 'pools' },
-    pools: ['main'],
+    link: { id: 'retired', page: 'pools' },
+    pools: ['retired'],
     rawKind: null,
     since: new Date(raw.since).toISOString(),
-    subject: { id: 'main', label: 'Main', type: 'pool' },
+    subject: { id: 'retired', label: 'Retired', type: 'pool' },
   });
   const drift = d.decodeAttention({ ...raw, detail: { client_version: '2.1.271', key: null, trigger: 'hash' }, kind: 'client_drift', link: null, pools: [], subject: { id: '2.1.271', label: '2.1.271', type: 'client' } });
   assert.deepEqual([drift.kind, drift.link, drift.pools, drift.subject.type], ['client_drift', null, [], 'client'], 'a drift refusal that carried no key links nowhere');

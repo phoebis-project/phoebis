@@ -17331,20 +17331,20 @@ export const FIXTURES: Record<string, Fixture> = {
           "kind": "pool_exhausted",
           "subject": {
             "type": "pool",
-            "id": "main",
-            "label": "Main"
+            "id": "retired",
+            "label": "Retired"
           },
           "link": {
             "page": "pools",
-            "id": "main"
+            "id": "retired"
           },
           "pools": [
-            "main"
+            "retired"
           ],
           "since": 1791721000000,
           "detail": {
             "key": "desktop",
-            "pool": "main"
+            "pool": "retired"
           }
         },
         {

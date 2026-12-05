@@ -266,6 +266,11 @@ the first release, 0.1.0.
 - Behind a repeated rejection under a shorter deadline, the routing log's cooldown row and the cause of a pin's move
   name the deadline, the reason and the window that the router holds. The releases 0.1.0 and 0.2.0 named those of the
   later rejection.
+- A pool's exhausted item clears at the next read of the conditions once a member of the pool is eligible again, and
+  while 16 refused client versions hold, each further refused version reads under the shared item `other` and its
+  series. The releases 0.1.0 and 0.2.0 held the exhausted item until a request of the pool succeeded. At 16 holding
+  versions they gave the next refused version an item and a series of its own and took the version that had held longest
+  off the list, so a query or an alert on one version's series reads a seventeenth version under `other`.
 
 ## 0.2.0
 

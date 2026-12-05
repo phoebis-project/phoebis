@@ -3582,13 +3582,14 @@ async fn every_route_is_captured_and_holds_its_shape() {
             .then_some(())
     })
     .await;
-    // One exhaustion on the harness's pool, so the attention capture carries an item of the shape the console decodes.
-    // The completion goes on the bus alone: the ledger's assembler reads the same bus, and an observation ahead of it
-    // would land a request row that moves the captured requests.
+    // One exhaustion, so the attention capture carries an item of the shape the console decodes. On the pool whose one
+    // member is past its term end, so no read finds a member eligible and the item holds. The completion goes on the
+    // bus alone: the ledger's assembler reads the same bus, and an observation ahead of it would land a request row
+    // that moves the captured requests.
     parts.bus.publish(Event::RequestComplete(RequestComplete {
         request_id: "x1".into(),
         key_id: Some("desktop".into()),
-        pool_id: Some("main".into()),
+        pool_id: Some("retired".into()),
         origin: Origin::Client,
         kind: Kind::Inference,
         attempt: 0,
@@ -3623,7 +3624,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             .iter()
             .any(|c| {
                 c.kind == phoebis_attention::Kind::PoolExhausted
-                    && c.subject.id == "main"
+                    && c.subject.id == "retired"
                     && c.holds
             })
             .then_some(())

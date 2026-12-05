@@ -180,6 +180,7 @@ async fn a_pool_exhaustion_holds_from_its_first_exhausted_outcome_until_a_reques
 ) {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
+    unready_main(&rig).await;
     for (id, at) in [("r1", NOW + 1_000), ("r2", NOW + 2_000)] {
         rig.bus
             .publish(complete(id, Outcome::Exhausted, None, None, at));
@@ -240,6 +241,7 @@ async fn a_pool_exhaustion_holds_from_its_first_exhausted_outcome_until_a_reques
 async fn an_exhausted_completion_holds_its_pool_with_no_observation_before_it() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
+    unready_main(&rig).await;
     rig.bus
         .publish(complete("r1", Outcome::Exhausted, None, None, NOW));
     let conditions = read_until(&attention, NOW, |c| holds(c, Kind::PoolExhausted, "main")).await;
@@ -251,6 +253,34 @@ async fn an_exhausted_completion_holds_its_pool_with_no_observation_before_it() 
             Some(NOW),
             &json!({ "key": "desktop", "pool": "main" })
         )
+    );
+}
+
+#[tokio::test]
+async fn an_exhausted_pool_clears_at_the_read_that_finds_a_member_eligible_again_with_no_success() {
+    let rig = rig().await;
+    let (attention, _arm) = rig.attention(None);
+    unready_main(&rig).await;
+    rig.bus
+        .publish(complete("r1", Outcome::Exhausted, None, None, NOW + 1_000));
+    // The marker stands behind the exhaustion on the arm's queue whether a read clears the pool or not, so the wait
+    // ends and the assertion reads the pool.
+    let conditions = read_after_marker(&rig, &attention, "2.1.1", NOW + 1_000).await;
+    let held = find(&conditions, Kind::PoolExhausted, "main").unwrap();
+    assert_eq!(
+        (held.holds, held.since),
+        (true, Some(NOW + 1_000)),
+        "no member of the pool is eligible, so the read keeps the item"
+    );
+    // One member serves again while the other still cannot, and no request of the pool completes.
+    mark(&rig, "direct", AccountState::Ready, NOW + 2_000);
+    rig.router.reload().await.unwrap();
+    let cleared = read(&attention, NOW + 2_000).await;
+    let cleared = find(&cleared, Kind::PoolExhausted, "main").unwrap();
+    assert_eq!(
+        (cleared.holds, cleared.since),
+        (false, None),
+        "one eligible member clears the item at the next read"
     );
 }
 
@@ -475,45 +505,80 @@ async fn a_drift_condition_clears_only_on_a_relayed_client_inference_of_its_vers
 }
 
 #[tokio::test]
-async fn a_flood_of_refused_versions_keeps_the_newest_sixteen_series_on_the_read_and_the_scrape() {
+async fn past_sixteen_holding_versions_a_further_one_files_under_the_shared_subject_and_the_sixteen_stay(
+) {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
-    for n in 0..40 {
+    for n in 0..=16 {
         refuse(&rig, &format!("d{n}"), &format!("2.1.{n}"), NOW + n);
     }
-    let conditions = read_until(&attention, NOW + 40, |c| {
-        holds(c, Kind::ClientDrift, "2.1.39")
+    // Each wait also ends where the new version took a place of its own, so such a build fails at the assertion
+    // behind the wait.
+    let conditions = read_until(&attention, NOW + 16, |c| {
+        holds(c, Kind::ClientDrift, "other") || holds(c, Kind::ClientDrift, "2.1.16")
     })
     .await;
-    let mut want: Vec<String> = (24..40).map(|n| format!("2.1.{n}")).collect();
+    let mut want: Vec<String> = (0..16).map(|n| format!("2.1.{n}")).collect();
+    want.push("other".to_string());
     want.sort();
     assert_eq!(
         drift_subjects(&conditions),
         want,
-        "the oldest versions make room for the newest"
+        "the sixteen holding versions stay, and the seventeenth files under the shared subject"
     );
+    assert!(conditions
+        .iter()
+        .filter(|c| c.kind == Kind::ClientDrift)
+        .all(|c| c.holds));
     let (status, text) = scrape(&rig, &attention).await;
     assert_eq!(status, 200);
     assert_eq!(
         text.lines()
             .filter(|l| l.starts_with(r#"phoebis_attention{kind="client_drift","#))
             .count(),
-        16,
+        17,
         "{text}"
     );
-    // A kept version still clears on a relayed request.
+    // A version that is no release clears the shared subject, which then still takes no room of the sixteen.
+    refuse(&rig, "d17", "2.1.286-beta", NOW + 20);
     rig.bus.publish(complete(
         "i1",
         Outcome::Succeeded,
         None,
-        Some("2.1.39"),
-        NOW + 50,
+        Some("2.1.286-beta"),
+        NOW + 21,
     ));
-    let cleared = read_until(&attention, NOW + 50, |c| {
-        !holds(c, Kind::ClientDrift, "2.1.39")
+    read_until(&attention, NOW + 21, |c| {
+        !holds(c, Kind::ClientDrift, "other")
     })
     .await;
-    let cleared = find(&cleared, Kind::ClientDrift, "2.1.39").unwrap();
+    refuse(&rig, "d18", "2.1.17", NOW + 30);
+    let conditions = read_until(&attention, NOW + 30, |c| {
+        holds(c, Kind::ClientDrift, "other") || holds(c, Kind::ClientDrift, "2.1.17")
+    })
+    .await;
+    assert_eq!(
+        drift_subjects(&conditions),
+        want,
+        "a further version files under the cleared shared subject and takes no place of its own"
+    );
+    assert!(conditions
+        .iter()
+        .filter(|c| c.kind == Kind::ClientDrift)
+        .all(|c| c.holds));
+    // A kept version still clears on a relayed request.
+    rig.bus.publish(complete(
+        "i2",
+        Outcome::Succeeded,
+        None,
+        Some("2.1.15"),
+        NOW + 40,
+    ));
+    let cleared = read_until(&attention, NOW + 40, |c| {
+        !holds(c, Kind::ClientDrift, "2.1.15")
+    })
+    .await;
+    let cleared = find(&cleared, Kind::ClientDrift, "2.1.15").unwrap();
     assert_eq!((cleared.holds, cleared.since), (false, None));
 }
 
@@ -615,6 +680,15 @@ fn mark(rig: &Rig, id: &str, state: AccountState, at: i64) {
             cancellation: None,
         })
         .unwrap();
+}
+
+/// Marks both members of `main` for re-auth and reloads the router, so a read finds no member of the pool eligible
+/// and an exhaustion of the pool holds through it.
+async fn unready_main(rig: &Rig) {
+    for id in ["business", "direct"] {
+        mark(rig, id, AccountState::ReauthRequired, NOW);
+    }
+    rig.router.reload().await.unwrap();
 }
 
 #[tokio::test]
@@ -1333,6 +1407,7 @@ async fn a_poll_backoff_holds_thirty_minutes_into_a_run_of_429s_through_a_failed
 async fn a_deleted_account_and_pool_lose_their_series_at_the_next_read() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
+    unready_main(&rig).await;
     rig.bus
         .publish(complete("r1", Outcome::Exhausted, None, None, NOW));
     assert!(
@@ -1362,6 +1437,7 @@ async fn a_deleted_account_and_pool_lose_their_series_at_the_next_read() {
 async fn the_bus_arm_reads_the_request_outcomes_off_the_bus() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
+    unready_main(&rig).await;
     rig.bus.publish(observed("r1", Some("desktop"), "main"));
     rig.bus
         .publish(complete("r1", Outcome::Exhausted, None, None, NOW));
@@ -1382,6 +1458,7 @@ async fn the_bus_arm_reads_the_request_outcomes_off_the_bus() {
 async fn a_completion_behind_more_events_than_the_arms_queue_holds_reaches_the_arm_with_no_drop() {
     let rig = rig().await;
     let (attention, _arm) = rig.attention(None);
+    unready_main(&rig).await;
     // No await between the publishes, so the arm cannot drain its queue while the burst arrives.
     for _ in 0..=QUEUE_DEPTH {
         rig.bus.publish(observed("burst", Some("desktop"), "main"));

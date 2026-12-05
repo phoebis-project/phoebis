@@ -1201,7 +1201,7 @@ mod tests {
         assert_eq!(
             block(&lines, "  attention:")[..3],
             [
-                "    pool_exhausted Main since 12:16",
+                "    pool_exhausted Retired since 12:16",
                 "    funding_required Zero balance since 12:16",
                 "    feature_account_unavailable Seat since 10-10 12:16",
             ],

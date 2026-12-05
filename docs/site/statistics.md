@@ -792,8 +792,8 @@ where those still reach 90 percent of a cap ([A router restart](keepalive.md#a-r
 
 | Kind | Tone | Subject | Clears when |
 | --- | --- | --- | --- |
-| `pool_exhausted` | critical | the pool | a request of the pool succeeds |
-| `client_drift` | serious | the client version | an inference request from that version is relayed, or a re-pinned build starts |
+| `pool_exhausted` | critical | the pool | a request of the pool succeeds, or a read finds a member of the pool eligible again |
+| `client_drift` | serious | the client version, or `other` for a version that is no release and for each further version while 16 versions hold | an inference request from that version is relayed, or a re-pinned build starts |
 | `writer_degraded` | serious | the ledger | a batch lands and the spend refresh after it succeeds |
 | `writer_degraded` | serious | the routing state writer | the backlog drains |
 | `certificate_reload_failed` | serious | the listener key | a reload lands or the router restarts |
@@ -821,9 +821,12 @@ Of the tones, critical, serious, warning and info, `info` is the mildest, a cond
 broken: the dashboard's line draws such an item in the place the route ranks it, and no pool card draws it, since a
 model belongs to no pool.
 
-**`pool_exhausted`** holds while a request of the pool has ended exhausted and none of the pool's requests has
-succeeded since. It is fed by the request bus. An `incomplete` answer neither raises nor clears it. The detail names the
-pool and the key of the request that raised it.
+**`pool_exhausted`** holds while a request of the pool has ended exhausted, none of the pool's requests has succeeded
+since and no read of the conditions has found a member of the pool eligible again. It is fed by the request bus, and a
+read of the conditions asks the router for the members of each pool that holds. The read judges a member for a request
+on no model in particular, so an item that a request on one model raised clears at the next read while a member can
+serve another model. An `incomplete` answer neither raises nor clears it. The detail names the pool and the key of the
+request that raised it.
 
 **`client_drift`** holds while a request from that client version has been refused for drift since the process started
 and no inference request from it has been relayed since. What the relay judges is on
@@ -833,9 +836,11 @@ token count or a keepalive request clears nothing: a count carries no stamp for 
 request replays a body the router kept rather than the client's next one. The subject is the version the client's user
 agent names when it reads as a release, one to four runs of digits joined by dots in at most 32 bytes. Any other value
 is filed under `other`, and a request that named none under `unknown`. At most sixteen versions are kept: a new one
-takes the place of the cleared version whose run started first, or of the one that has held longest when every version
-holds. The detail names the version, what drifted (`hash` or `version_suffix`) and the key of the newest refusal, which
-the item opens. A refusal that named no key opens nothing.
+takes the place of the cleared version whose run started first, and while all sixteen hold it is filed under `other`,
+as each further one is. A release version that was filed under `other` at the cap does not clear that item by a relayed
+request of its own: the item clears when an inference request from a version that is no release is relayed, or when
+the router starts again. The detail names the version, what drifted (`hash` or `version_suffix`) and the key of the
+newest refusal, which the item opens. A refusal that named no key opens nothing.
 
 **`writer_degraded`** holds for the ledger from a batch it could not write, through the batch's retries and the hold of
 a record the file as a whole refuses, until a batch lands and the spend refresh after it succeeds. It holds for routing

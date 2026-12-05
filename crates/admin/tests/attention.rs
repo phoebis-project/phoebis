@@ -146,6 +146,30 @@ async fn the_held_conditions_come_worst_first_then_oldest_first_in_their_shape()
         .unwrap();
     // Both exhaustions are newer than the refresh run, which still ranks after them; the spare pool's is older.
     let later = run_started + 60_000;
+    // The router would place a request on `direct`, so a cooldown on the whole account keeps the read from clearing
+    // `main`, and the cooldown raises no item of its own.
+    parts
+        .router
+        .report(phoebis_routing::Report::Cooldown {
+            account_id: "direct".into(),
+            row: phoebis_store::CooldownRow {
+                account_id: "direct".into(),
+                scope: phoebis_store::CooldownScope::Account,
+                until: later + 3_600_000,
+                set_at: 0,
+                reason: "rate_limit".into(),
+                window: "retry_after".into(),
+                source_request_id: None,
+                incarnation: 1,
+                spend_share: None,
+            },
+            refused_share: None,
+            pin: None,
+            lifecycle_generation: 1,
+            credential_generation: 1,
+            incarnation: 1,
+        })
+        .await;
     for (id, pool, at) in [
         ("r-main", "main", later + 2_000),
         ("r-spare", "spare", later + 1_000),

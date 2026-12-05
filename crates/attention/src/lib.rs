@@ -140,8 +140,9 @@ pub struct Attention {
 
 impl Attention {
     /// Every subject of every kind, holding or clear. A failed store or ledger read fails the whole read. For a caller
-    /// on the runtime: the ledger read waits for its connection there, where a wait holds no blocking worker, and the
-    /// rest runs on a blocking worker, since the registry's reads are SQLite reads that stay off the runtime thread.
+    /// on the runtime: the ledger read waits for its connection there and the router's read of the members of each
+    /// held pool waits for the router's answer, where a wait holds no blocking worker, and the rest runs on a blocking
+    /// worker, since the registry's reads are SQLite reads that stay off the runtime thread.
     pub async fn conditions(self: &Arc<Self>, now: i64) -> Result<Vec<Condition>, AttentionError> {
         // The parked rows, the fold's table and the expiries between turns share one read, so a call waits on the
         // reader pool once. The parked rows are read from the file on every call, as `refresh_failed` reads the
@@ -153,17 +154,30 @@ impl Attention {
             Some(ledger) => Some(ledger.db().read(move |c| ledger_facts(c, now)).await?),
             None => None,
         };
+        // The held pools under a hold of the state lock that ends before the router is asked, so the bus arm never
+        // waits behind the router's answer.
+        let held = reader::held_pools(&self.state.lock().expect(STATE_POISONED));
+        let mut serving = Vec::new();
+        for (pool, since) in held {
+            // A router that does not answer clears nothing, so the item stands until a read can ask.
+            let members = self.router.projections(&pool).await;
+            if members.is_ok_and(|members| members.iter().any(reader::places)) {
+                serving.push((pool, since));
+            }
+        }
         let attention = Arc::clone(self);
-        tokio::task::spawn_blocking(move || attention.conditions_over(ledger, now))
+        tokio::task::spawn_blocking(move || attention.conditions_over(ledger, &serving, now))
             .await
             .map_err(|_| AttentionError::Canceled)?
     }
 
     /// The conditions over the ledger's parked rows, routing conditions and expiries between turns, read before this
-    /// runs so a read waiting on a reader connection never holds the bus arm's `observe` behind the state lock.
+    /// runs so a read waiting on a reader connection never holds the bus arm's `observe` behind the state lock, and
+    /// over the held pools in which the router read a member eligible, asked before this runs for the same reason.
     fn conditions_over(
         &self,
         ledger: Option<LedgerFacts>,
+        serving: &[(String, i64)],
         now: i64,
     ) -> Result<Vec<Condition>, AttentionError> {
         // The registry's reads come before the lock for the same reason: a stalled registry file holds the store's
@@ -180,6 +194,16 @@ impl Attention {
             .as_ref()
             .map(|ledger| ledger.unpriced_served(now))
             .unwrap_or_default();
+        // The router's snapshot and writer flag before the lock too, since both are the router's reads, and the usage
+        // service's poll status and windows at their limit, which wait on the service's own lock.
+        let snapshot = self.router.snapshot();
+        let routing_degraded = self.router.writer_status().degraded;
+        let blocks = reader::blocks(&accounts);
+        let (polls, at_limit) = self
+            .usage
+            .as_deref()
+            .map(|usage| reader::usage_reads(usage, &accounts, &blocks))
+            .unwrap_or_default();
         let mut state = self.state.lock().expect(STATE_POISONED);
         reader::conditions(
             &mut state,
@@ -188,13 +212,17 @@ impl Attention {
             &reader::ResetFacts {
                 warning_days: self.limit_reset_warning_days,
             },
-            &self.router,
+            &snapshot,
+            routing_degraded,
+            serving,
             self.ledger.as_ref().is_some_and(Ledger::degraded),
             ledger.as_ref(),
             &unpriced,
             pairs.as_deref(),
             self.feature_ca.as_ref(),
-            self.usage.as_deref(),
+            &blocks,
+            &polls,
+            &at_limit,
             &keepalive,
             now,
         )
