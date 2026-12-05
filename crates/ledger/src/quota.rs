@@ -892,8 +892,8 @@ impl QuotaPoll {
     }
 
     /// What the usage fetch behind this poll found beyond its snapshot, where this poll claimed its issue: a 401 sends
-    /// the account to the re-pair, and a passing fault is recorded. The snapshot's own text and the schedule stay as the
-    /// fetch left them. Answers whether the profile was read.
+    /// the account to the re-pair, and a passing fault is recorded. The snapshot's own text and the schedule stay as
+    /// the fetch left them. Answers whether the profile was read.
     async fn report_issue(&self, account: &AccountRow, issue: PollIssue) -> bool {
         match issue {
             PollIssue::Fault(fault) => {

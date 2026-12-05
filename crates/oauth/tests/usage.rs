@@ -1758,6 +1758,8 @@ mod service {
         up.shutdown().await;
     }
 
+    /// The starter stays in this task and is awaited behind the joined caller, so the joined caller reads the answer
+    /// while the starter lives and has not resumed.
     #[tokio::test]
     async fn a_caller_joined_to_another_callers_fetch_reads_its_snapshot_and_no_issue() {
         let now = Arc::new(AtomicI64::new(1_000_000));
@@ -1766,15 +1768,12 @@ mod service {
             respond: Respond::Gated(Box::new(answering(500))),
         }])
         .await;
-        let service = Arc::new(service_for(
-            &up,
-            store_with_bundle_until(1_000_000 + 86_400_000),
-            &now,
-        ));
-        let starting = {
-            let service = service.clone();
-            tokio::spawn(async move { service.poll_reporting("a").await })
-        };
+        let service = service_for(&up, store_with_bundle_until(1_000_000 + 86_400_000), &now);
+        let mut starting = Box::pin(service.poll_reporting("a"));
+        assert!(
+            futures::poll!(starting.as_mut()).is_pending(),
+            "the first caller starts the fetch"
+        );
         wait_for(Duration::from_secs(5), || {
             (usage_requests(&up) == 1).then_some(())
         })
@@ -1786,7 +1785,7 @@ mod service {
         );
         up.release();
         let (joined_snapshot, joined_issue) = joined.await.unwrap();
-        let (started_snapshot, started_issue) = starting.await.unwrap().unwrap();
+        let (started_snapshot, started_issue) = starting.await.unwrap();
         assert!(
             matches!(started_issue, Some(PollIssue::Fault(_))),
             "the caller that started the fetch reads its fault: {started_issue:?}"

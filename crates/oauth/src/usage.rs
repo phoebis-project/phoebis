@@ -764,7 +764,8 @@ impl IssueSlot {
 
     /// The issue for the starter, or for a joined caller once the starter left, taken so that no other caller reads
     /// it. A joined caller that reads the answer ahead of a starter which is dropped before it resumes takes nothing,
-    /// and the issue goes unreported: the next fetch of the account raises a standing fault again.
+    /// and where no joined caller reads it behind that drop, the issue goes unreported: the next fetch of the account
+    /// raises a standing fault again.
     fn claim(&self, started: bool) -> Option<PollIssue> {
         let mut state = self.state();
         if started || state.starter_left {
@@ -776,8 +777,8 @@ impl IssueSlot {
 }
 
 /// Held by the starter across its wait for the fetch and dropped with its call however that ends. A starter that read
-/// the answer took the issue already, so the drop hands the issue on only where the call was dropped during the fetch,
-/// as a refresh's handler is when its client goes away.
+/// the answer took the issue already, so the drop hands the issue on only where the call was dropped before it read the
+/// answer, as a refresh's handler is when its client goes away.
 struct StarterGuard(IssueSlot);
 
 impl Drop for StarterGuard {
