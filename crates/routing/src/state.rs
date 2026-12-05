@@ -55,10 +55,10 @@ pub struct PinRef {
     /// The pin's effort as the selection that handed this out left it on the row, `None` for none: a client renewal
     /// writes it back to the row beside `entrypoint`.
     pub effort: Option<String>,
-    /// The instant that the selection which handed this out wrote as the pin's refresh stamp: a placement, a refreshing
-    /// turn and a cold turn write one, and a request that leaves the pin alone writes none. The renewal stores the
-    /// request's cache lifetime only while the row still holds that stamp.
-    pub stamped_at: Option<i64>,
+    /// The pin's stamp count as the selection that handed this out raised it when it wrote the pin's refresh stamp: a
+    /// placement, a refreshing turn and a cold turn raise one, and a request that leaves the pin alone hands out none.
+    /// The renewal stores the request's cache lifetime only while the pin's count still equals it.
+    pub stamp: Option<u64>,
 }
 
 impl PinRef {
@@ -1718,6 +1718,9 @@ pub struct RoutingState {
     /// The source and the reset of each usage-based account's share as a poll or a head of this run set it, by
     /// account id. Memory only, with no column: the share a restart loads takes the estimate over its own instant.
     spend_shares: HashMap<String, SpendShare>,
+    /// How many times each pin's refresh stamp was written since its row entered the map, by a selection or by a
+    /// probe's renewal. Memory only, and it leaves with the row in `take_pin`, so a pin that none stamped reads 0.
+    stamps: HashMap<PinKey, u64>,
     /// Each pair's learned fact by model, then by the pair with the smaller id first. Written through and loaded at the
     /// start.
     thinking_bindings: HashMap<String, BTreeMap<(String, String), PairFact>>,
@@ -1997,6 +2000,7 @@ impl RoutingState {
             slow_downs: HashMap::new(),
             spend_heads: HashMap::new(),
             spend_shares: HashMap::new(),
+            stamps: HashMap::new(),
             thinking_bindings,
             turn_ends: HashMap::new(),
         }
@@ -2132,6 +2136,19 @@ impl RoutingState {
         self.renewed.contains(&*self.canonical_key(key))
     }
 
+    /// Raises the stamp count of the pin under the key where its refresh stamp is written, and answers the raised
+    /// count.
+    pub(crate) fn raise_stamp(&mut self, key: &PinKey) -> u64 {
+        let stamp = self.stamps.entry(key.clone()).or_default();
+        *stamp += 1;
+        *stamp
+    }
+
+    /// The stamp count of the pin under the key, 0 where nothing stamped it since its row entered the map.
+    pub(crate) fn stamp_of(&self, key: &PinKey) -> u64 {
+        self.stamps.get(key).copied().unwrap_or(0)
+    }
+
     /// Marks the pin whose agent ended (a subagent's `end_turn`, the companion's release) and answers whether it marked
     /// one, so the caller writes the marked row: false where no pin stands under the key or its mark stood already. The
     /// pool's keep reads the mark, the pin and its cache stay, and the pin's next request clears it.
@@ -2196,6 +2213,7 @@ impl RoutingState {
         self.renewed.remove(key);
         self.head_marks.remove(key);
         self.observations.remove(key);
+        self.stamps.remove(key);
         Some(pin)
     }
 
@@ -4280,10 +4298,12 @@ impl RoutingState {
             // its flag and its fast and unmetered usage move with it. Its ended agent stays ended there too, since a
             // resolution is no new request from that agent.
             let renewed = self.renewed.contains(&spelled);
-            // Read ahead of `take_pin`, which drops them: the mark and the open observation live as long as their row,
-            // so a `Head` report and the row's first answer with usage still find them under the dated id.
+            // Read ahead of `take_pin`, which drops them: the mark, the open observation and the stamp count live as
+            // long as their row, so a `Head` report, the row's first answer with usage and a renewal's compare still
+            // find them under the dated id.
             let mark = self.head_marks.remove(&spelled);
             let observation = self.observations.remove(&spelled);
+            let stamp = self.stamps.remove(&spelled);
             self.take_pin(&spelled);
             // The pace follows the row the merge keeps, so the session's cycle reads on under the dated id.
             let pace = self.pin_paces.remove(&spelled);
@@ -4311,6 +4331,9 @@ impl RoutingState {
                 }
                 if let Some(observation) = observation {
                     self.observations.insert(dated_key.clone(), observation);
+                }
+                if let Some(stamp) = stamp {
+                    self.stamps.insert(dated_key.clone(), stamp);
                 }
                 if renewed {
                     self.renewed.insert(dated_key.clone());

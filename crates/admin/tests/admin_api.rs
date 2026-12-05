@@ -8117,7 +8117,7 @@ async fn a_session_row_prices_the_burn_at_the_set_the_pins_last_prompt_selects()
             lane: phoebis_routing::lane_key("claude-opus-5", "standard", "none", "-"),
             entrypoint: None,
             effort: None,
-            stamped_at: Some(now - 5),
+            stamp: Some(0),
         },
         now,
         usage: Some(phoebis_routing::PinUsage {

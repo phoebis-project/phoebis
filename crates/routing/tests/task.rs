@@ -868,7 +868,7 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
         lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
         entrypoint: None,
         effort: None,
-        stamped_at: None,
+        stamp: None,
     };
     let reports = [
         Report::AccountState {
@@ -2319,7 +2319,7 @@ async fn pin_of(handle: &phoebis_routing::RouterHandle) -> phoebis_routing::PinR
         lane: row.lane,
         entrypoint: None,
         effort: None,
-        stamped_at: Some(row.last_refresh_at),
+        stamp: None,
     }
 }
 
@@ -8704,6 +8704,123 @@ async fn a_probes_renewal_stores_the_probes_lifetime() {
 }
 
 #[tokio::test]
+async fn the_row_keeps_the_cache_lifetime_of_the_request_that_stamped_it_last_where_two_requests_stamp_one_pin_at_one_instant(
+) {
+    let now = Arc::new(AtomicI64::new(AT - 1_000));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    let main_at = |at: i64| classed_turn(&handle, "main", false, at);
+    selected_pin(handle.select(main_at(AT - 1_000)).await.unwrap());
+    let first = selected_pin(handle.select(main_at(AT)).await.unwrap());
+    let second = selected_pin(handle.select(main_at(AT)).await.unwrap());
+    handle
+        .report(renewed_under(second, AT + 2_000, 3_600_000))
+        .await;
+    handle
+        .report(renewed_under(first, AT + 3_000, 300_000))
+        .await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_600_000),
+        "both turns stamped the refresh in one millisecond and the second stamped last, so the first turn's late \
+         report leaves the lifetime"
+    );
+}
+
+#[tokio::test]
+async fn a_helper_call_behind_a_refreshing_turns_selection_leaves_the_turns_lifetime_to_its_report()
+{
+    let now = Arc::new(AtomicI64::new(AT - 1_000));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    let main_at = |at: i64| classed_turn(&handle, "main", false, at);
+    selected_pin(handle.select(main_at(AT - 1_000)).await.unwrap());
+    let refreshing = selected_pin(handle.select(main_at(AT)).await.unwrap());
+    selected_pin(
+        handle
+            .select(classed_turn(&handle, "quota", false, AT + 60_000))
+            .await
+            .unwrap(),
+    );
+    handle
+        .report(renewed_under(refreshing, AT + 120_000, 3_600_000))
+        .await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_600_000),
+        "the helper call stamped nothing, so the turn that stamped the refresh sets the lifetime at its report"
+    );
+}
+
+#[tokio::test]
+async fn a_turns_report_behind_a_probes_renewal_leaves_the_probes_lifetime() {
+    let now = Arc::new(AtomicI64::new(AT - 1_000));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    let main_at = |at: i64| classed_turn(&handle, "main", false, at);
+    let placed = selected_pin(handle.select(main_at(AT - 1_000)).await.unwrap());
+    handle
+        .report(renewed_under(placed, AT - 1_000, 300_000))
+        .await;
+    let probe = selected_pin(
+        handle
+            .select(SelectRequest {
+                probe: Some(Holder {
+                    account_id: "a".into(),
+                    incarnation: 1,
+                }),
+                ..main_at(AT - 500)
+            })
+            .await
+            .unwrap(),
+    );
+    let streaming = selected_pin(handle.select(main_at(AT)).await.unwrap());
+    handle
+        .report(renewal(
+            probe,
+            AT + 1_000,
+            PinUsage::default(),
+            true,
+            3_600_000,
+        ))
+        .await;
+    handle
+        .report(renewed_under(streaming, AT + 2_000, 300_000))
+        .await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_601_000),
+        "the probe's renewal stamped the refresh behind the turn's selection, so the turn's report leaves the probe's \
+         lifetime"
+    );
+}
+
+#[tokio::test]
+async fn a_turn_whose_spelling_resolves_while_it_streams_keeps_its_lifetime_on_the_dated_row() {
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+    let streaming = selected_pin(
+        handle
+            .select(SelectRequest {
+                request_class: Some("main".into()),
+                ..turn_of(&handle, "s1", "main", "claude-sonnet-4-5", AT)
+            })
+            .await
+            .unwrap(),
+    );
+    handle
+        .resolve("claude-sonnet-4-5", "claude-sonnet-4-5-20250929", AT + 500)
+        .await
+        .unwrap();
+    handle
+        .report(renewed_under(streaming, AT + 1_000, 3_600_000))
+        .await;
+    assert_eq!(
+        stored_lifetime(&handle).await,
+        (3_600_000, AT + 3_600_000),
+        "the turn stamped the refresh under the spelling and the resolution moved its row to the dated id, so the \
+         dated row takes the turn's lifetime"
+    );
+}
+
+#[tokio::test]
 async fn a_late_fast_429_from_the_lane_the_session_left_never_deletes_its_standard_pin() {
     let store = seeded(&["a", "b"]);
     let now = Arc::new(AtomicI64::new(1_000));
@@ -11511,7 +11628,7 @@ async fn a_released_and_recreated_pin_s_mark_does_not_survive_a_restart() {
                 lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
                 entrypoint: None,
                 effort: None,
-                stamped_at: Some(AT - HOUR / 2),
+                stamp: None,
             },
             incarnation: 1,
             lifecycle_generation: 1,
@@ -11782,7 +11899,7 @@ async fn a_cooldown_report_naming_a_marked_pin_clears_its_mark_as_released() {
                 lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
                 entrypoint: None,
                 effort: None,
-                stamped_at: Some(AT - HOUR / 2),
+                stamp: None,
             }),
             incarnation: 1,
             lifecycle_generation: 1,
@@ -17706,7 +17823,7 @@ async fn a_quiet_accounts_slow_down_entry_and_a_gone_pins_pace_leave_at_the_purg
                     lane: pin.lane.clone(),
                     entrypoint: None,
                     effort: None,
-                    stamped_at: Some(pin.last_refresh_at),
+                    stamp: None,
                 },
                 "a",
             )
@@ -19265,7 +19382,7 @@ async fn a_classifier_call_goes_to_the_account_its_judged_turn_ended_on_past_a_m
         lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
         entrypoint: None,
         effort: None,
-        stamped_at: Some(AT - HOUR / 2),
+        stamp: Some(0),
     };
     let usage = PinUsage {
         input: 10,
@@ -19588,7 +19705,7 @@ async fn session_pin(handle: &RouterHandle, session: &str) -> PinRef {
         lane: row.lane,
         entrypoint: None,
         effort: None,
-        stamped_at: Some(row.last_refresh_at),
+        stamp: None,
     }
 }
 

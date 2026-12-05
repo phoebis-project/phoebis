@@ -4631,19 +4631,22 @@ impl Task {
                     // The agent's end does not hang on the placement that served its last turn, so a pin moved
                     // since is marked as well.
                     let marked = turn_end == RenewalEnd::AgentEnded && self.state.mark_ended(&key);
-                    let renewed = (same_epoch && !left_lane)
-                        .then(|| self.state.pin_mut(&key))
-                        .flatten();
+                    let renews = same_epoch && !left_lane;
+                    // Read and raised ahead of `pin_mut`, whose borrow the arm holds from there on. A probe's renewal
+                    // writes the refresh stamp below, so it raises the count as a stamping selection does.
+                    let stamp = self.state.stamp_of(&key);
+                    if renews && keepalive {
+                        self.state.raise_stamp(&key);
+                    }
+                    let renewed = renews.then(|| self.state.pin_mut(&key)).flatten();
                     if let Some(renewed) = renewed {
                         renewed.last_used_at = now;
                         // The lifetime belongs to the stamp that `warm_until` reads, so the row takes it from the
                         // request that set that stamp: a turn that refreshed the pin, a probe, and each request of a
-                        // pin that only auxiliary requests have used. Two requests can stamp one pin under one epoch
-                        // and finish in the other order, so the arm compares the stamp itself.
-                        if keepalive
-                            || pin.stamped_at == Some(renewed.last_refresh_at)
-                            || renewed.auxiliary_only
-                        {
+                        // pin that only auxiliary requests have used. Each selection that stamps a pin, and each
+                        // probe's renewal, raises the pin's count, a selection hands its count out, and the arm stores
+                        // the lifetime where the report's count is the pin's.
+                        if keepalive || pin.stamp == Some(stamp) || renewed.auxiliary_only {
                             renewed.cache_ttl_ms = cache_ttl_ms;
                         }
                         // A turn's stream end with its usage is the turn's end a classifier call that follows judges:

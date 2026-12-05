@@ -17279,7 +17279,7 @@ fn a_pin_that_fails_over_off_its_account_leaves_its_mark_with_the_row() {
                     lane: current.lane,
                     entrypoint: None,
                     effort: None,
-                    stamped_at: Some(current.last_refresh_at),
+                    stamp: None,
                 },
                 account,
             )
@@ -26929,7 +26929,7 @@ fn the_cedar_window_of_2026_10_12_replays_with_one_rewrite() {
                 lane: current.lane.clone(),
                 entrypoint: None,
                 effort: None,
-                stamped_at: Some(current.last_refresh_at),
+                stamp: None,
             },
             "cedar",
         )
@@ -27949,7 +27949,7 @@ fn a_shed_move_and_a_failover_landing_keep_the_pins_cycle_under_its_key() {
                 lane: current.lane.clone(),
                 entrypoint: None,
                 effort: None,
-                stamped_at: Some(current.last_refresh_at),
+                stamp: None,
             },
             "a",
         )
@@ -29660,7 +29660,7 @@ fn a_failover_landing_on_another_account_leaves_the_sources_deadline_and_keeps_t
                 lane: current.lane.clone(),
                 entrypoint: None,
                 effort: None,
-                stamped_at: Some(current.last_refresh_at),
+                stamp: None,
             },
             "a",
         )
@@ -32978,7 +32978,7 @@ fn the_cedar_window_replay_ends_at_a_zero_factor_with_the_subagent_held_and_no_r
                 lane: current.lane.clone(),
                 entrypoint: None,
                 effort: None,
-                stamped_at: Some(current.last_refresh_at),
+                stamp: None,
             },
             "cedar",
         )

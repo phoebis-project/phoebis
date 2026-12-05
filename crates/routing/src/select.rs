@@ -3085,7 +3085,7 @@ fn run(
                 request.now,
             );
         }
-        let handed = pin_ref(&row, Some(request.now));
+        let handed = pin_ref(&row, Some(state.raise_stamp(&row.key())));
         // The record leaves with the pin it fed, a failover's landing among them, so no record outlives a pin under its
         // key and generation.
         let taken = lapsed
@@ -8005,7 +8005,8 @@ fn renew(
     }
     let renewed = renewed.clone();
     let hashes_stamped = refresh_stamped && chained;
-    let handed = pin_ref(&renewed, refresh_stamped.then_some(now));
+    // Raised inside the closure, so a request that leaves the pin alone raises no count.
+    let handed = pin_ref(&renewed, refresh_stamped.then(|| state.raise_stamp(key)));
     rec.renewal = Some(Renewal {
         cold: !warm_on(current, verdict, now),
         cause: cause.as_str(),
@@ -8058,8 +8059,8 @@ fn renew(
     }
 }
 
-/// The pin a selection hands out as the row it placed or renewed holds it, with the refresh stamp the selection wrote.
-fn pin_ref(row: &PinRow, stamped_at: Option<i64>) -> PinRef {
+/// The pin a selection hands out as the row it placed or renewed holds it, with the stamp count the selection raised.
+fn pin_ref(row: &PinRow, stamp: Option<u64>) -> PinRef {
     PinRef {
         key_id: row.key_id.clone(),
         session_id: row.session_id.clone(),
@@ -8069,7 +8070,7 @@ fn pin_ref(row: &PinRow, stamped_at: Option<i64>) -> PinRef {
         lane: row.lane.clone(),
         entrypoint: row.entrypoint.clone(),
         effort: row.effort.clone(),
-        stamped_at,
+        stamp,
     }
 }
 
