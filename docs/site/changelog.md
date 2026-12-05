@@ -328,6 +328,8 @@ the first release, 0.1.0.
 - The pool dialog's shedding preview opens with "No other member" beside a member that it holds back or cannot read.
 - The pool dialog's shedding preview gives each member its own reason where the rounds of several members would mark
   nothing for different reasons.
+- The pool dialog's shedding preview and a shedding round's row in the Routing log tell two sessions apart whose ids
+  join to one text.
 
 ## 0.2.0
 

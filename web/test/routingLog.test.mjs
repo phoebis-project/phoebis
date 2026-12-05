@@ -660,6 +660,19 @@ test("a classifier call's Pin fold reads the turn it judged, that turn's account
   );
 });
 
+test("a round's row links each mark to its own session where two marks join to one text", () => {
+  // The session a/b with the agent c and the session a with the agent b/c join to one key text, and the router writes
+  // the marks fact and the record's marks from one walk in one order.
+  const text = 'desktop/a/b/c/claude-sonnet-5';
+  const shedMarks = [
+    { agentId: 'c', keyId: 'desktop', model: 'claude-sonnet-5', sessionId: 'a/b' },
+    { agentId: 'b/c', keyId: 'desktop', model: 'claude-sonnet-5', sessionId: 'a' },
+  ];
+  const chips = d.factChips(wfact('marks', [text, text]), record({ outcome: { shedMarks } }), NOW);
+  const sessionOf = (chip) => d.SESSIONS_CODEC.fromParams(new URL(chip.href, 'http://console.invalid').searchParams).session;
+  assert.deepEqual(chips.map(sessionOf), ['a/b', 'a']);
+});
+
 test("a refusal's walk is two lines, the admission's reason and the rest of the walk not run", () => {
   const r = record({ outcome: { accountId: null, kind: 'refused', refusal: { kind: 'client', reason: 'hash' }, upstreamModel: null }, pin: null, pinReason: 'not_looked_up', walk: [wstep('admission', 'refused', [wfact('reason', 'hash')]), wstep('selection', 'not_run')] });
   // The version rides the summary's `client` fact, so the reason names the trigger alone.

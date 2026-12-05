@@ -641,6 +641,13 @@ test('two pins of one session and one model are walked and marked apart, and a p
   assert.equal(line([hot, cool], [pin('cool', 's', 0.01, false), cooled, second]), markedOne, 'a pin past its cold instant reads cold whatever it was served');
 });
 
+test('two pins whose ids join to one text are walked and marked apart', () => {
+  // The session a/b with the agent c and the session a with the agent b/c join to one text. The cap's half of their 5
+  // points an hour is 2.5, which the 3-point pin covers alone, and its mark leaves the 2-point pin on hot, over the
+  // guard's tenth of 0.5.
+  assert.equal(line([hot, cool], [pin('hot', 'a/b', 0.03, false, { agentId: 'c' }), pin('hot', 'a', 0.02, false, { agentId: 'b/c' })]), markedOne);
+});
+
 test('a fast-lane pin is out of the round', () => {
   const read = (fast) => line([hot, cool], [pin('hot', 'f', 0.03, false, { fast }), second]);
   assert.equal(read(true), quiet('each would leave its member too little burn.'), "on the fast lane f is out, and t's mark would leave hot no burn");

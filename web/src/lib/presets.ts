@@ -81,12 +81,12 @@ const firstCause = (read: readonly (ShedCause | null)[]): ShedCause | null => SH
  * where a mark lands and where the target reads zero or less.
  */
 function shedMarks(
-  ordered: { burn: number | null; cost: number; id: string; pastCold: boolean; runway: boolean; standing: boolean }[],
+  ordered: { burn: number | null; cost: number; id: number; pastCold: boolean; runway: boolean; standing: boolean }[],
   target: number,
   stays: { burn: number; unpriced: boolean },
-): { marks: string[]; quiet: ShedCause | null } {
+): { marks: number[]; quiet: ShedCause | null } {
   type Pin = (typeof ordered)[number];
-  const marks: string[] = [];
+  const marks: number[] = [];
   if (Number.isNaN(target) || target <= 0) return { marks, quiet: null };
   const sum = ordered.reduce((n, pin) => n + (pin.burn ?? 0), 0);
   const unpricedStays = stays.unpriced || ordered.some((pin) => pin.burn === null && !pin.standing);
@@ -125,7 +125,7 @@ function shedMarks(
     }
     const rest = target - removed;
     // A pin is indivisible, so once one from here on covers the rest, the cheapest such move meets the target.
-    let pick: { burn: number; cost: number; id: string } | null = null;
+    let pick: { burn: number; cost: number; id: number } | null = null;
     for (const [k, q] of ordered.entries()) {
       if (k < index || q.burn === null || q.burn < rest || q.standing || q.pastCold) continue;
       if (!q.runway) {
@@ -476,7 +476,7 @@ export function shedPreview(
     // The Fable pins a reservation round leaves out stay on the account, a pin under a standing mark among them, and
     // an ended agent's Fable pin counts nothing there, though it leaves under `fable_model` ahead of `ended`.
     const stays: (number | null)[] = [];
-    const walked = onAccount.flatMap((p) => {
+    const walked = onAccount.flatMap((p, place) => {
       const word = leftOutAs(p, fired);
       if (word !== null) {
         left.push(word);
@@ -496,7 +496,9 @@ export function shedPreview(
           dollars: p.burnUnit === 'usd' && p.burn !== null,
           dropCost: p.moveDropCost,
           dropSize: p.moveDropSize,
-          id: `${p.keyId}/${p.sessionId}/${p.agentId}/${p.model}`,
+          // Its place among the account's pins, since two pins can join their ids to one text, as a slash in a session
+          // or an agent id allows.
+          id: place,
           moveCost: p.moveCost,
           order: served,
           runway: runwayOf(account.id, p.model, fired.reservation),

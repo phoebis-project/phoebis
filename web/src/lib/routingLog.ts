@@ -1247,10 +1247,9 @@ export function factChips(f: WalkFact, record: DecisionRecord, now: number): Chi
     case 'marks':
       if (Array.isArray(v)) {
         const shed = record.outcome.shedMarks ?? [];
-        return v.map((m) => {
-          const text = String(m);
-          return markChip(text, shed.find((mk) => `${mk.keyId}/${mk.sessionId}/${mk.agentId}/${mk.model}` === text) ?? null);
-        });
+        // The router writes the fact and the record's marks from one walk in one order, and two marks can join their
+        // ids to one text, so the place pairs them.
+        return v.map((m, i) => markChip(String(m), shed[i] ?? null));
       }
       break;
     // The record holds no member for a skipped pin, so its text alone names the session.
