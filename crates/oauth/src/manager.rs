@@ -93,8 +93,10 @@ pub enum AcquireError {
     NotRefreshed,
     #[error("account is quarantined after a refresh of unknown outcome")]
     Quarantined,
-    /// Carries the mark when this acquisition's refresh landed it. The store holds the mark from then on, but the
-    /// routing snapshot only learns of it from a report, so the caller that got the mark sends it.
+    /// Carries the mark when this acquisition's refresh landed it, on the caller's own sign-in or on the one that
+    /// replaced it. The mark names the sign-in that it landed on, which is the row that the report marks. The store
+    /// holds the mark from then on, but the routing snapshot only learns of it from a report, so the caller that got
+    /// the mark sends it.
     #[error("account has to be paired again")]
     ReauthRequired(Option<LandedMark>),
     /// The stored account is of another sign-in than the row the caller holds, so the call hands back nothing of the
@@ -430,9 +432,10 @@ impl CredentialManager {
         if bundle.expires_at - now > refresh_margin(&bundle) {
             return Ok(access_token(account, &bundle));
         }
-        // A token or a failure that names another sign-in than the row's is no answer for the row, so the call goes
-        // around once more, where the finished refresh has left the in-flight map. One refresh runs per account id and
-        // names the row that it read, so a second such answer means that the caller's row is no longer the stored one.
+        // A token, or a failure with no landed mark, that names another sign-in than the row's is no answer for the
+        // row, so the call goes around once more, where the finished refresh has left the in-flight map. One refresh
+        // runs per account id and names the row that it read, so a second such answer means that the caller's row is
+        // no longer the stored one.
         let own = account.sign_in();
         let mut replaced = false;
         let joined = loop {
@@ -442,6 +445,9 @@ impl CredentialManager {
             {
                 // The refusal of a forced refresh that a call of another sign-in started says nothing of this row.
                 Err((AcquireError::Stale, _)) => {}
+                // A landed mark stands in the store whichever sign-in it names, and the routing learns of it from this
+                // call's report alone, so no pass drops it.
+                Err((failure @ AcquireError::ReauthRequired(Some(_)), _)) => break Err(failure),
                 Ok(AccessToken { sign_in: named, .. }) | Err((_, Some(named))) if named != own => {
                     if replaced {
                         return Err(AcquireError::Stale);

@@ -1499,7 +1499,51 @@ async fn an_acquisition_that_joined_another_sign_ins_refused_refresh_takes_its_o
 }
 
 #[tokio::test]
-async fn an_acquisition_whose_row_was_replaced_under_it_answers_stale_and_records_nothing() {
+async fn an_acquisition_of_an_earlier_sign_in_hands_on_the_mark_that_its_first_refresh_landed() {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let rule = Rule {
+        path_prefix: "/v1/oauth/token".into(),
+        respond: Respond::Json {
+            status: 400,
+            headers: vec![],
+            body: br#"{"error":"invalid_grant","error_description":"revoked"}"#.to_vec(),
+        },
+    };
+    let (mgr, store, up) = manager_with(vec![rule], now.clone()).await;
+    let lifecycle = store.bump_lifecycle("a", StateCause::Operator).unwrap();
+    store
+        .set_state("a", AccountState::Ready, StateCause::Operator)
+        .unwrap();
+    store
+        .commit_credentials(
+            "a",
+            1,
+            lifecycle,
+            None,
+            None,
+            &bundle_past_the_margin("second"),
+        )
+        .unwrap();
+    let second = store.account("a").unwrap().unwrap();
+    // Cached with no refresh, since a read of the stored bundle of the third sign-in would answer the call `Stale`
+    // ahead of its refresh.
+    mgr.acquire_for(&second, None).await.unwrap();
+    // No invalidate follows, as for a caller whose cache hit came ahead of the pairing's invalidate. The third
+    // sign-in's bundle stands at the cached one's credential generation, so the call's refresh goes on to the token
+    // endpoint.
+    sign_in_again(&store, "rt3");
+    now.store(4_540_000, Ordering::SeqCst);
+    let answer = mgr.acquire_for(&second, None).await;
+    let Err(AcquireError::ReauthRequired(Some(mark))) = &answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!((mark.incarnation, mark.lifecycle_generation), (1, 3));
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_acquisition_of_an_earlier_sign_in_hands_on_the_mark_that_its_refresh_landed_on_the_stored_one(
+) {
     let now = Arc::new(AtomicI64::new(1_000_000));
     let (mgr, store, up) = manager_with(vec![refusing_until_released()], now).await;
     store
@@ -1527,11 +1571,14 @@ async fn an_acquisition_whose_row_was_replaced_under_it_answers_stale_and_record
     let answer = tokio::time::timeout(std::time::Duration::from_secs(5), &mut replaced).await;
     replaced.abort();
     let answer = answer.expect("the call ended inside its bound").unwrap();
-    assert!(matches!(answer, Err(AcquireError::Stale)), "{answer:?}");
+    let Err(AcquireError::ReauthRequired(Some(mark))) = &answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!((mark.incarnation, mark.lifecycle_generation), (1, 3));
     assert_eq!(
         store.credential_metadata("a").unwrap().unwrap().last_error,
         None,
-        "a failure of another sign-in's refresh is no failure of this row"
+        "the call of the earlier sign-in records no last error on the stored sign-in's credential"
     );
     up.shutdown().await;
 }

@@ -236,6 +236,10 @@ the first release, 0.1.0.
   a disconnect and a new pairing, or a delete and a create under the same id, landed between the request's placement and
   its token, and the request then spent the allowance of the replacing sign-in where the router had not yet loaded the
   change.
+- Where the refresh that finds out that an account has to be paired again ran for a request of the account's earlier
+  sign-in, the router stops placing requests on the account at once. The release 0.2.0 marked the account in the
+  registry there and kept placing requests on it, none of which the account served, until the router next loaded its
+  accounts.
 
 ## 0.2.0
 
