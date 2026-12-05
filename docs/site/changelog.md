@@ -241,8 +241,8 @@ the first release, 0.1.0.
   registry there and kept placing requests on it, none of which the account served, until the router next loaded its
   accounts.
 - A request inside a refresh backoff is served with the stored token while another process writes the registry. The
-  release 0.2.0 held such a request for up to ten seconds and then moved it to another account, or refused it where the
-  pool had no other.
+  release 0.2.0 held such a request for up to ten seconds, then moved a request to the model to another account, or
+  refused it where the pool had no other, and refused a claude.ai feature call as for an account whose refresh failed.
 - A start that cannot load a certificate or bind a port fails ahead of its calls to the upstream, and a connection made
   while the start fetches waits for the listener. The releases 0.1.0 and 0.2.0 fetched each account's catalog and usage
   first, so a token refresh that such a start cut left its account in need of a new pairing, and they refused a
