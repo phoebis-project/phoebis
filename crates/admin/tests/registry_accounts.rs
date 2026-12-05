@@ -100,14 +100,16 @@ async fn creating_an_api_key_account_verifies_it_and_a_rejected_key_is_refused()
     assert_eq!(json(oauth).await["state"], "unpaired");
 }
 
+/// The secret holds a tab between two parts of the key, written as the JSON escape, and no line break. The wire passes
+/// a tab, so only the route's own check refuses this secret.
 #[tokio::test]
-async fn a_create_whose_secret_holds_a_line_break_answers_400() {
+async fn a_create_whose_secret_holds_a_tab_answers_400() {
     let (app, _up) = common::admin_app().await;
     let cookie = login(&app, "admin-secret").await;
     let refused = post(
         &app,
         "/admin/accounts",
-        r#"{"id":"split","kind":"api_key","label":"Split","secret":"sk-ant-api03-A\r\nB"}"#,
+        r#"{"id":"tabbed","kind":"api_key","label":"Tabbed","secret":"sk-ant-api03-A\tB"}"#,
         Some(&cookie),
     )
     .await;
@@ -122,7 +124,7 @@ async fn a_create_whose_secret_holds_a_line_break_answers_400() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|a| a["id"] != "split"),
+            .all(|a| a["id"] != "tabbed"),
         "the refused create left no row"
     );
 }

@@ -394,9 +394,11 @@ mod tests {
         ));
     }
 
+    /// The access token holds a tab between two letters, written as the JSON escape, and no line break. The wire
+    /// passes a tab, so only the parse's own check refuses this token.
     #[test]
-    fn an_access_token_that_holds_a_line_feed_is_malformed() {
-        let body = br#"{"access_token":"a\nb","expires_in":3600}"#;
+    fn an_access_token_that_holds_a_tab_is_malformed() {
+        let body = br#"{"access_token":"a\tb","expires_in":3600}"#;
         assert!(matches!(
             parse_token_response(body),
             Err(OauthError::Malformed(_))
