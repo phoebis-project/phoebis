@@ -665,7 +665,7 @@ impl CredentialManager {
     /// account on a request whose own credential may work again in seconds.
     ///
     /// `None` when nothing holds the account off or the clock is past the instant. An entry stays past its instant only
-    /// while no refresh job of the account has run since the instant passed and no `invalidate` has run since its
+    /// while no refresh job of the account has started since the instant passed and no `invalidate` has run since its
     /// arming. It holds nothing off then, and a wait of zero on it would spend the request's one hold. At the instant
     /// itself it still reads as armed, so a clock that reaches it between the arming and this read ends the wait rather
     /// than skipping the retry.
@@ -1732,7 +1732,7 @@ mod tests {
         // A clock stepped to the instant ends the wait on it; the backoff still reads as the one armed.
         arm(now);
         assert_eq!(manager.backoff("a").map(|backoff| backoff.until), Some(now));
-        // A past entry, which stays while no refresh job of the account has run since the instant passed and no
+        // A past entry, which stays while no refresh job of the account has started since the instant passed and no
         // `invalidate` has run since its arming.
         arm(now - 1);
         assert_eq!(manager.backoff("a"), None);
