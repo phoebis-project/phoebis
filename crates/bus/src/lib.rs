@@ -160,18 +160,9 @@ impl Bus {
             .collect();
         // The best-effort slots ahead of the durable ones. The sort is stable, so each keeps its registration order.
         slots.sort_by_key(|slot| slot.delivery == Delivery::Durable);
-        let Some(last) = slots.len().checked_sub(1) else {
-            return;
-        };
-        let mut event = Some(event);
+        let readers = slots.len();
         let mut closed = Vec::new();
-        for (at, slot) in slots.into_iter().enumerate() {
-            let copy = if at == last {
-                event.take()
-            } else {
-                event.clone()
-            }
-            .expect(EVENT_TAKEN);
+        for (slot, copy) in slots.into_iter().zip(std::iter::repeat_n(event, readers)) {
             let gone = match slot.delivery {
                 Delivery::Durable => slot.events.send(copy).await.is_err(),
                 Delivery::BestEffort => !offer(&slot, copy),
