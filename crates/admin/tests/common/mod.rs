@@ -131,7 +131,8 @@ pub struct Full {
     pub router: RouterHandle,
     pub store: Arc<Store>,
     pub up: FakeUpstream,
-    /// No scheduler runs in the harness, so a test that needs a polled snapshot reads it through `usage.poll`.
+    /// No scheduler runs in the harness, so a test that needs a polled snapshot reads it through
+    /// `usage.poll_reporting`, the read that the scheduled poll takes.
     pub usage: Arc<UsageService>,
 }
 
@@ -801,7 +802,7 @@ pub struct Polled {
     pub usage: Arc<UsageService>,
 }
 
-/// No scheduler runs here, so the test reads the endpoint through `usage.poll` where a running router's
+/// No scheduler runs here, so the test reads the endpoint through `usage.poll_reporting` where a running router's
 /// schedule would, and a manual refresh reads it through the poll's path.
 pub async fn admin_parts_polled() -> Polled {
     let parts = build_app(

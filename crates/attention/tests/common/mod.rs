@@ -301,7 +301,7 @@ fn seed(store: &Store) {
 }
 
 /// A usage service reading `up` on the rig's clock, with `business` given an identity and a token far from
-/// expiry so a poll can read clean. No scheduler runs: the test reads the endpoint through `poll`.
+/// expiry so a poll can read clean. No scheduler runs: the test reads the endpoint through `poll_reporting`.
 pub fn usage_over(rig: &Rig, up: &FakeUpstream) -> Arc<UsageService> {
     rig.store
         .set_identity(
