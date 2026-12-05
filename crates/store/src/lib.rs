@@ -453,8 +453,8 @@ impl StorageKey {
     }
 
     /// Reads a key file holding exactly 32 raw bytes, or 64 ASCII hex characters with at most one trailing `\n`
-    /// or `\r\n`. The read stops one byte past the longest form, so a longer file is refused without being read
-    /// whole, and the buffer is zeroed when dropped.
+    /// or `\r\n`. The read stops one byte past the longest form, so a longer file is refused after its first 67 bytes,
+    /// and the buffer is zeroed when dropped.
     pub fn from_file(path: &Path) -> Result<Self, StoreError> {
         use std::io::Read;
 

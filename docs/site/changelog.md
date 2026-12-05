@@ -175,7 +175,7 @@ the first release, 0.1.0.
   answers `502 upstream_undecodable`, where the releases forwarded what had decoded of the part that arrived, under the
   upstream's status.
 - The router reads the storage key file through one open descriptor and stops one byte past the longest valid form, so a
-  longer file is refused as an invalid key without being read whole, where the releases 0.1.0 and 0.2.0 read a file of
+  longer file is refused as an invalid key after its first 67 bytes, where the releases 0.1.0 and 0.2.0 read a file of
   any size to its end. The owner and mode warnings come from the open file, so for a key file that the process cannot
   open the start ends with the open's error alone, where the releases logged the warnings first.
 - A registry or a ledger whose stored schema version is no number is refused with an error that names the stored text,
