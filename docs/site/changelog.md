@@ -142,10 +142,10 @@ the first release, 0.1.0.
 - `GET /v1/models` with both `after_id` and `before_id` answers the rows strictly between the two ids, the last `limit`
   of them. The releases 0.1.0 and 0.2.0 answered such a request with the last `limit` rows after `after_id`, and the
   page did not end at `before_id`.
-- The `debug` line of a companion mod's session start that arrives under an earlier generation of its key is written
-  under the log target `phoebis_relay::auth`, as the line of each key that the relay's key check refuses is, where 0.2.0
-  wrote it under `phoebis_session_engine::routes`. A log filter that selects the line under the session engine's target
-  has to name the relay's.
+- The `debug` line of a companion mod's session start whose key is created again after the start passed the key check is
+  written under the log target `phoebis_relay::auth`, as the line of each key that the relay's key check refuses is,
+  where 0.2.0 wrote it under `phoebis_session_engine::routes`. A log filter that selects the line under the session
+  engine's target has to name the relay's.
 
 ## 0.2.0
 
