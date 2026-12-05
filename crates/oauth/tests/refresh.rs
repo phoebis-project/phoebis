@@ -1679,7 +1679,7 @@ fn bundle_past_the_margin(access_token: &str) -> NewBundle {
 }
 
 /// Deletes account `a` and creates it again under its id, as an operator does, so the row stands under the next
-/// incarnation with each generation at 1 again.
+/// incarnation with its lifecycle generation at 1 again and no credential.
 fn delete_and_create(store: &Store) {
     store.delete_account("a", "test").unwrap();
     store
@@ -1768,7 +1768,8 @@ async fn a_refresh_that_fails_behind_a_delete_and_a_create_answers_its_failure_a
         (token_posts(&up) == 1).then_some(())
     })
     .await;
-    // The created row's bundle reads both generations at 1, as the refreshed bundle does, and has not expired.
+    // The created row's bundle reads both generations at 1, as the bundle that the refresh read does, and has not
+    // expired.
     delete_and_create(&store);
     store
         .commit_credentials("a", 2, 1, None, None, &bundle_past_the_margin("second"))

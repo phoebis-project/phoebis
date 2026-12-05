@@ -443,7 +443,9 @@ impl CredentialManager {
                 .join_or_start(account_id, bundle.generation, None)
                 .await
             {
-                // The refusal of a forced refresh that a call of another sign-in started says nothing of this row.
+                // A `Stale` of the shared refresh says nothing of this row. A forced refresh that a call of another
+                // sign-in started answers it, and so does a job that finds the stored credential under another sign-in
+                // when it publishes.
                 Err((AcquireError::Stale, _)) => {}
                 // A landed mark stands in the store whichever sign-in it names, and the routing learns of it from this
                 // call's report alone, so no pass drops it.

@@ -70,9 +70,9 @@ pub struct CredentialBundle {
     /// The account lifecycle this bundle was committed under. A holder that captured the bundle before a
     /// slow request compares it to tell a rotation of the same slot from a disconnect and a re-pair.
     pub lifecycle_generation: u64,
-    /// The incarnation of the account's row that the credential stands under, read with the credential in one
-    /// statement. A delete and a create under one id restart each generation at 1, so the holder is what tells the two
-    /// rows' credentials apart.
+    /// The incarnation of the account's row that the credential stands under: a read takes it with the credential in
+    /// one statement, and a commit answers the one that its transaction compared. A delete and a create under one id
+    /// restart each generation at 1, so the holder is what tells the two rows' credentials apart.
     pub holder: u64,
 }
 
