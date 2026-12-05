@@ -724,7 +724,8 @@ impl WarmingState {
             self.retained -= aside.observation.recipe.size;
             return changes;
         };
-        // Each member is named, so one that joins the record is mirrored or left out here by name.
+        // Each member is named and written back, so one that joins the recipe fails to build here until the pattern
+        // names it.
         let AsideRecipe {
             observation,
             expires,

@@ -882,10 +882,10 @@ async fn a_budget_crossed_between_the_gate_and_the_selection_holds_the_probe_and
     // Drives the tick itself rather than `r.step()`: the gate passes on the view read here, and the job it
     // spawns has not run its own `select` when this returns, on the current-thread runtime the test builds.
     r.engine.step().await;
-    // A second real request pushes the ledger's own sum for `a` past the budget; relaying it here, with
-    // nothing awaited in between, queues the report on the router's one command channel ahead of the spawned
-    // job's own `select`, so the selection that follows reads the crossed spend. A later background refresh
-    // would compute the same real figure, so nothing after this can disagree with it.
+    // A second real request pushes the ledger's own sum for `a` past the budget. Relaying it here, with nothing awaited
+    // in between, queues the report on the router's one command channel ahead of the spawned job's own `select`, so the
+    // selection that follows reads the crossed spend. A round of the ledger's own that read the file before the insert
+    // can still land behind the report, as the helper's doc says.
     plant_and_report_spend(&r, "crossing", 3.5).await;
     r.probe_answered("main").await;
     r.pump(None).await;

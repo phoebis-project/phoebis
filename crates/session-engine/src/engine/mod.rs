@@ -341,8 +341,8 @@ impl Inner {
         }
     }
 
-    /// Applies what a warming call left, in the order of the call's statements: an end moves the agent's generation
-    /// in the session engine, and a changed row is marked for the next save.
+    /// Applies what a warming call left, in the order of the call's statements: an end moves the agent's generation in
+    /// the session engine, and a changed row is marked for the next save.
     pub(crate) fn apply_changes(&mut self, changes: Changes) {
         for change in changes.0 {
             match change {
