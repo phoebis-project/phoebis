@@ -720,11 +720,14 @@ session stands under a mark already, or `each is warm.` where Warm sessions is n
 that burns is warm. Where a round walks no session, the reason says why each was left out: `none draws that window.`,
 `each agent has ended.` or `each holds state on its account, which a move would lose.`, then `none burns.` where the
 sessions burn nothing on the window. Otherwise the reason is `none is priced.`, as where the members over the ceiling
-hold no session or while the Shed cap (%) field holds 0. With `Fable reservation shedding` on, under the Pace strategy
-and with load shedding on, the line adds, for the members no window fired on whose 7-day room is smaller than their
-Fable reservation and that hold a session of another model that a round can move, `1 member holds less 7-day room than
-its Fable reservation: {label}.` or `{n} members hold less 7-day room than their Fable reservation: {list}.`, followed
-by `A round there would mark {k} non-Fable sessions ({warm} warm), to move to a sibling with runway.`
+hold no session or while the Shed cap (%) field holds 0. Where the rounds of several members would mark nothing for
+different reasons, the line gives each member a sentence of its own in place of the shared one, `No sibling has runway
+for {label}'s sessions, so nothing would be marked.` or `A round on {label} would mark no session: {reason}`, and the
+reservation's rounds read the same way with `non-Fable session`. With `Fable reservation shedding` on, under the Pace
+strategy and with load shedding on, the line adds, for the members no window fired on whose 7-day room is smaller than
+their Fable reservation and that hold a session of another model that a round can move, `1 member holds less 7-day room
+than its Fable reservation: {label}.` or `{n} members hold less 7-day room than their Fable reservation: {list}.`,
+followed by `A round there would mark {k} non-Fable sessions ({warm} warm), to move to a sibling with runway.`
 (`1 non-Fable session (1 warm)` for one), by `No sibling has runway for them, so nothing would be marked.` where a
 session the round's walk reached has no sibling with runway for it, or by
 `A round there would mark no non-Fable session: {reason}`, with the reason that the round's own word gives. A member

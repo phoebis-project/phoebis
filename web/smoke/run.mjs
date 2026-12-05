@@ -8290,7 +8290,8 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     // reset ahead sets. secondary projects 100 % at its 5-hour reset, at the wall and not over it, and 80.8 % on its
     // 7-day window at the five-hour bound, past all's weekly 78 %. Every sibling of each is over its ceiling too or out
     // of the rotation. Under a weekly ceiling of 100 secondary's week drops under its line, nightly and primary still
-    // cross, and neither has a sibling with runway.
+    // cross, and neither has a sibling with runway. secondary's windows serve a burn of 0 (mock/accounts.ts), so its
+    // 7-day round prices none of its sessions, and the line gives each member its own reason.
     const stored = preview();
     await type(weeklyField(), '100');
     const raised = preview();
@@ -8307,9 +8308,10 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     shedSwitch()?.click();
     await m.settle(120);
     results.push({
-      name: "/pools the shedding preview reads that no sibling has runway for the members over the ceiling, three at all's ceilings and nightly and primary at a weekly 100",
+      name: "/pools the shedding preview reads that no sibling has runway for nightly and primary, beside secondary's round that prices none at all's ceilings, and for both at a weekly 100",
       ok:
-        stored === '3 members project over the ceiling: nightly, primary, secondary. No sibling has runway for them, so nothing would be marked.' &&
+        stored ===
+          "3 members project over the ceiling: nightly, primary, secondary. No sibling has runway for nightly's sessions, so nothing would be marked. No sibling has runway for primary's sessions, so nothing would be marked. A round on secondary would mark no session: none is priced." &&
         raised === '2 members project over the ceiling: nightly, primary. No sibling has runway for them, so nothing would be marked.',
       missing: [stored, raised],
     });

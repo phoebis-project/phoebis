@@ -326,6 +326,8 @@ the first release, 0.1.0.
 - The pool dialog's shedding preview says where a member's stretch round waits for the pool's save.
 - The pool dialog's shedding preview says where a reservation round cannot be read for a member in overage.
 - The pool dialog's shedding preview opens with "No other member" beside a member that it holds back or cannot read.
+- The pool dialog's shedding preview gives each member its own reason where the rounds of several members would mark
+  nothing for different reasons.
 
 ## 0.2.0
 

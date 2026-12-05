@@ -355,12 +355,13 @@ test('a round whose pins are each too small to move says so, ahead of the guard'
   const pins = [pin('hot', 'heavy', 0.05, false), pin('hot', 'light', 0.002, false)];
   // alder's and ivy's one pin of 3 points an hour each covers its target of 1.5, and its mark would leave its member
   // no burn, so both walks read the guard. The preview walks alder, hot and ivy by their labels at one priority, and
-  // the line names hot's sliver, the first cause in the router's order, from the middle walk.
+  // hot's walk reads its sliver ahead of its guard, the first of its causes in the router's order, so each member's
+  // sentence gives its own walk's reason.
   const alder = fresh('alder', 1.09, 0.4, 2 * HOUR);
   const ivy = fresh('ivy', 1.09, 0.4, 2 * HOUR);
   assert.equal(
     line([alder, hot, ivy, cool], [pin('alder', 'only', 0.03, false), ...pins, pin('ivy', 'only', 0.03, false)]),
-    '3 members project over the ceiling: alder, hot, ivy. A round there would mark no session: each is too small to move.',
+    '3 members project over the ceiling: alder, hot, ivy. A round on alder would mark no session: each would leave its member too little burn. A round on hot would mark no session: each is too small to move. A round on ivy would mark no session: each would leave its member too little burn.',
   );
 });
 
@@ -374,7 +375,8 @@ test('a round with a pin no sibling has runway for, which burns nothing, reads t
 
 test('a pin that burns nothing leaves the round before its order', () => {
   // hot's two pins burn nothing, so its target is zero, and under never other's two pins are warm, so its walk stops
-  // after its cold pins, of which it holds none. No pin is left that a round could mark.
+  // after its cold pins, of which it holds none. No pin is left that a round could mark, and each member's sentence
+  // gives its own round's reason.
   const other = fresh('other', 1.09, 0.4, 2 * HOUR);
   const beside = [pin('hot', 'z1', 0, false), pin('hot', 'z2', 0, false), pin('other', 'a', 0.03, true), pin('other', 'b', 0.02, true)];
   // b's 3 points an hour cover the target of 1.5, the cap's half of b's 3, and its mark would leave hot no burn, since
@@ -383,7 +385,7 @@ test('a pin that burns nothing leaves the round before its order', () => {
   assert.deepEqual(
     { beside: line([hot, other, cool], beside, { warmSessions: 'never' }), oneZero: line([hot, cool], oneZero) },
     {
-      beside: '2 members project over the ceiling: hot, other. A round there would mark no session: each is warm.',
+      beside: '2 members project over the ceiling: hot, other. A round on hot would mark no session: none burns. A round on other would mark no session: each is warm.',
       oneZero: quiet('each would leave its member too little burn.'),
     },
   );
@@ -741,7 +743,7 @@ test('the preview mirrors a Fable reservation round on the non-Fable pins of a m
   // ceiling of 0.9, the closest its 7-day projection of 85 %. The round walks s1 and s2 alone, whose 5 points an hour
   // the cap halves to 2.5, which s1's 3 covers, leaving s2's 2 over a tenth of the 5. A walk of f's 3 beside them would
   // halve 8 to 4, which no pin covers, and mark f and then s1.
-  const none = { idle: [], labels: [], quiet: null, sessions: 0, unburned: [], unread: [], warm: 0 };
+  const none = { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: [], unread: [], warm: 0 };
   // hot's 5-hour round beside res's reservation round, each marking its own pins: two of hot's three, one of them warm,
   // and s1 on res.
   const res = reserving(0.8);
@@ -789,7 +791,7 @@ test('a member under its reservation whose walked pins are served in dollars rea
   const res = reserving(0.8);
   const dollars = [pin('res', 's1', 0.03, false, { burnUnit: 'usd' }), pin('res', 's2', 0.02, false, { burnUnit: 'usd' })];
   const preview = previewOf(pool([res, runway], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, member('cool')], strategy: 'pace' }), [res, runway], dollars, NOW);
-  assert.deepEqual(preview.reservation, { idle: [], labels: [], quiet: null, sessions: 0, unburned: [], unread: ['res'], warm: 0 });
+  assert.deepEqual(preview.reservation, { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: [], unread: ['res'], warm: 0 });
   assert.equal(
     d.shedPreviewLine(preview, NOW),
     'No other member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. res is under its Fable reservation, and its round cannot be read from the served figures, so the preview marks nothing for it.',
@@ -1040,12 +1042,12 @@ test("a reservation round reads a sibling's 7-day window past its reset as untou
 
 test('a member under its reservation with no pin of another model to move runs no round', () => {
   const fablePins = [fable('f1', 0.03), fable('f2', 0.02)];
-  assert.deepEqual(reservationRound(fablePins), { idle: ['res'], labels: [], quiet: null, sessions: 0, unburned: [], unread: [], warm: 0 });
+  assert.deepEqual(reservationRound(fablePins), { idle: ['res'], labels: [], quiet: null, rounds: [], sessions: 0, unburned: [], unread: [], warm: 0 });
   // A pin of another model that burns nothing is one that the round's test leaves out, so with z beside the Fable pins
   // the member runs no round and stands apart from a member with no such pin.
-  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', 0, false)]), { idle: [], labels: [], quiet: null, sessions: 0, unburned: ['res'], unread: [], warm: 0 }, 'a pin of another model that burns nothing');
+  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', 0, false)]), { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: ['res'], unread: [], warm: 0 }, 'a pin of another model that burns nothing');
   // The test leaves out a pin that it cannot price as well.
-  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', null, false)]), { idle: [], labels: [], quiet: null, sessions: 0, unburned: ['res'], unread: [], warm: 0 }, 'a pin of another model with no priced burn');
+  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', null, false)]), { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: ['res'], unread: [], warm: 0 }, 'a pin of another model with no priced burn');
 });
 
 test('a reservation round that marks nothing names its reason', () => {
@@ -1062,5 +1064,19 @@ test('a reservation round that marks nothing names its reason', () => {
         'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. 1 member holds less 7-day room than its Fable reservation: res. A round there would mark no non-Fable session: each would leave its member too little burn.',
       warm: 'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. 1 member holds less 7-day room than its Fable reservation: res. A round there would mark no non-Fable session: each is warm.',
     },
+  );
+});
+
+test('reservation rounds that would mark nothing for different reasons each give their own', () => {
+  // res's and yew's 7-day rooms of 0.2 stand under their reservations of 0.25. res's one cold pin of another model
+  // covers the target of 1.5, the cap's half of its 3, and its mark would leave res no burn, so the guard keeps it.
+  // yew's one pin is warm, and under never the walk stops before it.
+  const res = reserving(0.8);
+  const yew = { ...reserving(0.8), id: 'yew', label: 'yew' };
+  const members = [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, { accountId: 'yew', fableReservation: 0.25, priority: 0 }, member('cool')];
+  const preview = previewOf(pool([res, yew, runway], { fableReservationShedding: true, members, strategy: 'pace', warmSessions: 'never' }), [res, yew, runway], [pin('res', 's', 0.03, false), pin('yew', 'w', 0.03, true)], NOW);
+  assert.equal(
+    d.shedPreviewLine(preview, NOW),
+    'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. 2 members hold less 7-day room than their Fable reservation: res, yew. A round on res would mark no non-Fable session: each would leave its member too little burn. A round on yew would mark no non-Fable session: each is warm.',
   );
 });

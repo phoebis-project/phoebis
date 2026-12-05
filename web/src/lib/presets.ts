@@ -261,7 +261,8 @@ export interface ShedPreview {
    * walked pin of a round read. With none, `warm` where a walked pin burns and each walked pin that burns is warm
    * under `never`. Then the first word, in the same order, that a left-out pin carries on a round that walked no pin,
    * a pin on the fast lane naming none. Then `unpriced`, the router's own fallback. Null where the switch is off, where
-   * no member is over its line and where a round marks a session.
+   * no member is over its line and where a round marks a session. Each round reads its own word by the same rule, and
+   * where those words differ `rounds` names them.
    */
   quiet: ShedCause | 'warm' | null;
   /** The members the pass read: each member but an API-key one, which no round reads. */
@@ -273,10 +274,15 @@ export interface ShedPreview {
    * priced burn (`unburned`), both of which run no round, as the router's test cancels such a round. A member whose
    * walked pins read no share of the window, one of them served in dollars, stands in `unread` in place of `unburned`:
    * the router prices that pin and can run the round, which the served figures cannot replay. `quiet` reads why the
-   * rounds of `labels` mark nothing, as the windows' `quiet` reads theirs, and null where one of them marks a session
-   * or none runs.
+   * rounds of `labels` mark nothing and `rounds` each member's reason where those differ, as the windows' `quiet` and
+   * `rounds` read theirs, null and empty where one of them marks a session or none runs.
    */
-  reservation: { idle: string[]; labels: string[]; quiet: ShedCause | 'warm' | null; sessions: number; unburned: string[]; unread: string[]; warm: number };
+  reservation: { idle: string[]; labels: string[]; quiet: ShedCause | 'warm' | null; rounds: { label: string; quiet: ShedCause | 'warm' }[]; sessions: number; unburned: string[]; unread: string[]; warm: number };
+  /**
+   * The rounds the members' windows fire, one entry per member in the members' order with its round's word, where none
+   * marks a session and their words differ. Empty otherwise, where `quiet` alone gives the reason.
+   */
+  rounds: { label: string; quiet: ShedCause | 'warm' }[];
   sessions: number;
   /** The members whose stretch round the served figures cannot predict under the form's edited threshold, in the
    *  members' order: the 5-hour horizon less that threshold lies ahead, the 5-hour window is not under the hold, and
@@ -524,23 +530,27 @@ export function shedPreview(
       { burn: stays.reduce((sum: number, burn) => sum + (burn ?? 0), 0), unpriced: stays.some((burn) => burn === null) },
     );
     const marks = new Set(walk.marks);
-    return { left, quiet: walk.quiet, taken: walked.filter((p) => marks.has(p.id)), walked };
+    return { label: account.label, left, quiet: walk.quiet, taken: walked.filter((p) => marks.has(p.id)), walked };
   };
   type Round = ReturnType<typeof walkOn>;
   /**
-   * What `rounds` mark, and why they mark nothing, read as one round, as `ShedPreview.quiet` states the rule: the
-   * router runs a round per member, each with its own word, and the preview draws one sentence for each kind of round.
-   * The word is null where no round ran or one marked a session.
+   * What `rounds` mark, and why they mark nothing, read as one round, as `ShedPreview.quiet` states the rule. The
+   * router runs a round per member, each with its own word, which `rounds` reads by the same rule over each round
+   * alone, one entry per member, where those words differ, so the line gives each member its own reason. The word is
+   * null and `rounds` empty where no round ran or one marked a session, and `rounds` is empty where the words agree.
    */
-  const outcomeOf = (rounds: Round[]): { quiet: ShedCause | 'warm' | null; sessions: number; warm: number } => {
+  const outcomeOf = (rounds: Round[]): { quiet: ShedCause | 'warm' | null; rounds: ShedPreview['rounds']; sessions: number; warm: number } => {
     const taken = rounds.flatMap((round) => round.taken);
     const warm = taken.filter((p) => p.warm).length;
-    if (rounds.length === 0 || taken.length > 0) return { quiet: null, sessions: taken.length, warm };
-    const burns = rounds.flatMap((round) => round.walked.filter((p) => p.burn !== null));
-    // The router reads a left-out pin's word only where its round walked no pin, and the fast lane names none.
-    const leftOut = rounds.flatMap((round) => (round.walked.length === 0 ? round.left.flatMap((word) => (word === 'fast_lane' ? [] : [word])) : []));
-    const quiet = firstCause(rounds.map((round) => round.quiet)) ?? (burns.length > 0 && burns.every((p) => pool.warmSessions === 'never' && p.warm) ? 'warm' : (firstCause(leftOut) ?? 'unpriced'));
-    return { quiet, sessions: 0, warm: 0 };
+    if (rounds.length === 0 || taken.length > 0) return { quiet: null, rounds: [], sessions: taken.length, warm };
+    const quietOf = (group: Round[]): ShedCause | 'warm' => {
+      const burns = group.flatMap((round) => round.walked.filter((p) => p.burn !== null));
+      // The router reads a left-out pin's word only where its round walked no pin, and the fast lane names none.
+      const leftOut = group.flatMap((round) => (round.walked.length === 0 ? round.left.flatMap((word) => (word === 'fast_lane' ? [] : [word])) : []));
+      return firstCause(group.map((round) => round.quiet)) ?? (burns.length > 0 && burns.every((p) => pool.warmSessions === 'never' && p.warm) ? 'warm' : (firstCause(leftOut) ?? 'unpriced'));
+    };
+    const own = rounds.map((round) => ({ label: round.label, quiet: quietOf([round]) }));
+    return { quiet: quietOf(rounds), rounds: new Set(own.map((r) => r.quiet)).size > 1 ? own : [], sessions: 0, warm: 0 };
   };
   const windowRounds: Round[] = [];
   const reservationRounds: Round[] = [];
@@ -665,6 +675,7 @@ export function shedPreview(
     quiet: windows.quiet,
     reached,
     reservation: { ...reserved, ...reservations },
+    rounds: windows.rounds,
     sessions: windows.sessions,
     unknown,
     unsaved,
@@ -702,31 +713,39 @@ const RESERVATION_UNREAD = (label: string): string =>
 const roundLine = (quiet: ShedPreview['quiet'], noun: string, marks: string): string =>
   quiet === 'no_runway' ? 'No sibling has runway for them, so nothing would be marked.' : quiet !== null ? `A round there would mark no ${noun}: ${QUIET_REASON[quiet]}` : marks;
 
+/** One member's sentence where the rounds' reasons differ: that no sibling has runway, or why its round would mark no
+ *  `noun`. */
+const memberLine = (r: { label: string; quiet: ShedCause | 'warm' }, noun: string): string =>
+  r.quiet === 'no_runway' ? `No sibling has runway for ${r.label}'s ${noun}s, so nothing would be marked.` : `A round on ${r.label} would mark no ${noun}: ${QUIET_REASON[r.quiet]}`;
+
 /**
  * The shedding group's dry run in up to five sentences, plus one per idle, one per unburned, one per unread, one per
- * held, one per unknown and one per unsaved member: the switch when it is off, the members whose projection crosses the
- * ceiling or the one closest to it, and the round they would run, or that no sibling has runway for their sessions, or
- * why a round would mark none of them, then the members whose 7-day room stands under their Fable reservation and what
- * their rounds would mark or why they would mark none, then each member under its reservation with no session of
- * another model to move, then each one with no session with a priced burn to move, then each one whose round the served
- * figures cannot read, then each member whose 5-hour round the hold keeps back, then each member whose stretch round
- * the edited threshold leaves unknown, then each member whose stretch round waits for the pool's save. With no member
- * over the ceiling, the sentence of the closest opens with `No other member` where a member stands in `held`,
- * `unknown`, `unsaved` or `reservation.unread`, and it leaves where those lists name each member that the pass reached.
- * A 5-hour horizon reads its clock time, a weekly one the span to it.
+ * held, one per unknown and one per unsaved member, and a sentence per member in place of a kind of round's reason
+ * where its rounds would mark nothing for different reasons: the switch when it is off, the members whose projection
+ * crosses the ceiling or the one closest to it, and the round they would run, or that no sibling has runway for their
+ * sessions, or why a round would mark none of them, then the members whose 7-day room stands under their Fable
+ * reservation and what their rounds would mark or why they would mark none, then each member under its reservation with
+ * no session of another model to move, then each one with no session with a priced burn to move, then each one whose
+ * round the served figures cannot read, then each member whose 5-hour round the hold keeps back, then each member whose
+ * stretch round the edited threshold leaves unknown, then each member whose stretch round waits for the pool's save.
+ * With no member over the ceiling, the sentence of the closest opens with `No other member` where a member stands in
+ * `held`, `unknown`, `unsaved` or `reservation.unread`, and it leaves where those lists name each member that the pass
+ * reached. A 5-hour horizon reads its clock time, a weekly one the span to it.
  */
 export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()): string {
   const off = preview.off ? ['Load shedding is off: no round runs.'] : [];
   const { closest, hot } = preview;
   const held = preview.held.map((h) => `${h.label}'s 5-hour window is ${minuteSpan(h.ageMs)} old, under the hold of ${minuteSpan(h.holdMs)}, so its round reads the next window.`);
-  const { idle, labels, quiet, sessions, unburned, unread, warm } = preview.reservation;
+  const { idle, labels, quiet, rounds, sessions, unburned, unread, warm } = preview.reservation;
   const noMove = (members: readonly string[], subject: string): string[] => members.map((label) => `${label} is under its Fable reservation, and ${subject} is there to move.`);
   const reserved = [
     ...(labels.length === 0
       ? []
       : [
           `${plural(labels.length, 'member')} ${noun(labels.length, 'holds', 'hold')} less 7-day room than ${noun(labels.length, 'its', 'their')} Fable reservation: ${labels.join(', ')}.`,
-          roundLine(quiet, 'non-Fable session', `A round there would mark ${plural(sessions, 'non-Fable session')} (${warm} warm), to move to a sibling with runway.`),
+          ...(rounds.length > 0
+            ? rounds.map((r) => memberLine(r, 'non-Fable session'))
+            : [roundLine(quiet, 'non-Fable session', `A round there would mark ${plural(sessions, 'non-Fable session')} (${warm} warm), to move to a sibling with runway.`)]),
         ]),
     ...noMove(idle, RESERVATION_SUBJECT.no_other_model),
     ...noMove(unburned, RESERVATION_SUBJECT.no_priced_burn),
@@ -746,8 +765,11 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
   const over = `${plural(hot.length, 'member')} ${noun(hot.length, 'projects', 'project')} over the ceiling: ${hot.map((h) => h.label).join(', ')}.`;
   if (preview.off) return [...off, over, ...held, ...unknown, ...unsaved].join(' ');
   const count = plural(preview.sessions, 'session');
-  const round = roundLine(preview.quiet, 'session', `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`);
-  return [over, round, ...reserved, ...held, ...unknown, ...unsaved].join(' ');
+  const round =
+    preview.rounds.length > 0
+      ? preview.rounds.map((r) => memberLine(r, 'session'))
+      : [roundLine(preview.quiet, 'session', `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`)];
+  return [over, ...round, ...reserved, ...held, ...unknown, ...unsaved].join(' ');
 }
 
 /** The slow-down group's dry run, from the slow-down the routes serve on each member. */
