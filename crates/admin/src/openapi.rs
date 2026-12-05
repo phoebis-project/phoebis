@@ -1392,8 +1392,9 @@ mod tests {
             declared("GET /admin/requests", "order", RequestOrder::WORDS),
             declared("GET /admin/routing-log", "dir", Direction::WORDS),
         ]);
-        // The table is the expected side, so a declared parameter that the document stops listing fails, and a served
-        // word parameter outside the table passes.
+        // A word parameter that the document adds is no mistake, so it passes until its row joins the table. The served
+        // map is narrowed to the table's names rather than looked up name by name, so a declared parameter that the
+        // document drops still fails.
         let mut served = served_word_parameters();
         served.retain(|parameter, _| expected.contains_key(parameter));
         assert_eq!(served, expected);
