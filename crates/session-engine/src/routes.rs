@@ -12,7 +12,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
 use phoebis_relay::{authenticated_key, is_json, new_request_id, no_store_answer, refused_key};
-use phoebis_routing::KeyRefusal;
 
 use crate::engine::Engine;
 use crate::sessions::events::{decode_json_event, err, EventError, INVALID_EVENT, REPLACED_KEY};
@@ -71,14 +70,7 @@ async fn events(State(engine): State<Arc<Engine>>, request: Request<Body>) -> Re
         ),
         // The key was created again since `authenticate` read it, so the caller holds a secret that the registry no
         // longer knows. The answer and the trace are the relay's for such a secret, outside the protocol's codes.
-        Err(error) if error.code == REPLACED_KEY.code => {
-            tracing::debug!(
-                refusal = %KeyRefusal::Replaced,
-                key_id = key_id.as_str(),
-                "a presented key was refused"
-            );
-            refused_key(&new_request_id())
-        }
+        Err(error) if error.code == REPLACED_KEY.code => refused_key(&new_request_id(), &key_id),
         Err(error) => event_error(error),
     }
 }

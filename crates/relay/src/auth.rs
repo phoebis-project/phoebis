@@ -2,7 +2,7 @@
 
 use axum::http::{header, HeaderMap};
 use axum::response::Response;
-use phoebis_routing::{Presented, RegistrySnapshot};
+use phoebis_routing::{KeyRefusal, Presented, RegistrySnapshot};
 use phoebis_store::ApiKeyRow;
 
 use crate::errors::{auth_failure, Failure, KEY_REFUSED};
@@ -70,8 +70,10 @@ pub fn authenticated_key<'a>(
 }
 
 /// The 401 that `authenticated_key` answers for a secret that the registry does not hold, for a side route that finds
-/// the presented key replaced only once it holds its own lock. Same status, headers and body but for the request's id.
-pub fn refused_key(request_id: &str) -> Response {
+/// the presented key replaced only once it holds its own lock. Same status, headers and body but for the request's id,
+/// and the same trace as the resolution's own refusal, under this module's target.
+pub fn refused_key(request_id: &str, key_id: &str) -> Response {
+    trace_refusal(&KeyRefusal::Replaced, Some(key_id));
     KEY_REFUSED.response(request_id)
 }
 
@@ -83,15 +85,15 @@ pub(crate) fn resolve_key<'a>(
 ) -> Result<(&'a ApiKeyRow, Presented), Failure> {
     let presented = presented_key(headers).map_err(|error| auth_failure(&error))?;
     snapshot.authenticate(presented, now).map_err(|refused| {
-        // Here rather than on each route, so a side route's 401 leaves the same trace on the host as the messages
-        // route's. The line names the key's id and the reason, never the presented secret.
-        tracing::debug!(
-            refusal = %refused.refusal,
-            key_id = refused.key_id.as_deref(),
-            "a presented key was refused"
-        );
+        trace_refusal(&refused.refusal, refused.key_id.as_deref());
         KEY_REFUSED
     })
+}
+
+/// The trace of a refused key. Here for each route, so a side route's 401 leaves the same line on the host as the
+/// messages route's. It names the key's id and the reason, never the presented secret.
+fn trace_refusal(refusal: &KeyRefusal, key_id: Option<&str>) {
+    tracing::debug!(%refusal, key_id, "a presented key was refused");
 }
 
 fn bearer_token(raw: &str) -> Result<&str, AuthError> {
