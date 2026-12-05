@@ -5542,7 +5542,6 @@ async fn a_decision_lands_as_a_row_whose_frame_decodes_to_the_record() {
         },
     )
     .await;
-    // The event mirror lands each row on the harness's ledger.
     let listed = |request: &str| {
         let one = phoebis_ledger::RoutingLogFilter {
             request: Some(request.into()),

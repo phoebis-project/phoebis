@@ -286,7 +286,7 @@ const PURGE_REQUESTS: &str = "DELETE FROM requests WHERE rowid IN (SELECT rowid 
 /// The sums rows of each receipt hour before `?1`, the hour the requests' cutoff falls in, so every hour the slices
 /// take ends at or before the cutoff. The table holds no rowid, so the slice selects its rows by their primary key
 /// through the receipt-hour index, which holds the key.
-pub(crate) static PURGE_SESSION_SUMS: LazyLock<String> = LazyLock::new(|| {
+static PURGE_SESSION_SUMS: LazyLock<String> = LazyLock::new(|| {
     let key = SUMS_KEY_COLUMNS.join(", ");
     format!("DELETE FROM session_sums WHERE ({key}) IN (SELECT {key} FROM session_sums WHERE received_hour < ?1 LIMIT ?2)")
 });

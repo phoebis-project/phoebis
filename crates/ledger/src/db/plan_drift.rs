@@ -2,15 +2,15 @@
 //! sessions holding few, a few accounts. A statement whose plan a test pins without statistics also has a case in the
 //! test module of its own file, which plans on a copy of the file seeded here, so a plan the statistics move is caught
 //! before a live file moves it, with the exceptions below. The held series read of `query.rs` and the readings read of
-//! `reconcile.rs` keep their plan tests on an unanalyzed file alone, so no case here catches a plan the statistics move
-//! for either. The session identities read, the top sessions read and the extra usage reads are exceptions too: each
-//! of their table references names its index, seeks the primary key on its leading column or reads by rowid, so no
-//! statistics move their plans. Each keeps its own test in `query.rs`, and the session identities test's planted
-//! statistics catch a dropped hint. The session attempts read names its index too and keeps its case on the seeded
-//! file, since its read under a named key is the one a dropped hint fails. The routing log's event page under an
-//! Account filter is an exception as well: each event of the seeded file is a move, so the kind's index matches the
-//! whole table here, and its test in `query.rs` reads the plan a second time under planted statistics of a live
-//! file's shape.
+//! `reconcile.rs` keep their plan tests on an unanalyzed file alone, so no case on the seeded file catches a plan the
+//! statistics move for either. The session identities read, the top sessions read and the extra usage reads are
+//! exceptions too: each of their table references names its index, seeks the primary key on its leading column or reads
+//! by rowid, so no statistics move their plans. Each keeps its own test in `query.rs`, and the session identities
+//! test's planted statistics catch a dropped hint. The session attempts read names its index too and keeps its case on
+//! the seeded file, since its read under a named key is the one a dropped hint fails. The routing log's event page
+//! under an Account filter is an exception as well: each event of the seeded file is a move, so the kind's index
+//! matches the whole table here, and its test in `query.rs` reads the plan a second time under planted statistics of a
+//! live file's shape.
 //!
 //! The file is seeded and analyzed once per process and each test opens its own copy of the bytes, since the seed is
 //! most of a second's writes and every test reads the same file. A copy per test keeps the tests independent of each
