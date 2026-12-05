@@ -206,9 +206,9 @@ the first release, 0.1.0.
   the Credential list showed it until that credential's next refresh.
 - An admin write without a bearer token whose `Origin` header holds a byte outside ASCII is refused with `403`, where
   the releases 0.1.0 and 0.2.0 treated it as a write with no `Origin`. A script that sends such a header sends an
-  `Origin` in ASCII, none, or the admin secret as a bearer token in place of the session cookie. A logout clears the
-  session cookie under the login's rule, with `Secure` where the admin listener terminates TLS or the request carries
-  `X-Forwarded-Proto: https`.
+  `Origin` in ASCII that names the request's own `Host`, none, or the admin secret as a bearer token in place of the
+  session cookie. A logout clears the session cookie under the login's rule, with `Secure` where the admin listener
+  terminates TLS or the request carries `X-Forwarded-Proto: https`.
 - The `404` of a pairing session that another admin session owns reads `pairing session not found`, as the `404` of an
   unknown id does. A script that told the two texts apart reads one text. A pairing whose code exchange ends after the
   pairing's ten-minute deadline answers its callback as an expired session, where the releases 0.1.0 and 0.2.0 answered
