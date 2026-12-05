@@ -4029,7 +4029,7 @@ async fn a_start_whose_proxy_port_is_held_fails_with_no_request_at_the_upstream(
         std::env::set_var("TEST_HELD_PORT_ADMIN", "admin-secret-001");
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
-    let _held = TcpListener::bind(("127.0.0.1", proxy_port)).unwrap();
+    let _proxy_port_listener = TcpListener::bind(("127.0.0.1", proxy_port)).unwrap();
     let refused = tokio::time::timeout(
         SETTLE,
         phoebis_router::app::run(config, std::future::pending()),
@@ -4243,7 +4243,7 @@ async fn a_startup_poll_the_endpoint_refuses_routes_the_first_request_from_the_p
         }));
         (admin_port, proxy_port, stop_tx, server)
     };
-    async fn bound(proxy_port: u16) -> std::time::Duration {
+    async fn first_answer(proxy_port: u16) -> std::time::Duration {
         let client = reqwest::Client::new();
         let started = std::time::Instant::now();
         loop {
@@ -4288,10 +4288,10 @@ async fn a_startup_poll_the_endpoint_refuses_routes_the_first_request_from_the_p
     };
 
     let (admin_port, proxy_port, stop_tx, server) = run("first");
-    let elapsed = bound(proxy_port).await;
+    let elapsed = first_answer(proxy_port).await;
     assert!(
         elapsed < std::time::Duration::from_secs(5),
-        "the listener binds inside the bound: {elapsed:?}"
+        "the listener answers inside the bound: {elapsed:?}"
     );
     let client = admin_client();
     logged_in(
@@ -4343,7 +4343,7 @@ async fn a_startup_poll_the_endpoint_refuses_routes_the_first_request_from_the_p
     drop(store);
 
     let (admin_port, proxy_port, stop_tx, server) = run("second");
-    bound(proxy_port).await;
+    first_answer(proxy_port).await;
     let client = admin_client();
     logged_in(
         &client,
