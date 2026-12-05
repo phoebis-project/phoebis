@@ -3273,9 +3273,10 @@ fn read_pin(
                 "live"
             };
             let mut marked = found == "live" && state.shed_marked(&key);
-            // A live marked pin loses its mark here, ahead of the move rules, so the record's pin block and the
-            // renewal below read the cleared row: released when its pool turned the shedding off, which no projection
-            // can undo, so the switch is read before the heal check, else healed when its trigger reads gone.
+            // A live marked pin loses its mark here, ahead of the move rules, so the record's pin block below and
+            // the renewal at steps 3 and 5 read the cleared row: released when its pool turned the shedding off,
+            // which no projection can undo, so the switch is read before the heal check, else healed when its
+            // trigger reads gone.
             if marked {
                 let cleared_as = if !load_shedding(pool) {
                     Some(("released", None))
@@ -3295,8 +3296,8 @@ fn read_pin(
                     }
                 }
             }
-            // Judged for every row, though only a live pin's verdict reaches the record and the rules below: a row that
-            // idled out or left its pool never gets one.
+            // Judged for every row, though only a live pin's verdict reaches the record below and the rules of
+            // steps 3, 4 and 5: a row that idled out or left its pool never gets one.
             let judged = warmth_of(&current, request, affinity);
             row_warmth = Some(judged);
             row_size = handed_row(&current, request, judged.1)
@@ -3379,9 +3380,9 @@ fn read_pin(
         own_key = Some(key);
     }
 
-    // What the request says about the pin's cache, judged once on the row step 1 read: every rule below that reads
-    // warmth reads this, so a compacted or restarted request is cold on the request that carries the fact.
-    // Kept for a live pin alone, so the arms below that hold the pin hold its warmth too.
+    // What the request says about the pin's cache, judged once on the row step 1 read: every rule of steps 3, 4 and 5
+    // that reads warmth reads this, so a compacted or restarted request is cold on the request that carries the fact.
+    // Kept for a live pin alone, so the arms of steps 3, 4 and 5 that hold the pin hold its warmth too.
     let warmth = pin.as_ref().and(row_warmth);
     match rec.pin.as_mut() {
         Some(facts) => {

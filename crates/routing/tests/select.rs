@@ -350,7 +350,7 @@ fn subagent(mut req: SelectRequest, agent_id: &str) -> SelectRequest {
 }
 
 /// `s` rebuilt with key "k" carrying a different `created_at`, the generation a delete and a recreate under
-/// the same id leaves; every other row reads exactly as `s`'s did.
+/// the same id leaves. Every other row reads exactly as `s`'s did.
 fn key_recreated(s: &RegistrySnapshot, created_at: i64) -> RegistrySnapshot {
     let load = RegistryLoad {
         accounts: s.accounts().cloned().collect(),
@@ -710,7 +710,7 @@ fn a_fresh_pin_carries_the_generation_the_request_was_admitted_under_not_the_sna
     let s = snapshot(Pool::default());
     let mut st = RoutingState::from_load(RoutingLoad::default());
     let mut r = rng();
-    // Admitted against the key's original generation; the snapshot select reads from names a later one, as
+    // Admitted against the key's original generation. The snapshot select reads from names a later one, as
     // a delete and a recreate of the same id between admission and this call would leave it.
     let req = request(&s, Some("s1"), "claude-sonnet-5", true, &[], 1_000);
     let recreated = key_recreated(&s, 500);

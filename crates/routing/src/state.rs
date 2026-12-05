@@ -3315,7 +3315,7 @@ impl RoutingState {
         self.reservations.remove(request_id)
     }
 
-    /// Every booking past its `expires_at`, removed, for the purge's events.
+    /// Every booking at or past its `expires_at`, removed, for the purge's events.
     pub fn expire_reservations(&mut self, now: i64) -> Vec<(String, Reservation)> {
         let mut expired: Vec<String> = self
             .reservations
