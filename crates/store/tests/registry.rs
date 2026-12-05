@@ -2026,7 +2026,7 @@ fn each_state_writer_stores_its_word_beside_the_state() {
         let row = store.account(id).unwrap().unwrap();
         (row.state, row.state_cause, row.state_detail)
     };
-    // The router's mark moves the state, so each writer behind it moves the state again and clears the sentence.
+    // The router's mark stores the sentence, so each writer behind it shows whether it clears the sentence or keeps it.
     let mark = || {
         store
             .write_routing(|tx| {

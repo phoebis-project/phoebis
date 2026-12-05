@@ -454,8 +454,8 @@ ALTER TABLE pins ADD COLUMN marker INTEGER;";
 
 /// Step 15 keeps, on an account, the upstream's sentence of the move into its standing state, where the mover gave
 /// one. Null on each row stored before the step. The offline key recovery leaves the column as it stands, since the
-/// next start reads the recovered state as history and the next write of a state sets the column before a poll can
-/// read a move.
+/// next start reads the recovered state as history and each later move of the state sets the column before a poll can
+/// read that move.
 const V15: &str = "ALTER TABLE accounts ADD COLUMN state_detail TEXT;";
 
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or
