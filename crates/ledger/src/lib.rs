@@ -161,6 +161,16 @@ pub enum LedgerError {
         found: u32,
         supported: u32,
     },
+    /// A file whose stored `schema_version` is no number: no migration can run over a schema of an unknown version. The
+    /// message leaves `path` to the caller, whose context names the file.
+    #[error(
+        "the ledger's stored schema version {text:?} is not a number: the file is damaged or was edited by hand, so \
+         restore it from a backup"
+    )]
+    SchemaVersionUnreadable {
+        path: std::path::PathBuf,
+        text: String,
+    },
 }
 
 impl LedgerError {

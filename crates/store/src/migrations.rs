@@ -16,6 +16,10 @@ pub enum VersionError {
     Sqlite(#[from] rusqlite::Error),
     #[error("schema version {found} is newer than the {supported} this build opens")]
     TooNew { found: u32, supported: u32 },
+    /// The stored `schema_version` is no number. The file is damaged or was edited by hand, and no step can run over a
+    /// schema of an unknown version.
+    #[error("the stored schema version {text:?} is not a number")]
+    Unreadable { text: String },
 }
 
 /// Runs `baseline`, the schema at version 1, then applies every step above `current` (read as at least 1) in order,
@@ -65,14 +69,16 @@ pub fn apply(
 
 /// The stored `schema_version`. A connection that has never run `apply` has no `meta` table yet, which reads as
 /// version 0, so the caller's refusal of a newer file runs before the baseline creates the table. A `meta` without
-/// the row, or with a value that does not parse, reads as `without_row`, which each caller picks for its own file.
-pub fn stored_version(conn: &Connection, without_row: u32) -> rusqlite::Result<u32> {
+/// the row reads as `without_row`, which each caller picks for its own file. A row whose text is no number is refused
+/// with that text.
+pub fn stored_version(conn: &Connection, without_row: u32) -> Result<u32, VersionError> {
     if !has_table(conn, "meta")? {
         return Ok(0);
     }
-    Ok(meta_value(conn, "schema_version")?
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(without_row))
+    match meta_value(conn, "schema_version")? {
+        None => Ok(without_row),
+        Some(text) => text.parse().map_err(|_| VersionError::Unreadable { text }),
+    }
 }
 
 /// The text `meta` holds under `key`, `None` without the row.
@@ -257,6 +263,27 @@ mod tests {
         let mut conn = meta_alone();
         apply(&mut conn, SCHEMA, 1, &[]).unwrap();
         assert_eq!(raw_markers(&conn), vec!["1".to_string()]);
+    }
+
+    #[test]
+    fn a_schema_version_that_does_not_parse_refuses_the_open() {
+        let conn = meta_alone();
+        conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('schema_version', 'x')",
+            [],
+        )
+        .unwrap();
+        let refused = check_version(&conn, 1, 1);
+        assert!(
+            matches!(&refused, Err(VersionError::Unreadable { text }) if text == "x"),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_meta_without_the_version_row_reads_the_default_that_its_caller_names() {
+        let conn = meta_alone();
+        assert_eq!(check_version(&conn, 3, 5).unwrap(), 3);
     }
 
     #[test]

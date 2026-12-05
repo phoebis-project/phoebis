@@ -1694,7 +1694,8 @@ fn check_schema(conn: &Connection, path: &Path) -> Result<u32, LedgerError> {
         .map_err(version_error(path))
 }
 
-/// A version read's failure as the ledger answers it, its refusal of a newer file naming `path`.
+/// A version read's failure as the ledger answers it, its refusals of a newer file and of a version that is no number
+/// naming `path`.
 fn version_error(path: &Path) -> impl FnOnce(VersionError) -> LedgerError + '_ {
     move |error| match error {
         VersionError::Io(error) => LedgerError::Io(error),
@@ -1703,6 +1704,10 @@ fn version_error(path: &Path) -> impl FnOnce(VersionError) -> LedgerError + '_ {
             path: path.to_path_buf(),
             found,
             supported,
+        },
+        VersionError::Unreadable { text } => LedgerError::SchemaVersionUnreadable {
+            path: path.to_path_buf(),
+            text,
         },
     }
 }
@@ -1714,7 +1719,8 @@ fn latest_version() -> u32 {
 /// A file that has never run `prepare` has no `meta` table yet, which reads as version 0, so the refusal of a
 /// newer file runs before `schema::SCHEMA` creates the table.
 pub(crate) fn read_version(conn: &Connection) -> Result<u32, LedgerError> {
-    Ok(migrations::stored_version(conn, VERSION_WITHOUT_ROW)?)
+    migrations::stored_version(conn, VERSION_WITHOUT_ROW)
+        .map_err(version_error(Path::new(conn.path().unwrap_or_default())))
 }
 
 fn analyze_at_open(conn: &Connection) -> Result<(), LedgerError> {

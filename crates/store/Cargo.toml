@@ -17,7 +17,6 @@ test-support = []
 aes-gcm = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
-fd-lock = { workspace = true }
 hmac = { workspace = true }
 jiff = { workspace = true }
 libc = { workspace = true }

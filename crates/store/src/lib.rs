@@ -331,6 +331,11 @@ pub enum StoreError {
          taken before the upgrade, or recreate a registry a pre-release build wrote with phoebis init"
     )]
     SchemaTooNew { found: u32, supported: u32 },
+    #[error(
+        "the registry's stored schema version {text:?} is not a number: the file is damaged or was edited by hand, so \
+         restore it from a backup"
+    )]
+    SchemaVersionUnreadable { text: String },
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
     #[error("lifecycle or credential generation is stale")]
@@ -344,6 +349,9 @@ impl From<migrations::VersionError> for StoreError {
             migrations::VersionError::Sqlite(error) => StoreError::Sqlite(error),
             migrations::VersionError::TooNew { found, supported } => {
                 StoreError::SchemaTooNew { found, supported }
+            }
+            migrations::VersionError::Unreadable { text } => {
+                StoreError::SchemaVersionUnreadable { text }
             }
         }
     }

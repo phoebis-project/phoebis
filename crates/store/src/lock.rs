@@ -1,15 +1,14 @@
 //! Process-exclusive lock on the data directory, held for the life of the `Store`.
 
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::StoreError;
 
 pub struct ProcessLock {
-    // Leaked to get a 'static guard rather than a self-referential struct: `Store::open` runs once
-    // per process per data directory, so the one-time leak is bounded by the process lifetime.
-    _guard: fd_lock::RwLockWriteGuard<'static, File>,
+    // The file holds the lock until it is dropped, with the store.
+    _file: File,
 }
 
 pub fn path(dir: &Path) -> PathBuf {
@@ -24,12 +23,11 @@ pub fn acquire(dir: &Path) -> Result<ProcessLock, StoreError> {
         .write(true)
         .mode(0o600)
         .open(path(dir))?;
-    let lock: &'static mut fd_lock::RwLock<File> = Box::leak(Box::new(fd_lock::RwLock::new(file)));
-    let guard = lock.try_write().map_err(|error| match error.kind() {
-        std::io::ErrorKind::WouldBlock => StoreError::Locked,
-        _ => StoreError::Io(error),
+    file.try_lock().map_err(|error| match error {
+        TryLockError::WouldBlock => StoreError::Locked,
+        TryLockError::Error(error) => StoreError::Io(error),
     })?;
-    Ok(ProcessLock { _guard: guard })
+    Ok(ProcessLock { _file: file })
 }
 
 #[cfg(test)]
