@@ -324,6 +324,7 @@ the first release, 0.1.0.
   would pass its card, as on a record with wide figures or in a narrow window. The releases 0.1.0 and 0.2.0 let the
   table scroll sideways there, with its last columns past the card's edge.
 - The pool dialog's shedding preview says where a member's stretch round waits for the pool's save.
+- The pool dialog's shedding preview says where a reservation round cannot be read for a member in overage.
 
 ## 0.2.0
 

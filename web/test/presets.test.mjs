@@ -721,7 +721,7 @@ test('the preview mirrors a Fable reservation round on the non-Fable pins of a m
   // ceiling of 0.9, the closest its 7-day projection of 85 %. The round walks s1 and s2 alone, whose 5 points an hour
   // the cap halves to 2.5, which s1's 3 covers, leaving s2's 2 over a tenth of the 5. A walk of f's 3 beside them would
   // halve 8 to 4, which no pin covers, and mark f and then s1.
-  const none = { idle: [], labels: [], quiet: null, sessions: 0, unburned: [], warm: 0 };
+  const none = { idle: [], labels: [], quiet: null, sessions: 0, unburned: [], unread: [], warm: 0 };
   // hot's 5-hour round beside res's reservation round, each marking its own pins: two of hot's three, one of them warm,
   // and s1 on res.
   const res = reserving(0.8);
@@ -759,6 +759,20 @@ test('the preview mirrors a Fable reservation round on the non-Fable pins of a m
       // res's 5-hour projection of 105 % at its reset fires its own round, which the reservation's test never follows.
       windowFires: none,
     },
+  );
+});
+
+test('a member under its reservation whose walked pins are served in dollars reads as not known and marks nothing', () => {
+  // res's 7-day room of 0.2 stands under its reservation of 0.25, and its two pins of another model burn 0.03 and 0.02
+  // dollars an hour, as the route serves each pin of an account in overage. The router prices such a pin on the 7-day
+  // window, a share that the route does not serve, so the preview cannot read the round.
+  const res = reserving(0.8);
+  const dollars = [pin('res', 's1', 0.03, false, { burnUnit: 'usd' }), pin('res', 's2', 0.02, false, { burnUnit: 'usd' })];
+  const preview = previewOf(pool([res, runway], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, member('cool')], strategy: 'pace' }), [res, runway], dollars, NOW);
+  assert.deepEqual(preview.reservation, { idle: [], labels: [], quiet: null, sessions: 0, unburned: [], unread: ['res'], warm: 0 });
+  assert.equal(
+    d.shedPreviewLine(preview, NOW),
+    'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. res is under its Fable reservation, and its round cannot be read from the served figures, so the preview marks nothing for it.',
   );
 });
 
@@ -1006,12 +1020,12 @@ test("a reservation round reads a sibling's 7-day window past its reset as untou
 
 test('a member under its reservation with no pin of another model to move runs no round', () => {
   const fablePins = [fable('f1', 0.03), fable('f2', 0.02)];
-  assert.deepEqual(reservationRound(fablePins), { idle: ['res'], labels: [], quiet: null, sessions: 0, unburned: [], warm: 0 });
+  assert.deepEqual(reservationRound(fablePins), { idle: ['res'], labels: [], quiet: null, sessions: 0, unburned: [], unread: [], warm: 0 });
   // A pin of another model that burns nothing is one that the round's test leaves out, so with z beside the Fable pins
   // the member runs no round and stands apart from a member with no such pin.
-  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', 0, false)]), { idle: [], labels: [], quiet: null, sessions: 0, unburned: ['res'], warm: 0 }, 'a pin of another model that burns nothing');
+  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', 0, false)]), { idle: [], labels: [], quiet: null, sessions: 0, unburned: ['res'], unread: [], warm: 0 }, 'a pin of another model that burns nothing');
   // The test leaves out a pin that it cannot price as well.
-  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', null, false)]), { idle: [], labels: [], quiet: null, sessions: 0, unburned: ['res'], warm: 0 }, 'a pin of another model with no priced burn');
+  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', null, false)]), { idle: [], labels: [], quiet: null, sessions: 0, unburned: ['res'], unread: [], warm: 0 }, 'a pin of another model with no priced burn');
 });
 
 test('a reservation round that marks nothing names its reason', () => {

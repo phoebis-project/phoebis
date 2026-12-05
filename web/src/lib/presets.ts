@@ -265,11 +265,13 @@ export interface ShedPreview {
    * The Fable reservation's part, with the option on, under Pace and with load shedding on: in the members' order, the
    * members whose reservation round runs (`labels`) with what those rounds would mark, the members under their
    * reservation that hold no pin a round could move (`idle`), and those whose pins a round would walk each hold no
-   * priced burn (`unburned`), both of which run no round, as the router's test cancels such a round. `quiet` reads why
-   * the rounds of `labels` mark nothing, as the windows' `quiet` reads theirs, and null where one of them marks a
-   * session or none runs.
+   * priced burn (`unburned`), both of which run no round, as the router's test cancels such a round. A member whose
+   * walked pins read no share of the window, one of them served in dollars, stands in `unread` in place of `unburned`:
+   * the router prices that pin and can run the round, which the served figures cannot replay. `quiet` reads why the
+   * rounds of `labels` mark nothing, as the windows' `quiet` reads theirs, and null where one of them marks a session
+   * or none runs.
    */
-  reservation: { idle: string[]; labels: string[]; quiet: ShedCause | 'warm' | null; sessions: number; unburned: string[]; warm: number };
+  reservation: { idle: string[]; labels: string[]; quiet: ShedCause | 'warm' | null; sessions: number; unburned: string[]; unread: string[]; warm: number };
   sessions: number;
   /** The members whose stretch round the served figures cannot predict under the form's edited threshold, in the
    *  members' order: the 5-hour horizon less that threshold lies ahead, the 5-hour window is not under the hold, and
@@ -345,12 +347,14 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * round of its own where its 7-day room, 1 less its served 7-day utilization floored at 0, stands under its
  * `fableReservation`. A member whose pins that have not ended are each left out by the predicates, or that holds none,
  * runs no round and stands in `idle`, as the router cancels such a round. A member whose pins that the predicates keep
- * each burn nothing on the 7-day window or are unpriced runs no round either and stands in `unburned`, as the router's
- * test reads no priced burn there. The round walks the member's pins on the 7-day window toward `shedCap` of their burn
- * with no excess to bound it, its marks counted apart from the rounds the windows fire, and the Fable pins it leaves
- * out whose agent has not ended stay on the account for its guard, at their burns on the 7-day window. A null
- * reservation, a missing 7-day window, one with no projection and one whose reset has passed, which reads a room of 1,
- * fire nothing. The router waits before each round, and the preview reads no wait.
+ * each burn nothing on the 7-day window or read no share of it runs no round in the preview either. Where none of them
+ * is served in dollars it stands in `unburned`, as the router's test reads no priced burn there. Where one is, as the
+ * route serves each pin of an account in overage, the router prices that pin on the 7-day window and can run the round,
+ * so the member stands in `unread` and the preview marks nothing for it. The round walks the member's pins on the 7-day
+ * window toward `shedCap` of their burn with no excess to bound it, its marks counted apart from the rounds the windows
+ * fire, and the Fable pins it leaves out whose agent has not ended stay on the account for its guard, at their burns on
+ * the 7-day window. A null reservation, a missing 7-day window, one with no projection and one whose reset has passed,
+ * which reads a room of 1, fire nothing. The router waits before each round, and the preview reads no wait.
  *
  * The preview parts from the router's record in two places. A round whose walked pins that burn are each warm under
  * `never` reads `warm`, where the record reads `unpriced`. A target of zero or less reads no word, where the record
@@ -431,7 +435,7 @@ export function shedPreview(
   let covered = 0;
   // Only Pace holds a reservation back, and the option adds a test to the round the switch runs.
   const reserving = reservationRoundsRun(pool);
-  const reserved: Pick<ShedPreview['reservation'], 'idle' | 'labels' | 'unburned'> = { idle: [], labels: [], unburned: [] };
+  const reserved: Pick<ShedPreview['reservation'], 'idle' | 'labels' | 'unburned' | 'unread'> = { idle: [], labels: [], unburned: [], unread: [] };
   const byAccount = groupInto(
     pins.map((p): RoundPin => ({ ...p, standing: openMark(p) !== null, warm: p.warmUntil === null ? p.warm : pinTtlMs(p, now) !== null })),
     (p) => p.accountId,
@@ -474,6 +478,7 @@ export function shedPreview(
       return [
         {
           burn,
+          dollars: p.burnUnit === 'usd' && p.burn !== null,
           dropCost: p.moveDropCost,
           dropSize: p.moveDropSize,
           id: `${p.keyId}/${p.sessionId}/${p.agentId}/${p.model}`,
@@ -610,10 +615,12 @@ export function shedPreview(
         continue;
       }
       const round = walkOn(account, onAccount, round7d, (total) => pool.shedCap * total);
-      // The router's test also cancels the round where each pin that it would walk burns nothing or is unpriced, since
-      // the round marks a pin for its priced burn alone.
+      // The router's test also cancels the round where each pin that it would walk burns nothing or holds no burn it
+      // can price, since the round marks a pin for its priced burn alone. It prices a pin served in dollars on the
+      // 7-day window, a share that the route does not serve, so where one stands among them the preview cannot read
+      // the round.
       if (round.walked.every((p) => p.burn === null)) {
-        reserved.unburned.push(account.label);
+        (round.walked.some((p) => p.dollars) ? reserved.unread : reserved.unburned).push(account.label);
         continue;
       }
       reservationRounds.push(round);
@@ -667,26 +674,30 @@ const STRETCH_UNKNOWN = (label: string): string =>
 const SLOW_DOWN_UNSAVED = (label: string): string =>
   `${label}'s stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.`;
 
+const RESERVATION_UNREAD = (label: string): string =>
+  `${label} is under its Fable reservation, and its round cannot be read from the served figures, so the preview marks nothing for it.`;
+
 /** A kind of round's sentence: that no sibling has runway, why a round would mark no `noun`, or `marks` where its
  *  rounds mark a session. */
 const roundLine = (quiet: ShedPreview['quiet'], noun: string, marks: string): string =>
   quiet === 'no_runway' ? 'No sibling has runway for them, so nothing would be marked.' : quiet !== null ? `A round there would mark no ${noun}: ${QUIET_REASON[quiet]}` : marks;
 
 /**
- * The shedding group's dry run in up to five sentences, plus one per idle, one per unburned, one per held, one per
- * unknown and one per unsaved member: the switch when it is off, the members whose projection crosses the ceiling or
- * the one closest to it, and the round they would run, or that no sibling has runway for their sessions, or why a round
- * would mark none of them, then the members whose 7-day room stands under their Fable reservation and what their rounds
- * would mark or why they would mark none, then each member under its reservation with no session of another model to
- * move, then each one with no session with a priced burn to move, then each member whose 5-hour round the hold keeps
- * back, then each member whose stretch round the edited threshold leaves unknown, then each member whose stretch round
- * waits for the pool's save. A 5-hour horizon reads its clock time, a weekly one the span to it.
+ * The shedding group's dry run in up to five sentences, plus one per idle, one per unburned, one per unread, one per
+ * held, one per unknown and one per unsaved member: the switch when it is off, the members whose projection crosses the
+ * ceiling or the one closest to it, and the round they would run, or that no sibling has runway for their sessions, or
+ * why a round would mark none of them, then the members whose 7-day room stands under their Fable reservation and what
+ * their rounds would mark or why they would mark none, then each member under its reservation with no session of
+ * another model to move, then each one with no session with a priced burn to move, then each one whose round the served
+ * figures cannot read, then each member whose 5-hour round the hold keeps back, then each member whose stretch round
+ * the edited threshold leaves unknown, then each member whose stretch round waits for the pool's save. A 5-hour horizon
+ * reads its clock time, a weekly one the span to it.
  */
 export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()): string {
   const off = preview.off ? ['Load shedding is off: no round runs.'] : [];
   const { closest, hot } = preview;
   const held = preview.held.map((h) => `${h.label}'s 5-hour window is ${minuteSpan(h.ageMs)} old, under the hold of ${minuteSpan(h.holdMs)}, so its round reads the next window.`);
-  const { idle, labels, quiet, sessions, unburned, warm } = preview.reservation;
+  const { idle, labels, quiet, sessions, unburned, unread, warm } = preview.reservation;
   const noMove = (members: readonly string[], subject: string): string[] => members.map((label) => `${label} is under its Fable reservation, and ${subject} is there to move.`);
   const reserved = [
     ...(labels.length === 0
@@ -697,6 +708,7 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
         ]),
     ...noMove(idle, RESERVATION_SUBJECT.no_other_model),
     ...noMove(unburned, RESERVATION_SUBJECT.no_priced_burn),
+    ...unread.map(RESERVATION_UNREAD),
   ];
   const unknown = preview.unknown.map(STRETCH_UNKNOWN);
   const unsaved = preview.unsaved.map(SLOW_DOWN_UNSAVED);
