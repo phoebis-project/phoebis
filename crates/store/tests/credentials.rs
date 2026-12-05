@@ -1105,7 +1105,7 @@ fn a_credential_error_is_recorded_refused_past_its_incarnation_and_cleared_by_th
         .unwrap();
 
     assert!(store
-        .record_credential_error("a", 1, "refresh is waiting out a backoff")
+        .record_credential_error("a", (1, 1), "refresh is waiting out a backoff")
         .unwrap());
     let metadata = store.credential_metadata("a").unwrap().unwrap();
     assert_eq!(
@@ -1121,7 +1121,7 @@ fn a_credential_error_is_recorded_refused_past_its_incarnation_and_cleared_by_th
         .commit_credentials("a", 2, 1, None, None, &bundle("at-2"))
         .unwrap();
     assert!(!store
-        .record_credential_error("a", 1, "stale write")
+        .record_credential_error("a", (1, 1), "stale write")
         .unwrap());
     assert_eq!(
         store.credential_metadata("a").unwrap().unwrap().last_error,
@@ -1131,7 +1131,7 @@ fn a_credential_error_is_recorded_refused_past_its_incarnation_and_cleared_by_th
 
     // A committed credential clears whatever error was recorded against the slot it replaces.
     store
-        .record_credential_error("a", 2, "refresh rejected with status 503")
+        .record_credential_error("a", (2, 1), "refresh rejected with status 503")
         .unwrap();
     store
         .commit_credentials("a", 2, 1, Some(1), None, &bundle("at-3"))
@@ -1140,5 +1140,43 @@ fn a_credential_error_is_recorded_refused_past_its_incarnation_and_cleared_by_th
         store.credential_metadata("a").unwrap().unwrap().last_error,
         None,
         "a fresh commit leaves no stale error behind"
+    );
+}
+
+#[test]
+fn an_error_of_the_earlier_sign_in_behind_a_re_pairing_writes_nothing() {
+    let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
+    store.insert_account(&account("a")).unwrap();
+    store
+        .commit_pairing("a", 1, 1, None, &bundle("at-1"))
+        .unwrap();
+    let earlier = store.account("a").unwrap().unwrap().sign_in();
+    // A disconnect and a pairing keep the incarnation, so the lifecycle generation alone tells the two sign-ins apart.
+    let lifecycle = store.bump_lifecycle("a", StateCause::Operator).unwrap();
+    store
+        .commit_pairing("a", 1, lifecycle, None, &bundle("at-2"))
+        .unwrap();
+    let present = store.account("a").unwrap().unwrap().sign_in();
+
+    assert!(!store
+        .record_credential_error("a", earlier, "refresh rejected with status 401")
+        .unwrap());
+    assert_eq!(
+        store.credential_metadata("a").unwrap().unwrap().last_error,
+        None,
+        "the earlier sign-in's error never reached the present credential"
+    );
+    assert!(store
+        .record_credential_error("a", present, "refresh is waiting out a backoff")
+        .unwrap());
+    assert_eq!(
+        store
+            .credential_metadata("a")
+            .unwrap()
+            .unwrap()
+            .last_error
+            .as_deref(),
+        Some("refresh is waiting out a backoff"),
+        "the present sign-in's error lands"
     );
 }

@@ -201,6 +201,9 @@ the first release, 0.1.0.
   accounts for the Routing log's events fails, with the read's name and a running count of the failed reads. The
   releases 0.1.0 and 0.2.0 skipped such a read with no line. As in those releases, the Routing log lists none of the
   events of a read that fails until a read passes again.
+- The Last error of an account's credential takes no refresh failure of an earlier sign-in. In the releases 0.1.0 and
+  0.2.0 such a failure could land on the present credential where it arrived behind a disconnect and a new pairing, and
+  the Credential list showed it until that credential's next successful refresh.
 
 ## 0.2.0
 

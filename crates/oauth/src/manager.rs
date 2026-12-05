@@ -455,14 +455,13 @@ impl CredentialManager {
                     other => other.to_string(),
                 };
                 let id = account_id.to_string();
-                let incarnation = account.incarnation;
                 // The record reads and writes the store, so it runs where `read` says. The span is entered inside the
                 // closure, so the warning keeps the caller's span on a blocking thread too.
                 let span = tracing::Span::current();
                 let _ = read
                     .run_resuming(&self.inner.store, move |store| {
                         let _entered = span.enter();
-                        record_failure(store, &id, incarnation, &message);
+                        record_failure(store, &id, own, &message);
                     })
                     .await;
                 Err(failure)
@@ -1487,14 +1486,14 @@ fn ready_account(
 
 /// Lands `message` as the credential's last error. An account stuck on the same failure for hours must not cost a store
 /// write per request it is handed, so only a message that changed is written.
-fn record_failure(store: &Store, account_id: &str, incarnation: u64, message: &str) {
+fn record_failure(store: &Store, account_id: &str, sign_in: (u64, u64), message: &str) {
     let unchanged = store
         .credential_metadata(account_id)
         .ok()
         .flatten()
         .is_some_and(|metadata| metadata.last_error.as_deref() == Some(message));
     if !unchanged {
-        if let Err(error) = store.record_credential_error(account_id, incarnation, message) {
+        if let Err(error) = store.record_credential_error(account_id, sign_in, message) {
             tracing::warn!(account = %account_id, %error, "could not record the credential failure");
         }
     }

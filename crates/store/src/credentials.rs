@@ -642,20 +642,29 @@ impl Store {
     }
 
     /// Records a credential failure that opened no refresh attempt (a backoff or a quarantine), so
-    /// `credential.last_error` has something to show; a no-op once the account has moved past the
-    /// incarnation the caller observed, since the failure is no longer about the slot standing there now.
+    /// `credential.last_error` has something to show. The write is a no-op once the account has moved past
+    /// `sign_in`, the caller's pair of `AccountRow::sign_in`, since the failure is then about an earlier sign-in
+    /// than the one whose credential stands there now.
     pub fn record_credential_error(
         &self,
         account_id: &str,
-        incarnation: u64,
+        sign_in: (u64, u64),
         message: &str,
     ) -> Result<bool, StoreError> {
+        let (incarnation, lifecycle_generation) = sign_in;
         let conn = self.conn.lock().expect(LOCK_POISONED);
         let now = self.now_ms();
         let updated = conn.execute(
             "UPDATE credentials SET last_error = ?3, updated_at = ?4 WHERE account_id = ?1 \
-             AND EXISTS (SELECT 1 FROM accounts WHERE accounts.id = ?1 AND accounts.incarnation = ?2)",
-            params![account_id, incarnation as i64, message, now],
+             AND EXISTS (SELECT 1 FROM accounts WHERE accounts.id = ?1 AND accounts.incarnation = ?2 \
+             AND accounts.lifecycle_generation = ?5)",
+            params![
+                account_id,
+                incarnation as i64,
+                message,
+                now,
+                lifecycle_generation as i64
+            ],
         )?;
         Ok(updated > 0)
     }

@@ -1514,9 +1514,7 @@ async fn an_acquisition_whose_row_was_replaced_under_it_answers_stale_and_record
         (token_posts(&up) == 1).then_some(())
     })
     .await;
-    // The first caller goes away while its refresh runs on in a task of its own. It would record that refresh's
-    // failure as its own, and the record is fenced on the incarnation alone, so it would land on the third sign-in's
-    // credential, whose record this case reads.
+    // The first caller goes away while its refresh runs on in a task of its own, so the case reads one caller's answer.
     first.abort();
     let second = sign_in_again(&store, "rt2");
     let mut replaced = tokio::spawn({
@@ -1555,7 +1553,7 @@ async fn an_acquisition_whose_row_was_replaced_under_it_takes_no_token_of_the_re
         (token_posts(&up) == 1).then_some(())
     })
     .await;
-    // Gone for the reason the case above gives: its record would land on the third sign-in's credential.
+    // Gone for the reason the case above gives.
     first.abort();
     let second = sign_in_again(&store, "rt2");
     let mut replaced = tokio::spawn({
