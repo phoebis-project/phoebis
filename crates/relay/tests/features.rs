@@ -1328,7 +1328,16 @@ async fn a_body_past_the_keys_read_slots_is_refused() {
     )
     .await;
     let listener = feature_listener(&h).await;
-    let _first = listener.hold(API, &held_body_request()).await;
+    let first = keyed(
+        "POST /api/frame/x",
+        API,
+        "Content-Length: 16\r\nExpect: 100-continue\r\n",
+        b"{\"a\": ",
+    );
+    // hyper writes the `100 Continue` at the body's first read, and the router takes the key's slot ahead of that
+    // read, so the second request below finds the slot held.
+    let (status, headers, _first) = listener.open(API, &first).await;
+    assert_eq!(status, 100, "{headers:?}");
     let (status, headers, _) = tokio::time::timeout(
         Duration::from_secs(5),
         listener.send(
