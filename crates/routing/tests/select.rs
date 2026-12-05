@@ -2325,6 +2325,89 @@ fn a_windows_round_writes_the_row_of_a_pin_under_a_standing_reservation_mark_wit
 }
 
 #[test]
+fn a_windows_round_reads_a_reservation_marked_pin_at_the_sibling_with_room_for_its_reservation() {
+    let s = reserving_trio();
+    // a's week at 0.90 projects 1.04 at its horizon with the three pins' 8 tokens a second, over the ceiling of 0.95,
+    // so the 7-day window fires its round ahead of the reservation. b's room of 0.24 stands short of its reservation of
+    // 0.25, and c reads a tenth of its week with room for its own. The pair of a and c reads bound for Sonnet. s1
+    // stands under the mark of a reservation's round and holds 30,000 tokens of a's thinking, all of which a move to c
+    // drops.
+    let five_hour = WindowReading {
+        utilization: 0.1,
+        reset: Some(RESERVED_AT + HOUR),
+        observed_at: RESERVED_AT,
+        source: WindowSource::Poll,
+        plan: None,
+        tier: None,
+    };
+    let mut st = RoutingState::from_load(RoutingLoad {
+        model_week_hours: vec![fable_hour("a", 99, 0.05), fable_hour("b", 99, 0.05)],
+        pins: vec![
+            PinRow {
+                mark: Some(PinMark {
+                    at: RESERVED_AT - HOUR,
+                    on: "a".into(),
+                    window: SEVEN_DAY.into(),
+                    source: Some(MarkSource::FableReservation),
+                }),
+                thinking_sums: BTreeMap::from([(
+                    "a".to_string(),
+                    ThinkingSum {
+                        incarnation: 1,
+                        tokens: 30_000,
+                    },
+                )]),
+                ..burning("s1", "a", 4.0, false, RESERVATION_WAITED)
+            },
+            burning("s2", "a", 2.0, false, RESERVATION_WAITED),
+            burning("s3", "a", 2.0, false, RESERVATION_WAITED),
+        ],
+        thinking_bindings: vec![ThinkingBindingRow {
+            model: "claude-sonnet-5".into(),
+            account_a: "a".into(),
+            incarnation_a: 1,
+            account_b: "c".into(),
+            incarnation_b: 1,
+            bound: true,
+            observed_at: RESERVED_AT - HOUR,
+            reason: None,
+        }],
+        ..RoutingLoad::default()
+    });
+    st.set_share(reserving_pricer());
+    st.record_sample("a", reserved_read(0.90, RESERVED_AT), RESERVED_AT);
+    st.record_sample(
+        "b",
+        reserved_read(0.76, RESERVED_AT).with(FIVE_HOUR, five_hour),
+        RESERVED_AT,
+    );
+    st.record_sample(
+        "c",
+        refreshing(
+            0.1,
+            RESERVED_AT + HOUR,
+            RESERVED_AT + 24 * HOUR,
+            RESERVED_AT,
+        ),
+        RESERVED_AT,
+    );
+    let round = reserved_round(&mut st, &s, "s3")
+        .shed_round
+        .expect("the 7-day window fires")
+        .facts;
+    assert_eq!(
+        (round.window.as_str(), round.trigger),
+        ("seven_day", "projection")
+    );
+    let s1 = round_pin(&round, "s1");
+    assert_eq!(
+        (s1.skip, s1.planned.as_deref(), s1.dropped_thinking_tokens),
+        (Some("standing"), None, Some(30_000)),
+        "s1's own move passes b by and takes c, so its row drops its sum of a's thinking there: {round:?}"
+    );
+}
+
+#[test]
 fn a_fable_request_skips_a_spent_fable_window_under_every_strategy_and_orders_by_its_reset() {
     let mut st = RoutingState::from_load(RoutingLoad::default());
     // `a` would win under all three rules on the shared windows alone: the lowest 5h and the earliest 7d.
