@@ -3770,7 +3770,7 @@ function buildEvents(): RoutingEvent[] {
     { accountId: RETIRED.account.id, actor: 'admin', at: iso(RETIRED.deletedAt), detail: { diff: {}, kind: 'account_deleted', target: RETIRED.account.id }, kind: 'registry_changed' },
     { accountId: RETIRED.account.id, at: iso(RETIRED.deletedAt), detail: { cause: 'deleted', detail: null, from: 'ready', to: 'deleted' }, kind: 'account_state_changed' },
     { accountId: 'primary', at: iso(t(9, 0, 41)), detail: { added: ['claude-opus-5-5'], count: 12, removed: [] }, kind: 'catalog_changed' },
-    { accountId: null, at: iso(ROUTER_RESTARTED_AT), detail: { affinity_entries_loaded: 34, down_since: t(6, 11, 58), holds_lost: true, pins_loaded: 10, shedding_marks_loaded: 0, shedding_rounds_stale: 0, version: '0.1.0', windows_loaded: 5 }, kind: 'router_started' },
+    { accountId: null, at: iso(ROUTER_RESTARTED_AT), detail: { affinity_entries_loaded: 34, down_since: t(6, 11, 58), holds_lost: true, pins_loaded: 10, shedding_marks_loaded: 0, shedding_rounds_stale: 0, stopped_at: t(6, 12, 0), version: '0.2.0', windows_loaded: 5 }, kind: 'router_started' },
     // Once each outside the hour.
     // The sweep's expiry names no request, so it reads its pool off its key.
     { accountId: 'primary', agentId: 'main', at: iso(t(13, 13, 40)), detail: { agent_id: 'main', reasons: ['expired'] }, keyId: 'laptop', kind: 'pin_expired', model: HAIKU, poolId: keyById.get('laptop')?.poolId ?? null, sessionId: sessionId('5eeed6ce') },

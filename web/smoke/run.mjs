@@ -20504,7 +20504,7 @@ await forView('/routing-log', async () => {
         ...(e.detail.kind === 'pool_updated' && readFields(e).length > 0 ? ['Reading it'] : []),
       ],
       reservation_expired: ['Request', 'Attempt', 'Cause', 'Reserved', 'Held for', 'Effect'],
-      router_started: ['Version', 'Pins loaded', 'Shedding marks loaded', 'Window readings loaded', 'Affinity entries loaded', 'Down from', 'Held requests'],
+      router_started: ['Version', 'Pins loaded', 'Shedding marks loaded', 'Window readings loaded', 'Affinity entries loaded', 'Down from'],
       shedding_round: ['Started by', 'Trigger', 'Fired by', 'Excess', 'Cap', 'Mark share', 'Unit', 'Burn average', 'Warm sessions', 'Pins', 'Skipped', 'Outcome', 'Next round after', 'Dwell', 'Survive a restart'],
       slow_down_ended: ['Lasted', 'Slowest', 'Held', 'Effect'],
       slow_down_started: ['Speed', 'Stretch', 'Demand', 'Reset', 'Effect'],

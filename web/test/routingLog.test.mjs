@@ -1097,6 +1097,20 @@ test("a mark's move reads as a failover with its cause, an event with no account
   assert.deepEqual(texts(restart.chips), ['persisted']);
 });
 
+test("a router start reads Down from at the previous run's clean stop, and Last ledger row at down_since where that run wrote none", () => {
+  const instants = (detail) =>
+    d
+      .detailPairs(event('router_started', detail, { accountId: null }), NOW, [], PRO, NO_TIERS)
+      .filter((p) => p.label === 'Down from' || p.label === 'Last ledger row')
+      .map((p) => [p.label, ...texts(p.chips)]);
+  // The stamp stands five minutes behind the ledger's last row, so the two instants draw two clock times. A start that
+  // an earlier build wrote holds no stopped_at member.
+  assert.deepEqual(
+    [instants({ down_since: ms(14, 2), stopped_at: ms(14, 7) }), instants({ down_since: ms(14, 2), stopped_at: null }), instants({ down_since: ms(14, 2) })],
+    [[['Down from', '14:07']], [['Last ledger row', '14:02']], [['Last ledger row', '14:02']]],
+  );
+});
+
 test("a round's Pins table draws the thinking each pin would drop, and a dash where the round read none", () => {
   const [first, second] = DETAIL_EVENTS.shedding_round.pins;
   const drawn = (pins) => {

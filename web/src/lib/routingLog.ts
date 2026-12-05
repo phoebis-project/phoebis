@@ -2270,8 +2270,8 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
       add('Shedding marks loaded', count(d.shedding_marks_loaded));
       add('Window readings loaded', count(d.windows_loaded));
       add('Affinity entries loaded', count(d.affinity_entries_loaded));
-      add('Down from', time(d.down_since));
-      if (typeof d.holds_lost === 'boolean') add('Held requests', plain(d.holds_lost ? 'answered by the stop' : 'none'));
+      if (typeof d.stopped_at === 'number') add('Down from', time(d.stopped_at));
+      else add('Last ledger row', time(d.down_since));
       break;
     case 'shedding_round': {
       const w = window === null ? 'window' : windowTagWord(window);

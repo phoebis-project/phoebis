@@ -350,6 +350,10 @@ the first release, 0.1.0.
 - With Include probes off, the Analytics view's Cache warming tab reads no "No traffic in this range." above a by-pool
   table that lists a pool. The releases 0.1.0 and 0.2.0 drew that sentence there for a range whose only rows were
   plan-funded probes.
+- The Routing log's detail of a router start reads Down from at the previous run's clean stop, and Last ledger row at
+  the ledger's last row where that run wrote no stop. It draws no Held requests line. The releases 0.1.0 and 0.2.0 drew
+  Down from at the ledger's last row beside a Held requests line, and a start that either release wrote reads Last
+  ledger row.
 
 ## 0.2.0
 
