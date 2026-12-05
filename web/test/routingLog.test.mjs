@@ -1100,7 +1100,7 @@ test("a mark's move reads as a failover with its cause, an event with no account
 test("a router start reads Down from at the previous run's clean stop, and Last ledger row at down_since where that run wrote none", () => {
   const instants = (detail) =>
     d
-      .detailPairs(event('router_started', detail, { accountId: null }), NOW, [], PRO, NO_TIERS)
+      .detailPairs(event('router_started', detail, { accountId: null, at: iso(ms(14, 10)) }), NOW, [], PRO, NO_TIERS)
       .filter((p) => p.label === 'Down from' || p.label === 'Last ledger row')
       .map((p) => [p.label, ...texts(p.chips)]);
   // The stamp stands five minutes behind the ledger's last row, so the two instants draw two clock times. A start that
