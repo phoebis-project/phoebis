@@ -121,7 +121,7 @@ the first release, 0.1.0.
   Claude Code writes the key once, so an operator has nothing to do.
 - A caller's repeated `Connection` line on an inference request goes upstream as one `connection: keep-alive` line. The
   relay reuses no upstream connection whose answer holds the token `close` on any `Connection` line, whose
-  `Content-Length` lines do not name one number, or whose body left bytes behind it.
+  `Content-Length` lines do not name one number, or behind whose body the relay had read more bytes.
 - A read of an account's usage, its profile or its limit resets that fails before the whole request left the router is
   tried once more.
 - A request that the releases 0.1.0 and 0.2.0 relayed is refused with `403 client_contract` where it carries one of ten
