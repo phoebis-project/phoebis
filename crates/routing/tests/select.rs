@@ -25656,7 +25656,7 @@ fn past_the_wait(
 ) {
     let cap = 2 * burn_average_ms(s.pool(pool_id).expect("the case's pool"));
     for window in all_plan_windows() {
-        // Cleared first, since a note over a stamp a selection left can keep that stamp's instant.
+        // Cleared first, since a note over a stamp that the state holds already can keep that stamp's instant.
         st.note_projection(pool_id, account, window, false, None, now - cap);
         st.note_projection(pool_id, account, window, true, None, now - cap);
     }
