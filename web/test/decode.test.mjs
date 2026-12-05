@@ -2573,9 +2573,9 @@ test("a session row reads main's effort and every agent line with all its member
 
 test("a session row and its line decode the round's three facts", () => {
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
-  // The one captured row that reads the end true reads it beside a pin, so the built row sets the end true beside a
-  // pin that it sets false, and the case tells the end from a read off `pinned`. The row and its line carry a move's
-  // cost and size, each figure apart from every other, so a member read under its neighbor's wire name reads another's
+  // The one captured row that reads the end true reads it beside a pin, so the built row sets the end true beside a pin
+  // that it sets false, and the case tells the end from a read off `pinned`. The row and its line carry a move's cost
+  // and size, each figure apart from every other, so a member read under its neighbor's wire name reads another's
   // figure. The captured rows carry the fast flag where it reads true, since a flag missing from the wire reads null on
   // a row and false on a line, and the drop's two figures.
   const { burn_at: _b, ...sent } = agentLine('7b2e', 'claude-haiku-4-5', { move_cost: 0.0004, move_size: 14_000 });
