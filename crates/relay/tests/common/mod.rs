@@ -210,6 +210,10 @@ pub struct PoolSpec {
     pub key_auto_mode_server: Option<bool>,
     /// The harness key's own value for each feature, inherit for both by default.
     pub key_feature_accounts: KeyFeatureAccounts,
+    /// How many idle connections the relay's pool and the catalog's pool each keep per key. A case that dials
+    /// more accounts than the descriptor limit allows lowers it, since each kept connection holds a socket open
+    /// at both ends.
+    pub max_idle_per_key: usize,
     pub model_rules: Vec<ModelRule>,
     pub overage_policy: OveragePolicy,
     pub strategy: Strategy,
@@ -227,6 +231,7 @@ impl Default for PoolSpec {
             feature_accounts: PoolFeatureAccounts::default(),
             key_auto_mode_server: None,
             key_feature_accounts: KeyFeatureAccounts::default(),
+            max_idle_per_key: 4,
             model_rules: Vec::new(),
             overage_policy: OveragePolicy::PreferPlan,
             strategy: Strategy::Priority,
@@ -1067,10 +1072,11 @@ async fn build(
         p,
         clock.clone(),
     ));
+    let max_idle_per_key = pool.max_idle_per_key;
     let pool = Arc::new(phoebis_transport::pool::Pool::new(
         b.build(),
         resolver,
-        4,
+        max_idle_per_key,
         Duration::from_secs(60),
     ));
     let router_handle = spawn(store.clone(), clock.clone(), router_config).unwrap();
@@ -1091,7 +1097,7 @@ async fn build(
     let catalog_pool = Arc::new(phoebis_transport::pool::Pool::new(
         catalog_cb.build(),
         catalog_resolver,
-        4,
+        max_idle_per_key,
         Duration::from_secs(60),
     ));
     let catalog = Arc::new(CatalogService::new(

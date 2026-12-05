@@ -503,7 +503,16 @@ async fn the_wire_submission_index_ends_the_request_at_255_with_the_exhaustion_a
         .collect();
     let bus = Bus::new();
     let mut sub = bus.subscribe("test", Delivery::Durable);
-    let h = harness_with_bus(&up, &accounts, PoolSpec::default(), bus).await;
+    let h = harness_with_bus(
+        &up,
+        &accounts,
+        PoolSpec {
+            max_idle_per_key: 0,
+            ..PoolSpec::default()
+        },
+        bus,
+    )
+    .await;
     let resp = h
         .app
         .clone()
