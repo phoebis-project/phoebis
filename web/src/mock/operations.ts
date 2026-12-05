@@ -1785,6 +1785,10 @@ export const KEEPALIVE_OVERVIEW: KeepaliveOverview = {
   pools: [
     {
       credited24h: 162,
+      // Set by hand at the scale of the probe counts, as the counts beside it are, since the story's rows settle no
+      // probe. Each served probe settles once at most, and a credit takes a probe of its own, so the credits, the
+      // early returns and the wasted probes together stay within the probes served.
+      earlyReturn24h: 12,
       idleReturns: KEEPALIVE_OVERVIEW_SAMPLE.pools[0].idleReturns.map((b, i) => ({ ...b, reached: IDLE_REACHED[i], returned: IDLE_RETURNED[i] })),
       poolId: 'all',
       probes24h: PROBES_24H.ok,

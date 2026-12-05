@@ -1014,6 +1014,7 @@ export function decodeKeepaliveOverview(v: unknown): KeepaliveOverview {
     limits: { agents: limit(l.agents), retainedBytes: limit(l.retained_bytes), sessions: limit(l.sessions) },
     pools: pools.map((q) => ({
       credited24h: num(q.credited_24h),
+      earlyReturn24h: num(q.early_return_24h),
       idleReturns: list(q.idle_returns).map(rec).map((b) => ({ fromSeconds: num(b.from_seconds), reached: num(b.reached), returned: num(b.returned), toSeconds: numOrNull(b.to_seconds) })),
       poolId: str(q.pool_id),
       probes24h: num(q.probes_24h),

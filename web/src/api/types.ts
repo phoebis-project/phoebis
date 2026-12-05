@@ -2510,10 +2510,20 @@ export interface KeepaliveOverview {
   /** The engine's live sessions, agent records and retained bytes, each beside the cap the bootstrap file sets. */
   limits: Record<'agents' | 'retainedBytes' | 'sessions', { count: number; max: number }>;
   /**
-   * Per pool, the last 24 hours' probes, credits and wasted probes, and the idle-age counters' ten buckets, the last
-   * open-ended. An account outside every pool lists under its own id.
+   * Per pool, the last 24 hours' probes, credits, early returns and wasted probes, and the idle-age counters' ten
+   * buckets, the last open-ended. An account outside every pool lists under its own id.
    */
-  pools: { credited24h: number; idleReturns: { fromSeconds: number; toSeconds: number | null; reached: number; returned: number }[]; poolId: string; probes24h: number; wasted24h: number; wastedReasons24h: Record<WastedProbeReason, number> }[];
+  pools: {
+    credited24h: number;
+    /** The last 24 hours' probes that settled as an early return: the next turn came inside the previous turn's own
+     *  cache entry. */
+    earlyReturn24h: number;
+    idleReturns: { fromSeconds: number; toSeconds: number | null; reached: number; returned: number }[];
+    poolId: string;
+    probes24h: number;
+    wasted24h: number;
+    wastedReasons24h: Record<WastedProbeReason, number>;
+  }[];
   probes24h: { failed: number; held: number; ok: number; skipped: number };
 }
 

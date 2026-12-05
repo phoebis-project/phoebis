@@ -2897,6 +2897,9 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   // The capture reads 1, so a copy that reads 3 proves the wire name apart from the captured count.
   assert.equal(d.decodeKeepaliveOverview({ ...fixture('keepalive_overview'), bus_gaps: 3 }).busGaps, 3, 'the engine\'s gap count reads off the route');
   assert.equal(d.decodeKeepaliveOverview({ ...fixture('keepalive_overview'), instance_mismatches: 2 }).instanceMismatches, 2, "another instance's requests read off the route");
+  // Both captured pools read 0 early returns, and the first pool reads 0 for each count beside it, so a copy that
+  // reads 3 proves the wire name apart from a neighbor's count.
+  assert.equal(d.decodeKeepaliveOverview({ ...captured, pools: [{ ...captured.pools[0], early_return_24h: 3 }] }).pools[0].earlyReturn24h, 3, "a pool's early returns read off the route");
 });
 
 test('a session decodes its fork', () => {
