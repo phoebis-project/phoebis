@@ -8334,6 +8334,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       slowSwitch()?.click();
       await m.settle(120);
       const on = [slowSwitch()?.getAttribute('aria-checked'), slowPreview()];
+      const shedOn = preview();
       slowSwitch()?.click();
       await m.settle(120);
       results.push({
@@ -8356,6 +8357,17 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
         name: '/pools the slow-down preview reads its off line on a pool whose switch is off, and no slowed member once the switch is turned on in the dialog',
         ok: JSON.stringify(off) === JSON.stringify(['false', 'Slow-down is off: no request is held.']) && JSON.stringify(on) === JSON.stringify(['true', 'No member is slowed.']) && slowSwitch()?.getAttribute('aria-checked') === 'false',
         missing: [JSON.stringify(off), JSON.stringify(on)],
+      });
+      // nightly projects 104 %, primary 112 % and secondary 100 % at their 5-hour resets (mock/accounts.ts), each over
+      // all's 5-hour ceiling of 75 % (mock/pools.ts), and each window opened more than the hour of the hold ago. The
+      // stored pool runs no slow-down, so no account serves a stretch figure for it. The opening sentence is the
+      // subject of the preview's other checks.
+      results.push({
+        name: '/pools the shedding preview names each member whose 5-hour projection reads over the ceiling as not known while the slow-down turned on in the dialog is not saved',
+        ok: shedOn.endsWith(
+          "nightly's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it. primary's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it. secondary's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.",
+        ),
+        missing: [shedOn],
       });
     }
     await pick('Failover preset', 'Conservative');

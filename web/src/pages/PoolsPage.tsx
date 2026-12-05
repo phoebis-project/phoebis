@@ -1558,6 +1558,7 @@ export function PoolDialog({
       accounts,
       pinsRead.current ?? [],
       now,
+      pool?.slowDown ?? false,
     );
     const slowPreview = slowDownPreview({ ...previewed, members: previewed.members.map((m) => ({ ...m, factor: stored.get(m.accountId)?.factor ?? null })) }, accounts);
     type CeilingKey = 'fiveHourCeiling' | 'weeklyCeiling';

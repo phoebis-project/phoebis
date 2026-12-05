@@ -276,6 +276,11 @@ export interface ShedPreview {
    *  no raised threshold stands over a stored figure at or under the 5-hour ceiling. The preview reads no window and no
    *  reservation for them and marks nothing. */
   unknown: string[];
+  /** The members whose stretch round waits for the pool's save, in the members' order: the form turns the slow-down on
+   *  over a pool saved with none or not saved yet, so no account serves a stretch figure, the 5-hour projection passes
+   *  the 5-hour ceiling, and the 5-hour window is not under the hold. The preview reads no window and no reservation
+   *  for them and marks nothing. */
+  unsaved: string[];
   warm: number;
 }
 
@@ -305,19 +310,22 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * its round: the wall, 1, where the window's served reset ahead of `now` or the account's end set the horizon, else the
  * window's own ceiling, 5-hour or weekly. On a pool with the slow-down on, the 5-hour window reads the router's stretch
  * test in its place: the `stretchProjection` of the account's slow-down entry against the 5-hour ceiling, at the
- * window's served horizon less the form's threshold. An account with no entry reads no 5-hour window, and neither does
- * one where that instant lies at or before `now`, whichever side of the entry's threshold the form's lies on, as the
- * router fires nothing there. Where the form's threshold equals the entry's, an entry with no figure reads no 5-hour
- * window either, and so does an entry whose figure stands at or under the 5-hour ceiling where the form's threshold lies
- * above the entry's, since the figure at that earlier instant reads no more than the stored one. Under each other value
- * of the form's threshold the served figure cannot tell the round, so the member stands in `unknown`, an entry with no
- * figure among them, unless its 5-hour window is under the hold. The stretch round reads each pin's burn over the
- * entry's realized speed where it is above 0, as the router's demand does, and each other round the served burn. The
- * excess runs from the line to the horizon. A 5-hour window younger than twice the pool's burn average fires under
- * neither test, under any threshold of the form, and the member reads its next window, as the router holds the round.
- * With the slow-down on, such a member stands in `held` only where the form's threshold equals the entry's, since its
- * stretch figure stands at the entry's instant. With no member over its line, the closest window is the one with the
- * least room to its own ceiling, a 5-hour window under an edited threshold left out.
+ * window's served horizon less the form's threshold. The router serves an entry on a pool saved with the slow-down
+ * alone, so where `savedSlowDown`, the saved pool's switch and false for a pool not saved yet, reads off, a member
+ * whose 5-hour projection passes the 5-hour ceiling stands in `unsaved`, unless its 5-hour window is under the hold.
+ * Each other account with no entry reads no 5-hour window, and neither does one where that instant lies at or before
+ * `now`, whichever side of the entry's threshold the form's lies on, as the router fires nothing there. Where the
+ * form's threshold equals the entry's, an entry with no figure reads no 5-hour window either, and so does an entry
+ * whose figure stands at or under the 5-hour ceiling where the form's threshold lies above the entry's, since the
+ * figure at that earlier instant reads no more than the stored one. Under each other value of the form's threshold the
+ * served figure cannot tell the round, so the member stands in `unknown`, an entry with no figure among them, unless
+ * its 5-hour window is under the hold. The stretch round reads each pin's burn over the entry's realized speed where it
+ * is above 0, as the router's demand does, and each other round the served burn. The excess runs from the line to the
+ * horizon. A 5-hour window younger than twice the pool's burn average fires under neither test, under any threshold of
+ * the form, and the member reads its next window, as the router holds the round. With the slow-down on, such a member
+ * stands in `held` only where the form's threshold equals the entry's, since its stretch figure stands at the entry's
+ * instant. With no member over its line, the closest window is the one with the least room to its own ceiling, a 5-hour
+ * window under an edited threshold left out.
  *
  * The round walks the pins the pool's pins route answers on the member, a pin the Sessions list hides among them, since
  * the router's round walks each pin under the pool's keys. A pin stands under a mark where its own mark names its
@@ -356,6 +364,7 @@ export function shedPreview(
   accounts: Account[],
   pins: PoolPin[],
   now: number,
+  savedSlowDown: boolean,
 ): ShedPreview {
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const shortOfReservation = (account: Account, reservation: number | null) => {
@@ -417,6 +426,7 @@ export function shedPreview(
   const hot: ShedHot[] = [];
   const held: ShedHeld[] = [];
   const unknown: string[] = [];
+  const unsaved: string[] = [];
   let closest: ShedPreview['closest'] = null;
   let covered = 0;
   // Only Pace holds a reservation back, and the option adds a test to the round the switch runs.
@@ -535,6 +545,12 @@ export function shedPreview(
     // A start at or after `now`, from a reset more than five hours ahead, is no reading of a fresh window, so it holds
     // nothing, as the router reads it.
     const heldNow = start !== null && start < now && now - start < 2 * windowMs;
+    // Over a pool saved without the slow-down no account serves a stretch figure, so a 5-hour window over its ceiling
+    // can fire a round behind the save that the served figures cannot tell, while one under the hold fires none.
+    if (pool.slowDown && !savedSlowDown && !heldNow && five !== null && five.projection !== null && five.projection > pool.fiveHourCeiling) {
+      unsaved.push(account.label);
+      continue;
+    }
     const thresholdEdited = pool.slowDown && entry !== null && thresholdMs !== entry.thresholdMs;
     // A raised threshold moves the stretch test to an earlier instant, where the router's figure, the utilization plus
     // burns that never fall, reads at most the stored one. So a stored figure at or under the 5-hour ceiling rules the
@@ -624,6 +640,7 @@ export function shedPreview(
     reservation: { ...reserved, ...reservations },
     sessions: windows.sessions,
     unknown,
+    unsaved,
     warm: windows.warm,
   };
 }
@@ -647,20 +664,23 @@ const QUIET_REASON: Record<Exclude<NonNullable<ShedPreview['quiet']>, 'no_runway
 const STRETCH_UNKNOWN = (label: string): string =>
   `${label}'s stretch round under the edited threshold cannot be read from the served figures, so the preview marks nothing for it.`;
 
+const SLOW_DOWN_UNSAVED = (label: string): string =>
+  `${label}'s stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.`;
+
 /** A kind of round's sentence: that no sibling has runway, why a round would mark no `noun`, or `marks` where its
  *  rounds mark a session. */
 const roundLine = (quiet: ShedPreview['quiet'], noun: string, marks: string): string =>
   quiet === 'no_runway' ? 'No sibling has runway for them, so nothing would be marked.' : quiet !== null ? `A round there would mark no ${noun}: ${QUIET_REASON[quiet]}` : marks;
 
 /**
- * The shedding group's dry run in up to five sentences, plus one per idle, one per unburned, one per held and one per
- * unknown member: the switch when it is off, the members whose projection crosses the ceiling or the one closest to it,
- * and the round they would run, or that no sibling has runway for their sessions, or why a round would mark none of
- * them, then the members whose 7-day room stands under their Fable reservation and what their rounds would mark or why
- * they would mark none, then each member under its reservation with no session of another model to move, then each one
- * with no session with a priced burn to move, then each member whose 5-hour round the hold keeps back, then each member
- * whose stretch round the edited threshold leaves unknown. A 5-hour horizon reads its clock time, a weekly one the span
- * to it.
+ * The shedding group's dry run in up to five sentences, plus one per idle, one per unburned, one per held, one per
+ * unknown and one per unsaved member: the switch when it is off, the members whose projection crosses the ceiling or
+ * the one closest to it, and the round they would run, or that no sibling has runway for their sessions, or why a round
+ * would mark none of them, then the members whose 7-day room stands under their Fable reservation and what their rounds
+ * would mark or why they would mark none, then each member under its reservation with no session of another model to
+ * move, then each one with no session with a priced burn to move, then each member whose 5-hour round the hold keeps
+ * back, then each member whose stretch round the edited threshold leaves unknown, then each member whose stretch round
+ * waits for the pool's save. A 5-hour horizon reads its clock time, a weekly one the span to it.
  */
 export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()): string {
   const off = preview.off ? ['Load shedding is off: no round runs.'] : [];
@@ -679,16 +699,17 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
     ...noMove(unburned, RESERVATION_SUBJECT.no_priced_burn),
   ];
   const unknown = preview.unknown.map(STRETCH_UNKNOWN);
+  const unsaved = preview.unsaved.map(SLOW_DOWN_UNSAVED);
   if (hot.length === 0) {
     const at = closest === null ? '' : closest.window === '5h' ? `at ${instant(closest.horizon, now)}` : `in ${fmtDuration(closest.horizon - now)}`;
     const nearest = closest === null ? '' : `: the closest is ${closest.label}, ${WINDOW_SHORT[closest.window]} ${percentText(closest.projection)} ${at}`;
-    return [...off, `No member projects over the ceiling on any window${nearest}.`, ...reserved, ...held, ...unknown].join(' ');
+    return [...off, `No member projects over the ceiling on any window${nearest}.`, ...reserved, ...held, ...unknown, ...unsaved].join(' ');
   }
   const over = `${plural(hot.length, 'member')} ${noun(hot.length, 'projects', 'project')} over the ceiling: ${hot.map((h) => h.label).join(', ')}.`;
-  if (preview.off) return [...off, over, ...held, ...unknown].join(' ');
+  if (preview.off) return [...off, over, ...held, ...unknown, ...unsaved].join(' ');
   const count = plural(preview.sessions, 'session');
   const round = roundLine(preview.quiet, 'session', `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`);
-  return [over, round, ...reserved, ...held, ...unknown].join(' ');
+  return [over, round, ...reserved, ...held, ...unknown, ...unsaved].join(' ');
 }
 
 /** The slow-down group's dry run, from the slow-down the routes serve on each member. */

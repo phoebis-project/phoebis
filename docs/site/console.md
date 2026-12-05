@@ -743,11 +743,14 @@ stretch figure stands at or under the 5-hour ceiling, and the member is read on 
 value the preview cannot replay the stretch round of such a member, one with a slow-down entry and a 5-hour window
 outside the hold, from the served figures: it lists the member with `{label}'s stretch round under the edited threshold
 cannot be read from the served figures, so the preview marks nothing for it.` and marks nothing there. Such a member
-also leaves the closest window's sentence, the list of members over the ceiling and the reservation line. `{p}` is a
-whole percent with a space before the sign (`99 %`), `{horizon}` `at` a clock time on the 5-hour window and `in` a span
-on a weekly one (`in 5h`), `{window}` the window's label (`5h`, `7d` or `7-day Fable`), `{excess}` a percent an hour
-with one decimal (`9.5 %/h`), `{list}` the members in the Members group's order, and `{age}` and `{hold}` spans to the
-minute (`45 min`, `1 h`).
+also leaves the closest window's sentence, the list of members over the ceiling and the reservation line. Where the form
+turns the slow-down on while the saved pool runs none, or the pool is not saved yet, no account serves a stretch figure:
+the preview lists each member whose 5-hour projection reads over the ceiling, unless its 5-hour window is under the
+hold, with `{label}'s stretch round cannot be read until the pool is saved with its slow-down, so the preview marks
+nothing for it.` and marks nothing there. `{p}` is a whole percent with a space before the sign (`99 %`), `{horizon}`
+`at` a clock time on the 5-hour window and `in` a span on a weekly one (`in 5h`), `{window}` the window's label (`5h`,
+`7d` or `7-day Fable`), `{excess}` a percent an hour with one decimal (`9.5 %/h`), `{list}` the members in the Members
+group's order, and `{age}` and `{hold}` spans to the minute (`45 min`, `1 h`).
 
 Slow-down, in the expert view, opens on "The slow-down holds each request of a session before it is forwarded, so an
 account whose sessions would pass the ceiling before the reset reaches it under the ceiling instead. A session waits its

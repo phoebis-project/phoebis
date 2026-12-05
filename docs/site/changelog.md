@@ -323,6 +323,7 @@ the first release, 0.1.0.
 - The candidates table of the Routing log view's decision card takes further lines in its window cells where the table
   would pass its card, as on a record with wide figures or in a narrow window. The releases 0.1.0 and 0.2.0 let the
   table scroll sideways there, with its last columns past the card's edge.
+- The pool dialog's shedding preview says where a member's stretch round waits for the pool's save.
 
 ## 0.2.0
 
