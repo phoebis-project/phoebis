@@ -981,7 +981,9 @@ impl Trace {
 /// armed is a client that left, or the router's shutdown that cut it, before the completion landed: hyper dropped
 /// the handler future, or the keepalive dropped a probe's exchange at its deadline or its cancel, so the completion
 /// is published from here, with what the handler knew (the attempt it was on and the account of the leg in flight),
-/// and the entry lands rather than aging out as a `ledger_gap`.
+/// and the entry lands rather than aging out as a `ledger_gap`. Where the drop cuts `Trace::complete`'s own publish at
+/// the durable send, the best-effort readers already hold that completion and get this one behind it, and the ledger
+/// reads this one alone.
 struct CompletionGuard {
     /// `Trace::detached`: the guard sits in the trace's slot, so a clone holding that slot would keep itself alive.
     trace: Trace,

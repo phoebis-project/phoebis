@@ -451,8 +451,8 @@ mod tests {
             let bus = bus.clone();
             async move { bus.publish_fact(observed("r_fact")).await }
         });
-        // The best-effort slots take their copies in the first walk, so the sleeper's drop is counted before the
-        // durable send waits. The test yields until it reads, bounded, and sleeps nothing.
+        // The best-effort slots take their copies ahead of the durable send, so the sleeper's drop is counted before
+        // the durable send waits. The test yields until it reads, bounded, and sleeps nothing.
         tokio::time::timeout(Duration::from_secs(1), async {
             while sleeper.stats.dropped.load(Ordering::SeqCst) == 0 {
                 tokio::task::yield_now().await;
