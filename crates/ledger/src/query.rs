@@ -1616,8 +1616,8 @@ impl Answered {
 }
 
 /// The most named accounts that the event page reads an arm each for. SQLite refuses a compound of more than 500 terms
-/// and the route caps no list, so a longer list keeps the one read under the Account filter's OR. This bound of 64 lies
-/// far under that limit.
+/// and the route caps no list, so a longer list keeps the one read under the Account filter's OR. At this bound of 64
+/// the compound holds 65 terms with the moves' arm, far under that limit.
 const ACCOUNT_ARMS: usize = 64;
 
 /// One statement's clauses and their arguments, over alias `d` for the decisions or `e` for the events.
