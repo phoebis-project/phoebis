@@ -30,7 +30,7 @@ use crate::routes::{
     CreatedId,
 };
 use crate::rules::{parse_mode, parse_rules, RuleInput};
-use crate::AdminState;
+use crate::{on_store, AdminState};
 
 const DUPLICATE_ID: &str = "a key with this id exists";
 const STALE_EDIT: &str = "the key changed while it was being edited, so reload and try again";
@@ -486,13 +486,17 @@ fn sessions_on_retired_secret(
     ),
 )]
 pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
-    let rows = match state.store.api_keys() {
-        Ok(rows) => rows,
+    let read = on_store(&state, |state| {
+        Ok(match state.store.api_keys() {
+            Ok(rows) => AttachmentIndex::read(&state.store).map(|(_, index)| (rows, index)),
+            Err(error) => Err(store_failure(error)),
+        })
+    })
+    .await;
+    let (rows, index) = match read {
+        Ok(Ok(read)) => read,
+        Ok(Err(response)) => return response,
         Err(error) => return store_failure(error),
-    };
-    let (_, index) = match AttachmentIndex::read(&state.store) {
-        Ok(read) => read,
-        Err(response) => return response,
     };
     let (week, lifetime) = totals(&state).await;
     let now = (state.clock)();
@@ -548,54 +552,68 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
     if let Err(refusal) = check_slug(id) {
         return refusal;
     }
-    if let Ok(Some(_)) = state.store.api_key(id) {
-        return failure(StatusCode::CONFLICT, DUPLICATE_ID);
-    }
-    // Read ahead of `apply`, so a missing pool answers its 404 ahead of a text bound's 400, as on the edit.
-    if let Err(refusal) = pool(&state, pool_id) {
-        return refusal;
-    }
+    let (id, pool_id) = (id.clone(), pool_id.clone());
+    // The digest reads the secret in memory and no registry, so it is taken ahead of the hop.
     let secret = new_secret();
-    let now = (state.clock)();
-    let mut row = ApiKeyRow {
-        id: id.clone(),
-        label: String::new(),
-        notes: None,
-        pool_id: pool_id.clone(),
-        enabled: true,
-        revoked_at: None,
-        expires_at: None,
-        model_rules: Vec::new(),
-        model_rules_mode: phoebis_store::RulesMode::Extend,
-        long_context_twins: true,
-        companion_permissions: CompanionPermissions::default(),
-        body_capture_hours: None,
-        secret_digest: state.store.api_key_digest(&secret).to_vec(),
-        prefix: phoebis_store::key_prefix(&secret),
-        incarnation: 1,
-        created_at: now,
-        updated_at: now,
-        rotated_at: None,
-        last_used_at: None,
-        retired_secret_last_used_at: None,
-        auto_mode_server: None,
-        feature_accounts: KeyFeatureAccounts::default(),
-    };
-    if let Err(refusal) = apply(&state, &mut row, &input) {
-        return refusal;
-    }
-    match state.store.insert_api_key(&row, ACTOR) {
-        // The store stamps the generation, moving a create that lands inside the previous holder's millisecond
-        // one past it, and takes the incarnation. An `<id>@<generation>` selector or a `revision` built from this
-        // answer has to name what the store wrote.
-        Ok(written) => row = written,
-        Err(StoreError::PoolNotFound(_)) => {
-            return failure(StatusCode::NOT_FOUND, "pool not found")
+    let (secret_digest, prefix) = (
+        state.store.api_key_digest(&secret).to_vec(),
+        phoebis_store::key_prefix(&secret),
+    );
+    let written = on_store(&state, move |state| {
+        if let Ok(Some(_)) = state.store.api_key(&id) {
+            return Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)));
         }
-        // The check above reads outside the insert, so a create that lost the race for the id arrives here.
-        Err(StoreError::IdTaken(_)) => return failure(StatusCode::CONFLICT, DUPLICATE_ID),
-        Err(error) => return feature_account_refusal(error),
-    }
+        // Read ahead of `apply`, so a missing pool answers its 404 ahead of a text bound's 400, as on the edit.
+        if let Err(refusal) = pool(state, &pool_id) {
+            return Ok(Err(refusal));
+        }
+        let now = (state.clock)();
+        let mut row = ApiKeyRow {
+            id,
+            label: String::new(),
+            notes: None,
+            pool_id,
+            enabled: true,
+            revoked_at: None,
+            expires_at: None,
+            model_rules: Vec::new(),
+            model_rules_mode: phoebis_store::RulesMode::Extend,
+            long_context_twins: true,
+            companion_permissions: CompanionPermissions::default(),
+            body_capture_hours: None,
+            secret_digest,
+            prefix,
+            incarnation: 1,
+            created_at: now,
+            updated_at: now,
+            rotated_at: None,
+            last_used_at: None,
+            retired_secret_last_used_at: None,
+            auto_mode_server: None,
+            feature_accounts: KeyFeatureAccounts::default(),
+        };
+        if let Err(refusal) = apply(state, &mut row, &input) {
+            return Ok(Err(refusal));
+        }
+        match state.store.insert_api_key(&row, ACTOR) {
+            // The store stamps the generation, moving a create that lands inside the previous holder's millisecond
+            // one past it, and takes the incarnation. An `<id>@<generation>` selector or a `revision` built from
+            // this answer has to name what the store wrote.
+            Ok(written) => Ok(Ok((written, now))),
+            Err(StoreError::PoolNotFound(_)) => {
+                Ok(Err(failure(StatusCode::NOT_FOUND, "pool not found")))
+            }
+            // The check above reads outside the insert, so a create that lost the race for the id arrives here.
+            Err(StoreError::IdTaken(_)) => Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID))),
+            Err(error) => Ok(Err(feature_account_refusal(error))),
+        }
+    })
+    .await;
+    let (row, now) = match written {
+        Ok(Ok(written)) => written,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
+    };
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = match reload_or_refuse(&state).await {
         Err(refusal) => refusal,
@@ -638,54 +656,70 @@ pub(crate) async fn patch(
         Ok(input) => input,
         Err(response) => return response,
     };
-    let mut row = match api_key(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let written = on_store(&state, move |state| {
+        let mut row = match api_key(state, &id) {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        // A pool the edit names is read first, so an edit onto a missing pool answers that ahead of a stale stamp:
+        // the reload a 409 asks for would open the same missing pool.
+        if let Some(pool_id) = &input.pool_id {
+            if let Err(refusal) = pool(state, pool_id) {
+                return Ok(Err(refusal));
+            }
+            row.pool_id = pool_id.clone();
+        }
+        let read_at = match fence_token(
+            input.expected_revision.as_ref(),
+            row.incarnation,
+            row.updated_at,
+            STALE_EDIT,
+        ) {
+            Ok(stamp) => stamp,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        if let Err(refusal) = apply(state, &mut row, &input) {
+            return Ok(Err(refusal));
+        }
+        if let Some(guardrails) = &input.guardrails {
+            if let Err(refusal) = distinct_ids("guardrails", guardrails) {
+                return Ok(Err(refusal));
+            }
+        }
+        match state.store.update_api_key_with_guardrails(
+            &row,
+            read_at,
+            input.guardrails.as_deref(),
+            ACTOR,
+        ) {
+            Ok(updated_at) => row.updated_at = updated_at,
+            Err(StoreError::Stale) => return Ok(Err(stale_edit(STALE_EDIT))),
+            Err(StoreError::KeyNotFound(_)) => {
+                return Ok(Err(failure(StatusCode::NOT_FOUND, "key not found")))
+            }
+            Err(StoreError::PoolNotFound(_)) => {
+                return Ok(Err(failure(StatusCode::NOT_FOUND, "pool not found")))
+            }
+            Err(StoreError::GuardrailNotFound(id)) => {
+                return Ok(Err(failure(
+                    StatusCode::NOT_FOUND,
+                    &format!("guardrail {id} not found"),
+                )))
+            }
+            // The store counts the pool the row names, so a `pool_id` change alone is refused here too.
+            Err(error @ StoreError::KeyGuardrailBound(_)) => {
+                return Ok(Err(attachment_refusal(error)))
+            }
+            Err(error) => return Ok(Err(feature_account_refusal(error))),
+        }
+        Ok(Ok(row))
+    })
+    .await;
+    let row = match written {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
-    // A pool the edit names is read first, so an edit onto a missing pool answers that ahead of a stale stamp: the
-    // reload a 409 asks for would open the same missing pool.
-    if let Some(pool_id) = &input.pool_id {
-        if let Err(refusal) = pool(&state, pool_id) {
-            return refusal;
-        }
-        row.pool_id = pool_id.clone();
-    }
-    let read_at = match fence_token(
-        input.expected_revision.as_ref(),
-        row.incarnation,
-        row.updated_at,
-        STALE_EDIT,
-    ) {
-        Ok(stamp) => stamp,
-        Err(refusal) => return refusal,
-    };
-    if let Err(refusal) = apply(&state, &mut row, &input) {
-        return refusal;
-    }
-    if let Some(guardrails) = &input.guardrails {
-        if let Err(refusal) = distinct_ids("guardrails", guardrails) {
-            return refusal;
-        }
-    }
-    match state.store.update_api_key_with_guardrails(
-        &row,
-        read_at,
-        input.guardrails.as_deref(),
-        ACTOR,
-    ) {
-        Ok(updated_at) => row.updated_at = updated_at,
-        Err(StoreError::Stale) => return stale_edit(STALE_EDIT),
-        Err(StoreError::KeyNotFound(_)) => return failure(StatusCode::NOT_FOUND, "key not found"),
-        Err(StoreError::PoolNotFound(_)) => {
-            return failure(StatusCode::NOT_FOUND, "pool not found")
-        }
-        Err(StoreError::GuardrailNotFound(id)) => {
-            return failure(StatusCode::NOT_FOUND, &format!("guardrail {id} not found"))
-        }
-        // The store counts the pool the row names, so a `pool_id` change alone is refused here too.
-        Err(error @ StoreError::KeyGuardrailBound(_)) => return attachment_refusal(error),
-        Err(error) => return feature_account_refusal(error),
-    }
     if let Err(refusal) = reload_or_refuse(&state).await {
         return refusal;
     }
@@ -714,30 +748,48 @@ pub(crate) async fn rotate(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let row = match api_key(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
-    if row.revoked_at.is_some() {
-        return failure(StatusCode::CONFLICT, "a revoked key cannot be rotated");
-    }
+    // The digest reads the secret in memory and no registry, so it is taken ahead of the hop.
     let secret = new_secret();
-    let now = (state.clock)();
-    if let Err(error) = state.store.rotate_api_key(
-        &id,
-        &state.store.api_key_digest(&secret),
-        &phoebis_store::key_prefix(&secret),
-        now,
-        ACTOR,
-    ) {
-        return store_failure(error);
-    }
+    let (digest, prefix) = (
+        state.store.api_key_digest(&secret),
+        phoebis_store::key_prefix(&secret),
+    );
+    let written = {
+        let id = id.clone();
+        on_store(&state, move |state| {
+            let row = match api_key(state, &id) {
+                Ok(row) => row,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            if row.revoked_at.is_some() {
+                return Ok(Err(failure(
+                    StatusCode::CONFLICT,
+                    "a revoked key cannot be rotated",
+                )));
+            }
+            let now = (state.clock)();
+            if let Err(error) = state
+                .store
+                .rotate_api_key(&id, &digest, &prefix, now, ACTOR)
+            {
+                return Ok(Err(store_failure(error)));
+            }
+            Ok(Ok(now))
+        })
+        .await
+    };
+    let now = match written {
+        Ok(Ok(now)) => now,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
+    };
     if let Err(refusal) = reload_or_refuse(&state).await {
         return refusal;
     }
-    let row = match api_key(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let row = match on_store(&state, move |state| Ok(api_key(state, &id))).await {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     match key_view(&state, &row, now).await {
         Ok(key) => Json(with_secret(key, &secret)).into_response(),
@@ -763,11 +815,11 @@ pub(crate) async fn revoke(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    answer_key_write(
-        &state,
-        state.store.revoke_api_key(&id, (state.clock)(), ACTOR),
-    )
-    .await
+    let written = on_store(&state, move |state| {
+        state.store.revoke_api_key(&id, (state.clock)(), ACTOR)
+    })
+    .await;
+    answer_key_write(&state, written).await
 }
 
 /// Delete a key.
@@ -788,7 +840,8 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    answer_key_write(&state, state.store.delete_api_key(&id, ACTOR)).await
+    let written = on_store(&state, move |state| state.store.delete_api_key(&id, ACTOR)).await;
+    answer_key_write(&state, written).await
 }
 
 /// The 204 a key's revoke or delete answers once the registry reloads, or the write's refusal.
@@ -803,8 +856,10 @@ async fn answer_key_write(state: &AdminState, written: Result<(), StoreError>) -
 /// One key's answer after a write: its guardrails, the shared totals and the sessions on its retired secret. The
 /// store read goes first, so a refusal from it answers before any ledger read runs.
 #[allow(clippy::result_large_err)]
-async fn key_view(state: &AdminState, row: &ApiKeyRow, now: i64) -> Result<Key, Response> {
-    let (_, index) = AttachmentIndex::read(&state.store)?;
+async fn key_view(state: &Arc<AdminState>, row: &ApiKeyRow, now: i64) -> Result<Key, Response> {
+    let (_, index) = on_store(state, |state| Ok(AttachmentIndex::read(&state.store)))
+        .await
+        .unwrap_or_else(|error| Err(store_failure(error)))?;
     let (week, lifetime) = totals(state).await;
     let activity = recent_activity(state, std::slice::from_ref(row), now).await;
     Ok(key_json(

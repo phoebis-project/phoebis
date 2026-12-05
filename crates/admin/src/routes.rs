@@ -46,8 +46,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::openapi::{ErrorBody, RegistryUnavailable, StorageFailure};
 use crate::session::{Authenticated, PERSISTENT_LIFE};
 use crate::{
-    accounts, analytics, attention, dashboard, guardrails, keepalive, keys, models, openapi, pools,
-    pricing, requests, sessions, settings, tls, AdminState, ClaimRunning, LoginError, NewAccount,
+    accounts, analytics, attention, dashboard, guardrails, keepalive, keys, models, on_store,
+    openapi, pools, pricing, readiness, requests, sessions, settings, tls, AdminState,
+    ClaimRunning, LoginError, NewAccount,
 };
 
 /// Covers a slow control-plane answer without letting one stalled exchange hold an admin request open
@@ -573,7 +574,7 @@ async fn logout(
     // looks like a token must end nothing.
     if caller.is_some_and(|Extension(caller)| caller.persistent) {
         // A refused bump leaves the kept logins valid, so the answer says the logout failed.
-        if let Err(error) = state.sessions.logout_persistent() {
+        if let Err(error) = on_store(&state, |state| state.sessions.logout_persistent()).await {
             return store_failure(error);
         }
     }
@@ -617,7 +618,7 @@ async fn whoami(Extension(caller): Extension<Caller>) -> Response {
 )]
 async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
     // One read, so a row and its extras are one state of the registry.
-    let (rows, extras) = match state.store.accounts_with_extras() {
+    let read = on_store(&state, |state| match state.store.accounts_with_extras() {
         Ok(pairs) => {
             let (rows, extras): (Vec<_>, BTreeMap<_, _>) = pairs
                 .into_iter()
@@ -626,14 +627,16 @@ async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
                     (row, (id, extras))
                 })
                 .unzip();
-            (rows, Ok(extras))
+            Ok((rows, Ok(extras)))
         }
         // The joined read fails whole on one row whose extras do not decode, so the list takes its rows alone and still
         // answers every account.
-        Err(error) => match state.store.accounts() {
-            Ok(rows) => (rows, Err(error)),
-            Err(error) => return store_failure(error),
-        },
+        Err(error) => state.store.accounts().map(|rows| (rows, Err(error))),
+    })
+    .await;
+    let (rows, extras) = match read {
+        Ok(read) => read,
+        Err(error) => return store_failure(error),
     };
     // One ask for what every row shares: the router and the ledger each answer once for the whole list.
     let ctx = account_context(&state, &rows, extras).await;
@@ -658,9 +661,10 @@ async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
     ),
 )]
 async fn show_account(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    match account(&state, &id) {
-        Ok(row) => Json(account_json(&state, &row).await).into_response(),
-        Err(refusal) => refusal,
+    match on_store(&state, move |state| Ok(account(state, &id))).await {
+        Ok(Ok(row)) => Json(account_json(&state, &row).await).into_response(),
+        Ok(Err(refusal)) => refusal,
+        Err(error) => store_failure(error),
     }
 }
 
@@ -701,13 +705,22 @@ async fn resume(State(state): State<Arc<AdminState>>, Path(id): Path<String>) ->
 }
 
 /// Selection reads `enabled` off the snapshot, so a pause that is only in the store still takes traffic.
-async fn set_enabled(state: &AdminState, id: &str, enabled: bool) -> Response {
-    if let Err(refusal) = account(state, id) {
-        return refusal;
-    }
-    match state.store.set_enabled(id, enabled, accounts::ACTOR) {
-        Ok(()) => {}
-        Err(error) => return account_write_failure(error),
+async fn set_enabled(state: &Arc<AdminState>, id: &str, enabled: bool) -> Response {
+    let id = id.to_string();
+    let written = on_store(state, move |state| {
+        if let Err(refusal) = account(state, &id) {
+            return Ok(Err(refusal));
+        }
+        match state.store.set_enabled(&id, enabled, accounts::ACTOR) {
+            Ok(()) => Ok(Ok(())),
+            Err(error) => Ok(Err(account_write_failure(error))),
+        }
+    })
+    .await;
+    match written {
+        Ok(Ok(())) => {}
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     }
     reload_or_no_content(state).await
 }
@@ -729,27 +742,37 @@ async fn set_enabled(state: &AdminState, id: &str, enabled: bool) -> Response {
 // Disconnects the slot: the lifecycle bump deletes both credential kinds, and everything still holding
 // the old identity's state goes with them.
 async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    let row = match account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
-    match state.store.bump_lifecycle(&id, StateCause::Operator) {
-        Ok(_) => {}
-        Err(error) => return account_write_failure(error),
-    }
-    // The bump deleted both credential kinds, so the old identity's state goes whatever the state write below answers.
-    state.forget_account(&id, (state.clock)());
-    // The bump leaves the slot `disconnected`, which an OAuth slot leaves again by pairing. An API-key slot
-    // has no pairing to run, so it rests where a slot that never had a key rests.
-    if row.kind == AccountKind::ApiKey {
-        if let Err(error) = state
-            .store
-            .set_state(&id, AccountState::Unpaired, StateCause::Operator)
-        {
-            return store_failure(error);
+    let written = on_store(&state, move |state| {
+        let row = match account(state, &id) {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        match state.store.bump_lifecycle(&id, StateCause::Operator) {
+            Ok(_) => {}
+            Err(error) => return Ok(Err(account_write_failure(error))),
         }
+        // The bump deleted both credential kinds, so the old identity's state goes whatever the state write below
+        // answers.
+        state.forget_account(&id, (state.clock)());
+        // The bump leaves the slot `disconnected`, which an OAuth slot leaves again by pairing. An API-key slot
+        // has no pairing to run, so it rests where a slot that never had a key rests.
+        if row.kind == AccountKind::ApiKey {
+            if let Err(error) =
+                state
+                    .store
+                    .set_state(&id, AccountState::Unpaired, StateCause::Operator)
+            {
+                return Ok(Err(store_failure(error)));
+            }
+        }
+        Ok(Ok(()))
+    })
+    .await;
+    match written {
+        Ok(Ok(())) => reload_or_no_content(&state).await,
+        Ok(Err(refusal)) => refusal,
+        Err(error) => store_failure(error),
     }
-    reload_or_no_content(&state).await
 }
 
 /// The poll's standing on an account, from the `status` the usage service holds for it, and the sentence that answers
@@ -803,9 +826,11 @@ fn poll_standing(
 // windows gives way to the windows the router holds, persisted from the last run or read since, so a card
 // never reads as an error while windows exist, and the error answers only when none do.
 async fn usage_latest(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    let row = match account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let account_id = id.clone();
+    let row = match on_store(&state, move |state| Ok(account(state, &account_id))).await {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     let (poll, unread) = poll_standing(&row, state.usage.poll_status(&row.id));
     let latest = state.usage.latest_for(&row);
@@ -857,16 +882,23 @@ async fn usage_latest(State(state): State<Arc<AdminState>>, Path(id): Path<Strin
 // error set when the read failed or the account is backing off. The hold, the concurrency cap and the coalescing
 // bound it, so a held-down refresh button cannot turn into a stream of requests against a per-account rate limit.
 async fn usage_refresh(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    let row = match account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let account_id = id.clone();
+    let read = on_store(&state, move |state| {
+        Ok(account(state, &account_id)
+            .map(|row| (row, QuotaPoll::plan_paused(&state.store, &account_id))))
+    })
+    .await;
+    let (row, paused) = match read {
+        Ok(Ok(read)) => read,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     let poll = state.quota_poll();
     // An account whose plan ended sends no usage request until a profile read finds a plan, so the button reads the
     // profile first and, with no plan back, answers the standing as the `GET` does.
-    if QuotaPoll::plan_paused(&state.store, &id) {
+    if paused {
         poll.refresh_profile(&row).await;
-        if QuotaPoll::plan_paused(&state.store, &id) {
+        if plan_paused(&state, &id).await {
             return usage_latest(State(state), Path(id)).await;
         }
     }
@@ -881,6 +913,17 @@ async fn usage_refresh(State(state): State<Arc<AdminState>>, Path(id): Path<Stri
         }
         Err(error) => failure(StatusCode::SERVICE_UNAVAILABLE, &error.to_string()),
     }
+}
+
+/// Whether the account's ended plan pauses its usage reads, read on the blocking pool. A hop the runtime could not run
+/// reads as not paused, as `QuotaPoll::plan_paused` reads a failed read.
+async fn plan_paused(state: &Arc<AdminState>, account_id: &str) -> bool {
+    let account_id = account_id.to_string();
+    on_store(state, move |state| {
+        Ok(QuotaPoll::plan_paused(&state.store, &account_id))
+    })
+    .await
+    .unwrap_or(false)
 }
 
 const ACCOUNT_CHANGED: &str = "the account changed while its reset was being used";
@@ -917,9 +960,15 @@ async fn limit_resets_read(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let row = match limit_reset_account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let account_id = id.clone();
+    let row = match on_store(&state, move |state| {
+        Ok(limit_reset_account(state, &account_id))
+    })
+    .await
+    {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     // A read that fails or that the hold refuses still opens the dialog, on the stored block and its age. One the
     // plan's pause refused answers no block, since the view reads none for a plan that ended.
@@ -930,7 +979,11 @@ async fn limit_resets_read(
         .err()
         .map(|error| error.to_string());
     let uses = reset_uses_of(&state, &id).await;
-    match current_limit_resets(&state, &row, &uses) {
+    match on_store(&state, move |state| {
+        current_limit_resets(state, &row, &uses)
+    })
+    .await
+    {
         Ok(limit_resets) => Json(LimitResetsRead {
             error,
             limit_resets,
@@ -1043,9 +1096,10 @@ async fn limit_reset_use(
     Path((id, grant)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    let row = match limit_reset_account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let row = match on_store(&state, move |state| Ok(limit_reset_account(state, &id))).await {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     let sent = if body.is_empty() {
         None
@@ -1106,6 +1160,9 @@ async fn claim_and_record(
             return;
         }
     };
+    // A slot or a refresh can flag the plan ended while the claim is out, and such an account gets no usage request.
+    // Read ahead of the event, so a reader that acts on the event finds the poll already started.
+    let polls = claim.outcome != ClaimOutcome::Refused && !plan_paused(&state, &row.id).await;
     // The send that waits for room: a claim that left always leaves its row.
     let event = phoebis_ledger::limit_reset_claimed(
         &row.id,
@@ -1118,8 +1175,7 @@ async fn claim_and_record(
     // A stop waits for the claim up to here. It does not wait for the reads below: they finish while the listeners'
     // drain still holds this route's answer, and the next start's poll takes what a stop cuts.
     drop(first_stage);
-    // A slot or a refresh can flag the plan ended while the claim is out, and such an account gets no usage request.
-    if claim.outcome != ClaimOutcome::Refused && !QuotaPoll::plan_paused(&state.store, &row.id) {
+    if polls {
         // A joined fetch can carry a reading from before the claim, so one sent before the answer is read again. A
         // reading with an error keeps the instant of the clean one before it, so it is not asked again, and the next
         // poll slot reads the account.
@@ -1142,7 +1198,7 @@ async fn claim_and_record(
 
 /// Reads the account's limit resets after a claim answered at `claimed_at`, and answers whether a read landed.
 async fn read_limit_resets_after_claim(
-    state: &AdminState,
+    state: &Arc<AdminState>,
     poll: &QuotaPoll,
     row: &AccountRow,
     claimed_at: i64,
@@ -1150,7 +1206,12 @@ async fn read_limit_resets_after_claim(
     if poll.read_limit_resets(row).await.is_err() {
         return false;
     }
-    match state.store.account_extras_of(&row.id) {
+    let account_id = row.id.clone();
+    match on_store(state, move |state| {
+        state.store.account_extras_of(&account_id)
+    })
+    .await
+    {
         // A joined read can carry a block from before the attempt, which an open outcome leaves on the card as
         // usable, so a block read before the claim's answer is read once more.
         Ok(extras)
@@ -1212,7 +1273,7 @@ fn upstream_failure(code: &'static str, detail: &str) -> Response {
 /// otherwise, its code from the claim's outcome and its words from the status or the error. Nothing read here after
 /// the request left turns the outcome into another answer.
 async fn claim_response(
-    state: &AdminState,
+    state: &Arc<AdminState>,
     row: &AccountRow,
     grant: &str,
     claim: Claim,
@@ -1245,7 +1306,12 @@ async fn claim_response(
             .or_insert(claim.at);
         *at = (*at).max(claim.at);
     }
-    let limit_resets = current_limit_resets(state, row, &uses).unwrap_or_else(|error| {
+    let read_row = row.clone();
+    let limit_resets = on_store(state, move |state| {
+        current_limit_resets(state, &read_row, &uses)
+    })
+    .await
+    .unwrap_or_else(|error| {
         tracing::warn!(
             account = %row.id,
             %error,
@@ -1285,9 +1351,10 @@ async fn claim_response(
 // Answers whether an API key still works, by asking the cheapest authenticated endpoint there is: the
 // catalog discovery, which goes to the account's own host over the pool that host belongs to.
 async fn verify(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    let row = match account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let row = match on_store(&state, move |state| Ok(account(state, &id))).await {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     if row.kind != AccountKind::ApiKey {
         return failure(
@@ -1448,9 +1515,11 @@ async fn pairing_start(
     // The lifecycle the pairing starts from, and the row a start with `new` leaves for the confirm to write.
     let (lifecycle_generation, new_account) = match new_account {
         None => {
-            let row = match account(&state, &account_id) {
-                Ok(row) => row,
-                Err(refusal) => return refusal,
+            let read = account_id.clone();
+            let row = match on_store(&state, move |state| Ok(account(state, &read))).await {
+                Ok(Ok(row)) => row,
+                Ok(Err(refusal)) => return refusal,
+                Err(error) => return store_failure(error),
             };
             // An API-key slot has no login to run: committing an OAuth bundle onto it would leave a credential
             // the relay never reaches for, since it picks the credential by the account's kind.
@@ -1475,7 +1544,8 @@ async fn pairing_start(
             }
             // No row is written until the confirm, so a held id is refused here. A create that lands in between
             // meets the store's constraint at the confirm instead.
-            match state.store.account(&new_account.id) {
+            let read = new_account.id.clone();
+            match on_store(&state, move |state| state.store.account(&read)).await {
                 Ok(None) => {}
                 Ok(Some(_)) => return failure(StatusCode::CONFLICT, accounts::DUPLICATE_ID),
                 Err(error) => return store_failure(error),
@@ -1745,185 +1815,209 @@ async fn pairing_confirm(
         }
         return pairing_failure(error);
     }
-    let conflict = |state: &AdminState, message: &'static str| {
-        let _ = state.pairing.fail(&id, &caller.session_id, message, now);
-        state.vault.discard(&id, now);
-        failure(StatusCode::CONFLICT, message)
-    };
-    let unstored = |state: &AdminState, error: StoreError| {
-        let _ = state
-            .pairing
-            .fail(&id, &caller.session_id, "storage failure", now);
-        state.vault.discard(&id, now);
-        store_failure(error)
-    };
-    // AES-GCM cannot tell a blob sealed under another storage key from a damaged one, so both answer this, and the
-    // operator's way out of either is Disconnect, which deletes the blob.
-    let sealed = |state: &AdminState, label: &str| {
-        let message = format!(
-            "{label} holds a credential sealed under another storage key, so disconnect it before pairing again"
-        );
-        let _ = state.pairing.fail(&id, &caller.session_id, &message, now);
-        state.vault.discard(&id, now);
-        failure_with_code(StatusCode::CONFLICT, "sealed_under_another_key", &message)
-    };
+    // Kept for the answer to a hop the runtime could not run, which answers as a failed write of the closure does.
+    let (session, owner) = (id.clone(), caller.session_id.clone());
+    // One call from the vault's take to the session's close, so a client that leaves during the hop cuts neither a
+    // step behind a write nor a refusal's drop of the pending bundle.
+    let confirmed = on_store(&state, move |state| {
+        let conflict = |state: &AdminState, message: &'static str| {
+            let _ = state.pairing.fail(&id, &caller.session_id, message, now);
+            state.vault.discard(&id, now);
+            failure(StatusCode::CONFLICT, message)
+        };
+        let unstored = |state: &AdminState, error: StoreError| {
+            let _ = state
+                .pairing
+                .fail(&id, &caller.session_id, "storage failure", now);
+            state.vault.discard(&id, now);
+            store_failure(error)
+        };
+        // AES-GCM cannot tell a blob sealed under another storage key from a damaged one, so both answer this, and
+        // the operator's way out of either is Disconnect, which deletes the blob.
+        let sealed = |state: &AdminState, label: &str| {
+            let message = format!(
+                "{label} holds a credential sealed under another storage key, so disconnect it before pairing again"
+            );
+            let _ = state.pairing.fail(&id, &caller.session_id, &message, now);
+            state.vault.discard(&id, now);
+            failure_with_code(StatusCode::CONFLICT, "sealed_under_another_key", &message)
+        };
 
-    let Some(pending) = state.vault.take_exchange(&id, now) else {
-        return conflict(&state, "pairing session has no exchanged credential");
-    };
-    let identity = Identity {
-        account_uuid: pending.identity.account_uuid.clone(),
-        email: pending.identity.email.clone(),
-        organization_uuid: pending.identity.organization_uuid.clone(),
-    };
-    let (row, created) = match pending.new_account {
-        Some(new_account) => {
-            let row = AccountRow {
-                id: new_account.id,
-                kind: AccountKind::Oauth,
-                label: new_account.label,
-                enabled: true,
-                identity: Some(identity),
-                lifecycle_generation: 1,
-                incarnation: 1,
-                revision: 1,
-                state: AccountState::Ready,
-                state_cause: StateCause::Paired,
-            };
-            // One transaction for the row, its identity, its credential and its profile: a confirm that cannot
-            // write the row stores no credential, and one that cannot write the credential leaves no row.
-            if let Err(error) = state.store.create_paired_account(
-                &row,
-                &pending.bundle,
+        let Some(pending) = state.vault.take_exchange(&id, now) else {
+            return Ok(Err(conflict(
+                state,
+                "pairing session has no exchanged credential",
+            )));
+        };
+        let identity = Identity {
+            account_uuid: pending.identity.account_uuid.clone(),
+            email: pending.identity.email.clone(),
+            organization_uuid: pending.identity.organization_uuid.clone(),
+        };
+        let (row, created) = match pending.new_account {
+            Some(new_account) => {
+                let row = AccountRow {
+                    id: new_account.id,
+                    kind: AccountKind::Oauth,
+                    label: new_account.label,
+                    enabled: true,
+                    identity: Some(identity),
+                    lifecycle_generation: 1,
+                    incarnation: 1,
+                    revision: 1,
+                    state: AccountState::Ready,
+                    state_cause: StateCause::Paired,
+                };
+                // One transaction for the row, its identity, its credential and its profile: a confirm that cannot
+                // write the row stores no credential, and one that cannot write the credential leaves no row.
+                if let Err(error) = state.store.create_paired_account(
+                    &row,
+                    &pending.bundle,
+                    &pending.profile.raw.to_string(),
+                    &pending.profile.subscription,
+                    now,
+                    accounts::ACTOR,
+                ) {
+                    return Ok(Err(match error {
+                        StoreError::IdentityTaken => conflict(
+                            state,
+                            "that upstream account is already paired to another slot",
+                        ),
+                        // The start's read found no row and a create landed since, so the row standing under the
+                        // id belongs to that create, untouched and without a credential.
+                        StoreError::IdTaken(_) => conflict(state, accounts::DUPLICATE_ID),
+                        other => unstored(state, other),
+                    }));
+                }
+                (row, true)
+            }
+            None => {
+                let row = match account(state, &pending.account_id) {
+                    Ok(row) => row,
+                    Err(refusal) => {
+                        let _ = state.pairing.fail(
+                            &id,
+                            &caller.session_id,
+                            "account unavailable",
+                            now,
+                        );
+                        return Ok(Err(refusal));
+                    }
+                };
+                // The binding to the upstream account is permanent: `bump_lifecycle` clears credentials but never
+                // the binding, so a slot stays with the upstream account it was first paired to, and its
+                // organization follows the upstream's answers. Moving a slot elsewhere means deleting it.
+                if row
+                    .identity
+                    .as_ref()
+                    .is_some_and(|bound| bound.account_uuid != pending.identity.account_uuid)
+                {
+                    return Ok(Err(conflict(
+                        state,
+                        "this slot is already paired to a different upstream account",
+                    )));
+                }
+                if row.identity.is_none() {
+                    // The store's unique index over the bound account uuid is what refuses the second slot. A scan
+                    // here would have to read every row and could still lose to a confirmation landing between the
+                    // read and the write.
+                    match state.store.set_identity(&row.id, &identity) {
+                        Ok(()) => {}
+                        Err(StoreError::IdentityTaken) => {
+                            return Ok(Err(conflict(
+                                state,
+                                "that upstream account is already paired to another slot",
+                            )))
+                        }
+                        Err(error) => return Ok(Err(unstored(state, error))),
+                    }
+                }
+                let expected = match state.store.credentials(&row.id) {
+                    Ok(current) => current.map(|bundle| bundle.generation),
+                    Err(StoreError::Crypto) => return Ok(Err(sealed(state, &row.label))),
+                    Err(error) => return Ok(Err(unstored(state, error))),
+                };
+                // The lifecycle carried from the exchange, not `row`'s own read: the store's fence is the one that
+                // counts, and it has to be checked against what the pairing started from, not against a read this
+                // same request just took, or a disconnect that landed before this call would pass its own fresh
+                // state back to itself.
+                if let Err(error) = state.store.commit_pairing(
+                    &row.id,
+                    row.incarnation,
+                    pending.lifecycle_generation,
+                    expected,
+                    &pending.bundle,
+                ) {
+                    return Ok(Err(match error {
+                        StoreError::Disconnected => {
+                            conflict(state, "the account was disconnected while pairing")
+                        }
+                        StoreError::Stale => conflict(
+                            state,
+                            "the credential changed while pairing, so start the pairing again",
+                        ),
+                        // A bundle without a refresh token opens the row it replaces to carry that token forward.
+                        StoreError::Crypto => sealed(state, &row.label),
+                        other => unstored(state, other),
+                    }));
+                }
+                (row, false)
+            }
+        };
+        // Dropped at the commit, so a refusal past it leaves no cache serving the replaced bundle.
+        state.drop_credential_caches(&row.id);
+        // A row born paired took its profile and state in the create's transaction.
+        if !created {
+            // Stored now rather than left to the poll, so a freshly paired account shows its plan and start at
+            // once instead of waiting out the next interval. A failure here is not the confirm's to fail, since the
+            // poll rewrites the row regardless.
+            if let Err(error) = state.store.set_profile(
+                &row.id,
                 &pending.profile.raw.to_string(),
                 &pending.profile.subscription,
-                now,
-                accounts::ACTOR,
             ) {
-                return match error {
-                    StoreError::IdentityTaken => conflict(
-                        &state,
-                        "that upstream account is already paired to another slot",
-                    ),
-                    // The start's read found no row and a create landed since, so the row standing under the id
-                    // belongs to that create, untouched and without a credential.
-                    StoreError::IdTaken(_) => conflict(&state, accounts::DUPLICATE_ID),
-                    other => unstored(&state, other),
-                };
+                tracing::warn!(account = %row.id, %error, "the profile could not be stored after pairing");
             }
-            (row, true)
-        }
-        None => {
-            let row = match account(&state, &pending.account_id) {
-                Ok(row) => row,
-                Err(refusal) => {
-                    let _ = state
-                        .pairing
-                        .fail(&id, &caller.session_id, "account unavailable", now);
-                    return refusal;
-                }
-            };
-            // The binding to the upstream account is permanent: `bump_lifecycle` clears credentials but never the
-            // binding, so a slot stays with the upstream account it was first paired to, and its organization follows
-            // the upstream's answers. Moving a slot elsewhere means deleting it.
-            if row
-                .identity
-                .as_ref()
-                .is_some_and(|bound| bound.account_uuid != pending.identity.account_uuid)
+            if let Err(error) =
+                state
+                    .store
+                    .set_state(&row.id, AccountState::Ready, StateCause::Paired)
             {
-                return conflict(
-                    &state,
-                    "this slot is already paired to a different upstream account",
-                );
+                return Ok(Err(unstored(state, error)));
             }
-            if row.identity.is_none() {
-                // The store's unique index over the bound account uuid is what refuses the second slot. A scan
-                // here would have to read every row and could still lose to a confirmation landing between the
-                // read and the write.
-                match state.store.set_identity(&row.id, &identity) {
-                    Ok(()) => {}
-                    Err(StoreError::IdentityTaken) => {
-                        return conflict(
-                            &state,
-                            "that upstream account is already paired to another slot",
-                        )
-                    }
-                    Err(error) => return unstored(&state, error),
-                }
+        }
+        // The confirmed pairing names the plan its profile holds, so a flag an ended plan left goes with it, published
+        // by the reload below. A profile that still reports no plan keeps the flag, as the poll would set it again.
+        if !created && !phoebis_store::reports_no_plan(&pending.profile.raw) {
+            match state.store.clear_plan_ended(&row.id) {
+                Ok(true) => state.ledger.record(phoebis_ledger::plan_restored(
+                    &row.id,
+                    now,
+                    "pairing",
+                    &pending.profile.raw,
+                )),
+                Ok(false) => {}
+                Err(error) => return Ok(Err(unstored(state, error))),
             }
-            let expected = match state.store.credentials(&row.id) {
-                Ok(current) => current.map(|bundle| bundle.generation),
-                Err(StoreError::Crypto) => return sealed(&state, &row.label),
-                Err(error) => return unstored(&state, error),
-            };
-            // The lifecycle carried from the exchange, not `row`'s own read: the store's fence is the one that
-            // counts, and it has to be checked against what the pairing started from, not against a read this
-            // same request just took, or a disconnect that landed before this call would pass its own fresh
-            // state back to itself.
-            if let Err(error) = state.store.commit_pairing(
-                &row.id,
-                row.incarnation,
-                pending.lifecycle_generation,
-                expected,
-                &pending.bundle,
-            ) {
-                return match error {
-                    StoreError::Disconnected => {
-                        conflict(&state, "the account was disconnected while pairing")
-                    }
-                    StoreError::Stale => conflict(
-                        &state,
-                        "the credential changed while pairing, so start the pairing again",
-                    ),
-                    // A bundle without a refresh token opens the row it replaces to carry that token forward.
-                    StoreError::Crypto => sealed(&state, &row.label),
-                    other => unstored(&state, other),
-                };
-            }
-            (row, false)
+        }
+        // The pairing is over, so the account's one-at-a-time slot is handed back. The credential is already
+        // committed at this point, so a session that refuses to close costs the account nothing beyond the
+        // wait for its own deadline.
+        if let Err(error) = state.pairing.confirm(&id, &caller.session_id, now) {
+            tracing::warn!(%error, "a confirmed pairing session could not be closed");
+        }
+        Ok(Ok((row, created)))
+    })
+    .await;
+    let (row, created) = match confirmed {
+        Ok(Ok(confirmed)) => confirmed,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => {
+            let _ = state.pairing.fail(&session, &owner, "storage failure", now);
+            state.vault.discard(&session, now);
+            return store_failure(error);
         }
     };
-    // Dropped at the commit, so a refusal past it leaves no cache serving the replaced bundle.
-    state.drop_credential_caches(&row.id);
-    // A row born paired took its profile and state in the create's transaction.
-    if !created {
-        // Stored now rather than left to the poll, so a freshly paired account shows its plan and start at once
-        // instead of waiting out the next interval; a failure here is not the confirm's to fail, since the poll
-        // rewrites the row regardless.
-        if let Err(error) = state.store.set_profile(
-            &row.id,
-            &pending.profile.raw.to_string(),
-            &pending.profile.subscription,
-        ) {
-            tracing::warn!(account = %row.id, %error, "the profile could not be stored after pairing");
-        }
-        if let Err(error) = state
-            .store
-            .set_state(&row.id, AccountState::Ready, StateCause::Paired)
-        {
-            return unstored(&state, error);
-        }
-    }
-    // The confirmed pairing names the plan its profile holds, so a flag an ended plan left goes with it, published by
-    // the reload below. A profile that still reports no plan keeps the flag, as the poll would set it again.
-    if !created && !phoebis_store::reports_no_plan(&pending.profile.raw) {
-        match state.store.clear_plan_ended(&row.id) {
-            Ok(true) => state.ledger.record(phoebis_ledger::plan_restored(
-                &row.id,
-                now,
-                "pairing",
-                &pending.profile.raw,
-            )),
-            Ok(false) => {}
-            Err(error) => return unstored(&state, error),
-        }
-    }
-    // The pairing is over, so the account's one-at-a-time slot is handed back. The credential is already
-    // committed at this point, so a session that refuses to close costs the account nothing beyond the
-    // wait for its own deadline.
-    if let Err(error) = state.pairing.confirm(&id, &caller.session_id, now) {
-        tracing::warn!(%error, "a confirmed pairing session could not be closed");
-    }
     let mut response = match reload_or_refuse(&state).await {
         Err(refusal) => refusal,
         Ok(()) => {
@@ -1934,12 +2028,13 @@ async fn pairing_confirm(
             // flight rather than letting it record into the closing channel. A flag the confirm kept pauses the
             // account's usage reads as it pauses the poll's schedule: a reading would land after the flag and take the
             // term-ended row's pair with it.
-            let first_poll = !QuotaPoll::plan_paused(&state.store, &row.id);
+            let first_poll = !plan_paused(&state, &row.id).await;
             if first_poll {
                 let polled = Arc::clone(&state);
                 let account_id = row.id.clone();
                 let handle = tokio::spawn(async move {
-                    match polled.store.account(&account_id) {
+                    let read = account_id.clone();
+                    match on_store(&polled, move |state| state.store.account(&read)).await {
                         Ok(Some(committed)) => {
                             polled
                                 .quota_poll()
@@ -2157,7 +2252,16 @@ async fn system(State(state): State<Arc<AdminState>>) -> Response {
     };
     let keepalive_stats = state.engine.stats();
     let writer = state.router.writer_status();
-    let dead = state.readiness.dead();
+    // A hop the runtime could not run reads as a failed read of the store.
+    let dead = on_store(&state, |state| Ok(state.readiness.dead()))
+        .await
+        .unwrap_or_else(|_| {
+            readiness::dead_of(
+                state.readiness.ledger.is_alive(),
+                state.readiness.router.is_alive(),
+                false,
+            )
+        });
     let dropped_reports = state
         .router
         .dropped_reports()
@@ -2506,7 +2610,7 @@ fn slow_down_view(ctx: &AccountContext, account_id: &str) -> Option<AccountSlowD
 }
 
 pub(crate) async fn account_context(
-    state: &AdminState,
+    state: &Arc<AdminState>,
     rows: &[AccountRow],
     extras: Result<BTreeMap<String, AccountExtras>, StoreError>,
 ) -> AccountContext {
@@ -2514,8 +2618,24 @@ pub(crate) async fn account_context(
     let hour = phoebis_ledger::hour_of(now);
     let (day_start, to) = phoebis_ledger::trailing_day_hours(now);
     let week_start = crate::lifetime::week_start(hour);
-    // The projections ask each member's pool, so the registry is read before the join.
-    let members = state.store.all_pool_members().unwrap_or_default();
+    let holders: Vec<(String, u64)> = rows
+        .iter()
+        .map(|row| (row.id.clone(), row.incarnation))
+        .collect();
+    // The projections ask each member's pool, so the registry is read before the join. A hop the runtime could not
+    // run reads as both reads failing: no member and no credential standing.
+    let (members, standings) = on_store(state, move |state| {
+        let holders: Vec<(&str, u64)> = holders
+            .iter()
+            .map(|(id, incarnation)| (id.as_str(), *incarnation))
+            .collect();
+        Ok((
+            state.store.all_pool_members().unwrap_or_default(),
+            state.store.credential_standings(&holders),
+        ))
+    })
+    .await
+    .unwrap_or_default();
     // The whole read fails on one row that does not decode, so each account then reads its own and that row alone
     // answers no profile and no term.
     let extras = extras.unwrap_or_else(|error| {
@@ -2530,14 +2650,10 @@ pub(crate) async fn account_context(
         );
         BTreeMap::new()
     });
-    let holders: Vec<(&str, u64)> = rows
-        .iter()
-        .map(|row| (row.id.as_str(), row.incarnation))
-        .collect();
     let credentials = rows
         .iter()
         .map(|row| row.id.clone())
-        .zip(state.store.credential_standings(&holders))
+        .zip(standings)
         .collect();
     let ledger = async {
         let old = state
@@ -3074,8 +3190,13 @@ pub(crate) struct Verify {
 
 /// Never a token, in any branch: an account view is the one place a credential could plausibly be shown
 /// and must not be.
-pub(crate) async fn account_json(state: &AdminState, row: &AccountRow) -> Account {
-    let extras = state.store.account_extras_of(&row.id).map(|extras| {
+pub(crate) async fn account_json(state: &Arc<AdminState>, row: &AccountRow) -> Account {
+    let account_id = row.id.clone();
+    let extras = on_store(state, move |state| {
+        state.store.account_extras_of(&account_id)
+    })
+    .await
+    .map(|extras| {
         extras
             .map(|extras| (row.id.clone(), extras))
             .into_iter()
@@ -3087,7 +3208,7 @@ pub(crate) async fn account_json(state: &AdminState, row: &AccountRow) -> Accoun
 
 /// The view over a context the caller already holds, so listing every account asks the router and the
 /// ledger once.
-async fn account_view(state: &AdminState, row: &AccountRow, ctx: &AccountContext) -> Account {
+async fn account_view(state: &Arc<AdminState>, row: &AccountRow, ctx: &AccountContext) -> Account {
     let overage = ctx.overages.get(&row.id);
     let standing = ctx.credentials.get(&row.id);
     let credential = standing.and_then(|s| s.metadata.as_ref().ok()?.as_ref());
@@ -3111,12 +3232,14 @@ async fn account_view(state: &AdminState, row: &AccountRow, ctx: &AccountContext
     let extras = match ctx.extras.get(&row.id) {
         Some(extras) => extras,
         None => {
-            read_extras = state
-                .store
-                .account_extras_of(&row.id)
-                .ok()
-                .flatten()
-                .unwrap_or_default();
+            let account_id = row.id.clone();
+            read_extras = on_store(state, move |state| {
+                state.store.account_extras_of(&account_id)
+            })
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
             &read_extras
         }
     };

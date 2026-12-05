@@ -42,7 +42,7 @@ use phoebis_profile::Profile;
 use phoebis_relay::CatalogService;
 use phoebis_routing::RouterHandle;
 use phoebis_session_engine::Engine;
-use phoebis_store::{NewBundle, Store};
+use phoebis_store::{NewBundle, Store, StoreError};
 use phoebis_transport::control::ControlClient;
 
 pub use guardrails::SAMPLE_PAGE;
@@ -141,6 +141,22 @@ impl AdminState {
             tables: self.tables.clone(),
             usage: self.usage.clone(),
         }
+    }
+}
+
+/// Runs a store call on the blocking pool, so a handler's worker never parks behind the registry's one connection.
+/// A panic of the call resumes on the handler's task, as a call on that task would unwind.
+pub(crate) async fn on_store<T, F>(state: &Arc<AdminState>, call: F) -> Result<T, StoreError>
+where
+    T: Send + 'static,
+    F: FnOnce(&AdminState) -> Result<T, StoreError> + Send + 'static,
+{
+    let state = Arc::clone(state);
+    match tokio::task::spawn_blocking(move || call(&state)).await {
+        Ok(answer) => answer,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        // The runtime cancels a blocking task only at its shutdown, before the task starts.
+        Err(error) => Err(StoreError::Io(std::io::Error::from(error))),
     }
 }
 

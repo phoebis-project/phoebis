@@ -30,7 +30,7 @@ use crate::routes::{
     failure, fence_token, found, parse_object, present, reload_or_no_content, reload_or_refuse,
     stale_edit, store_failure, CreatedId,
 };
-use crate::AdminState;
+use crate::{on_store, AdminState};
 
 pub(crate) const STALE_EDIT: &str =
     "the guardrail changed while it was being edited, so reload and try again";
@@ -577,11 +577,14 @@ pub(crate) fn attachment_refusal(error: StoreError) -> Response {
 }
 
 /// The reload, then the guardrail as the registry holds it after the write, with its attachments.
-async fn publish(state: &AdminState, id: &str, status: StatusCode) -> Response {
+async fn publish(state: &Arc<AdminState>, id: &str, status: StatusCode) -> Response {
     if let Err(refusal) = reload_or_refuse(state).await {
         return refusal;
     }
-    read_back(state, id, status)
+    let id = id.to_string();
+    on_store(state, move |state| Ok(read_back(state, &id, status)))
+        .await
+        .unwrap_or_else(store_failure)
 }
 
 /// The guardrail as the registry holds it, with its attachments, answered under `status`.
@@ -608,15 +611,16 @@ fn read_back(state: &AdminState, id: &str, status: StatusCode) -> Response {
     ),
 )]
 pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
-    match AttachmentIndex::read(&state.store) {
-        Ok((guardrails, index)) => {
+    match on_store(&state, |state| Ok(AttachmentIndex::read(&state.store))).await {
+        Ok(Ok((guardrails, index))) => {
             let guardrails = guardrails
                 .iter()
                 .map(|row| guardrail_json(row, &index))
                 .collect();
             Json(GuardrailList { guardrails }).into_response()
         }
-        Err(response) => response,
+        Ok(Err(response)) => response,
+        Err(error) => store_failure(error),
     }
 }
 
@@ -654,71 +658,86 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
     if RESERVED_IDS.contains(&id.as_str()) {
         return failure(StatusCode::BAD_REQUEST, "id is reserved");
     }
-    if let Ok(Some(_)) = state.store.guardrail(id) {
-        return failure(StatusCode::CONFLICT, DUPLICATE_ID);
-    }
-    let preset = match &input.preset {
-        Some(preset_id) => match Preset::current(phoebis_guardrails::presets(), preset_id) {
-            Some(preset) => Some(preset),
-            None => {
-                return failure(
-                    StatusCode::BAD_REQUEST,
-                    &format!("unknown preset {preset_id}"),
-                )
+    let id = id.clone();
+    let written = {
+        let id = id.clone();
+        on_store(&state, move |state| {
+            if let Ok(Some(_)) = state.store.guardrail(&id) {
+                return Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)));
             }
-        },
-        None => None,
+            let preset = match &input.preset {
+                Some(preset_id) => {
+                    match Preset::current(phoebis_guardrails::presets(), preset_id) {
+                        Some(preset) => Some(preset),
+                        None => {
+                            return Ok(Err(failure(
+                                StatusCode::BAD_REQUEST,
+                                &format!("unknown preset {preset_id}"),
+                            )))
+                        }
+                    }
+                }
+                None => None,
+            };
+            let Some(name) = input.name.as_deref().or(preset.map(|preset| preset.name)) else {
+                return Ok(Err(failure(StatusCode::BAD_REQUEST, "name is required")));
+            };
+            let now = (state.clock)();
+            // The preset's description explains the preset on its own route and can run past the 256 bytes a
+            // guardrail's description holds, so a guardrail from a preset starts with the body's description or
+            // none. The stamp is the preset's whatever the body changed, since it records where the guardrail came
+            // from and `customized` says what changed.
+            let mut row = GuardrailRow {
+                id,
+                name: name.to_string(),
+                description: String::new(),
+                enabled: true,
+                mode: preset.map_or(GuardrailMode::Observe, |preset| preset.suggested_mode),
+                action: GuardrailAction::Block,
+                conditions: Vec::new(),
+                preset: preset.map(|preset| PresetStamp {
+                    id: preset.id.to_string(),
+                    version: preset.version,
+                }),
+                incarnation: 1,
+                created_at: now,
+                updated_at: now,
+            };
+            if let Err(refusal) = apply(&mut row, &input) {
+                return Ok(Err(refusal));
+            }
+            match (&input.conditions, preset) {
+                // The table's own tests check and compile every shipped version, so the preset's conditions stand
+                // as they are.
+                (None, Some(preset)) => row.conditions = preset.conditions.clone(),
+                (views, _) => match validate_conditions(views.as_deref().unwrap_or_default()) {
+                    Ok(conditions) => row.conditions = conditions,
+                    Err(refusal) => return Ok(Err(refusal)),
+                },
+            }
+            if let Err(refusal) = distinct_subjects(&input) {
+                return Ok(Err(refusal));
+            }
+            let pools = input.pools.as_deref().unwrap_or_default();
+            let keys = input.keys.as_deref().unwrap_or_default();
+            // The store takes the incarnation and the stamps inside the insert, so the answer reads the row back.
+            match state.store.insert_guardrail(&row, pools, keys, ACTOR) {
+                Ok(_) => Ok(Ok(())),
+                // The check above reads outside the insert, so a create that lost the race for the id arrives here.
+                Err(StoreError::IdTaken(_)) => Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID))),
+                Err(error) => Ok(Err(attachment_refusal(error))),
+            }
+        })
+        .await
     };
-    let Some(name) = input.name.as_deref().or(preset.map(|preset| preset.name)) else {
-        return failure(StatusCode::BAD_REQUEST, "name is required");
-    };
-    let now = (state.clock)();
-    // The preset's description explains the preset on its own route and can run past the 256 bytes a guardrail's
-    // description holds, so a guardrail from a preset starts with the body's description or none. The stamp is the
-    // preset's whatever the body changed, since it records where the guardrail came from and `customized` says what
-    // changed.
-    let mut row = GuardrailRow {
-        id: id.clone(),
-        name: name.to_string(),
-        description: String::new(),
-        enabled: true,
-        mode: preset.map_or(GuardrailMode::Observe, |preset| preset.suggested_mode),
-        action: GuardrailAction::Block,
-        conditions: Vec::new(),
-        preset: preset.map(|preset| PresetStamp {
-            id: preset.id.to_string(),
-            version: preset.version,
-        }),
-        incarnation: 1,
-        created_at: now,
-        updated_at: now,
-    };
-    if let Err(refusal) = apply(&mut row, &input) {
-        return refusal;
-    }
-    match (&input.conditions, preset) {
-        // The table's own tests check and compile every shipped version, so the preset's conditions stand as they are.
-        (None, Some(preset)) => row.conditions = preset.conditions.clone(),
-        (views, _) => match validate_conditions(views.as_deref().unwrap_or_default()) {
-            Ok(conditions) => row.conditions = conditions,
-            Err(refusal) => return refusal,
-        },
-    }
-    if let Err(refusal) = distinct_subjects(&input) {
-        return refusal;
-    }
-    let pools = input.pools.as_deref().unwrap_or_default();
-    let keys = input.keys.as_deref().unwrap_or_default();
-    // The store takes the incarnation and the stamps inside the insert, so the answer reads the row back.
-    match state.store.insert_guardrail(&row, pools, keys, ACTOR) {
-        Ok(_) => {}
-        // The check above reads outside the insert, so a create that lost the race for the id arrives here.
-        Err(StoreError::IdTaken(_)) => return failure(StatusCode::CONFLICT, DUPLICATE_ID),
-        Err(error) => return attachment_refusal(error),
+    match written {
+        Ok(Ok(())) => {}
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     }
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
-    let mut response = publish(&state, &row.id, StatusCode::CREATED).await;
-    response.extensions_mut().insert(CreatedId(row.id));
+    let mut response = publish(&state, &id, StatusCode::CREATED).await;
+    response.extensions_mut().insert(CreatedId(id));
     response
 }
 
@@ -799,43 +818,54 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
     if !(1..=500).contains(&limit) {
         return failure(StatusCode::BAD_REQUEST, "limit is 1 to 500");
     }
-    let (id, conditions) = match definition {
-        Definition::Saved(id) => match state.store.guardrail(&id) {
-            Ok(Some(row)) => (row.id, row.conditions),
-            Ok(None) => return failure(StatusCode::NOT_FOUND, "no such guardrail"),
-            Err(error) => return store_failure(error),
-        },
-        Definition::Unsaved(views) => match validate_conditions(&views) {
-            Ok(conditions) => ("test".to_string(), conditions),
-            Err(refusal) => return refusal,
-        },
+    let checked = {
+        let subject = subject.clone();
+        on_store(&state, move |state| {
+            let (id, conditions) = match definition {
+                Definition::Saved(id) => match state.store.guardrail(&id) {
+                    Ok(Some(row)) => (row.id, row.conditions),
+                    Ok(None) => {
+                        return Ok(Err(failure(StatusCode::NOT_FOUND, "no such guardrail")))
+                    }
+                    Err(error) => return Ok(Err(store_failure(error))),
+                },
+                Definition::Unsaved(views) => match validate_conditions(&views) {
+                    Ok(conditions) => ("test".to_string(), conditions),
+                    Err(refusal) => return Ok(Err(refusal)),
+                },
+            };
+            // A saved row written under rules this build tightened can fail to compile, and its sentence names the
+            // condition to edit.
+            let compiled = match CompiledGuardrail::compile(
+                &id,
+                &id,
+                GuardrailMode::Observe,
+                GuardrailAction::Block,
+                &conditions,
+            ) {
+                Ok(compiled) => Arc::new(compiled),
+                Err(error) => return Ok(Err(failure(StatusCode::BAD_REQUEST, &error.to_string()))),
+            };
+            let known = match &subject {
+                AttachmentSubject::Key(id) => state.store.api_key(id).map(|key| key.is_some()),
+                AttachmentSubject::Pool(id) => state.store.pool(id).map(|pool| pool.is_some()),
+            };
+            match known {
+                Ok(true) => Ok(Ok(compiled)),
+                Ok(false) => Ok(Err(failure(
+                    StatusCode::NOT_FOUND,
+                    &format!("no such {}", subject.kind().as_str()),
+                ))),
+                Err(error) => Ok(Err(store_failure(error))),
+            }
+        })
+        .await
     };
-    // A saved row written under rules this build tightened can fail to compile, and its sentence names the condition
-    // to edit.
-    let compiled = match CompiledGuardrail::compile(
-        &id,
-        &id,
-        GuardrailMode::Observe,
-        GuardrailAction::Block,
-        &conditions,
-    ) {
-        Ok(compiled) => Arc::new(compiled),
-        Err(error) => return failure(StatusCode::BAD_REQUEST, &error.to_string()),
-    };
-    let known = match &subject {
-        AttachmentSubject::Key(id) => state.store.api_key(id).map(|key| key.is_some()),
-        AttachmentSubject::Pool(id) => state.store.pool(id).map(|pool| pool.is_some()),
-    };
-    match known {
-        Ok(true) => {}
-        Ok(false) => {
-            return failure(
-                StatusCode::NOT_FOUND,
-                &format!("no such {}", subject.kind().as_str()),
-            )
-        }
+    let compiled = match checked {
+        Ok(Ok(compiled)) => compiled,
+        Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
-    }
+    };
     // A definition with no body or message condition reads no body, so its sample asks only whether each body is
     // held and copies none out.
     let reads_body = compiled
@@ -977,7 +1007,11 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
     ),
 )]
 pub(crate) async fn show(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    read_back(&state, &id, StatusCode::OK)
+    on_store(&state, move |state| {
+        Ok(read_back(state, &id, StatusCode::OK))
+    })
+    .await
+    .unwrap_or_else(store_failure)
 }
 
 /// Edit a guardrail.
@@ -1010,65 +1044,82 @@ pub(crate) async fn patch(
         Ok(input) => input,
         Err(response) => return response,
     };
-    let mut row = match found(state.store.guardrail(&id), "guardrail not found") {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let written = {
+        let id = id.clone();
+        on_store(&state, move |state| {
+            let mut row = match found(state.store.guardrail(&id), "guardrail not found") {
+                Ok(row) => row,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            let read_at = match fence_token(
+                input.expected_revision.as_ref(),
+                row.incarnation,
+                row.updated_at,
+                STALE_EDIT,
+            ) {
+                Ok(stamp) => stamp,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            if input.id.is_some() {
+                return Ok(Err(failure(StatusCode::BAD_REQUEST, "id cannot change")));
+            }
+            // The stamp's id never changes here: a guardrail is re-created to come from another preset.
+            if input.preset.is_some() {
+                return Ok(Err(failure(
+                    StatusCode::BAD_REQUEST,
+                    "preset applies on create",
+                )));
+            }
+            if let Some(version) = input.preset_version {
+                let Some(stamp) = row.preset.as_mut() else {
+                    return Ok(Err(failure(
+                        StatusCode::BAD_REQUEST,
+                        "guardrail has no preset",
+                    )));
+                };
+                if Preset::at(&stamp.id, version).is_none() {
+                    return Ok(Err(failure(
+                        StatusCode::BAD_REQUEST,
+                        &format!("preset_version is not a shipped version of {}", stamp.id),
+                    )));
+                }
+                stamp.version = version;
+            }
+            if let Err(refusal) = apply(&mut row, &input) {
+                return Ok(Err(refusal));
+            }
+            if let Some(conditions) = &input.conditions {
+                match validate_conditions(conditions) {
+                    Ok(conditions) => row.conditions = conditions,
+                    Err(refusal) => return Ok(Err(refusal)),
+                }
+            }
+            if let Err(refusal) = distinct_subjects(&input) {
+                return Ok(Err(refusal));
+            }
+            match state.store.update_guardrail(
+                &row,
+                read_at,
+                input.pools.as_deref(),
+                input.keys.as_deref(),
+                ACTOR,
+            ) {
+                Ok(_) => Ok(Ok(())),
+                Err(StoreError::Stale) => Ok(Err(stale_edit(STALE_EDIT))),
+                Err(StoreError::GuardrailNotFound(_)) => {
+                    Ok(Err(failure(StatusCode::NOT_FOUND, "guardrail not found")))
+                }
+                Err(error) => Ok(Err(attachment_refusal(error))),
+            }
+        })
+        .await
     };
-    let read_at = match fence_token(
-        input.expected_revision.as_ref(),
-        row.incarnation,
-        row.updated_at,
-        STALE_EDIT,
-    ) {
-        Ok(stamp) => stamp,
-        Err(refusal) => return refusal,
-    };
-    if input.id.is_some() {
-        return failure(StatusCode::BAD_REQUEST, "id cannot change");
+    match written {
+        Ok(Ok(())) => {}
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     }
-    // The stamp's id never changes here: a guardrail is re-created to come from another preset.
-    if input.preset.is_some() {
-        return failure(StatusCode::BAD_REQUEST, "preset applies on create");
-    }
-    if let Some(version) = input.preset_version {
-        let Some(stamp) = row.preset.as_mut() else {
-            return failure(StatusCode::BAD_REQUEST, "guardrail has no preset");
-        };
-        if Preset::at(&stamp.id, version).is_none() {
-            return failure(
-                StatusCode::BAD_REQUEST,
-                &format!("preset_version is not a shipped version of {}", stamp.id),
-            );
-        }
-        stamp.version = version;
-    }
-    if let Err(refusal) = apply(&mut row, &input) {
-        return refusal;
-    }
-    if let Some(conditions) = &input.conditions {
-        match validate_conditions(conditions) {
-            Ok(conditions) => row.conditions = conditions,
-            Err(refusal) => return refusal,
-        }
-    }
-    if let Err(refusal) = distinct_subjects(&input) {
-        return refusal;
-    }
-    match state.store.update_guardrail(
-        &row,
-        read_at,
-        input.pools.as_deref(),
-        input.keys.as_deref(),
-        ACTOR,
-    ) {
-        Ok(_) => {}
-        Err(StoreError::Stale) => return stale_edit(STALE_EDIT),
-        Err(StoreError::GuardrailNotFound(_)) => {
-            return failure(StatusCode::NOT_FOUND, "guardrail not found")
-        }
-        Err(error) => return attachment_refusal(error),
-    }
-    publish(&state, &row.id, StatusCode::OK).await
+    publish(&state, &id, StatusCode::OK).await
 }
 
 /// Delete a guardrail.
@@ -1089,7 +1140,11 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    match state.store.delete_guardrail(&id, ACTOR) {
+    match on_store(&state, move |state| {
+        state.store.delete_guardrail(&id, ACTOR)
+    })
+    .await
+    {
         Ok(()) => reload_or_no_content(&state).await,
         Err(StoreError::GuardrailNotFound(_)) => {
             failure(StatusCode::NOT_FOUND, "guardrail not found")

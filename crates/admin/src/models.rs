@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 
 use crate::openapi::{ErrorBody, RouterUnavailable, StorageFailure};
 use crate::routes::{api_key, found, router_unavailable, store_failure};
-use crate::AdminState;
+use crate::{on_store, AdminState};
 
 /// The processed rule list a key is judged by, in the order it applies.
 #[derive(serde::Serialize, ToSchema)]
@@ -80,19 +80,28 @@ pub(crate) async fn key_models(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let key = match api_key(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
-    // A key's pool is a foreign key the store enforces (a pool with keys refuses deletion), so a missing pool
-    // here would be the same broken reference a missing key already answers.
-    let pool = match found(state.store.pool(&key.pool_id), "key not found") {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
-    let members = match state.store.pool_members(&pool.id) {
-        Ok(rows) => rows,
-        Err(e) => return store_failure(e),
+    let read = on_store(&state, move |state| {
+        let key = match api_key(state, &id) {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        // A key's pool is a foreign key the store enforces (a pool with keys refuses deletion), so a missing pool
+        // here would be the same broken reference a missing key already answers.
+        let pool = match found(state.store.pool(&key.pool_id), "key not found") {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let members = match state.store.pool_members(&pool.id) {
+            Ok(rows) => rows,
+            Err(e) => return Ok(Err(store_failure(e))),
+        };
+        Ok(Ok((key, pool, members)))
+    })
+    .await;
+    let (key, pool, members) = match read {
+        Ok(Ok(read)) => read,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     let cooldowns = match state.router.cooldowns().await {
         Ok(rows) => rows,

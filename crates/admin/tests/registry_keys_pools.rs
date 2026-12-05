@@ -4157,7 +4157,8 @@ async fn until_parked_or_answered<T>(parked: impl Fn() -> bool, edit: &tokio::ta
     }
 }
 
-// Multi-threaded: the parked edit blocks the worker it runs on until the hold is released.
+// The parked edit blocks a thread of the blocking pool until the hold is released, and the workers serve the requests
+// the case sends meanwhile.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_pool_edits_from_one_read_answer_409_on_the_second() {
     let (app, _up, store, _router) = common::admin_parts().await;
@@ -4345,7 +4346,8 @@ async fn a_pool_edit_with_a_stale_expected_revision_answers_409_and_writes_nothi
     assert_eq!(store.pool("main").unwrap().unwrap().label, "Main");
 }
 
-// Multi-threaded: the parked edit blocks the worker it runs on until the hold is released.
+// The parked edit blocks a thread of the blocking pool until the hold is released, and the workers serve the requests
+// the case sends meanwhile.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stale_pool_edit_answers_404_when_the_pool_is_deleted_while_it_is_saved() {
     let (app, _up, store, _router) = common::admin_parts().await;
@@ -4527,7 +4529,8 @@ async fn a_key_create_with_a_taken_id_answers_409_ahead_of_a_missing_pool() {
     );
 }
 
-// Multi-threaded: the parked edit blocks the worker it runs on until the hold is released.
+// The parked edit blocks a thread of the blocking pool until the hold is released, and the workers serve the requests
+// the case sends meanwhile.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stale_key_edit_answers_404_when_the_key_is_deleted_while_it_is_saved() {
     let (app, _up, store, _router) = common::admin_parts().await;

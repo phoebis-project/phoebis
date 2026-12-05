@@ -32,7 +32,7 @@ use crate::routes::{
 };
 use crate::rules::{parse_rules, RuleInput};
 use crate::sessions::{agent_line, BurnPricing, SessionMark};
-use crate::AdminState;
+use crate::{on_store, AdminState};
 
 const DUPLICATE_ID: &str = "a pool with this id exists";
 const STALE_EDIT: &str = "the pool changed while it was being edited, so reload and try again";
@@ -687,33 +687,42 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
     if let Err(refusal) = check_slug(id) {
         return refusal;
     }
-    if let Ok(Some(_)) = state.store.pool(id) {
-        return failure(StatusCode::CONFLICT, DUPLICATE_ID);
-    }
-    let mut row = PoolRow {
-        // Stored whole, so the create's change row names each member of the policy the pool starts with.
-        keepalive_json: serde_json::to_string(&KeepalivePolicy::default())
-            .unwrap_or_else(|_| "{}".into()),
-        ..PoolRow::new(id)
+    let id = id.clone();
+    let written = on_store(&state, move |state| {
+        if let Ok(Some(_)) = state.store.pool(&id) {
+            return Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)));
+        }
+        let mut row = PoolRow {
+            // Stored whole, so the create's change row names each member of the policy the pool starts with.
+            keepalive_json: serde_json::to_string(&KeepalivePolicy::default())
+                .unwrap_or_else(|_| "{}".into()),
+            ..PoolRow::new(&id)
+        };
+        if let Err(refusal) = apply(state, &mut row, &input) {
+            return Ok(Err(refusal));
+        }
+        let writes = match input.members.as_deref().map(member_writes).transpose() {
+            Ok(writes) => writes,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        match state
+            .store
+            .insert_pool_with_members(&row, writes.as_deref(), ACTOR)
+        {
+            // The store takes the incarnation inside the insert, so the answer serializes the row it wrote.
+            Ok(written) => Ok(Ok(written)),
+            // The check above reads outside the insert, so a create that lost the race for the id arrives here.
+            Err(StoreError::IdTaken(_)) => Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID))),
+            // The row and its members are one transaction, so a refused member leaves no pool to name.
+            Err(error) => Ok(Err(membership_failure(error))),
+        }
+    })
+    .await;
+    let row = match written {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
-    if let Err(refusal) = apply(&state, &mut row, &input) {
-        return refusal;
-    }
-    let writes = match input.members.as_deref().map(member_writes).transpose() {
-        Ok(writes) => writes,
-        Err(refusal) => return refusal,
-    };
-    match state
-        .store
-        .insert_pool_with_members(&row, writes.as_deref(), ACTOR)
-    {
-        // The store takes the incarnation inside the insert, so the answer serializes the row it wrote.
-        Ok(written) => row = written,
-        // The check above reads outside the insert, so a create that lost the race for the id arrives here.
-        Err(StoreError::IdTaken(_)) => return failure(StatusCode::CONFLICT, DUPLICATE_ID),
-        // The row and its members are one transaction, so a refused member leaves no pool to name.
-        Err(error) => return membership_failure(error),
-    }
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = publish(&state, &row, StatusCode::CREATED).await;
     response.extensions_mut().insert(CreatedId(row.id));
@@ -738,7 +747,7 @@ fn membership_failure(error: StoreError) -> Response {
     }
 }
 
-async fn publish(state: &AdminState, row: &PoolRow, status: StatusCode) -> Response {
+async fn publish(state: &Arc<AdminState>, row: &PoolRow, status: StatusCode) -> Response {
     if let Err(refusal) = reload_or_refuse(state).await {
         return refusal;
     }
@@ -778,51 +787,63 @@ pub(crate) async fn patch(
         Ok(input) => input,
         Err(response) => return response,
     };
-    let mut row = match pool(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let written = on_store(&state, move |state| {
+        let mut row = match pool(state, &id) {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let read_at = match fence_token(
+            input.expected_revision.as_ref(),
+            row.incarnation,
+            row.updated_at,
+            STALE_EDIT,
+        ) {
+            Ok(stamp) => stamp,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        if let Err(refusal) = apply(state, &mut row, &input) {
+            return Ok(Err(refusal));
+        }
+        let writes = match input.members.as_deref().map(member_writes).transpose() {
+            Ok(writes) => writes,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        if let Some(guardrails) = &input.guardrails {
+            if let Err(refusal) = distinct_ids("guardrails", guardrails) {
+                return Ok(Err(refusal));
+            }
+        }
+        match state.store.update_pool_with_members_and_guardrails(
+            &row,
+            read_at,
+            writes.as_deref(),
+            input.guardrails.as_deref(),
+            ACTOR,
+        ) {
+            Ok(at) => row.updated_at = at,
+            Err(StoreError::Stale) => return Ok(Err(stale_edit(STALE_EDIT))),
+            Err(StoreError::PoolNotFound(_)) => {
+                return Ok(Err(failure(StatusCode::NOT_FOUND, "pool not found")))
+            }
+            Err(StoreError::GuardrailNotFound(id)) => {
+                return Ok(Err(failure(
+                    StatusCode::NOT_FOUND,
+                    &format!("guardrail {id} not found"),
+                )))
+            }
+            Err(error @ (StoreError::PoolGuardrailBound(_) | StoreError::KeyGuardrailBound(_))) => {
+                return Ok(Err(attachment_refusal(error)))
+            }
+            Err(error) => return Ok(Err(membership_failure(error))),
+        }
+        Ok(Ok(row))
+    })
+    .await;
+    let row = match written {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
-    let read_at = match fence_token(
-        input.expected_revision.as_ref(),
-        row.incarnation,
-        row.updated_at,
-        STALE_EDIT,
-    ) {
-        Ok(stamp) => stamp,
-        Err(refusal) => return refusal,
-    };
-    if let Err(refusal) = apply(&state, &mut row, &input) {
-        return refusal;
-    }
-    let writes = match input.members.as_deref().map(member_writes).transpose() {
-        Ok(writes) => writes,
-        Err(refusal) => return refusal,
-    };
-    if let Some(guardrails) = &input.guardrails {
-        if let Err(refusal) = distinct_ids("guardrails", guardrails) {
-            return refusal;
-        }
-    }
-    match state.store.update_pool_with_members_and_guardrails(
-        &row,
-        read_at,
-        writes.as_deref(),
-        input.guardrails.as_deref(),
-        ACTOR,
-    ) {
-        Ok(at) => row.updated_at = at,
-        Err(StoreError::Stale) => return stale_edit(STALE_EDIT),
-        Err(StoreError::PoolNotFound(_)) => {
-            return failure(StatusCode::NOT_FOUND, "pool not found")
-        }
-        Err(StoreError::GuardrailNotFound(id)) => {
-            return failure(StatusCode::NOT_FOUND, &format!("guardrail {id} not found"))
-        }
-        Err(error @ (StoreError::PoolGuardrailBound(_) | StoreError::KeyGuardrailBound(_))) => {
-            return attachment_refusal(error)
-        }
-        Err(error) => return membership_failure(error),
-    }
     publish(&state, &row, StatusCode::OK).await
 }
 
@@ -845,7 +866,7 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    match state.store.delete_pool(&id, ACTOR) {
+    match on_store(&state, move |state| state.store.delete_pool(&id, ACTOR)).await {
         Ok(()) => reload_or_no_content(&state).await,
         Err(StoreError::PoolInUse(_)) => failure(StatusCode::CONFLICT, "pool still has keys"),
         Err(StoreError::PoolNotFound(_)) => failure(StatusCode::NOT_FOUND, "pool not found"),
@@ -887,18 +908,27 @@ pub(crate) async fn set_members(
     let Ok(input) = serde_json::from_slice::<MembersInput>(&body) else {
         return failure(StatusCode::BAD_REQUEST, "body must be a JSON object");
     };
-    let mut row = match pool(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let written = on_store(&state, move |state| {
+        let mut row = match pool(state, &id) {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let writes = match member_writes(&input.members) {
+            Ok(writes) => writes,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        match state.store.set_pool_members(&id, &writes, ACTOR) {
+            Ok(at) => row.updated_at = at,
+            Err(error) => return Ok(Err(membership_failure(error))),
+        }
+        Ok(Ok(row))
+    })
+    .await;
+    let row = match written {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
-    let writes = match member_writes(&input.members) {
-        Ok(writes) => writes,
-        Err(refusal) => return refusal,
-    };
-    match state.store.set_pool_members(&id, &writes, ACTOR) {
-        Ok(at) => row.updated_at = at,
-        Err(error) => return membership_failure(error),
-    }
     publish(&state, &row, StatusCode::OK).await
 }
 
@@ -1417,10 +1447,10 @@ pub(crate) struct PoolContext {
 /// of the account list's context. `pool` names the one pool a single-pool answer reads the traffic and the
 /// projections of, and `None` reads them for every pool.
 pub(crate) async fn pool_context(
-    state: &AdminState,
+    state: &Arc<AdminState>,
     pool: Option<&str>,
 ) -> Result<PoolContext, StoreError> {
-    let registry = state.store.load_registry()?;
+    let registry = on_store(state, |state| state.store.load_registry()).await?;
     let guardrails = AttachmentIndex::from_load(&registry);
     let now = (state.clock)();
     let prices = state.pricing.revisions();
@@ -1743,8 +1773,11 @@ pub(crate) async fn traffic(
     Path(id): Path<String>,
     AdminQuery(q): AdminQuery<TrafficQuery>,
 ) -> Response {
-    if let Err(refusal) = pool(&state, &id) {
-        return refusal;
+    let read = id.clone();
+    match on_store(&state, move |state| Ok(pool(state, &read))).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     }
     let now = (state.clock)();
     let (from, to) = match crate::analytics::range_of(q.range.as_deref(), now) {
@@ -1791,8 +1824,11 @@ pub(crate) async fn traffic(
     ),
 )]
 pub(crate) async fn pins(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    if let Err(refusal) = pool(&state, &id) {
-        return refusal;
+    let read = id.clone();
+    match on_store(&state, move |state| Ok(pool(state, &read))).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     }
     let pins_read = async {
         (

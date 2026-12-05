@@ -25,7 +25,7 @@ use crate::routes::{
     parse_object, present, reload_or_no_content, reload_or_refuse, router_unavailable, stale_edit,
     store_failure, AdminQuery, CreatedId,
 };
-use crate::AdminState;
+use crate::{on_store, AdminState};
 
 pub(crate) const ACTOR: &str = "admin";
 
@@ -177,7 +177,8 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         }
         _ => {}
     }
-    if let Ok(Some(_)) = state.store.account(&input.id) {
+    let taken = input.id.clone();
+    if let Ok(Some(_)) = on_store(&state, move |state| state.store.account(&taken)).await {
         return failure(StatusCode::CONFLICT, DUPLICATE_ID);
     }
     let now = (state.clock)();
@@ -203,30 +204,39 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             return refusal;
         }
     }
-    match state
-        .store
-        .create_account(&row, secret.as_ref(), now, ACTOR)
-    {
+    let id = row.id.clone();
+    let written = on_store(&state, move |state| {
+        state
+            .store
+            .create_account(&row, secret.as_ref(), now, ACTOR)?;
+        state.catalog.evict(&row.id);
+        Ok(())
+    })
+    .await;
+    match written {
         Ok(()) => {}
         // The check above is a read, and discovery runs between it and this insert, so a creation that lost a
         // race for the id arrives here.
         Err(StoreError::IdTaken(_)) => return failure(StatusCode::CONFLICT, DUPLICATE_ID),
         Err(error) => return store_failure(error),
     }
-    state.catalog.evict(&row.id);
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = match reload_or_refuse(&state).await {
         Err(refusal) => refusal,
-        Ok(()) => match account(&state, &row.id) {
-            Ok(created) => (
-                StatusCode::CREATED,
-                Json(account_json(&state, &created).await),
-            )
-                .into_response(),
-            Err(refusal) => refusal,
-        },
+        Ok(()) => {
+            let read = id.clone();
+            match on_store(&state, move |state| Ok(account(state, &read))).await {
+                Ok(Ok(created)) => (
+                    StatusCode::CREATED,
+                    Json(account_json(&state, &created).await),
+                )
+                    .into_response(),
+                Ok(Err(refusal)) => refusal,
+                Err(error) => store_failure(error),
+            }
+        }
     };
-    response.extensions_mut().insert(CreatedId(row.id));
+    response.extensions_mut().insert(CreatedId(id));
     response
 }
 
@@ -286,50 +296,71 @@ pub(crate) async fn patch(
     if let Err(refusal) = within_text_bound("label", input.label.as_deref()) {
         return refusal;
     }
-    let row = match account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
-    let sent_token = match fence_revision(input.expected_revision.as_ref()) {
-        Ok(token) => token,
-        Err(refusal) => return refusal,
-    };
-    if row.kind == AccountKind::Oauth && input.secret.is_some() {
-        return failure(
-            StatusCode::BAD_REQUEST,
-            "only an api_key account has a secret",
+    let read = {
+        let id = id.clone();
+        let expected_revision = input.expected_revision.clone();
+        let (keyed, canceled, subscription_ends_at) = (
+            input.secret.is_some(),
+            input.canceled,
+            input.subscription_ends_at,
         );
-    }
-    // Validated against the resulting row, not just the edited field: an end saved earlier and a bare
-    // `canceled: false` today must not leave the end standing without the flag that gates it.
-    let cancellation = if input.canceled.is_some() || input.subscription_ends_at.is_some() {
-        let term = match state.store.subscription_term(&id) {
-            Ok(term) => term.unwrap_or_default(),
-            Err(error) => return store_failure(error),
-        };
-        let (stored_canceled, stored_ends_at) = term.cancellation.stored_pair();
-        let canceled = input.canceled.unwrap_or(stored_canceled);
-        let ends_at = input.subscription_ends_at.unwrap_or(stored_ends_at);
-        if canceled && row.kind == AccountKind::ApiKey {
-            return failure(StatusCode::BAD_REQUEST, "only an oauth account is canceled");
-        }
-        // The stored end alone never trips this: an uncancel drops it below, so only an end this patch itself asked
-        // for can conflict with an uncancel it also asked for.
-        if !canceled && input.subscription_ends_at.flatten().is_some() {
-            return failure(
-                StatusCode::BAD_REQUEST,
-                "subscription_ends_at needs canceled",
-            );
-        }
-        if canceled && ends_at.is_none() {
-            return failure(
-                StatusCode::BAD_REQUEST,
-                "canceled needs subscription_ends_at",
-            );
-        }
-        Some(Cancellation::from_flag(canceled, ends_at))
-    } else {
-        None
+        on_store(&state, move |state| {
+            let row = match account(state, &id) {
+                Ok(row) => row,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            let sent_token = match fence_revision(expected_revision.as_ref()) {
+                Ok(token) => token,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            if row.kind == AccountKind::Oauth && keyed {
+                return Ok(Err(failure(
+                    StatusCode::BAD_REQUEST,
+                    "only an api_key account has a secret",
+                )));
+            }
+            // Validated against the resulting row, not just the edited field: an end saved earlier and a bare
+            // `canceled: false` today must not leave the end standing without the flag that gates it.
+            let cancellation = if canceled.is_some() || subscription_ends_at.is_some() {
+                let term = match state.store.subscription_term(&id) {
+                    Ok(term) => term.unwrap_or_default(),
+                    Err(error) => return Ok(Err(store_failure(error))),
+                };
+                let (stored_canceled, stored_ends_at) = term.cancellation.stored_pair();
+                let canceled = canceled.unwrap_or(stored_canceled);
+                let ends_at = subscription_ends_at.unwrap_or(stored_ends_at);
+                if canceled && row.kind == AccountKind::ApiKey {
+                    return Ok(Err(failure(
+                        StatusCode::BAD_REQUEST,
+                        "only an oauth account is canceled",
+                    )));
+                }
+                // The stored end alone never trips this: an uncancel drops it below, so only an end this patch
+                // itself asked for can conflict with an uncancel it also asked for.
+                if !canceled && subscription_ends_at.flatten().is_some() {
+                    return Ok(Err(failure(
+                        StatusCode::BAD_REQUEST,
+                        "subscription_ends_at needs canceled",
+                    )));
+                }
+                if canceled && ends_at.is_none() {
+                    return Ok(Err(failure(
+                        StatusCode::BAD_REQUEST,
+                        "canceled needs subscription_ends_at",
+                    )));
+                }
+                Some(Cancellation::from_flag(canceled, ends_at))
+            } else {
+                None
+            };
+            Ok(Ok((row, sent_token, cancellation)))
+        })
+        .await
+    };
+    let (row, sent_token, cancellation) = match read {
+        Ok(Ok(read)) => read,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     let label = input.label.as_deref().unwrap_or(&row.label);
     let secret = input.secret.as_deref().map(Secret::new);
@@ -353,39 +384,51 @@ pub(crate) async fn patch(
         if sent_token.is_some_and(|token| !row.answers_edit_token(token)) {
             return stale_edit(STALE_EDIT);
         }
-        // Any token sent matched here, so every field's commit below is fenced on the incarnation and the revision the
-        // route read: an edit built from a stale read, or from an account since deleted and created again under its
-        // id, lands nothing, and a combined edit never fences against its own earlier write.
-        let update = AccountUpdate {
-            id: &id,
-            expected_revision: row.revision,
-            incarnation: row.incarnation,
-            lifecycle_generation: row.lifecycle_generation,
-            label,
-            secret: secret.as_ref(),
-            state: secret
-                .as_ref()
-                .map(|_| (AccountState::Ready, StateCause::Operator)),
-            at: (state.clock)(),
-            actor: ACTOR,
-            enabled: input.enabled,
-            cancellation,
+        let written = {
+            let (id, label, enabled) = (id.clone(), label.to_string(), input.enabled);
+            let (expected_revision, incarnation, lifecycle_generation) =
+                (row.revision, row.incarnation, row.lifecycle_generation);
+            on_store(&state, move |state| {
+                // Any token sent matched here, so every field's commit below is fenced on the incarnation and the
+                // revision the route read: an edit built from a stale read, or from an account since deleted and
+                // created again under its id, lands nothing, and a combined edit never fences against its own
+                // earlier write.
+                let update = AccountUpdate {
+                    id: &id,
+                    expected_revision,
+                    incarnation,
+                    lifecycle_generation,
+                    label: &label,
+                    secret: secret.as_ref(),
+                    state: secret
+                        .as_ref()
+                        .map(|_| (AccountState::Ready, StateCause::Operator)),
+                    at: (state.clock)(),
+                    actor: ACTOR,
+                    enabled,
+                    cancellation,
+                };
+                state.store.commit_account_update(&update)?;
+                if secret.is_some() {
+                    state.catalog.evict(&id);
+                }
+                Ok(())
+            })
+            .await
         };
-        match state.store.commit_account_update(&update) {
+        match written {
             Ok(()) => {}
             Err(StoreError::Stale) => return stale_edit(STALE_EDIT),
             Err(error) => return account_write_failure(error),
-        }
-        if secret.is_some() {
-            state.catalog.evict(&id);
         }
     }
     if let Err(refusal) = reload_or_refuse(&state).await {
         return refusal;
     }
-    match account(&state, &id) {
-        Ok(row) => Json(account_json(&state, &row).await).into_response(),
-        Err(refusal) => refusal,
+    match on_store(&state, move |state| Ok(account(state, &id))).await {
+        Ok(Ok(row)) => Json(account_json(&state, &row).await).into_response(),
+        Ok(Err(refusal)) => refusal,
+        Err(error) => store_failure(error),
     }
 }
 
@@ -407,11 +450,15 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    match state.store.delete_account(&id, ACTOR) {
-        Ok(()) => {}
-        Err(error) => return account_write_failure(error),
+    let written = on_store(&state, move |state| {
+        state.store.delete_account(&id, ACTOR)?;
+        state.forget_account(&id, (state.clock)());
+        Ok(())
+    })
+    .await;
+    if let Err(error) = written {
+        return account_write_failure(error);
     }
-    state.forget_account(&id, (state.clock)());
     reload_or_no_content(&state).await
 }
 
@@ -470,9 +517,10 @@ pub(crate) async fn catalog(
     Path(id): Path<String>,
     AdminQuery(q): AdminQuery<CatalogQuery>,
 ) -> Response {
-    let row = match account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
+    let row = match on_store(&state, move |state| Ok(account(state, &id))).await {
+        Ok(Ok(row)) => row,
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     };
     let refresh = q.refresh.as_deref() == Some("1");
     let fetched = if refresh {
@@ -522,8 +570,11 @@ pub(crate) async fn clear_cooldown(
     State(state): State<Arc<AdminState>>,
     Path((id, scope)): Path<(String, String)>,
 ) -> Response {
-    if let Err(refusal) = account(&state, &id) {
-        return refusal;
+    let read = id.clone();
+    match on_store(&state, move |state| Ok(account(state, &read))).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     }
     let Some(scope) = CooldownScope::parse(&scope) else {
         return failure(
@@ -557,23 +608,31 @@ pub(crate) async fn clear_funding(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let row = match account(&state, &id) {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
-    if row.state != AccountState::FundingRequired {
-        return failure(
-            StatusCode::CONFLICT,
-            "the account is not waiting on funding",
-        );
+    let written = on_store(&state, move |state| {
+        let row = match account(state, &id) {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        if row.state != AccountState::FundingRequired {
+            return Ok(Err(failure(
+                StatusCode::CONFLICT,
+                "the account is not waiting on funding",
+            )));
+        }
+        if let Err(error) = state
+            .store
+            .set_state(&id, AccountState::Ready, StateCause::Operator)
+        {
+            return Ok(Err(store_failure(error)));
+        }
+        Ok(Ok(()))
+    })
+    .await;
+    match written {
+        Ok(Ok(())) => reload_or_no_content(&state).await,
+        Ok(Err(refusal)) => refusal,
+        Err(error) => store_failure(error),
     }
-    if let Err(error) = state
-        .store
-        .set_state(&id, AccountState::Ready, StateCause::Operator)
-    {
-        return store_failure(error);
-    }
-    reload_or_no_content(&state).await
 }
 
 /// `GET /admin/accounts/{id}/quota`'s query.
@@ -646,8 +705,11 @@ pub(crate) async fn quota(
     Path(id): Path<String>,
     AdminQuery(q): AdminQuery<QuotaQuery>,
 ) -> Response {
-    if let Err(refusal) = account(&state, &id) {
-        return refusal;
+    let read = id.clone();
+    match on_store(&state, move |state| Ok(account(state, &read))).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(refusal)) => return refusal,
+        Err(error) => return store_failure(error),
     }
     let now = (state.clock)();
     let (from, to) = match crate::analytics::range_of(Some(q.range.as_deref().unwrap_or("7d")), now)

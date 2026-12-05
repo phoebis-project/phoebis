@@ -15,6 +15,10 @@ use subtle::ConstantTimeEq;
 // neither the sessions nor the failure counter can be trusted afterwards.
 const LOCK_POISONED: &str = "admin sessions mutex poisoned by a prior panic";
 
+// A poisoned epoch lock means a prior panic happened between the store's bump and the key's assignment, so the key in
+// memory may no longer follow the epoch the store holds.
+const EPOCH_LOCK_POISONED: &str = "admin session epoch write mutex poisoned by a prior panic";
+
 /// Failures tolerated inside `THROTTLE_WINDOW_MS` before every login is refused. Low on purpose: the
 /// secret is long enough that a legitimate operator does not mistype it five times in a minute, and an
 /// attacker gets five guesses per minute against the whole process.
@@ -86,6 +90,8 @@ pub struct Sessions {
     /// Keys the digests the login and the bearer compare, drawn per process: the compare needs equal lengths, not a
     /// secret key.
     compare_key: [u8; 32],
+    /// Orders the persistent logouts' bumps of the store's epoch and the key derived from each.
+    epoch_write: Mutex<()>,
     /// The admin secret's digest under `compare_key`, taken once since neither changes for the life of the sessions.
     expected: [u8; 32],
     idle: Duration,
@@ -110,6 +116,7 @@ impl Sessions {
         Ok(Sessions {
             absolute,
             compare_key,
+            epoch_write: Mutex::new(()),
             expected,
             idle,
             secret,
@@ -220,10 +227,11 @@ impl Sessions {
 
     /// Ends every persistent token of the install: the store's epoch moves on and the key is derived again.
     pub fn logout_persistent(&self) -> Result<(), StoreError> {
-        // The bump and the derivation under one lock, so two logouts leave the key on the epoch the store holds.
-        let mut state = self.state.lock().expect(LOCK_POISONED);
+        // The bump and the derivation under a lock of their own, so two logouts leave the key on the epoch that the
+        // store holds, and a cookie check, which takes the state's lock, never waits behind the store's write.
+        let _writing = self.epoch_write.lock().expect(EPOCH_LOCK_POISONED);
         let epoch = self.store.bump_admin_session_epoch()?;
-        state.token_key = token_key(&self.secret, epoch);
+        self.state.lock().expect(LOCK_POISONED).token_key = token_key(&self.secret, epoch);
         Ok(())
     }
 }
