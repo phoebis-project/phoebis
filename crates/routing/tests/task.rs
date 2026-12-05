@@ -8980,7 +8980,6 @@ async fn a_fast_renewal_lands_in_the_pins_fast_usage_and_lets_both_copies_of_its
         .report(renewal(standard, 62_000, input(1_000), false, 300_000))
         .await;
     let pins = handle.pins().await.unwrap();
-    let fast_burns = handle.fast_burns().await.unwrap();
     // The pool's burn average is 600 s, and the fast fold lands 60 s after the standard one, so the row's 600 tokens
     // over 600 s keep e^-0.1 of their rate of 1.
     let window = 600.0_f64;
@@ -8992,7 +8991,7 @@ async fn a_fast_renewal_lands_in_the_pins_fast_usage_and_lets_both_copies_of_its
         s1.burn,
         s1.burn_banded
     );
-    let fast = fast_burns[&s1.key()];
+    let fast = s1.burn_fast;
     assert!(
         (fast.input - 1_000.0 / window).abs() < 1e-9,
         "the thousand fast tokens land in the pin's fast usage, unweighed: {fast:?}"
@@ -9010,8 +9009,9 @@ async fn a_fast_renewal_lands_in_the_pins_fast_usage_and_lets_both_copies_of_its
         (1_000.0 / window, 1_000.0 / window),
         "a standard renewal folds its tokens unweighed into both copies"
     );
-    assert!(
-        !fast_burns.contains_key(&s2.key()),
+    assert_eq!(
+        s2.burn_fast,
+        PinBurn::default(),
         "and leaves no fast usage behind"
     );
 }
@@ -9048,7 +9048,13 @@ async fn a_fast_renewal_is_written_with_the_pin_and_a_restart_reads_its_fast_usa
     };
     let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
     assert_eq!(
-        handle.fast_burns().await.unwrap().get(&key).copied(),
+        handle
+            .pins()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|p| p.key() == key)
+            .map(|p| p.burn_fast),
         Some(saved),
         "a restart reads the pin's fast usage as saved"
     );
@@ -9541,13 +9547,7 @@ async fn s1_pin(handle: &RouterHandle) -> PinRow {
 /// Session "s1"'s pin and its fast usage as the task holds them after the last fold.
 async fn pin_and_fast_usage(handle: &RouterHandle) -> (PinRow, PinBurn) {
     let pin = s1_pin(handle).await;
-    let fast = handle
-        .fast_burns()
-        .await
-        .unwrap()
-        .get(&pin.key())
-        .copied()
-        .unwrap_or_default();
+    let fast = pin.burn_fast;
     (pin, fast)
 }
 

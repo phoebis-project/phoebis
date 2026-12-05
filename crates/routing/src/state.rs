@@ -2099,17 +2099,6 @@ impl RoutingState {
         }
     }
 
-    /// Every pin with fast usage, by key. The fast-mode tests probe the copy through it and no production path reads
-    /// it, so it is compiled under `test` and the `debug-hooks` feature alone.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    pub fn fast_burns(&self) -> HashMap<PinKey, PinBurn> {
-        self.pins
-            .iter()
-            .filter(|(_, p)| p.burn_fast != PinBurn::default())
-            .map(|(key, p)| (key.clone(), p.burn_fast))
-            .collect()
-    }
-
     /// Records that a selection or a completion renewed the pin under the key since its placement.
     pub(crate) fn mark_renewed(&mut self, key: &PinKey) {
         let key = self.canonical_key(key);
@@ -5217,13 +5206,20 @@ mod tests {
             ..pin.key()
         };
         assert_eq!(
-            state.fast_burns().into_iter().collect::<Vec<_>>(),
+            state
+                .pins()
+                .into_iter()
+                .map(|p| (p.key(), p.burn_fast))
+                .collect::<Vec<_>>(),
             vec![(dated.clone(), fast)],
             "the rekey carries the fast usage to the dated id"
         );
         state.remove_pin(&dated);
         assert!(
-            state.fast_burns().is_empty(),
+            !state
+                .pins()
+                .iter()
+                .any(|p| p.burn_fast != PinBurn::default()),
             "the fast usage leaves with the pin"
         );
     }

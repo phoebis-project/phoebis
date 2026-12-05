@@ -3358,14 +3358,7 @@ async fn a_fast_answers_renewal_folds_its_usage_into_the_fast_copy_and_leaves_bo
             .find(|p| p.burn_at.is_some())
     })
     .await;
-    let fast = h
-        .router
-        .fast_burns()
-        .await
-        .unwrap()
-        .get(&pin.key())
-        .copied()
-        .unwrap_or_default();
+    let fast = pin.burn_fast;
     assert!(
         fast.input > 0.0 && fast.output > 0.0,
         "the answer's usage folds into the pin's fast copy, saved on the row beside its plan copies: {fast:?}"

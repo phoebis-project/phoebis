@@ -1300,10 +1300,6 @@ enum Command {
     Cooldowns {
         reply: oneshot::Sender<Vec<CooldownRow>>,
     },
-    #[cfg(any(test, feature = "debug-hooks"))]
-    FastBurns {
-        reply: oneshot::Sender<HashMap<PinKey, PinBurn>>,
-    },
     FundingRetries {
         reply: oneshot::Sender<Vec<(String, i64)>>,
     },
@@ -2030,13 +2026,6 @@ impl RouterHandle {
         let pool_id = pool_id.to_string();
         self.ask(|reply| Command::Projections { pool_id, reply })
             .await
-    }
-    /// Each pin's fast usage by key, the row's own copy, for a test or a debug hook that reads a pin's burn apart
-    /// from its row. A pin without fast usage has no entry. The fast-mode tests probe the copy through it and no
-    /// production path reads it, so it is compiled under `test` and the `debug-hooks` feature alone.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    pub async fn fast_burns(&self) -> Result<HashMap<PinKey, PinBurn>, RouterGone> {
-        self.ask(|reply| Command::FastBurns { reply }).await
     }
     /// The live pins counted per pool by the loop itself, sorted by pool: the metrics scrape reads the counts
     /// rather than a copy of the pin table.
@@ -4056,10 +4045,6 @@ impl Task {
                     (self.clock)(),
                     fallback_ms,
                 ));
-            }
-            #[cfg(any(test, feature = "debug-hooks"))]
-            Command::FastBurns { reply } => {
-                let _ = reply.send(self.state.fast_burns());
             }
             Command::PinsByPool { reply } => {
                 let snapshot = self.snapshot();
