@@ -171,7 +171,11 @@ fn registry_from_before_the_canary(registry: &Path, key: &StorageKey) {
             },
         )
         .unwrap();
-    store.debug_drop_canary().unwrap();
+    drop(store);
+    rusqlite::Connection::open(registry)
+        .unwrap()
+        .execute("DELETE FROM meta WHERE key = 'storage_key_canary'", [])
+        .unwrap();
 }
 
 #[test]

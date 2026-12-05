@@ -941,17 +941,6 @@ impl Store {
         )?;
         Ok(())
     }
-
-    /// Test support: drops the canary row, the shape of a registry sealed before the canary existed.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    #[doc(hidden)]
-    pub fn debug_drop_canary(&self) -> Result<(), StoreError> {
-        self.conn
-            .lock()
-            .expect(LOCK_POISONED)
-            .execute("DELETE FROM meta WHERE key = 'storage_key_canary'", [])?;
-        Ok(())
-    }
 }
 
 /// Fails the call once a test armed `flag`, disarming it.
@@ -1587,6 +1576,16 @@ mod tests {
             .unwrap();
     }
 
+    /// Drops the canary row, the shape of a registry sealed before the canary existed.
+    fn drop_canary(store: &Store) {
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM meta WHERE key = 'storage_key_canary'", [])
+            .unwrap();
+    }
+
     #[test]
     fn the_admin_session_epoch_reads_zero_on_a_new_registry_and_a_bump_holds_across_a_reopen() {
         let dir = tempfile::tempdir().unwrap();
@@ -1635,7 +1634,7 @@ mod tests {
         let key = StorageKey::generate();
         let store = Store::open(&db, &key, wall()).unwrap();
         with_a_credential(&store);
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         assert_eq!(canary_of(&store), None);
         drop(store);
         match Store::open(&db, &StorageKey::generate(), wall()) {
@@ -1698,7 +1697,7 @@ mod tests {
         store
             .set_api_key_secret("vendor", &Secret::new("sk-ant-test-not-a-key"))
             .unwrap();
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         drop(store);
         assert_the_sealed_rows_prove_the_key(&db, &key);
     }
@@ -1729,7 +1728,7 @@ mod tests {
                 ..EngineBatch::default()
             })
             .unwrap();
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         drop(store);
         assert_the_sealed_rows_prove_the_key(&db, &key);
     }
@@ -1749,7 +1748,7 @@ mod tests {
         store
             .set_api_key_secret("vendor", &Secret::new("sk-ant-test-not-a-key"))
             .unwrap();
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         drop(store);
         assert_the_sealed_rows_prove_the_key(&db, &key);
 
@@ -1758,7 +1757,7 @@ mod tests {
         let store = Store::open(&only_corrupt, &key, wall()).unwrap();
         with_a_credential(&store);
         corrupt_credentials(&store, "a");
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         drop(store);
         match Store::read_canary(&only_corrupt, &key) {
             Err(StoreError::KeyMismatch { path }) => assert_eq!(path, only_corrupt),
@@ -1780,7 +1779,7 @@ mod tests {
         with_a_credential_on(&store, "a");
         with_a_credential_on(&store, "b");
         corrupt_credentials(&store, "a");
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         drop(store);
         assert_the_sealed_rows_prove_the_key(&db, &key);
 
@@ -1790,7 +1789,7 @@ mod tests {
         with_a_credential_on(&store, "b");
         corrupt_credentials(&store, "a");
         corrupt_credentials(&store, "b");
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         drop(store);
         match Store::read_canary(&all_corrupt, &key) {
             Err(StoreError::KeyMismatch { path }) => assert_eq!(path, all_corrupt),
@@ -1857,12 +1856,12 @@ mod tests {
             .unwrap();
         let unsealed = dir.path().join("unsealed.sqlite");
         let store = Store::open(&unsealed, &key, wall()).unwrap();
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         drop(store);
         let legacy = dir.path().join("legacy.sqlite");
         let store = Store::open(&legacy, &key, wall()).unwrap();
         with_a_credential(&store);
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         drop(store);
         let sealed = dir.path().join("sealed.sqlite");
         drop(Store::open(&sealed, &key, wall()).unwrap());
@@ -1938,7 +1937,7 @@ mod tests {
         store
             .set_api_key_secret("vendor", &Secret::new("sk-ant-test-not-a-key"))
             .unwrap();
-        store.debug_drop_canary().unwrap();
+        drop_canary(&store);
         // Dropped first, since the recovery's open takes the process lock the store holds.
         drop(store);
         let mut recovery = Store::open_for_recovery(&db).unwrap();
@@ -1967,10 +1966,7 @@ mod tests {
         assert_eq!(recovery.key_matches(&key).unwrap(), KeyMatch::Matches);
         assert_eq!(recovery.key_matches(&other).unwrap(), KeyMatch::Differs);
         drop(recovery);
-        Store::open(&db, &key, wall())
-            .unwrap()
-            .debug_drop_canary()
-            .unwrap();
+        drop_canary(&Store::open(&db, &key, wall()).unwrap());
         let recovery = Store::open_for_recovery(&db).unwrap();
         assert_eq!(recovery.key_matches(&other).unwrap(), KeyMatch::Differs);
     }

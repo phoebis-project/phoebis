@@ -295,6 +295,15 @@ fn set_schema_marker(registry: &Path, version: u32) {
         .unwrap();
 }
 
+/// Drops the registry's canary row through a connection of the case's own, the shape of a registry sealed before the
+/// canary existed.
+fn drop_canary(registry: &Path) {
+    rusqlite::Connection::open(registry)
+        .unwrap()
+        .execute("DELETE FROM meta WHERE key = 'storage_key_canary'", [])
+        .unwrap();
+}
+
 #[test]
 fn the_recovery_refuses_a_registry_another_process_holds_with_the_lock_line_and_writes_no_key() {
     let dir = tempfile::tempdir().unwrap();
@@ -346,10 +355,7 @@ fn a_key_file_that_opens_the_rows_of_a_registry_without_a_canary_seals_one_witho
     let config = config_file(dir.path());
     let old = key(OLD_KEY);
     let seeded = seed(&registry(dir.path()), &old);
-    Store::open(&registry(dir.path()), &old, wall())
-        .unwrap()
-        .debug_drop_canary()
-        .unwrap();
+    drop_canary(&registry(dir.path()));
     std::fs::write(key_file(dir.path()), OLD_KEY).unwrap();
     let out = recover_key(&config, &[], b"");
     assert_eq!(out.status.code(), Some(0), "{}", printed(&out));
@@ -998,8 +1004,8 @@ fn a_registry_without_a_canary_whose_one_readable_row_follows_32_unreadable_ones
             .commit_credentials(&id, 1, 1, None, None, &bundle())
             .unwrap();
     }
-    store.debug_drop_canary().unwrap();
     drop(store);
+    drop_canary(&registry(dir.path()));
     rusqlite::Connection::open(registry(dir.path()))
         .unwrap()
         .execute(
@@ -1059,8 +1065,8 @@ fn a_registry_whose_only_sealed_rows_are_recipe_bodies_is_judged_by_them() {
             ..EngineBatch::default()
         })
         .unwrap();
-    store.debug_drop_canary().unwrap();
     drop(store);
+    drop_canary(&registry(dir.path()));
     std::fs::write(key_file(dir.path()), OLD_KEY).unwrap();
     let out = recover_key(&config, &["--yes"], b"");
     assert_eq!(out.status.code(), Some(0), "{}", printed(&out));
