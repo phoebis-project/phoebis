@@ -4,8 +4,9 @@ use boring::ssl::SslConnector;
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 
 use crate::control::{address, send_upgrade, Resolver, StreamFailure, UpgradeAnswer};
 use crate::request::RawRequest;
@@ -70,10 +71,23 @@ impl Pool {
 
     pub fn checkin(&self, key: PoolKey, conn: Conn) {
         let mut idle = self.idle.lock().unwrap();
-        let v = idle.entry(key).or_default();
-        if v.len() < self.max_idle {
-            v.push((conn, Instant::now()));
+        // Each list, not the checked one alone: a key that no later call reaches, a removed account's among them,
+        // would hold its sockets to the end of the process.
+        idle.retain(|_, list| {
+            list.retain(|(_, at)| at.elapsed() < self.ttl);
+            !list.is_empty()
+        });
+        if idle.get(&key).map_or(0, Vec::len) < self.max_idle {
+            idle.entry(key).or_default().push((conn, Instant::now()));
         }
+    }
+
+    /// Takes each idle list of the account out of the map. Dropping the lists closes their sockets.
+    pub fn forget_account(&self, account_id: &str) {
+        self.idle
+            .lock()
+            .unwrap()
+            .retain(|key, _| key.account_id != account_id);
     }
 
     /// `send_upgrade` over the pool's connector. The connection enters no idle list.

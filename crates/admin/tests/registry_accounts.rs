@@ -2621,3 +2621,65 @@ async fn listing_one_more_account_takes_the_store_no_more_often() {
         "the list takes the store the same number of times for three accounts as for two"
     );
 }
+
+#[tokio::test]
+async fn the_removal_of_an_account_closes_the_accounts_idle_connection() {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let parts = common::admin_parts_full().await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    post(&parts.app, "/admin/pools", r#"{"id":"main","label":"Main","strategy":"priority","members":[{"account_id":"direct","priority":0}]}"#, Some(&cookie)).await;
+    parts.router.reload().await.unwrap();
+    let secret = common::created_key_secret(
+        &parts.app,
+        &cookie,
+        r#"{"id":"desktop","label":"Desktop","pool_id":"main"}"#,
+    )
+    .await;
+    parts.up.add_credential_rule(
+        common::API_KEY,
+        "/v1/messages",
+        Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"id":"m","type":"message","content":[],"usage":{"input_tokens":10,"output_tokens":10}}"#.to_vec(),
+        },
+    );
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/v1/messages")
+        .header("x-api-key", &secret)
+        .header("content-type", "application/json")
+        .header("user-agent", "claude-cli/2.1.269 (external, sdk-cli)")
+        .header("x-claude-code-session-id", "s1")
+        .header("x-claude-code-agent-id", "main")
+        .header("x-claude-code-request-class", "main")
+        .body(axum::body::Body::from(
+            r#"{"model":"claude-sonnet-4-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}],"metadata":{"user_id":"{\"device_id\":\"test-device\",\"account_uuid\":\"\",\"session_id\":\"s1\"}"}}"#,
+        ))
+        .unwrap();
+    let answer = phoebis_relay::router(parts.relay.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 200);
+    let _ = answer.into_body().collect().await.unwrap();
+    let connection = parts
+        .up
+        .requests()
+        .into_iter()
+        .find(|request| request.line.starts_with("POST /v1/messages"))
+        .expect("the request reached the upstream")
+        .connection;
+
+    assert_eq!(
+        delete(&parts.app, "/admin/accounts/direct", Some(&cookie))
+            .await
+            .status(),
+        204
+    );
+    fake_upstream::wait_for(Duration::from_secs(5), || {
+        (!parts.up.is_open(connection)).then_some(())
+    })
+    .await;
+}

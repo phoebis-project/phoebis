@@ -1,4 +1,5 @@
-use fake_upstream::FakeUpstream;
+use boring::ssl::SslConnector;
+use fake_upstream::{wait_for, FakeUpstream};
 use phoebis_profile::claude_code_2_1_310_linux_x64;
 use phoebis_transport::control::{ResolveFuture, Resolver};
 use phoebis_transport::pool::{Pool, PoolKey};
@@ -12,6 +13,13 @@ const HOST: &str = "api.anthropic.com";
 
 fn resolving_to(addr: SocketAddr) -> Resolver {
     Arc::new(move |_: &str| Box::pin(async move { Some(addr) }) as ResolveFuture)
+}
+
+fn connector(up: &FakeUpstream) -> SslConnector {
+    let profile = claude_code_2_1_310_linux_x64();
+    let mut builder = connector_builder(profile, Plane::Inference).unwrap();
+    trust_extra_ca(&mut builder, up.ca_pem()).unwrap();
+    builder.build()
 }
 
 #[tokio::test]
@@ -82,6 +90,113 @@ async fn an_idle_connection_serves_a_host_that_stopped_resolving() {
     let (conn, reused) = pool.checkout(&key).await.unwrap();
     assert!(reused, "the idle connection served the host");
     drop(conn);
+
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_list_full_of_expired_entries_takes_a_fresh_check_in() {
+    let up = FakeUpstream::start(vec![]).await;
+    let key = PoolKey {
+        account_id: "acct".into(),
+        host: HOST.into(),
+    };
+    let pool = Pool::new(
+        connector(&up),
+        resolving_to(up.addr()),
+        1,
+        Duration::from_secs(60),
+    );
+    let (first, _) = pool.checkout(&key).await.unwrap();
+    let (second, _) = pool.checkout(&key).await.unwrap();
+
+    tokio::time::pause();
+    pool.checkin(key.clone(), first);
+    tokio::time::advance(Duration::from_secs(61)).await;
+    pool.checkin(key.clone(), second);
+    tokio::time::resume();
+
+    let (conn, reused) = pool.checkout(&key).await.unwrap();
+    assert!(reused, "the fresh check-in took the expired entry's place");
+    assert_eq!(
+        up.connections(),
+        2,
+        "the checkout opened no third connection"
+    );
+    drop(conn);
+
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_removed_accounts_list_leaves_the_pool_and_another_accounts_stays() {
+    let up = FakeUpstream::start(vec![]).await;
+    let removed = PoolKey {
+        account_id: "removed".into(),
+        host: HOST.into(),
+    };
+    let other = PoolKey {
+        account_id: "other".into(),
+        host: HOST.into(),
+    };
+    let pool = Pool::new(
+        connector(&up),
+        resolving_to(up.addr()),
+        4,
+        Duration::from_secs(60),
+    );
+    let (conn, _) = pool.checkout(&removed).await.unwrap();
+    pool.checkin(removed.clone(), conn);
+    let (conn, _) = pool.checkout(&other).await.unwrap();
+    pool.checkin(other.clone(), conn);
+
+    pool.forget_account("removed");
+
+    let (_, reused) = pool.checkout(&removed).await.unwrap();
+    assert!(!reused, "the removed account's connection left the pool");
+    let (_, reused) = pool.checkout(&other).await.unwrap();
+    assert!(reused, "the other account's connection stayed");
+
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_removed_accounts_socket_checked_in_late_closes_at_the_next_check_in_past_its_ttl() {
+    let up = FakeUpstream::start(vec![]).await;
+    let removed = PoolKey {
+        account_id: "removed".into(),
+        host: HOST.into(),
+    };
+    let other = PoolKey {
+        account_id: "other".into(),
+        host: HOST.into(),
+    };
+    let pool = Pool::new(
+        connector(&up),
+        resolving_to(up.addr()),
+        4,
+        Duration::from_secs(60),
+    );
+    let (late, _) = pool.checkout(&removed).await.unwrap();
+    let (conn, _) = pool.checkout(&other).await.unwrap();
+    // The fake counts a connection behind its TLS accept, so a late count would read as the fall below.
+    wait_for(Duration::from_secs(5), || {
+        (up.open_connections() == 2).then_some(())
+    })
+    .await;
+
+    pool.forget_account("removed");
+    // A response that ended behind the removal hands its socket back after the forget.
+    pool.checkin(removed, late);
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    pool.checkin(other, conn);
+    tokio::time::resume();
+
+    wait_for(Duration::from_secs(5), || {
+        (up.open_connections() == 1).then_some(())
+    })
+    .await;
 
     up.shutdown().await;
 }

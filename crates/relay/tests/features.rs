@@ -1755,6 +1755,35 @@ async fn a_caller_that_leaves_mid_stream_ends_the_upstream_read_and_its_connecti
 }
 
 #[tokio::test]
+async fn a_feature_answer_of_status_204_hands_its_connection_to_the_next_call() {
+    let up = fake(vec![]).await;
+    let connectors = connector_host_fake(vec![Rule {
+        path_prefix: "/v1/mcp/x".into(),
+        respond: Respond::Json {
+            status: 204,
+            headers: vec![],
+            body: vec![],
+        },
+    }])
+    .await;
+    let h = connectors_harness(&up, &connectors).await;
+    let listener = feature_listener(&h).await;
+    for _ in 0..2 {
+        let (status, headers, _) = listener
+            .send(CONNECTOR_HOST, &keyed_post("/v1/mcp/x", CONNECTOR_HOST))
+            .await;
+        assert_eq!(status, 204, "{headers:?}");
+    }
+    assert_eq!(
+        connectors.connections(),
+        1,
+        "the second call took the first call's connection"
+    );
+    up.shutdown().await;
+    connectors.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_body_past_the_free_byte_budget_is_refused() {
     let up = fake(vec![("/api/frame/", json_200())]).await;
     // A body of 600 bytes fits the size bound and not the budget.

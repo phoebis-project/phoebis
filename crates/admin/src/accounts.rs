@@ -474,6 +474,7 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
+    let removed = id.clone();
     let written = on_store(&state, move |state| {
         state.store.delete_account(&id, ACTOR)?;
         state.forget_account(&id, (state.clock)());
@@ -481,7 +482,11 @@ pub(crate) async fn remove(
     })
     .await;
     match written {
-        Ok(reload) => reload_or_no_content(reload).await,
+        Ok(reload) => {
+            // At the removal alone: a disconnected account keeps its id, and its sockets serve its next sign-in.
+            state.catalog.forget_connections(&removed);
+            reload_or_no_content(reload).await
+        }
         Err(error) => account_write_failure(error),
     }
 }

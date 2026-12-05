@@ -180,8 +180,9 @@ impl Drop for InFlightGuard<'_> {
 }
 
 impl CatalogService {
-    /// `pool` is the catalog's own transport. `router` takes each landed resolution to the routing state, and
-    /// `store.resolutions()` seeds `published` so a restart answers before any fetch lands.
+    /// `pool` is the keep-alive pool that the router builds and hands to the relay too. `router` takes each landed
+    /// resolution to the routing state, and `store.resolutions()` seeds `published` so a restart answers before any
+    /// fetch lands.
     pub fn new(
         store: Arc<Store>,
         manager: Arc<CredentialManager>,
@@ -501,6 +502,12 @@ impl CatalogService {
             .lock()
             .expect(SERVED_REFRESHED_POISONED)
             .remove(account_id);
+    }
+
+    /// Closes the removed account's idle upstream connections. The router hands the catalog the relay's pool, so this
+    /// reaches the idle lists of the model path and of the feature path beside the list fetch's own.
+    pub fn forget_connections(&self, account_id: &str) {
+        self.pool.forget_account(account_id);
     }
 
     /// `evict` without the served-model rate limit: bumps the account's generation and drops its cached

@@ -176,12 +176,14 @@ pub struct BodyReader<R> {
 
 impl<R: AsyncRead + Unpin> BodyReader<R> {
     pub fn new(r: R, leftover: BytesMut, framing: Framing) -> Self {
+        // A body of length 0 ends at its head, so `into_inner` hands the source back to a caller that never polls it.
+        let done = matches!(framing, Framing::ContentLength(0));
         Self {
             r,
             buf: leftover,
             framing,
             chunk_left: None,
-            done: false,
+            done,
         }
     }
 
