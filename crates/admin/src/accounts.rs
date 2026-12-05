@@ -84,7 +84,7 @@ pub(crate) struct PatchAccountInput {
     pub expected_revision: Option<Value>,
 }
 
-/// The longest `label` or `notes` an account or key route accepts, in bytes.
+/// The longest `label` or `notes` an account, key or pool route accepts, in bytes.
 const TEXT_MAX_BYTES: usize = 256;
 
 /// Refuses `value` past `TEXT_MAX_BYTES`, naming `field`, before anything is written.
