@@ -123,11 +123,6 @@ const usdAxis = (values: Iterable<number>) => {
   const label = 7 + 7 * whole + (digits > 0 ? 3.5 + 7 * digits : 0) + (negative ? 4 : 0);
   return { tickFormatter: (v: number) => fmtUsdTick(v, digits), width: Math.max(56, Math.ceil(label) + 8) };
 };
-/** The split as the donut draws it, or null for a group folded from request rows, which carry one total. */
-const knownSplit = (c: AnalyticsGroup['cost']): CostSplit | null =>
-  c.cacheRead === null || c.cacheWrite === null || c.cacheWrite1h === null || c.cacheWrite5m === null || c.thinking === null
-    ? null
-    : { ...c, cacheRead: c.cacheRead, cacheWrite: c.cacheWrite, cacheWrite1h: c.cacheWrite1h, cacheWrite5m: c.cacheWrite5m, thinking: c.thinking };
 
 type NativeRatio = { figures: CostFigure[]; note: string };
 /**
@@ -640,7 +635,7 @@ export function AnalyticsPage() {
   const sourced = (meta: string | undefined): string | undefined => (meta === undefined || sessionId === null ? meta : sentences([meta, SESSION_SOURCE]));
   const nativeRatios = scale === null ? null : nativeRatiosOf(costTotals, week, scale);
   // A session fold has no cost split either, so the donut and the cache cost card read unavailable in a session view.
-  const costSplit = knownSplit(costTotals.cost);
+  const costSplit = costTotals.cost;
   // The routes answer a named account's own-window shares on every group under any grouping, and under the account
   // grouping each account's on its own group. So a row under either reads one account's hint, and the tiles under one
   // named account sum its groups, whose shares add since they share its windows. A group summing several accounts and
@@ -726,7 +721,7 @@ export function AnalyticsPage() {
   const cacheEquivalent = unit === 'native' && cacheSides.equivalent !== undefined;
   const cacheScale = cacheEquivalent ? scale : null;
   const cacheDollars = unit === 'native' ? 'billed' : 'cost';
-  const cacheSplit = unit === 'native' ? knownSplit(costTotals.billed) : costSplit;
+  const cacheSplit = unit === 'native' ? costTotals.billed : costSplit;
   // Absent on a fold and wherever no plan row priced, so the legend reads a dash there.
   const cacheFigure = costTotals.cacheEquivalent ?? undefined;
   // Usage credits alone fund a fast answer, on a subscription account as on an API key.
@@ -986,7 +981,7 @@ export function AnalyticsPage() {
                 title="Write cost vs read cost"
                 subtitle={
                   cacheEquivalent
-                    ? `Share of the chosen week per bucket spent writing the cache and reading it back by the subscription requests${cacheSides.billed === undefined ? '' : `, the billed requests ${usdOrDash(costTotals.billed.cacheWrite)} writing and ${usdOrDash(costTotals.billed.cacheRead)} reading`}`
+                    ? `Share of the chosen week per bucket spent writing the cache and reading it back by the subscription requests${cacheSides.billed === undefined ? '' : `, the billed requests ${usdOrDash(costTotals.billed?.cacheWrite ?? null)} writing and ${usdOrDash(costTotals.billed?.cacheRead ?? null)} reading`}`
                     : `USD per bucket spent writing the cache and reading it back, ${UNIT_SPLIT[unit === 'native' ? 'usd' : dollars]}`
                 }
                 loading={cacheEquivalent ? figureLoading : costLoading}
@@ -998,8 +993,8 @@ export function AnalyticsPage() {
                         { color: ink.series[2], label: 'Read cost', value: equivalentOrDash(cacheFigure?.read, week, cacheScale) },
                       ]
                     : [
-                        { color: ink.series[3], label: 'Write cost', value: usdOrDash(costTotals[cacheDollars].cacheWrite) },
-                        { color: ink.series[2], label: 'Read cost', value: usdOrDash(costTotals[cacheDollars].cacheRead) },
+                        { color: ink.series[3], label: 'Write cost', value: usdOrDash(costTotals[cacheDollars]?.cacheWrite ?? null) },
+                        { color: ink.series[2], label: 'Read cost', value: usdOrDash(costTotals[cacheDollars]?.cacheRead ?? null) },
                       ]
                 }
               >
@@ -1023,12 +1018,12 @@ export function AnalyticsPage() {
                   <BarChart data={costBuckets} margin={CHART_MARGIN} {...PAIRED_BAR_GAPS}>
                     <CartesianGrid vertical={false} stroke={ink.grid} />
                     <XAxis {...axis} />
-                    <YAxis {...usdAxis(costBuckets.flatMap((b) => [b[cacheDollars].cacheWrite ?? 0, b[cacheDollars].cacheRead ?? 0]))} tickLine={false} axisLine={false} />
+                    <YAxis {...usdAxis(costBuckets.flatMap((b) => [b[cacheDollars]?.cacheWrite ?? 0, b[cacheDollars]?.cacheRead ?? 0]))} tickLine={false} axisLine={false} />
                     <Tooltip
                       cursor={{ fill: ink.grid, opacity: 0.6 }}
                       content={timeTip<Bucket>((p) => [
-                        { color: ink.series[3], label: 'write cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars].cacheWrite) },
-                        { color: ink.series[2], label: 'read cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars].cacheRead) },
+                        { color: ink.series[3], label: 'write cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars]?.cacheWrite ?? null) },
+                        { color: ink.series[2], label: 'read cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars]?.cacheRead ?? null) },
                       ])}
                     />
                     {cacheSplit !== null && <Bar dataKey={`${cacheDollars}.cacheWrite`} fill={ink.series[3]} maxBarSize={12} {...TIME_BAR} />}
@@ -1119,12 +1114,12 @@ export function AnalyticsPage() {
                   // $0.00 would read as a cost of nothing, so a ratio with a zero count to divide by draws the dash.
                   const perRequest = per(g.costUsd, g.requests, 1);
                   const perThousand = per(g.costUsd, g.tokens.output, 1000);
-                  const output = g.cost.thinking === null ? null : plainOutputOf({ output: g.cost.output, thinking: g.cost.thinking });
+                  const output = g.cost === null ? null : plainOutputOf({ output: g.cost.output, thinking: g.cost.thinking });
                   return {
                     key: g.key,
                     label: g.label,
-                    cells: [fmtInt(g.requests), fmtUsd(g.costUsd), fmtUsd(g.cost.input), usdOrDash(g.cost.cacheRead), usdOrDash(g.cost.cacheWrite5m), usdOrDash(g.cost.cacheWrite1h), usdOrDash(g.cost.thinking), usdOrDash(output), usdOrDash(perRequest), usdOrDash(perThousand)],
-                    figures: { cache_read: g.cost.cacheRead, cache_write_1h: g.cost.cacheWrite1h, cache_write_5m: g.cost.cacheWrite5m, cost: g.costUsd, input: g.cost.input, output, per_1k_output: perThousand, per_request: perRequest, requests: g.requests, thinking: g.cost.thinking },
+                    cells: [fmtInt(g.requests), fmtUsd(g.costUsd), usdOrDash(g.cost?.input ?? null), usdOrDash(g.cost?.cacheRead ?? null), usdOrDash(g.cost?.cacheWrite5m ?? null), usdOrDash(g.cost?.cacheWrite1h ?? null), usdOrDash(g.cost?.thinking ?? null), usdOrDash(output), usdOrDash(perRequest), usdOrDash(perThousand)],
+                    figures: { cache_read: g.cost?.cacheRead ?? null, cache_write_1h: g.cost?.cacheWrite1h ?? null, cache_write_5m: g.cost?.cacheWrite5m ?? null, cost: g.costUsd, input: g.cost?.input ?? null, output, per_1k_output: perThousand, per_request: perRequest, requests: g.requests, thinking: g.cost?.thinking ?? null },
                   };
                 })}
               />
@@ -1979,11 +1974,11 @@ function CacheByModel({ failure, funded, groups, loading, reading, unit }: { fai
       // Null where no plan row priced, which reads a dash on the plan side.
       const priced = g.cacheEquivalent;
       const cell = (side: 'read' | 'write', billed: number | null) => nativeCell(nativeCellOf(sides.equivalent === undefined ? undefined : (priced?.[side] ?? null), sides.billed === undefined ? undefined : billed, week, factor));
-      return [cell('read', g.billed.cacheRead), cell('write', g.billed.cacheWrite)];
+      return [cell('read', g.billed?.cacheRead ?? null), cell('write', g.billed?.cacheWrite ?? null)];
     }
     // A model the side has no row of spent nothing on that side.
     const side = unit === 'all' ? g : (funded.get(g.key) ?? null);
-    return side === null ? [fmtUsd(0), fmtUsd(0)] : [usdOrDash(side.cost.cacheRead), usdOrDash(side.cost.cacheWrite)];
+    return side === null ? [fmtUsd(0), fmtUsd(0)] : [usdOrDash(side.cost?.cacheRead ?? null), usdOrDash(side.cost?.cacheWrite ?? null)];
   };
   // A dollar position reads no scale.
   const factor = unit === 'native' ? weekFactor : 1;
@@ -2103,7 +2098,7 @@ function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost' 
 function NativeSplit({ totals, week, weekFactor }: { totals: AnalyticsGroup; week: WeekPosition; weekFactor: number }) {
   const sides = sidesOf(totals);
   const split = sides.equivalent === undefined || sides.equivalent === null ? null : totals.equivalentSplit;
-  const billed = sides.billed === undefined ? null : knownSplit(totals.billed);
+  const billed = sides.billed === undefined ? null : totals.billed;
   const rings = [
     ...(split === null ? [] : [<CostDonut key="subscription" cost={split} center={(v) => fmtShare(v * weekFactor)} figureTitle={(v) => fmtWeek(v * weekFactor, week)} format={(v) => weekShort(v * weekFactor, week)} label="subscription" />]),
     ...(billed === null ? [] : [<CostDonut key="billed" cost={billed} label="billed" />]),

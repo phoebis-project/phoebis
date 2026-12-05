@@ -1800,9 +1800,8 @@ export interface MemberBudget {
 /** One group of one bucket or of the whole range, as the analytics routes sum it. */
 export interface AnalyticsGroup {
   attempts: number;
-  /** The dollars of the billed rows alone by token kind, the cache costs and the thinking share null on a fold as
-   *  `cost`'s are. */
-  billed: AnalyticsGroup['cost'];
+  /** The dollars of the billed rows alone by token kind, null on a fold as `cost` is. */
+  billed: CostSplit | null;
   billedUsd: number;
   /** The plan rows' cache reads and writes in the Pro-week figure, null as `costEquivalent` is and on a fold, whose
    *  rows carry one total. */
@@ -1819,8 +1818,8 @@ export interface AnalyticsGroup {
   /** The requests a client left before their answer ended, counted in `requests` and in neither `failed` nor `errors`,
    *  since a client that hangs up is no fault of the route. */
   clientCanceled: number;
-  /** The cache costs and the thinking share are null on a group folded from request rows, which carry one total. */
-  cost: { [K in keyof CostSplit]: K extends 'input' | 'output' ? number : number | null };
+  /** Null on a group folded from request rows, which carry one total and no split. */
+  cost: CostSplit | null;
   /**
    * The plan rows as the Pro-week figure, whatever tier served them, under every grouping: null where a plan-funded
    * row with tokens priced nothing, a model without a weight, and 0 for a group with no plan-funded row.

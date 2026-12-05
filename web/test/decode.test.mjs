@@ -2415,9 +2415,7 @@ test('a session fold marks what request rows cannot supply and a sum carries the
   const route = d.decodeAnalyticsGroup({ ...fixture('analytics_breakdown').rows[0], probe_cost_usd: 0.25, wasted_probe_usd: 0.125, wasted_probes: 1 });
   assert.equal(route.fromRequests, undefined, 'a route group carries every figure');
   const mixed = d.sumGroups([route, folded]);
-  assert.equal(mixed.cost.cacheRead, null, 'a null source makes the sum unavailable, never NaN');
-  assert.equal(mixed.cost.cacheWrite, null);
-  assert.equal(mixed.cost.thinking, null, 'a fold in the sum leaves its thinking share unknown');
+  assert.equal(mixed.cost, null, "a fold's cost split reads null, so the sum's split reads null whole");
   assert.equal(mixed.keptWarm, null);
   assert.equal(mixed.fromRequests, true);
   assert.equal(mixed.costUsd, route.costUsd + folded.costUsd, 'the figures the rows do carry still sum');
@@ -2427,7 +2425,7 @@ test('a session fold marks what request rows cannot supply and a sum carries the
   assert.equal(routeOnly.keptWarm.requests, route.keptWarm.requests * 2);
   assert.equal(routeOnly.fromRequests, undefined);
   const [bucket] = d.foldRequests(rows, 3_600_000, rows[rows.length - 1].at, rows[0].at);
-  assert.ok(bucket.groups.every((g) => g.fromRequests === true && g.cost.cacheRead === null), 'every folded bucket marks the same gaps');
+  assert.ok(bucket.groups.every((g) => g.fromRequests === true && g.cost === null), 'every folded bucket marks the same gaps');
 });
 
 test("a sum of groups adds the Pro-week figures, the billed side and the plan counts, and carries a fold's gaps", () => {
@@ -2447,8 +2445,7 @@ test("a sum of groups adds the Pro-week figures, the billed side and the plan co
   close(routeOnly.billedUsd, a.billedUsd + b.billedUsd, 'billedUsd');
   assert.deepEqual([routeOnly.planRequests, routeOnly.planOutputTokens], [a.planRequests + b.planRequests, a.planOutputTokens + b.planOutputTokens], 'the plan counts sum');
   const mixed = d.sumGroups([a, b, folded]);
-  assert.deepEqual([mixed.billed.cacheRead, mixed.billed.cacheWrite], [null, null], "a fold's unknown cache halves leave the billed halves unknown");
-  close(mixed.billed.input, a.billed.input + b.billed.input + folded.billed.input, 'billed.input with the fold');
+  assert.equal(mixed.billed, null, "a fold's billed split reads null, so the sum's billed split reads null whole");
   assert.deepEqual([mixed.equivalentSplit, mixed.cacheEquivalent, mixed.probeEquivalent], [null, null, null], 'a fold carries one total and no probe, so the split, the cache and the probe figures are unknown');
   close(mixed.billedUsd, a.billedUsd + b.billedUsd + folded.billedUsd, 'billedUsd with the fold');
   close(mixed.costEquivalent, a.costEquivalent + b.costEquivalent + folded.costEquivalent, 'costEquivalent with the fold');
