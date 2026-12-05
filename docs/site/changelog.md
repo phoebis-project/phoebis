@@ -197,6 +197,11 @@ the first release, 0.1.0.
 - A re-paired account and an account deleted and created again under its id start with no refresh backoff. The releases
   0.1.0 and 0.2.0 kept the backoff that a failed refresh of the earlier credential armed, so a refresh that a `401`
   forced for the new credential sent no token request until that backoff ended, at most 15 minutes later.
+- The router writes a line at `warn` each time its read of the registry changes, the refresh outcomes or the accounts
+  for the Routing log's events fails, with the read's name and a running count of the failed reads. The releases 0.1.0
+  and 0.2.0 skipped such a read with no line, so while the registry could not be read the Routing log listed none of the
+  registry changes, refresh outcomes and account state changes that it reads from the registry until a read passed
+  again, and no line named the failed reads.
 
 ## 0.2.0
 

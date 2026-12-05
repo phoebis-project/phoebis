@@ -11,7 +11,8 @@ use phoebis_oauth::{BackoffEdge, Claim, Clock, PollFault};
 use phoebis_relay::CatalogChange;
 use phoebis_routing::{term, CreditsState, RouterEvent, RouterHandle};
 use phoebis_store::{
-    AccountRow, AccountState, CooldownScope, PinKey, ResolvedAttempt, Settled, StateCause, Store,
+    AccountRow, AccountState, CooldownScope, PinKey, RegistryChange, ResolvedAttempt, Settled,
+    StateCause, Store, StoreError,
 };
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
@@ -907,6 +908,57 @@ fn refresh_detail(
     })
 }
 
+/// One tick's reads of the registry, each with its rows or the store's error, and each resolved attempt with its
+/// detail.
+struct TickReads {
+    changes: Result<Vec<RegistryChange>, StoreError>,
+    attempts: Result<Vec<(ResolvedAttempt, String)>, StoreError>,
+    accounts: Result<Vec<AccountRow>, StoreError>,
+    credential_read_failing: bool,
+}
+
+/// The tick's reads in the order the loop records them, on a blocking thread, so the mirror's worker serves other
+/// tasks rather than wait on the store's one connection.
+fn read_tick(
+    store: &Store,
+    last_change: u64,
+    last_resolved: (i64, u64),
+    mut credential_read_failing: bool,
+) -> TickReads {
+    let changes = store.registry_changes_after(last_change, MIRROR_BATCH);
+    let attempts = store
+        .refresh_attempts_resolved_after(last_resolved.0, last_resolved.1, MIRROR_BATCH)
+        .map(|attempts| {
+            attempts
+                .into_iter()
+                .map(|attempt| {
+                    let detail =
+                        refresh_detail(store, &attempt, &mut credential_read_failing).to_string();
+                    (attempt, detail)
+                })
+                .collect()
+        });
+    let accounts = store.accounts();
+    TickReads {
+        changes,
+        attempts,
+        accounts,
+        credential_read_failing,
+    }
+}
+
+/// Counts a failed read of the tick and logs it under the read's word. The count runs over the three reads for the
+/// mirror's life.
+fn read_failed(failed: &mut u64, read: &'static str, error: &StoreError) {
+    *failed += 1;
+    tracing::warn!(
+        %error,
+        read,
+        failed = *failed,
+        "the ledger's mirror could not read the registry"
+    );
+}
+
 /// Whether the previous run announced this already: the first purge after a start walks every restored reading
 /// and pool member, so a clock reset that passed, or a wind-down that opened, before that run's last row was that
 /// run's to announce. A later purge announces what this run found, whenever its window opened, and a fresh file has
@@ -1006,6 +1058,7 @@ pub fn spawn_event_mirror(
     };
     tokio::spawn(async move {
         let mut credential_read_failing = false;
+        let mut failed_reads = 0;
         let mut tick = tokio::time::interval(poll);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -1040,8 +1093,25 @@ pub fn spawn_event_mirror(
                     Err(RecvError::Closed) => break,
                 },
                 _ = tick.tick() => {
-                    if let Ok(changes) = store.registry_changes_after(last_change, MIRROR_BATCH) {
-                        for change in changes {
+                    let reading = store.clone();
+                    // Awaited inside the arm, so the loop takes no event between a read and its records: an event
+                    // taken before the sweep could hold an account that the read predates, which the sweep would
+                    // write as deleted.
+                    let reads = match tokio::task::spawn_blocking(move || {
+                        read_tick(&reading, last_change, last_resolved, credential_read_failing)
+                    })
+                    .await
+                    {
+                        Ok(reads) => reads,
+                        Err(error) => match error.try_into_panic() {
+                            Ok(panic) => std::panic::resume_unwind(panic),
+                            // The runtime refuses a hop only while it stops.
+                            Err(_) => break,
+                        },
+                    };
+                    credential_read_failing = reads.credential_read_failing;
+                    match reads.changes {
+                        Ok(changes) => for change in changes {
                             last_change = change.id;
                             ledger.record(Record::Event(EventRecord {
                                 at: change.at,
@@ -1060,16 +1130,16 @@ pub fn spawn_event_mirror(
                                 ..Default::default()
                             }));
                         }
+                        Err(error) => read_failed(&mut failed_reads, "registry_changes", &error),
                     }
-                    if let Ok(attempts) = store.refresh_attempts_resolved_after(last_resolved.0, last_resolved.1, MIRROR_BATCH) {
-                        for attempt in attempts {
+                    match reads.attempts {
+                        Ok(attempts) => for (attempt, detail) in attempts {
                             last_resolved = (attempt.resolved_at, attempt.id);
                             let kind = match attempt.settled() {
                                 Settled::Committed | Settled::Paired => REFRESH_SUCCEEDED,
                                 Settled::Uncertain => REFRESH_UNCERTAIN,
                                 Settled::Failed | Settled::Superseded => REFRESH_FAILED,
                             };
-                            let detail = refresh_detail(&store, &attempt, &mut credential_read_failing).to_string();
                             ledger.record(Record::Event(EventRecord {
                                 at: attempt.resolved_at,
                                 kind: kind.into(),
@@ -1078,15 +1148,19 @@ pub fn spawn_event_mirror(
                                 ..Default::default()
                             }));
                         }
+                        Err(error) => read_failed(&mut failed_reads, "refresh_attempts", &error),
                     }
-                    if let Ok(accounts) = store.accounts() {
-                        let now = clock();
-                        let carried: HashSet<String> = accounts.iter().map(|account| account.id.clone()).collect();
-                        for account in accounts {
-                            let observed = Observed::from(&account);
-                            watch.observe(&ledger, account.id, observed, account.state_cause, None, now);
+                    match reads.accounts {
+                        Ok(accounts) => {
+                            let now = clock();
+                            let carried: HashSet<String> = accounts.iter().map(|account| account.id.clone()).collect();
+                            for account in accounts {
+                                let observed = Observed::from(&account);
+                                watch.observe(&ledger, account.id, observed, account.state_cause, None, now);
+                            }
+                            watch.sweep(&ledger, &carried, now);
                         }
-                        watch.sweep(&ledger, &carried, now);
+                        Err(error) => read_failed(&mut failed_reads, "accounts", &error),
                     }
                 }
             }

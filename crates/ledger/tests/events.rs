@@ -433,7 +433,8 @@ async fn a_refresh_row_names_the_expiry_of_the_bundle_its_own_commit_wrote() {
         refresh_expires_at: None,
         scopes: "user:inference".into(),
     };
-    // Two commits before the mirror's next tick: the first one's bundle is gone by the time the tick reads it.
+    // Two commits ahead of this case's first await, so one tick of the mirror reads both: the first one's bundle is
+    // gone by the time that tick reads it.
     let first = open_attempt(&h.store, "a");
     h.store
         .commit_credentials("a", 1, 1, Some(1), Some(first), &bundle(NOW + 3_600_000))
@@ -2661,14 +2662,23 @@ async fn a_newer_watch_observation_drops_a_delayed_older_transition() {
     let up = FakeUpstream::start(vec![]).await;
     let h = harness(&up, &[oauth("a", A, 0)], (0, None), polled_every_50_ms()).await;
     let row = h.store.account("a").unwrap().unwrap();
-    // Both writes land before the mirror runs again, so one tick reads the second.
+    // A tick reads the registry beside this task and can land between two writes made back to back, so the case
+    // waits for each write's row.
     h.store
         .set_state("a", AccountState::FundingRequired, StateCause::Operator)
         .unwrap();
+    let first = [transition("ready", "funding_required", "operator", None)];
+    wait_for_async(Duration::from_secs(5), || async {
+        (account_rows(&h).await == first).then_some(())
+    })
+    .await;
     h.store
         .set_state("a", AccountState::ReauthRequired, StateCause::Operator)
         .unwrap();
-    let expected = [transition("ready", "reauth_required", "operator", None)];
+    let expected = [
+        first[0].clone(),
+        transition("funding_required", "reauth_required", "operator", None),
+    ];
     wait_for_async(Duration::from_secs(5), || async {
         (account_rows(&h).await == expected).then_some(())
     })
@@ -2862,6 +2872,58 @@ async fn a_row_born_ready_by_a_pairing_records_its_transition_from_unpaired() {
     .await;
     stays_for_async(Duration::from_millis(200), || async {
         account_rows(&h).await == expected
+    })
+    .await;
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_tick_whose_accounts_read_fails_logs_a_running_count_and_writes_no_deleted_row() {
+    let up = FakeUpstream::start(vec![]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let (db, _ledger_dir) = common::temp_ledger();
+    let h = harness_on(
+        Arc::new(Store::open(&path, &StorageKey::generate(), wall()).unwrap()),
+        Arc::new(db),
+        &up,
+        &[oauth("a", A, 0)],
+        (0, None),
+        polled_every_50_ms(),
+        false,
+    )
+    .await;
+    let (lines, _sink) = capture_tracing();
+    // A second connection on the store's file takes the table away, so each tick's read of the accounts fails while
+    // its reads of the change log and the refresh attempts still pass.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.busy_timeout(Duration::from_secs(5)).unwrap();
+    conn.execute_batch("ALTER TABLE accounts RENAME TO accounts_gone")
+        .unwrap();
+    let counts = wait_for_async(Duration::from_secs(5), || async {
+        let counts: Vec<String> = lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains(r#"read="accounts""#))
+            .filter_map(|line| {
+                line.split(' ')
+                    .find_map(|field| field.strip_prefix("failed="))
+                    .map(str::to_string)
+            })
+            .collect();
+        (counts.len() >= 2).then(|| counts[..2].to_vec())
+    })
+    .await;
+    assert_eq!(counts, ["1", "2"], "the count runs on across the ticks");
+    conn.execute_batch("ALTER TABLE accounts_gone RENAME TO accounts")
+        .unwrap();
+    h.store
+        .set_state("a", AccountState::ReauthRequired, StateCause::Operator)
+        .unwrap();
+    let expected = [transition("ready", "reauth_required", "operator", None)];
+    wait_for_async(Duration::from_secs(5), || async {
+        (account_rows(&h).await == expected).then_some(())
     })
     .await;
     up.shutdown().await;
