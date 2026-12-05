@@ -2097,7 +2097,7 @@ impl RoutingState {
         {
             self.pins_by_account
                 .get_mut(&replaced.account_id)
-                .expect("a held pin's account holds its key")
+                .expect("a held pin's account has a key set")
                 .remove(&key);
         }
         self.pins_by_account
@@ -2191,7 +2191,7 @@ impl RoutingState {
         let pin = self.pins.remove(key)?;
         self.pins_by_account
             .get_mut(&pin.account_id)
-            .expect("a held pin's account holds its key")
+            .expect("a held pin's account has a key set")
             .remove(key);
         self.renewed.remove(key);
         self.head_marks.remove(key);
