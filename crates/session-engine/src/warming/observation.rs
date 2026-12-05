@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use phoebis_bus::user_agent_of;
 use phoebis_ledger::Band;
 use phoebis_routing::Holder;
+use phoebis_store::PinKey;
 
 use crate::sessions::state::{AgentState, SessionKey, SessionsState, AGENT_HELD};
 use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref, AgentWarming};
@@ -1230,6 +1231,29 @@ impl WarmingState {
             }
         }
         models.into_iter().collect()
+    }
+
+    /// The router's pin key that the gate reads for each live recipe, built from the agent's key id, the session, the
+    /// agent and the recipe's model.
+    pub(crate) fn retained_pin_keys(&self, sessions: &SessionsState) -> Vec<PinKey> {
+        let mut keys = Vec::new();
+        for (key, session) in &sessions.entries {
+            for (agent_id, agent) in &session.agents {
+                if !sessions.live(key, agent_id) {
+                    continue;
+                }
+                let warming = warming_ref(&self.agents, key, agent_id).expect(AGENT_HELD);
+                if warming.current.is_some() {
+                    keys.push(PinKey {
+                        key_id: agent.key_id.clone(),
+                        session_id: key.1.clone(),
+                        agent_id: agent.id.clone(),
+                        model: warming.canonical_model.clone(),
+                    });
+                }
+            }
+        }
+        keys
     }
 
     /// A resolution that landed after a recipe was retained moved the router's pins and model cooldowns to the

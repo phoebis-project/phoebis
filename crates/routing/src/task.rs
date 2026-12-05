@@ -1319,6 +1319,10 @@ enum Command {
     PinsByPool {
         reply: oneshot::Sender<Vec<(String, u64)>>,
     },
+    PinsOf {
+        keys: Vec<PinKey>,
+        reply: oneshot::Sender<Vec<PinRow>>,
+    },
     PinsStanding {
         reply: oneshot::Sender<Vec<PinStanding>>,
     },
@@ -1972,6 +1976,11 @@ impl RouterHandle {
     }
     pub async fn pins(&self) -> Result<Vec<PinRow>, RouterGone> {
         self.ask(|reply| Command::Pins { reply }).await
+    }
+    /// The pins that stand under `keys`, each as the state holds it under the resolved model. A key with no pin answers
+    /// no row.
+    pub async fn pins_of(&self, keys: Vec<PinKey>) -> Result<Vec<PinRow>, RouterGone> {
+        self.ask(|reply| Command::PinsOf { keys, reply }).await
     }
     /// The pins with their standing, the one ask the sessions list makes.
     pub async fn pins_standing(&self) -> Result<Vec<PinStanding>, RouterGone> {
@@ -3912,6 +3921,13 @@ impl Task {
             }
             Command::Pins { reply } => {
                 let _ = reply.send(self.state.pins());
+            }
+            Command::PinsOf { keys, reply } => {
+                let _ = reply.send(
+                    keys.iter()
+                        .filter_map(|key| self.state.pin(key).cloned())
+                        .collect(),
+                );
             }
             Command::PinsStanding { reply } => {
                 let snapshot = self.snapshot();

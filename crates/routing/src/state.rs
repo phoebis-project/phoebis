@@ -1670,6 +1670,9 @@ pub struct RoutingState {
     observations: HashMap<PinKey, Observation>,
     overage: HashMap<String, OverageEvidence>,
     pins: HashMap<PinKey, PinRow>,
+    /// The keys of the pins on each account. Each writer of `pins` keeps it: the load, the insert of a placement or a
+    /// move, `rekey`'s insert and `take_pin`.
+    pins_by_account: HashMap<String, HashSet<PinKey>>,
     /// Each pin's pace by its key, which outlives `take_pin`: a move and a failover's landing write their fresh row
     /// under the same key, and the session's pace does not change with its account. Memory only, so the first request
     /// of a pin after a restart reads none.
@@ -1910,6 +1913,13 @@ impl RoutingState {
                 .or_default()
                 .insert((row.account_a, row.account_b), fact);
         }
+        let mut pins_by_account: HashMap<String, HashSet<PinKey>> = HashMap::new();
+        for pin in &load.pins {
+            pins_by_account
+                .entry(pin.account_id.clone())
+                .or_default()
+                .insert(pin.key());
+        }
         RoutingState {
             accounting_degraded: false,
             affinity: Arc::new(RwLock::new(affinity_map)),
@@ -1967,6 +1977,7 @@ impl RoutingState {
                 })
                 .collect(),
             pins: load.pins.into_iter().map(|p| (p.key(), p)).collect(),
+            pins_by_account,
             pin_paces: HashMap::new(),
             projection_over: HashMap::new(),
             rates: BurnRates::default(),
@@ -2079,7 +2090,21 @@ impl RoutingState {
         let key = pin.key();
         let epoch = pin.epoch;
         let account_id = pin.account_id.clone();
-        let landed = match self.pins.insert(key.clone(), pin) {
+        let replaced = self.pins.insert(key.clone(), pin);
+        if let Some(replaced) = replaced
+            .as_ref()
+            .filter(|replaced| replaced.account_id != account_id)
+        {
+            self.pins_by_account
+                .get_mut(&replaced.account_id)
+                .expect("a held pin's account holds its key")
+                .remove(&key);
+        }
+        self.pins_by_account
+            .entry(account_id.clone())
+            .or_default()
+            .insert(key.clone());
+        let landed = match replaced {
             Some(replaced) if replaced.epoch == epoch => false,
             replaced => {
                 self.renewed.remove(&key);
@@ -2164,6 +2189,10 @@ impl RoutingState {
     /// observation, which the row's first client answer with usage settles.
     fn take_pin(&mut self, key: &PinKey) -> Option<PinRow> {
         let pin = self.pins.remove(key)?;
+        self.pins_by_account
+            .get_mut(&pin.account_id)
+            .expect("a held pin's account holds its key")
+            .remove(key);
         self.renewed.remove(key);
         self.head_marks.remove(key);
         self.observations.remove(key);
@@ -3705,9 +3734,8 @@ impl RoutingState {
         window_ms: i64,
     ) -> (Vec<(PinRow, Option<f64>)>, f64) {
         let mut pins: Vec<(PinRow, Option<f64>)> = self
-            .pins
-            .values()
-            .filter(|p| p.account_id == account_id && keep(p))
+            .account_pins(account_id)
+            .filter(|p| keep(p))
             .map(|p| {
                 // Every type decays by the same factor, so decaying the price equals pricing the decayed rates.
                 // The pin's last prompt selects the set, so a long-prompt pin ranks at the rates it burns, and a
@@ -3963,11 +3991,11 @@ impl RoutingState {
     }
 
     /// Folds `add` over each kept pin's decayed rate at `now` on every plan window its model draws that the account's
-    /// set has, with the pin's entrypoint and whether its model draws a model week, in the pin map's order, so every
-    /// fold over it names the set's windows alone. A priced pin alone reaches `add`. `keep` decides which rows count,
-    /// beside the skip of a row a live booking names, with no idle test: a row idle past the TTL stands until its
-    /// placement replaces it or the purge takes it, and a placement's own reads leave the request's own row out
-    /// through `keep`.
+    /// set has, with the pin's entrypoint and whether its model draws a model week, in the order of the account's key
+    /// set, so every fold over it names the set's windows alone. A priced pin alone reaches `add`. `keep` decides which
+    /// rows count, beside the skip of a row a live booking names, with no idle test: a row idle past the TTL stands
+    /// until its placement replaces it or the purge takes it, and a placement's own reads leave the request's own row
+    /// out through `keep`.
     fn pin_rates<'a>(
         &'a self,
         account_id: &str,
@@ -3985,11 +4013,7 @@ impl RoutingState {
             .live_bookings(account_id)
             .filter_map(|reservation| reservation.pin.as_ref().map(PinKey::parts))
             .collect();
-        for pin in self
-            .pins
-            .values()
-            .filter(|pin| pin.account_id == account_id && keep(pin))
-        {
+        for pin in self.account_pins(account_id).filter(|pin| keep(pin)) {
             if reserved.contains(&pin.key_parts()) {
                 continue;
             }
@@ -4022,6 +4046,19 @@ impl RoutingState {
             .filter(move |reservation| reservation.account_id == account_id)
     }
 
+    /// The rows of `account_id`'s keys in `pins_by_account`, in the set's order.
+    fn account_pins(&self, account_id: &str) -> impl Iterator<Item = &PinRow> {
+        self.pins_by_account
+            .get(account_id)
+            .into_iter()
+            .flatten()
+            .map(|key| {
+                self.pins
+                    .get(key)
+                    .expect("each key of an account's set names a held pin")
+            })
+    }
+
     /// Whether the pin under the key carries a standing mark: `marked_at` set and `marked_on` its current account.
     pub fn shed_marked(&self, key: &PinKey) -> bool {
         self.pin(key).is_some_and(mark_holds)
@@ -4029,11 +4066,7 @@ impl RoutingState {
 
     /// The pins on `account_id` that `keep` admits, in key order.
     pub fn pins_on(&self, account_id: &str, keep: &dyn Fn(&PinRow) -> bool) -> Vec<&PinRow> {
-        let mut pins: Vec<&PinRow> = self
-            .pins
-            .values()
-            .filter(|p| p.account_id == account_id && keep(p))
-            .collect();
+        let mut pins: Vec<&PinRow> = self.account_pins(account_id).filter(|p| keep(p)).collect();
         pins.sort_by(|a, b| a.key_parts().cmp(&b.key_parts()));
         pins
     }
@@ -4290,6 +4323,10 @@ impl RoutingState {
                     lane: relaned(&pin.lane, spelling, dated_id),
                     ..pin
                 };
+                self.pins_by_account
+                    .entry(moved.account_id.clone())
+                    .or_default()
+                    .insert(dated_key.clone());
                 self.pins.insert(dated_key.clone(), moved.clone());
                 rekey.upsert_pins.push(moved);
             }
@@ -7337,6 +7374,69 @@ mod tests {
                 .map(|p| p.model.as_str()),
             Some("m-20260101"),
             "the booking names the pin by its new key"
+        );
+    }
+
+    #[test]
+    fn a_pin_that_leaves_its_account_and_lands_on_another_is_listed_on_the_other_alone() {
+        let (pin, _) = burning("s", 1.0);
+        let mut state = RoutingState::from_load(RoutingLoad {
+            pins: vec![pin.clone()],
+            ..RoutingLoad::default()
+        });
+        state.remove_pin(&pin.key());
+        let landed = PinRow {
+            account_id: "b".into(),
+            epoch: 2,
+            ..pin
+        };
+        state.put_pin(landed.clone());
+        assert!(
+            state.pins_on("a", &|_| true).is_empty(),
+            "the account the pin left lists none"
+        );
+        assert_eq!(state.pins_on("b", &|_| true), vec![&landed]);
+    }
+
+    #[test]
+    fn a_pin_placed_on_another_account_over_its_standing_row_is_listed_on_that_account_alone() {
+        let (pin, _) = burning("s", 1.0);
+        let mut state = RoutingState::from_load(RoutingLoad {
+            pins: vec![pin.clone()],
+            ..RoutingLoad::default()
+        });
+        let landed = PinRow {
+            account_id: "b".into(),
+            epoch: 2,
+            ..pin
+        };
+        state.put_pin(landed.clone());
+        assert!(
+            state.pins_on("a", &|_| true).is_empty(),
+            "the account of the replaced row lists none"
+        );
+        assert_eq!(state.pins_on("b", &|_| true), vec![&landed]);
+    }
+
+    #[test]
+    fn a_pin_that_a_resolution_moves_is_listed_on_its_account_under_the_dated_model() {
+        let (pin, _) = burning("s", 1.0);
+        let mut state = RoutingState::from_load(RoutingLoad {
+            pins: vec![pin.clone()],
+            ..RoutingLoad::default()
+        });
+        state.rekey("m", "m-20260101", 5);
+        let dated = PinKey {
+            model: "m-20260101".into(),
+            ..pin.key()
+        };
+        assert_eq!(
+            state
+                .pins_on("a", &|_| true)
+                .into_iter()
+                .map(PinRow::key)
+                .collect::<Vec<_>>(),
+            vec![dated]
         );
     }
 

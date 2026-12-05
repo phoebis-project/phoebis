@@ -20,7 +20,7 @@ use phoebis_ledger::{Ledger, Metrics, PlanTables, Pricing};
 use phoebis_oauth::Clock;
 use phoebis_relay::Relay;
 use phoebis_routing::{listing, saturating_ms, Holder, RegistrySnapshot, RouterHandle};
-use phoebis_store::{AccountKind, Store};
+use phoebis_store::{AccountKind, PinKey, Store};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -864,7 +864,7 @@ impl Engine {
         // tick with no retained recipe pays none of them. `drop_sessions_of_dead_keys` reads the snapshot alone, which
         // `RouterHandle::snapshot` answers without a command.
         let snapshot = self.parts.router.snapshot();
-        let retained_models = {
+        let retained = {
             let mut inner = self.lock();
             let inner = &mut *inner;
             if inner.closed {
@@ -880,15 +880,19 @@ impl Engine {
             // agent of a session with its warming off does. Ahead of the refresh's hold too, so a deadline or a wake
             // that passes while the pool is disabled is recorded when it passes.
             inner.end_passed_parks(now);
-            inner
-                .warming
-                .anything_retained(&inner.sessions)
-                .then(|| inner.warming.retained_models(&inner.sessions))
+            inner.warming.anything_retained(&inner.sessions).then(|| {
+                (
+                    inner.warming.retained_models(&inner.sessions),
+                    inner.warming.retained_pin_keys(&inner.sessions),
+                )
+            })
         };
-        let Some(retained_models) = retained_models else {
+        let Some((retained_models, retained_pin_keys)) = retained else {
             return;
         };
-        let view = self.router_view(now, retained_models).await;
+        let view = self
+            .router_view(now, retained_models, retained_pin_keys)
+            .await;
         // Built once for the whole tick, outside the lock, so every recipe's ceilings read the same prices and no
         // recipe rebuilds a table's rows.
         let revisions = self.parts.pricing.revisions();
@@ -1146,8 +1150,16 @@ impl Engine {
 
 impl Engine {
     /// Four asks of the router task per tick, whatever the number of recipes: the scheduler must not queue one
-    /// command per agent in front of selection.
-    pub(crate) async fn router_view(&self, now: i64, retained_models: Vec<String>) -> RouterView {
+    /// command per agent in front of selection. The pins come under the keys that the tick collected before the asks,
+    /// so a recipe that a report arms, restores or moves to another model while the asks are out has no pin row in this
+    /// view until the next tick asks its key, and no probe of it falls due before then, since its request just read or
+    /// wrote its prefix.
+    pub(crate) async fn router_view(
+        &self,
+        now: i64,
+        retained_models: Vec<String>,
+        retained_pin_keys: Vec<PinKey>,
+    ) -> RouterView {
         #[cfg(any(test, feature = "debug-hooks"))]
         self.hooks
             .router_view_calls
@@ -1156,7 +1168,7 @@ impl Engine {
         let snapshot = router.snapshot();
         let (canonical, pins, cooled, holds) = tokio::join!(
             self.dated_names(retained_models),
-            router.pins(),
+            router.pins_of(retained_pin_keys),
             router.cooldowns(),
             router.probe_holds()
         );
