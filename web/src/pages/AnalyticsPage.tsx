@@ -360,10 +360,11 @@ export function AnalyticsPage() {
   const byModel = useGatedRead(tab === 'cache' && sessionId === null, () => api.getAnalyticsBreakdown({ ...query, groupBy: 'model' }), [query, sessionId, tab, generation], reload);
   // The Cache warming tab counts probe rows whatever the toggle says, its by-pool table among its figures.
   const byPool = useGatedRead(tab === 'cache-warming' && sessionId === null, () => api.getAnalyticsBreakdown({ ...query, groupBy: 'pool', includeProbes: true }), [query, sessionId, tab, generation], reload);
-  // The log's last answer with the deps it answers, so an auto reload of the same deps reads the first page alone and
-  // the later pages stand as the walk loaded them. Other deps walk the pages again. The ref names the current deps from
-  // the moment a read starts, so a read under earlier deps that settles later keeps nothing. The log lists the probe
-  // rows whatever the toggle says and the folds apply it, so a flip folds the held rows again and walks no page.
+  // The log's last answer with the deps it answers, so an auto reload of the same deps reads from the first page until
+  // a page meets a held row, and the later pages stand as the walk loaded them. Other deps walk the pages again. The
+  // ref names the current deps from the moment a read starts, so a read under earlier deps that settles later keeps
+  // nothing. The log lists the probe rows whatever the toggle says and the folds apply it, so a flip folds the held
+  // rows again and walks no page.
   const heldLog = useRef<{ answer: SessionRequests | null; deps: string } | null>(null);
   const logKey = [sessionAgent, logClient, filters, fromIso, sessionId, sessionKey, toIso, generation];
   const logDeps = JSON.stringify(logKey);
@@ -377,9 +378,7 @@ export function AnalyticsPage() {
       return loadSessionRequests(
         // Each page after the first starts behind the answer to the one before it, outside the hook's window.
         (cursor) =>
-          abortable(signal, () => api.listRequests({ accountIds: filters.accountId, agentId: sessionAgent ?? undefined, client: logClient, cursor, from: fromIso, includeProbes: true, keyIds: sessionKey && filters.keyId.length === 0 ? [sessionKey] : filters.keyId, limit: SESSION_PAGE_SIZE, models: filters.model, poolIds: filters.poolId, session: sessionId, to: toIso }))
-            // The route reads one key list, so a lifetime beside a key filter is applied here as well.
-            .then((page) => ({ ...page, requests: page.requests.filter((r) => sessionKey === null || (r.keyId !== null && keyLifetime(r.keyId, r.keyGeneration) === sessionKey)) })),
+          abortable(signal, () => api.listRequests({ accountIds: filters.accountId, agentId: sessionAgent ?? undefined, client: logClient, cursor, from: fromIso, includeProbes: true, keyIds: sessionKey && filters.keyId.length === 0 ? [sessionKey] : filters.keyId, limit: SESSION_PAGE_SIZE, models: filters.model, poolIds: filters.poolId, session: sessionId, to: toIso })),
         SESSION_PAGE_LIMIT,
         held,
       ).then((answer) => {
@@ -557,7 +556,10 @@ export function AnalyticsPage() {
   };
   // The memos below key on a read's current answer through a local, since the hooks lint takes a `.current` in a
   // dependency list for a ref's.
-  const rows = log.current?.requests ?? NO_REQUESTS;
+  const logRows = log.current?.requests ?? NO_REQUESTS;
+  // The route reads one key list, so a lifetime beside a key filter is applied here as well. The log keeps the route's
+  // rows, since the loader cuts a partial log at its count and ends a reload at a page that meets a held row.
+  const rows = useMemo(() => logRows.filter((r) => sessionKey === null || (r.keyId !== null && keyLifetime(r.keyId, r.keyGeneration) === sessionKey)), [logRows, sessionKey]);
   // The folds below share one pass of the pattern filter, and the key generations come from every row, since the kept
   // rows alone would label an earlier key holder as the live key.
   const kept = useMemo(() => keptRows(rows, patternOptions), [rows, patternOptions]);

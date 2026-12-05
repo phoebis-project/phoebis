@@ -2776,7 +2776,7 @@ test('a session view given its held rows reads the first page alone, replacing t
   const rows = d.decodeRequestPage(fixture('requests')).requests;
   // The walk held four rows over two pages of two. A request that landed since heads the first page, which pushes a
   // held row past its edge, and a held row the first page answers again replaces its held copy.
-  const held = { partial: true, requests: rows.slice(1, 5) };
+  const held = { partial: false, requests: rows.slice(1, 5) };
   const answered = { ...rows[1], status: 500 };
   const cursors = [];
   const load = async (cursor) => {
@@ -2787,7 +2787,33 @@ test('a session view given its held rows reads the first page alone, replacing t
     assert.deepEqual(cursors, [undefined], 'one read, of the first page');
     assert.deepEqual(requests.map((r) => r.id), rows.slice(0, 5).map((r) => r.id), "the first page's rows, then the held rows it did not answer, in the held order");
     assert.equal(requests[1].status, 500, "the first page's copy of a held row replaces it");
-    assert.equal(partial, true, "the walk's partial mark stands");
+    assert.equal(partial, false, "a whole log's mark stands");
+  });
+});
+
+test('a held partial log merged with a first page of new rows keeps its count and drops its oldest held row', () => {
+  const rows = d.decodeRequestPage(fixture('requests')).requests;
+  const held = { partial: true, requests: rows.slice(1, 5) };
+  return d.loadSessionRequests(async () => ({ nextCursor: 'c1', requests: rows.slice(0, 2) }), 20, held).then(({ partial, requests }) => {
+    assert.deepEqual([partial, requests.map((r) => r.id)], [true, rows.slice(0, 4).map((r) => r.id)]);
+  });
+});
+
+test('a held log follows the cursor until a page meets a held row, so its merge holds no gap', () => {
+  const rows = d.decodeRequestPage(fixture('requests')).requests;
+  const held = { partial: false, requests: rows.slice(3, 7) };
+  const load = async (cursor) => (cursor === undefined ? { nextCursor: 'c1', requests: rows.slice(0, 2) } : { nextCursor: 'c2', requests: rows.slice(2, 4) });
+  return d.loadSessionRequests(load, 20, held).then(({ partial, requests }) => {
+    assert.deepEqual([partial, requests.map((r) => r.id)], [false, rows.slice(0, 7).map((r) => r.id)]);
+  });
+});
+
+test('a held log whose reload meets no held row within its bound answers its own pages as a partial log', () => {
+  const rows = d.decodeRequestPage(fixture('requests')).requests;
+  const held = { partial: false, requests: rows.slice(6, 7) };
+  const load = async (cursor) => (cursor === undefined ? { nextCursor: 'c1', requests: rows.slice(0, 2) } : { nextCursor: 'c2', requests: rows.slice(2, 4) });
+  return d.loadSessionRequests(load, 2, held).then(({ partial, requests }) => {
+    assert.deepEqual([partial, requests.map((r) => r.id)], [true, rows.slice(0, 4).map((r) => r.id)]);
   });
 });
 

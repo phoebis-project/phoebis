@@ -25925,11 +25925,11 @@ await forView('/analytics', async () => {
     });
   }
   {
-    // A session view walks the session's pages once, and on a custom range each auto reload reads the first page alone,
-    // the later pages standing as loaded. The laptop session's 502 and its retry fall inside the span, and a page of
-    // one row makes them two pages. A session that leaves and comes back on the same span walks its pages again, since
-    // rows may have moved past the first page while the view was away.
-    const name = "/analytics a session view on a custom range capped at the clock walks the session's pages by its session filter, then reads the first page alone at each tick and keeps the later rows, and walks the pages again after the session leaves and comes back";
+    // A session view walks the session's pages once, and on a custom range each auto reload reads from the first page
+    // until a page meets a held row, the later pages standing as loaded. The laptop session's 502 and its retry fall
+    // inside the span, and a page of one row makes them two pages. A session that leaves and comes back on the same
+    // span walks its pages again, since rows may have moved past the first page while the view was away.
+    const name = "/analytics a session view on a custom range capped at the clock walks the session's pages by its session filter, then at each tick reads from the first page until a page meets a held row and keeps the later rows, and walks the pages again after the session leaves and comes back";
     const FROM = isoAt(CLOCK_ORIGIN - 2 * 3_600_000);
     const TO = isoAt(CLOCK_ORIGIN);
     const total = (page) => Number(/^([\d,]+) requests/.exec(page.container.querySelector('#traffic .analytics-section__meta')?.textContent ?? '')?.[1].replace(/,/g, '') ?? -1);
@@ -25970,7 +25970,8 @@ await forView('/analytics', async () => {
       ok:
         sessionRows.length > 1 &&
         walked(walk) &&
-        ticked.length === 1 &&
+        // The late row fills the tick's first page of one row, so the tick reads a second page, whose row is held.
+        ticked.length === 2 &&
         JSON.stringify(ticked[0]) === JSON.stringify(walk[0]) &&
         loaded === sessionRows.length &&
         late !== null &&

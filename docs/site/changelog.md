@@ -316,6 +316,10 @@ the first release, 0.1.0.
   "Nothing is scheduled because the session ended before it sent a request.", where it said that the session has sent no
   request yet. Where the session sent requests and holds no recipe line it reads "Nothing is scheduled because the
   session ended.", where it said that the last request left no cacheable prefix to replay.
+- A long session view of the Analytics view on a custom range under auto reload keeps its sums to the newest 10,000 rows
+  of the request log, where its log grew past the count that its "Partial" line names. Where more than one page of 500
+  rows lands between two reloads, the reload reads further pages until it meets a row that the view holds, where the
+  releases 0.1.0 and 0.2.0 read the first page alone and left the other new rows out of the sums.
 
 ## 0.2.0
 
