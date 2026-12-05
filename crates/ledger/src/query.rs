@@ -45,6 +45,23 @@ use crate::session_totals::{
 };
 use crate::LedgerError;
 
+/// Runs `body` with each of its statements on one state of the ledger. A connection in autocommit, as `LedgerDb::read`
+/// lends it, opens a read transaction for the body. A connection inside a transaction, the writer's or a caller's
+/// `read_snapshot`, runs the body on that transaction. A reader of several statements calls it itself, so the rule
+/// holds for each caller.
+fn on_one_snapshot<T>(
+    conn: &Connection,
+    body: impl FnOnce(&Connection) -> Result<T, LedgerError>,
+) -> Result<T, LedgerError> {
+    if conn.is_autocommit() {
+        // A read hands a shared connection, which only the unchecked form opens a transaction on.
+        let tx = conn.unchecked_transaction()?;
+        body(&tx)
+    } else {
+        body(conn)
+    }
+}
+
 pub fn parse_range(range: Option<&str>, now: i64) -> Result<(i64, i64), String> {
     match range.unwrap_or("24h") {
         "1h" => Ok((now - HOUR_MS, now)),
@@ -745,36 +762,36 @@ pub fn list_request_page(
     cursor: Option<&RequestCursor>,
     limit: usize,
 ) -> Result<RequestPage, LedgerError> {
-    // A read hands a shared connection, which only the unchecked form opens a transaction on.
-    let tx = conn.unchecked_transaction()?;
-    let (rows, next) = list_requests(&tx, filter, live, order, dir, cursor, limit)?;
-    // For a live range, whose `to` moves with the clock, a row the filters leave out, such as one received after `to`
-    // and written before this read, stays above the watermark, so the next poll's later bound still finds it. The
-    // writer stamps a row from its clock, so a row received after `to` lands after it: the cap at `to` keeps a later
-    // admitted row's stamp from passing it. Under `fixed_end` the cap is off: the range's `to` is fixed, so a row
-    // received before it and landed after it is read once by the poll that passes the stamp back.
-    let (mut args, clauses) = filter_clauses(filter, live);
-    args.push(filter.landed_after.unwrap_or(0).into());
-    let r#where = where_of(&clauses);
-    let landed_through: i64 = tx.query_row(
-        &format!(
-            "SELECT COALESCE(MAX(landed_at), ?{}) FROM requests{where}",
-            args.len()
-        ),
-        params_from_iter(args),
-        |r| r.get(0),
-    )?;
-    let landed_through = if filter.fixed_end {
-        landed_through
-    } else {
-        filter
-            .to
-            .map_or(landed_through, |to| landed_through.min(to))
-    };
-    Ok(RequestPage {
-        rows,
-        next,
-        landed_through,
+    on_one_snapshot(conn, |conn| {
+        let (rows, next) = list_requests(conn, filter, live, order, dir, cursor, limit)?;
+        // For a live range, whose `to` moves with the clock, a row the filters leave out, such as one received after
+        // `to` and written before this read, stays above the watermark, so the next poll's later bound still finds it.
+        // The writer stamps a row from its clock, so a row received after `to` lands after it: the cap at `to` keeps a
+        // later admitted row's stamp from passing it. Under `fixed_end` the cap is off: the range's `to` is fixed, so a
+        // row received before it and landed after it is read once by the poll that passes the stamp back.
+        let (mut args, clauses) = filter_clauses(filter, live);
+        args.push(filter.landed_after.unwrap_or(0).into());
+        let r#where = where_of(&clauses);
+        let landed_through: i64 = conn.query_row(
+            &format!(
+                "SELECT COALESCE(MAX(landed_at), ?{}) FROM requests{where}",
+                args.len()
+            ),
+            params_from_iter(args),
+            |r| r.get(0),
+        )?;
+        let landed_through = if filter.fixed_end {
+            landed_through
+        } else {
+            filter
+                .to
+                .map_or(landed_through, |to| landed_through.min(to))
+        };
+        Ok(RequestPage {
+            rows,
+            next,
+            landed_through,
+        })
     })
 }
 
@@ -987,18 +1004,20 @@ pub(crate) fn request_with_stamp(
     static STATEMENT: LazyLock<String> = LazyLock::new(|| {
         format!("SELECT {REQUEST_COLUMNS}, landed_at FROM requests WHERE id = ?1")
     });
-    let row = conn
-        .prepare_cached(&STATEMENT)?
-        .query_row(params![id], row_to_landed_request)
-        .optional()?;
-    let Some((request, landed_at)) = row else {
-        return Ok(None);
-    };
-    let (mut request, attempts) = with_attempts(conn, vec![request])?
-        .pop()
-        .expect("with_attempts answers one row per request");
-    request.guardrails = request_guardrails(conn, id)?;
-    Ok(Some((request, attempts, landed_at)))
+    on_one_snapshot(conn, |conn| {
+        let row = conn
+            .prepare_cached(&STATEMENT)?
+            .query_row(params![id], row_to_landed_request)
+            .optional()?;
+        let Some((request, landed_at)) = row else {
+            return Ok(None);
+        };
+        let (mut request, attempts) = with_attempts(conn, vec![request])?
+            .pop()
+            .expect("with_attempts answers one row per request");
+        request.guardrails = request_guardrails(conn, id)?;
+        Ok(Some((request, attempts, landed_at)))
+    })
 }
 
 /// One guardrail's matches over a range: the ones that let the request through, the ones that blocked it, and the
@@ -1522,9 +1541,11 @@ pub struct RoutingLogPage {
 
 /// The attempt a dispatching decision completed on: the newest attempt row on the decision's own account at or after
 /// its attempt and below the attempt of the request's next decision, so a retry in place, a refresh replay or a strip
-/// retry reads the pass that answered. A successor on the same attempt (a credential failure fails over before the
-/// wire counter advances) leaves the decision no attempt of its own, and the account match keeps a successor whose
-/// decision never reached the ledger from lending its answer.
+/// retry reads the pass that answered. The account term picks the row in each state that the relay writes, since a
+/// request dispatches to one account once. The bound below the next decision's attempt parts two dispatching decisions
+/// on one account, a pair that no path of the relay writes. A successor on the same attempt (a credential failure fails
+/// over before the wire counter advances) leaves the decision no attempt of its own, and the account match keeps a
+/// successor whose decision never reached the ledger from lending its answer.
 fn completing_attempt() -> String {
     format!(
         "CASE WHEN d.kind IN ({}) THEN (SELECT MAX(x.attempt) FROM attempts x WHERE x.request_id = d.request_id AND x.account_id = d.account_id AND x.attempt >= d.attempt AND x.attempt < COALESCE((SELECT MIN(n.attempt) FROM decisions n WHERE n.request_id = d.request_id AND n.seq > d.seq), 9223372036854775807)) END",
@@ -1733,52 +1754,54 @@ pub fn list_routing_log(
     cursor: Option<&RoutingLogCursor>,
     limit: usize,
 ) -> Result<RoutingLogPage, LedgerError> {
-    let decisions = decision_statement(filter);
-    let events = event_statement(filter);
-    let counts = match &filter.request {
-        Some(_) => Some((
-            count_of(conn, "decisions d", decisions.as_ref())?,
-            count_of(conn, "events e", events.as_ref())?,
-        )),
-        None => None,
-    };
-    let page = (limit + 1) as i64;
-    let mut decided = match decisions {
-        Some(statement) => decision_rows(conn, statement, dir, cursor, page)?,
-        None => Vec::new(),
-    }
-    .into_iter()
-    .peekable();
-    let mut evented = match events {
-        Some(statement) => event_rows(conn, statement, dir, cursor, page)?,
-        None => Vec::new(),
-    }
-    .into_iter()
-    .peekable();
-    // Both lists arrive in the page's order, so the merge takes the decision whenever its `(at, rank)` comes first in
-    // that order, as `Direction::past_across` ranks them.
-    let mut rows = Vec::with_capacity(limit + 1);
-    while rows.len() <= limit {
-        let take_decision = match (decided.peek(), evented.peek()) {
-            (Some(d), Some(e)) => match dir {
-                Direction::Desc => (d.at, 1) > (e.at, 0),
-                Direction::Asc => (d.at, 1) < (e.at, 0),
-            },
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (None, None) => break,
+    on_one_snapshot(conn, |conn| {
+        let decisions = decision_statement(filter);
+        let events = event_statement(filter);
+        let counts = match &filter.request {
+            Some(_) => Some((
+                count_of(conn, "decisions d", decisions.as_ref())?,
+                count_of(conn, "events e", events.as_ref())?,
+            )),
+            None => None,
         };
-        rows.push(if take_decision {
-            RoutingLogRow::Decision(decided.next().expect("peeked"))
-        } else {
-            RoutingLogRow::Event(evented.next().expect("peeked"))
-        });
-    }
-    let next_cursor = next_page(&mut rows, limit, |row| RoutingLogCursor::of(row).encode());
-    Ok(RoutingLogPage {
-        rows,
-        next_cursor,
-        counts,
+        let page = (limit + 1) as i64;
+        let mut decided = match decisions {
+            Some(statement) => decision_rows(conn, statement, dir, cursor, page)?,
+            None => Vec::new(),
+        }
+        .into_iter()
+        .peekable();
+        let mut evented = match events {
+            Some(statement) => event_rows(conn, statement, dir, cursor, page)?,
+            None => Vec::new(),
+        }
+        .into_iter()
+        .peekable();
+        // Both lists arrive in the page's order, so the merge takes the decision whenever its `(at, rank)` comes first
+        // in that order, as `Direction::past_across` ranks them.
+        let mut rows = Vec::with_capacity(limit + 1);
+        while rows.len() <= limit {
+            let take_decision = match (decided.peek(), evented.peek()) {
+                (Some(d), Some(e)) => match dir {
+                    Direction::Desc => (d.at, 1) > (e.at, 0),
+                    Direction::Asc => (d.at, 1) < (e.at, 0),
+                },
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => break,
+            };
+            rows.push(if take_decision {
+                RoutingLogRow::Decision(decided.next().expect("peeked"))
+            } else {
+                RoutingLogRow::Event(evented.next().expect("peeked"))
+            });
+        }
+        let next_cursor = next_page(&mut rows, limit, |row| RoutingLogCursor::of(row).encode());
+        Ok(RoutingLogPage {
+            rows,
+            next_cursor,
+            counts,
+        })
     })
 }
 
@@ -3583,75 +3606,79 @@ pub struct Dashboard {
 /// The dashboard's day on `conn`, the rollups of the hours `trailing_day_hours` spans (the 24 whole hours before the
 /// current hour and the current hour so far) folded hour by hour, each row's dollars and Pro-week figure priced from
 /// its parts, the figure against the anchor row in force at `now`. One read holds the whole day, so the dashboard's
-/// poll holds the reader once, and the sides of the day's boundary hours load in it ahead of the rows.
+/// poll holds the reader once, and the sides of the day's boundary hours load in it ahead of the rows. Whoever calls
+/// it, it reads the sides of a boundary hour and the hour's stored rows on one state of the ledger, and it opens a read
+/// transaction of its own where the caller's connection holds none.
 pub fn dashboard_on(
     conn: &Connection,
     now: i64,
     prices: &PriceRevisions,
     costs: &PlanTables,
 ) -> Result<Dashboard, LedgerError> {
-    let (from_hour, to_hour) = trailing_day_hours(now);
-    let sides = Sides::on(conn, prices, Some(&costs.revisions), from_hour, to_hour)?;
-    let fold = TrafficFold::new(from_hour, to_hour, 3_600, prices, costs, now, sides)?;
-    let mut buckets = fold.zero.clone();
-    let mut refused = vec![0_u64; buckets.len()];
-    let mut errors: BTreeMap<String, u64> = BTreeMap::new();
-    let mut refusals: BTreeMap<String, u64> = BTreeMap::new();
-    let mut tokens_cached = 0;
-    let select = RollupSelect {
-        exclude_plan_probes: true,
-        ..RollupSelect::default()
-    };
-    visit_rollups(conn, from_hour, to_hour, &select, |r| {
-        fold.add(&mut buckets, &r);
-        // A probe is the router's own traffic, so the day reads a billed probe's dollars, which `fold.add` took, and
-        // nothing else of it.
-        if r.kind == Kind::Probe.as_str() {
-            return;
-        }
-        if let Some(slot) = bucket_slot(&mut refused, from_hour, 3_600, r.hour) {
-            *slot += r.refusals.values().sum::<u64>();
-        }
-        add_counts(&mut errors, &r.errors);
-        add_counts(&mut refusals, &r.refusals);
-        tokens_cached += r.cache_read_tokens;
-    })?;
-    let hourly: Vec<HourPoint> = buckets
-        .into_iter()
-        .zip(refused)
-        .map(|(bucket, refused)| HourPoint {
-            at: bucket.at,
-            cost: bucket.cost_usd,
-            errors: bucket.failed,
-            refused,
-            requests: bucket.requests,
-            tokens: bucket.tokens,
-            billed: bucket.billed_usd,
-            equivalent: bucket.equivalent,
+    on_one_snapshot(conn, |conn| {
+        let (from_hour, to_hour) = trailing_day_hours(now);
+        let sides = Sides::on(conn, prices, Some(&costs.revisions), from_hour, to_hour)?;
+        let fold = TrafficFold::new(from_hour, to_hour, 3_600, prices, costs, now, sides)?;
+        let mut buckets = fold.zero.clone();
+        let mut refused = vec![0_u64; buckets.len()];
+        let mut errors: BTreeMap<String, u64> = BTreeMap::new();
+        let mut refusals: BTreeMap<String, u64> = BTreeMap::new();
+        let mut tokens_cached = 0;
+        let select = RollupSelect {
+            exclude_plan_probes: true,
+            ..RollupSelect::default()
+        };
+        visit_rollups(conn, from_hour, to_hour, &select, |r| {
+            fold.add(&mut buckets, &r);
+            // A probe is the router's own traffic, so the day reads a billed probe's dollars, which `fold.add` took,
+            // and nothing else of it.
+            if r.kind == Kind::Probe.as_str() {
+                return;
+            }
+            if let Some(slot) = bucket_slot(&mut refused, from_hour, 3_600, r.hour) {
+                *slot += r.refusals.values().sum::<u64>();
+            }
+            add_counts(&mut errors, &r.errors);
+            add_counts(&mut refusals, &r.refusals);
+            tokens_cached += r.cache_read_tokens;
+        })?;
+        let hourly: Vec<HourPoint> = buckets
+            .into_iter()
+            .zip(refused)
+            .map(|(bucket, refused)| HourPoint {
+                at: bucket.at,
+                cost: bucket.cost_usd,
+                errors: bucket.failed,
+                refused,
+                requests: bucket.requests,
+                tokens: bucket.tokens,
+                billed: bucket.billed_usd,
+                equivalent: bucket.equivalent,
+            })
+            .collect();
+        let requests: u64 = hourly.iter().map(|h| h.requests).sum();
+        let failed: u64 = hourly.iter().map(|h| h.errors).sum();
+        Ok(Dashboard {
+            requests_24h: requests,
+            tokens_24h: hourly.iter().map(|h| h.tokens).sum(),
+            tokens_cached_24h: tokens_cached,
+            cost_24h: hourly.iter().map(|h| h.cost).sum(),
+            error_rate_24h: (requests > 0).then(|| failed as f64 / requests as f64),
+            top_error_code: errors
+                .iter()
+                .max_by_key(|(_, n)| **n)
+                .map(|(c, _)| c.clone()),
+            refused_24h: refusals.values().sum(),
+            top_refusal_code: refusals
+                .iter()
+                .max_by_key(|(_, n)| **n)
+                .map(|(c, _)| c.clone()),
+            billed_24h: hourly.iter().map(|h| h.billed).sum(),
+            equivalent_24h: hourly
+                .iter()
+                .try_fold(0.0, |day, h| Some(day + h.equivalent?)),
+            hourly,
         })
-        .collect();
-    let requests: u64 = hourly.iter().map(|h| h.requests).sum();
-    let failed: u64 = hourly.iter().map(|h| h.errors).sum();
-    Ok(Dashboard {
-        requests_24h: requests,
-        tokens_24h: hourly.iter().map(|h| h.tokens).sum(),
-        tokens_cached_24h: tokens_cached,
-        cost_24h: hourly.iter().map(|h| h.cost).sum(),
-        error_rate_24h: (requests > 0).then(|| failed as f64 / requests as f64),
-        top_error_code: errors
-            .iter()
-            .max_by_key(|(_, n)| **n)
-            .map(|(c, _)| c.clone()),
-        refused_24h: refusals.values().sum(),
-        top_refusal_code: refusals
-            .iter()
-            .max_by_key(|(_, n)| **n)
-            .map(|(c, _)| c.clone()),
-        billed_24h: hourly.iter().map(|h| h.billed).sum(),
-        equivalent_24h: hourly
-            .iter()
-            .try_fold(0.0, |day, h| Some(day + h.equivalent?)),
-        hourly,
     })
 }
 
@@ -4516,7 +4543,8 @@ impl std::ops::AddAssign<&Totals> for Totals {
 /// Request, token, and cost totals per live key over `[since_hour, to_hour)`, a billed probe's dollars in and every
 /// other figure of a probe row left out: the answer of `key_request_totals_by_generation` with only the live generation
 /// of each id kept, so a key's row never carries an earlier holder's. `now` is the read's instant, whose anchor row
-/// divides the Pro-week figure.
+/// divides the Pro-week figure. Whoever calls it, it reads the sides of a boundary hour and the hour's stored rows on
+/// one state of the ledger, and it opens a read transaction of its own where the caller's connection holds none.
 pub fn key_request_totals(
     conn: &Connection,
     since_hour: i64,
@@ -4526,25 +4554,29 @@ pub fn key_request_totals(
     costs: &PlanTables,
     now: i64,
 ) -> Result<BTreeMap<String, Totals>, LedgerError> {
-    grouped_totals(
-        conn,
-        &["key_id", "key_generation"],
-        (since_hour, to_hour),
-        prices,
-        costs,
-        now,
-        |r| {
-            let (id, generation) = (r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
-            Ok((live.0.get(&id) == Some(&generation)).then_some(id))
-        },
-    )
+    on_one_snapshot(conn, |conn| {
+        grouped_totals(
+            conn,
+            &["key_id", "key_generation"],
+            (since_hour, to_hour),
+            prices,
+            costs,
+            now,
+            |r| {
+                let (id, generation) = (r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
+                Ok((live.0.get(&id) == Some(&generation)).then_some(id))
+            },
+        )
+    })
 }
 
 /// Request, token, and cost totals per key and generation over `[since_hour, to_hour)`, a billed probe's dollars in
 /// and every other figure of a probe row left out: the pair is grouped in SQL beside the price columns and the hour.
 /// Every generation is answered, so a caller that keeps the answer across a key's creation or deletion filters the
 /// live generations through [`LiveKeys::live_totals`], and a key created again under an id reads none of its earlier
-/// holder's rows. `now` is the read's instant, whose anchor row divides the Pro-week figure.
+/// holder's rows. `now` is the read's instant, whose anchor row divides the Pro-week figure. Whoever calls it, it reads
+/// the sides of a boundary hour and the hour's stored rows on one state of the ledger, and it opens a read transaction
+/// of its own where the caller's connection holds none.
 pub fn key_request_totals_by_generation(
     conn: &Connection,
     since_hour: i64,
@@ -4553,20 +4585,22 @@ pub fn key_request_totals_by_generation(
     costs: &PlanTables,
     now: i64,
 ) -> Result<BTreeMap<String, BTreeMap<i64, Totals>>, LedgerError> {
-    let pairs = grouped_totals(
-        conn,
-        &["key_id", "key_generation"],
-        (since_hour, to_hour),
-        prices,
-        costs,
-        now,
-        |r| Ok(Some((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))),
-    )?;
-    let mut out: BTreeMap<String, BTreeMap<i64, Totals>> = BTreeMap::new();
-    for ((id, generation), totals) in pairs {
-        out.entry(id).or_default().insert(generation, totals);
-    }
-    Ok(out)
+    on_one_snapshot(conn, |conn| {
+        let pairs = grouped_totals(
+            conn,
+            &["key_id", "key_generation"],
+            (since_hour, to_hour),
+            prices,
+            costs,
+            now,
+            |r| Ok(Some((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))),
+        )?;
+        let mut out: BTreeMap<String, BTreeMap<i64, Totals>> = BTreeMap::new();
+        for ((id, generation), totals) in pairs {
+            out.entry(id).or_default().insert(generation, totals);
+        }
+        Ok(out)
+    })
 }
 
 /// The priced SQL sum of both totals reads over the hour range: grouped by `group_columns`, the price columns, the hour
@@ -5267,9 +5301,8 @@ pub async fn pool_traffic(
     now: i64,
 ) -> Result<Vec<TrafficBucket>, LedgerError> {
     let pool_ids = vec![pool_id.to_string()];
-    // One snapshot, so the hour's sides and its stored rows are one state of the ledger.
     let mut traffic = db
-        .read_snapshot(move |c| {
+        .read(move |c| {
             pools_traffic(
                 c,
                 &pool_ids,
@@ -5292,7 +5325,9 @@ pub async fn pool_traffic(
 /// failed request. The statement orders the groups as it groups them, so a bucket adds its groups' figures in one order
 /// whichever plan SQLite picks. A boundary hour of the range is bound out of the statement: its stored rows are read
 /// under the statement's own filter and each folds in as `TrafficFold::add` folds a row, priced by its parts. A pool
-/// without a row answers its zero buckets, and an empty `pool_ids` answers an empty map and runs no statement.
+/// without a row answers its zero buckets, and an empty `pool_ids` answers an empty map and runs no statement. Whoever
+/// calls it, it reads the sides of a boundary hour and the hour's stored rows on one state of the ledger, and it opens
+/// a read transaction of its own where the caller's connection holds none.
 #[allow(clippy::too_many_arguments)]
 pub fn pools_traffic(
     conn: &Connection,
@@ -5307,72 +5342,74 @@ pub fn pools_traffic(
     if pool_ids.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let sides = Sides::on(conn, prices, Some(&costs.revisions), from_hour, to_hour)?;
-    let fold = TrafficFold::new(
-        from_hour,
-        to_hour,
-        bucket_seconds,
-        prices,
-        costs,
-        now,
-        sides,
-    )?;
-    let mut out: BTreeMap<String, Vec<TrafficBucket>> = pool_ids
-        .iter()
-        .map(|pool_id| (pool_id.clone(), fold.zero.clone()))
-        .collect();
-    let mut args: Vec<rusqlite::types::Value> = vec![from_hour.into(), to_hour.into()];
-    let mut clauses = vec![format!("{NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2")];
-    pool_term(pool_ids, &[], &mut args, &mut clauses);
-    let filter = clauses.join(" AND ");
-    let mut stmt = conn.prepare(&format!(
-        "SELECT pool_id, \
-         SUM(CASE WHEN kind = 'probe' THEN 0 ELSE MAX(MAX(requests - succeeded, 0) - client_canceled, 0) END), \
-         {PRICE_GROUP_COLUMNS}, {PRICE_GROUP_SUMS} \
-         FROM rollups_hourly WHERE {filter} GROUP BY pool_id, {PRICE_GROUP_COLUMNS} \
-         ORDER BY pool_id, {PRICE_GROUP_COLUMNS}"
-    ))?;
-    let mut rows_args = args.clone();
-    let mut rows: Option<rusqlite::Statement<'_>> = None;
-    fold.sides.split_sum(from_hour, to_hour, |piece| {
-        match piece {
-            Piece::Hours { from_hour, to_hour } => {
-                (args[0], args[1]) = (from_hour.into(), to_hour.into());
-                let groups = stmt.query_map(params_from_iter(&args), |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        clamped_count(r, 1)?,
-                        price_group(r, 2, prices, costs, now)?,
-                    ))
-                })?;
-                for group in groups {
-                    let (pool_id, failed, (hour, totals)) = group?;
-                    if let Some(buckets) = out.get_mut(&pool_id) {
-                        fold.add_sums(buckets, hour, failed, &totals);
+    on_one_snapshot(conn, |conn| {
+        let sides = Sides::on(conn, prices, Some(&costs.revisions), from_hour, to_hour)?;
+        let fold = TrafficFold::new(
+            from_hour,
+            to_hour,
+            bucket_seconds,
+            prices,
+            costs,
+            now,
+            sides,
+        )?;
+        let mut out: BTreeMap<String, Vec<TrafficBucket>> = pool_ids
+            .iter()
+            .map(|pool_id| (pool_id.clone(), fold.zero.clone()))
+            .collect();
+        let mut args: Vec<rusqlite::types::Value> = vec![from_hour.into(), to_hour.into()];
+        let mut clauses = vec![format!("{NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2")];
+        pool_term(pool_ids, &[], &mut args, &mut clauses);
+        let filter = clauses.join(" AND ");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT pool_id, \
+             SUM(CASE WHEN kind = 'probe' THEN 0 ELSE MAX(MAX(requests - succeeded, 0) - client_canceled, 0) END), \
+             {PRICE_GROUP_COLUMNS}, {PRICE_GROUP_SUMS} \
+             FROM rollups_hourly WHERE {filter} GROUP BY pool_id, {PRICE_GROUP_COLUMNS} \
+             ORDER BY pool_id, {PRICE_GROUP_COLUMNS}"
+        ))?;
+        let mut rows_args = args.clone();
+        let mut rows: Option<rusqlite::Statement<'_>> = None;
+        fold.sides.split_sum(from_hour, to_hour, |piece| {
+            match piece {
+                Piece::Hours { from_hour, to_hour } => {
+                    (args[0], args[1]) = (from_hour.into(), to_hour.into());
+                    let groups = stmt.query_map(params_from_iter(&args), |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            clamped_count(r, 1)?,
+                            price_group(r, 2, prices, costs, now)?,
+                        ))
+                    })?;
+                    for group in groups {
+                        let (pool_id, failed, (hour, totals)) = group?;
+                        if let Some(buckets) = out.get_mut(&pool_id) {
+                            fold.add_sums(buckets, hour, failed, &totals);
+                        }
+                    }
+                }
+                Piece::Stored(hour) => {
+                    let rows = match rows.as_mut() {
+                        Some(rows) => rows,
+                        None => rows.insert(conn.prepare(&format!(
+                            "SELECT {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {filter}"
+                        ))?),
+                    };
+                    (rows_args[0], rows_args[1]) = (hour.into(), hour_end(hour).into());
+                    for row in
+                        rows.query_map(params_from_iter(&rows_args), |r| row_to_rollup_at(r, 0))?
+                    {
+                        let row = row?;
+                        if let Some(buckets) = out.get_mut(&row.pool_id) {
+                            fold.add(buckets, &row);
+                        }
                     }
                 }
             }
-            Piece::Stored(hour) => {
-                let rows = match rows.as_mut() {
-                    Some(rows) => rows,
-                    None => rows.insert(conn.prepare(&format!(
-                        "SELECT {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {filter}"
-                    ))?),
-                };
-                (rows_args[0], rows_args[1]) = (hour.into(), hour_end(hour).into());
-                for row in
-                    rows.query_map(params_from_iter(&rows_args), |r| row_to_rollup_at(r, 0))?
-                {
-                    let row = row?;
-                    if let Some(buckets) = out.get_mut(&row.pool_id) {
-                        fold.add(buckets, &row);
-                    }
-                }
-            }
-        }
-        Ok(())
-    })?;
-    Ok(out)
+            Ok(())
+        })?;
+        Ok(out)
+    })
 }
 
 /// The zero buckets of a traffic range and the fold that adds figures to the bucket of their hour, nothing before the
@@ -6583,78 +6620,80 @@ pub fn session_burn_series(
     live: &LiveKeys,
     now: i64,
 ) -> Result<Vec<(String, BurnUnit, Vec<BurnPoint>)>, LedgerError> {
-    let shares = names_one_account(&filter.accounts);
-    let (first, last) = bucket_range(filter)?;
-    let from_hour = hour_of(filter.from);
-    let Some(keys) = key_selectors(&filter.keys, live) else {
-        return Ok(Vec::new());
-    };
-    // The ranking counts the attempts the gate below counts, so a session whose tokens lie in the first bucket's
-    // reach-back alone takes none of the slots, while the attempts read keeps the reach-back in the first point.
-    let (start, end) = request_bounds(filter.from, filter.to);
-    let sessions = top_sessions_by_tokens(
-        conn,
-        start,
-        end,
-        SESSION_BURN_LIMIT,
-        &filter.accounts,
-        &keys,
-        &filter.pools,
-    )?;
-    if sessions.is_empty() {
-        return Ok(Vec::new());
-    }
-    let tiers = burn_tiers(tables);
-    let mut by_session: HashMap<String, BurnGroup> = sessions
-        .iter()
-        .map(|id| {
-            (
-                id.clone(),
-                BurnGroup::new(first, last, filter.bucket_seconds, &tiers),
-            )
-        })
-        .collect();
-    let attempts = read_session_attempts(
-        conn,
-        first * 1_000,
-        last * 1_000,
-        &sessions,
-        &keys,
-        &filter.pools,
-    )?;
-    for a in attempts {
-        if !filter.accounts.is_empty() && !filter.accounts.contains(&a.account_id) {
-            continue;
-        }
-        let Some(group) = by_session.get_mut(&a.session_id) else {
-            continue;
+    on_one_snapshot(conn, |conn| {
+        let shares = names_one_account(&filter.accounts);
+        let (first, last) = bucket_range(filter)?;
+        let from_hour = hour_of(filter.from);
+        let Some(keys) = key_selectors(&filter.keys, live) else {
+            return Ok(Vec::new());
         };
-        let bucket_at = a.at / 1_000;
-        // The last bucket can reach past `last`, and an attempt there falls outside the range.
-        if bucket_at >= last {
-            continue;
+        // The ranking counts the attempts the gate below counts, so a session whose tokens lie in the first bucket's
+        // reach-back alone takes none of the slots, while the attempts read keeps the reach-back in the first point.
+        let (start, end) = request_bounds(filter.from, filter.to);
+        let sessions = top_sessions_by_tokens(
+            conn,
+            start,
+            end,
+            SESSION_BURN_LIMIT,
+            &filter.accounts,
+            &keys,
+            &filter.pools,
+        )?;
+        if sessions.is_empty() {
+            return Ok(Vec::new());
         }
-        let Some(point) = bucket_slot(&mut group.sums, first, filter.bucket_seconds, bucket_at)
-        else {
-            continue;
-        };
-        // `price_usage` leaves the point as it is for an attempt with no token, so its band is never read.
-        if tokens_of(a.priced.usage) == 0 {
-            continue;
+        let tiers = burn_tiers(tables);
+        let mut by_session: HashMap<String, BurnGroup> = sessions
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    BurnGroup::new(first, last, filter.bucket_seconds, &tiers),
+                )
+            })
+            .collect();
+        let attempts = read_session_attempts(
+            conn,
+            first * 1_000,
+            last * 1_000,
+            &sessions,
+            &keys,
+            &filter.pools,
+        )?;
+        for a in attempts {
+            if !filter.accounts.is_empty() && !filter.accounts.contains(&a.account_id) {
+                continue;
+            }
+            let Some(group) = by_session.get_mut(&a.session_id) else {
+                continue;
+            };
+            let bucket_at = a.at / 1_000;
+            // The last bucket can reach past `last`, and an attempt there falls outside the range.
+            if bucket_at >= last {
+                continue;
+            }
+            let Some(point) = bucket_slot(&mut group.sums, first, filter.bucket_seconds, bucket_at)
+            else {
+                continue;
+            };
+            // `price_usage` leaves the point as it is for an attempt with no token, so its band is never read.
+            if tokens_of(a.priced.usage) == 0 {
+                continue;
+            }
+            let (key, usage) = a.priced.usage(prices, now);
+            group.held |= bucket_at >= from_hour;
+            group.plan_funded |= key.funding == Funding::Plan;
+            // A session's spend reads `session_sums`, which keeps no search count, so its burn prices no fee either.
+            price_usage(point, prices, tables, key, usage, 0, shares);
         }
-        let (key, usage) = a.priced.usage(prices, now);
-        group.held |= bucket_at >= from_hour;
-        group.plan_funded |= key.funding == Funding::Plan;
-        // A session's spend reads `session_sums`, which keeps no search count, so its burn prices no fee either.
-        price_usage(point, prices, tables, key, usage, 0, shares);
-    }
-    Ok(sessions
-        .into_iter()
-        .filter_map(|id| {
-            let (unit, points) = by_session.remove(&id)?.finish()?;
-            Some((id, unit, points))
-        })
-        .collect())
+        Ok(sessions
+            .into_iter()
+            .filter_map(|id| {
+                let (unit, points) = by_session.remove(&id)?.finish()?;
+                Some((id, unit, points))
+            })
+            .collect())
+    })
 }
 
 #[cfg(test)]

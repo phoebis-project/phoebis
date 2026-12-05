@@ -1437,7 +1437,7 @@ pub(crate) async fn pool_context(
             Default::default()
         } else {
             let ids = pool_ids.clone();
-            // One snapshot, so the hour's sides and its stored rows are one state of the ledger.
+            // One snapshot for the pair, so the traffic and the migrations are one state of the ledger.
             state
                 .ledger
                 .db()

@@ -2550,10 +2550,11 @@ pub(crate) async fn account_context(
                     .read(move |c| phoebis_ledger::account_request_counts(c, i64::MIN, week_start))
             })
             .await?;
+        // One snapshot, so the seven reads are one state of the ledger.
         let read = state
             .ledger
             .db()
-            .read(move |c| {
+            .read_snapshot(move |c| {
                 Ok((
                     phoebis_ledger::latest_quota(c, now)?,
                     phoebis_ledger::latest_extra_usage(c, now)?,

@@ -1120,7 +1120,8 @@ pub(crate) async fn list(
 pub(crate) async fn show(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
     let shares = ShareContext::read(&state);
     let now = (state.clock)();
-    let found = state.ledger.db().read(move |c| {
+    // One snapshot, so the row, its attempts and its events are one landing's.
+    let found = state.ledger.db().read_snapshot(move |c| {
         let Some((r, a)) = request_by_id(c, &id)? else {
             return Ok(None);
         };

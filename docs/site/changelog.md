@@ -183,6 +183,8 @@ the first release, 0.1.0.
   such a file as one with no stored version: their start stopped with a database error that named a column,
   `check-config` passed the file, and `backup` wrote the default of a file with no stored version into its manifest. An
   operator whose start is refused for it restores the file from a backup.
+- The request detail and four more console reads answer one state of the ledger, where a request that landed twice could
+  answer one landing's row with the other's attempts.
 
 ## 0.2.0
 

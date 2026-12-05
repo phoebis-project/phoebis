@@ -362,8 +362,9 @@ impl LedgerDb {
             .map_err(|_| LedgerError::ReadCanceled)?
     }
 
-    /// `read` with every statement of `f` on one WAL snapshot. `read` lends a connection with no transaction, so a read
-    /// of several statements takes its one snapshot here.
+    /// `read` with every statement of `f` on one WAL snapshot. `read` lends a connection with no transaction, so a
+    /// closure that pairs several readers takes its one snapshot here, and so does the caller of a reader of several
+    /// statements that opens none of its own.
     pub async fn read_snapshot<T: Send + 'static>(
         self: &Arc<Self>,
         f: impl FnOnce(&Connection) -> Result<T, LedgerError> + Send + 'static,
