@@ -450,15 +450,18 @@ export function AnalyticsPage() {
   // neither.
   const seriesTab = tab === 'cache' || tab === 'cost';
   const costSeries = useGatedRead(funded && seriesTab, () => stamped(api.getAnalyticsSeries({ ...query, funding })), [query, funding, funded, seriesTab, generation], reload);
-  // The Cache warming card's Probe cost tile and the Probes by outcome legend read this breakdown on its tab, and they
-  // read the probe rows counted under every position, the whole included: a breakdown that does not count probes drops
-  // a group of plan probes alone and keeps a billed probe's dollars, even in a group with no request, whether a dollar
-  // side dropped the group's real rows or the group is probe-only in the whole (the probe kind, an idle account over a
-  // short range), and the three positions add up only when all three keep it. Under the whole the read carries no
-  // funding.
+  // On its tab the Cache warming card's Probe cost tile and the Probes by outcome legend read the probe rows counted
+  // under every position, the whole included: a breakdown that does not count probes drops a group of plan probes alone
+  // and keeps a billed probe's dollars, even in a group with no request, whether a dollar side dropped the group's real
+  // rows or the group is probe-only in the whole (the probe kind, an idle account over a short range), and the three
+  // positions add up only when all three keep it. So this breakdown answers them, with no funding under the whole. With
+  // the toggle on the page's own breakdown counts the probes, and under the whole it answers them in this one's place.
   const warming = sessionId === null && tab === 'cache-warming';
+  // With the toggle on and no dollar side the tab's breakdown and series would repeat the page's own requests, so the
+  // tab reads the page's answers, as its third read does.
+  const ownWarmingReads = warming && (funded || !includeProbes);
   const costBreakdown = useGatedRead(
-    (funded && fundedTab) || warming,
+    (funded && fundedTab) || ownWarmingReads,
     () => api.getAnalyticsBreakdown({ ...query, funding: funded ? funding : undefined, includeProbes: query.includeProbes || warming }),
     [query, funding, funded, fundedTab, warming, generation],
     reload,
@@ -466,10 +469,13 @@ export function AnalyticsPage() {
   // The Saved by probes chart's series twin of that breakdown, counting probes under the same funding: the page's
   // series counts them only when the address asks, and a bucket left with plan probes alone would draw no probe cost
   // there.
-  const warmingSeries = useGatedRead(warming, () => api.getAnalyticsSeries({ ...query, funding: funded ? funding : undefined, includeProbes: true }), [query, funding, funded, warming, generation], reload);
-  // Probes by outcome counts the probes of both sides. Under native and All in dollars the two reads above carry no
-  // funding and answer it, and under a dollar side, whose reads keep that side's rows, the chart reads the whole once
-  // more. With the Probes toggle on, that read is the page's own series request, so the chart reads `series` instead.
+  const warmingSeries = useGatedRead(ownWarmingReads, () => api.getAnalyticsSeries({ ...query, funding: funded ? funding : undefined, includeProbes: true }), [query, funding, funded, warming, generation], reload);
+  const tabBreakdown = warming && !ownWarmingReads ? breakdown : costBreakdown;
+  const tabSeries = warming && !ownWarmingReads ? series : warmingSeries;
+  // Probes by outcome counts the probes of both sides. Under native and All in dollars the tab's breakdown and series
+  // carry no funding and answer it, the page's own with the toggle on, and under a dollar side, whose reads keep that
+  // side's rows, the chart reads the whole once more. With the Probes toggle on, that read is the page's own series
+  // request, so the chart reads `series` instead.
   const probeSeries = useGatedRead(warming && funded && !includeProbes, () => api.getAnalyticsSeries({ ...query, includeProbes: true }), [query, funded, warming, generation], reload);
   // Native pairs the whole read's plan probes with the billed probes' dollars, which no member of the whole carries, so
   // the Cache warming tab reads the billed rows once more, counting probes as the whole read does.
@@ -618,7 +624,7 @@ export function AnalyticsPage() {
     if (sessionId !== null) return funding === undefined ? points : stale || !fundedTab ? [] : foldRequests(kept, rangeBucketMs, fromIso, toIso, groupBy, { ...foldOptions, funding }, latest);
     return funded ? (costSeriesPoints ?? []) : points;
   }, [sessionId, funding, funded, points, stale, fundedTab, kept, rangeBucketMs, fromIso, toIso, groupBy, foldOptions, latest, costSeriesPoints]);
-  const costBreakdownAnswer = costBreakdown.current;
+  const costBreakdownAnswer = tabBreakdown.current;
   const costGroups = useMemo(() => {
     if (sessionId !== null) return funding === undefined ? groups : stale || !fundedTab ? [] : foldGroups(kept, groupBy, { ...foldOptions, funding }, latest);
     return funded || warming ? (costBreakdownAnswer ?? []) : groups;
@@ -677,9 +683,9 @@ export function AnalyticsPage() {
   const costLoading = funded
     ? (seriesTab && costSeries.current === null) || costBreakdown.current === null
     : warming
-      ? costBreakdown.current === null || (nativeWarming && billedBreakdown.current === null)
+      ? tabBreakdown.current === null || (nativeWarming && billedBreakdown.current === null)
       : loading;
-  const costError = funded ? ((seriesTab ? costSeries.error : null) ?? costBreakdown.error) : warming ? (costBreakdown.error ?? billedBreakdown.error) : null;
+  const costError = funded ? ((seriesTab ? costSeries.error : null) ?? costBreakdown.error) : warming ? (tabBreakdown.error ?? billedBreakdown.error) : null;
   const costFailure = failed(costError);
   // Under native every week figure waits on the scale: a surface draws its skeleton while the cost model is out and the
   // reading's error in its place, never a Pro-week figure under another week's label.
@@ -687,7 +693,7 @@ export function AnalyticsPage() {
   const figureLoading = costLoading || weekWait;
   const weekFailure = (error: string | null) => failed(error) ?? (weekWait ? reading.failure : null);
   const figureFailure = weekFailure(costError);
-  const warmingError = sessionId === null ? (warmingSeries.error ?? billedWarmingSeries.error) : null;
+  const warmingError = sessionId === null ? (tabSeries.error ?? billedWarmingSeries.error) : null;
   const modelError = byModel.error ?? byModelFunded.error;
   const poolError = sessionId === null ? (byPool.error ?? fundedByPool.error) : null;
   const billedBreakdownAnswer = billedBreakdown.current;
@@ -696,15 +702,15 @@ export function AnalyticsPage() {
   const probeTile = warmingTile(`${fmtInt(upstreamProbes(costTotals))} probes sent`, probeSidesOf(costTotals, billedTotals, 'cost'), costTotals.probeCostUsd);
   const savingTile = warmingTile(keptWarmRequests(costTotals), savingSidesOf(costTotals, billedTotals, 'gross'), costTotals.savingUsd);
   const netTile = warmingTile('less the probe cost', savingSidesOf(costTotals, billedTotals, 'net'), netSaving(costTotals.savingUsd, costTotals.probeCostUsd));
-  const warmingPoints = warmingSeries.current?.points ?? NO_POINTS;
+  const warmingPoints = tabSeries.current?.points ?? NO_POINTS;
   const warmingBuckets = useMemo(() => bucketsOf(warmingPoints), [warmingPoints]);
   const billedWarmingPoints = nativeWarming ? (billedWarmingSeries.current?.points ?? null) : null;
-  const warmingLoading = warmingSeries.current === null || (nativeWarming && billedWarmingSeries.current === null);
-  // Under the whole the chart's legend reads the tab's breakdown, and under a dollar side it sums the chart's own
-  // buckets. In a session view Probes by outcome draws no bar and a dash in each legend cell, since a request row
-  // measures no probe outcome.
+  const warmingLoading = tabSeries.current === null || (nativeWarming && billedWarmingSeries.current === null);
+  // Under the whole the chart's legend reads the Probe cost tile's breakdown, and under a dollar side it sums the
+  // chart's own buckets. In a session view Probes by outcome draws no bar and a dash in each legend cell, since a
+  // request row measures no probe outcome.
   const fundedProbes = includeProbes ? series : probeSeries;
-  const probePoints = (funded ? fundedProbes : warmingSeries).current?.points ?? null;
+  const probePoints = (funded ? fundedProbes : tabSeries).current?.points ?? null;
   const { probeBuckets, probeTotals } = useMemo(() => {
     const raw = sessionId !== null ? buckets : funded ? (probePoints === points ? buckets : bucketsOf(probePoints ?? NO_POINTS)) : warmingBuckets;
     // The counters are whole numbers, so the buckets sum to the answer's whole.
@@ -712,8 +718,8 @@ export function AnalyticsPage() {
     if (funded) for (const b of raw) addCounts(summed, b.probes);
     return { probeBuckets: raw, probeTotals: sessionId !== null ? warmingTotals.probes : funded ? summed : costTotals.probes };
   }, [sessionId, funded, probePoints, points, warmingBuckets, buckets, warmingTotals.probes, costTotals.probes]);
-  const probeLoading = sessionId === null ? probePoints === null || (!funded && costBreakdown.current === null) : loading;
-  const probeFailure = sessionId === null ? failed(funded ? fundedProbes.error : (warmingSeries.error ?? costBreakdown.error)) : null;
+  const probeLoading = sessionId === null ? probePoints === null || (!funded && tabBreakdown.current === null) : loading;
+  const probeFailure = sessionId === null ? failed(funded ? fundedProbes.error : (tabSeries.error ?? tabBreakdown.error)) : null;
   const byModelFundedAnswer = byModelFunded.current;
   const fundedModels = useMemo(() => new Map((byModelFundedAnswer ?? []).map((g) => [g.key, g])), [byModelFundedAnswer]);
   const fundedByPoolAnswer = fundedByPool.current;

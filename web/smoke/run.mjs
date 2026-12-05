@@ -25265,6 +25265,25 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
     results.push({ name: '/analytics a section whose tab is not chosen makes none of its own reads, and the page reads the cost model once whatever the tab', ok: shell === 2 && Object.entries(wanted).every(([id, delta]) => steps[id] === delta), missing: [`shell and page settings ${shell}`, ...Object.entries(steps).map(([id, delta]) => `${id} ${delta}`)] });
     m.unmount();
     {
+      // With Include probes on under Native the page's own breakdown and series count the probes with no funding, so
+      // the Cache warming tab sends no read of its own that asks one of their addresses again. A query's JSON text
+      // leaves out a member that is undefined, as the request's address does.
+      const asked = failCalls({ getAnalyticsBreakdown: '/admin/analytics/breakdown', getAnalyticsSeries: '/admin/analytics/series' }, 'counted');
+      asked.recover();
+      localStorage.removeItem('phoebis.unit');
+      const page = await mount('/analytics?probes=1#cache-warming', { now: CLOCK_ORIGIN });
+      await page.settle(900);
+      page.unmount();
+      asked.restore();
+      const twice = (method) => asked.calls[method].map(([q]) => JSON.stringify(q)).filter((text, i, all) => all.indexOf(text) !== i);
+      const repeats = { breakdown: twice('getAnalyticsBreakdown'), series: twice('getAnalyticsSeries') };
+      results.push({
+        name: '/analytics with Include probes on under Native the Cache warming tab sends no breakdown query and no series query twice',
+        ok: asked.calls.getAnalyticsBreakdown.length > 0 && asked.calls.getAnalyticsSeries.length > 0 && repeats.breakdown.length === 0 && repeats.series.length === 0,
+        missing: [`${asked.calls.getAnalyticsBreakdown.length} breakdowns and ${asked.calls.getAnalyticsSeries.length} series`, `repeated ${JSON.stringify(repeats)}`],
+      });
+    }
+    {
       // With no filter set, the grouped dimension's options come from the page's own breakdown, which still holds the
       // grouping before a change until the new read lands; the reads are held here so that beat can be read.
       m = await mount('/analytics');

@@ -340,6 +340,11 @@ the first release, 0.1.0.
 - With Include probes off, the Cache warming tab of a session view of the Analytics view reads no "No traffic in this
   range." where the session's range holds probes alone. Where none of them was a billed probe, the release 0.2.0 drew
   that sentence above a table that listed the session's pool, and 0.1.0 drew it above an empty table.
+- With Include probes on, the Analytics view's Cache warming tab sends no second request for the view's breakdown and
+  series to draw its tiles and charts under the Unit switch's Native and All in dollars positions. Under All in dollars
+  the tab's tiles and charts draw from the view's own answers with no second load, and under Native the Probes by
+  outcome chart does. The releases 0.1.0 and 0.2.0 requested both a second time and drew the tab's skeletons until the
+  second answers arrived.
 
 ## 0.2.0
 
