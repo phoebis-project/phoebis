@@ -83,6 +83,9 @@ the first release, 0.1.0.
   Claude Code sends neither, so an operator has nothing to do.
 - A new session is placed on a warm prefix by its content only where its tools and system prompt match that prefix too.
   An entry that an earlier build stored holds no record of them and places as before, until this build writes it again.
+  A request that repeats a warm message boundary under other tools or another system prompt than those that the
+  boundary's entry records, and whose response confirms no message boundary, ends that entry's warmth, and the routing
+  log holds no `warm_prefix_expired` event for it.
 - A failed request between two cold probes no longer resets the count that pauses a recipe.
 - At the byte cap the recipes of silent sessions leave first, then a key over its equal share loses its own, so an
   operator can read `evicted` on a recipe of a busy or parked agent.
