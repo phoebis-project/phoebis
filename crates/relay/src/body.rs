@@ -722,14 +722,15 @@ fn starts_with_object(body: &[u8]) -> bool {
 pub(crate) enum UserIdForm {
     /// The stock form, where the search's match is the top-level key and the splice's span is its value.
     Stock,
-    /// No key of that name at the top level, a string that decodes to no object among the causes.
+    /// No key of that name at the top level of an object that the walk reads to its end, a string whose text opens no
+    /// object among the causes.
     NoKey,
     /// The key more than once at the top level.
     RepeatedKey,
-    /// The key once at the top level in a form that the relay cannot place: a value that is no string, a search whose
-    /// match is another place or whose span is not the whole value, a spelling of the key that the search misses, or
-    /// an object whose text the JSON grammar refuses, a byte behind its closing brace among the causes. An object that
-    /// the walk cannot read to its end reads so too, whatever its keys.
+    /// The key once at the top level in a form that the relay cannot place: a value that is no string, a search that
+    /// finds no end of the value, whose match is another place or whose span is not the whole value, a spelling of the
+    /// key that the search misses, or an object whose text the JSON grammar refuses, a byte behind its closing brace
+    /// among the causes. An object that the walk cannot read to its end reads so too, whatever its keys.
     Departs,
 }
 

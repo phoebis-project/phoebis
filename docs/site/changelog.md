@@ -113,14 +113,15 @@ the first release, 0.1.0.
   operator has nothing to do.
 - On an inference request the relay reads the `metadata.user_id` string against the form that Claude Code writes, an
   object with one `account_uuid` key at its top level and a string behind it. A request whose string repeats the key,
-  holds it in another place, holds a value that the relay cannot replace whole, or carries an object that the JSON
-  grammar refuses, a second object behind the first among them, was relayed by the releases 0.1.0 and 0.2.0 and is
-  refused at admission: with `403 client_contract` where the string holds no object, or an object that the relay reads
-  to its end with no such key at its top level, and with `400 body_shape` in each other case, an object that the relay
-  cannot read to its end among them. A string that both releases refused with `403 client_contract` answers `400
-  body_shape` where the relay cannot read its object to its end, or where the object holds the key at its top level with
-  a value that is no string or in a spelling that their search missed, one with a space ahead of its colon for one.
-  Claude Code writes the key once, so an operator has nothing to do.
+  holds it in another place, holds a value that the relay cannot replace whole, or carries an object that the relay
+  cannot read to its end or that the JSON grammar refuses, a second object behind the first among them, was relayed by
+  the releases 0.1.0 and 0.2.0 and is refused at admission: with `403 client_contract` where the string's text is no
+  object, or an object that the relay reads to its end with no such key at its top level, and with `400 body_shape` in
+  each other case, an object that the relay cannot read to its end among them. A string that both releases refused with
+  `403 client_contract` answers `400 body_shape` where the relay cannot read its object to its end, or where the object
+  holds the key at its top level with a value that is no string, with a string value whose end their search did not
+  find, or in a spelling that their search missed, one with a space ahead of its colon for one. Claude Code writes the
+  key once, so an operator has nothing to do.
 - A caller's repeated `Connection` line on an inference request goes upstream as one `connection: keep-alive` line. The
   relay reuses no upstream connection whose answer holds the token `close` on any `Connection` line, whose
   `Content-Length` lines do not name one number, or behind whose body the relay had read more bytes.

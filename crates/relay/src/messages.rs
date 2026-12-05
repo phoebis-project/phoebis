@@ -1977,10 +1977,11 @@ impl Relay {
                 )
                 .await;
         }
-        // The contract refuses a `metadata.user_id` with no key at its top level, and each other departure from the
-        // client's form is refused here, before an account is chosen: the splice edits the search's one match, so a
-        // second key would travel as the caller wrote it beside the account's credential, and a match at another
-        // place or a span that is not the whole value would have the splice write over other bytes.
+        // The contract refuses a `metadata.user_id` whose text is no object, or an object read to its end with no key
+        // at its top level, and each other departure from the client's form is refused here, before an account is
+        // chosen: the splice edits the search's one match, so a second key would travel as the caller wrote it beside
+        // the account's credential, and a match at another place or a span that is not the whole value would have the
+        // splice write over other bytes.
         let departure = match identity.user_id {
             UserIdForm::RepeatedKey => Some(BodyMember::Repeated(RepeatedMember::AccountUuid)),
             UserIdForm::Departs => Some(BodyMember::UserIdForm),

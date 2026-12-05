@@ -70,7 +70,8 @@ pub struct RequestIdentity {
     pub forked_from: Option<String>,
     pub fork_depth: Option<u32>,
     /// How the `metadata.user_id` string reads against the form the client writes. The contract refuses an inference
-    /// request whose string holds no `account_uuid` key at its top level, and the admission each other departure.
+    /// request whose string's text is no object, or an object that the walk reads to its end with no `account_uuid` key
+    /// at its top level, and the admission each other departure.
     pub user_id: UserIdForm,
 }
 

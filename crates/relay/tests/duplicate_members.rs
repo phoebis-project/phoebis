@@ -227,6 +227,20 @@ async fn a_user_id_whose_one_account_uuid_has_a_space_ahead_of_its_colon_is_refu
 }
 
 #[tokio::test]
+async fn a_user_id_whose_object_breaks_off_is_refused_for_its_shape() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
+    // The walk stops ahead of the closing brace and counts no key, so the string answers for its shape whatever its
+    // keys, where a count of none would hand it to the contract.
+    let user_id = r#"{\"session_id\":\"s\""#;
+    let (status, code, text) = send(&h, "/v1/messages", &with_user_id(user_id)).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(code, "body_shape", "{text}");
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_scan_that_cannot_finish_refuses_the_body_and_a_deep_single_member_is_admitted() {
     let up = FakeUpstream::start(vec![ok_rule()]).await;
     let h = harness_restricted_to(&up, "claude-sonnet-4-5").await;
