@@ -611,19 +611,16 @@ pub fn read_reconciliations(
 
 /// Per account, the newest row of each window among the stored rows and `tick` (the rows a tick reconciled ahead of
 /// their write) whose rise is at least `MIN_RISE` and whose window ended after `now - DRIFT_HOLD_MS`, by window: what
-/// the hourly fold reads for `meter_drift`. The stored rows are read whole, which their 30-day retention keeps small,
-/// so one filter reads both and a window's newest row is its newest inside the bound whichever of the two holds it. A
-/// row outside the bound holds nothing while the route still answers it for its 30 days. The ledger cannot tell an
+/// the hourly fold reads for `meter_drift`. The stored rows are read as the route reads them, over its 30 days, so one
+/// filter reads both and a window's newest row is its newest inside the bound whichever of the two holds it. A row
+/// outside the bound holds nothing while the route still answers it for its 30 days. The ledger cannot tell an
 /// OAuth account, so every account with such a row answers, and the attention reader gives OAuth accounts their series.
 pub fn newest_rows(
     conn: &Connection,
     tick: &[ReconciliationRow],
     now: i64,
 ) -> Result<BTreeMap<String, Vec<ReconciliationRow>>, LedgerError> {
-    let stored = conn
-        .prepare(&format!("SELECT {COLUMNS} FROM window_reconciliations"))?
-        .query_map([], row_to_reconciliation)?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let stored = read_reconciliations(conn, &[], now)?;
     let mut newest: BTreeMap<(String, String), ReconciliationRow> = BTreeMap::new();
     for row in stored.into_iter().chain(tick.iter().cloned()) {
         if row.observed_rise < MIN_RISE || row.window_end <= now - DRIFT_HOLD_MS {
