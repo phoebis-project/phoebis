@@ -7407,14 +7407,7 @@ mod tests {
             own_key.shares.is_some(),
             "the tier is sized, so the row's own key prices its windows: {own_key:?}"
         );
-        let part = Part {
-            at: last_millisecond(row.hour),
-            counts: SideCounts {
-                usage: row.usage(),
-                thinking: 0,
-                searches: 0,
-            },
-        };
+        let part = Part::whole(&row);
         let read = priced(&row, part, &prices, &costs, HOUR * 1_000);
         assert_eq!(read.shares, None, "{read:?}");
         assert_eq!(
@@ -7471,14 +7464,7 @@ mod tests {
         let mut plan = PlanSums::default();
         plan.add(
             &row,
-            Part {
-                at: last_millisecond(row.hour),
-                counts: SideCounts {
-                    usage: row.usage(),
-                    thinking: 0,
-                    searches: 0,
-                },
-            },
+            Part::whole(&row),
             &row.price_key(last_millisecond(row.hour), at),
             Priced {
                 equivalent: Some(sentinel),
@@ -7684,14 +7670,7 @@ mod tests {
         );
         let row = &rows[0];
         let costs = crate::test_tables::subscription_costs();
-        let part = Part {
-            at: last_millisecond(row.hour),
-            counts: SideCounts {
-                usage: row.usage(),
-                thinking: 0,
-                searches: 0,
-            },
-        };
+        let part = Part::whole(row);
         let usd = priced(row, part, &prices, &costs, row.hour * 1_000)
             .usd
             .expect("the test list carries the model")
@@ -7761,14 +7740,7 @@ mod tests {
         let priced: f64 = deltas
             .iter()
             .map(|d| {
-                let part = Part {
-                    at: last_millisecond(d.hour),
-                    counts: SideCounts {
-                        usage: d.usage(),
-                        thinking: 0,
-                        searches: 0,
-                    },
-                };
+                let part = Part::whole(d);
                 priced(d, part, &prices, &costs, d.hour * 1_000)
                     .usd
                     .expect("the test list carries the model")
