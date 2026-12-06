@@ -909,12 +909,11 @@ impl WarmingState {
     }
 }
 
-/// The ceilings over one agent at `now`, active while any of them says probe. The idle window is main's in every
-/// state, from the later of `last_activity` (a real request, a prompt or a presence report) and `park_ended_at`. A
-/// park on a background command or a subagent is probed for `parked_ms` from its start, and one on a scheduled
-/// wakeup while the wake is at most `horizon_ms` away, held under `horizon` beyond it. A busy subagent has no
-/// ceiling of its own. A silent session reads the window alone, from the session's last real request, for every
-/// agent: nothing reports its parks any more.
+/// The ceilings over one agent at `now`, active while any of them says probe. The idle window says probe in every state
+/// while `idle_open` holds, the flag the caller reads through `idle_ends_at`, and in an attended session only main has
+/// one. A park on a background command or a subagent is probed for `parked_ms` from its start, and one on a scheduled
+/// wakeup while the wake is at most `horizon_ms` away, held under `horizon` beyond it. A busy subagent has no ceiling
+/// of its own. A silent session reads the window alone, for every agent: nothing reports its parks any more.
 pub(crate) fn ceiling(
     agent: &Agent,
     attended: bool,

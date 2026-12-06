@@ -4275,8 +4275,9 @@ async fn a_head_naming_the_reset_alone_keeps_the_share_an_earlier_head_wrote_in_
 }
 
 /// The reset and its source of usage-based seat `a`'s spend window behind the start step, over a ledger that holds
-/// `rows` and a store whose clock stands at `created_at`, so the seat's row is created at that instant, with the seat in
-/// `state` under `cause`. No head reaches the router: the start's poll and profile read are the only upstream answers.
+/// `rows` and a store whose clock stands at `created_at`, so the seat's row is created at that instant, with the seat
+/// in `state` under `cause`. No head reaches the router: the start's poll and profile read are the only upstream
+/// answers.
 async fn spend_reset_behind_the_start(
     created_at: i64,
     state: AccountState,

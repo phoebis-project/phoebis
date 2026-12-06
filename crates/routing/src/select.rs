@@ -1529,7 +1529,7 @@ fn spent_fence(
 
 /// The account's prediction on the plan window `window` where it stands at 1.0 or past it, so the window has no
 /// allowance left.
-pub(crate) fn spent_reading(
+fn spent_reading(
     state: &RoutingState,
     account_id: &str,
     window: &str,
@@ -6606,8 +6606,8 @@ pub(crate) enum Healed {
 
 /// Whether a marked pin's window reads back at or under the round's test at `now`, the test the window fires on, so a
 /// mark heals in each state in which that test no longer fires, but for a window that reads spent. A 5-hour mark on a
-/// pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies nearer
-/// than the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
+/// pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies at or
+/// nearer than the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
 /// projection at the read's horizon less the threshold, or the prediction where that instant has passed, since no
 /// horizon lies ahead to price. Where the stretch reads over the threshold with its horizon ahead, the mark heals when
 /// the stretch test's projection reads at or under the window's ceiling, the line that test fires over, and answers

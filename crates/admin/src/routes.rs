@@ -3202,7 +3202,7 @@ pub(crate) struct Verify {
 
 /// Never a token, in any branch: an account view is the one place a credential could plausibly be shown
 /// and must not be.
-pub(crate) async fn account_json(state: &Arc<AdminState>, row: &AccountRow) -> Account {
+async fn account_json(state: &Arc<AdminState>, row: &AccountRow) -> Account {
     let account_id = row.id.clone();
     let (extras, failed) = on_store(state, move |state| {
         Ok(match state.store.account_extras_of(&account_id) {

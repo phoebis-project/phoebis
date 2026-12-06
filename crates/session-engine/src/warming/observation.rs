@@ -334,8 +334,8 @@ pub(crate) struct Skipped {
     /// The kind, the class and the overage of the request the recipe came from, off its observation, so the skip files
     /// under the funding that request ran under.
     pub funding: AttemptFunding,
-    /// The observation's client label, `user_agent_of` over the recipe's headers, request class and effort, the four
-    /// the withheld probe's own request row would have keyed.
+    /// The observation's `RowClient`, the client label, user agent, request class and effort that `RowClient::of` read
+    /// off the request the recipe came from: the four the withheld probe's own request row would have keyed.
     pub client: RowClient,
 }
 

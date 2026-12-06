@@ -1564,8 +1564,8 @@ pub(crate) fn iterations_of(
     })
 }
 
-/// Each of `requests` with its attempts in attempt order and each attempt's advisor turns, the requests' own order kept,
-/// through one statement per table over the page's ids rather than one per request.
+/// Each of `requests` with its attempts in attempt order and each attempt's advisor turns, the requests' own order
+/// kept, through one statement per table over the page's ids rather than one per request.
 pub(crate) fn with_attempts(
     conn: &Connection,
     requests: Vec<RequestRecord>,
