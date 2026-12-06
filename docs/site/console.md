@@ -1523,7 +1523,9 @@ Filters are AND: a session is listed when it passes every Session filter and, wh
 its lines passes every Agents filter together. A finished session, one whose main agent ended with the session or whose
 every agent the mod released, stays out unless Finished sessions stands, and Released agents draws a live session's
 released agents, which stay hidden without it. Status reads each line's word as the Agents table draws it, so main's
-line of a session no mod reports matches `unreported`. Session keeps the rows of one session id, matched whole. The
+line of a session no mod reports matches `unreported`. Cache reads each line's pin, `warm` or `cold` as the pin reads
+and `no recipe` where no recipe stands on that pin, and a row's Cache cell reads the session, so a row can read `no
+recipe` while none of its lines matches the filter's word. Session keeps the rows of one session id, matched whole. The
 router lists a companion session within the session expiry, which for such a session counts from the later of its last
 request and its mod's last report, so its row stays while the mod reports, and a session no mod reports while the latest
 of its last use, its last request and, where its companion ended the session, that end is within the lesser of the
