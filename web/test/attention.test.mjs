@@ -6,12 +6,17 @@ const NOW = Date.parse('2026-09-18T12:00:00.000Z');
 const item = (kind, over = {}) => ({ detail: {}, kind, link: null, pools: [], since: '2026-09-18T10:00:00.000Z', subject: { id: kind, label: kind, type: 'account' }, ...over });
 /** Lets every settled promise run its handlers, which the mocked interval leaves to the real event loop. */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-/** The poll reads the document, which the node run lacks, so a case of the poll sets one in view and takes it away. */
+/**
+ * The poll reads the document and the window, which the node run lacks, so a case of the poll sets both, the document
+ * in view, and takes them away.
+ */
 const visibleDocument = (t) => {
   const page = Object.assign(new EventTarget(), { hidden: false });
   globalThis.document = page;
+  globalThis.window = new EventTarget();
   t.after(() => {
     delete globalThis.document;
+    delete globalThis.window;
   });
   return page;
 };

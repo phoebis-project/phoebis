@@ -113,8 +113,8 @@ export function abortable<T>(signal: AbortSignal | null, fn: () => T): T {
 /** The sessions that ended so far. A call notes it as it starts, so its 401 ends the session that sent it alone. */
 let sessionsEnded = 0;
 
-/** The session provider calls it where the operator's logout drops the session. */
-export function sessionEnded(): void {
+/** `HttpApi.logout` calls it once its `DELETE` settles, whether the router answered or not. */
+function sessionEnded(): void {
   sessionsEnded += 1;
 }
 
@@ -355,7 +355,7 @@ export class HttpApi implements Api {
     if (!me) throw new SessionNotKept();
     return me;
   };
-  logout = () => call<void>('DELETE', '/admin/session');
+  logout = () => call<void>('DELETE', '/admin/session').finally(sessionEnded);
   pauseAccount = (accountId: string) => call<void>('POST', `/admin/accounts/${enc(accountId)}/pause`);
   readLimitResets = async (accountId: string) => d.decodeLimitResetsRead(await call('POST', `/admin/accounts/${enc(accountId)}/limit-resets/read`, undefined, DIALOG_WRITE));
   refreshUsage = async (accountId: string) => {

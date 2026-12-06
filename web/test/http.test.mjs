@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ApiError, HttpApi, SessionNotKept, abortable, call, fakeClock, installClock, noteBuild, quietly, sessionEnded, setBuildHook, setHooks, slug } from './dist/api.js';
+import { ApiError, HttpApi, SessionNotKept, abortable, call, fakeClock, installClock, noteBuild, quietly, setBuildHook, setHooks, slug } from './dist/api.js';
 
 const answer = (status, body, headers = {}) => ({ headers: { get: (k) => headers[k.toLowerCase()] ?? null }, ok: status >= 200 && status < 300, status, text: async () => (body === undefined ? '' : JSON.stringify(body)), json: async () => body });
 const stub = (handler) => { const calls = []; globalThis.fetch = async (url, init = {}) => { calls.push({ init, url }); return handler(url, init); }; return calls; };
@@ -42,9 +42,9 @@ test('a 401 that answers a read sent before a logout calls no unauthorized hook'
   let unauthorized = 0;
   setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => { unauthorized += 1; } });
   let answer;
-  globalThis.fetch = () => new Promise((resolve) => { answer = resolve; });
+  globalThis.fetch = (url) => (url === '/admin/session' ? Promise.resolve(new Response(null, { status: 204 })) : new Promise((resolve) => { answer = resolve; }));
   const read = call('GET', '/admin/keys');
-  sessionEnded();
+  await new HttpApi().logout();
   answer(new Response('{"error":"no session"}', { status: 401 }));
   await assert.rejects(read, (e) => e instanceof ApiError && e.status === 401);
   assert.equal(unauthorized, 0);

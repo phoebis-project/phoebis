@@ -235,6 +235,8 @@ export interface ShedHot {
 /** A member whose 5-hour window is under the round's age hold: the window's age and the hold, both in milliseconds. */
 export interface ShedHeld { ageMs: number; holdMs: number; id: string; label: string }
 
+type RoundReason = { label: string; quiet: ShedCause | 'warm' };
+
 export interface ShedPreview {
   /**
    * With no member over its line, the window with the least room to its own ceiling, the first in the walk's order
@@ -277,12 +279,12 @@ export interface ShedPreview {
    * rounds of `labels` mark nothing and `rounds` each member's reason where those differ, as the windows' `quiet` and
    * `rounds` read theirs, null and empty where one of them marks a session or none runs.
    */
-  reservation: { idle: string[]; labels: string[]; quiet: ShedCause | 'warm' | null; rounds: { label: string; quiet: ShedCause | 'warm' }[]; sessions: number; unburned: string[]; unread: string[]; warm: number };
+  reservation: { idle: string[]; labels: string[]; quiet: ShedCause | 'warm' | null; rounds: RoundReason[]; sessions: number; unburned: string[]; unread: string[]; warm: number };
   /**
    * The rounds the members' windows fire, one entry per member in the members' order with its round's word, where none
    * marks a session and their words differ. Empty otherwise, where `quiet` alone gives the reason.
    */
-  rounds: { label: string; quiet: ShedCause | 'warm' }[];
+  rounds: RoundReason[];
   sessions: number;
   /** The members whose stretch round the served figures cannot predict under the form's edited threshold, in the
    *  members' order: the 5-hour horizon less that threshold lies ahead, the 5-hour window is not under the hold, and
@@ -447,6 +449,10 @@ export function shedPreview(
   // By id, since a member can stand in two of the lists, `held` and `reservation.unread`, and two accounts can share a
   // label.
   const namedIds = new Set<string>();
+  const nameMember = (account: Account): string => {
+    namedIds.add(account.id);
+    return account.label;
+  };
   let reached = 0;
   let closest: ShedPreview['closest'] = null;
   let covered = 0;
@@ -575,12 +581,12 @@ export function shedPreview(
     // A start at or after `now`, from a reset more than five hours ahead, is no reading of a fresh window, so it holds
     // nothing, as the router reads it.
     const heldNow = start !== null && start < now && now - start < 2 * windowMs;
+    const stretchAhead = !heldNow && five !== null && five.horizon !== null && Date.parse(five.horizon) - thresholdMs > now;
     // Over a pool saved without the slow-down no account serves a stretch figure, so a 5-hour window over its ceiling
     // can fire a round behind the save that the served figures cannot tell, while one under the hold, or one whose
     // horizon less the threshold has come, fires none.
-    if (pool.slowDown && !savedSlowDown && !heldNow && five !== null && five.projection !== null && five.projection > pool.fiveHourCeiling && five.horizon !== null && Date.parse(five.horizon) - thresholdMs > now) {
-      unsaved.push(account.label);
-      namedIds.add(account.id);
+    if (pool.slowDown && !savedSlowDown && stretchAhead && five.projection !== null && five.projection > pool.fiveHourCeiling) {
+      unsaved.push(nameMember(account));
       continue;
     }
     const thresholdEdited = pool.slowDown && entry !== null && thresholdMs !== entry.thresholdMs;
@@ -592,9 +598,8 @@ export function shedPreview(
     // test fires nothing once the horizon less it has come, on either side of the entry's, nor under a raised one over a
     // stored figure that rules the round out, and a window under the hold fires under neither. Each other value needs a
     // figure at another instant, which the route does not serve.
-    if (thresholdEdited && !ruledOut && !heldNow && five !== null && five.horizon !== null && Date.parse(five.horizon) - thresholdMs > now) {
-      unknown.push(account.label);
-      namedIds.add(account.id);
+    if (thresholdEdited && !ruledOut && stretchAhead) {
+      unknown.push(nameMember(account));
       continue;
     }
     const lineAt = (id: ShedWindow, w: RateLimitWindow, horizon: number) => lineOf(pool, id, w.resetsAt === null ? null : Date.parse(w.resetsAt), end, horizon, now);
@@ -627,8 +632,7 @@ export function shedPreview(
     // is the round the hold took away. Under an edited threshold the stretch figure stands at another instant, so it
     // names no round.
     if (heldNow && !thresholdEdited && fiveRead !== null && fiveRead.projection > fiveRead.line) {
-      held.push({ ageMs: now - start, holdMs: 2 * windowMs, id: account.id, label: account.label });
-      namedIds.add(account.id);
+      held.push({ ageMs: now - start, holdMs: 2 * windowMs, id: account.id, label: nameMember(account) });
     }
     const fired = read.find((w) => w.projection > w.line);
     if (fired === undefined) {
@@ -652,8 +656,7 @@ export function shedPreview(
       // the round.
       if (round.walked.every((p) => p.burn === null)) {
         if (round.walked.some((p) => p.dollars)) {
-          reserved.unread.push(account.label);
-          namedIds.add(account.id);
+          reserved.unread.push(nameMember(account));
         } else reserved.unburned.push(account.label);
         continue;
       }
@@ -721,8 +724,10 @@ const roundLine = (quiet: ShedPreview['quiet'], noun: string, marks: string): st
 
 /** One member's sentence where the rounds' reasons differ: that no sibling has runway, or why its round would mark no
  *  `noun`. */
-const memberLine = (r: { label: string; quiet: ShedCause | 'warm' }, noun: string): string =>
+const memberLine = (r: RoundReason, noun: string): string =>
   r.quiet === 'no_runway' ? `No sibling has runway for ${r.label}'s ${noun}s, so nothing would be marked.` : `A round on ${r.label} would mark no ${noun}: ${QUIET_REASON[r.quiet]}`;
+
+const reasonLines = ({ quiet, rounds }: Pick<ShedPreview, 'quiet' | 'rounds'>, noun: string, marks: string): string[] => (rounds.length > 0 ? rounds.map((r) => memberLine(r, noun)) : [roundLine(quiet, noun, marks)]);
 
 /**
  * The shedding group's dry run in up to five sentences, plus one per idle, one per unburned, one per unread, one per
@@ -742,16 +747,14 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
   const off = preview.off ? ['Load shedding is off: no round runs.'] : [];
   const { closest, hot } = preview;
   const held = preview.held.map((h) => `${h.label}'s 5-hour window is ${minuteSpan(h.ageMs)} old, under the hold of ${minuteSpan(h.holdMs)}, so its round reads the next window.`);
-  const { idle, labels, quiet, rounds, sessions, unburned, unread, warm } = preview.reservation;
+  const { idle, labels, sessions, unburned, unread, warm } = preview.reservation;
   const noMove = (members: readonly string[], subject: string): string[] => members.map((label) => `${label} is under its Fable reservation, and ${subject} is there to move.`);
   const reserved = [
     ...(labels.length === 0
       ? []
       : [
           `${plural(labels.length, 'member')} ${noun(labels.length, 'holds', 'hold')} less 7-day room than ${noun(labels.length, 'its', 'their')} Fable reservation: ${labels.join(', ')}.`,
-          ...(rounds.length > 0
-            ? rounds.map((r) => memberLine(r, 'non-Fable session'))
-            : [roundLine(quiet, 'non-Fable session', `A round there would mark ${plural(sessions, 'non-Fable session')} (${warm} warm), to move to a sibling with runway.`)]),
+          ...reasonLines(preview.reservation, 'non-Fable session', `A round there would mark ${plural(sessions, 'non-Fable session')} (${warm} warm), to move to a sibling with runway.`),
         ]),
     ...noMove(idle, RESERVATION_SUBJECT.no_other_model),
     ...noMove(unburned, RESERVATION_SUBJECT.no_priced_burn),
@@ -771,11 +774,7 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
   const over = `${plural(hot.length, 'member')} ${noun(hot.length, 'projects', 'project')} over the ceiling: ${hot.map((h) => h.label).join(', ')}.`;
   if (preview.off) return [...off, over, ...held, ...unknown, ...unsaved].join(' ');
   const count = plural(preview.sessions, 'session');
-  const round =
-    preview.rounds.length > 0
-      ? preview.rounds.map((r) => memberLine(r, 'session'))
-      : [roundLine(preview.quiet, 'session', `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`)];
-  return [over, ...round, ...reserved, ...held, ...unknown, ...unsaved].join(' ');
+  return [over, ...reasonLines(preview, 'session', `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`), ...reserved, ...held, ...unknown, ...unsaved].join(' ');
 }
 
 /** The slow-down group's dry run, from the slow-down the routes serve on each member. */

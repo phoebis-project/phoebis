@@ -214,7 +214,7 @@ export function armPoll(periodMs: number, read: (returned: boolean) => void, idl
 
 // A hook's run before its first load. The load effect runs ahead of the refresh's in a commit, so no read starts under
 // it.
-const NO_RUN = { alive: false, signal: AbortSignal.abort() };
+const NO_RUN = AbortSignal.abort();
 
 /**
  * `load` takes the signal of the run that started it, which aborts once new deps or an unmount replace the run, so a
@@ -241,7 +241,7 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: rea
   const fetched = useRef<string | null>(null);
   // The load effect's run for the current deps: a refresh that lands after the deps changed or the page left is
   // dropped by it, as the load's own answer is.
-  const run = useRef(NO_RUN);
+  const run = useRef<AbortSignal>(NO_RUN);
   // The hook's reads still out, the load effect's and the refreshes' alike, since a load for new deps can outlast the
   // period and a tick would read the route a second time beside it.
   const inFlight = useRef(0);
@@ -287,22 +287,20 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: rea
       failedFor.current = held;
     }
     const controller = new AbortController();
-    const current = { alive: true, signal: controller.signal };
-    run.current = current;
+    run.current = controller.signal;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a read for new deps starts here, and the page draws its loading state until it lands
     setLoading(true);
-    const read = counted(inFlight, abortable(current.signal, () => latest.current.load(current.signal)));
-    settle(read, () => current.alive, held);
+    const read = counted(inFlight, abortable(controller.signal, () => latest.current.load(controller.signal)));
+    settle(read, () => !controller.signal.aborted, held);
     // Chained behind settle's arms, so a reload settles once its read's answer or failure stands in the hook's state.
     const release = () => {
-      if (!current.alive) return;
+      if (controller.signal.aborted) return;
       const due = reloads.current.filter((r) => r.nonce <= nonce);
       reloads.current = reloads.current.filter((r) => r.nonce > nonce);
       for (const r of due) r.settle();
     };
     read.then(release, release);
     return () => {
-      current.alive = false;
       controller.abort();
     };
     // Callers pass load inline, a new closure each render, so it is read through `latest` and the deps alone decide
@@ -317,10 +315,10 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: rea
     const refresh = () => {
       const loadRun = run.current;
       const { deps: answered, load } = latest.current;
-      const read = () => abortable(loadRun.signal, () => load(loadRun.signal));
+      const read = () => abortable(loadRun, () => load(loadRun));
       // A refresh starts only while no read is out, and a load for new deps ends the run a refresh still out belongs
       // to, so no refresh outruns a load.
-      settle(counted(inFlight, readQuiet(streak.current, read)), () => armed.alive && loadRun.alive, answered);
+      settle(counted(inFlight, readQuiet(streak.current, read)), () => armed.alive && !loadRun.aborted, answered);
     };
     // The load effect runs first in a commit and counts its read, so the arm's read at once yields to a read for new
     // deps the same render started, and that render reads once. A read that a change of the deps aborted leaves the

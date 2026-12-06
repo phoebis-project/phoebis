@@ -436,14 +436,14 @@ export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
       if (listeners.size === 1) {
         void refresh();
         timer = setInterval(tick, ATTENTION_REFRESH_MS);
-        if (typeof window !== 'undefined') window.addEventListener('focus', tick);
+        window.addEventListener('focus', tick);
         document.addEventListener('visibilitychange', tick);
       }
       return () => {
         if (!listeners.delete(listener) || listeners.size > 0) return;
         if (timer !== null) clearInterval(timer);
         timer = null;
-        if (typeof window !== 'undefined') window.removeEventListener('focus', tick);
+        window.removeEventListener('focus', tick);
         document.removeEventListener('visibilitychange', tick);
       };
     },
