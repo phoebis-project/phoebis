@@ -113,8 +113,8 @@ pub fn fold_user_agent(raw: &str) -> String {
 
 /// The speed an answered attempt's row files and prices under: the speed its answer reported, `STANDARD_SPEED` for an
 /// answer that reported none, whatever the request asked for, so the row prices at the cells the attempt was charged.
-fn answered_speed(a: &AttemptRecord) -> &str {
-    a.speed.as_deref().unwrap_or(STANDARD_SPEED)
+pub(crate) fn answered_speed(speed: Option<&str>) -> &str {
+    speed.unwrap_or(STANDARD_SPEED)
 }
 
 /// The speed a request files under, read off its serving attempt `last` through `serving_speed`. The request row's
@@ -133,7 +133,7 @@ pub(crate) fn serving_speed<'a>(
     requested: Option<&str>,
 ) -> &'a str {
     match serving {
-        Some((speed, true)) => speed.unwrap_or(STANDARD_SPEED),
+        Some((speed, true)) => answered_speed(speed),
         serving => serving
             .and_then(|(speed, _)| speed)
             .unwrap_or_else(|| Speed::of(requested).as_str()),
@@ -789,7 +789,7 @@ pub(crate) fn deltas_under(
             &mut deltas,
             &base,
             band_of(a),
-            answered_speed(a),
+            answered_speed(a.speed.as_deref()),
             funding_word(Some(a)),
         );
         d.attempts += 1;
@@ -966,7 +966,7 @@ pub(crate) fn deltas_under(
             let usage = iteration.usage();
             deltas.push(RollupRow {
                 canonical_model: iteration.canonical_model.clone(),
-                speed: answered_speed(a).into(),
+                speed: answered_speed(a.speed.as_deref()).into(),
                 funding: funding_word(last).into(),
                 band: table
                     .band_of(&iteration.canonical_model, usage.prompt_tokens())

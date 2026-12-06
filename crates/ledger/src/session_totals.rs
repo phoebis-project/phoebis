@@ -37,9 +37,8 @@ use crate::refold::{
     delete_meta, first_difference, read_meta, revisions_of, thresholds_of, write_meta, Thresholds,
 };
 use crate::rollup::{
-    fold_identifier_of, hour_of, last_millisecond, numbered_marks, serving_speed,
-    trailing_day_hours, StoredWords, NO_CLASS, PLAN_FUNDING, STANDARD_BAND, STANDARD_SPEED,
-    UNATTRIBUTED,
+    answered_speed, fold_identifier_of, hour_of, last_millisecond, numbered_marks, serving_speed,
+    trailing_day_hours, StoredWords, NO_CLASS, PLAN_FUNDING, STANDARD_BAND, UNATTRIBUTED,
 };
 use crate::{LedgerDb, LedgerError};
 
@@ -223,6 +222,8 @@ pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<
     }
     let serving = request.serving.as_ref();
     let answered = serving.filter(|s| s.answered);
+    let table = prices.in_force(request.received_at);
+    let band = |model: &str, usage: PinUsage| table.band_of(model, usage.prompt_tokens()).as_str();
     let key = SumsKey {
         agent_id: request
             .agent_id
@@ -248,12 +249,7 @@ pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<
             })
             .to_string(),
         band: answered
-            .map_or(STANDARD_BAND, |s| {
-                prices
-                    .in_force(request.received_at)
-                    .band_of(&request.canonical_model, s.usage.prompt_tokens())
-                    .as_str()
-            })
+            .map_or(STANDARD_BAND, |s| band(&request.canonical_model, s.usage))
             .to_string(),
         tier: serving
             .and_then(|s| s.tier.clone())
@@ -265,7 +261,7 @@ pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<
         completed_hour: hour_of(request.completed_at()),
     };
     let mut rows = vec![(
-        key.clone(),
+        key,
         Counts {
             requests: 1,
             usage: serving.map(|s| s.usage).unwrap_or_default(),
@@ -276,13 +272,9 @@ pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<
             let usage = iteration.usage();
             let sums = SumsKey {
                 canonical_model: iteration.canonical_model.clone(),
-                speed: s.speed.as_deref().unwrap_or(STANDARD_SPEED).to_string(),
-                band: prices
-                    .in_force(request.received_at)
-                    .band_of(&iteration.canonical_model, usage.prompt_tokens())
-                    .as_str()
-                    .to_string(),
-                ..key.clone()
+                speed: answered_speed(s.speed.as_deref()).to_string(),
+                band: band(&iteration.canonical_model, usage).to_string(),
+                ..rows[0].0.clone()
             };
             rows.push((sums, Counts { requests: 0, usage }));
         }
@@ -896,6 +888,16 @@ pub(crate) const SUMS_KEY_COLUMNS: [&str; 16] = [
     "completed_hour",
 ];
 
+/// The sums table's counts in `Counts::columns`' order, which `TAKE_SUMS` binds behind the key's terms.
+const SUMS_COUNT_COLUMNS: [&str; 6] = [
+    "requests",
+    "input_tokens",
+    "cache_read_tokens",
+    "cache_write_5m_tokens",
+    "cache_write_1h_tokens",
+    "output_tokens",
+];
+
 /// A sums row's key bound as `sums_params` binds it.
 static SUMS_ROW_KEY: LazyLock<String> = LazyLock::new(|| {
     SUMS_KEY_COLUMNS
@@ -921,13 +923,11 @@ pub(crate) const FACTS_COLUMNS: &str = "last_request_at, last_inference_at, serv
 static ADD_SUMS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "INSERT INTO session_sums (key_id, key_generation, session_id, {SUMS_COLUMNS}) VALUES ({}) \
-         ON CONFLICT DO UPDATE SET \
-         requests = requests + excluded.requests, input_tokens = input_tokens + excluded.input_tokens, \
-         cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens, \
-         cache_write_5m_tokens = cache_write_5m_tokens + excluded.cache_write_5m_tokens, \
-         cache_write_1h_tokens = cache_write_1h_tokens + excluded.cache_write_1h_tokens, \
-         output_tokens = output_tokens + excluded.output_tokens",
-        numbered_marks(3 + SUMS_COLUMNS.split(", ").count())
+         ON CONFLICT DO UPDATE SET {}",
+        numbered_marks(3 + SUMS_COLUMNS.split(", ").count()),
+        SUMS_COUNT_COLUMNS
+            .map(|c| format!("{c} = {c} + excluded.{c}"))
+            .join(", ")
     )
 });
 
@@ -940,11 +940,13 @@ static PUT_SUMS: LazyLock<String> = LazyLock::new(|| {
 
 static TAKE_SUMS: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "UPDATE session_sums SET requests = MAX(requests - ?17, 0), input_tokens = MAX(input_tokens - ?18, 0), \
-         cache_read_tokens = MAX(cache_read_tokens - ?19, 0), \
-         cache_write_5m_tokens = MAX(cache_write_5m_tokens - ?20, 0), \
-         cache_write_1h_tokens = MAX(cache_write_1h_tokens - ?21, 0), output_tokens = MAX(output_tokens - ?22, 0) \
-         WHERE {}",
+        "UPDATE session_sums SET {} WHERE {}",
+        SUMS_COUNT_COLUMNS
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("{c} = MAX({c} - ?{}, 0)", SUMS_KEY_COLUMNS.len() + i + 1))
+            .collect::<Vec<_>>()
+            .join(", "),
         *SUMS_ROW_KEY
     )
 });
@@ -955,9 +957,9 @@ static DELETE_SUMS: LazyLock<String> =
 /// A row that counts no request can hold an advisor turn's tokens, so a row leaves once each of its counts reads 0.
 static EMPTIED_SUMS: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "DELETE FROM session_sums WHERE {} AND requests = 0 AND input_tokens = 0 AND cache_read_tokens = 0 \
-         AND cache_write_5m_tokens = 0 AND cache_write_1h_tokens = 0 AND output_tokens = 0",
-        *SUMS_ROW_KEY
+        "DELETE FROM session_sums WHERE {} AND {}",
+        *SUMS_ROW_KEY,
+        SUMS_COUNT_COLUMNS.map(|c| format!("{c} = 0")).join(" AND ")
     )
 });
 
