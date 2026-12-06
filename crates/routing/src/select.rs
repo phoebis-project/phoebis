@@ -1,5 +1,6 @@
 //! One selection: the spec's seven steps over the snapshot and the routing state.
 
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1457,6 +1458,19 @@ fn holds_allowance(
     allowance_windows(window).all(|name| spent_reading(state, account_id, name, now).is_none())
 }
 
+/// `holds_allowance` for a standard request judged in `window`. A request sent `fast` draws usage credits and no plan
+/// window, so it passes here whatever the plan windows read, and the fast lane's own obstacles keep their tests.
+fn draws_allowance(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    account_id: &str,
+    window: &str,
+    fast: bool,
+    now: i64,
+) -> bool {
+    fast || holds_allowance(state, snapshot, account_id, window, now)
+}
+
 /// Whether an account with no allowance in the request's window still takes the request: under `allow`, where its
 /// extra usage is not read as blocked.
 fn overage_funds(
@@ -1491,9 +1505,15 @@ fn spent_fence(
     let goes_on = request.portability != Portability::Hold
         || request.count
         || request.probe.is_some()
-        || request.fast
         || window == SEVEN_DAY
-        || holds_allowance(state, snapshot, account_id, window, request.now)
+        || draws_allowance(
+            state,
+            snapshot,
+            account_id,
+            window,
+            request.fast,
+            request.now,
+        )
         || overage_funds(state, snapshot, pool, account_id, request.now);
     if goes_on {
         return None;
@@ -1517,7 +1537,13 @@ pub(crate) fn spent_reading(
 ) -> Option<WindowReading> {
     state
         .predicted(account_id, window, now)
-        .filter(|r| r.utilization >= 1.0)
+        .filter(|r| reads_spent(r.utilization))
+}
+
+/// Whether a window's share stands at 1.0 or past it. A window that already reads spent has nothing left for a round to
+/// save: from there the spent rule decides each of its pins at the pin's next request.
+pub(crate) fn reads_spent(utilization: f64) -> bool {
+    utilization >= 1.0
 }
 
 /// The plan windows `holds_allowance` reads for a request judged in `window`: the model's own week where `window` is
@@ -1716,15 +1742,14 @@ fn release_reasons(
     if request.attempted.contains(&pin.account_id) {
         reasons.push("attempted");
     }
-    if !request.fast
-        && !holds_allowance(
-            state,
-            snapshot,
-            &pin.account_id,
-            window_for(&request.canonical_model),
-            request.now,
-        )
-    {
+    if !draws_allowance(
+        state,
+        snapshot,
+        &pin.account_id,
+        window_for(&request.canonical_model),
+        request.fast,
+        request.now,
+    ) {
         reasons.push("spent");
     }
     if reasons.is_empty() {
@@ -3020,6 +3045,7 @@ fn run(
         .filter(|account| account != &chosen.account_id);
     // Step 7: a fresh pin with a fresh epoch, for a request that creates one.
     let handed = session.filter(|_| creates).map(|session| {
+        let live = pin.as_ref().map(|(row, _)| row);
         let epoch = state.fresh_epoch();
         // A failover's landing carries the row its source lost and remembers the source as a shed move does, and a
         // deleted account's landing carries the row alone.
@@ -3029,7 +3055,7 @@ fn run(
         // one left behind by its pool, is the session's too, so the thinking and the compaction mark it carries follow
         // the session onto the new row, the mark under a request that does not read it.
         let replaced = moving
-            .or(pin.as_ref().map(|(row, _)| row))
+            .or(live)
             .or(expired.as_ref().and_then(|key| state.pin(key)));
         // A placement no rule made still moves the session where it lands a failover on the row its source lost, under
         // the failover's word, or where it replaces a live pin on another account, under the first word of
@@ -3062,7 +3088,7 @@ fn run(
                 }),
             moving,
             replaced,
-            pin.as_ref().map(|(row, _)| row),
+            live,
             lapsed.as_ref().map(|(kept, _)| kept),
         );
         rec.pin_written = Some(PinWritten {
@@ -3487,29 +3513,13 @@ fn fresh_pin(
     live: Option<&PinRow>,
     lapsed: Option<&LapsedAgentRow>,
 ) -> PinRow {
+    // A live pin that the placement replaces with no move hands on its burn as a moving row does, so the session's
+    // measured figure does not end at an account that could not serve.
+    let burn_row = moving.or(live.filter(|_| lapsed.is_none()));
     // The rates are typed tokens per second and carry no unit, so the copy needs no re-pricing.
     let (burn, burn_at, burn_banded, burn_fast, burn_unmetered, burn_unmetered_model) =
-        match (moving, lapsed, live) {
-            (Some(m), _, _) => (
-                m.burn,
-                m.burn_at,
-                m.burn_banded,
-                m.burn_fast,
-                m.burn_unmetered,
-                m.burn_unmetered_model.clone(),
-            ),
-            // A record that kept no burn gives a pin that no usage renewed, which names no fold.
-            (None, Some(kept), _) => (
-                kept.burn,
-                kept_burn(kept).then_some(request.now),
-                kept.burn_banded,
-                kept.burn_fast,
-                kept.burn_unmetered,
-                kept.burn_unmetered_model.clone(),
-            ),
-            // A live pin that the placement replaces with no move hands on its burn as a moving row does, so the
-            // session's measured figure does not end at an account that could not serve.
-            (None, None, Some(row)) => (
+        match (burn_row, lapsed) {
+            (Some(row), _) => (
                 row.burn,
                 row.burn_at,
                 row.burn_banded,
@@ -3517,7 +3527,16 @@ fn fresh_pin(
                 row.burn_unmetered,
                 row.burn_unmetered_model.clone(),
             ),
-            (None, None, None) => Default::default(),
+            // A record that kept no burn gives a pin that no usage renewed, which names no fold.
+            (None, Some(kept)) => (
+                kept.burn,
+                kept_burn(kept).then_some(request.now),
+                kept.burn_banded,
+                kept.burn_fast,
+                kept.burn_unmetered,
+                kept.burn_unmetered_model.clone(),
+            ),
+            (None, None) => Default::default(),
         };
     // The mark comes off the source the sums come off, and the request that reads it writes none. A source with no
     // `moving` row hands on its last prompt beside the mark alone, since the turn behind the request compares its body
@@ -5010,12 +5029,18 @@ fn gate<'a>(
         .copied()
         .filter(|c| c.account_id != current.account_id && keep(c))
         // An account that holds no allowance in a window that the request's model draws is no destination of a standard
-        // request's pin: a move pays a cold rewrite there for a session that the account's plan cannot serve. A request
-        // sent fast draws usage credits and no plan window, so the filter passes it, and the fast lane's own obstacles
-        // keep their tests. The flag is the request's, as the spent fence and step 6 read it, so the spent partition of
-        // step 6 drops no sibling that the gate passed.
+        // request's pin: a move pays a cold rewrite there for a session that the account's plan cannot serve. The flag
+        // is the request's, as the spent fence and step 6 read it, so the spent partition of step 6 drops no sibling
+        // that the gate passed.
         .filter(|c| {
-            request.fast || holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
+            draws_allowance(
+                ctx.state,
+                ctx.snapshot,
+                &c.account_id,
+                window,
+                request.fast,
+                now,
+            )
         })
         .collect();
     let reads: Vec<(String, FitRead)> = set
@@ -6319,9 +6344,7 @@ fn trigger_of(
         if window == FIVE_HOUR && slow_down(pool) {
             let limit = ceiling(pool, window);
             let read = read?;
-            // A window that already reads spent has nothing left for a round to save: from there the spent rule decides
-            // each of its pins at the pin's next request.
-            if read.utilization >= 1.0 {
+            if reads_spent(read.utilization) {
                 return None;
             }
             over_since.filter(|since| now - since >= SLOW_DOWN_WAIT_MS)?;
@@ -6345,11 +6368,9 @@ fn trigger_of(
                 speed: Some(read.speed),
             });
         }
-        // A window that already reads spent has nothing left for a round to save: from there the spent rule decides
-        // each of its pins at the pin's next request.
         let projection = projections
             .get(window)
-            .filter(|projection| projection.predicted < 1.0)
+            .filter(|projection| !reads_spent(projection.predicted))
             .filter(|projection| projection.at_horizon > projection.limit)?;
         if let Some(waits) = inside_wait(pool, window, stamp(window), wall_of(projection, now), now)
         {
@@ -6414,6 +6435,7 @@ fn projection_trigger(
 
 /// The Fable reservation's test on an account: its 7-day room and the reservation Pace holds back from that room for a
 /// `seven_day` request.
+#[derive(Clone, Copy)]
 struct ReservationRead {
     room: f64,
     reservation: f64,
@@ -6463,8 +6485,18 @@ fn short_of_reservation(
     planned: &[Reservation],
     now: i64,
 ) -> bool {
+    short_under(
+        reservation_read(state, snapshot, pool, account_id, now),
+        planned,
+        account_id,
+    )
+}
+
+/// The test of `short_of_reservation` over `read`, the reservation read of `account_id` taken already, so a round that
+/// tests one sibling for several sets reads its reservation once.
+fn short_under(read: Option<ReservationRead>, planned: &[Reservation], account_id: &str) -> bool {
     let booked = booked_rewrite(planned, account_id, SEVEN_DAY);
-    reservation_read(state, snapshot, pool, account_id, now).is_some_and(|read| {
+    read.is_some_and(|read| {
         ReservationRead {
             room: read.room - booked,
             ..read
@@ -6473,23 +6505,25 @@ fn short_of_reservation(
     })
 }
 
-/// The siblings of `eligible` that `short_of_reservation` passes with `planned`, in their order: the destinations a
-/// reservation's round, its plan, a standing read of a pin it marked and a window's round reading that pin keep, so the
-/// four refuse the same siblings.
-fn unreserved<'a>(
-    ctx: ReadContext<'_>,
-    pool: &PoolRow,
-    eligible: &[&'a Candidate],
+/// Where `on` holds, the siblings of `eligible` that `short_under` passes with `planned` on the reservation reads that
+/// `read` answers, in their order, else `eligible` whole: the destinations a reservation's round, its plan, a standing
+/// read of a pin it marked and a window's round reading that pin keep, so the four refuse the same siblings.
+fn unreserved<'s, 'a>(
+    on: bool,
+    read: &dyn Fn(&str) -> Option<ReservationRead>,
+    eligible: &'s [&'a Candidate],
     planned: &[Reservation],
-    now: i64,
-) -> Vec<&'a Candidate> {
-    eligible
-        .iter()
-        .copied()
-        .filter(|c| {
-            !short_of_reservation(ctx.state, ctx.snapshot, pool, &c.account_id, planned, now)
-        })
-        .collect()
+) -> Cow<'s, [&'a Candidate]> {
+    if !on {
+        return Cow::Borrowed(eligible);
+    }
+    Cow::Owned(
+        eligible
+            .iter()
+            .copied()
+            .filter(|c| !short_under(read(&c.account_id), planned, &c.account_id))
+            .collect(),
+    )
 }
 
 /// Whether `pin` stands under a mark of a reservation's round, which keeps its move off a sibling short of its
@@ -6503,7 +6537,7 @@ fn reservation_marked(pin: &PinRow) -> bool {
 /// `min((reset - since) / 4, 2 * burn_average_ms)` with `reset` the 7-day window's, the cap alone where its reading
 /// names none, else the stamp and the wait while the room reads short inside it. The round reads its window's figures
 /// off the 7-day projection as a projection round does, so an account with no 7-day projection fires nothing, and
-/// neither does one whose 7-day prediction already reads 1.0 or more, as in `trigger_of`.
+/// neither does one whose 7-day prediction already reads 1.0 or more.
 fn reservation_trigger(
     pool: &PoolRow,
     projections: &BTreeMap<String, Projection>,
@@ -6514,10 +6548,9 @@ fn reservation_trigger(
 ) -> (Option<Trigger>, Option<Waiting>) {
     let (Some(read), Some(projection)) = (
         read.filter(|read| read.over()),
-        // A spent week leaves a round nothing to save, as `trigger_of` reads it.
         projections
             .get(SEVEN_DAY)
-            .filter(|projection| projection.predicted < 1.0),
+            .filter(|projection| !reads_spent(projection.predicted)),
     ) else {
         return (None, None);
     };
@@ -6584,9 +6617,7 @@ fn healed(
         let Some(read) = slow_down_of(state, snapshot, pool, &pin.account_id, tier, now) else {
             return Some(Healed::Unread);
         };
-        // A window that already reads spent has nothing left for a round to save: from there the spent rule decides
-        // each of its pins at the pin's next request.
-        if read.utilization >= 1.0 {
+        if reads_spent(read.utilization) {
             return None;
         }
         // With the read's horizon nearer than the threshold the slow-down alone holds the window to the horizon, as the
@@ -6619,9 +6650,8 @@ fn healed(
         return Some(Healed::Unread);
     };
     // The projection's verdict first, so a mark it holds reads no reservation. A window that reads spent keeps its
-    // mark, as under the stretch arm: a prediction of exactly 1.0 with nothing burning would else read at the wall and
-    // heal.
-    let heals = projection.predicted < 1.0
+    // mark: a prediction of exactly 1.0 with nothing burning would else read at the wall and heal.
+    let heals = !reads_spent(projection.predicted)
         && projection.at_horizon <= projection.limit
         && !(window == SEVEN_DAY
             && model_week(&pin.model).is_none()
@@ -6877,10 +6907,16 @@ fn destination_of(
         .filter(|c| c.account_id != pin.account_id)
         .filter(|c| !keeps_off(pin, &c.account_id, pool, now))
         // `request` is shaped from the pin's row for a standing read and for each other pin of a round, so its flag is
-        // that row's lane. For the round's own pin it is the request in hand, whose flag the gate reads too. The filter
-        // passes a fast pin for the reason that the gate gives.
+        // that row's lane. For the round's own pin it is the request in hand, whose flag the gate reads too.
         .filter(|c| {
-            request.fast || holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, now)
+            draws_allowance(
+                ctx.state,
+                ctx.snapshot,
+                &c.account_id,
+                window,
+                request.fast,
+                now,
+            )
         })
         .filter(|c| under_cap(ctx.state, pool, &c.account_id))
         .collect();
@@ -7039,11 +7075,12 @@ pub(crate) fn standing_move_read(
             let reserved_mark = reservation_marked(pin);
             // The pin's own move refuses a sibling short of its reservation, so the read names no destination there.
             let eligible: Vec<&Candidate> = eligible.iter().collect();
-            let eligible = if reserved_mark {
-                unreserved(ctx, pool, &eligible, &[], now)
-            } else {
-                eligible
-            };
+            let eligible = unreserved(
+                reserved_mark,
+                &|id| reservation_read(ctx.state, ctx.snapshot, pool, id, now),
+                &eligible,
+                &[],
+            );
             move_at(ctx, pool, &request, &eligible, pin, &[], now, fallback_ms)
         }
         // A pin whose pool left the registry has no siblings to plan a move among.
@@ -7313,24 +7350,24 @@ fn shed_round(
     // once, ahead of the order, and the plan reads each later mark's sibling again with the rewrites that the earlier
     // marks booked there.
     let reserving = matches!(trigger.source, TriggerSource::FableReservation { .. });
-    let unreserved_set: Vec<&Candidate>;
-    let eligible = if reserving {
-        unreserved_set = unreserved(ctx, pool, eligible, &[], now);
-        unreserved_set.as_slice()
-    } else {
-        eligible
+    // The round reads the state without writing it, so a sibling's reservation reads the same at each narrowing below,
+    // and the round reads it once.
+    let reservations: RefCell<HashMap<String, Option<ReservationRead>>> = RefCell::default();
+    let read_of = |id: &str| {
+        *reservations
+            .borrow_mut()
+            .entry(id.to_string())
+            .or_insert_with(|| reservation_read(ctx.state, ctx.snapshot, pool, id, now))
     };
+    let eligible = unreserved(reserving, &read_of, eligible, &[]);
     // Each other pin's own next request reads the members that no obstacle holds off for that pin's model and lane
     // speed, so the round builds that set once per model and speed, as the pools route does, and narrows it as it
     // narrowed this request's.
-    let mut built: Vec<((String, bool), Vec<Candidate>)> = Vec::new();
+    let mut built: HashMap<(String, bool), Vec<Candidate>> = HashMap::new();
     for (p, _, _) in pins.iter().filter(|(p, _, _)| !is_current(p)) {
         let fast = lane_is_fast(&p.lane);
-        if !built
-            .iter()
-            .any(|((model, f), _)| *model == p.model && *f == fast)
-        {
-            let set = standing_eligible(
+        built.entry((p.model.clone(), fast)).or_insert_with(|| {
+            standing_eligible(
                 ctx.state,
                 ctx.snapshot,
                 pool,
@@ -7338,30 +7375,26 @@ fn shed_round(
                 fast,
                 now,
                 fallback_ms,
-            );
-            built.push(((p.model.clone(), fast), set));
-        }
+            )
+        });
     }
-    let own_sets: Vec<(&(String, bool), Vec<&Candidate>)> = built
+    let own_sets: HashMap<(String, bool), Vec<&Candidate>> = built
         .iter()
         .map(|(key, set)| {
             let set: Vec<&Candidate> = set.iter().collect();
-            if reserving {
-                (key, unreserved(ctx, pool, &set, &[], now))
-            } else {
-                (key, set)
-            }
+            (
+                key.clone(),
+                unreserved(reserving, &read_of, &set, &[]).into_owned(),
+            )
         })
         .collect();
     let eligible_of = |p: &PinRow| {
         if is_current(p) {
-            return eligible;
+            return &*eligible;
         }
-        let fast = lane_is_fast(&p.lane);
         own_sets
-            .iter()
-            .find(|((model, f), _)| *model == p.model && *f == fast)
-            .map(|(_, set)| set.as_slice())
+            .get(&(p.model.clone(), lane_is_fast(&p.lane)))
+            .map(Vec::as_slice)
             .expect("the round built a set for each walked pin's model and lane speed")
     };
     // The order reads each walked pin's move where the pin's own next request would land it, a pin under a
@@ -7383,14 +7416,8 @@ fn shed_round(
             };
             let req = pin_request(request, &row, current_row);
             let own = eligible_of(&row);
-            let unreserved_set: Vec<&Candidate>;
-            let eligible = if !reserving && reservation_marked(&row) {
-                unreserved_set = unreserved(ctx, pool, own, &[], now);
-                unreserved_set.as_slice()
-            } else {
-                own
-            };
-            let (found, read) = move_at(ctx, pool, &req, eligible, &row, &[], now, fallback_ms);
+            let eligible = unreserved(!reserving && reservation_marked(&row), &read_of, own, &[]);
+            let (found, read) = move_at(ctx, pool, &req, &eligible, &row, &[], now, fallback_ms);
             RoundPin {
                 row,
                 burn,
@@ -7506,14 +7533,8 @@ fn shed_round(
             (walked.destination.clone(), walked.read)
         } else {
             let own = eligible_of(p);
-            let unreserved_set: Vec<&Candidate>;
-            let eligible = if reserving {
-                unreserved_set = unreserved(ctx, pool, own, planned, now);
-                unreserved_set.as_slice()
-            } else {
-                own
-            };
-            let (found, moved) = move_at(ctx, pool, &req, eligible, p, planned, now, fallback_ms);
+            let eligible = unreserved(reserving, &read_of, own, planned);
+            let (found, moved) = move_at(ctx, pool, &req, &eligible, p, planned, now, fallback_ms);
             (
                 found.map(|(destination, fit)| (destination, fit.runway_ms)),
                 moved,
