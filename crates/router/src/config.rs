@@ -1436,38 +1436,43 @@ mod tests {
     #[test]
     fn two_listeners_on_one_address_are_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let named = file(
-            dir.path(),
-            "named",
-            "features:\n  listen: 127.0.0.1:8080\nstats:\n  metrics_listen: 127.0.0.1:8080\n",
-        );
+        let named = file(dir.path(), "named", "");
+        let text = std::fs::read_to_string(&named).unwrap();
+        std::fs::write(
+            &named,
+            text.replace("listen: 127.0.0.1:0", "listen: 127.0.0.1:8080"),
+        )
+        .unwrap();
         let loaded = load_unresolved(&named);
         assert!(
             matches!(
                 loaded,
                 Err(ConfigError::SharedListenAddress {
-                    first: "features.listen",
-                    second: "stats.metrics_listen",
+                    first: "admin.listen",
+                    second: "proxy.listen",
                     address,
                 }) if address == SocketAddr::from(([127, 0, 0, 1], 8080))
             ),
             "{loaded:?}"
         );
         // The file names no `stats.metrics_listen`, and the start binds the metrics listener at its default anyway.
-        let defaulted = file(
-            dir.path(),
-            "defaulted",
-            &format!(
-                "features:\n  listen: {}\n",
-                StatsConfig::default().metrics_listen
+        let defaulted = file(dir.path(), "defaulted", "");
+        let text = std::fs::read_to_string(&defaulted).unwrap();
+        std::fs::write(
+            &defaulted,
+            text.replacen(
+                "listen: 127.0.0.1:0",
+                &format!("listen: {}", StatsConfig::default().metrics_listen),
+                1,
             ),
-        );
+        )
+        .unwrap();
         let loaded = load_unresolved(&defaulted);
         assert!(
             matches!(
                 loaded,
                 Err(ConfigError::SharedListenAddress {
-                    first: "features.listen",
+                    first: "admin.listen",
                     second: "stats.metrics_listen",
                     ..
                 })
