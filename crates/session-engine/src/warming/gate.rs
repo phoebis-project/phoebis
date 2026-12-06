@@ -284,7 +284,7 @@ mod tests {
     use crate::warming::config::KeepaliveTiming;
     use crate::warming::observation::Observation;
     use crate::warming::recipe::make_recipe;
-    use crate::warming::savings::AttemptFunding;
+    use crate::warming::savings::{AttemptFunding, RowClient};
 
     use super::*;
 
@@ -393,9 +393,7 @@ mod tests {
             poisoned: false,
             dispatched_ms: None,
             funding: AttemptFunding::default(),
-            client_label: None,
-            request_class: None,
-            effort: None,
+            client: RowClient::default(),
         }
     }
 

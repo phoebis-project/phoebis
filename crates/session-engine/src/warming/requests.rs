@@ -4,8 +4,7 @@
 use std::collections::HashMap;
 
 use phoebis_bus::{
-    user_agent_of, AccountSelected, Outcome, RequestComplete, RequestObserved, ResponseChunk,
-    ResponseHead,
+    AccountSelected, Outcome, RequestComplete, RequestObserved, ResponseChunk, ResponseHead,
 };
 use phoebis_ledger::Speed;
 use phoebis_routing::{Holder, PinUsage, RegistrySnapshot};
@@ -157,12 +156,7 @@ impl WarmingState {
                 read: 0,
                 ttl_ms: 0,
                 prior: prior_coverage(warming, now),
-                client: RowClient {
-                    client: Some(observed.client.class.clone()),
-                    user_agent: user_agent_of(&observed.headers),
-                    request_class: observed.client.request_class.clone(),
-                    effort: observed.shape.effort.clone(),
-                },
+                client: RowClient::of(observed),
             };
             warming.compaction = Some(compaction);
             self.compactions.insert(
@@ -360,9 +354,7 @@ impl WarmingState {
             poisoned,
             dispatched_ms: None,
             funding: AttemptFunding::default(),
-            client_label: Some(observed.client.class.clone()),
-            request_class: observed.client.request_class.clone(),
-            effort: observed.shape.effort.clone(),
+            client: RowClient::of(observed),
         });
         warming.body_dirty = true;
         // The mark is retired only by a save at the row's revision, so the new body takes a revision of its own.
@@ -765,7 +757,7 @@ impl WarmingState {
                         ttl_ms: 0,
                         fast,
                         funding: served.funding,
-                        client: served.row_client(),
+                        client: served.client.clone(),
                     })
             });
             (credit, early)
@@ -856,10 +848,7 @@ impl WarmingState {
     /// hour alone, so the map keeps the versions of the last hour.
     pub(crate) fn note_chain_warning(&mut self, version: &str, now: i64) -> bool {
         self.chain_warned.retain(|_, at| now - *at < ONE_HOUR_MS);
-        let printed = self
-            .chain_warned
-            .get(version)
-            .is_some_and(|at| now - at < ONE_HOUR_MS);
+        let printed = self.chain_warned.contains_key(version);
         if !printed {
             self.chain_warned.insert(version.to_string(), now);
         }

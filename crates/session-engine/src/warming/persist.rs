@@ -2,6 +2,7 @@
 //! and the idle-age counters, with what the load disposes of and what an acknowledged save settles.
 
 use bytes::Bytes;
+use phoebis_bus::user_agent_of;
 use phoebis_ledger::{Band, Speed};
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{IdleReturnsRow, KeepaliveAgentRow, SessionRowKey};
@@ -418,12 +419,15 @@ impl PersistedWarming {
             client_label: warming
                 .current
                 .as_ref()
-                .and_then(|o| o.client_label.clone()),
+                .and_then(|o| o.client.client.clone()),
             request_class: warming
                 .current
                 .as_ref()
-                .and_then(|o| o.request_class.clone()),
-            effort: warming.current.as_ref().and_then(|o| o.effort.clone()),
+                .and_then(|o| o.client.request_class.clone()),
+            effort: warming
+                .current
+                .as_ref()
+                .and_then(|o| o.client.effort.clone()),
             reason: warming.reason,
             last_guard: warming.last_guard,
             hold_counted: warming.hold_counted,
@@ -575,6 +579,12 @@ impl PersistedObservation {
                 })
             }
         };
+        let client = RowClient {
+            client: self.client_label,
+            user_agent: user_agent_of(&headers),
+            request_class: self.request_class,
+            effort: self.effort,
+        };
         Some(Observation {
             id: self.id,
             attempt: self.attempt,
@@ -604,9 +614,7 @@ impl PersistedObservation {
                 usage_based: self.usage_based,
                 in_overage: self.in_overage,
             },
-            client_label: self.client_label,
-            request_class: self.request_class,
-            effort: self.effort,
+            client,
         })
     }
 }

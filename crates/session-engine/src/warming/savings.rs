@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use phoebis_ledger::{Band, KeepaliveDelta, PlanTables, Record, Speed, UNATTRIBUTED};
+use phoebis_bus::{user_agent_of, RequestObserved};
+use phoebis_ledger::{KeepaliveDelta, PlanTables, Record, Speed, UNATTRIBUTED};
 use phoebis_routing::{PinUsage, SEVEN_DAY};
 use phoebis_store::AccountKind;
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ use crate::engine::Engine;
 use crate::sessions::state::SessionKey;
 use crate::warming::causes::SettlementOutcome;
 use crate::warming::config::ONE_HOUR_MS;
-use crate::warming::observation::{BookedCredit, Credit, Settlement, Skipped};
+use crate::warming::observation::{BookedCredit, Settlement, Skipped};
 use crate::warming::state::WarmingState;
 use crate::warming::usage::ProbeUsage;
 
@@ -44,6 +45,18 @@ pub(crate) struct RowClient {
     pub request_class: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+}
+
+impl RowClient {
+    /// The four keys of the request `observed` describes.
+    pub(crate) fn of(observed: &RequestObserved) -> RowClient {
+        RowClient {
+            client: Some(observed.client.class.clone()),
+            user_agent: user_agent_of(&observed.headers),
+            request_class: observed.client.request_class.clone(),
+            effort: observed.shape.effort.clone(),
+        }
+    }
 }
 
 /// A probe's estimated cost as the share of the `tier`'s 7-day window at `at` (the band inside the price) under the
@@ -174,13 +187,13 @@ impl Engine {
     /// One request the previous recipe kept warm, its keys read off the agent under the lock into `credit`, so nothing
     /// here needs the lock back. `tier` and `band` are its request row's, so the credit prices at the cells and the
     /// windows that row does.
-    pub(crate) fn record_kept_warm(
-        &self,
-        credit: &Credit,
-        request_id: &str,
-        tier: Option<String>,
-        band: Band,
-    ) {
+    pub(crate) fn record_kept_warm(&self, booked: BookedCredit) {
+        let BookedCredit {
+            credit,
+            request_id,
+            tier,
+            band,
+        } = booked;
         let mut d = delta(
             credit.at,
             &credit.key,
@@ -243,9 +256,9 @@ impl Engine {
         self.parts.ledger.record(Record::Keepalive(d));
     }
 
-    pub(crate) fn record_skipped(&self, at: i64, skip: &Skipped) {
+    pub(crate) fn record_skipped(&self, skip: &Skipped) {
         let mut d = delta(
-            at,
+            skip.at,
             &skip.key,
             skip.key_generation,
             &skip.pool_id,
@@ -272,10 +285,10 @@ impl Engine {
             self.record_settlement(settlement);
         }
         for skip in &skipped {
-            self.record_skipped(skip.at, skip);
+            self.record_skipped(skip);
         }
         for booked in credits {
-            self.record_kept_warm(&booked.credit, &booked.request_id, booked.tier, booked.band);
+            self.record_kept_warm(booked);
         }
     }
 }

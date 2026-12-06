@@ -481,7 +481,7 @@ impl WarmingState {
             pool_id: warming.pool_id.clone(),
             canonical_model: warming.canonical_model.clone(),
             entrypoint: warming.entrypoint.clone(),
-            client: observation.row_client(),
+            client: observation.client.clone(),
             recipe: observation.recipe.clone(),
             expected: observation.expected,
         };
@@ -1109,9 +1109,7 @@ mod tests {
             poisoned: false,
             dispatched_ms: None,
             funding: AttemptFunding::default(),
-            client_label: None,
-            request_class: None,
-            effort: None,
+            client: RowClient::default(),
         });
         let holder = Holder {
             account_id: "a".into(),
@@ -1152,9 +1150,7 @@ mod tests {
             poisoned: false,
             dispatched_ms: None,
             funding: AttemptFunding::default(),
-            client_label: None,
-            request_class: None,
-            effort: None,
+            client: RowClient::default(),
         });
         let holder = Holder {
             account_id: "a".into(),

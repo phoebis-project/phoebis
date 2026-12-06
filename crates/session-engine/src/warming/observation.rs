@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use phoebis_bus::user_agent_of;
 use phoebis_ledger::Band;
 use phoebis_routing::Holder;
 use phoebis_store::PinKey;
@@ -253,26 +252,10 @@ pub(crate) struct Observation {
     /// whether that attempt's head reported overage in use, the fact the request's own row files under, so a skip and a
     /// kept-warm credit file under the funding this request ran under whatever the registry holds by then.
     pub funding: AttemptFunding,
-    /// The request's client label, whole. Its kept-warm credit keys it, a probe takes it at dispatch for its
-    /// settlement, and a skip reads it, since a probe replays this request's headers.
-    pub client_label: Option<String>,
-    /// The request's class, which its kept-warm credit, a probe's settlement and a skip key beside `client_label`.
-    pub request_class: Option<String>,
-    /// The effort the request's body asked for, keyed where `request_class` is.
-    pub effort: Option<String>,
-}
-
-impl Observation {
-    /// The client label, `user_agent_of` over the recipe's headers, the request class and the effort: what a row about
-    /// this request or about a probe that replays it keys.
-    pub(crate) fn row_client(&self) -> RowClient {
-        RowClient {
-            client: self.client_label.clone(),
-            user_agent: user_agent_of(&self.recipe.headers),
-            request_class: self.request_class.clone(),
-            effort: self.effort.clone(),
-        }
-    }
+    /// The request's whole client label, user agent, request class and effort: what a row about this request or about
+    /// a probe that replays it keys. Its kept-warm credit keys them, a probe takes them at dispatch for its settlement,
+    /// and a skip reads them, since a probe replays this request's headers.
+    pub client: RowClient,
 }
 
 /// A main request whose chain held none of the anchor's boundaries at its arrival, kept until its completion.
@@ -376,7 +359,7 @@ impl Skipped {
             fast: observation.is_some_and(|o| o.recipe.fast),
             state,
             funding: observation.map(|o| o.funding).unwrap_or_default(),
-            client: observation.map(Observation::row_client).unwrap_or_default(),
+            client: observation.map(|o| o.client.clone()).unwrap_or_default(),
         }
     }
 }

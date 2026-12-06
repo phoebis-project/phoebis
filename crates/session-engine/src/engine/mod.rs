@@ -1095,7 +1095,7 @@ impl Engine {
         };
         self.flush();
         for skip in lapsed {
-            self.record_skipped(skip.at, &skip);
+            self.record_skipped(&skip);
         }
         for (job, token) in jobs {
             let guard = ProbeGuard::new(self.clone(), &job);
