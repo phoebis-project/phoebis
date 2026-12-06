@@ -148,27 +148,18 @@ pub enum LedgerError {
     /// answer a route gives the caller.
     #[error("{0}")]
     Range(String),
-    /// A file a newer build wrote: opening it would run no migration and read columns this build does not know. The
-    /// message leaves `path` to the caller, whose context names the file.
+    /// A file a newer build wrote: opening it would run no migration and read columns this build does not know.
     #[error(
         "the ledger's schema version {found} is newer than the {supported} this build opens: restore the backup \
          taken before the upgrade, or recreate a ledger a pre-release build wrote with phoebis init"
     )]
-    SchemaTooNew {
-        path: std::path::PathBuf,
-        found: u32,
-        supported: u32,
-    },
-    /// A file whose stored `schema_version` is no number: no migration can run over a schema of an unknown version. The
-    /// message leaves `path` to the caller, whose context names the file.
+    SchemaTooNew { found: u32, supported: u32 },
+    /// A file whose stored `schema_version` is no number: no migration can run over a schema of an unknown version.
     #[error(
         "the ledger's stored schema version {text:?} is not a number: the file is damaged or was edited by hand, so \
          restore it from a backup"
     )]
-    SchemaVersionUnreadable {
-        path: std::path::PathBuf,
-        text: String,
-    },
+    SchemaVersionUnreadable { text: String },
 }
 
 impl LedgerError {

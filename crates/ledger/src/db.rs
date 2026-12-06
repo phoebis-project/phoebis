@@ -267,7 +267,7 @@ impl LedgerDb {
         // A power loss may lose the last transactions before a checkpoint, which the spec accepts for a
         // best-effort ledger; `FULL` would fsync on every request.
         writer.pragma_update(None, "synchronous", "NORMAL")?;
-        prepare(&mut writer, path, schema::MIGRATIONS)?;
+        prepare(&mut writer, schema::MIGRATIONS)?;
         // The journal mode is the file's, which the writer set; `synchronous` is the connection's own.
         let purger = Connection::open(path)?;
         purger.busy_timeout(BUSY_TIMEOUT)?;
@@ -298,8 +298,7 @@ impl LedgerDb {
     /// The ledger's `meta.schema_version` through a read-only connection, taking no lock and creating nothing;
     /// `None` for an absent file or one without the table, which the next start creates or migrates.
     pub fn read_schema_version(path: &Path) -> Result<Option<u32>, LedgerError> {
-        migrations::file_version(path, VERSION_WITHOUT_ROW, BUSY_TIMEOUT)
-            .map_err(version_error(path))
+        migrations::file_version(path, VERSION_WITHOUT_ROW, BUSY_TIMEOUT).map_err(LedgerError::from)
     }
 
     /// Refuses a ledger a newer build wrote, or one whose stored version is no number, with the start's own refusal,
@@ -307,7 +306,7 @@ impl LedgerDb {
     /// creates it.
     pub fn check_readable(path: &Path) -> Result<(), LedgerError> {
         migrations::check_file(path, VERSION_WITHOUT_ROW, latest_version(), BUSY_TIMEOUT)
-            .map_err(version_error(path))
+            .map_err(LedgerError::from)
     }
 
     pub fn write<T>(
@@ -1725,8 +1724,8 @@ pub(crate) fn row_to_extra_usage_sample(
 
 /// The store's rule: a file a newer build wrote is refused before the schema or a migration runs over it. Then
 /// `SCHEMA`, the baseline at version 1, and the steps above the stored version.
-fn prepare(conn: &mut Connection, path: &Path, steps: &[(u32, &str)]) -> Result<(), LedgerError> {
-    let current = check_schema(conn, path)?;
+fn prepare(conn: &mut Connection, steps: &[(u32, &str)]) -> Result<(), LedgerError> {
+    let current = check_schema(conn)?;
     Ok(migrations::apply(conn, schema::SCHEMA, current, steps)?)
 }
 
@@ -1734,26 +1733,24 @@ fn prepare(conn: &mut Connection, path: &Path, steps: &[(u32, &str)]) -> Result<
 const VERSION_WITHOUT_ROW: u32 = 0;
 
 /// The refusal `prepare` makes before it writes anything, answering the stored version.
-fn check_schema(conn: &Connection, path: &Path) -> Result<u32, LedgerError> {
-    migrations::check_version(conn, VERSION_WITHOUT_ROW, latest_version())
-        .map_err(version_error(path))
+fn check_schema(conn: &Connection) -> Result<u32, LedgerError> {
+    Ok(migrations::check_version(
+        conn,
+        VERSION_WITHOUT_ROW,
+        latest_version(),
+    )?)
 }
 
-/// A version read's failure as the ledger answers it, its refusals of a newer file and of a version that is no number
-/// naming `path`.
-fn version_error(path: &Path) -> impl FnOnce(VersionError) -> LedgerError + '_ {
-    move |error| match error {
-        VersionError::Io(error) => LedgerError::Io(error),
-        VersionError::Sqlite(error) => LedgerError::Sqlite(error),
-        VersionError::TooNew { found, supported } => LedgerError::SchemaTooNew {
-            path: path.to_path_buf(),
-            found,
-            supported,
-        },
-        VersionError::Unreadable { text } => LedgerError::SchemaVersionUnreadable {
-            path: path.to_path_buf(),
-            text,
-        },
+impl From<VersionError> for LedgerError {
+    fn from(error: VersionError) -> LedgerError {
+        match error {
+            VersionError::Io(error) => LedgerError::Io(error),
+            VersionError::Sqlite(error) => LedgerError::Sqlite(error),
+            VersionError::TooNew { found, supported } => {
+                LedgerError::SchemaTooNew { found, supported }
+            }
+            VersionError::Unreadable { text } => LedgerError::SchemaVersionUnreadable { text },
+        }
     }
 }
 
@@ -1764,8 +1761,7 @@ fn latest_version() -> u32 {
 /// A file that has never run `prepare` has no `meta` table yet, which reads as version 0, so the refusal of a
 /// newer file runs before `schema::SCHEMA` creates the table.
 pub(crate) fn read_version(conn: &Connection) -> Result<u32, LedgerError> {
-    migrations::stored_version(conn, VERSION_WITHOUT_ROW)
-        .map_err(version_error(Path::new(conn.path().unwrap_or_default())))
+    Ok(migrations::stored_version(conn, VERSION_WITHOUT_ROW)?)
 }
 
 fn analyze_at_open(conn: &Connection) -> Result<(), LedgerError> {
@@ -2582,7 +2578,7 @@ mod tests {
     /// The baseline with no step above it, so the test starts at version 1 whatever the build's own chain holds.
     fn prepared_in_memory() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
-        prepare(&mut conn, Path::new(":memory:"), &[]).unwrap();
+        prepare(&mut conn, &[]).unwrap();
         conn
     }
 
@@ -2781,7 +2777,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite");
         let mut conn = Connection::open(&path).unwrap();
-        prepare(&mut conn, &path, &schema::MIGRATIONS[..4]).unwrap();
+        prepare(&mut conn, &schema::MIGRATIONS[..4]).unwrap();
         conn.execute_batch(TWO_REQUESTS_OF_S).unwrap();
         conn.execute(
             "INSERT INTO meta (key, value) VALUES \
@@ -2811,7 +2807,7 @@ mod tests {
     fn two_refused_probes_stored_at_step_six(dir: &Path) -> LedgerDb {
         let path = dir.join("ledger.sqlite");
         let mut conn = Connection::open(&path).unwrap();
-        prepare(&mut conn, &path, &schema::MIGRATIONS[..5]).unwrap();
+        prepare(&mut conn, &schema::MIGRATIONS[..5]).unwrap();
         conn.execute_batch(
             "INSERT INTO requests (id, received_at, model, canonical_model, stream, kind, origin, status, outcome, \
                attempts, key_id, pool_id, landed_at) VALUES \
@@ -2923,7 +2919,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite");
         let mut conn = Connection::open(&path).unwrap();
-        prepare(&mut conn, &path, &schema::MIGRATIONS[..6]).unwrap();
+        prepare(&mut conn, &schema::MIGRATIONS[..6]).unwrap();
         conn.execute_batch(
             r#"
             INSERT INTO rollups_hourly (hour, key_id, pool_id, account_id, canonical_model, kind, user_agent, requests,

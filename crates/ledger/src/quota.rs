@@ -746,10 +746,7 @@ impl QuotaPoll {
                     if let Some((Some(tier), _, Some(plan))) = &after {
                         warn_unpriced_tier(&self.tables, self.usage.now(), &account.id, plan, tier);
                     }
-                    (before == after && !self.usage.owes_reload(&account.id))
-                        || self
-                            .reload_router(account, "a new tier, class or plan")
-                            .await
+                    self.reload_if_due(account, before == after).await
                 };
                 self.restore_plan(account, &profile.raw).await;
                 // The router compares a waiting fall's pair with the one its snapshot holds, so a read whose store or
@@ -804,11 +801,11 @@ impl QuotaPoll {
             // Neither a flag that stands nor the document's store bumps the revision, so a document that moved the
             // stored term reloads the router here, as a read that finds a plan does, and so does an owed reload.
             Ok(false) => {
-                (before == Self::stored_term(&self.store, &account.id)
-                    && !self.usage.owes_reload(&account.id))
-                    || self
-                        .reload_router(account, "a new tier, class or plan")
-                        .await
+                self.reload_if_due(
+                    account,
+                    before == Self::stored_term(&self.store, &account.id),
+                )
+                .await
             }
             Err(error) => {
                 tracing::warn!(account = %account.id, %error, "the ended plan could not be stored");
@@ -861,6 +858,15 @@ impl QuotaPoll {
             self.usage.note_failed_reload(&account.id);
         }
         reloaded
+    }
+
+    /// Reloads the router unless the stored term is `unchanged` and no failed reload is owed, answering whether no
+    /// reload was due or the reload landed.
+    async fn reload_if_due(&self, account: &AccountRow, unchanged: bool) -> bool {
+        (unchanged && !self.usage.owes_reload(&account.id))
+            || self
+                .reload_router(account, "a new tier, class or plan")
+                .await
     }
 
     /// The stored term's tier, class and plan, which a profile read compares across its store to decide whether the
