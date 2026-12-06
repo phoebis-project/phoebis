@@ -28,7 +28,8 @@ use crate::plan::{free_shares, funding_of, CostRevisions, Funding, PlanTables, W
 use crate::price::{price_equivalent_at, price_row, price_usd, AttemptFacts, Priced, RowKey};
 use crate::pricing::{Band, PriceRevisions, PriceTable, Speed};
 use crate::record::{
-    AttemptRecord, EventRecord, ExtraUsageSampleRecord, QuotaSampleRecord, RequestRecord,
+    AttemptRecord, EventRecord, ExtraUsageSampleRecord, IterationRecord, QuotaSampleRecord,
+    RequestRecord,
 };
 use crate::rollup::{
     add_counts, deltas_of, detail_json, fold_client_of, fold_user_agent_of, hour_end, hour_of,
@@ -6164,7 +6165,8 @@ const SESSION_BURN_LIMIT: usize = 20;
 /// The index is named: without statistics, as on a fresh file, SQLite prices a scan of every attempt below this range
 /// search. Named accounts rank by their own attempts alone, the attempts the series then prices, and the unary plus
 /// keeps them off the attempts' account index so the requests' range stays the outer loop. Named keys and pools rank
-/// by their own requests alone, as `session_scope` binds them.
+/// by their own requests alone, as `session_scope` binds them. Each attempt adds the tokens of its advisor turns, one
+/// seek of the key of `attempt_iterations` per attempt, so the ranking counts what the series prices.
 fn top_sessions_statement(
     from: i64,
     to: i64,
@@ -6190,7 +6192,11 @@ fn top_sessions_statement(
          GROUP BY r.session_id \
          ORDER BY SUM(COALESCE(a.input_tokens, 0) + COALESCE(a.cache_read_tokens, 0) \
              + COALESCE(a.cache_write_5m_tokens, 0) + COALESCE(a.cache_write_1h_tokens, 0) \
-             + COALESCE(a.output_tokens, 0)) DESC, r.session_id \
+             + COALESCE(a.output_tokens, 0) \
+             + (SELECT COALESCE(SUM(i.input_tokens + i.cache_read_tokens \
+                 + i.cache_write_5m_tokens + i.cache_write_1h_tokens + i.output_tokens), 0) \
+                 FROM attempt_iterations i \
+                 WHERE i.request_id = a.request_id AND i.attempt = a.attempt)) DESC, r.session_id \
          LIMIT ?3"
     );
     (sql, bind)
@@ -6341,6 +6347,8 @@ struct SessionAttempt {
     /// Milliseconds, `attempts.started_at`: the bucket the attempt lands in.
     at: i64,
     priced: PricedAttempt,
+    /// The advisor turns of the attempt's answer, whose counts stand beside the attempt's own.
+    iterations: Vec<IterationRecord>,
 }
 
 /// `read_session_attempts`' statement for `sessions` ids and its binds, spelled once so the plan test explains the
@@ -6369,7 +6377,8 @@ fn session_attempts_statement(
     session_scope(keys, pools, &mut bind, &mut clauses);
     let scoped: String = clauses.iter().map(|c| format!(" AND {c}")).collect();
     let sql = format!(
-        "SELECT r.session_id, a.account_id, a.started_at, {PRICED_ATTEMPT_COLUMNS} \
+        "SELECT r.session_id, a.account_id, a.started_at, a.request_id, a.attempt, \
+         {PRICED_ATTEMPT_COLUMNS} \
          FROM attempts a JOIN requests r INDEXED BY requests_session ON r.id = a.request_id \
          WHERE r.session_id IN ({placeholders}) AND a.started_at >= ? AND a.started_at < ? \
          AND r.received_at >= ? AND r.received_at < ?{scoped}"
@@ -6390,16 +6399,35 @@ fn read_session_attempts(
     }
     let (sql, bind) = session_attempts_statement(from, to, sessions, keys, pools);
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params_from_iter(bind), |row| {
-        Ok(SessionAttempt {
-            session_id: row.get(0)?,
-            account_id: row.get(1)?,
-            at: row.get(2)?,
-            priced: PricedAttempt::read(row, 3)?,
+    let rows = stmt
+        .query_map(params_from_iter(bind), |row| {
+            Ok((
+                SessionAttempt {
+                    session_id: row.get(0)?,
+                    account_id: row.get(1)?,
+                    at: row.get(2)?,
+                    priced: PricedAttempt::read(row, 5)?,
+                    iterations: Vec::new(),
+                },
+                (row.get::<_, String>(3)?, row.get::<_, u32>(4)?),
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let ids: Vec<String> = rows
+        .iter()
+        .map(|(_, (request_id, _))| request_id.clone())
+        .collect();
+    let mut turns = HashMap::new();
+    for chunk in ids.chunks(SIDE_CHUNK) {
+        turns.extend(iterations_of(conn, chunk)?);
+    }
+    Ok(rows
+        .into_iter()
+        .map(|(mut attempt, key)| {
+            attempt.iterations = turns.remove(&key).unwrap_or_default();
+            attempt
         })
-    })?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(LedgerError::from)
+        .collect())
 }
 
 /// The key the session reads name a session by, its totals' rows and its figures alike.
@@ -6615,6 +6643,8 @@ fn session_request_of(row: &Row) -> rusqlite::Result<(SessionRequest, Option<u32
 /// token, as `burn_groups_paged` answers a group, with the unit its attempts' recorded funding names. Each tier's
 /// figures divide by its capacity under the revision in force at the attempt's receipt. One pass over the range's
 /// attempts: each lands in its bucket by index, rather than every session re-scanning every attempt for every bucket.
+/// An attempt's advisor turns rank and price with it, each turn under its own model and the band of its own prompt with
+/// the attempt's funding, speed and tier, as a session's sums price them.
 pub fn session_burn_series(
     conn: &Connection,
     tables: &PlanTables,
@@ -6688,6 +6718,17 @@ pub fn session_burn_series(
             group.plan_funded |= key.funding == Funding::Plan;
             // A session's spend reads `session_sums`, which keeps no search count, so its burn prices no fee either.
             price_usage(point, prices, tables, key, usage, 0, shares);
+            for turn in &a.iterations {
+                let usage = turn.usage();
+                let turn_key = RowKey {
+                    model: &turn.canonical_model,
+                    band: prices
+                        .in_force(key.at)
+                        .band_of(&turn.canonical_model, usage.prompt_tokens()),
+                    ..key
+                };
+                price_usage(point, prices, tables, turn_key, usage, 0, shares);
+            }
         }
         Ok(sessions
             .into_iter()

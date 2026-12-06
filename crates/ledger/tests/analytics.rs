@@ -11,11 +11,11 @@ use phoebis_ledger::{
     pools_traffic, price_shares, read_account_rollups, read_rollups, refusal_categories,
     rewrite_series, run_retention_blocking, series, series_paged, session_identities,
     transformations_reported_from, AttemptRecord, BudgetedMember, CostRevisions, EventRecord,
-    FundingFilter, GroupBy, GroupRow, Histogram, InputTransformation, KeepaliveDelta, LedgerConfig,
-    LedgerDb, LiveKeys, ModelPrice, ModelRow, Patterns, PlacementRow, PlanTables, PriceRevisions,
-    PriceTable, RequestFilter, RequestRecord, RollupFilter, RollupRow, RollupSelect, SeriesFilter,
-    SessionSpendKey, Speed, WindowShares, FAST_FUNDING, NO_CLASS, OTHER_DIMENSION, OVERAGE_FUNDING,
-    PAGE_HOURS, PLAN_FUNDING, UNATTRIBUTED, USAGE_BASED_FUNDING,
+    FundingFilter, GroupBy, GroupRow, Histogram, InputTransformation, IterationRecord,
+    KeepaliveDelta, LedgerConfig, LedgerDb, LiveKeys, ModelPrice, ModelRow, Patterns, PlacementRow,
+    PlanTables, PriceRevisions, PriceTable, RequestFilter, RequestRecord, RollupFilter, RollupRow,
+    RollupSelect, SeriesFilter, SessionSpendKey, Speed, WindowShares, FAST_FUNDING, NO_CLASS,
+    OTHER_DIMENSION, OVERAGE_FUNDING, PAGE_HOURS, PLAN_FUNDING, UNATTRIBUTED, USAGE_BASED_FUNDING,
 };
 use phoebis_ledger::{RefusalCount, Refusals};
 use phoebis_routing::{
@@ -6746,6 +6746,176 @@ fn a_session_with_tokens_before_the_ranges_first_hour_alone_takes_no_slot_of_the
         (ids.len(), ids.contains(&"s-early".to_string())),
         (20, false),
         "the twenty sessions of the range, and not the early one: {ids:?}"
+    );
+}
+
+/// Opus 5.5 at $1 and Fable 5.2 at $10 per million input tokens, each at double its rates for a prompt over 50,000
+/// tokens.
+const AN_ADVISOR_BESIDE_ITS_ATTEMPT: &str = "\
+revisions:
+  - effective: 2026-01-01
+    models:
+      claude-opus-5-5: {input: 1, cache_write_5m: 1.25, cache_write_1h: 2, cache_read: 0.1, output: 5, \
+long_context: {over: 50000, input: 2, cache_write_5m: 2.5, cache_write_1h: 4, cache_read: 0.2, output: 10}}
+      claude-fable-5-2: {input: 10, cache_write_5m: 12.5, cache_write_1h: 20, cache_read: 1, output: 50, \
+long_context: {over: 50000, input: 20, cache_write_5m: 25, cache_write_1h: 40, cache_read: 2, output: 100}}
+";
+
+/// One request of `session` on the api_key account `a` in the off-band hour, landed under `prices`: an attempt of
+/// `input` Opus 5.5 input tokens and, where `advisor` holds a count, an advisor turn of that many Fable 5.2 input
+/// tokens.
+fn plant_advisor_burn(
+    db: &LedgerDb,
+    prices: &PriceRevisions,
+    id: &str,
+    session: &str,
+    input: u64,
+    advisor: Option<u64>,
+) {
+    db.insert_request_at(
+        &RequestRecord {
+            id: id.into(),
+            received_at: WEEKDAY_OFF_PEAK,
+            finished_at: Some(WEEKDAY_OFF_PEAK + 500),
+            key_id: Some("k".into()),
+            pool_id: Some("p".into()),
+            session_id: Some(session.into()),
+            canonical_model: "claude-opus-5-5".into(),
+            model: "claude-opus-5-5".into(),
+            kind: "inference".into(),
+            origin: "client".into(),
+            outcome: "succeeded".into(),
+            attempts: 1,
+            ..Default::default()
+        },
+        &[AttemptRecord {
+            request_id: id.into(),
+            attempt: 1,
+            account_id: "a".into(),
+            account_kind: AccountKind::ApiKey,
+            started_at: WEEKDAY_OFF_PEAK,
+            finished_at: Some(WEEKDAY_OFF_PEAK + 500),
+            outcome: "succeeded".into(),
+            input_tokens: Some(input),
+            iterations: advisor
+                .into_iter()
+                .map(|input_tokens| IterationRecord {
+                    place: 1,
+                    canonical_model: "claude-fable-5-2".into(),
+                    input_tokens,
+                    output_tokens: 0,
+                    cache_read_tokens: 0,
+                    cache_write_5m_tokens: 0,
+                    cache_write_1h_tokens: 0,
+                })
+                .collect(),
+            ..Default::default()
+        }],
+        None,
+        prices,
+    )
+    .unwrap();
+}
+
+/// An advisor turn's counts stand beside its attempt's own, so the session's bucket holds the attempt's 100,000 Opus
+/// 5.5 tokens at the long-context rate, $0.20, and the turn's 18,000 Fable 5.2 tokens at the standard rate of the
+/// turn's own model, $0.18. A series that reads the attempt alone answers 100,000 tokens and $0.20. One that prices the
+/// turn under the attempt's model reads $0.218 or $0.236, and one that prices it in the attempt's band reads $0.56.
+#[test]
+fn a_session_series_prices_an_advisor_turn_under_its_own_model_and_band() {
+    let (db, _dir) = common::temp_ledger();
+    let prices = PriceRevisions::from_yaml(AN_ADVISOR_BESIDE_ITS_ATTEMPT, "test").unwrap();
+    plant_advisor_burn(
+        &db,
+        &prices,
+        "r-advisor",
+        "s-advisor",
+        100_000,
+        Some(18_000),
+    );
+    let tables = phoebis_ledger::test_tables::subscription_costs();
+    let hour = hour_of(WEEKDAY_OFF_PEAK);
+    let filter = SeriesFilter {
+        from: hour * 1_000,
+        to: (hour + 3_600) * 1_000,
+        bucket_seconds: 3_600,
+        ..SeriesFilter::default()
+    };
+    let sessions = db
+        .read_blocking(|c| {
+            phoebis_ledger::session_burn_series(
+                c,
+                &tables,
+                &prices,
+                &filter,
+                &LiveKeys::default(),
+                NOW,
+            )
+        })
+        .unwrap();
+    let (_, _, points) = sessions
+        .iter()
+        .find(|(id, _, _)| id == "s-advisor")
+        .unwrap_or_else(|| panic!("the session is answered: {sessions:?}"));
+    let point = point_at(points, hour);
+    assert!(
+        point.tokens == 118_000 && (point.usd - 0.38).abs() < 1e-12,
+        "both models' tokens and dollars in the session's bucket: {point:?}"
+    );
+}
+
+/// Twenty sessions of 101,000 attempt tokens each stand beside a session whose attempt holds 100,000 tokens and whose
+/// advisor turn holds 18,000, so that session's 118,000 tokens rank it among the twenty. A ranking by the attempts' own
+/// tokens places it twenty-first.
+#[test]
+fn an_advisor_turn_ranks_its_session_among_the_twenty() {
+    let (db, _dir) = common::temp_ledger();
+    let prices = PriceRevisions::from_yaml(AN_ADVISOR_BESIDE_ITS_ATTEMPT, "test").unwrap();
+    for n in 0..20 {
+        plant_advisor_burn(
+            &db,
+            &prices,
+            &format!("r-b-{n:02}"),
+            &format!("s-b-{n:02}"),
+            101_000,
+            None,
+        );
+    }
+    plant_advisor_burn(
+        &db,
+        &prices,
+        "r-advisor",
+        "s-advisor",
+        100_000,
+        Some(18_000),
+    );
+    let tables = phoebis_ledger::test_tables::subscription_costs();
+    let hour = hour_of(WEEKDAY_OFF_PEAK);
+    let filter = SeriesFilter {
+        from: hour * 1_000,
+        to: (hour + 3_600) * 1_000,
+        bucket_seconds: 3_600,
+        ..SeriesFilter::default()
+    };
+    let ids: Vec<String> = db
+        .read_blocking(|c| {
+            phoebis_ledger::session_burn_series(
+                c,
+                &tables,
+                &prices,
+                &filter,
+                &LiveKeys::default(),
+                NOW,
+            )
+        })
+        .unwrap()
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    assert_eq!(
+        (ids.len(), ids.contains(&"s-advisor".to_string())),
+        (20, true),
+        "the advisor's session among the twenty: {ids:?}"
     );
 }
 
