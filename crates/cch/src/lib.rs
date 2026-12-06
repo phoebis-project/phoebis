@@ -402,7 +402,7 @@ impl<'a> TopLevelMembers<'a> {
         number_at(&self.raw_value(name)?.1)
     }
 
-    /// `reachable_stamp` of the billing line at `text`, the span of the string at `system[0].text`.
+    /// The reachable stamp of the billing line at `text`, the span of the string at `system[0].text`.
     /// The stamp the body carries as the relay reads it: the raw walk's stamp, `Unreadable` where that stamp is not
     /// `None` while the decoded line reads as no stamp (`reads_as_a_stamp`), since the server reads no stamp where a
     /// restamp would write one.
@@ -418,7 +418,7 @@ impl<'a> TopLevelMembers<'a> {
         }
     }
 
-    /// `reachable_stamp`, refused where `decoded_stamp_count`, which sees a key spelled with an escape, counts more
+    /// `reachable_stamp_at`, refused where `decoded_stamp_count`, which sees a key spelled with an escape, counts more
     /// stamps than the raw walk reaches, or where the decoded line holds a first field that the scan reads at another
     /// place or not at all.
     pub fn checked_stamp(&self) -> Result<Stamp, HiddenStamp> {
