@@ -120,24 +120,27 @@ pub fn page(
     after_id: Option<&str>,
     before_id: Option<&str>,
 ) -> Page {
-    let candidates: Vec<CatalogRow> = listing
+    let candidates: Vec<&CatalogRow> = listing
         .iter()
-        .filter(|row| match (after_id, before_id) {
-            (Some(after), Some(before)) => row.id.as_str() > after && row.id.as_str() < before,
-            (Some(after), None) => row.id.as_str() > after,
-            (None, Some(before)) => row.id.as_str() < before,
-            (None, None) => true,
+        .filter(|row| {
+            after_id.is_none_or(|after| row.id.as_str() > after)
+                && before_id.is_none_or(|before| row.id.as_str() < before)
         })
-        .cloned()
         .collect();
     let has_more = candidates.len() > limit;
-    let data = if before_id.is_some() {
+    let data: Vec<CatalogRow> = if before_id.is_some() {
         // The cursor walks backward: the page ends just before it, so it is the last `limit` rows that
         // precede it rather than the first.
         let start = candidates.len().saturating_sub(limit);
-        candidates[start..].to_vec()
+        candidates[start..]
+            .iter()
+            .map(|row| (*row).clone())
+            .collect()
     } else {
-        candidates[..candidates.len().min(limit)].to_vec()
+        candidates[..candidates.len().min(limit)]
+            .iter()
+            .map(|row| (*row).clone())
+            .collect()
     };
     Page {
         first_id: data.first().map(|row| row.id.clone()),

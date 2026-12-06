@@ -65,6 +65,13 @@ impl AffinityEntry {
     pub fn held(&self, incarnation_of: impl Fn(&str) -> Option<u64>) -> bool {
         incarnation_of(&self.account_id) == Some(self.incarnation)
     }
+
+    /// Written under another static chain than `static_hash`. An entry that stores no static hash reads false.
+    pub(crate) fn other_static_chain(&self, static_hash: Option<&String>) -> bool {
+        self.static_hash
+            .as_ref()
+            .is_some_and(|stored| static_hash != Some(stored))
+    }
 }
 
 /// One boundary the rung walk visited, deepest first: the gate's verdict beside the entry, so a record names each
@@ -113,8 +120,7 @@ pub struct AffinityReport {
     /// The marked static boundaries by their index in `static_boundaries`, ascending, each with the lifetime of its
     /// marker as sent upstream after the rewrite, or five minutes where the relay's two reads of the body disagree, by
     /// the count of the tools markers or by the place of a system marker. A hold takes the lifetime of the first of
-    /// them at or past its own index, the marker whose entry covers it, unless the write split proves another, and the
-    /// static tier's lifetime where none stands at or past it, or five minutes where the tier names none.
+    /// them at or past its own index, the marker whose entry covers it, unless the write split proves another.
     pub static_hold_ttls: Vec<(usize, i64)>,
     /// The lifetime of the marker on each tier as sent upstream after the rewrite: the deepest marker inside
     /// `tools[]` or `system[]` for the static tier, the deepest inside `messages[]` for the message tier, a
@@ -471,12 +477,7 @@ impl AffinityMap {
             // A second pass, since `upsert` borrows the whole map. The lane's map is resolved once per report, and a
             // stored hold is overwritten in place, so only a new hold allocates its keys. The map's own entries above
             // keep each boundary for the rungs, while a hold prices a move, so it stops where the cache wrote.
-            let marked = report
-                .static_hold_ttls
-                .last()
-                .map(|&(at, _)| at)
-                .filter(|_| !report.static_boundaries.is_empty());
-            if let Some(deepest) = marked {
+            if !report.static_hold_ttls.is_empty() && !report.static_boundaries.is_empty() {
                 let accounts = match self.static_holds.get_mut(&canonical_model) {
                     Some(accounts) => accounts,
                     None => self.static_holds.entry(canonical_model).or_default(),
@@ -489,31 +490,30 @@ impl AffinityMap {
                     Some(holds) => holds,
                     None => lanes.entry(lane).or_default(),
                 };
-                for (index, boundary) in report
-                    .static_boundaries
-                    .iter()
-                    .enumerate()
-                    .take(deepest + 1)
-                {
-                    let ttl_ms = report
-                        .static_hold_ttls
+                let mut from = 0;
+                for &(at, ttl) in &report.static_hold_ttls {
+                    let ttl_ms = static_written.unwrap_or(ttl);
+                    for (index, boundary) in report
+                        .static_boundaries
                         .iter()
-                        .find(|&&(at, _)| at >= index)
-                        .map_or(static_ttl_ms.unwrap_or(FIVE_MINUTES_MS), |&(_, ttl)| {
-                            static_written.unwrap_or(ttl)
-                        });
-                    let hold = StaticHold {
-                        incarnation: report.incarnation,
-                        written_at: report.now,
-                        ttl_ms,
-                        size: report.static_sizes.get(index).copied().unwrap_or(0),
-                    };
-                    match holds.get_mut(boundary) {
-                        Some(stored) => *stored = hold,
-                        None => {
-                            holds.insert(boundary.clone(), hold);
+                        .enumerate()
+                        .take(at + 1)
+                        .skip(from)
+                    {
+                        let hold = StaticHold {
+                            incarnation: report.incarnation,
+                            written_at: report.now,
+                            ttl_ms,
+                            size: report.static_sizes.get(index).copied().unwrap_or(0),
+                        };
+                        match holds.get_mut(boundary) {
+                            Some(stored) => *stored = hold,
+                            None => {
+                                holds.insert(boundary.clone(), hold);
+                            }
                         }
                     }
+                    from = at + 1;
                 }
             }
         }
@@ -628,9 +628,10 @@ impl AffinityMap {
         message_id: Option<&str>,
     ) -> Option<AffinityRow> {
         let root = report.root.as_str();
-        let static_hash = (chain == AffinityChain::Message)
-            .then(|| report.static_boundaries.last())
-            .flatten();
+        let static_hash = report
+            .static_boundaries
+            .last()
+            .filter(|_| chain == AffinityChain::Message);
         let existing = self
             .entries
             .get_mut(model)
@@ -654,13 +655,8 @@ impl AffinityMap {
                     entry.ttl_ms = ttl_ms;
                     entry.prefix_tokens = prefix_tokens;
                     entry.lapse_fired = false;
-                } else if !crate::select::same_lane(&entry.lane, lane) {
-                    entry.ttl_ms = 0;
-                    entry.written_at = report.now;
-                } else if entry
-                    .static_hash
-                    .as_ref()
-                    .is_some_and(|stored| static_hash != Some(stored))
+                } else if !crate::select::same_lane(&entry.lane, lane)
+                    || entry.other_static_chain(static_hash)
                 {
                     // The warmth belongs to the static prefix under which the cache confirmed it.
                     entry.ttl_ms = 0;

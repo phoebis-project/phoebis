@@ -8163,11 +8163,7 @@ fn entry_refusal(
         Some("expired")
     } else if !entry.held(|id| snapshot.incarnation(id)) {
         Some("incarnation")
-    } else if entry
-        .static_hash
-        .as_ref()
-        .is_some_and(|hash| request.static_hash() != Some(hash))
-    {
+    } else if entry.other_static_chain(request.static_hash()) {
         Some("static_chain")
     } else if !admitted(&entry.account_id) {
         Some("not_admitted")
