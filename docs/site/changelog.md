@@ -31,6 +31,11 @@ the first release, 0.1.0.
   script that adds up the token parts that 0.1.0 or 0.2.0 answers adds the member too. A price file that holds the cell
   loads from this build on, and 0.1.0 and 0.2.0 refuse it, so an operator who goes back to either release takes the cell
   out first.
+- The cache writes of an answer of several turns are counted per tier, and an advisor's tokens are recorded and priced
+  under the advisor's model. The advisor model's analytics row can then hold tokens and dollars beside 0 requests. A
+  request's own cost and its session's figures include its advisor's turns, and a spend budget counts them. The ledger
+  moves to schema 11 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup
+  taken ahead of the upgrade is the way back.
 - A session's placements count the conversation's own placements, for sessions placed since this build: a pin that a
   helper call placed or moved is left out, so most rows lose their count of 2 or more. Events stored by an earlier build
   count as they did.
@@ -40,11 +45,6 @@ the first release, 0.1.0.
 - A keepalive probe waits while its account's plan window reads spent until past the recipe's idle limit. The recipe
   reads `spent` in that time, and a fast recipe, a window that the recipe's model does not draw and a pool with
   `migrate_when_spent` off are left out.
-- The cache writes of an answer of several turns are counted per tier, and an advisor's tokens are recorded and priced
-  under the advisor's model. The advisor model's analytics row can then hold tokens and dollars beside 0 requests. A
-  request's own cost and its session's figures include its advisor's turns, and a spend budget counts them. The ledger
-  moves to schema 11 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it afterwards, so the backup
-  taken ahead of the upgrade is the way back.
 - A request no longer waits for a reset on a pinned account that cannot serve after it: a paused, unready or deleted
   account, or one that another obstacle holds past the reset, moves the request or answers it at once.
 - A request placed over a live pin on an account that its pool still lists and that cannot serve keeps the session's
@@ -75,33 +75,115 @@ the first release, 0.1.0.
   with allowance turns `migrate_when_spent` on. A marked session whose window is back at its line reads healed: a mark
   clears where its window reads at its line, where it had to read under it, and where no test reads the window on its
   account any more.
+- A new session is placed on a warm prefix by its content only where its tools and system prompt match that prefix too.
+  An entry that an earlier build stored holds no record of them and places as before, until this build writes it again.
+  An inference request that the upstream accepts, that repeats a warm message boundary under other tools or another
+  system prompt than those that the boundary's entry records, and whose answer confirms no message boundary, ends that
+  entry's warmth, and the routing log holds no `warm_prefix_expired` event for it.
+- A shedding round plans each session where its own move would land: a nested subagent at its parent agent's account, a
+  session whose requests carry no cache marker at the strategy's pick, and a session of another model among the accounts
+  that serve that model. `move_cost` on the Sessions route and among a pool's pins reads that account too.
+- The routing log lists a session under a reservation's mark with the figures of the account that its own move would
+  take.
+- Behind a repeated rejection whose deadline is not later than the held one, the routing log's cooldown row and the
+  cause of a pin's move name the deadline, the reason and the window that the router holds. The releases 0.1.0 and 0.2.0
+  named those of the later rejection.
+- A seat's model rate-limit cooldown lifts by the rule of its account cooldown, and a seat's cooldown keeps the highest
+  share that a refusal brought while it stands. The releases 0.1.0 and 0.2.0 lifted a seat's model rate-limit cooldown
+  at the first credits reading with room and kept the share of the refusal that was reported last. 0.2.0 took the share
+  of a stream's head for a rate limit inside that stream.
+- A plan change whose reload failed is read at the next profile read, and a weekly drop is listed with its cause in two
+  cases where it read as a used limit reset or as no row. The detail of a `window_dropped` event gains `fell_at`, the
+  instant of the first reading that showed the fall. An event that 0.1.0 or 0.2.0 stored holds none, and the unused
+  allowance joins it by its own instant.
+- A request whose only account state is advisor results, alone or beside web search results, is bound to its account as
+  a request with web search results alone is. While its pinned account cannot serve, it waits only where the pool still
+  lists the account and the account's obstacle ends before the pin's idle expiry, and otherwise the router places it on
+  another account. Where that account refuses the advisor result, the refusal releases the pin that the placement wrote,
+  and Claude Code 2.1.332 to 2.1.336 sends the request again without the advisor blocks. Where the account's allowance
+  for a model with a week of its own is spent, such a request goes to its account, as one with web search results alone
+  does. The releases 0.1.0 and 0.2.0 held such a request on its account whatever the obstacle, for up to 7 days after
+  the pin's last use, or for the pool's affinity TTL where that is longer. Where that week or a shared window was spent,
+  0.2.0 refused such a request under the overage policies `never` and `prefer_plan`, and under `allow` where the
+  account's extra usage read as blocked. A token count, a keepalive probe and a request sent fast kept the pin's account
+  there. An advisor result beside a file, a container or another server tool's result still holds its request on its
+  account.
+- At the byte cap the recipes of silent sessions leave first, then a key over its equal share loses its own, so an
+  operator can read `evicted` on a recipe of a busy or parked agent.
+- A failed request between two cold probes no longer resets the count that pauses a recipe.
+- Probes that a gate withheld and kept-warm savings reach the Cache warming figures with the engine's next save, up to
+  30 seconds later. The metric `phoebis_keepalive_skipped_total` counts such a probe at that save.
+- A request whose caller leaves while the ledger's queue is full is recorded with each of its facts, and its row reads
+  `canceled` with `client_gone`. The releases 0.1.0 and 0.2.0 lost the fact that waited for the queue, and where that
+  was the request's first fact, they recorded no row for it. A full ledger queue also no longer delays a fact's copy to
+  the other readers of the router's bus. The relay still waits for the ledger's room before it publishes the request's
+  next fact.
+- A read of an account's usage, its profile or its limit resets that fails before the whole request left the router is
+  tried once more.
+- After a restart, a usage-based seat's spend window takes its reset from the newest stored response head that named
+  one, where that reset still lies ahead, and a spent seat waits for that reset. The releases 0.1.0 and 0.2.0 read an
+  estimate there, the first of the next month, until the next head named a reset.
+- On a Linux host, a hold on an account's usage reads ends on time behind a suspend of the host. The release 0.2.0 ran
+  the hold on a clock that stops while the host is suspended, so a hold that was running at a suspend ended later by the
+  time that the host slept.
+- The keepalive's figures (the kept-warm savings, the skipped probes, the wasted probes and the early returns) file
+  under the request class and the effort of their request, so a grouping by request class or by effort places them
+  beside that request's own figures. The figures of the hours before the upgrade stay under no class and no effort, and
+  so do the figures of each probe that a recipe retained across the upgrade sends or withholds before a turn of its
+  agent arms the recipe again and answers.
+- The label `client_version` of the metric `phoebis_keepalive_chain_contradictions_total` reads `other` for a client
+  version that is no release, such as a prerelease build's, where 0.1.0 and 0.2.0 wrote the version's own text. The warn
+  line of a chain contradiction still names the version, and the versions that are no release share one line per hour. A
+  query or an alert on the series of such a version reads `other` instead.
+- A pool's exhausted item clears at the next read of the conditions once a member of the pool is eligible again, and
+  while 16 refused client versions hold, each further refused version reads under the shared item `other` and its
+  series. The releases 0.1.0 and 0.2.0 held the exhausted item until a request of the pool succeeded. At 16 holding
+  versions they gave the next refused version an item and a series of its own and took the version that had held longest
+  off the list, so a query or an alert on one version's series reads a seventeenth version under `other`.
+- The request detail and four more console reads answer one state of the ledger, where a request that landed twice could
+  answer one landing's row with the other's attempts.
+- The router writes a line at `warn` each time a periodic read of the registry changes, the refresh outcomes or the
+  accounts for the Routing log's events fails, with the read's name and a running count of the failed reads. The
+  releases 0.1.0 and 0.2.0 skipped such a read with no line. As in those releases, the Routing log lists none of the
+  events of a read that fails until a read passes again.
+- The router reads the storage key file through one open descriptor and stops one byte past the longest valid form, so a
+  longer file is refused as an invalid key after its first 67 bytes, where the releases 0.1.0 and 0.2.0 read a file of
+  any size to its end. The owner and mode warnings come from the open file, so for a key file that the process cannot
+  open the start ends with the open's error alone, where the releases logged the warnings first.
+- A re-paired account and an account deleted and created again under its id start with no refresh backoff. The releases
+  0.1.0 and 0.2.0 kept the backoff that a failed refresh of the earlier credential armed, so a refresh that a `401`
+  forced for the new credential sent no token request until that backoff ended, at most 15 minutes later.
+- The Last error of an account's credential takes no refresh failure of an earlier sign-in. In the releases 0.1.0 and
+  0.2.0 such a failure could land on the present credential where it arrived behind a disconnect and a new pairing, and
+  the Credential list showed it until that credential's next refresh.
+- A request no longer goes upstream with the token of another sign-in than the one that the router placed it on: a
+  request to the model goes to another account, and a claude.ai feature call is refused as for an account that is not
+  ready or whose refresh failed. In the releases 0.1.0 and 0.2.0 a request took the token of the sign-in that replaced
+  its own where a disconnect and a new pairing, or a delete and a create under the same id, landed between the request's
+  placement and its token, and the request then spent the allowance of the replacing sign-in where the router had not
+  yet loaded the change.
+- Where the refresh that finds out that an account has to be paired again ran for a request of the account's earlier
+  sign-in, the router stops placing requests on the account at once. The release 0.2.0 marked the account in the
+  registry there and kept placing requests on it, none of which the account served, until the router next loaded its
+  accounts.
+- A request inside a refresh backoff is served with the stored token while another process writes the registry. The
+  release 0.2.0 held such a request for up to ten seconds, then moved a request to the model to another account, or
+  refused it where the pool had no other, and refused a claude.ai feature call as for an account whose refresh failed.
+- A registry or a ledger whose stored schema version is no number is refused with an error that names the stored text,
+  by the start, `check-config` and `backup`, and such a registry by `recover-key` too. The releases 0.1.0 and 0.2.0 read
+  such a file as one with no stored version: their start stopped with a database error that named a column,
+  `check-config` passed the file, and `backup` wrote the default of a file with no stored version into its manifest. An
+  operator whose start is refused for it restores the file from a backup.
+- The `debug` line of a companion mod's session start that the router refuses because its key was created again after
+  the start passed the key check is written under the log target `phoebis_relay::auth`, as the line of each key that the
+  relay's key check refuses is, where 0.2.0 wrote it under `phoebis_session_engine::routes`. A log filter that selects
+  the line under the session engine's target has to name the relay's.
 - The relay refuses a request body that its parser cannot read, such as one with bytes behind its closing brace, with
   `400 invalid_body`, and a body that carries a top-level member more than once with `400 body_shape`. Under the
   releases 0.1.0 and 0.2.0 an unreadable body could reach the upstream where its top-level object was complete and it
   carried no billing hash. Of the repeats, both releases refused `metadata`, `model`, `stream` and `system`, and
   `safeguards` where a leg cut the member, and 0.2.0 also refused a repeated credit token where a leg cut the member.
   Claude Code sends neither, so an operator has nothing to do.
-- A new session is placed on a warm prefix by its content only where its tools and system prompt match that prefix too.
-  An entry that an earlier build stored holds no record of them and places as before, until this build writes it again.
-  An inference request that the upstream accepts, that repeats a warm message boundary under other tools or another
-  system prompt than those that the boundary's entry records, and whose answer confirms no message boundary, ends that
-  entry's warmth, and the routing log holds no `warm_prefix_expired` event for it.
-- A failed request between two cold probes no longer resets the count that pauses a recipe.
-- At the byte cap the recipes of silent sessions leave first, then a key over its equal share loses its own, so an
-  operator can read `evicted` on a recipe of a busy or parked agent.
-- The launch script on the claude.ai features page changed: its second run checks the file that it reads, it writes its
-  shared env file and its CA bundle whole, and each start sets its state directory to mode `0700` and removes its own
-  names there, and a link at one of its three shared files, ahead of its writes. Each user copies the script from the
-  page again.
-- A `POST` under `/api/frame/` whose path holds a `%u` escape, in either case, with four hex digits is refused with
-  `403 feature_not_allowed`.
-- A source build whose console step fails ends in an error, where 0.1.0 and 0.2.0 printed a warning and built a router
-  with the placeholder page. A builder who wants the router without the console sets `PHOEBIS_SKIP_UI_BUILD=1`.
-- From this release on the release archives carry a provenance attestation, and the installation page gives the command
-  that verifies one.
-- A shedding round plans each session where its own move would land: a nested subagent at its parent agent's account, a
-  session whose requests carry no cache marker at the strategy's pick, and a session of another model among the accounts
-  that serve that model. `move_cost` on the Sessions route and among a pool's pins reads that account too.
 - The relay reads the `cch=` field of the billing line as a JSON decoder reads the line, so a run of bytes that begins
   inside an escape no longer counts as the field. A line whose first `cch=` field, as a decoder reads it, is spelled
   with an escape is refused `400 body_shape`, whatever else the line holds. Each other line that holds such a run ahead
@@ -126,8 +208,6 @@ the first release, 0.1.0.
 - A caller's repeated `Connection` line on an inference request goes upstream as one `connection: keep-alive` line. The
   relay reuses no upstream connection whose answer holds the token `close` on any `Connection` line, whose
   `Content-Length` lines do not name one number, or behind whose body the relay had read more bytes.
-- A read of an account's usage, its profile or its limit resets that fails before the whole request left the router is
-  tried once more.
 - A request that the releases 0.1.0 and 0.2.0 relayed is refused with `403 client_contract` where it carries one of ten
   headers on more than one line, or with a value that is not visible ASCII: the agent id, the agent type, the two
   compaction hints, the instance id, the parent agent id, the prompt id, the request class, the session id and the user
@@ -140,72 +220,37 @@ the first release, 0.1.0.
   outside visible ASCII as its text where the relay forwards the line. The releases read the first line alone and such a
   value as absent. A guardrail on `absent` for such a header therefore no longer blocks a request that carries a line
   under it which the relay reads as text, and an operator who relies on that block adds a condition on the value.
-- `GET /v1/models` with both `after_id` and `before_id` answers the rows strictly between the two ids, the last `limit`
-  of them. The releases 0.1.0 and 0.2.0 answered such a request with the last `limit` rows after `after_id`, and the
-  page did not end at `before_id`.
-- The `debug` line of a companion mod's session start that the router refuses because its key was created again after
-  the start passed the key check is written under the log target `phoebis_relay::auth`, as the line of each key that the
-  relay's key check refuses is, where 0.2.0 wrote it under `phoebis_session_engine::routes`. A log filter that selects
-  the line under the session engine's target has to name the relay's.
-- A request whose only account state is advisor results, alone or beside web search results, is bound to its account as
-  a request with web search results alone is. While its pinned account cannot serve, it waits only where the pool still
-  lists the account and the account's obstacle ends before the pin's idle expiry, and otherwise the router places it on
-  another account. Where that account refuses the advisor result, the refusal releases the pin that the placement wrote,
-  and Claude Code 2.1.332 to 2.1.336 sends the request again without the advisor blocks. Where the account's allowance
-  for a model with a week of its own is spent, such a request goes to its account, as one with web search results alone
-  does. The releases 0.1.0 and 0.2.0 held such a request on its account whatever the obstacle, for up to 7 days after
-  the pin's last use, or for the pool's affinity TTL where that is longer. Where that week or a shared window was spent,
-  0.2.0 refused such a request under the overage policies `never` and `prefer_plan`, and under `allow` where the
-  account's extra usage read as blocked. A token count, a keepalive probe and a request sent fast kept the pin's account
-  there. An advisor result beside a file, a container or another server tool's result still holds its request on its
-  account.
-- A request whose caller leaves while the ledger's queue is full is recorded with each of its facts, and its row reads
-  `canceled` with `client_gone`. The releases 0.1.0 and 0.2.0 lost the fact that waited for the queue, and where that
-  was the request's first fact, they recorded no row for it. A full ledger queue also no longer delays a fact's copy to
-  the other readers of the router's bus. The relay still waits for the ledger's room before it publishes the request's
-  next fact.
-- Probes that a gate withheld and kept-warm savings reach the Cache warming figures with the engine's next save, up to
-  30 seconds later. The metric `phoebis_keepalive_skipped_total` counts such a probe at that save.
-- The label `client_version` of the metric `phoebis_keepalive_chain_contradictions_total` reads `other` for a client
-  version that is no release, such as a prerelease build's, where 0.1.0 and 0.2.0 wrote the version's own text. The warn
-  line of a chain contradiction still names the version, and the versions that are no release share one line per hour. A
-  query or an alert on the series of such a version reads `other` instead.
 - An upstream answer coded with zstd that ends inside its frame no longer passes as a whole answer. The relay ends such
   a streamed answer with an error and, where no `error` event came ahead of the cut, files it as `stream_undecodable`,
   where the releases 0.1.0 and 0.2.0 filed `stream_incomplete` or the head's own outcome. For such an error answer it
   answers `502 upstream_undecodable`, where the releases forwarded what had decoded of the part that arrived, under the
   upstream's status.
-- The router reads the storage key file through one open descriptor and stops one byte past the longest valid form, so a
-  longer file is refused as an invalid key after its first 67 bytes, where the releases 0.1.0 and 0.2.0 read a file of
-  any size to its end. The owner and mode warnings come from the open file, so for a key file that the process cannot
-  open the start ends with the open's error alone, where the releases logged the warnings first.
-- A registry or a ledger whose stored schema version is no number is refused with an error that names the stored text,
-  by the start, `check-config` and `backup`, and such a registry by `recover-key` too. The releases 0.1.0 and 0.2.0 read
-  such a file as one with no stored version: their start stopped with a database error that named a column,
-  `check-config` passed the file, and `backup` wrote the default of a file with no stored version into its manifest. An
-  operator whose start is refused for it restores the file from a backup.
-- The request detail and four more console reads answer one state of the ledger, where a request that landed twice could
-  answer one landing's row with the other's attempts.
-- The keepalive's figures (the kept-warm savings, the skipped probes, the wasted probes and the early returns) file
-  under the request class and the effort of their request, so a grouping by request class or by effort places them
-  beside that request's own figures. The figures of the hours before the upgrade stay under no class and no effort, and
-  so do the figures of each probe that a recipe retained across the upgrade sends or withholds before a turn of its
-  agent arms the recipe again and answers.
-- The routing log lists a session under a reservation's mark with the figures of the account that its own move would
-  take.
-- After a restart, a usage-based seat's spend window takes its reset from the newest stored response head that named
-  one, where that reset still lies ahead, and a spent seat waits for that reset. The releases 0.1.0 and 0.2.0 read an
-  estimate there, the first of the next month, until the next head named a reset.
-- A re-paired account and an account deleted and created again under its id start with no refresh backoff. The releases
-  0.1.0 and 0.2.0 kept the backoff that a failed refresh of the earlier credential armed, so a refresh that a `401`
-  forced for the new credential sent no token request until that backoff ended, at most 15 minutes later.
-- The router writes a line at `warn` each time a periodic read of the registry changes, the refresh outcomes or the
-  accounts for the Routing log's events fails, with the read's name and a running count of the failed reads. The
-  releases 0.1.0 and 0.2.0 skipped such a read with no line. As in those releases, the Routing log lists none of the
-  events of a read that fails until a read passes again.
-- The Last error of an account's credential takes no refresh failure of an earlier sign-in. In the releases 0.1.0 and
-  0.2.0 such a failure could land on the present credential where it arrived behind a disconnect and a new pairing, and
-  the Credential list showed it until that credential's next refresh.
+- A model id of more than 256 characters in an upstream's listing leaves the router's listing, and the model rules of a
+  key and a pool refuse a model name that long. The releases 0.1.0 and 0.2.0 listed such an id and allowed such a name
+  under each list of model rules. The upstream lists no id that long, so an operator has nothing to do.
+- The account routes refuse a secret that holds a control character with `400`. A token answer whose access token holds
+  one fails the pairing that read it or ends the refresh that read it as uncertain, and the stored credential stays as
+  it is. The router sends no upstream request whose header name or value holds a line break or a NUL byte.
+- `GET /v1/models` with both `after_id` and `before_id` answers the rows strictly between the two ids, the last `limit`
+  of them. The releases 0.1.0 and 0.2.0 answered such a request with the last `limit` rows after `after_id`, and the
+  page did not end at `before_id`.
+- The launch script on the claude.ai features page changed: its second run checks the file that it reads, it writes its
+  shared env file and its CA bundle whole, and each start sets its state directory to mode `0700` and removes its own
+  names there, and a link at one of its three shared files, ahead of its writes. Each user copies the script from the
+  page again.
+- A start that cannot load a certificate or bind a port fails ahead of its calls to the upstream, and a connection made
+  while the start fetches waits for the listener. The releases 0.1.0 and 0.2.0 fetched each account's catalog and usage
+  first, so a token refresh that such a start cut left its account in need of a new pairing, and they refused a
+  connection made in that time. During a start's fetches `phoebis health` reports that the proxy sent no status line,
+  after its 3 seconds, where it reported a refused connection at once, and `phoebis status` waits for each of its admin
+  reads up to its `--timeout`.
+- A feature CA file whose certificate is no CA, or whose key usage leaves out certificate signing, is refused at the
+  start and by `check-config`. The releases 0.1.0 and 0.2.0 started on such a file, under which a client refuses each
+  certificate that the router issues. A file that the router made passes. An operator whose start is refused removes
+  both CA files, so that the next start makes a new CA, and gives each user the new fingerprint for
+  `PHOEBIS_FEATURE_CA_SHA256`.
+- A `POST` under `/api/frame/` whose path holds a `%u` escape, in either case, with four hex digits is refused with
+  `403 feature_not_allowed`.
 - An admin write without a bearer token whose `Origin` header holds a byte outside ASCII is refused with `403`, where
   the releases 0.1.0 and 0.2.0 treated it as a write with no `Origin`. A script that sends such a header sends an
   `Origin` in ASCII that names the request's own `Host`, none, or the admin secret as a bearer token in place of the
@@ -217,9 +262,6 @@ the first release, 0.1.0.
   the callback with the account's identity, or with the `409` of a session closed during the exchange, and refused the
   confirm that followed as expired. Where the upstream rejects such an exchange, the callback still answers `502` with
   the upstream's detail, and the pairing's session reads `expired`, where it read `failed`.
-- On a Linux host, a hold on an account's usage reads ends on time behind a suspend of the host. The release 0.2.0 ran
-  the hold on a clock that stops while the host is suspended, so a hold that was running at a suspend ended later by the
-  time that the host slept.
 - A pool's label past 256 bytes answers `400`, as an account's and a key's does. A pool that holds a longer label keeps
   it until a save names the label, which each save of the console does, and that save needs a shorter one.
   `check-config` refuses a configuration file that names one address for two listeners or an `admin.secret_env` that is
@@ -231,52 +273,10 @@ the first release, 0.1.0.
 - The warning that the account list writes when it cannot read the stored profiles and terms names no account, also
   where the registry holds one account. The releases 0.1.0 and 0.2.0 wrote the field `account` on that line for a
   registry of one account. A log filter that picks that line by the field picks it by its text instead.
-- A request no longer goes upstream with the token of another sign-in than the one that the router placed it on: a
-  request to the model goes to another account, and a claude.ai feature call is refused as for an account that is not
-  ready or whose refresh failed. In the releases 0.1.0 and 0.2.0 a request took the token of the sign-in that replaced
-  its own where a disconnect and a new pairing, or a delete and a create under the same id, landed between the request's
-  placement and its token, and the request then spent the allowance of the replacing sign-in where the router had not
-  yet loaded the change.
-- Where the refresh that finds out that an account has to be paired again ran for a request of the account's earlier
-  sign-in, the router stops placing requests on the account at once. The release 0.2.0 marked the account in the
-  registry there and kept placing requests on it, none of which the account served, until the router next loaded its
-  accounts.
-- A request inside a refresh backoff is served with the stored token while another process writes the registry. The
-  release 0.2.0 held such a request for up to ten seconds, then moved a request to the model to another account, or
-  refused it where the pool had no other, and refused a claude.ai feature call as for an account whose refresh failed.
-- A start that cannot load a certificate or bind a port fails ahead of its calls to the upstream, and a connection made
-  while the start fetches waits for the listener. The releases 0.1.0 and 0.2.0 fetched each account's catalog and usage
-  first, so a token refresh that such a start cut left its account in need of a new pairing, and they refused a
-  connection made in that time. During a start's fetches `phoebis health` reports that the proxy sent no status line,
-  after its 3 seconds, where it reported a refused connection at once, and `phoebis status` waits for each of its admin
-  reads up to its `--timeout`.
-- The account routes refuse a secret that holds a control character with `400`. A token answer whose access token holds
-  one fails the pairing that read it or ends the refresh that read it as uncertain, and the stored credential stays as
-  it is. The router sends no upstream request whose header name or value holds a line break or a NUL byte.
-- A feature CA file whose certificate is no CA, or whose key usage leaves out certificate signing, is refused at the
-  start and by `check-config`. The releases 0.1.0 and 0.2.0 started on such a file, under which a client refuses each
-  certificate that the router issues. A file that the router made passes. An operator whose start is refused removes
-  both CA files, so that the next start makes a new CA, and gives each user the new fingerprint for
-  `PHOEBIS_FEATURE_CA_SHA256`.
-- A model id of more than 256 characters in an upstream's listing leaves the router's listing, and the model rules of a
-  key and a pool refuse a model name that long. The releases 0.1.0 and 0.2.0 listed such an id and allowed such a name
-  under each list of model rules. The upstream lists no id that long, so an operator has nothing to do.
-- Behind a repeated rejection whose deadline is not later than the held one, the routing log's cooldown row and the
-  cause of a pin's move name the deadline, the reason and the window that the router holds. The releases 0.1.0 and 0.2.0
-  named those of the later rejection.
-- A pool's exhausted item clears at the next read of the conditions once a member of the pool is eligible again, and
-  while 16 refused client versions hold, each further refused version reads under the shared item `other` and its
-  series. The releases 0.1.0 and 0.2.0 held the exhausted item until a request of the pool succeeded. At 16 holding
-  versions they gave the next refused version an item and a series of its own and took the version that had held longest
-  off the list, so a query or an alert on one version's series reads a seventeenth version under `other`.
-- A seat's model rate-limit cooldown lifts by the rule of its account cooldown, and a seat's cooldown keeps the highest
-  share that a refusal brought while it stands. The releases 0.1.0 and 0.2.0 lifted a seat's model rate-limit cooldown
-  at the first credits reading with room and kept the share of the refusal that was reported last. 0.2.0 took the share
-  of a stream's head for a rate limit inside that stream.
-- A plan change whose reload failed is read at the next profile read, and a weekly drop is listed with its cause in two
-  cases where it read as a used limit reset or as no row. The detail of a `window_dropped` event gains `fell_at`, the
-  instant of the first reading that showed the fall. An event that 0.1.0 or 0.2.0 stored holds none, and the unused
-  allowance joins it by its own instant.
+- From this release on the release archives carry a provenance attestation, and the installation page gives the command
+  that verifies one.
+- A source build whose console step fails ends in an error, where 0.1.0 and 0.2.0 printed a warning and built a router
+  with the placeholder page. A builder who wants the router without the console sets `PHOEBIS_SKIP_UI_BUILD=1`.
 - The detail of an `account_state_changed` event in the routing log keeps the upstream's sentence in `detail` when the
   ledger's poll of the registry writes the move ahead of the router's event. The releases 0.1.0 and 0.2.0 wrote a null
   there. The registry moves to schema 15 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it
