@@ -1139,18 +1139,18 @@ the same on the open row closes it. The drawer holds the request's id and time, 
 [routing log](#routing-log) on the request a quarter hour either side, and these sections:
 
 - Outcome: Status, Outcome, Account, Model, Canonical model when it differs from the model the client spelled, TTFB,
-  Duration, Error (the error code, which a stream cut after its head follows with the relay's words for the cut, such
-  as `stream_undecodable: error decoding response body`), Client drift when set, Client contract when set (the item
-  the refusal named), then the serving attempt's Answer (the stop reason, the speed, the geography, the service tier)
-  and Cache (the miss reason in the Misses by reason card's words, "Not requested" and, for a request that asked and
-  drew none, "No reason returned" among them, `{read} read, {written} written`, where the prompt diverged, "no response
-  to read" on an attempt that drew no answer, and "no usage report" on an answer that held none, a token count's among
-  them), and a Diagnostics row naming who put the cache diagnostics member on the body: "sent by the client", "added by
-  the router" or none. A Dropped thinking row follows it for the thinking blocks the serving answer dropped or let pass:
-  a line per kind with its count of blocks and the first message they reach, then, where the row names a sender, a line
-  that names who sent the thinking-binding token, "token sent by the client" or "token added by the router". It says
-  that none was dropped where the answer listed no block, that none was reported where a token went out and the answer
-  carried no list, and that no report was asked for where no token went out.
+  Duration, Error (the error code, which a stream cut after its head follows with the relay's words for the cut, such as
+  `stream_undecodable: error decoding response body`), Client drift when set, Client contract when set (the item or the
+  header fault the refusal named), then the serving attempt's Answer (the stop reason, the speed, the geography, the
+  service tier) and Cache (the miss reason in the Misses by reason card's words, "Not requested" and, for a request that
+  asked and drew none, "No reason returned" among them, `{read} read, {written} written`, where the prompt diverged, "no
+  response to read" on an attempt that drew no answer, and "no usage report" on an answer that held none, a token
+  count's among them), and a Diagnostics row naming who put the cache diagnostics member on the body: "sent by the
+  client", "added by the router" or none. A Dropped thinking row follows it for the thinking blocks the serving answer
+  dropped or let pass: a line per kind with its count of blocks and the first message they reach, then, where the row
+  names a sender, a line that names who sent the thinking-binding token, "token sent by the client" or "token added by
+  the router". It says that none was dropped where the answer listed no block, that none was reported where a token went
+  out and the answer carried no list, and that no report was asked for where no token went out.
 - Guardrails: one row per guardrail that matched, in evaluation order, the guardrail's name (or `{id} (deleted)` for one
   the registry no longer holds) with a `blocked` badge in the critical tone or an `observed` badge muted, shown where
   the request carries a match ([Guardrails](guardrails.md)).

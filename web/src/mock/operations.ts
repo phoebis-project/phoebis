@@ -854,8 +854,9 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
     const lastRequestAt = seeded !== undefined && Date.parse(seeded) > Date.parse(drawnLast) ? seeded : drawnLast;
     const accountId = j === 0 ? pin.accountId : sub?.accountId ?? pin.accountId;
     const unarmed = cause === 'awaiting_cache_evidence' || cause === 'session_opted_out';
-    // The engine holds no measured TTL from an agent's first request, or from a selection on another account, to the
-    // next answer with cache evidence, and none at all for a recipe that never armed. The router sends 0 for each.
+    // The engine holds no measured TTL from an agent's first request, or from the selection of a turn that it follows
+    // for the agent on another account than the recipe's, to the next answer with cache evidence, and none at all for a
+    // recipe that never armed. The router sends 0 for each.
     const ttlSeconds = unarmed ? 0 : model.includes('haiku') ? 300 : 3_600;
     // Main reads its session's lifecycle word, and a subagent whose park ran out is still parked. Each other agent is
     // busy, and the router words a busy agent unknown from the tick that turns its session silent to its mod's next

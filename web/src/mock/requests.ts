@@ -1145,7 +1145,7 @@ interface StorySeed {
   classifier?: NonNullable<RequestLog['classifier']>;
   /** The label the ledger wrote, where it is not the lane's. */
   client?: string | null;
-  /** The item a contract refusal named. */
+  /** The item or the header fault a contract refusal named. */
   clientContract?: string;
   clientDrift?: string;
   contextCompacted?: string;

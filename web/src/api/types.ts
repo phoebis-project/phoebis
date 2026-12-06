@@ -1006,7 +1006,7 @@ export interface RequestLog {
   /** The class the router derived at admission: `claude-code/<entrypoint>` or `other`, and `null` on a row from before
    * the router recorded it. */
   client: string | null;
-  /** The item a `client_contract` refusal named, and `null` for every other request. */
+  /** The item or the header fault a `client_contract` refusal named, and `null` for every other request. */
   clientContract: string | null;
   /** The kind a client-drift refusal answered with (`hash` or `version_suffix`), and `null` for every other request. */
   clientDrift: string | null;
@@ -2209,10 +2209,10 @@ export interface BurnFigures {
 export interface MoveFigures {
   /** The cost a move of the pin pays as a warm pin, as a shedding round's pick compares it: 0 for a move whose
    *  destination holds the whole rewrite and that drops no priced thinking. Null where nothing prices the move, as for
-   *  a model with no weight, for a pin with no prompt size whose move drops no priced thinking and for a move that
-   *  drops priced thinking where the cost model's cache writes weigh nothing. Null too for a pin that no round can
-   *  move: one with no destination, one whose pool left the registry, one that holds account state and one that a
-   *  reservation's round marked, while each other account stands under its own reservation. */
+   *  a model with no weight on that week, for a pin with no prompt size whose move drops no priced thinking and for a
+   *  move that drops priced thinking where the cost model's cache writes weigh nothing. Null too for a pin that no
+   *  round can move: one with no destination, one whose pool left the registry, one that holds account state and one
+   *  that a reservation's round marked, while each other account stands under its own reservation. */
   moveCost: number | null;
   /** The share of the dropped thinking as output on the window moveCost reads, which a cold pin's move pays. Null
    *  where moveDropSize is. */

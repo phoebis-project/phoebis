@@ -132,9 +132,8 @@ interface Row {
   agents: KeepaliveRecipe[];
   /**
    * What the Cache cell reads: the recipe of the agent that the route's summary names, `unlisted` where the summary
-   * names an agent and the row holds no recipe for it, either one the recipes read lists no line for yet, a row whose
-   * listed lines each ended at the idle limit or a row that its own option holds off, and `none` where the summary
-   * names no agent.
+   * names an agent and the row holds no recipe for it, either one the recipes read lists no line for yet or a row whose
+   * listed lines each ended at the idle limit, and `none` where the summary names no agent.
    */
   cache: { kind: 'recipe'; recipe: KeepaliveRecipe } | { kind: 'unlisted' } | { kind: 'none' };
   /** When the route stops listing the session, from `expiryOf`. */
