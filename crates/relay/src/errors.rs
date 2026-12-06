@@ -11,6 +11,7 @@ use phoebis_routing::{exhaustion_status, Exhaustion, Obstacle};
 use phoebis_store::Feature;
 
 use crate::auth::AuthError;
+use crate::body::carried_twice_at;
 use crate::{BodyMember, DriftKind, HeaderFault, RelayError};
 
 /// Carries the adapter's own failure code, which is finer grained than the Anthropic error type a downstream
@@ -364,6 +365,32 @@ pub(crate) fn drift_words(kind: DriftKind, resumed: bool) -> (&'static str, &'st
     }
 }
 
+fn client_contract(message: Cow<'static, str>) -> Failure {
+    Failure {
+        status: StatusCode::FORBIDDEN,
+        error_type: "permission_error",
+        code: CLIENT_CONTRACT,
+        message,
+        retry_after: None,
+        // The fix is the client's environment, so a retry resends what was refused.
+        no_retry: true,
+        // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
+        class: FailureClass::Rejected,
+    }
+}
+
+fn body_shape(message: Cow<'static, str>) -> Failure {
+    Failure {
+        status: StatusCode::BAD_REQUEST,
+        error_type: "invalid_request_error",
+        code: phoebis_bus::BODY_SHAPE_ERROR_CODE,
+        message,
+        retry_after: None,
+        no_retry: false,
+        class: FailureClass::Refused,
+    }
+}
+
 pub(crate) fn relay_failure(error: &RelayError) -> Failure {
     match error {
         // The account's own stored uuid is what fails, which no wait and no resend heals, so the request files as
@@ -398,41 +425,33 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
         },
         // Naming the member is what lets a client author see which part of its body the relay has to find;
         // no value of the body is echoed back.
-        RelayError::BodyShape(member) => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: phoebis_bus::BODY_SHAPE_ERROR_CODE,
-            message: match member {
-                BodyMember::BillingLine => {
-                    "the request body carries a billing line the relay cannot decode".into()
-                }
-                BodyMember::BillingStamp => {
-                    "the request body carries a billing stamp the relay can neither check nor restamp".into()
-                }
-                BodyMember::CacheControl => {
-                    "the request body carries a cache_control marker the relay cannot place, so the pool's cache TTL policy cannot be applied to it".into()
-                }
-                BodyMember::CreditToken => {
-                    "the request body carries a fallback_credit_token member the relay cannot cut for an account not known to belong to the issuer's organization".into()
-                }
-                BodyMember::MetadataUserId => {
-                    "the request body has no metadata.user_id the account can be bound to".into()
-                }
-                BodyMember::Model => "the request body has no top-level model to resolve".into(),
-                BodyMember::Repeated(member) => {
-                    Cow::Owned(format!("the request body {}", member.carried_twice()))
-                }
-                BodyMember::Safeguards => {
-                    "the request body carries a safeguards member the relay cannot place under this key's auto-mode setting".into()
-                }
-                BodyMember::UserIdForm => {
-                    "the request body carries a metadata.user_id whose account_uuid the relay cannot place".into()
-                }
-            },
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
+        RelayError::BodyShape(member) => body_shape(match member {
+            BodyMember::BillingLine => {
+                "the request body carries a billing line the relay cannot decode".into()
+            }
+            BodyMember::BillingStamp => {
+                "the request body carries a billing stamp the relay can neither check nor restamp".into()
+            }
+            BodyMember::CacheControl => {
+                "the request body carries a cache_control marker the relay cannot place, so the pool's cache TTL policy cannot be applied to it".into()
+            }
+            BodyMember::CreditToken => {
+                "the request body carries a fallback_credit_token member the relay cannot cut for an account not known to belong to the issuer's organization".into()
+            }
+            BodyMember::MetadataUserId => {
+                "the request body has no metadata.user_id the account can be bound to".into()
+            }
+            BodyMember::Model => "the request body has no top-level model to resolve".into(),
+            BodyMember::Repeated(member) => {
+                Cow::Owned(format!("the request body {}", member.carried_twice()))
+            }
+            BodyMember::Safeguards => {
+                "the request body carries a safeguards member the relay cannot place under this key's auto-mode setting".into()
+            }
+            BodyMember::UserIdForm => {
+                "the request body carries a metadata.user_id whose account_uuid the relay cannot place".into()
+            }
+        }),
         RelayError::BodyTimeout => Failure {
             status: StatusCode::REQUEST_TIMEOUT,
             error_type: "invalid_request_error",
@@ -453,15 +472,9 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
         },
         // Under the body-shape code, so the ledger files the refusal under the same standing as a body whose
         // member the relay cannot place.
-        RelayError::BodyTooManyElements => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: phoebis_bus::BODY_SHAPE_ERROR_CODE,
-            message: Cow::Borrowed("the request body holds more elements than the relay reads"),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
+        RelayError::BodyTooManyElements => {
+            body_shape(Cow::Borrowed("the request body holds more elements than the relay reads"))
+        }
         // An unfinished scan proves nothing about the members past where it stopped, so it is refused rather
         // than admitted on what was read so far.
         RelayError::BodyTooDeep => Failure {
@@ -487,28 +500,12 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
         // another and keeps each feature off for the rest of the conversation, so one refusal cost the captured
         // client four posts. The gateway protocol the client embeds gives 403 to a caller that is
         // authenticated but not allowed, and 400 to a malformed body, which the body refusals keep.
-        RelayError::ClientContract { item } => Failure {
-            status: StatusCode::FORBIDDEN,
-            error_type: "permission_error",
-            code: CLIENT_CONTRACT,
-            message: Cow::Borrowed(contract_message(item)),
-            retry_after: None,
-            // The fix is the client's environment, so a retry resends what was refused.
-            no_retry: true,
-            // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
-            class: FailureClass::Rejected,
-        },
-        RelayError::ClientHeader { header, fault } => Failure {
-            status: StatusCode::FORBIDDEN,
-            error_type: "permission_error",
-            code: CLIENT_CONTRACT,
-            message: Cow::Owned(header_message(header, *fault)),
-            retry_after: None,
-            // The fix is the client's, so a retry resends what was refused.
-            no_retry: true,
-            // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
-            class: FailureClass::Rejected,
-        },
+        RelayError::ClientContract { item } => {
+            client_contract(Cow::Borrowed(contract_message(item)))
+        }
+        RelayError::ClientHeader { header, fault } => {
+            client_contract(Cow::Owned(header_message(header, *fault)))
+        }
         // Fail closed: a hash or a version suffix the pinned rules cannot reproduce means the client moved past
         // the profile. A stamp the router cannot verify never travels under an account's credential, so the
         // operator re-pins rather than the relay guessing what the upstream now expects. A resumed conversation's
@@ -564,17 +561,9 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
             no_retry: false,
             class: FailureClass::Refused,
         },
-        RelayError::RepeatedTopLevelMember(name) => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: phoebis_bus::BODY_SHAPE_ERROR_CODE,
-            message: Cow::Owned(format!(
-                "the request body carries the top-level member \"{name}\" more than once"
-            )),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
+        RelayError::RepeatedTopLevelMember(name) => {
+            body_shape(Cow::Owned(format!("the request body {}", carried_twice_at(true, name))))
+        }
         // Relaying a body the relay cannot inflate would carry bytes it can neither read nor edit under an
         // account's credential, so it is refused from the head instead.
         RelayError::UnsupportedEncoding => Failure {

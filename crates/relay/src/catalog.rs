@@ -174,9 +174,16 @@ pub struct CatalogService {
 /// count must return to zero on every exit, not only the one its author had in mind.
 struct InFlightGuard<'a>(&'a CatalogService);
 
+impl<'a> InFlightGuard<'a> {
+    fn new(service: &'a CatalogService) -> Self {
+        service.fills_in_flight.send_modify(|n| *n += 1);
+        Self(service)
+    }
+}
+
 impl Drop for InFlightGuard<'_> {
     fn drop(&mut self) {
-        self.0.lower_in_flight();
+        self.0.fills_in_flight.send_modify(|n| *n -= 1);
     }
 }
 
@@ -285,11 +292,10 @@ impl CatalogService {
             return catalog;
         }
         let generation = self.generation(&key.account_id);
-        self.raise_in_flight();
         // Two callers await `fetch` inside an HTTP handler (the catalog popup, `GET /v1/models`) whose future
         // the server drops on a client disconnect; the guard's `Drop` still lowers the count then, so a caller
         // leaving mid-fill never strands a later miss on the full wait.
-        let _lower_on_drop = InFlightGuard(self);
+        let _in_flight = InFlightGuard::new(self);
         let discovered = self.discover(account).await;
         // The hold opens when the answer is in hand: dated from before a discovery slower than `ERROR_HOLD`, a
         // failed slot would be stale on commit and every caller waiting on the fill lock would discover again.
@@ -309,13 +315,10 @@ impl CatalogService {
         // The commit-time fence: a slot read or filled for one credential must never answer for the next, so
         // the row is re-read and both the generation (bumped independently of a slot's existence, so a fill
         // that started before the account even had one still loses) and the holder it names must still match.
-        let account_id = account.id.clone();
-        let reread = self
-            .read_store(move |store| store.account(&account_id))
+        let still_current = self
+            .account_row(&account.id)
             .await
-            .ok()
-            .flatten();
-        let still_current = reread.as_ref().is_some_and(|row| SlotKey::of(row) == key);
+            .is_some_and(|row| SlotKey::of(&row) == key);
         let current_generation = self.generation(&key.account_id);
         if still_current && current_generation == generation {
             let change = catalog
@@ -716,14 +719,6 @@ impl CatalogService {
         }
     }
 
-    fn raise_in_flight(&self) {
-        self.fills_in_flight.send_modify(|n| *n += 1);
-    }
-
-    fn lower_in_flight(&self) {
-        self.fills_in_flight.send_modify(|n| *n -= 1);
-    }
-
     /// Credential resolution for the list fetch, shared with the admin route's own verification of a staged
     /// secret before the store learns of it: `secret` is only ever set from that path, every other caller
     /// reads the account's own.
@@ -839,12 +834,15 @@ impl CatalogService {
 
     /// The account's current row while it is enabled and `Ready`.
     async fn ready_row(&self, account_id: &str) -> Option<AccountRow> {
+        self.account_row(account_id).await.filter(is_ready)
+    }
+
+    async fn account_row(&self, account_id: &str) -> Option<AccountRow> {
         let account_id = account_id.to_string();
         self.read_store(move |store| store.account(&account_id))
             .await
             .ok()
             .flatten()
-            .filter(is_ready)
     }
 
     fn generation(&self, account_id: &str) -> u64 {

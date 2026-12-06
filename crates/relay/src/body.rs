@@ -165,16 +165,20 @@ impl RepeatedMember {
     /// The sentence the `Display` text and the refusal's message share, naming the member the way the caller's body
     /// spells it.
     pub(crate) fn carried_twice(self) -> String {
-        format!(
-            "carries the {} \"{}\" more than once",
-            if self.is_top_level() {
-                "top-level member"
-            } else {
-                "member"
-            },
-            self.path()
-        )
+        carried_twice_at(self.is_top_level(), self.path())
     }
+}
+
+pub(crate) fn carried_twice_at(top_level: bool, path: &str) -> String {
+    format!(
+        "carries the {} \"{}\" more than once",
+        if top_level {
+            "top-level member"
+        } else {
+            "member"
+        },
+        path
+    )
 }
 
 impl BodyMember {

@@ -140,7 +140,7 @@ pub enum RelayError {
     NotAnObject,
     /// A top-level member carried more than once. Code `body_shape`, with the text of `RepeatedMember::carried_twice`
     /// for a top-level member. The key is the body's own, decoded.
-    #[error("request body carries the top-level member \"{0}\" more than once")]
+    #[error("request body {}", crate::body::carried_twice_at(true, .0))]
     RepeatedTopLevelMember(String),
     /// A body that `phoebis_guardrails::parse_body` cannot read. Code `invalid_body`, the message of `NotAnObject`.
     #[error("request body cannot be parsed")]
