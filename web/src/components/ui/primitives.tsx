@@ -1175,14 +1175,17 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, body, children,
   );
 }
 
+/** A click on an expandable row opens it unless the click lands on a link or a button inside it, which follows. */
+export const rowClick = (onToggle: () => void) => (e: ReactMouseEvent<HTMLElement>) => {
+  if (!(e.target as Element).closest('a, button')) onToggle();
+};
+
 /**
- * An expandable row's handlers: a click opens the row unless it lands on a link or a button inside it, which follows,
- * and Enter or Space opens it while the row itself has the focus, not a control inside it.
+ * An expandable row's click and key handlers: Enter or Space opens the row while the row itself has the focus, not a
+ * control inside it.
  */
 export const toggleRow = (onToggle: () => void): { onClick: (e: ReactMouseEvent<HTMLElement>) => void; onKeyDown: (e: KeyboardEvent<HTMLElement>) => void } => ({
-  onClick: (e) => {
-    if (!(e.target as Element).closest('a, button')) onToggle();
-  },
+  onClick: rowClick(onToggle),
   onKeyDown: (e) => {
     if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
     e.preventDefault();

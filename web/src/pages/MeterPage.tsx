@@ -6,7 +6,7 @@ import { MeterRatio } from '@/components/MeterRatio';
 import type { Option } from '@/components/ui/OptionList';
 import { IconChevron } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Button, Card, RowExpander, SkeletonRows, StateRow, toggleRow } from '@/components/ui/primitives';
+import { Button, Card, rowClick, RowExpander, SkeletonRows, StateRow } from '@/components/ui/primitives';
 import { accountHref, METER_CODEC } from '@/lib/address';
 import { clock } from '@/lib/clock';
 import { METER_DIMENSIONS, notLoadedReason } from '@/lib/filterBar';
@@ -90,7 +90,7 @@ function GroupLine({ group, newest, onToggle, open }: { group: MeterGroup; newes
   const { latest } = group;
   // A click on the account link follows it, and anywhere else on the line opens the group.
   return (
-    <tr className={`srow meter-row${open ? ' is-open' : ''}`} onClick={toggleRow(onToggle).onClick}>
+    <tr className={`srow meter-row${open ? ' is-open' : ''}`} onClick={rowClick(onToggle)}>
       <td className="meter-table__gutter">
         <RowExpander label={`Details of ${group.accountId}, ${windowWord(group.window)}`} onToggle={onToggle} open={open}>
           <span className="srow__chevron" aria-hidden>

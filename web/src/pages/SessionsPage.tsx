@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useId, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import type { NavigateFunction } from 'react-router-dom';
 import { api } from '@/api';
 import { iso } from '@/api/decode';
 import type { Account, ApiKey, BurnFigures, CompanionState, KeepaliveRecipe, ModelTiers, Pool, RecipeState, Session, SessionSpend } from '@/api/types';
@@ -14,7 +15,7 @@ import type { Option } from '@/components/ui/OptionList';
 import { SpeedChip } from '@/components/ui/SpeedChip';
 import { IconChevron } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Badge, Button, Card, EmptyState, ErrorState, KeyValue, Menu, ReadNotice, RowExpander, Skeleton, toggleRow, useHostedDescription } from '@/components/ui/primitives';
+import { Badge, Button, Card, EmptyState, ErrorState, KeyValue, Menu, ReadNotice, rowClick, RowExpander, Skeleton, useHostedDescription } from '@/components/ui/primitives';
 import { accountHref, ACTIVE_WITHIN, ANALYTICS_CODEC, keyHref, REQUESTS_CODEC, requestsHref as requestsAddressHref, SESSION_SORT_KEYS, SESSIONS_CODEC, type SessionGroupBy, type SessionsAddress, sortDirOf, type SortDir } from '@/lib/address';
 import { UNPRICED_TITLE, sentences, type WeekReading } from '@/lib/analytics';
 import { AGENT_TYPES, clientVersion } from '@/lib/client';
@@ -195,12 +196,12 @@ const analyticsHref = (session: Pick<Session, 'keyGeneration' | 'keyId' | 'sessi
  * session that never reached it has nothing to open. The count leaves a refused request out while the log lists it, so
  * a ledgered session reads off its last request instead.
  */
-const ledgerItems = (session: Session, navigate: (path: string) => void, agent?: LinkAgent) => {
+const ledgerItems = (session: Session, navigate: NavigateFunction, agent?: LinkAgent) => {
   const hasTraffic = session.lastRequestAt !== null;
   const title = hasTraffic ? undefined : NO_TRAFFIC_HINT;
   return [
-    { label: 'View in analytics', disabled: !hasTraffic, title, onClick: () => navigate(analyticsHref(session, agent?.agentId)) },
-    { label: 'View in requests', disabled: !hasTraffic, title, onClick: () => navigate(requestsHref(session, agent)) },
+    { label: 'View in analytics', disabled: !hasTraffic, title, onClick: () => void navigate(analyticsHref(session, agent?.agentId)) },
+    { label: 'View in requests', disabled: !hasTraffic, title, onClick: () => void navigate(requestsHref(session, agent)) },
   ];
 };
 
@@ -944,7 +945,7 @@ function SessionRows({
         id={rowDomId(session)}
         className={`srow ${open ? 'is-open' : ''}`}
         aria-current={current ? 'true' : undefined}
-        onClick={toggleRow(onToggle).onClick}
+        onClick={rowClick(onToggle)}
       >
         <td className="sessions-table__gutter">
           <RowExpander label={`Details of session ${session.sessionId}`} onToggle={onToggle} open={open}>
@@ -1111,7 +1112,7 @@ function SessionRows({
           <Menu
             label={`Actions for session ${withId(label, shortSession)}${session.historical ? ', deleted holder' : ''}`}
             items={[
-              ...ledgerItems(session, (path) => void navigate(path)),
+              ...ledgerItems(session, navigate),
               // The routing log reads the decisions, which exist once a pin does, so it needs no ledgered request and
               // opens an hour either side of the session's last activity.
               { label: 'View in routing log', disabled: !session.sessionId, onClick: () => void navigate(routingLogTo()) },
@@ -1598,7 +1599,7 @@ function AgentRow({
         <Menu
           label={`Actions for agent ${withId(label, agentId)}`}
           items={[
-            ...ledgerItems(session, (path) => void navigate(path), linked),
+            ...ledgerItems(session, navigate, linked),
             // An hour either side of the agent's last request, read when the item is chosen.
             { label: 'View in routing log', onClick: () => void navigate(logHref({ agentId, session: session.sessionId, ...aroundSubject(lastRequestAt === null ? null : Date.parse(lastRequestAt), now) })) },
           ]}
