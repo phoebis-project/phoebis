@@ -22,77 +22,6 @@ const ROUTES_RS: &str = include_str!("../src/routes.rs");
 /// The two catch-alls, the paths a plain `.route(` registers, which the introduction describes.
 const PLAIN_ROUTES: &[&str] = &["/admin", "/admin/{*rest}"];
 
-/// The fixture stems the document carries as examples, each file's `body` member on its operation's answer.
-const EXAMPLE_FILES: &[&str] = &[
-    "session",
-    "accounts",
-    "account",
-    "account_catalog",
-    "account_catalog_failed",
-    "account_catalog_limits",
-    "account_limit_reset_use",
-    "account_limit_reset_refused",
-    "account_limit_resets",
-    "account_limit_resets_held",
-    "account_quota",
-    "account_usage",
-    "account_usage_held",
-    "account_usage_unread",
-    "analytics_accounts",
-    "analytics_breakdown",
-    "analytics_breakdown_accounts",
-    "analytics_breakdown_speed",
-    "analytics_budgets",
-    "analytics_burn",
-    "analytics_guardrails",
-    "analytics_placements",
-    "analytics_reconciliations",
-    "analytics_refusal_categories",
-    "analytics_rewrites",
-    "analytics_series",
-    "analytics_series_accounts",
-    "analytics_unused_allowance",
-    "attention",
-    "dashboard",
-    "dashboard_priced",
-    "guardrails",
-    "guardrail_created",
-    "guardrail_presets",
-    "guardrail_show",
-    "guardrail_test",
-    "guardrail_test_key",
-    "keepalive_overview",
-    "keepalive_recipes",
-    "keys",
-    "key_created",
-    "key_created_full",
-    "key_rotated",
-    "key_models",
-    "replay",
-    "replay_held",
-    "pairing_started",
-    "oauth_session",
-    "pools",
-    "pool_traffic",
-    "pool_pins",
-    "pricing",
-    "feature_calls",
-    "feature_calls_page",
-    "requests",
-    "requests_page",
-    "request",
-    "request_bodies",
-    "decision",
-    "decision_pick",
-    "decision_refused",
-    "routing_log",
-    "routing_log_request",
-    "sessions",
-    "sessions_costs",
-    "settings",
-    "system",
-];
-
 /// Every file under `web/test/fixtures/` and its `routing/` directory by stem, with the operation and the status whose
 /// answer schema the file's `body` member validates against. A file the table does not name fails the corpus case,
 /// so a new fixture adds its row.
@@ -197,6 +126,14 @@ const CORPUS: &[(&str, Option<(&str, u16)>)] = &[
     ("walk_steps", None),
     ("walk_steps_v1", None),
 ];
+
+/// The fixture stems the document carries as examples, each file's `body` member on its operation's answer.
+fn example_files() -> impl Iterator<Item = &'static str> {
+    CORPUS
+        .iter()
+        .filter(|(_, target)| target.is_some())
+        .map(|(stem, _)| *stem)
+}
 
 fn fixtures_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/test/fixtures")
@@ -769,7 +706,7 @@ async fn every_example_is_its_fixtures_body_member_and_the_count_holds() {
         .filter(|stem| stem != "bound_refusals" && stem != "test_tables")
         .collect();
     on_disk.sort();
-    let mut listed: Vec<String> = EXAMPLE_FILES.iter().map(|s| s.to_string()).collect();
+    let mut listed: Vec<String> = example_files().map(|s| s.to_string()).collect();
     listed.sort();
     assert_eq!(
         listed, on_disk,
@@ -779,7 +716,7 @@ async fn every_example_is_its_fixtures_body_member_and_the_count_holds() {
     // as stems, so a fixture attached twice or to the wrong place fails here, while a hand-written example (a
     // login refusal, the TLS reload's success) sits at a place no stem targets and is held by the next case.
     let mut places: BTreeMap<(String, String), Vec<&str>> = BTreeMap::new();
-    for stem in EXAMPLE_FILES {
+    for stem in example_files() {
         let (operation, status) = target(&document, stem);
         places
             .entry((
@@ -812,10 +749,10 @@ async fn every_example_is_its_fixtures_body_member_and_the_count_holds() {
     }
     assert_eq!(
         attached,
-        EXAMPLE_FILES.len(),
+        example_files().count(),
         "every listed fixture is attached once"
     );
-    for stem in EXAMPLE_FILES {
+    for stem in example_files() {
         let file: Value = serde_json::from_str(
             &std::fs::read_to_string(fixtures_dir().join(format!("{stem}.json"))).unwrap(),
         )
@@ -837,7 +774,7 @@ async fn every_example_is_its_fixtures_body_member_and_the_count_holds() {
 async fn every_hand_written_example_parses_and_fits_its_schema() {
     let (_app, _up, document) = document().await;
     let mut targeted: BTreeSet<(String, String)> = BTreeSet::new();
-    for stem in EXAMPLE_FILES {
+    for stem in example_files() {
         let (operation, status) = target(&document, stem);
         targeted.insert((
             operation["operationId"].as_str().unwrap().to_string(),
@@ -1120,7 +1057,7 @@ async fn an_account_rollup_whose_windows_hold_no_sample_answers_no_sample() {
 #[tokio::test]
 async fn every_examples_key_order_is_its_schemas_property_order() {
     let (_app, _up, document) = document().await;
-    for stem in EXAMPLE_FILES {
+    for stem in example_files() {
         let (operation, status) = target(&document, stem);
         if !status.starts_with('2') {
             continue;
