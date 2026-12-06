@@ -14,7 +14,7 @@ export const TABBABLE = 'a[href], button:not(:disabled), input:not(:disabled):no
  * The first stop after `anchor` in the page's Tab order, outside the box: where Tab would land if the box stood beside
  * its anchor rather than at the end of the body or the dialog.
  */
-export function stopAfter(anchor: HTMLElement, box: HTMLElement): HTMLElement | undefined {
+function stopAfter(anchor: HTMLElement, box: HTMLElement): HTMLElement | undefined {
   const scope = anchor.closest('dialog[open]') ?? document;
   return [...scope.querySelectorAll<HTMLElement>(TABBABLE)].find(
     (el) => (anchor.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && !anchor.contains(el) && !box.contains(el) && el.closest('[hidden]') === null && (el.checkVisibility?.() ?? true),
@@ -69,6 +69,18 @@ export function tabAtEdge(e: KeyboardEvent<HTMLElement>): boolean {
   const root = e.currentTarget;
   const stops = [...root.querySelectorAll<HTMLElement>(TABBABLE)];
   return e.shiftKey ? e.target === root || e.target === stops[0] : e.target === (stops.length > 0 ? stops[stops.length - 1] : root);
+}
+
+/**
+ * Moves a Tab key that walks off a box's edge to beside its anchor: Shift+Tab to the anchor, Tab to the stop after the
+ * anchor or else to the anchor. Answers the element it focused, or null for any other key.
+ */
+export function tabBeside(e: KeyboardEvent<HTMLElement>, anchor: HTMLElement): HTMLElement | null {
+  if (e.key !== 'Tab' || !tabAtEdge(e)) return null;
+  e.preventDefault();
+  const to = e.shiftKey ? anchor : (stopAfter(anchor, e.currentTarget) ?? anchor);
+  to.focus({ preventScroll: to === anchor });
+  return to;
 }
 
 export interface PopoverProps {
@@ -158,12 +170,8 @@ export function Popover({ anchor, children, className, id, label, labelledBy, on
     }
     // The box stands at the end of the body, so Tab off either end would leave the page or land at its far end, with
     // the box left open behind. The keys take the walk back beside the anchor.
-    if (e.key !== 'Tab' || !tabAtEdge(e)) return;
-    e.preventDefault();
-    const to = e.shiftKey ? anchor : (stopAfter(anchor, e.currentTarget) ?? anchor);
-    to.focus({ preventScroll: to === anchor });
     // Focus leaving for anything but the anchor has closed the box already.
-    if (to === anchor) onClose();
+    if (tabBeside(e, anchor) === anchor) onClose();
   };
   return createPortal(
     // Hidden until `place` has put it under its anchor, so a frame painted before then shows nothing. React writes a

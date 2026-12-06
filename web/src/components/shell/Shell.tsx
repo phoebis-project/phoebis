@@ -6,7 +6,7 @@ import { useSession, useToastQueue } from '@/app/session';
 import { useAppSettings, type ThemeChoice } from '@/app/settings';
 import { useAsync, useMediaQuery } from '@/lib/hooks';
 import { ChartInkProvider } from '@/components/charts/useChartInk';
-import { Button, Descriptions, Segmented, Toast, Toggle } from '@/components/ui/primitives';
+import { Button, Descriptions, PAGE_NOT_FOUND, Segmented, Toast, Toggle } from '@/components/ui/primitives';
 import { IconActivity, IconArrowRight, IconChart, IconFunnel, IconGauge, IconGrid, IconKey, IconLayers, IconList, IconMonitor, IconMoon, IconRoute, IconSessions, IconSliders, IconSun, IconUser } from '@/components/ui/icons';
 import { Mark } from '@/components/ui/Mark';
 import { UnitLegend, UnitSwitch, WeekSwitch } from '@/components/ui/UnitControls';
@@ -76,7 +76,7 @@ export function Shell() {
   // The `*` route's match says that the address names no view. A missing row of the table does not: the router matches
   // a view's path in each case of its letters, and a redirect renders the shell once on its way.
   const notFound = useMatches().some((m) => m.params['*'] !== undefined);
-  const title = notFound ? 'Page not found' : (PAGE_TITLES[base] ?? 'Phoebis Router');
+  const title = notFound ? PAGE_NOT_FOUND : (PAGE_TITLES[base] ?? 'Phoebis Router');
   // A link into a diagnostics view leaves the mode as the reader set it, so the group shows for the open view too.
   const diagnostics = expertView || DIAGNOSTICS.some((d) => pathname.startsWith(d.to));
 

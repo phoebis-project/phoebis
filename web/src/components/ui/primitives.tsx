@@ -13,7 +13,7 @@ import type { BadgeTone } from '@/lib/quota';
 import { IconCheck, IconChevron, IconCopy, IconSearch, IconWarning, IconX } from './icons';
 import { walkFocus } from './OptionList';
 import { useHold, useLeaveOnMove, useOutsidePress } from './overlay';
-import { blurLeaves, stopAfter, tabAtEdge, TABBABLE } from './Popover';
+import { blurLeaves, TABBABLE, tabBeside } from './Popover';
 
 const DescriptionHost = createContext<{ base: string; register: (text: string) => () => void } | null>(null);
 // The id derives from the text, so a described element points at its entry in its first render, before the entry draws.
@@ -378,9 +378,11 @@ export function PageLoadFailed(): JSX.Element {
   );
 }
 
+export const PAGE_NOT_FOUND = 'Page not found';
+
 /** The page that the `*` route under the layout route draws in the shell's outlet, at an address that names no view. */
 export function PageNotFound(): JSX.Element {
-  return <EmptyState title="Page not found" body="No page of the console stands at this address." />;
+  return <EmptyState title={PAGE_NOT_FOUND} body="No page of the console stands at this address." />;
 }
 
 /**
@@ -1280,11 +1282,7 @@ export function Menu({ align = 'right', items, label = 'Actions' }: { align?: Me
   // The list reads its own edge: a list that floats stands outside the wrapper, whose one stop is then the trigger.
   const handOff = (e: KeyboardEvent<HTMLDivElement>) => {
     const trigger = triggerRef.current;
-    if (e.key !== 'Tab' || trigger === null || !tabAtEdge(e)) return;
-    e.preventDefault();
-    const to = e.shiftKey ? trigger : (stopAfter(trigger, e.currentTarget) ?? trigger);
-    to.focus({ preventScroll: to === trigger });
-    setOpen(false);
+    if (trigger !== null && tabBeside(e, trigger) !== null) setOpen(false);
   };
   const list = open && (
     <div

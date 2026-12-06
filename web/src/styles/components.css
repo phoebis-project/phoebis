@@ -2100,17 +2100,12 @@ textarea.input {
   transform: translateX(-50%);
 }
 
-/* A failure's toast alone holds the control. It draws as its bare icon in the toast's ink, beside the message, and its
-   focus ring is the tree's own. */
+/* A failure's toast alone holds the control, which stands beside the message. */
 .toast__dismiss {
   display: inline-grid;
   place-items: center;
   margin-left: 12px;
-  padding: 0;
-  color: inherit;
   vertical-align: middle;
-  background: none;
-  border: 0;
 }
 
 .page-head {
@@ -2563,14 +2558,18 @@ textarea.input {
   padding-inline: 0;
 }
 
-/* The button of an expanding row draws as its bare chevron in the cell's ink, so no row at rest moves. Its focus ring
-   is the tree's own. */
-.row-expander {
-  display: block;
+/* These buttons draw as their bare icons in the ink around them, and their focus ring is the tree's own. */
+.row-expander,
+.toast__dismiss {
   padding: 0;
   color: inherit;
   background: none;
   border: 0;
+}
+
+/* The button of an expanding row draws as its bare chevron, so no row at rest moves. */
+.row-expander {
+  display: block;
 }
 
 .dialog__close,

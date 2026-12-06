@@ -172,6 +172,12 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
   const accountsState = accountListState(accountsFailed, accountsRead.current);
   const inheritedWords = unlistedWords(accountsState);
   const waitingWords = poolListWords(poolsState);
+  const inheritSelection = (inherited: string | null, account: Account | undefined): string | null => {
+    if (poolsState !== 'landed') return waitingWords;
+    if (inherited === null) return FEATURE_NONE;
+    if (account !== undefined) return account.label;
+    return inheritedWords === null ? inherited : `${inherited}, ${inheritedWords}`;
+  };
   const pool = pools.find((p) => p.id === poolId) ?? null;
   const poolName = pool?.name ?? poolId;
   const poolHours = pool?.bodyCaptureHours ?? 0;
@@ -381,7 +387,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
           // The selection of the pool the form names, so a key moved in this dialog reads the pool it lands in.
           const inherited = pool?.featureAccounts[feature] ?? null;
           const inheritedAccount = inherited === null ? undefined : accounts.find((a) => a.id === inherited);
-          const selection = poolsState === 'landed' ? (inherited === null ? FEATURE_NONE : (inheritedAccount?.label ?? (inheritedWords === null ? inherited : `${inherited}, ${inheritedWords}`))) : waitingWords;
+          const selection = inheritSelection(inherited, inheritedAccount);
           const lineAccount = choice.mode === 'account' ? accounts.find((a) => a.id === named) : choice.mode === 'inherit' ? inheritedAccount : undefined;
           return (
             <Field key={feature} label={FEATURE_LABEL[feature]} hint={lineAccount && featureStandingLine(lineAccount, now)}>
