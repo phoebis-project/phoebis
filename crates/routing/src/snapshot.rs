@@ -152,14 +152,33 @@ impl RegistrySnapshot {
         self
     }
 
-    /// The learned organizations in place of the snapshot's own. A reload calls it on the snapshot it built, and the
-    /// routing task on a copy of the published one where an answer taught a change.
-    pub(crate) fn with_learned_organizations(
-        mut self,
-        learned: HashMap<String, (u64, String)>,
-    ) -> RegistrySnapshot {
-        self.learned_organizations = learned;
-        self
+    /// Keeps `organization` as the one that the upstream's answers named last for the account's holder of
+    /// `incarnation`, in place of the entry that the id held. The routing task calls it on a copy of the published
+    /// snapshot where an answer taught a change.
+    pub(crate) fn learn_organization(
+        &mut self,
+        account_id: &str,
+        incarnation: u64,
+        organization: &str,
+    ) {
+        self.learned_organizations.insert(
+            account_id.to_string(),
+            (incarnation, organization.to_string()),
+        );
+    }
+
+    /// Carries over the learned organizations of `previous` whose account this snapshot holds under the incarnation
+    /// that each was learned under. A reload calls it on the snapshot it built. Each other entry stays behind, since
+    /// its account left the registry or was created again under its id.
+    pub(crate) fn carry_learned_organizations(&mut self, previous: &RegistrySnapshot) {
+        self.learned_organizations = previous
+            .learned_organizations
+            .iter()
+            .filter(|(account_id, (incarnation, _))| {
+                self.holder(account_id, *incarnation).is_some()
+            })
+            .map(|(account_id, learned)| (account_id.clone(), learned.clone()))
+            .collect();
     }
 
     /// The key's guardrails in evaluation order, its pool's first, read from the list the build derived so the

@@ -4297,14 +4297,10 @@ impl Task {
                 };
                 let moved = if fast_lane { "fast_lane" } else { "cooldown" };
                 let mut writes = Vec::new();
-                let changed = self.state.record_cooldown(row.clone());
+                let (changed, held) = self.state.record_cooldown(row.clone());
                 // The event and the move's cause name the row the state holds behind the merge: a repeat under a
                 // shorter deadline keeps the standing deadline, reason and window.
-                let held = self
-                    .state
-                    .held_cooldown(&row.account_id, &row.scope)
-                    .cloned()
-                    .expect("a recorded cooldown row stands under its account and scope");
+                let held = held.clone();
                 let cause = MoveCause::Cooldown {
                     scope: row.scope.to_string(),
                     reason: held.reason.clone(),
@@ -4987,9 +4983,7 @@ impl Task {
                 }
                 // An account with no stored identity keeps the value in memory alone, for the life of the process.
                 let stored = account.identity.is_some();
-                self.state
-                    .learn_organization(&account_id, incarnation, &organization);
-                self.republish_learned();
+                self.republish_learned(&account_id, incarnation, &organization);
                 if stored {
                     self.write(vec![StateWrite::SetOrganization {
                         account_id,
@@ -5323,10 +5317,11 @@ impl Task {
         loaded_at: i64,
     ) {
         let previous = self.snapshot();
-        let built = RegistrySnapshot::from_load(load, digest_key, loaded_at, previous.revision + 1)
-            .with_guardrails(guardrails);
-        let learned = self.state.learned_organizations_in(&built);
-        let next = Arc::new(built.with_learned_organizations(learned));
+        let mut built =
+            RegistrySnapshot::from_load(load, digest_key, loaded_at, previous.revision + 1)
+                .with_guardrails(guardrails);
+        built.carry_learned_organizations(&previous);
+        let next = Arc::new(built);
         // A pause is not a reason to cancel: `enabled` governs routing and probes only, and an admitted request
         // finishes on its account. A disconnect or a deletion takes the credential away, so its streams end,
         // and so do those of a holder deleted and created again under its id since the previous snapshot.
@@ -5359,12 +5354,12 @@ impl Task {
         self.purge();
     }
 
-    /// Publishes a copy of the snapshot that holds the state's learned organizations, under the next revision.
-    fn republish_learned(&mut self) {
+    /// Publishes a copy of the snapshot that holds `organization` as the one learned for the account's holder of
+    /// `incarnation`, under the next revision.
+    fn republish_learned(&mut self, account_id: &str, incarnation: u64, organization: &str) {
         let previous = self.snapshot();
-        let mut next = (*previous)
-            .clone()
-            .with_learned_organizations(self.state.learned_organizations());
+        let mut next = (*previous).clone();
+        next.learn_organization(account_id, incarnation, organization);
         next.revision = previous.revision + 1;
         *self.snapshot.write().expect("snapshot lock poisoned") = Arc::new(next);
     }

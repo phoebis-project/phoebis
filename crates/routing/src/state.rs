@@ -3,7 +3,7 @@
 //! and per account. Every mutation reports whether it changed anything so the task knows what to write through.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{hash_map::Entry, BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 pub use phoebis_oauth::SEVEN_DAY_FABLE;
@@ -1644,19 +1644,11 @@ pub struct RoutingState {
     /// Each `funding_required` account's retry by account id. Memory only: the store keeps no instant for a mark,
     /// so a restart starts with none.
     funding_retries: HashMap<String, FundingRetry>,
-    /// The request each moved pin's next requests wait for the head of, by the pin's key. Memory only, as the paces
-    /// are, and it leaves with the row in `take_pin`, so a restart holds none.
-    head_marks: HashMap<PinKey, HeadMark>,
     in_flight: InFlight,
     /// Each lapsed agent's record by the key of the pin that the purge took as expired or that a client error released,
     /// that key's dated form once a resolution moved it. A placement of the agent reads the record in place of a fresh
     /// session's figures. Written through and loaded at the start.
     lapsed_agents: HashMap<PinKey, LapsedAgentRow>,
-    /// The organization that an upstream answer named last for each account, by account id, with the incarnation it
-    /// was learned under: what each snapshot carries in place of the stored identity's. Kept in memory, since the
-    /// routing writer stores the value in an account's stored identity, and an account with no identity learns it
-    /// again at its first answer behind a restart.
-    learned_organizations: HashMap<String, (u64, String)>,
     /// The ledger's last-answered spend per pool member and budgeted period, by `(pool_id, account_id, period)`;
     /// memory only.
     member_spend: HashMap<(String, String, BudgetPeriod), MemberSpend>,
@@ -1664,15 +1656,13 @@ pub struct RoutingState {
     /// hour Pace's reservation reads survives a restart.
     model_week_hours: HashMap<(String, String), WeekHours>,
     next_epoch: u64,
-    /// The moves whose first answer has yet to say whether the account moved to dropped the thinking of the account
-    /// left, by the pin's key. Memory only, so a restart inside one teaches nothing. It leaves with the row in
-    /// `take_pin`, and with a row that `put_pin` replaces under another epoch.
-    observations: HashMap<PinKey, Observation>,
     overage: HashMap<String, OverageEvidence>,
     pins: HashMap<PinKey, PinRow>,
-    /// The keys of the pins on each account. Each writer of `pins` keeps it: the load, the insert of a placement or a
-    /// move, `rekey`'s insert and `take_pin`.
+    /// The keys of the pins on each account. Each writer of `pins` keeps it: the load, `insert_pin` and `take_pin`.
     pins_by_account: HashMap<String, HashSet<PinKey>>,
+    /// What the state holds of each pin beside its row, by the pin's key. Memory only, so a restart holds none, and
+    /// an entry leaves with its row in `take_pin`.
+    pin_memory: HashMap<PinKey, PinMemory>,
     /// Each pin's pace by its key, which outlives `take_pin`: a move and a failover's landing write their fresh row
     /// under the same key, and the session's pace does not change with its account. Memory only, so the first request
     /// of a pin after a restart reads none.
@@ -1684,10 +1674,6 @@ pub struct RoutingState {
     /// The ledger's tables, which this crate cannot name, handed in by the task; unit tables until then, so a
     /// burn read through them is a token count.
     rates: BurnRates,
-    /// The pins some selection or completion renewed since their placement. A client error on the request that
-    /// created a pin releases the pin only while its key is absent here: a renewal means the pin serves another
-    /// turn, however close in time. Memory only, since no request outlives a restart to report on a loaded pin.
-    renewed: HashSet<PinKey>,
     /// When the Fable reservation's test first read an account's 7-day room under its reservation at a pinned
     /// selection, keyed by pool id and account id, beside the windows' stamps in `projection_over`. Memory only, as
     /// they are.
@@ -1718,9 +1704,6 @@ pub struct RoutingState {
     /// The source and the reset of each usage-based account's share as a poll or a head of this run set it, by
     /// account id. Memory only, with no column: the share a restart loads takes the estimate over its own instant.
     spend_shares: HashMap<String, SpendShare>,
-    /// How many times each pin's refresh stamp was written since its row entered the map, by a selection or by a
-    /// probe's renewal. Memory only, and it leaves with the row in `take_pin`, so a pin that none stamped reads 0.
-    stamps: HashMap<PinKey, u64>,
     /// Each pair's learned fact by model, then by the pair with the smaller id first. Written through and loaded at the
     /// start.
     thinking_bindings: HashMap<String, BTreeMap<(String, String), PairFact>>,
@@ -1729,6 +1712,24 @@ pub struct RoutingState {
     /// milliseconds judges. Memory only: after a restart the pins' own stamps stand in until the session's next turn
     /// ends.
     turn_ends: HashMap<(String, String), TurnEnd>,
+}
+
+/// What the state holds of one pin beside its row, for as long as the row stands.
+#[derive(Default)]
+struct PinMemory {
+    /// The request the moved pin's next requests wait for the head of.
+    head_mark: Option<HeadMark>,
+    /// The move whose first answer has yet to say whether the account moved to dropped the thinking of the account
+    /// left. A restart inside one teaches nothing, and it leaves with a row that `put_pin` replaces under another
+    /// epoch.
+    observation: Option<Observation>,
+    /// Whether a selection or a completion renewed the pin since its placement. A client error on the request that
+    /// created a pin releases the pin only while it reads false: a renewal means the pin serves another turn, however
+    /// close in time. No request outlives a restart to report on a loaded pin.
+    renewed: bool,
+    /// How many times the pin's refresh stamp was written since its row entered the map, by a selection or by a
+    /// probe's renewal, 0 where none stamped it.
+    stamp: u64,
 }
 
 /// The pin a client turn's stream end renewed, with the account and incarnation it ran on then, which a later move
@@ -1889,14 +1890,10 @@ impl RoutingState {
             sample.polled_at = Some(row.observed_at);
         }
         for sample in samples.values_mut() {
-            let refused: Vec<String> = sample
-                .windows
-                .keys()
-                .filter(|window| !sample.has_window(window))
-                .cloned()
-                .collect();
-            for window in refused {
-                sample.windows.remove(&window);
+            for window in [FIVE_HOUR, SEVEN_DAY] {
+                if !sample.has_window(window) {
+                    sample.windows.remove(window);
+                }
             }
         }
         let mut model_week_hours: HashMap<(String, String), WeekHours> = HashMap::new();
@@ -1950,18 +1947,15 @@ impl RoutingState {
                 .collect(),
             funding_ordinals: HashMap::new(),
             funding_retries: HashMap::new(),
-            head_marks: HashMap::new(),
             in_flight: InFlight::default(),
             lapsed_agents: load
                 .lapsed_agents
                 .into_iter()
                 .map(|record| (record.key(), record))
                 .collect(),
-            learned_organizations: HashMap::new(),
             member_spend: HashMap::new(),
             model_week_hours,
             next_epoch,
-            observations: HashMap::new(),
             overage: load
                 .overage
                 .into_iter()
@@ -1981,10 +1975,10 @@ impl RoutingState {
                 .collect(),
             pins: load.pins.into_iter().map(|p| (p.key(), p)).collect(),
             pins_by_account,
+            pin_memory: HashMap::new(),
             pin_paces: HashMap::new(),
             projection_over: HashMap::new(),
             rates: BurnRates::default(),
-            renewed: HashSet::new(),
             reservation_over: HashMap::new(),
             reservations: HashMap::new(),
             resolutions: load
@@ -2000,7 +1994,6 @@ impl RoutingState {
             slow_downs: HashMap::new(),
             spend_heads: HashMap::new(),
             spend_shares: HashMap::new(),
-            stamps: HashMap::new(),
             thinking_bindings,
             turn_ends: HashMap::new(),
         }
@@ -2094,25 +2087,14 @@ impl RoutingState {
         let key = pin.key();
         let epoch = pin.epoch;
         let account_id = pin.account_id.clone();
-        let replaced = self.pins.insert(key.clone(), pin);
-        if let Some(replaced) = replaced
-            .as_ref()
-            .filter(|replaced| replaced.account_id != account_id)
-        {
-            self.pins_by_account
-                .get_mut(&replaced.account_id)
-                .expect("a held pin's account has a key set")
-                .remove(&key);
-        }
-        self.pins_by_account
-            .entry(account_id.clone())
-            .or_default()
-            .insert(key.clone());
+        let replaced = self.insert_pin(key.clone(), pin);
         let landed = match replaced {
             Some(replaced) if replaced.epoch == epoch => false,
             replaced => {
-                self.renewed.remove(&key);
-                self.observations.remove(&key);
+                if let Some(memory) = self.pin_memory.get_mut(&key) {
+                    memory.renewed = false;
+                    memory.observation = None;
+                }
                 replaced.is_none_or(|replaced| replaced.account_id != account_id)
             }
         };
@@ -2126,27 +2108,49 @@ impl RoutingState {
     /// Records that a selection or a completion renewed the pin under the key since its placement.
     pub(crate) fn mark_renewed(&mut self, key: &PinKey) {
         let key = self.canonical_key(key);
-        if self.pins.contains_key(&*key) && !self.renewed.contains(&*key) {
-            self.renewed.insert(key.into_owned());
+        if !self.pins.contains_key(&*key) {
+            return;
         }
+        if let Some(memory) = self.pin_memory.get_mut(&*key) {
+            memory.renewed = true;
+            return;
+        }
+        self.pin_memory.insert(
+            key.into_owned(),
+            PinMemory {
+                renewed: true,
+                ..PinMemory::default()
+            },
+        );
     }
 
     /// Whether the pin under the key was renewed since its placement.
     pub fn renewed_since_placement(&self, key: &PinKey) -> bool {
-        self.renewed.contains(&*self.canonical_key(key))
+        self.pin_memory
+            .get(&*self.canonical_key(key))
+            .is_some_and(|memory| memory.renewed)
     }
 
     /// Raises the stamp count of the pin under the key where its refresh stamp is written, and answers the raised
     /// count.
     pub(crate) fn raise_stamp(&mut self, key: &PinKey) -> u64 {
-        let stamp = self.stamps.entry(key.clone()).or_default();
-        *stamp += 1;
-        *stamp
+        if let Some(memory) = self.pin_memory.get_mut(key) {
+            memory.stamp += 1;
+            return memory.stamp;
+        }
+        self.pin_memory.insert(
+            key.clone(),
+            PinMemory {
+                stamp: 1,
+                ..PinMemory::default()
+            },
+        );
+        1
     }
 
     /// The stamp count of the pin under the key, 0 where nothing stamped it since its row entered the map.
     pub(crate) fn stamp_of(&self, key: &PinKey) -> u64 {
-        self.stamps.get(key).copied().unwrap_or(0)
+        self.pin_memory.get(key).map_or(0, |memory| memory.stamp)
     }
 
     /// Marks the pin whose agent ended (a subagent's `end_turn`, the companion's release) and answers whether it marked
@@ -2206,25 +2210,46 @@ impl RoutingState {
     /// observation, which the row's first client answer with usage settles.
     fn take_pin(&mut self, key: &PinKey) -> Option<PinRow> {
         let pin = self.pins.remove(key)?;
+        self.unindex_pin(&pin.account_id, key);
+        self.pin_memory.remove(key);
+        Some(pin)
+    }
+
+    /// Inserts `row` under `key` into `pins` and into its account's key set, takes the key off the set of a replaced
+    /// row on another account, and answers the replaced row.
+    fn insert_pin(&mut self, key: PinKey, row: PinRow) -> Option<PinRow> {
+        let account_id = row.account_id.clone();
+        let replaced = self.pins.insert(key.clone(), row);
+        if let Some(replaced) = replaced
+            .as_ref()
+            .filter(|replaced| replaced.account_id != account_id)
+        {
+            self.unindex_pin(&replaced.account_id, &key);
+        }
         self.pins_by_account
-            .get_mut(&pin.account_id)
+            .entry(account_id)
+            .or_default()
+            .insert(key);
+        replaced
+    }
+
+    fn unindex_pin(&mut self, account_id: &str, key: &PinKey) {
+        self.pins_by_account
+            .get_mut(account_id)
             .expect("a held pin's account has a key set")
             .remove(key);
-        self.renewed.remove(key);
-        self.head_marks.remove(key);
-        self.observations.remove(key);
-        self.stamps.remove(key);
-        Some(pin)
     }
 
     /// Opens `observation` under `key` in place of the one the key held.
     pub(crate) fn open_observation(&mut self, key: &PinKey, observation: Observation) {
-        self.observations.insert(key.clone(), observation);
+        self.pin_memory.entry(key.clone()).or_default().observation = Some(observation);
     }
 
     /// Takes the open observation under `key` off the state.
     pub(crate) fn take_observation(&mut self, key: &PinKey) -> Option<Observation> {
-        self.observations.remove(key)
+        self.pin_memory
+            .get_mut(key)
+            .and_then(|memory| memory.observation.take())
     }
 
     /// The next index into `cohort` for a pool's tier under round robin. The key carries the cohort because
@@ -2261,13 +2286,14 @@ impl RoutingState {
     /// The later deadline always wins, as in the store, and `set_at` advances on its own whenever the
     /// incoming rejection is the newer one. The row keeps the higher of the two spend shares while it stands, since a
     /// spend does not fall inside its window. A row past its deadline takes the incoming share. True when the
-    /// deadline, `set_at` or the share moved, which is what puts the row on the writer.
-    pub fn record_cooldown(&mut self, mut row: CooldownRow) -> bool {
+    /// deadline, `set_at` or the share moved, which is what puts the row on the writer. The row beside the flag is the
+    /// one the map holds after the merge.
+    pub fn record_cooldown(&mut self, mut row: CooldownRow) -> (bool, &CooldownRow) {
         row.scope = self.canonical_scope(&row.scope);
         let key = (row.account_id.clone(), row.scope.clone());
-        let Some(current) = self.cooldowns.get_mut(&key) else {
-            self.cooldowns.insert(key, row);
-            return true;
+        let current = match self.cooldowns.entry(key) {
+            Entry::Vacant(vacant) => return (true, vacant.insert(row)),
+            Entry::Occupied(occupied) => occupied.into_mut(),
         };
         // The deadline only ever grows, but every rejection dates itself whatever deadline it announces: a
         // repeat under the standing one still moves the fence recovery has to be newer than, or a sample
@@ -2286,17 +2312,7 @@ impl RoutingState {
         }
         current.set_at = set_at;
         current.spend_share = spend_share;
-        later_deadline || later_rejection || share_moved
-    }
-
-    /// The row held under `account_id` and `scope`, live or past its deadline. The map keys a row by its canonical
-    /// scope, so the caller passes the scope that `record_cooldown` canonicalized.
-    pub(crate) fn held_cooldown(
-        &self,
-        account_id: &str,
-        scope: &CooldownScope,
-    ) -> Option<&CooldownRow> {
-        self.cooldowns.get(&(account_id.to_string(), scope.clone()))
+        (later_deadline || later_rejection || share_moved, current)
     }
 
     pub fn clear_cooldown(&mut self, account_id: &str, scope: &CooldownScope) -> bool {
@@ -2638,38 +2654,6 @@ impl RoutingState {
             pin.thinking_sums
                 .retain(|account_id, sum| snapshot.holder(account_id, sum.incarnation).is_some());
         }
-    }
-
-    /// Keeps `organization` as the one that the upstream's answers named last for the account's holder of
-    /// `incarnation`, in place of the entry that the id held.
-    pub(crate) fn learn_organization(
-        &mut self,
-        account_id: &str,
-        incarnation: u64,
-        organization: &str,
-    ) {
-        self.learned_organizations.insert(
-            account_id.to_string(),
-            (incarnation, organization.to_string()),
-        );
-    }
-
-    /// The learned organizations by account id, with the incarnation that each was learned under.
-    pub(crate) fn learned_organizations(&self) -> HashMap<String, (u64, String)> {
-        self.learned_organizations.clone()
-    }
-
-    /// The learned organizations whose account `snapshot` holds under the incarnation that each was learned under. Each
-    /// other entry leaves the state here, since its account left the registry or was created again under its id.
-    pub(crate) fn learned_organizations_in(
-        &mut self,
-        snapshot: &RegistrySnapshot,
-    ) -> HashMap<String, (u64, String)> {
-        self.learned_organizations
-            .retain(|account_id, (incarnation, _)| {
-                snapshot.holder(account_id, *incarnation).is_some()
-            });
-        self.learned_organizations.clone()
     }
 
     /// Whether a move of `model`'s session between the two accounts drops the blocks that the other account produced.
@@ -3638,30 +3622,27 @@ impl RoutingState {
     /// account. Each pace keeps its last dispatch: the request a deadline held still dispatches at that instant, since
     /// the relay's hold is already answered, so the pin's next gap measures from it.
     fn drop_slow_down_deadlines(&mut self, account_id: &str) {
-        for (key, pin) in &self.pins {
-            if pin.account_id == account_id {
-                if let Some(pace) = self.pin_paces.get_mut(key) {
-                    pace.deadline = None;
-                }
+        for key in self.pins_by_account.get(account_id).into_iter().flatten() {
+            if let Some(pace) = self.pin_paces.get_mut(key) {
+                pace.deadline = None;
             }
         }
     }
 
     /// A landing that finds a mark replaces it, since the earlier request's entry is on an account the pin left.
     pub(crate) fn mark_head(&mut self, key: &PinKey, request_id: &str, attempt: u32, at: i64) {
-        self.head_marks.insert(
-            key.clone(),
-            HeadMark {
-                request_id: request_id.to_string(),
-                attempt,
-                at,
-            },
-        );
+        self.pin_memory.entry(key.clone()).or_default().head_mark = Some(HeadMark {
+            request_id: request_id.to_string(),
+            attempt,
+            at,
+        });
     }
 
     /// The mark under `key` as the pin row spells it, with no resolution applied.
     pub fn head_mark(&self, key: &PinKey) -> Option<&HeadMark> {
-        self.head_marks.get(key)
+        self.pin_memory
+            .get(key)
+            .and_then(|memory| memory.head_mark.as_ref())
     }
 
     /// Clears the mark naming `request_id` at `attempt`, or at any attempt under `None`, wherever it stands: at most
@@ -3669,17 +3650,26 @@ impl RoutingState {
     /// delivered late never clears the mark a failover's landing set for the same request, while `Ended` names none
     /// and clears whatever the request left.
     pub(crate) fn clear_head_mark(&mut self, request_id: &str, attempt: Option<u32>) -> bool {
-        let before = self.head_marks.len();
-        self.head_marks.retain(|_, mark| {
-            !(mark.request_id == request_id
-                && attempt.is_none_or(|attempt| mark.attempt == attempt))
-        });
-        self.head_marks.len() != before
+        let mut cleared = false;
+        for memory in self.pin_memory.values_mut() {
+            let named = memory.head_mark.as_ref().is_some_and(|mark| {
+                mark.request_id == request_id
+                    && attempt.is_none_or(|attempt| mark.attempt == attempt)
+            });
+            if named {
+                memory.head_mark = None;
+                cleared = true;
+            }
+        }
+        cleared
     }
 
     /// Clears the mark under `key`, the renewal's and the release's backstop for a report the closed queue refused.
     pub(crate) fn clear_head_mark_of(&mut self, key: &PinKey) -> bool {
-        self.head_marks.remove(key).is_some()
+        self.pin_memory
+            .get_mut(key)
+            .and_then(|memory| memory.head_mark.take())
+            .is_some()
     }
 
     /// Set by the task at spawn from its config, and by a test that prices a round through its own tables.
@@ -3766,9 +3756,9 @@ impl RoutingState {
         now: i64,
         window_ms: i64,
     ) -> (Vec<(PinRow, Option<f64>)>, f64) {
-        let mut pins: Vec<(PinRow, Option<f64>)> = self
-            .account_pins(account_id)
-            .filter(|p| keep(p))
+        let pins: Vec<(PinRow, Option<f64>)> = self
+            .pins_on(account_id, keep)
+            .into_iter()
             .map(|p| {
                 // Every type decays by the same factor, so decaying the price equals pricing the decayed rates.
                 // The pin's last prompt selects the set, so a long-prompt pin ranks at the rates it burns, and a
@@ -3780,7 +3770,6 @@ impl RoutingState {
                 (p.clone(), burn)
             })
             .collect();
-        pins.sort_by(|a, b| a.0.key_parts().cmp(&b.0.key_parts()));
         let sum = pins.iter().filter_map(|(_, burn)| *burn).sum();
         (pins, sum)
     }
@@ -4309,14 +4298,10 @@ impl RoutingState {
             let spelled = pin.key();
             // The pin keeps its epoch under the dated id, so a renewal it had still fences its release there, and
             // its flag and its fast and unmetered usage move with it. Its ended agent stays ended there too, since a
-            // resolution is no new request from that agent.
-            let renewed = self.renewed.contains(&spelled);
-            // Read ahead of `take_pin`, which drops them: the mark, the open observation and the stamp count live as
-            // long as their row, so a `Head` report, the row's first answer with usage and a renewal's compare still
-            // find them under the dated id.
-            let mark = self.head_marks.remove(&spelled);
-            let observation = self.observations.remove(&spelled);
-            let stamp = self.stamps.remove(&spelled);
+            // resolution is no new request from that agent. Its memory is taken ahead of `take_pin`, which drops it:
+            // the mark, the open observation and the stamp count live as long as their row, so a `Head` report, the
+            // row's first answer with usage and a renewal's compare still find them under the dated id.
+            let memory = self.pin_memory.remove(&spelled);
             self.take_pin(&spelled);
             // The pace follows the row the merge keeps, so the session's cycle reads on under the dated id.
             let pace = self.pin_paces.remove(&spelled);
@@ -4339,17 +4324,8 @@ impl RoutingState {
                 if let Some(pace) = pace {
                     self.pin_paces.insert(dated_key.clone(), pace);
                 }
-                if let Some(mark) = mark {
-                    self.head_marks.insert(dated_key.clone(), mark);
-                }
-                if let Some(observation) = observation {
-                    self.observations.insert(dated_key.clone(), observation);
-                }
-                if let Some(stamp) = stamp {
-                    self.stamps.insert(dated_key.clone(), stamp);
-                }
-                if renewed {
-                    self.renewed.insert(dated_key.clone());
+                if let Some(memory) = memory {
+                    self.pin_memory.insert(dated_key.clone(), memory);
                 }
                 // A placement takes a lapsed agent's record with its pin's write, so a record left beside the moved pin
                 // would outlive the pin with an older burn and older sums.
@@ -4361,11 +4337,7 @@ impl RoutingState {
                     lane: relaned(&pin.lane, spelling, dated_id),
                     ..pin
                 };
-                self.pins_by_account
-                    .entry(moved.account_id.clone())
-                    .or_default()
-                    .insert(dated_key.clone());
-                self.pins.insert(dated_key.clone(), moved.clone());
+                self.insert_pin(dated_key.clone(), moved.clone());
                 rekey.upsert_pins.push(moved);
             }
         }
@@ -4426,18 +4398,13 @@ impl RoutingState {
             rekey
                 .delete_cooldowns
                 .push((row.account_id.clone(), row.scope.clone()));
-            let account_id = row.account_id.clone();
             let moved = CooldownRow {
                 scope: new_scope.clone(),
                 ..row
             };
-            if self.record_cooldown(moved) {
-                let merged = self
-                    .cooldowns
-                    .get(&(account_id, new_scope.clone()))
-                    .cloned()
-                    .expect("record_cooldown just inserted or updated this row");
-                rekey.upsert_cooldowns.push(merged);
+            let (changed, merged) = self.record_cooldown(moved);
+            if changed {
+                rekey.upsert_cooldowns.push(merged.clone());
             }
         }
 
@@ -4652,8 +4619,11 @@ impl RoutingState {
         // A move off a holder the id has moved past since closes nothing: its answer would teach the pair under that
         // holder, and `bound` reads a pair by its ids. The served side is the pin's own holder, which the take above
         // answers for.
-        self.observations
-            .retain(|_, observation| !gone(&observation.left, observation.left_incarnation));
+        for memory in self.pin_memory.values_mut() {
+            memory
+                .observation
+                .take_if(|observation| gone(&observation.left, observation.left_incarnation));
+        }
         // The speed is read at the take, since the slow-down purge below drops the entry of an account that holds no
         // pin of the pool, and the last pin of an account would keep a speed of 1. A pin last used more than the
         // record's life back writes none, since its record would end at once.
