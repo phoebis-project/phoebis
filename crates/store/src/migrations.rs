@@ -268,11 +268,7 @@ mod tests {
     #[test]
     fn a_schema_version_that_does_not_parse_refuses_the_open() {
         let conn = meta_alone();
-        conn.execute(
-            "INSERT INTO meta (key, value) VALUES ('schema_version', 'x')",
-            [],
-        )
-        .unwrap();
+        set_meta_value(&conn, "schema_version", "x").unwrap();
         let refused = check_version(&conn, 1, 1);
         assert!(
             matches!(&refused, Err(VersionError::Unreadable { text }) if text == "x"),
