@@ -873,7 +873,13 @@ impl RoutingTx<'_> {
         incarnation: u64,
         round_at: i64,
     ) -> Result<(), StoreError> {
-        replace_shed_round_on(self.tx, pool_id, account_id, incarnation, round_at)
+        self.tx
+            .prepare_cached(
+                "INSERT OR REPLACE INTO shed_rounds (pool_id, account_id, incarnation, round_at) \
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?
+            .execute(params![pool_id, account_id, incarnation as i64, round_at])?;
+        Ok(())
     }
 
     /// Writes the pair's fact in place of the one it held, only while both ids' holders carry the incarnations the row
@@ -1452,21 +1458,6 @@ fn purge_stale_windows_on(conn: &Connection) -> Result<usize, StoreError> {
             .execute([])?;
     }
     Ok(purged)
-}
-
-fn replace_shed_round_on(
-    conn: &Connection,
-    pool_id: &str,
-    account_id: &str,
-    incarnation: u64,
-    round_at: i64,
-) -> Result<(), StoreError> {
-    let mut stmt = conn.prepare_cached(
-        "INSERT OR REPLACE INTO shed_rounds (pool_id, account_id, incarnation, round_at) \
-         VALUES (?1, ?2, ?3, ?4)",
-    )?;
-    stmt.execute(params![pool_id, account_id, incarnation as i64, round_at])?;
-    Ok(())
 }
 
 fn purge_shed_rounds_before_on(conn: &Connection, before: i64) -> Result<usize, StoreError> {
