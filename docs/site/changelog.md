@@ -364,6 +364,9 @@ the first release, 0.1.0.
 - The Cache warming details of an open Sessions row read `no allowance left` for a recipe under the cause `spent`, where
   they read `spend cap reached`, and the cause's sentence names a plan window spent past the recipe's idle limit beside
   the spend cap.
+- The pool dialog's shedding preview reads no round on a window whose utilization reads 100 % or more, as the router
+  runs none there, and reads the member's next window, where it drew a round on such a window or said that the member's
+  stretch round could not be read.
 
 ## 0.2.0
 

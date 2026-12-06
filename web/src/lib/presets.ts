@@ -287,14 +287,14 @@ export interface ShedPreview {
   rounds: RoundReason[];
   sessions: number;
   /** The members whose stretch round the served figures cannot predict under the form's edited threshold, in the
-   *  members' order: the 5-hour horizon less that threshold lies ahead, the 5-hour window is not under the hold, and
-   *  no raised threshold stands over a stored figure at or under the 5-hour ceiling. The preview reads no window and no
-   *  reservation for them and marks nothing. */
+   *  members' order: the 5-hour horizon less that threshold lies ahead, the 5-hour window is neither under the hold nor
+   *  spent, and no raised threshold stands over a stored figure at or under the 5-hour ceiling. The preview reads no
+   *  window and no reservation for them and marks nothing. */
   unknown: string[];
   /** The members whose stretch round waits for the pool's save, in the members' order: the form turns the slow-down on
    *  over a pool saved with none or not saved yet, so no account serves a stretch figure, the 5-hour projection passes
-   *  the 5-hour ceiling, the 5-hour horizon less the form's threshold lies ahead, and the 5-hour window is not under
-   *  the hold. The preview reads no window and no reservation for them and marks nothing. */
+   *  the 5-hour ceiling, the 5-hour horizon less the form's threshold lies ahead, and the 5-hour window is neither
+   *  under the hold nor spent. The preview reads no window and no reservation for them and marks nothing. */
   unsaved: string[];
   warm: number;
 }
@@ -323,20 +323,22 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * The shedding round's dry run, replayed from the data the routes serve. Each member's served projection is read at its
  * served horizon on the windows its pins draw, in the trigger's order, and the first window over the round's line fires
  * its round: the wall, 1, where the window's served reset ahead of `now` or the account's end set the horizon, else the
- * window's own ceiling, 5-hour or weekly. On a pool with the slow-down on, the 5-hour window reads the router's stretch
- * test in its place: the `stretchProjection` of the account's slow-down entry against the 5-hour ceiling, at the
- * window's served horizon less the form's threshold. The router serves an entry on a pool saved with the slow-down
- * alone, so where `savedSlowDown`, the saved pool's switch and false for a pool not saved yet, reads off, a member
- * whose 5-hour projection passes the 5-hour ceiling stands in `unsaved` where that instant lies ahead of `now`, unless
- * its 5-hour window is under the hold. Each other account with no entry reads no 5-hour window, and neither does one
+ * window's own ceiling, 5-hour or weekly. A window whose served utilization reaches 1 is spent and reads as no window,
+ * since the router runs no round of any kind on a spent window and tests the member's next one, and a window with no
+ * utilization is not spent. On a pool with the slow-down on, the 5-hour window reads the router's stretch test in its
+ * place: the `stretchProjection` of the account's slow-down entry against the 5-hour ceiling, at the window's served
+ * horizon less the form's threshold. The router serves an entry on a pool saved with the slow-down alone, so where
+ * `savedSlowDown`, the saved pool's switch and false for a pool not saved yet, reads off, a member whose 5-hour
+ * projection passes the 5-hour ceiling stands in `unsaved` where that instant lies ahead of `now`, unless its 5-hour
+ * window is under the hold or spent. Each other account with no entry reads no 5-hour window, and neither does one
  * where that instant lies at or before `now`, whichever side of the entry's threshold the form's lies on, as the router
  * fires nothing there. Where the form's threshold equals the entry's, an entry with no figure reads no 5-hour window
  * either, and so does an entry whose figure stands at or under the 5-hour ceiling where the form's threshold lies above
  * the entry's, since the figure at that earlier instant reads no more than the stored one. Under each other value of
  * the form's threshold the served figure cannot tell the round, so the member stands in `unknown`, an entry with no
- * figure among them, unless its 5-hour window is under the hold. The stretch round reads each pin's burn over the
- * entry's realized speed where it is above 0, as the router's demand does, and each other round the served burn. The
- * excess runs from the line to the horizon. A 5-hour window younger than twice the pool's burn average fires under
+ * figure among them, unless its 5-hour window is under the hold or spent. The stretch round reads each pin's burn over
+ * the entry's realized speed where it is above 0, as the router's demand does, and each other round the served burn.
+ * The excess runs from the line to the horizon. A 5-hour window younger than twice the pool's burn average fires under
  * neither test, under any threshold of the form, and the member reads its next window, as the router holds the round.
  * With the slow-down on, such a member stands in `held` only where the form's threshold equals the entry's, since its
  * stretch figure stands at the entry's instant. With no member over its line, the closest window is the one with the
@@ -366,15 +368,16 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * so the member stands in `unread` and the preview marks nothing for it. The round walks the member's pins on the 7-day
  * window toward `shedCap` of their burn with no excess to bound it, its marks counted apart from the rounds the windows
  * fire, and the Fable pins it leaves out whose agent has not ended stay on the account for its guard, at their burns on
- * the 7-day window. A null reservation, a missing 7-day window, one with no projection and one whose reset has passed,
- * which reads a room of 1, fire nothing. The router waits before each round, and the preview reads no wait.
+ * the 7-day window. A null reservation, a missing 7-day window, a spent one, one with no projection and one whose reset
+ * has passed, which reads a room of 1, fire nothing. The router waits before each round, and the preview reads no wait.
  *
- * The preview parts from the router's record in three places. A round whose walked pins that burn are each warm under
+ * The preview parts from the router's record in four places. A round whose walked pins that burn are each warm under
  * `never` reads `warm`, where the record reads `unpriced`. A target of zero or less reads no word, where the record
  * reads `standing` for a pin under a standing mark. A slowed member's burns divide by the entry's served speed, which
  * the router folds one step of its average further behind the read whose stretch figure it stores, so it stands one
- * step of the average away from the speed under the served figure. A pin whose move cost reads null prices at 0 in the
- * pick, as the router's pick prices it.
+ * step of the average away from the speed under the served figure. A window reads as spent by its served utilization,
+ * where the router tests its own prediction. A pin whose move cost reads null prices at 0 in the pick, as the router's
+ * pick prices it.
  */
 export function shedPreview(
   pool: Pick<Pool, 'burnAverageSeconds' | 'fableReservationShedding' | 'fiveHourCeiling' | 'loadShedding' | 'shedCap' | 'slowDown' | 'slowDownStretchSeconds' | 'strategy' | 'warmSessions' | 'weeklyCeiling' | 'windDownMinutes'> & {
@@ -563,6 +566,9 @@ export function shedPreview(
     const own = rounds.map((round) => ({ label: round.label, quiet: quietOf([round]) }));
     return { quiet: quietOf(rounds), rounds: new Set(own.map((r) => r.quiet)).size > 1 ? own : [], sessions: 0, warm: 0 };
   };
+  // The router reads a window whose utilization reaches 1 as spent, runs no round of any kind there and tests the
+  // member's next window. A window with no utilization is not spent.
+  const spent = (w: RateLimitWindow | null): boolean => (w?.utilization ?? 0) >= 1;
   const windowRounds: Round[] = [];
   const reservationRounds: Round[] = [];
   for (const { account, end, short } of listed) {
@@ -583,9 +589,9 @@ export function shedPreview(
     const heldNow = start !== null && start < now && now - start < 2 * windowMs;
     const stretchAhead = !heldNow && five !== null && five.horizon !== null && Date.parse(five.horizon) - thresholdMs > now;
     // Over a pool saved without the slow-down no account serves a stretch figure, so a 5-hour window over its ceiling
-    // can fire a round behind the save that the served figures cannot tell, while one under the hold, or one whose
-    // horizon less the threshold has come, fires none.
-    if (pool.slowDown && !savedSlowDown && stretchAhead && five.projection !== null && five.projection > pool.fiveHourCeiling) {
+    // can fire a round behind the save that the served figures cannot tell, while one under the hold, one whose horizon
+    // less the threshold has come and a spent one fire none.
+    if (pool.slowDown && !savedSlowDown && stretchAhead && !spent(five) && five.projection !== null && five.projection > pool.fiveHourCeiling) {
       unsaved.push(nameMember(account));
       continue;
     }
@@ -595,17 +601,17 @@ export function shedPreview(
     // round out there.
     const ruledOut = thresholdEdited && thresholdMs > entry.thresholdMs && entry.stretchProjection !== null && entry.stretchProjection <= pool.fiveHourCeiling;
     // The form's threshold decides the stretch round where it equals the entry's. Under another threshold the router's
-    // test fires nothing once the horizon less it has come, on either side of the entry's, nor under a raised one over a
-    // stored figure that rules the round out, and a window under the hold fires under neither. Each other value needs a
-    // figure at another instant, which the route does not serve.
-    if (thresholdEdited && !ruledOut && stretchAhead) {
+    // test fires nothing once the horizon less it has come, on either side of the entry's, nor under a raised one over
+    // a stored figure that rules the round out, and a window under the hold or a spent one fires under neither. Each
+    // other value needs a figure at another instant, which the route does not serve.
+    if (thresholdEdited && !ruledOut && stretchAhead && !spent(five)) {
       unknown.push(nameMember(account));
       continue;
     }
     const lineAt = (id: ShedWindow, w: RateLimitWindow, horizon: number) => lineOf(pool, id, w.resetsAt === null ? null : Date.parse(w.resetsAt), end, horizon, now);
     const readOf = (id: ShedWindow): WindowRead | null => {
       const w = windowOf(account, id);
-      if (w === null || w.horizon === null) return null;
+      if (w === null || w.horizon === null || spent(w)) return null;
       const horizon = Date.parse(w.horizon);
       if (id === '5h' && pool.slowDown) {
         // The route serves the figure the last selection stored, and the router's test reads none once the horizon less
@@ -639,9 +645,9 @@ export function shedPreview(
       // The room to each window's own ceiling ranks them, since the two kinds of window read different ceilings.
       for (const w of read) if (closest === null || ceilingOf(pool, w.id) - w.projection < ceilingOf(pool, closest.window) - closest.projection) closest = { horizon: w.horizon, label: account.label, projection: w.projection, window: w.id };
       // The reservation's test runs once no window fired, as the router's does, and on a 7-day window with a share
-      // alone, since the router's needs the projection of a window it holds a reading of.
+      // under 1 alone, since the router's needs the projection of a window it holds a reading of and skips a spent one.
       const week = windowOf(account, '7d');
-      if (!reserving || week === null || week.utilization === null || week.projection === null || !short) continue;
+      if (!reserving || week === null || week.utilization === null || spent(week) || week.projection === null || !short) continue;
       // Only the Fable week's use is reserved, so the round would leave out each Fable pin. Where its predicates leave
       // out each pin the pool keeps on the account, the router cancels the round, whatever those pins burn.
       const round7d = { burn: week.burn, id: '7d' as const, reservation: true, speed: 1 };

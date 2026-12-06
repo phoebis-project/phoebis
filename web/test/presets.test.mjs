@@ -60,7 +60,7 @@ const win = (id, projection, horizonIn = 2 * HOUR, burn = 0.01) => ({
   periodHours: id === '5h' ? 5 : 168,
   projection,
   resetsAt: id === '5h' ? null : WEEKS_RESET,
-  utilization: projection === null ? 0.5 : Math.max(0, projection - 0.1),
+  utilization: 0.5,
 });
 /** A subscription account with its 5-hour and 7-day projections, and its 7-day Fable window's where one is named. */
 const oauth = (id, five, seven, fable = null) => ({ fableWindow: fable === null ? null : win('7d_fable', fable, 5 * HOUR), id, kind: 'oauth', label: id, planEndedAt: null, windows: [win('5h', five), win('7d', seven, 5 * HOUR)] });
@@ -507,6 +507,16 @@ test('a window older than the hold fires as today', () => {
   assert.deepEqual(read(4 * HOUR), [['5h'], []], 'a window exactly as old as the hold fires');
 });
 
+test('a member whose 5-hour window is spent is read on its next window', () => {
+  // full's 5-hour window reads a utilization of 100 % and projects 109 % with no reset ahead, over the 5-hour ceiling
+  // of 90. The router runs no round on a spent window and tests the next one: full's 7-day 97 % five hours out, over
+  // the weekly ceiling of 90.
+  const base = oauth('full', 1.09, 0.97);
+  const full = { ...base, windows: [{ ...base.windows[0], utilization: 1 }, base.windows[1]] };
+  const preview = previewOf(pool([full, cool]), [full, cool], [], NOW);
+  assert.deepEqual(preview.hot.map((h) => [h.label, h.window]), [['full', '7d']]);
+});
+
 test('a 5-hour reset more than five hours ahead starts no fresh window, so nothing is held', () => {
   const ahead = fresh('hot', 1.09, 0.4, 6 * HOUR);
   const preview = previewOf(pool([ahead, cool]), [ahead, cool], three, NOW);
@@ -811,6 +821,13 @@ test('a member under its reservation whose walked pins are served in dollars rea
   );
 });
 
+test('a member under its reservation whose 7-day window is spent runs no reservation round', () => {
+  // res's 7-day window reads a utilization of 100 %, which leaves no room under its reservation of 0.25, and projects
+  // 90 % five hours out, at the weekly ceiling of 90, so no window fires. The router runs no round on a spent window,
+  // the reservation's among them.
+  assert.deepEqual(reservationPreview(reserving(1, 0.3, 0.9), 0.25).reservation, { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: [], unread: [], warm: 0 });
+});
+
 test('a heavy pin with no runway beside slivers answers no_runway', () => {
   // heavy's Fable model draws the 7-day Fable window, of which cool holds no reading, so no sibling has runway for it.
   // The target is the cap's half of the 5.6 points an hour the pins burn, 2.8, which heavy covers, and its mark would
@@ -906,6 +923,18 @@ test('a slow-down that the form turns on over a pool saved without it reads a me
   const calm = { ...cool, slowDown: null };
   const preview = previewOf(pool([young, calm], { slowDown: true }), [young, calm], [], NOW, false);
   assert.deepEqual({ hot: preview.hot.map((h) => [h.label, h.window]), unsaved: preview.unsaved }, { hot: [['hot', '7d']], unsaved: [] });
+});
+
+test('a slow-down that the form turns on over a pool saved without it reads a member whose 5-hour window is spent on its next window', () => {
+  // full's 5-hour window reads a utilization of 100 % and projects 109 % with no reset ahead, over the 5-hour ceiling
+  // of 90, with more than the form's 30 minutes left to its horizon two hours out, and it holds no start, so no hold.
+  // The router runs no round on a spent window and tests the next one, so the save fires no stretch round there. Its
+  // 7-day window's 97 % five hours out, over the weekly ceiling of 90, fires.
+  const base = oauth('full', 1.09, 0.97);
+  const full = { ...base, slowDown: null, windows: [{ ...base.windows[0], utilization: 1 }, base.windows[1]] };
+  const calm = { ...cool, slowDown: null };
+  const preview = previewOf(pool([full, calm], { slowDown: true }), [full, calm], [], NOW, false);
+  assert.deepEqual({ hot: preview.hot.map((h) => [h.label, h.window]), unsaved: preview.unsaved }, { hot: [['full', '7d']], unsaved: [] });
 });
 
 test("a slowed member's stretch figure fires no round once the horizon less the threshold has come", () => {
@@ -1022,6 +1051,18 @@ test('a member under the hold reads its 7-day window under an edited stretch thr
     { covered: p.covered.toFixed(3), held: p.held, hot: p.hot.map((h) => [h.label, h.window]), sessions: p.sessions, unknown: p.unknown },
     { covered: '0.014', held: [], hot: [['young', '7d']], sessions: 1, unknown: [] },
   );
+});
+
+test('a member whose 5-hour window is spent reads its 7-day window under an edited stretch threshold', () => {
+  // full's 5-hour window reads a utilization of 100 %, opened two hours ago, past the hold of an hour, and its reset
+  // three hours out leaves more than the form's 15 minutes. Under that threshold its stored stretch figure of 93 %
+  // would leave it not known. The router runs no stretch round on a spent window and tests the next one: 97 % five
+  // hours out, seven points over the weekly ceiling of 90.
+  const base = stretched('full', 0.97, 0.93);
+  const full = { ...base, windows: [{ ...base.windows[0], utilization: 1 }, { ...base.windows[1], projection: 0.97 }] };
+  const calm = { ...cool, slowDown: null };
+  const p = previewOf(pool([full, calm], { slowDown: true, slowDownStretchSeconds: 900 }), [full, calm], [], NOW);
+  assert.deepEqual({ hot: p.hot.map((h) => [h.label, h.window]), unknown: p.unknown }, { hot: [['full', '7d']], unknown: [] });
 });
 
 test('a walk whose pins each hold state on their account marks none and answers account_bound', () => {
