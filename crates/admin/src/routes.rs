@@ -329,7 +329,7 @@ fn admit(
                 .get(HOST)
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
-            let https_only = state.tls || forwarded_https(request.headers());
+            let https_only = browser_tls(state, request.headers());
             // An `Origin` with a byte outside ASCII, which `to_str` refuses, is still a presented one: read as
             // absent, it would pass as the operator's own hand.
             if !origin
@@ -383,7 +383,7 @@ fn admit(
         Some(Authenticated::Persistent { id, renewed_cookie }) => {
             // The logout answers its clear alone: a renewal beside it would leave the browser a live token.
             if !logout {
-                let secure = state.tls || forwarded_https(request.headers());
+                let secure = browser_tls(state, request.headers());
                 // A base64url token and fixed attributes always make a header value. Were one ever refused, the
                 // answer would go without its renewal and the presented token would stay valid to its own end.
                 if let Ok(cookie) = HeaderValue::from_str(&kept_cookie(&renewed_cookie, secure)) {
@@ -434,14 +434,16 @@ fn carries_body(headers: &HeaderMap) -> bool {
     has_length || headers.contains_key(TRANSFER_ENCODING)
 }
 
-/// Whether a front's word says the browser's leg is TLS: the first comma-separated value of `X-Forwarded-Proto`,
-/// case-insensitively `https`. A plain-HTTP forger earns a cookie its browser never returns over `http://`.
-pub(crate) fn forwarded_https(headers: &HeaderMap) -> bool {
-    headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .is_some_and(|first| first.trim().eq_ignore_ascii_case("https"))
+/// Whether the browser's leg is TLS: this listener terminates TLS, or a front's word says so in the first
+/// comma-separated value of `X-Forwarded-Proto`, case-insensitively `https`. A plain-HTTP forger earns a cookie its
+/// browser never returns over `http://`.
+fn browser_tls(state: &AdminState, headers: &HeaderMap) -> bool {
+    state.tls
+        || headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(',').next())
+            .is_some_and(|first| first.trim().eq_ignore_ascii_case("https"))
 }
 
 /// The value of `Authorization: Bearer ...` when the header carries that scheme (case-insensitive), trimmed.
@@ -535,7 +537,7 @@ async fn login(State(state): State<Arc<AdminState>>, headers: HeaderMap, body: B
         return failure(StatusCode::BAD_REQUEST, "body must carry a secret");
     };
     let now = (state.clock)();
-    let secure = state.tls || forwarded_https(&headers);
+    let secure = browser_tls(&state, &headers);
     let login = if input.stay_logged_in {
         state
             .sessions
@@ -588,7 +590,7 @@ async fn logout(
     }
     // Clearing the browser's copy as well keeps a logged-out tab from presenting a cookie this process
     // would only reject.
-    let secure = state.tls || forwarded_https(&headers);
+    let secure = browser_tls(&state, &headers);
     set_cookie(StatusCode::NO_CONTENT, &session_cookie("", Some(0), secure))
 }
 
@@ -632,17 +634,7 @@ async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
         // The joined read fails whole on one row whose extras do not decode, so the list takes its rows alone and each
         // row reads its own: every account still answers, and that row alone answers no profile and no term.
         Err(error) => state.store.accounts().map(|rows| {
-            let extras = rows
-                .iter()
-                .map(|row| {
-                    state
-                        .store
-                        .account_extras_of(&row.id)
-                        .ok()
-                        .flatten()
-                        .unwrap_or_default()
-                })
-                .collect();
+            let extras = rows.iter().map(|row| own_extras(state, &row.id)).collect();
             (rows, extras, Some(error))
         }),
     })
@@ -652,17 +644,15 @@ async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
         Err(error) => return store_failure(error),
     };
     if let Some(error) = failed {
-        tracing::warn!(
-            %error,
-            "the account view could not read the stored profiles and terms, so each account reads its own"
-        );
+        warn_extras_unread(&error, None);
     }
     // One ask for what every row shares: the router and the ledger each answer once for the whole list.
     let ctx = account_context(&state, &rows).await;
-    let mut accounts = Vec::with_capacity(rows.len());
-    for (row, extras) in rows.iter().zip(&extras) {
-        accounts.push(account_view(&state, row, extras, &ctx));
-    }
+    let accounts = rows
+        .iter()
+        .zip(&extras)
+        .map(|(row, extras)| account_view(&state, row, extras, &ctx))
+        .collect();
     Json(AccountList { accounts }).into_response()
 }
 
@@ -711,7 +701,7 @@ pub(crate) async fn account_answer(
     ),
 )]
 async fn pause(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    set_enabled(&state, &id, false).await
+    set_enabled(&state, id, false).await
 }
 
 /// Resume the account.
@@ -729,12 +719,11 @@ async fn pause(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> 
     ),
 )]
 async fn resume(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    set_enabled(&state, &id, true).await
+    set_enabled(&state, id, true).await
 }
 
 /// Selection reads `enabled` off the snapshot, so a pause that is only in the store still takes traffic.
-async fn set_enabled(state: &Arc<AdminState>, id: &str, enabled: bool) -> Response {
-    let id = id.to_string();
+async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Response {
     let written = on_store(state, move |state| {
         if let Err(refusal) = account(state, &id) {
             return Ok(Err(refusal));
@@ -1847,15 +1836,11 @@ async fn pairing_confirm(
     // step behind a write nor a refusal's drop of the pending bundle.
     let confirmed = on_store(&state, move |state| {
         let conflict = |state: &AdminState, message: &'static str| {
-            let _ = state.pairing.fail(&id, &caller.session_id, message, now);
-            state.vault.discard(&id, now);
+            abandon_confirm(state, &id, &caller.session_id, now, message);
             failure(StatusCode::CONFLICT, message)
         };
         let unstored = |state: &AdminState, error: StoreError| {
-            let _ = state
-                .pairing
-                .fail(&id, &caller.session_id, "storage failure", now);
-            state.vault.discard(&id, now);
+            abandon_confirm(state, &id, &caller.session_id, now, "storage failure");
             store_failure(error)
         };
         // AES-GCM cannot tell a blob sealed under another storage key from a damaged one, so both answer this, and
@@ -1864,8 +1849,7 @@ async fn pairing_confirm(
             let message = format!(
                 "{label} holds a credential sealed under another storage key, so disconnect it before pairing again"
             );
-            let _ = state.pairing.fail(&id, &caller.session_id, &message, now);
-            state.vault.discard(&id, now);
+            abandon_confirm(state, &id, &caller.session_id, now, &message);
             failure_with_code(StatusCode::CONFLICT, "sealed_under_another_key", &message)
         };
 
@@ -2012,19 +1996,20 @@ async fn pairing_confirm(
             {
                 return Ok(Err(unstored(state, error)));
             }
-        }
-        // The confirmed pairing names the plan its profile holds, so a flag an ended plan left goes with it, published
-        // by the reload below. A profile that still reports no plan keeps the flag, as the poll would set it again.
-        if !created && !phoebis_store::reports_no_plan(&pending.profile.raw) {
-            match state.store.clear_plan_ended(&row.id) {
-                Ok(true) => state.ledger.record(phoebis_ledger::plan_restored(
-                    &row.id,
-                    now,
-                    "pairing",
-                    &pending.profile.raw,
-                )),
-                Ok(false) => {}
-                Err(error) => return Ok(Err(unstored(state, error))),
+            // The confirmed pairing names the plan its profile holds, so a flag an ended plan left goes with it,
+            // published by the reload below. A profile that still reports no plan keeps the flag, as the poll would set
+            // it again.
+            if !phoebis_store::reports_no_plan(&pending.profile.raw) {
+                match state.store.clear_plan_ended(&row.id) {
+                    Ok(true) => state.ledger.record(phoebis_ledger::plan_restored(
+                        &row.id,
+                        now,
+                        "pairing",
+                        &pending.profile.raw,
+                    )),
+                    Ok(false) => {}
+                    Err(error) => return Ok(Err(unstored(state, error))),
+                }
             }
         }
         // The pairing is over, so the account's one-at-a-time slot is handed back. The credential is already
@@ -2040,8 +2025,7 @@ async fn pairing_confirm(
         Ok(Ok(confirmed)) => confirmed,
         Ok(Err(refusal)) => return refusal,
         Err(error) => {
-            let _ = state.pairing.fail(&session, &owner, "storage failure", now);
-            state.vault.discard(&session, now);
+            abandon_confirm(&state, &session, &owner, now, "storage failure");
             return store_failure(error);
         }
     };
@@ -2093,6 +2077,11 @@ async fn pairing_confirm(
             .insert(LoggedEntity("account", row.id));
     }
     response
+}
+
+fn abandon_confirm(state: &AdminState, id: &str, owner: &str, now: i64, message: &str) {
+    let _ = state.pairing.fail(id, owner, message, now);
+    state.vault.discard(id, now);
 }
 
 /// The process's standing: the version, the readiness, the ledger's and the router's counters, the bus, the
@@ -2280,15 +2269,14 @@ async fn system(State(state): State<Arc<AdminState>>) -> Response {
     let keepalive_stats = state.engine.stats();
     let writer = state.router.writer_status();
     // A hop the runtime could not run reads as a failed read of the store.
-    let dead = on_store(&state, |state| Ok(state.readiness.dead()))
+    let store_alive = on_store(&state, |state| state.readiness.store.schema_version())
         .await
-        .unwrap_or_else(|_| {
-            readiness::dead_of(
-                state.readiness.ledger.is_alive(),
-                state.readiness.router.is_alive(),
-                false,
-            )
-        });
+        .is_ok();
+    let dead = readiness::dead_of(
+        state.readiness.ledger.is_alive(),
+        state.readiness.router.is_alive(),
+        store_alive,
+    );
     let dropped_reports = state
         .router
         .dropped_reports()
@@ -2645,25 +2633,31 @@ pub(crate) async fn account_context(
         .iter()
         .map(|row| (row.id.clone(), row.incarnation))
         .collect();
-    // The projections ask each member's pool, so the registry is read before the join. A hop the runtime could not
-    // run reads as both reads failing: no member and no credential standing.
-    let (members, standings) = on_store(state, move |state| {
-        let holders: Vec<(&str, u64)> = holders
-            .iter()
-            .map(|(id, incarnation)| (id.as_str(), *incarnation))
+    // The projections ask each member's pool, so the registry is read before the projections ask. A hop the runtime
+    // could not run reads as both reads failing: no member and no credential standing.
+    let registry = async {
+        let (members, standings, holders) = on_store(state, move |state| {
+            let borrowed: Vec<(&str, u64)> = holders
+                .iter()
+                .map(|(id, incarnation)| (id.as_str(), *incarnation))
+                .collect();
+            let standings = state.store.credential_standings(&borrowed);
+            Ok((
+                state.store.all_pool_members().unwrap_or_default(),
+                standings,
+                holders,
+            ))
+        })
+        .await
+        .unwrap_or_default();
+        let credentials = holders
+            .into_iter()
+            .map(|(id, _)| id)
+            .zip(standings)
             .collect();
-        Ok((
-            state.store.all_pool_members().unwrap_or_default(),
-            state.store.credential_standings(&holders),
-        ))
-    })
-    .await
-    .unwrap_or_default();
-    let credentials = rows
-        .iter()
-        .map(|row| row.id.clone())
-        .zip(standings)
-        .collect();
+        let projections = projections_by_account(state, &members).await;
+        (members, credentials, projections)
+    };
     let ledger = async {
         let old = state
             .old_totals
@@ -2694,12 +2688,21 @@ pub(crate) async fn account_context(
         Ok::<_, phoebis_ledger::LedgerError>((old, read))
     };
     // Each read is a snapshot of its own, so they wait together and their order carries no meaning.
-    let (ledger, cooldowns, funding_retries, held, projections, overages, reported, spend_windows) = tokio::join!(
+    let (
+        ledger,
+        cooldowns,
+        funding_retries,
+        held,
+        (members, credentials, projections),
+        overages,
+        reported,
+        spend_windows,
+    ) = tokio::join!(
         ledger,
         state.router.cooldowns(),
         state.router.funding_retries(),
         state.router.samples(),
-        projections_by_account(state, &members),
+        registry,
         state.router.overages(),
         reported_samples(state),
         state.router.spend_windows(),
@@ -3206,34 +3209,39 @@ pub(crate) async fn account_json(state: &Arc<AdminState>, row: &AccountRow) -> A
             Ok(extras) => (extras.unwrap_or_default(), None),
             // The warning says that each account reads its own, so the account reads its extras once more before it
             // takes the defaults.
-            Err(error) => (
-                state
-                    .store
-                    .account_extras_of(&account_id)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default(),
-                Some(error),
-            ),
+            Err(error) => (own_extras(state, &account_id), Some(error)),
         })
     })
     .await
     .unwrap_or_else(|error| (AccountExtras::default(), Some(error)));
     if let Some(error) = failed {
-        tracing::warn!(
-            account = %row.id,
-            %error,
-            "the account view could not read the stored profiles and terms, so each account reads its own"
-        );
+        warn_extras_unread(&error, Some(&row.id));
     }
     let ctx = account_context(state, std::slice::from_ref(row)).await;
     account_view(state, row, &extras, &ctx)
 }
 
+fn own_extras(state: &AdminState, id: &str) -> AccountExtras {
+    state
+        .store
+        .account_extras_of(id)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+fn warn_extras_unread(error: &StoreError, account: Option<&str>) {
+    tracing::warn!(
+        account = account.map(tracing::field::display),
+        %error,
+        "the account view could not read the stored profiles and terms, so each account reads its own"
+    );
+}
+
 /// The view over a context the caller already holds, so listing every account asks the router and the
 /// ledger once.
 fn account_view(
-    state: &Arc<AdminState>,
+    state: &AdminState,
     row: &AccountRow,
     extras: &AccountExtras,
     ctx: &AccountContext,
@@ -3886,20 +3894,18 @@ fn oauth_detail(what: &str, error: OauthError) -> String {
 }
 
 fn pairing_failure(error: PairingError) -> Response {
-    let status = match error {
-        PairingError::AlreadyConsumed | PairingError::Busy | PairingError::Expired => {
-            StatusCode::CONFLICT
+    let (status, error) = match error {
+        error @ (PairingError::AlreadyConsumed | PairingError::Busy | PairingError::Expired) => {
+            (StatusCode::CONFLICT, error)
         }
         // A pairing session id is an unguessable handle; answering a non-owner with anything but "not
         // found" would tell them the handle they hold is real.
-        PairingError::Forbidden | PairingError::NotFound => StatusCode::NOT_FOUND,
-        PairingError::Invalid(_) | PairingError::RedirectMismatch | PairingError::StateMismatch => {
-            StatusCode::BAD_REQUEST
+        PairingError::Forbidden | PairingError::NotFound => {
+            (StatusCode::NOT_FOUND, PairingError::NotFound)
         }
-    };
-    let error = match error {
-        PairingError::Forbidden => PairingError::NotFound,
-        other => other,
+        error @ (PairingError::Invalid(_)
+        | PairingError::RedirectMismatch
+        | PairingError::StateMismatch) => (StatusCode::BAD_REQUEST, error),
     };
     failure(status, &error.to_string())
 }
