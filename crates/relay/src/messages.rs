@@ -39,12 +39,12 @@ use phoebis_routing::{
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, CooldownRow, CooldownScope, MemoryStore,
-    PoolRow, Secret, StateCause, Store,
+    Secret, StateCause, Store,
 };
 use phoebis_transport::decode::{decoder, encoding, request_encoding, Decoder, Encoding};
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
 use phoebis_transport::request::RawRequest;
-use phoebis_transport::response::{framing, keep_alive, BodyReader, ResponseHead};
+use phoebis_transport::response::{framing, keep_alive, lists, BodyReader, ResponseHead};
 use phoebis_transport::TransportError;
 use serde_json::json;
 use tokio::sync::watch;
@@ -660,11 +660,12 @@ impl Trace {
     /// money moved, so a lost one costs a row and is counted where the bus counts a drop.
     async fn publish_fact(&self, event: Event) {
         if let Some(bus) = &self.bus {
-            if self.facts_best_effort.load(Ordering::Relaxed) {
-                bus.publish(event);
-            } else {
-                bus.publish_fact(event).await;
-            }
+            publish_as(
+                bus.clone(),
+                event,
+                self.facts_best_effort.load(Ordering::Relaxed),
+            )
+            .await;
         }
     }
 
@@ -674,14 +675,10 @@ impl Trace {
     /// completion waits for. A refusal's facts while the ledger is behind take no task.
     fn hand_fact(&self, event: Event) -> impl std::future::Future<Output = ()> {
         let landed = self.bus.as_ref().and_then(|bus| {
-            if self.facts_best_effort.load(Ordering::Relaxed) {
-                bus.publish(event);
-                return None;
-            }
-            let bus = bus.clone();
+            let best_effort = self.facts_best_effort.load(Ordering::Relaxed);
             // The publish holds the bus and the event alone: a task that held a clone of the trace would hold the
             // guard's slot, so the guard would not drop with a caller that leaves.
-            let mut publish = Box::pin(async move { bus.publish_fact(event).await });
+            let mut publish = Box::pin(publish_as(bus.clone(), event, best_effort));
             // A fact that needs no wait lands in the handler's own order and costs no task.
             if publish.as_mut().now_or_never().is_some() {
                 return None;
@@ -754,7 +751,7 @@ impl Trace {
     async fn observed(
         &self,
         key: Option<&ApiKeyRow>,
-        pool: Option<&PoolRow>,
+        keeps_body: bool,
         identity: Option<&RequestIdentity>,
         headers: &HeaderMap,
         inflated: bool,
@@ -776,25 +773,7 @@ impl Trace {
             return;
         }
         let body_len = body.len() as u64;
-        // The body goes with the event only where the assembler or the engine can keep it. The policy is read with no
-        // validation, and the engine checks more than this test does, so it may still drop a body that the test let
-        // through. A registry write that lands between this request's snapshot and the engine's read can turn the
-        // warming on for a request whose body stayed here, and the engine then arms no recipe until the agent's next
-        // request.
-        let warming = || {
-            self.kind == Kind::Inference
-                && key.is_some_and(|key| key.companion_permissions.keepalive)
-                && pool.is_some_and(|pool| {
-                    serde_json::from_str::<serde_json::Value>(&pool.keepalive_json).is_ok_and(
-                        |policy| policy.get("enabled") == Some(&serde_json::Value::Bool(true)),
-                    )
-                })
-        };
-        let body = if body_capture_hours > 0 || warming() {
-            body
-        } else {
-            Bytes::new()
-        };
+        let body = if keeps_body { body } else { Bytes::new() };
         let landed = self.hand_fact(Event::RequestObserved(RequestObserved {
             request_id: self.request_id.clone(),
             origin: self.origin(),
@@ -1107,16 +1086,20 @@ pub(crate) fn publish_from_drop(
                     if let Some(last_fact) = last_fact {
                         last_fact.await;
                     }
-                    if best_effort {
-                        bus.publish(event);
-                    } else {
-                        bus.publish_fact(event).await;
-                    }
+                    publish_as(bus, event, best_effort).await;
                 },
                 &handle,
             );
         }
         Err(_) => bus.publish(event),
+    }
+}
+
+pub(crate) async fn publish_as(bus: Bus, event: Event, best_effort: bool) {
+    if best_effort {
+        bus.publish(event);
+    } else {
+        bus.publish_fact(event).await;
     }
 }
 
@@ -1337,15 +1320,6 @@ fn restore_with<'a>(
 /// The strip retry still corrects this leg's own edit.
 fn latches(trace: &Trace) -> bool {
     trace.kind == Kind::Inference
-}
-
-/// Whether the `anthropic-beta` lines of a head the pass built name `beta`. The builder keeps each token the caller
-/// sent apart from the betas it drops and the OAuth claim, so a token it did not add is the caller's.
-fn lists_beta(headers: &[(String, String)], beta: &str) -> bool {
-    headers
-        .iter()
-        .filter(|(name, _)| name.eq_ignore_ascii_case("anthropic-beta"))
-        .any(|(_, line)| line.split(',').any(|token| token.trim() == beta))
 }
 
 /// The source of a member or a beta on one pass. The router's half is read first, since the head a pass built lists a
@@ -1577,6 +1551,19 @@ impl Relay {
         }
         let pool = snapshot.pool(&key.pool_id);
         let failover = pool.map(|p| p.failover).unwrap_or_default();
+        // The body goes with the event only where the assembler or the engine can keep it. The policy is read with no
+        // validation, and the engine checks more than this test does, so it may still drop a body that the test let
+        // through. A registry write that lands between this request's snapshot and the engine's read can turn the
+        // warming on for a request whose body stayed here, and the engine then arms no recipe until the agent's next
+        // request.
+        let keeps_body = capture_hours > 0
+            || (trace.kind == Kind::Inference
+                && key.companion_permissions.keepalive
+                && pool.is_some_and(|pool| {
+                    serde_json::from_str::<serde_json::Value>(&pool.keepalive_json).is_ok_and(
+                        |policy| policy.get("enabled") == Some(&serde_json::Value::Bool(true)),
+                    )
+                }));
         // One permit for the whole request, held across every attempt, retry in place and hold until the
         // response ends; it counts the key's requests and bounds nothing. Taken from the head, before a body byte
         // is buffered. A keepalive probe is the router's own traffic and a token count is no turn, so neither
@@ -1776,7 +1763,7 @@ impl Relay {
                 trace
                     .observed(
                         Some(&key),
-                        pool,
+                        keeps_body,
                         None,
                         &parts.headers,
                         true,
@@ -1882,7 +1869,7 @@ impl Relay {
         trace
             .observed(
                 Some(&key),
-                pool,
+                keeps_body,
                 Some(&identity),
                 &parts.headers,
                 true,
@@ -3001,10 +2988,14 @@ impl Relay {
                     &["diagnostics", "previous_message_id"],
                 )
                 .is_some();
+            // The builder keeps each token the caller sent apart from the betas it drops and the OAuth claim, so a
+            // token it did not add is the caller's.
             // The head builder appends the beta only where the caller's list lacks it, so the two sources never meet,
             // and a pass rebuilt after a strip of the beta asks for it no more and reads none.
             let thinking_diagnostics = source_of(
-                lists_beta(&head.headers, Injected::ThinkingBindingBeta.wire_name()),
+                lists(&head.headers, "anthropic-beta", |token| {
+                    token == Injected::ThinkingBindingBeta.wire_name()
+                }),
                 head.injected.contains(&Injected::ThinkingBindingBeta),
             );
             let responding = Responding {
@@ -3368,7 +3359,6 @@ impl Relay {
             )
             .await;
         let generations = AttemptGenerations::of(&ctx);
-        let refused_share = reading.unified.as_ref().and_then(|u| u.overage_utilization);
         // A mark this head forms carries the upstream's own words for it to the log's row.
         let marked = |(state, cause): (AccountState, StateCause)| {
             (state, cause, text.and_then(error_message))
@@ -3693,7 +3683,11 @@ impl Relay {
             cooldown,
             // The head of a held stream whose first event is the rate limit is its 200 head, from before the refusal,
             // so it names no share of the refusal.
-            refused_share.filter(|_| !rate_limit_event),
+            reading
+                .unified
+                .as_ref()
+                .and_then(|u| u.overage_utilization)
+                .filter(|_| !rate_limit_event),
             mark.map(marked),
             hands_pin.then(|| ctx.selection.pin.clone()).flatten(),
             &ctx.admitted.trace.request_id,
@@ -4127,7 +4121,7 @@ impl Relay {
         trace
             .observed(
                 key,
-                None,
+                capture_hours > 0,
                 None,
                 headers,
                 false,
@@ -4494,9 +4488,11 @@ impl Relay {
     /// Hands the routing task the organization that the head names for the leg's account. The common answer names the
     /// one that the snapshot holds already, so the compare ahead of the send keeps it to one read and no mailbox slot.
     async fn report_organization(&self, account: &AccountRow, head: &ResponseHead) {
+        // The upstream spells the id as a lowercase UUID, as a stored identity does, so the compare with a stored id
+        // is exact.
         let Some(organization) = head
             .get("anthropic-organization-id")
-            .filter(|value| is_organization_id(value))
+            .filter(|value| crate::facts::is_lowercase_uuid(value))
         else {
             return;
         };
@@ -5534,20 +5530,6 @@ fn decode_all(decoder: &mut dyn Decoder, raw: &[u8]) -> Result<Vec<u8>, Transpor
 fn is_event_stream(head: &ResponseHead) -> bool {
     head.get("content-type")
         .is_some_and(|v| starts_with_ignoring_case(v, "text/event-stream"))
-}
-
-/// The form the upstream gives an organization id: lowercase hex digits in groups of 8, 4, 4, 4 and 12 joined by
-/// hyphens, the spelling of a stored identity's id, so the compare with a stored id is exact.
-fn is_organization_id(value: &str) -> bool {
-    let mut groups = value.split('-');
-    [8, 4, 4, 4, 12].into_iter().all(|len| {
-        groups.next().is_some_and(|group| {
-            group.len() == len
-                && group
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
-    }) && groups.next().is_none()
 }
 
 /// Every coded body is decoded for the forward and `content-encoding` dropped, whatever the caller accepts, so the

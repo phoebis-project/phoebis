@@ -346,12 +346,15 @@ pub(crate) fn header_prompt_id(headers: &HeaderMap) -> Option<String> {
         .to_str()
         .ok()?
         .trim();
-    let shaped = value.len() == 36
+    is_lowercase_uuid(value).then(|| value.to_string())
+}
+
+pub(crate) fn is_lowercase_uuid(value: &str) -> bool {
+    value.len() == 36
         && value.bytes().enumerate().all(|(i, b)| match i {
             8 | 13 | 18 | 23 => b == b'-',
             _ => b.is_ascii_hexdigit() && !b.is_ascii_uppercase(),
-        });
-    shaped.then(|| value.to_string())
+        })
 }
 
 /// Bound on `cc_turn_origin`: the client's own token set, never wide enough to carry a separator that could

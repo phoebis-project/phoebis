@@ -28,7 +28,7 @@ use crate::errors::{
     auth_failure, domain_checks_at_cap, feature_account_unavailable, feature_account_unset,
     key_sockets, ledger_behind, sockets_at_cap, Failure, FEATURE_NOT_ALLOWED, UPSTREAM_UNREACHABLE,
 };
-use crate::messages::{new_request_id, Relay};
+use crate::messages::{new_request_id, publish_as, Relay};
 
 use self::cap::DomainCheckCap;
 use self::forward::{forward, keyless, read_body, Call, Ending, Unanswered};
@@ -314,11 +314,7 @@ async fn refusal_under(
         let event = call.ended(end, (relay.clock)());
         // Read without counting: the check that answers `ledger_behind` counted its own reading, and each other
         // refusal answers another code.
-        if relay.ledger_behind(false) {
-            bus.publish(event);
-        } else {
-            bus.publish_fact(event).await;
-        }
+        publish_as(bus.clone(), event, relay.ledger_behind(false)).await;
     }
     answer
 }
