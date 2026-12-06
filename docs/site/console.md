@@ -736,22 +736,23 @@ under its reservation whose sessions are each a Fable session or one that a roun
 `{label} is under its Fable reservation, and no session of another model is there to move.` A member under its
 reservation where each session that a round would walk holds no priced burn runs no round too, and the line reads
 `{label} is under its Fable reservation, and no session with a priced burn is there to move.` Where the route serves the
-burn of one such session in dollars, as it does for a member in overage, the preview cannot read the round: the line
-reads `{label} is under its Fable reservation, and its round cannot be read from the served figures, so the preview
-marks nothing for it.` and marks nothing there. Otherwise the line says nothing of the reservation. A window whose
-utilization reads 100 % or more is spent: the preview reads no round of any kind on it, as the router runs none there,
-and the member is read on its next window. A member whose 5-hour window is under the hold is read on its next window in
-the order, and where its 5-hour projection reads over the ceiling, the line names the round the hold took away:
-`{label}'s 5-hour window is {age} old, under the hold of {hold}, so its round reads the next window.` With the Slow-down
-switch on, where the Stretch (s) field holds a value other than the stored one and a member that holds a slow-down entry
-has that value or less left to the horizon of its 5-hour window, outside the hold, the member reads no 5-hour round. A
-member whose 5-hour window is under the hold reads its next window under an edited value too, and the line then names no
-round that the hold took away. A value above the stored one reads no 5-hour round either for a member whose stored
-stretch figure stands at or under the 5-hour ceiling, and the member is read on its next window. Under each other edited
-value the preview cannot replay the stretch round of such a member, one with a slow-down entry and a 5-hour window
-outside the hold, from the served figures: it lists the member with `{label}'s stretch round under the edited threshold
-cannot be read from the served figures, so the preview marks nothing for it.` and marks nothing there. Such a member
-also leaves the closest window's sentence, the list of members over the ceiling and the reservation line. Where the form
+burn of one such session in dollars, as it does for a member in overage, and that burn is above zero, the preview cannot
+read the round: the line reads `{label} is under its Fable reservation, and its round cannot be read from the served
+figures, so the preview marks nothing for it.` and marks nothing there. A session that burns zero dollars counts as one
+with no priced burn. Otherwise the line says nothing of the reservation. A window whose utilization reads 100 % or more
+is spent: the preview reads no round of any kind on it, as the router runs none there, and the member is read on its
+next window. A member whose 5-hour window is under the hold is read on its next window in the order, and where its
+5-hour projection reads over the ceiling, the line names the round the hold took away: `{label}'s 5-hour window is {age}
+old, under the hold of {hold}, so its round reads the next window.` With the Slow-down switch on, where the Stretch (s)
+field holds a value other than the stored one and a member that holds a slow-down entry has that value or less left to
+the horizon of its 5-hour window, outside the hold, the member reads no 5-hour round. A member whose 5-hour window is
+under the hold reads its next window under an edited value too, and the line then names no round that the hold took
+away. A value above the stored one reads no 5-hour round either for a member whose stored stretch figure stands at or
+under the 5-hour ceiling, and the member is read on its next window. Under each other edited value the preview cannot
+replay the stretch round of such a member, one with a slow-down entry and a 5-hour window that is outside the hold and
+not spent, from the served figures: it lists the member with `{label}'s stretch round under the edited threshold cannot
+be read from the served figures, so the preview marks nothing for it.` and marks nothing there. Such a member also
+leaves the closest window's sentence, the list of members over the ceiling and the reservation line. Where the form
 turns the slow-down on while the saved pool runs none, or the pool is not saved yet, no account serves a stretch figure:
 the preview lists each member whose 5-hour projection reads over the ceiling and whose 5-hour window has more than the
 Stretch (s) value left to its horizon, unless that window is under the hold or spent, with `{label}'s stretch round
@@ -1338,17 +1339,18 @@ Refused header the Dashboard's Refused tile hover. Under the model grouping a re
 groups under "no model", which the Cache by model table leaves out, and a group with no request, as that one, reads a
 muted dash in its Error rate cell, as the head's `{pct}` reads a dash where the range rated no request. A group that
 counts no request leaves the Latency tables and the Cache tab's group tables, but Cache by model keeps a model's row of
-that kind while the row holds cache tokens. The Cost table and the Cost by chart keep such a group only where it still
-holds a cost, as a group of billed keepalive probes alone does, and Traffic keeps it for its Refused column. A request
-the router refused before any account was asked is counted in its group's Refused column and in the "Refusals by code"
-card, a guardrail's block on the Guardrails card's Blocked and "Blocked bytes" as well, and never in the request count,
-the outcome columns, the error rate, the cache figures or the latency. A request whose client left before its answer
-ended counts among its group's requests, and the head's errors, the Error rate column and Errors by code leave it out.
-The bars of Errors by code carry the upstream's own error types beside the router's words. Three of Traffic's cards
-follow fewer controls than the bar holds: Refusals by category follows every control but the Agent and Session filters,
-Migration rewrites the range and the Account filter, its "Held by the slow-down" chart the Pool filter too, and
-Guardrails the range alone. Each names the controls it ignores under its title while one of them is set, the chart under
-its legend line.
+that kind while the row holds cache tokens. The Cost table and the Cost by chart keep such a group where it still holds
+a cost, as a group of billed keepalive probes alone does. The native Cost table and the chart also keep one for which
+the route priced nothing, as it does for a model with no weight that ran as an advisor alone, so that a row names the
+dash of the total. Traffic keeps such a group for its Refused column. A request the router refused before any account
+was asked is counted in its group's Refused column and in the "Refusals by code" card, a guardrail's block on the
+Guardrails card's Blocked and "Blocked bytes" as well, and never in the request count, the outcome columns, the error
+rate, the cache figures or the latency. A request whose client left before its answer ended counts among its group's
+requests, and the head's errors, the Error rate column and Errors by code leave it out. The bars of Errors by code carry
+the upstream's own error types beside the router's words. Three of Traffic's cards follow fewer controls than the bar
+holds: Refusals by category follows every control but the Agent and Session filters, Migration rewrites the range and
+the Account filter, its "Held by the slow-down" chart the Pool filter too, and Guardrails the range alone. Each names
+the controls it ignores under its title while one of them is set, the chart under its legend line.
 
 Burn follows the page's grouping, and "Session (Burn only)" groups it by session while every other section keeps the key
 grouping, since no rollup carries a session. Of the filters, the Account, Key and Pool filters and the user agent groups
