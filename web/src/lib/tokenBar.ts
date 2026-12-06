@@ -30,7 +30,7 @@ export const countsOf = (usage: Pick<Usage, 'cacheRead' | 'cacheWrite1h' | 'cach
 });
 
 /** The fee of the web searches is no token kind, so the dollar columns and the dollar rings name it by this word. */
-export const WEB_SEARCH_WORD = 'Web search';
+const WEB_SEARCH_WORD = 'Web search';
 export const partsOf = (cost: CostSplit) => ({ ...countsOf(cost), webSearch: cost.webSearch });
 /** The dollar table's sort ids, which a saved address names, so each keeps its spelling. */
 const DOLLAR_IDS: Record<TokenSegment['key'], string> = { cacheRead: 'cache_read', cacheWrite1h: 'cache_write_1h', cacheWrite5m: 'cache_write_5m', plainOutput: 'output', thinking: 'thinking', uncachedInput: 'input' };
