@@ -777,8 +777,11 @@ pub(crate) struct Checkin {
 }
 
 impl Checkin {
-    pub(crate) fn put(self, conn: Conn) {
-        self.pool.checkin(self.key, conn);
+    /// Hands the connection back where the reader gives it up, and otherwise drops it, which closes it.
+    pub(crate) fn put(self, reader: BodyReader<Conn>) {
+        if let Some(conn) = reader.into_inner() {
+            self.pool.checkin(self.key, conn);
+        }
     }
 }
 
@@ -786,12 +789,12 @@ impl Checkin {
 pub(crate) struct Relayed {
     /// Canceled when the account this body belongs to is disconnected or deleted.
     pub cancel: CancellationToken,
-    pub checkin: Checkin,
+    /// The pool a cleanly ended body hands its connection back to, `None` where the connection closes with the body.
+    pub checkin: Option<Checkin>,
     pub decoder: Option<Box<dyn Decoder>>,
     /// The response's in-flight counts, released when this body ends.
     pub guards: Guards,
     pub idle_timeout: Duration,
-    pub keep_alive: bool,
     /// Body bytes already read, which go out ahead of anything the reader still produces.
     pub prefix: Bytes,
     pub publish: Option<Publish>,
@@ -810,7 +813,6 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
             mut decoder,
             mut guards,
             idle_timeout,
-            keep_alive,
             prefix,
             mut publish,
             mut reader,
@@ -898,10 +900,8 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
             // Checking in before the sender drops is what makes the connection available again by the time the
             // caller sees the end of the body, which is the only ordering a sequential caller can observe.
             BodyEnd::Complete => {
-                if keep_alive {
-                    if let Some(conn) = reader.into_inner() {
-                        checkin.put(conn);
-                    }
+                if let Some(checkin) = checkin {
+                    checkin.put(reader);
                 }
             }
         }

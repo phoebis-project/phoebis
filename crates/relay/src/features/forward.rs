@@ -428,23 +428,23 @@ async fn pooled(
 pub(super) fn answered(
     head: ResponseHead,
     body: BodyReader<Conn>,
-    mut kept: Option<Checkin>,
+    kept: Option<Checkin>,
     deadline: Option<Instant>,
     mut ending: Ending,
     tee: Option<Tee>,
 ) -> Response {
     ending.went_back(head.status);
-    let mut body = Some(body);
-    if let Framing::ContentLength(0) = framing(&head) {
+    let (reader, kept) = if let Framing::ContentLength(0) = framing(&head) {
         ending.end(FeatureOutcome::Forwarded);
         // The connection goes back at once, since the server drops the body of a 204 or a 304 unpolled.
-        if let (Some(checkin), Some(conn)) =
-            (kept.take(), body.take().and_then(BodyReader::into_inner))
-        {
-            checkin.put(conn);
+        if let Some(checkin) = kept {
+            checkin.put(body);
         }
-    }
-    let state = Some((body, kept, ending, tee));
+        (None, None)
+    } else {
+        (Some(body), kept)
+    };
+    let state = Some((reader, kept, ending, tee));
     let pieces = futures::stream::unfold(state, move |state| async move {
         let (mut reader, kept, mut ending, mut tee) = state?;
         let read = match (reader.as_mut(), deadline) {
@@ -464,9 +464,8 @@ pub(super) fn answered(
                 Some((Ok(piece), Some((reader, kept, ending, tee))))
             }
             Ok(None) => {
-                if let (Some(checkin), Some(conn)) = (kept, reader.and_then(BodyReader::into_inner))
-                {
-                    checkin.put(conn);
+                if let (Some(checkin), Some(reader)) = (kept, reader) {
+                    checkin.put(reader);
                 }
                 if let Some(tee) = tee {
                     tee.end();

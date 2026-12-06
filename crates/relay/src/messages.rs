@@ -3214,6 +3214,7 @@ impl Relay {
         let observed_at = reading.date.unwrap_or(head_at);
         let framing = framing(&head);
         let reusable = keep_alive(&head, &framing);
+        let kept = reusable.then_some(checkin);
         let mut reader = BodyReader::new(conn, leftover, framing);
         let mut outcome = ctx.outcome(head.status);
         outcome.head_at = Some(head_at);
@@ -3247,10 +3248,8 @@ impl Relay {
             };
             match drained {
                 Ok(Drained::Complete(buffered)) => {
-                    if reusable {
-                        if let Some(conn) = reader.into_inner() {
-                            checkin.clone().put(conn);
-                        }
+                    if let Some(checkin) = &kept {
+                        checkin.clone().put(reader);
                     }
                     (Some(buffered), None, false)
                 }
@@ -3650,12 +3649,11 @@ impl Relay {
                         self.stream(Forward {
                             affinity,
                             cancel: ctx.cancel.clone(),
-                            checkin,
+                            checkin: kept,
                             guards,
                             head: &head,
                             held,
                             incarnation: ctx.account.incarnation,
-                            keep_alive: reusable,
                             on_error,
                             on_message_id,
                             outcome,
@@ -3723,12 +3721,11 @@ impl Relay {
                 self.stream(Forward {
                     affinity: None,
                     cancel: ctx.cancel.clone(),
-                    checkin,
+                    checkin: None,
                     guards,
                     head: &head,
                     held: Some(held.inspect),
                     incarnation: ctx.account.incarnation,
-                    keep_alive: false,
                     on_error: None,
                     on_message_id: None,
                     outcome,
@@ -3784,12 +3781,11 @@ impl Relay {
             self.stream(Forward {
                 affinity: None,
                 cancel: ctx.cancel.clone(),
-                checkin,
+                checkin: kept,
                 guards,
                 head: &head,
                 held: None,
                 incarnation: ctx.account.incarnation,
-                keep_alive: reusable,
                 on_error: None,
                 on_message_id: None,
                 outcome,
@@ -4584,7 +4580,6 @@ impl Relay {
             head,
             held,
             incarnation,
-            keep_alive,
             on_error,
             on_message_id,
             outcome,
@@ -4693,7 +4688,6 @@ impl Relay {
                 decoder,
                 guards,
                 idle_timeout: self.limits.idle_timeout,
-                keep_alive,
                 prefix,
                 publish,
                 reader,
@@ -4824,7 +4818,8 @@ struct Forward<'a> {
     /// The conversation report a committed answer sends, beside the renewal; `None` for a rejection.
     affinity: Option<AffinityFacts>,
     cancel: CancellationToken,
-    checkin: Checkin,
+    /// The pool a cleanly ended body hands its connection back to, `None` where the connection closes with the body.
+    checkin: Option<Checkin>,
     /// The response's in-flight counts, which ride the body to its end.
     guards: Guards,
     head: &'a ResponseHead,
@@ -4832,7 +4827,6 @@ struct Forward<'a> {
     held: Option<Inspect>,
     /// The serving account's incarnation, which a refusal's fallback credit token is recorded under.
     incarnation: u64,
-    keep_alive: bool,
     /// Set for a committed stream, which is watched for a rate-limit error arriving after the commit.
     on_error: Option<OnError>,
     on_message_id: Option<OnMessageId>,
