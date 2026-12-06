@@ -938,6 +938,7 @@ pub(crate) fn uuid_v4() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Barrier};
     use std::time::Duration;
@@ -1029,6 +1030,13 @@ mod tests {
 
     fn key(session: &str) -> MemoryKey {
         MemoryKey::for_session("k", 1, session, "main")
+    }
+
+    fn unsaved_keys(mem: &SessionMemory, now: i64) -> HashSet<MemoryKey> {
+        mem.snapshot_dirty(now)
+            .into_iter()
+            .map(|(k, _, _)| k)
+            .collect()
     }
 
     fn row(incarnation: u64, revision: u64) -> AccountRow {
@@ -1211,12 +1219,8 @@ mod tests {
         let (a, b) = (key("a"), key("b"));
         mem.record_request_id(&a, "acct", "req_a", 1_000).await;
         mem.touch(&b, None, 2_000);
-        let keys: std::collections::HashSet<MemoryKey> = mem
-            .snapshot_dirty(2_000)
-            .into_iter()
-            .map(|(k, _, _)| k)
-            .collect();
-        assert_eq!(keys, std::collections::HashSet::from([a, b]));
+        let keys = unsaved_keys(&mem, 2_000);
+        assert_eq!(keys, HashSet::from([a, b]));
     }
 
     #[tokio::test]
@@ -1234,14 +1238,10 @@ mod tests {
         mem.record_request_id(&c, "acct", "req_c", 3_000).await; // evicts a into the overlay
         mem.record_request_id(&d, "acct", "req_d", 4_000).await; // evicts b into the overlay
         mem.record_request_id(&e, "acct", "req_e", 5_000).await; // evicts c. The overlay is full, a is dropped
-        let unsaved: std::collections::HashSet<MemoryKey> = mem
-            .snapshot_dirty(5_000)
-            .into_iter()
-            .map(|(k, _, _)| k)
-            .collect();
+        let unsaved = unsaved_keys(&mem, 5_000);
         assert_eq!(
             unsaved,
-            std::collections::HashSet::from([b, c, d, e]),
+            HashSet::from([b, c, d, e]),
             "beside the map's d and e the overlay holds b and c: it never grows past the cap while the store \
              is failing, and the oldest last_seen left first"
         );
@@ -1299,11 +1299,7 @@ mod tests {
                                                                  // Captured before the barrier releases: the parked save thread waits on `gate` for a second party
                                                                  // that must arrive whether or not the assertion below holds, or the runtime's drop hangs forever
                                                                  // joining a blocking thread nothing would release.
-        let unsaved: std::collections::HashSet<MemoryKey> = mem
-            .snapshot_dirty(4_000)
-            .into_iter()
-            .map(|(k, _, _)| k)
-            .collect();
+        let unsaved = unsaved_keys(&mem, 4_000);
         let dropped = mem.inner.lock().unwrap().dropped_pending;
         tokio::task::spawn_blocking(move || gate.wait())
             .await
@@ -1314,7 +1310,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             unsaved,
-            std::collections::HashSet::from([c, d]),
+            HashSet::from([c, d]),
             "beside the map's d the overlay holds c alone: it never grows past the cap while a save hangs"
         );
         assert_eq!(dropped, 2);
@@ -1336,14 +1332,10 @@ mod tests {
         );
         // Taken inside a's retention, so the snapshot retires nothing itself and lists a only if the restore left it
         // in the overlay.
-        let unsaved: std::collections::HashSet<MemoryKey> = mem
-            .snapshot_dirty(1_000)
-            .into_iter()
-            .map(|(k, _, _)| k)
-            .collect();
+        let unsaved = unsaved_keys(&mem, 1_000);
         assert_eq!(
             unsaved,
-            std::collections::HashSet::from([b]),
+            HashSet::from([b]),
             "the expired record left the overlay"
         );
         assert_eq!(mem.inner.lock().unwrap().expired_unsaved, 1);
