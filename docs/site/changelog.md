@@ -412,7 +412,7 @@ the only way back to 0.1.0.
 - A pool warning's link stands in its sentence with no gap ahead of the period.
 - A failed call's toast draws above an open dialog.
 - The definitions of `PLAN`, `PRIVATE_HOSTS` and `SETUP` on the Settings view's client configuration card quote the
-  values that they hold.
+  values that the terms hold.
 - A reset dialog on the Quota view that opens on its confirmation announces to a screen reader that the reset has
   nothing to clear yet.
 - The Features selects of the key dialog and the pool dialog name a stored account as waiting until the account list
