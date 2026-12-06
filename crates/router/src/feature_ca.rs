@@ -429,6 +429,14 @@ fn tagged(der: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
         .map(|(_, contents, rest)| (contents, rest))
 }
 
+/// A BOOLEAN at the head of `der` and the bytes behind it. DER leaves a false one out, so an absent one reads false.
+fn flag(der: &[u8]) -> (bool, &[u8]) {
+    match tagged(der, BOOLEAN) {
+        Some((value, rest)) => (value == [0xff], rest),
+        None => (false, der),
+    }
+}
+
 /// The critical flag and the value of the extension `id` in the certificate `der`, `None` for a certificate without it
 /// or with a length the walk cannot follow. BoringSSL's binding offers no read of the name constraint, so the walk
 /// reads the certificate's encoding, and the basic constraints and the key usage take the same walk, so one reader
@@ -455,21 +463,15 @@ fn extension<'a>(der: &'a [u8], id: &[u8]) -> Option<(bool, &'a [u8])> {
         if found != id {
             continue;
         }
-        // DER leaves the flag out where it is false.
-        let (critical, entry) = match tagged(entry, BOOLEAN) {
-            Some((flag, entry)) => (flag == [0xff], entry),
-            None => (false, entry),
-        };
+        let (critical, entry) = flag(entry);
         return tagged(entry, OCTET_STRING).map(|(value, _)| (critical, value));
     }
     None
 }
 
-/// Whether the basic constraints `value` set the CA flag, which DER leaves out where it is false.
+/// Whether the basic constraints `value` set the CA flag.
 fn marks_ca(value: &[u8]) -> bool {
-    tagged(value, SEQUENCE)
-        .and_then(|(constraints, _)| tagged(constraints, BOOLEAN))
-        .is_some_and(|(flag, _)| flag == [0xff])
+    tagged(value, SEQUENCE).is_some_and(|(constraints, _)| flag(constraints).0)
 }
 
 /// Whether the key usage `value` holds certificate signing: bit 5 of the bit string, counted from the high bit of the

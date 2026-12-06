@@ -608,16 +608,16 @@ fn check_shape(config: &Config) -> Result<(), ConfigError> {
     // Each listener the start binds, the metrics listener at its default where the file names none. Port 0 takes a
     // free port at each bind, so two such listeners never meet.
     let listeners: Vec<(&'static str, SocketAddr)> = [
-        ("admin.listen", Some(config.admin.listen)),
-        (
-            "features.listen",
-            config.features.as_ref().map(|features| features.listen),
-        ),
-        ("proxy.listen", Some(config.proxy.listen)),
-        ("stats.metrics_listen", Some(config.stats.metrics_listen)),
+        Some(("admin.listen", config.admin.listen)),
+        config
+            .features
+            .as_ref()
+            .map(|features| ("features.listen", features.listen)),
+        Some(("proxy.listen", config.proxy.listen)),
+        Some(("stats.metrics_listen", config.stats.metrics_listen)),
     ]
     .into_iter()
-    .filter_map(|(key, address)| address.map(|address| (key, address)))
+    .flatten()
     .filter(|(_, address)| address.port() != 0)
     .collect();
     for (at, &(first, address)) in listeners.iter().enumerate() {
