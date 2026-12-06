@@ -427,34 +427,23 @@ export interface SessionRequests {
  * so that count is the walk's bound, and the cut keeps the newest rows. A walk that meets no held row within `maxPages`
  * answers its own pages as a partial log.
  */
-export async function loadSessionRequests(load: (cursor: string | undefined) => Promise<RequestPage>, maxPages: number, held?: SessionRequests): Promise<SessionRequests> {
-  if (held !== undefined) {
-    const heldIds = new Set(held.requests.map((r) => r.id));
-    const fresh: RequestLog[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < maxPages; page += 1) {
-      const answer = await load(cursor);
-      fresh.push(...answer.requests);
-      // A page that reaches a held row, or the log's end, closes the gap between the new rows and the held ones.
-      if (answer.nextCursor === null || answer.requests.some((r) => heldIds.has(r.id))) {
-        const answered = new Set(fresh.map((r) => r.id));
-        const merged = [...fresh, ...held.requests.filter((r) => !answered.has(r.id))];
-        return { partial: held.partial, requests: held.partial ? merged.slice(0, held.requests.length) : merged };
-      }
-      cursor = answer.nextCursor;
-    }
-    // The walk met no held row within its bound, so its pages are the newest rows, as a fresh walk reads them.
-    return { partial: true, requests: fresh };
-  }
-  const requests: RequestLog[] = [];
+export async function loadSessionRequests(load: (cursor: string | undefined) => Promise<RequestPage>, maxPages: number, held: SessionRequests = { partial: false, requests: [] }): Promise<SessionRequests> {
+  const heldIds = new Set(held.requests.map((r) => r.id));
+  const fresh: RequestLog[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < maxPages; page += 1) {
     const answer = await load(cursor);
-    requests.push(...answer.requests);
-    if (answer.nextCursor === null) return { partial: false, requests };
+    fresh.push(...answer.requests);
+    // A page that reaches a held row, or the log's end, closes the gap between the new rows and the held ones.
+    if (answer.nextCursor === null || answer.requests.some((r) => heldIds.has(r.id))) {
+      const answered = new Set(fresh.map((r) => r.id));
+      const merged = [...fresh, ...held.requests.filter((r) => !answered.has(r.id))];
+      return { partial: held.partial, requests: held.partial ? merged.slice(0, held.requests.length) : merged };
+    }
     cursor = answer.nextCursor;
   }
-  return { partial: true, requests };
+  // The walk met no held row within its bound, so its pages are the newest rows, as a fresh walk reads them.
+  return { partial: true, requests: fresh };
 }
 
 /** Figures summed with a null on either side reading null, so no partial sum reads as the whole. */

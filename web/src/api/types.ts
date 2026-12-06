@@ -2327,13 +2327,9 @@ export interface SessionAgentFacts {
 }
 
 /**
- * On a row with no pin, `burnAt`, `moveCost` and `moveSize` read null. `moveCost` reads null too on a move that
- * nothing prices, as for a model with no weight, for a pin with no prompt size whose move drops no priced thinking
- * and for a move that drops priced thinking where the cost model's cache writes weigh nothing. It also reads null on
- * a pin that no round can move: one with no destination, one whose pool left the registry, one that holds account
- * state and one that a reservation's round marked, while each other account stands under its own reservation. A
- * `moveCost` of 0 is a move whose destination holds the whole rewrite and that drops no priced thinking. The row's
- * `moveSize` is the rewrite at the pin's destination plus the dropped thinking at the output's weight.
+ * On a row with no pin, `burnAt`, `moveCost` and `moveSize` read null. For the other cases where `moveCost` reads null
+ * and for what a `moveCost` of 0 means, see `MoveFigures.moveCost`. The row's `moveSize` is the rewrite at the pin's
+ * destination plus the dropped thinking at the output's weight.
  */
 export interface Session extends BurnFigures, MoveFigures {
   /** Whether the pin holds state on its account, such as a file, a container or a skill, so that the router keeps it

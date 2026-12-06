@@ -192,11 +192,17 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
   }
   if (response.status === 204) return undefined as T;
   let parsed: unknown = null;
-  let unparsed = false;
   try {
     if (text) parsed = JSON.parse(text);
   } catch {
-    unparsed = true;
+    if (response.ok) {
+      // A front ahead of the router can answer 2xx with a page of its own. That is no answer of the router, so it fails
+      // as one that never answered, with status 0, and the login's outage card, which draws the status, meets no 2xx.
+      // The notice draws the route beside the report's message, and a page draws the error's message on its own.
+      const answered = `answered ${response.status} with a body that is no JSON`;
+      if (!silent) reportFailure({ message: answered, path, status: 0 });
+      throw new ApiError(0, `${method} ${path} ${answered}`, null, path);
+    }
   }
   if (!response.ok) {
     const answered = parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string' ? (parsed as { error: string }).error : null;
@@ -215,14 +221,6 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
       else if (response.status !== 404 && !silent) reportFailure({ message: answered, path, status: response.status });
     }
     throw new ApiError(response.status, message, response.headers.get('x-phoebis-error-code'), path);
-  }
-  if (unparsed) {
-    // A front ahead of the router can answer 2xx with a page of its own. That is no answer of the router, so it fails
-    // as one that never answered, with status 0, and the login's outage card, which draws the status, meets no 2xx.
-    // The notice draws the route beside the report's message, and a page draws the error's message on its own.
-    const answered = `answered ${response.status} with a body that is no JSON`;
-    if (!silent) reportFailure({ message: answered, path, status: 0 });
-    throw new ApiError(0, `${method} ${path} ${answered}`, null, path);
   }
   return parsed as T;
 }
