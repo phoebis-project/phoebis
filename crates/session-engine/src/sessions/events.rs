@@ -139,6 +139,10 @@ enum EventKind {
 /// The members every report carries. Each other key of a body, a null one too, is a member that the body names.
 const COMMON_MEMBERS: [&str; 5] = ["event", "instance_id", "protocol", "sequence", "session_id"];
 
+// The words of the two events that create an agent's record, which the ledger's registration event carries too.
+pub(crate) const AGENT_START: &str = "agent_start";
+pub(crate) const SESSION_START: &str = "session_start";
+
 /// The members each event takes beyond the five every report carries, each with whether it is required. A
 /// member on an event that does not take it is refused rather than ignored, so a report the mod got wrong never
 /// reads as one it got right.
@@ -162,7 +166,7 @@ fn members(event: &str) -> Option<(EventKind, &'static [(&'static str, bool)])> 
                 ("request_generation", false),
             ],
         ),
-        "agent_start" => (
+        AGENT_START => (
             EventKind::AgentStart,
             &[("agent_id", true), ("request_generation", false)],
         ),
@@ -179,7 +183,7 @@ fn members(event: &str) -> Option<(EventKind, &'static [(&'static str, bool)])> 
                 ("title", false),
             ],
         ),
-        "session_start" => (
+        SESSION_START => (
             EventKind::SessionStart,
             &[
                 ("cache_warming", true),

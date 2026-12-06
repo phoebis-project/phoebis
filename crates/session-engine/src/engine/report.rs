@@ -12,17 +12,18 @@ use crate::engine::persist::persist_key_of;
 use crate::engine::{Engine, Inner};
 use crate::sessions::events::{
     err, left_out, Ack, AgentStartKind, EventError, EventReport, MainStart, Reported, StartKind,
+    AGENT_START, SESSION_START,
 };
 use crate::sessions::state::{agent_ref, AgentState, SessionKey, AGENT_HELD, MAIN_AGENT};
 use crate::warming::causes::{Reason, Wasted};
 
 /// An accepted report's answer, with whether the report asks for a save at once: it filed a set of facts or the leave
-/// of a kind, or it turned the session's cache warming off. `registered` names the agent whose record the report
-/// created, with the report's event word, for the ledger's event that the handler sends once the lock is released.
+/// of a kind, or it turned the session's cache warming off. `registered` marks a report that created an agent's
+/// record, for the ledger's event that the handler sends once the lock is released.
 pub(crate) struct Applied {
     pub ack: Ack,
     pub asks_save: bool,
-    pub registered: Option<(String, &'static str)>,
+    pub registered: bool,
 }
 
 impl Engine {
@@ -53,7 +54,7 @@ impl Engine {
                 return Err(err("quiesced", 503));
             }
             inner.sweep(now);
-            inner.apply(key_id, key_generation, report, now, &snapshot)
+            inner.apply(key_id, key_generation, &report, now, &snapshot)
         };
         // Told after the lock, which the router's mailbox must never hold up. A full mailbox drops the end, and the
         // pin reads live until its next request or its idle expiry.
@@ -74,7 +75,12 @@ impl Engine {
         }
         self.flush();
         let applied = acked?;
-        if let Some((agent_id, event)) = &applied.registered {
+        if applied.registered {
+            let agent_id = report.event.agent_id().unwrap_or(MAIN_AGENT);
+            let event = match report.event {
+                Reported::SessionStart { .. } => SESSION_START,
+                _ => AGENT_START,
+            };
             self.parts
                 .ledger
                 .record(agent_registered(key_id, &session_id, agent_id, now, event));
@@ -92,14 +98,14 @@ impl Inner {
         &mut self,
         key_id: &str,
         key_generation: i64,
-        report: EventReport,
+        report: &EventReport,
         now: i64,
         snapshot: &RegistrySnapshot,
     ) -> Result<Applied, EventError> {
         let key: SessionKey = (key_id.to_string(), report.session_id.clone());
         // A start registers the session every other report is checked against, so it takes none of the checks.
         if !matches!(report.event, Reported::SessionStart { .. }) {
-            self.sessions.check(&key, key_generation, &report)?;
+            self.sessions.check(&key, key_generation, report)?;
         }
         let agent_id = report.event.agent_id().unwrap_or(MAIN_AGENT).to_string();
         // Both `session_start` paths in `start`, the same-instance re-adoption and the new registration, set the
@@ -107,7 +113,7 @@ impl Inner {
         // `agent_start` and `state` report the agent, not the companion's own liveness, so they leave it alone.
         let renews_lease = report.event == Reported::Heartbeat;
         let mut filed_facts = false;
-        let mut registered = None;
+        let mut registered = false;
         match &report.event {
             Reported::SessionStart {
                 cache_warming,
@@ -117,7 +123,7 @@ impl Inner {
                 return self.start(
                     key,
                     key_generation,
-                    &report,
+                    report,
                     *cache_warming,
                     previous_instance_id.as_deref(),
                     reported_facts,
@@ -163,7 +169,7 @@ impl Inner {
                 return Ok(Applied {
                     ack: self.sessions.acknowledge(&key, None),
                     asks_save: false,
-                    registered: None,
+                    registered: false,
                 });
             }
             Reported::AgentStart {
@@ -181,7 +187,7 @@ impl Inner {
                 AgentStartKind::New => {
                     self.sessions.add_agent(&key, &agent_id, now);
                     self.warm(|w, s| w.admit(s, &key, &agent_id, now));
-                    registered = Some((agent_id.clone(), "agent_start"));
+                    registered = true;
                 }
             },
             Reported::Activity {
@@ -328,7 +334,7 @@ impl Inner {
                 .start_check(&key, key_generation, report, previous_instance_id)?;
         if kind == StartKind::SameInstance {
             let started = self.sessions.readopt(&key, report, cache_warming, now);
-            let mut registered = None;
+            let mut registered = false;
             match started.main {
                 MainStart::Revived => {
                     // The resume moves the idle window's start on purpose, so the floor the release left goes.
@@ -337,7 +343,7 @@ impl Inner {
                 }
                 MainStart::New => {
                     self.warm(|w, s| w.admit(s, &key, MAIN_AGENT, now));
-                    registered = Some((MAIN_AGENT.to_string(), "session_start"));
+                    registered = true;
                 }
                 MainStart::Kept => {}
             }
@@ -391,7 +397,7 @@ impl Inner {
         Ok(Applied {
             ack: self.sessions.acknowledge_start(&key),
             asks_save: true,
-            registered: Some((MAIN_AGENT.to_string(), "session_start")),
+            registered: true,
         })
     }
 }

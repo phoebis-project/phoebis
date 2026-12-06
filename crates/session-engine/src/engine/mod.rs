@@ -709,8 +709,8 @@ impl Engine {
 
     fn on_complete(&self, complete: RequestComplete) {
         let now = self.now();
-        let mut guard = self.lock();
-        let inner = &mut *guard;
+        let mut inner = self.lock();
+        let inner = &mut *inner;
         if !inner.warming.compaction_open(&complete.request_id) {
             if let Some(mark) = inner.warming.take_chain_mark(&complete.request_id) {
                 self.read_chain_mark(inner, mark, &complete, now);
@@ -725,7 +725,7 @@ impl Engine {
                 inner.warm_with(|w, s| w.on_complete(s, &key, &agent_id, &complete, now))
             }
         };
-        self.book_credit(guard, credit, &complete);
+        self.book_credit(inner, credit, &complete);
     }
 
     /// The chain watch: a marked request whose completion read the cache at or above `CHAIN_CONTRADICTION_COVERAGE` of
@@ -771,13 +771,8 @@ impl Engine {
         }
     }
 
-    /// Prices the credit a completion earned and queues it for the save that drops its probe, then releases the lock.
-    fn book_credit(
-        &self,
-        mut inner: std::sync::MutexGuard<'_, Inner>,
-        credit: Option<Credit>,
-        complete: &RequestComplete,
-    ) {
+    /// Prices the credit a completion earned and queues it for the save that drops its probe.
+    fn book_credit(&self, inner: &mut Inner, credit: Option<Credit>, complete: &RequestComplete) {
         let Some(credit) = credit else {
             return;
         };
@@ -1119,7 +1114,8 @@ impl Engine {
     }
 
     /// A probe's result, which its worker hands in under the lock. The quiesce is read under the same hold, so a result
-    /// that lands behind it changes no recipe the last save carries.
+    /// that lands behind it changes no recipe the last save carries. It answers whether the result was applied, so
+    /// the job's guard clears the agent's in-flight flag where it was not.
     pub(crate) fn apply_probe(
         &self,
         job: &ProbeJob,
@@ -1127,20 +1123,14 @@ impl Engine {
         record: &ProbeRecord,
         covered_unit: Option<SavingsUnit>,
         now: i64,
-    ) {
+    ) -> bool {
         let mut inner = self.lock();
         let inner = &mut *inner;
-        // A restart clears every recipe at once and wastes none of them, so the probe settles under no label.
         if inner.closed {
-            inner.warming.release_probe_slot(
-                &inner.sessions,
-                &job.key,
-                &job.agent_id,
-                job.incarnation,
-            );
-            return;
+            return false;
         }
         inner.warm(|w, s| w.apply_probe(s, job, exchange, record, covered_unit, now));
+        true
     }
 }
 

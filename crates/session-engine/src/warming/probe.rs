@@ -254,6 +254,8 @@ impl Inner {
         answer_applied: bool,
     ) {
         self.warming.running -= 1;
+        // A closed engine applies no answer: a restart clears every recipe at once and wastes none of them, so the
+        // probe settles under no label.
         if !answer_applied {
             self.warming
                 .release_probe_slot(&self.sessions, key, agent_id, incarnation);
@@ -380,10 +382,9 @@ pub(crate) async fn run_job(
         at,
     );
     let covered_unit = funding.kind.map(|_| unit);
-    engine.apply_probe(&job, exchange, &record, covered_unit, now);
     // Behind the fenced half the flag is clear, and a later probe of the same agent may hold it, so the guard gives the
     // worker back alone.
-    guard.answer_applied = true;
+    guard.answer_applied = engine.apply_probe(&job, exchange, &record, covered_unit, now);
     // Read off the answer rather than off what the fenced half did with it, so a probe whose recipe moved on while it
     // was in flight, or paused on its answer, still counts as the upstream served it.
     let cache_read = covers(&record.charge.usage, job.expected);
