@@ -1090,10 +1090,10 @@ mod tests {
         })
     }
 
-    /// A job that ended ahead of the fenced half, on an unwind, leaves its agent's flag to the give-back.
-    #[test]
-    fn a_give_back_with_no_applied_answer_returns_the_worker_and_clears_the_agents_flag() {
+    /// `one_agent_inner` with main's observation on `job_on`'s recipe, and the holder that `job_on` names.
+    fn armed_one_agent_inner() -> (Inner, SessionKey, Holder) {
         let (mut inner, key) = one_agent_inner();
+        let job = job_on(&key);
         warming_mut(&mut inner.warming.agents, &key, "main")
             .expect(AGENT_HELD)
             .current = Some(Observation {
@@ -1101,7 +1101,7 @@ mod tests {
             attempt: 1,
             started: 0,
             received_at: 0,
-            recipe: job_on(&key).recipe,
+            recipe: job.recipe,
             ready: true,
             expected: 0,
             ttl_ms: 0,
@@ -1111,10 +1111,13 @@ mod tests {
             funding: AttemptFunding::default(),
             client: RowClient::default(),
         });
-        let holder = Holder {
-            account_id: "a".into(),
-            incarnation: 1,
-        };
+        (inner, key, job.holder)
+    }
+
+    /// A job that ended ahead of the fenced half, on an unwind, leaves its agent's flag to the give-back.
+    #[test]
+    fn a_give_back_with_no_applied_answer_returns_the_worker_and_clears_the_agents_flag() {
+        let (mut inner, key, holder) = armed_one_agent_inner();
         let (changes, job) =
             inner
                 .warming
@@ -1134,28 +1137,7 @@ mod tests {
     /// can hold the flag by the time the first job gives its worker back.
     #[test]
     fn a_give_back_behind_an_applied_answer_returns_the_worker_and_leaves_a_later_probes_flag() {
-        let (mut inner, key) = one_agent_inner();
-        warming_mut(&mut inner.warming.agents, &key, "main")
-            .expect(AGENT_HELD)
-            .current = Some(Observation {
-            id: "o".into(),
-            attempt: 1,
-            started: 0,
-            received_at: 0,
-            recipe: job_on(&key).recipe,
-            ready: true,
-            expected: 0,
-            ttl_ms: 0,
-            prior: None,
-            poisoned: false,
-            dispatched_ms: None,
-            funding: AttemptFunding::default(),
-            client: RowClient::default(),
-        });
-        let holder = Holder {
-            account_id: "a".into(),
-            incarnation: 1,
-        };
+        let (mut inner, key, holder) = armed_one_agent_inner();
         let (changes, first) =
             inner
                 .warming

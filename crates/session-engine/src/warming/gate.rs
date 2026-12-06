@@ -399,16 +399,9 @@ mod tests {
 
     /// The gate's answer for `main` holding a recipe of that speed answered on `account`, with no pin in the view.
     fn gated_at(view: &RouterView, account: &str, fast: bool) -> Option<Gate> {
-        let agent = Agent::new("main", "k", 1, 0);
-        let mut warming = AgentWarming::new(0, KeepaliveTiming::default());
-        warming.holder = Some(holder(account, 1));
-        warming.canonical_model = "claude-opus-5-5".into();
+        let mut warming = holding(Some(holder(account, 1)));
         warming.current = Some(observation(fast));
-        refresh_policy(view, &agent, &mut warming)
-            .and_then(|(pool, policy, _)| {
-                gate(view, &agent, &warming, false, "s", pool, policy, None, 0).map_err(Gate::Hold)
-            })
-            .err()
+        gate_of(view, &mut warming).err()
     }
 
     /// A recipe's ceilings read the price set its prompt selects, its length the tokens the cache evidence counted: the
@@ -632,11 +625,11 @@ revisions:
         );
     }
 
-    /// `view` with main's pin on `o` and `o`'s 7-day window listed as spent until `reset`.
-    fn week_spent(view: RouterView, reset: Option<i64>) -> RouterView {
+    /// `view` with main's pin on `pin` and `o`'s `window` listed as spent until `reset`.
+    fn spent_on(view: RouterView, pin: &str, window: &str, reset: Option<i64>) -> RouterView {
         RouterView {
-            pins: pinned_on("o", 1).pins,
-            spent_windows: vec![("o".to_string(), "seven_day".to_string(), reset)],
+            pins: pinned_on(pin, 1).pins,
+            spent_windows: vec![("o".to_string(), window.to_string(), reset)],
             ..view
         }
     }
@@ -646,20 +639,20 @@ revisions:
     ) {
         let end = 1_800_000;
         let on_o = || holding(Some(holder("o", 1)));
-        let listed = |window: &str, pin: &str| RouterView {
-            spent_windows: vec![("o".to_string(), window.to_string(), Some(end + 1))],
-            ..pinned_on(pin, 1)
-        };
         assert_eq!(
             (
                 gate_until(
-                    &week_spent(pool_view(false), Some(end + 1)),
+                    &spent_on(pool_view(false), "o", "seven_day", Some(end + 1)),
                     &mut on_o(),
                     Some(end)
                 ),
-                gate_until(&listed("seven_day_fable", "o"), &mut on_o(), Some(end)),
                 gate_until(
-                    &listed("seven_day", "a"),
+                    &spent_on(pool_view(false), "o", "seven_day_fable", Some(end + 1)),
+                    &mut on_o(),
+                    Some(end)
+                ),
+                gate_until(
+                    &spent_on(pool_view(false), "a", "seven_day", Some(end + 1)),
                     &mut holding(Some(holder("a", 1))),
                     Some(end)
                 )
@@ -680,7 +673,7 @@ revisions:
         fast.current = Some(observation(true));
         assert_eq!(
             gate_until(
-                &week_spent(pool_view(false), Some(end + 1)),
+                &spent_on(pool_view(false), "o", "seven_day", Some(end + 1)),
                 &mut fast,
                 Some(end)
             ),
@@ -701,7 +694,7 @@ revisions:
         });
         assert_eq!(
             gate_until(
-                &week_spent(spent_rule_off, Some(end + 1)),
+                &spent_on(spent_rule_off, "o", "seven_day", Some(end + 1)),
                 &mut holding(Some(holder("o", 1))),
                 Some(end)
             ),
@@ -715,9 +708,13 @@ revisions:
         let on_o = || holding(Some(holder("o", 1)));
         assert_eq!(
             (
-                gate_until(&week_spent(pool_view(false), None), &mut on_o(), None),
                 gate_until(
-                    &week_spent(pool_view(false), Some(1_800_001)),
+                    &spent_on(pool_view(false), "o", "seven_day", None),
+                    &mut on_o(),
+                    None
+                ),
+                gate_until(
+                    &spent_on(pool_view(false), "o", "seven_day", Some(1_800_001)),
                     &mut on_o(),
                     None
                 )

@@ -387,11 +387,7 @@ mod tests {
                 account,
                 "claude-sonnet-5",
                 "probe",
-                &RowClient {
-                    client: None,
-                    user_agent: None,
-                    ..Default::default()
-                },
+                &RowClient::default(),
                 false,
                 AttemptFunding::default(),
             )
