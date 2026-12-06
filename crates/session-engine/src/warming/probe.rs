@@ -254,8 +254,8 @@ impl Inner {
         answer_applied: bool,
     ) {
         self.warming.running -= 1;
-        // A closed engine applies no answer: a restart clears every recipe at once and wastes none of them, so the
-        // probe settles under no label.
+        // No answer is applied where the job ends ahead of its fenced half, or on a closed engine: a restart clears
+        // every recipe at once and wastes none of them, so the probe settles under no label.
         if !answer_applied {
             self.warming
                 .release_probe_slot(&self.sessions, key, agent_id, incarnation);

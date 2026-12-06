@@ -368,7 +368,7 @@ fn client_contract(message: Cow<'static, str>) -> Failure {
         code: CLIENT_CONTRACT,
         message,
         retry_after: None,
-        // The fix is the client's environment, so a retry resends what was refused.
+        // The fix is on the client's side, so a retry resends what was refused.
         no_retry: true,
         // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
         class: FailureClass::Rejected,
