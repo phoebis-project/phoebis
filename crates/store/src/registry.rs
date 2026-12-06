@@ -486,7 +486,7 @@ impl PoolMember {
 
     /// Every budget the member carries, with its period, `Day` before `Month`.
     pub fn budgets(&self) -> impl Iterator<Item = (BudgetPeriod, f64)> + '_ {
-        [BudgetPeriod::Day, BudgetPeriod::Month]
+        BudgetPeriod::ALL
             .into_iter()
             .filter_map(|period| self.budget(period).map(|budget| (period, budget)))
     }
@@ -1235,7 +1235,7 @@ impl Store {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction()?;
         let mut labels = Vec::new();
-        for kind in [SubjectKind::Pool, SubjectKind::Key] {
+        for kind in SubjectKind::ALL {
             let mut stmt = tx.prepare(&format!("SELECT id, label FROM {}", kind.table()))?;
             let rows = stmt.query_map([], |r| Ok((kind.subject(r.get(0)?), r.get(1)?)))?;
             labels.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
@@ -2026,7 +2026,7 @@ impl Store {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let now = self.now_ms();
-        for kind in [SubjectKind::Pool, SubjectKind::Key] {
+        for kind in SubjectKind::ALL {
             for subject_id in guardrail_subjects(&tx, id, kind)? {
                 stamp_subject(&tx, kind.table(), &subject_id, now)?;
             }
