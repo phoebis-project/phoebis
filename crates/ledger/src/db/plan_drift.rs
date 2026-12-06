@@ -304,25 +304,18 @@ fn analyzed(db: &LedgerDb) {
     );
 }
 
-/// The two-index lookup the statistics tests of `db.rs` plan, spelled again here since that module's tests are
-/// private to it. Under the planted rows the key index looks selective and the planner takes it, and under the seeded
-/// skew (one key holding nearly every row, five rows per session) it takes the session index. The planted rows make
-/// the first plan independent of how the planner breaks a tie between two indexes that look alike without
-/// statistics.
-const CONTROL_SQL: &str =
+/// The two-index lookup the statistics tests of `db.rs` plan as well. Under the planted rows the key index looks
+/// selective and the planner takes it, and under the seeded skew (one key holding nearly every row, five rows per
+/// session) it takes the session index. The planted rows make the first plan independent of how the planner breaks a
+/// tie between two indexes that look alike without statistics.
+pub(super) const CONTROL_SQL: &str =
     "SELECT id FROM requests WHERE key_id = ?1 AND session_id = ?2 ORDER BY received_at LIMIT 1";
 
 /// The plan through a pooled reader, which plans on the statistics it loaded at its open. A test's reader opened on the
 /// analyzed copy, and `analyzed` bumps the generation before each control, so `lend` reopens the reader first.
 pub(crate) fn plan(db: &LedgerDb, sql: &str, params: impl rusqlite::Params) -> Vec<String> {
-    db.read_blocking(|c| {
-        let mut stmt = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
-        let steps = stmt
-            .query_map(params, |r| r.get::<_, String>(3))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(steps)
-    })
-    .unwrap()
+    db.read_blocking(|c| crate::test_tables::explain_on(c, sql, params))
+        .unwrap()
 }
 
 /// Whether a step searches through `index` binding every one of `terms` as the plan prints them. A covering seek

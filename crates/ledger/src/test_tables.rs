@@ -56,19 +56,20 @@ pub fn first_entry_costs() -> CostRevisions {
 /// The steps of `EXPLAIN QUERY PLAN` for `sql` under `binds` on `db`.
 #[cfg(test)]
 fn explain(db: &crate::LedgerDb, sql: &str, binds: Vec<rusqlite::types::Value>) -> Vec<String> {
-    db.read_blocking(|c| explain_on(c, sql, binds)).unwrap()
+    db.read_blocking(|c| explain_on(c, sql, rusqlite::params_from_iter(binds)))
+        .unwrap()
 }
 
-/// The steps of `EXPLAIN QUERY PLAN` for `sql` under `binds` on `conn`.
+/// The steps of `EXPLAIN QUERY PLAN` for `sql` under `params` on `conn`.
 #[cfg(test)]
-fn explain_on(
+pub(crate) fn explain_on(
     conn: &rusqlite::Connection,
     sql: &str,
-    binds: Vec<rusqlite::types::Value>,
+    params: impl rusqlite::Params,
 ) -> Result<Vec<String>, crate::LedgerError> {
     let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
     let rows = stmt
-        .query_map(rusqlite::params_from_iter(binds), |r| r.get::<_, String>(3))?
+        .query_map(params, |r| r.get::<_, String>(3))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -100,7 +101,7 @@ pub(crate) fn plan_under(
         c.execute_batch("ANALYZE sqlite_schema")?;
         // A pooled reader keeps the statistics it loaded at its open, so the plan is read on the connection that
         // reloaded them.
-        explain_on(c, sql, binds)
+        explain_on(c, sql, rusqlite::params_from_iter(binds))
     })
     .unwrap()
 }

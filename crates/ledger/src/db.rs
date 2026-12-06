@@ -1791,7 +1791,7 @@ pub(crate) fn open_temp() -> (LedgerDb, tempfile::TempDir) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::plan_drift::{seeded, seeks, walks};
+    use crate::db::plan_drift::{seeded, seeks, walks, CONTROL_SQL};
     use crate::record::*;
     use phoebis_store::AccountKind;
     use std::future::Future;
@@ -2220,20 +2220,10 @@ mod tests {
         }
     }
 
-    const TWO_INDEX_SQL: &str =
-        "SELECT id FROM requests WHERE key_id = ?1 AND session_id = ?2 ORDER BY received_at LIMIT 1";
-
-    /// The plan of `TWO_INDEX_SQL`, which both `requests_key` and `requests_session` answer. `read_blocking` takes the
+    /// The plan of `CONTROL_SQL`, which both `requests_key` and `requests_session` answer. `read_blocking` takes the
     /// newest idle reader, so consecutive calls on an otherwise idle pool land on one connection.
     fn plan(db: &LedgerDb) -> Vec<String> {
-        db.read_blocking(|c| {
-            let mut stmt = c.prepare(&format!("EXPLAIN QUERY PLAN {TWO_INDEX_SQL}"))?;
-            let rows = stmt
-                .query_map(params!["main", "s"], |r| r.get::<_, String>(3))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(rows)
-        })
-        .unwrap()
+        crate::db::plan_drift::plan(db, CONTROL_SQL, params!["main", "s"])
     }
 
     /// `stat` rows that make `requests_key` read as `per_key` rows per key and the session index as `per_session` per
@@ -2328,11 +2318,7 @@ mod tests {
                 db.read_blocking(|c| {
                     taken.send(()).unwrap();
                     released.recv().unwrap();
-                    let mut stmt = c.prepare(&format!("EXPLAIN QUERY PLAN {TWO_INDEX_SQL}"))?;
-                    let rows = stmt
-                        .query_map(params!["main", "s"], |r| r.get::<_, String>(3))?
-                        .collect::<rusqlite::Result<Vec<_>>>()?;
-                    Ok(rows)
+                    crate::test_tables::explain_on(c, CONTROL_SQL, params!["main", "s"])
                 })
                 .unwrap()
             }

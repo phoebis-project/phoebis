@@ -476,24 +476,11 @@ fn purge_hourly_rollups(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::plan_drift::{seeded, seeks, walks, PURGE_BINDS};
-
-    /// The plan lines SQLite reads for `sql` with both parameters bound.
-    fn plan(db: &LedgerDb, sql: &str) -> Vec<String> {
-        db.read_blocking(|c| {
-            let mut stmt = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
-            let lines = stmt
-                .query_map(params![0, 1_000], |r| r.get::<_, String>(3))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(lines)
-        })
-        .unwrap()
-    }
+    use crate::db::plan_drift::{plan, seeded, seeks, walks, PURGE_BINDS};
 
     #[test]
     fn each_slice_seeks_its_cutoff_index_and_neither_walks_nor_sorts_a_table() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap();
+        let (db, _dir) = crate::db::open_temp();
         for (sql, index) in [
             (EXPIRED_BODY_BYTES, "INDEX bodies_expires"),
             (PURGE_ATTEMPTS, "INDEX requests_received"),
@@ -510,7 +497,7 @@ mod tests {
             (PURGE_COOLDOWN_SPANS, "INDEX cooldown_spans_until"),
             (PURGE_COOLDOWN_SEGMENTS, "INDEX cooldown_segments_hour"),
         ] {
-            let lines = plan(&db, sql);
+            let lines = plan(&db, sql, params![0, 1_000]);
             assert!(
                 lines.iter().any(|l| l.contains(index)),
                 "{sql} seeks {index}: {lines:?}"
@@ -522,7 +509,7 @@ mod tests {
                 "{sql}: {lines:?}"
             );
         }
-        let lines = plan(&db, EXPIRED_BODY_BYTES);
+        let lines = plan(&db, EXPIRED_BODY_BYTES, params![0, 1_000]);
         assert!(
             lines
                 .iter()
@@ -532,12 +519,6 @@ mod tests {
     }
 
     const NOW: i64 = 1_000;
-
-    fn ledger() -> (tempfile::TempDir, LedgerDb) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap();
-        (dir, db)
-    }
 
     /// What every seeded request row carries as `response_bytes`: a compressed count, which the bound never reads.
     const COMPRESSED: i64 = 1_024;
@@ -612,7 +593,7 @@ mod tests {
     #[test]
     fn a_bodies_slice_takes_the_longest_prefix_within_the_byte_budget_and_the_next_slice_the_rest()
     {
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         let quarter = PURGE_SLICE_BYTES / 4;
         // The first three fill the budget to the byte, so the fourth waits however small it is.
         expired(
@@ -639,7 +620,7 @@ mod tests {
 
     #[test]
     fn a_bodies_slice_takes_purge_slice_rows_and_no_more_however_few_their_bytes() {
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         let ids: Vec<String> = (0..PURGE_SLICE + 5).map(|i| format!("b{i:04}")).collect();
         let bodies: Vec<_> = ids
             .iter()
@@ -652,7 +633,7 @@ mod tests {
 
     #[test]
     fn a_body_above_the_byte_budget_leaves_alone_in_a_slice_of_its_own() {
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         expired(
             &db,
             &[
@@ -669,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_body_whose_request_row_is_gone_leaves_alone_in_a_slice_of_its_own_and_is_still_taken() {
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         expired(
             &db,
             &[
@@ -685,7 +666,7 @@ mod tests {
 
     #[test]
     fn a_response_counts_at_its_stored_length_whatever_its_request_row_says_the_caller_received() {
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         // Each body frees 1 KiB of request and a response stored at the cap, which its request row counts at the
         // compressed 1 KiB: three take 24 MiB and 3 KiB of the budget, and a fourth would pass it.
         let ids = ["full-1", "full-2", "full-3", "full-4", "full-5"];
@@ -701,7 +682,7 @@ mod tests {
     #[test]
     fn a_null_request_count_counts_the_capture_cap_and_a_response_never_stored_counts_nothing() {
         // The null count fills the budget to the byte with the fill, so the tail waits for the next slice.
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         expired(
             &db,
             &[
@@ -717,7 +698,7 @@ mod tests {
         assert_eq!(take(&db), (owned(&["null-request", "fill"]), true));
         assert_eq!(take(&db), (owned(&["tail"]), false));
         // Two requests that fill the budget to the byte go in one slice, since neither stored a response.
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         expired(
             &db,
             &[
@@ -730,7 +711,7 @@ mod tests {
 
     #[test]
     fn a_write_begun_after_the_handoff_ends_a_bodies_slice_after_the_body_in_progress() {
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         let ids = ["b1", "b2", "b3", "b4", "b5"];
         let bodies: Vec<_> = ids.iter().map(|id| (*id, Some(Some(1)), None)).collect();
         expired(&db, &bodies);
@@ -765,7 +746,7 @@ mod tests {
     #[test]
     fn the_bodies_purge_slice_keeps_its_plan_under_statistics() {
         let (_dir, db) = seeded();
-        let steps = crate::db::plan_drift::plan(&db, EXPIRED_BODY_BYTES, PURGE_BINDS);
+        let steps = plan(&db, EXPIRED_BODY_BYTES, PURGE_BINDS);
         assert!(
             seeks(&steps, "bodies_expires", &["expires_at<?"])
                 && !walks(&steps, &["bodies", "b", "requests", "r"]),
@@ -777,7 +758,7 @@ mod tests {
     fn the_request_family_purge_slices_keep_their_plans_under_statistics() {
         let (_dir, db) = seeded();
         for sql in [PURGE_ATTEMPTS, PURGE_REQUEST_GUARDRAILS, PURGE_REQUESTS] {
-            let steps = crate::db::plan_drift::plan(&db, sql, PURGE_BINDS);
+            let steps = plan(&db, sql, PURGE_BINDS);
             assert!(
                 seeks(&steps, "requests_received", &["received_at<?"])
                     && !walks(&steps, &["attempts", "request_guardrails", "requests"]),
@@ -789,7 +770,7 @@ mod tests {
     #[test]
     fn the_decisions_purge_slice_keeps_its_plan_under_statistics() {
         let (_dir, db) = seeded();
-        let steps = crate::db::plan_drift::plan(&db, PURGE_DECISIONS, PURGE_BINDS);
+        let steps = plan(&db, PURGE_DECISIONS, PURGE_BINDS);
         assert!(
             seeks(&steps, "decisions_at", &["at<?"]) && !walks(&steps, &["decisions"]),
             "{steps:?}"
@@ -798,7 +779,7 @@ mod tests {
 
     #[test]
     fn a_pass_that_cuts_kept_warm_marks_alone_reports_them_apart_from_the_requests() {
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         // The requests' cutoff at `NOW` is 1_000 - 86_400_000 = -86_399_000, and the mark stands 1 ms below it.
         db.write(|c| {
             c.execute(
@@ -830,7 +811,7 @@ mod tests {
 
     #[test]
     fn a_span_and_a_segment_ahead_of_the_rollup_cutoff_are_cut_and_their_later_neighbors_stay() {
-        let (_dir, db) = ledger();
+        let (db, _dir) = crate::db::open_temp();
         // The rollup cutoff at 176_400_000 ms is 176_400 - 86_400 = 90_000 s, the start of an hour. A span's `until`
         // holds milliseconds, so the earlier one ends at 90_000_000 - 1 and the later one at 90_000 * 1_000. A
         // segment's `hour` holds seconds, so the earlier one stands at 90_000 - 3_600 and the later one at 90_000. The
