@@ -266,9 +266,9 @@ pub(crate) async fn run_job(
     // count only then, and a caller that asserts on the ledger right after it would otherwise race the records this
     // probe owes.
     mut guard: ProbeGuard,
-    engine: Arc<Engine>,
     mut job: ProbeJob,
 ) {
+    let engine = &guard.engine;
     let mut request = Request::builder().method("POST").uri("/v1/messages");
     for (name, value) in &job.recipe.headers {
         request = request.header(name.as_str(), value.as_str());
@@ -917,20 +917,15 @@ impl WarmingState {
 pub(crate) fn ceiling(
     agent: &Agent,
     attended: bool,
-    session_last_real_at: Option<i64>,
+    idle_open: bool,
     ceilings: &Ceilings,
     now: i64,
 ) -> Verdict {
-    let idle_open = idle_ends_at(agent, attended, session_last_real_at, ceilings, now).is_some();
-    if !attended {
-        return if idle_open {
-            Verdict::Probe
-        } else {
-            Verdict::IdleLimit
-        };
-    }
     if idle_open {
         return Verdict::Probe;
+    }
+    if !attended {
+        return Verdict::IdleLimit;
     }
     let main = agent.id == MAIN_AGENT;
     match agent.state {
@@ -962,8 +957,8 @@ pub(crate) fn ceiling(
 /// The instant at which the idle limit ends the recipe of `agent`, where its idle window is open at `now`: each agent
 /// of a silent session from the session's last real request, and main of an attended one from `idle_window_start`.
 /// `None` where no idle limit ends the recipe: a subagent of an attended session has no idle window, and main past its
-/// window probes only while a park says so. `ceiling` reads its idle tests here, so the gate's hold and the limit count
-/// from one instant.
+/// window probes only while a park says so. `Engine::step` reads the idle end once, for `ceiling` and for the gate, so
+/// the verdict and the gate's hold count from one instant.
 pub(crate) fn idle_ends_at(
     agent: &Agent,
     attended: bool,

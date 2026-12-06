@@ -880,12 +880,7 @@ impl Engine {
             // agent of a session with its warming off does. Ahead of the refresh's hold too, so a deadline or a wake
             // that passes while the pool is disabled is recorded when it passes.
             inner.end_passed_parks(now);
-            inner.warming.anything_retained(&inner.sessions).then(|| {
-                (
-                    inner.warming.retained_models(&inner.sessions),
-                    inner.warming.retained_pin_keys(&inner.sessions),
-                )
-            })
+            inner.warming.retained_for_view(&inner.sessions)
         };
         let Some((retained_models, retained_pin_keys)) = retained else {
             return;
@@ -993,9 +988,11 @@ impl Engine {
                     let warming = inner.warming.held(&key, &agent_id);
                     let ceilings = ceilings_for(warming, policy, &view, &rows);
                     let attended = session.attended_at(now);
+                    let idle_end =
+                        idle_ends_at(agent, attended, session.last_real_at, &ceilings, now);
                     (
-                        ceiling(agent, attended, session.last_real_at, &ceilings, now),
-                        idle_ends_at(agent, attended, session.last_real_at, &ceilings, now),
+                        ceiling(agent, attended, idle_end.is_some(), &ceilings, now),
+                        idle_end,
                     )
                 };
                 match verdict {
@@ -1101,12 +1098,11 @@ impl Engine {
             self.record_skipped(skip.at, &skip);
         }
         for (job, token) in jobs {
-            let engine = self.clone();
             let guard = ProbeGuard::new(self.clone(), &job);
             self.workers.spawn(async move {
                 // Bound rather than dropped here: the tracker counts the job while the token lives.
                 let _token = token;
-                run_job(guard, engine, job).await;
+                run_job(guard, job).await;
             });
         }
     }

@@ -761,12 +761,8 @@ impl WarmingState {
         let Some(mut warming) = warming else {
             return;
         };
-        self.rows_after_save.extend(
-            warming
-                .settle_all(key, Wasted::Evicted)
-                .into_iter()
-                .map(RowAfterSave::Settlement),
-        );
+        self.rows_after_save
+            .extend(warming.settle_all(key, Wasted::Evicted));
     }
 }
 

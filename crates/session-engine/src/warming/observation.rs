@@ -439,15 +439,15 @@ impl Kept {
         }
     }
 
-    pub(crate) fn settle(self, key: &SessionKey, outcome: SettlementOutcome) -> Settlement {
-        Settlement {
+    pub(crate) fn settle(self, key: &SessionKey, outcome: SettlementOutcome) -> RowAfterSave {
+        RowAfterSave::Settlement(Settlement {
             key: key.clone(),
             key_generation: self.key_generation,
             pool_id: self.pool_id,
             canonical_model: self.canonical_model,
             outcome,
             charge: self.charge,
-        }
+        })
     }
 
     fn link(&self) -> ChainLink<'_> {
@@ -875,8 +875,7 @@ impl WarmingState {
                 _ => Some(SettlementOutcome::Wasted(Wasted::ColdReturn)),
             };
             if let Some(outcome) = outcome {
-                self.rows_after_save
-                    .push(RowAfterSave::Settlement(kept.settle(key, outcome)));
+                self.rows_after_save.push(kept.settle(key, outcome));
             }
         }
         changes
@@ -925,12 +924,7 @@ impl WarmingState {
                 }));
             }
             (Unanswered::Settle, Some(label)) => {
-                self.rows_after_save.extend(
-                    warming
-                        .settle_all(key, label)
-                        .into_iter()
-                        .map(RowAfterSave::Settlement),
-                );
+                self.rows_after_save.extend(warming.settle_all(key, label));
             }
             (Unanswered::Settle, None) => warming.unanswered.clear(),
         }
@@ -1001,9 +995,8 @@ impl WarmingState {
                 for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
                     match kept.pending {
                         Some(label) if chain_end <= now => {
-                            self.rows_after_save.push(RowAfterSave::Settlement(
-                                kept.settle(key, SettlementOutcome::Wasted(label)),
-                            ));
+                            self.rows_after_save
+                                .push(kept.settle(key, SettlementOutcome::Wasted(label)));
                         }
                         _ => warming.kept.push(kept),
                     }
@@ -1070,11 +1063,8 @@ impl WarmingState {
             return changes;
         }
         let outcome = SettlementOutcome::Wasted(label);
-        self.rows_after_save.extend(
-            probes
-                .into_iter()
-                .map(|kept| RowAfterSave::Settlement(kept.settle(key, outcome))),
-        );
+        self.rows_after_save
+            .extend(probes.into_iter().map(|kept| kept.settle(key, outcome)));
         changes.agent_row(key, agent_id);
         changes
     }
@@ -1193,9 +1183,8 @@ impl WarmingState {
         let chain_ends = Self::chain_ends(&probes);
         for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
             if chain_end <= now {
-                self.rows_after_save.push(RowAfterSave::Settlement(
-                    kept.settle(key, SettlementOutcome::Wasted(Wasted::Expired)),
-                ));
+                self.rows_after_save
+                    .push(kept.settle(key, SettlementOutcome::Wasted(Wasted::Expired)));
             } else {
                 warming.kept.push(Kept {
                     pending: Some(Wasted::Expired),
@@ -1205,13 +1194,21 @@ impl WarmingState {
         }
     }
 
-    /// Every model name a live recipe compares against the router's rows: the recipe's own, and the one its
-    /// open observation took from the recipe before it. An open compaction's own and the one it took count too, since
-    /// its completion compares them while the recipe it would answer may have ended.
-    pub(crate) fn retained_models(&self, sessions: &SessionsState) -> Vec<String> {
+    /// What the tick asks the router for: every model name a live recipe compares against the router's rows, and the
+    /// pin key the gate reads for each live recipe. The names are the recipe's own and the one its open observation
+    /// took from the recipe before it, and an open compaction's own and the one it took count too, since its completion
+    /// compares them while the recipe it would answer may have ended. A pin key is built from the agent's key id, the
+    /// session, the agent and the recipe's model. `None` where no live agent holds a recipe: an idle session, or one
+    /// whose companion has sent nothing real yet, retains nothing for the gate to read, so the tick that finds none
+    /// needs no fresher view than the one it already has.
+    pub(crate) fn retained_for_view(
+        &self,
+        sessions: &SessionsState,
+    ) -> Option<(Vec<String>, Vec<PinKey>)> {
         let mut models = BTreeSet::new();
+        let mut pin_keys = Vec::new();
         for (key, session) in &sessions.entries {
-            for agent_id in session.agents.keys() {
+            for (agent_id, agent) in &session.agents {
                 if !sessions.live(key, agent_id) {
                     continue;
                 }
@@ -1221,6 +1218,12 @@ impl WarmingState {
                     if let Some(prior) = &observation.prior {
                         models.insert(prior.model.clone());
                     }
+                    pin_keys.push(PinKey {
+                        key_id: agent.key_id.clone(),
+                        session_id: key.1.clone(),
+                        agent_id: agent.id.clone(),
+                        model: warming.canonical_model.clone(),
+                    });
                 }
                 if let Some(compaction) = &warming.compaction {
                     models.insert(compaction.canonical_model.clone());
@@ -1230,30 +1233,7 @@ impl WarmingState {
                 }
             }
         }
-        models.into_iter().collect()
-    }
-
-    /// The router's pin key that the gate reads for each live recipe, built from the agent's key id, the session, the
-    /// agent and the recipe's model.
-    pub(crate) fn retained_pin_keys(&self, sessions: &SessionsState) -> Vec<PinKey> {
-        let mut keys = Vec::new();
-        for (key, session) in &sessions.entries {
-            for (agent_id, agent) in &session.agents {
-                if !sessions.live(key, agent_id) {
-                    continue;
-                }
-                let warming = warming_ref(&self.agents, key, agent_id).expect(AGENT_HELD);
-                if warming.current.is_some() {
-                    keys.push(PinKey {
-                        key_id: agent.key_id.clone(),
-                        session_id: key.1.clone(),
-                        agent_id: agent.id.clone(),
-                        model: warming.canonical_model.clone(),
-                    });
-                }
-            }
-        }
-        keys
+        (!pin_keys.is_empty()).then(|| (models.into_iter().collect(), pin_keys))
     }
 
     /// A resolution that landed after a recipe was retained moved the router's pins and model cooldowns to the
@@ -1273,21 +1253,6 @@ impl WarmingState {
             }
         }
         changes
-    }
-
-    /// The cheap half of what a tick needs to decide before it asks the router: whether any live agent still
-    /// holds a recipe. An idle session, or one whose companion has sent nothing real yet, retains nothing for
-    /// the gate to read, so the tick that finds none needs no fresher view than the one it already has.
-    pub(crate) fn anything_retained(&self, sessions: &SessionsState) -> bool {
-        sessions.entries.iter().any(|(key, session)| {
-            session.agents.keys().any(|agent_id| {
-                sessions.live(key, agent_id)
-                    && warming_ref(&self.agents, key, agent_id)
-                        .expect(AGENT_HELD)
-                        .current
-                        .is_some()
-            })
-        })
     }
 
     /// Makes room under `cap` for a recipe of `size` that an agent of the key `arriving_key` brings, by evicting

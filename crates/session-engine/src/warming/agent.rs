@@ -10,7 +10,7 @@ use crate::warming::config::KeepaliveTiming;
 use crate::warming::guard::Guard;
 use crate::warming::idle::{utc_day, IdleEpisode, PrefixAnchor};
 use crate::warming::observation::{
-    AsideRecipe, Kept, Observation, OpenCompaction, Settlement, UnansweredProbe,
+    AsideRecipe, Kept, Observation, OpenCompaction, RowAfterSave, UnansweredProbe,
 };
 
 /// The warming's record of one agent: its recipe, its schedule, its probes and its idle window. One stands for each
@@ -186,7 +186,7 @@ impl AgentWarming {
 
     /// Every probe the agent paid for that no request answered, the unanswered ones and then the kept ones, settled
     /// under `label`.
-    pub(crate) fn settle_all(&mut self, key: &SessionKey, label: Wasted) -> Vec<Settlement> {
+    pub(crate) fn settle_all(&mut self, key: &SessionKey, label: Wasted) -> Vec<RowAfterSave> {
         self.take_unanswered()
             .into_iter()
             .chain(std::mem::take(&mut self.kept))
