@@ -680,8 +680,17 @@ async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
     ),
 )]
 async fn show_account(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    match on_store(&state, move |state| Ok(account(state, &id))).await {
-        Ok(Ok(row)) => Json(account_json(&state, &row).await).into_response(),
+    account_answer(&state, id, StatusCode::OK).await
+}
+
+/// The account as `GET /admin/accounts/{id}` answers it, under `status`.
+pub(crate) async fn account_answer(
+    state: &Arc<AdminState>,
+    id: String,
+    status: StatusCode,
+) -> Response {
+    match on_store(state, move |state| Ok(account(state, &id))).await {
+        Ok(Ok(row)) => (status, Json(account_json(state, &row).await)).into_response(),
         Ok(Err(refusal)) => refusal,
         Err(error) => store_failure(error),
     }
@@ -775,13 +784,9 @@ async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>
         // The bump leaves the slot `disconnected`, which an OAuth slot leaves again by pairing. An API-key slot
         // has no pairing to run, so it rests where a slot that never had a key rests.
         if row.kind == AccountKind::ApiKey {
-            if let Err(error) =
-                state
-                    .store
-                    .set_state(&id, AccountState::Unpaired, StateCause::Operator)
-            {
-                return Ok(Err(store_failure(error)));
-            }
+            state
+                .store
+                .set_state(&id, AccountState::Unpaired, StateCause::Operator)?;
         }
         Ok(Ok(state.start_reload()))
     })

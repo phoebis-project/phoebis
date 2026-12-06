@@ -21,7 +21,7 @@ use crate::openapi::{
     range_refusal, ErrorBody, RegistryUnavailable, RouterUnavailable, StorageFailure,
 };
 use crate::routes::{
-    account, account_json, account_write_failure, double_option, failure, fence_revision,
+    account, account_answer, account_write_failure, double_option, failure, fence_revision,
     parse_object, present, reload_or_no_content, reload_or_refuse, router_unavailable, stale_edit,
     store_failure, AdminQuery, CreatedId,
 };
@@ -242,18 +242,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = match reload_or_refuse(reload).await {
         Err(refusal) => refusal,
-        Ok(()) => {
-            let read = id.clone();
-            match on_store(&state, move |state| Ok(account(state, &read))).await {
-                Ok(Ok(created)) => (
-                    StatusCode::CREATED,
-                    Json(account_json(&state, &created).await),
-                )
-                    .into_response(),
-                Ok(Err(refusal)) => refusal,
-                Err(error) => store_failure(error),
-            }
-        }
+        Ok(()) => account_answer(&state, id.clone(), StatusCode::CREATED).await,
     };
     response.extensions_mut().insert(CreatedId(id));
     response
@@ -341,10 +330,7 @@ pub(crate) async fn patch(
             // Validated against the resulting row, not just the edited field: an end saved earlier and a bare
             // `canceled: false` today must not leave the end standing without the flag that gates it.
             let cancellation = if canceled.is_some() || subscription_ends_at.is_some() {
-                let term = match state.store.subscription_term(&id) {
-                    Ok(term) => term.unwrap_or_default(),
-                    Err(error) => return Ok(Err(store_failure(error))),
-                };
+                let term = state.store.subscription_term(&id)?.unwrap_or_default();
                 let (stored_canceled, stored_ends_at) = term.cancellation.stored_pair();
                 let canceled = canceled.unwrap_or(stored_canceled);
                 let ends_at = subscription_ends_at.unwrap_or(stored_ends_at);
@@ -450,11 +436,7 @@ pub(crate) async fn patch(
     if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
     }
-    match on_store(&state, move |state| Ok(account(state, &id))).await {
-        Ok(Ok(row)) => Json(account_json(&state, &row).await).into_response(),
-        Ok(Err(refusal)) => refusal,
-        Err(error) => store_failure(error),
-    }
+    account_answer(&state, id, StatusCode::OK).await
 }
 
 /// Delete an account.
@@ -646,12 +628,9 @@ pub(crate) async fn clear_funding(
                 "the account is not waiting on funding",
             )));
         }
-        if let Err(error) = state
+        state
             .store
-            .set_state(&id, AccountState::Ready, StateCause::Operator)
-        {
-            return Ok(Err(store_failure(error)));
-        }
+            .set_state(&id, AccountState::Ready, StateCause::Operator)?;
         Ok(Ok(state.start_reload()))
     })
     .await;

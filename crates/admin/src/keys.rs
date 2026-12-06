@@ -244,12 +244,17 @@ impl ToSchema for KeyCreated {
     }
 }
 
-fn new_secret() -> String {
-    format!(
+/// A new secret with its digest and prefix. The digest reads the secret in memory and no registry, so a route takes
+/// it ahead of its store hop.
+fn new_secret(state: &AdminState) -> (String, [u8; 32], String) {
+    let secret = format!(
         "{}{}",
         phoebis_store::KEY_SECRET_PREFIX,
         phoebis_oauth::generate_state()
-    )
+    );
+    let digest = state.store.api_key_digest(&secret);
+    let prefix = phoebis_store::key_prefix(&secret);
+    (secret, digest, prefix)
 }
 
 // The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
@@ -549,12 +554,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         return refusal;
     }
     let (id, pool_id) = (id.clone(), pool_id.clone());
-    // The digest reads the secret in memory and no registry, so it is taken ahead of the hop.
-    let secret = new_secret();
-    let (secret_digest, prefix) = (
-        state.store.api_key_digest(&secret).to_vec(),
-        phoebis_store::key_prefix(&secret),
-    );
+    let (secret, digest, prefix) = new_secret(&state);
     let written = on_store(&state, move |state| {
         if let Ok(Some(_)) = state.store.api_key(&id) {
             return Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)));
@@ -577,7 +577,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             long_context_twins: true,
             companion_permissions: CompanionPermissions::default(),
             body_capture_hours: None,
-            secret_digest,
+            secret_digest: digest.to_vec(),
             prefix,
             incarnation: 1,
             created_at: now,
@@ -744,12 +744,7 @@ pub(crate) async fn rotate(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    // The digest reads the secret in memory and no registry, so it is taken ahead of the hop.
-    let secret = new_secret();
-    let (digest, prefix) = (
-        state.store.api_key_digest(&secret),
-        phoebis_store::key_prefix(&secret),
-    );
+    let (secret, digest, prefix) = new_secret(&state);
     let written = {
         let id = id.clone();
         on_store(&state, move |state| {
@@ -764,12 +759,9 @@ pub(crate) async fn rotate(
                 )));
             }
             let now = (state.clock)();
-            if let Err(error) = state
+            state
                 .store
-                .rotate_api_key(&id, &digest, &prefix, now, ACTOR)
-            {
-                return Ok(Err(store_failure(error)));
-            }
+                .rotate_api_key(&id, &digest, &prefix, now, ACTOR)?;
             Ok(Ok((now, state.start_reload())))
         })
         .await
@@ -811,12 +803,10 @@ pub(crate) async fn revoke(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let written = on_store(&state, move |state| {
-        state.store.revoke_api_key(&id, (state.clock)(), ACTOR)?;
-        Ok(state.start_reload())
+    answer_key_write(&state, move |state| {
+        state.store.revoke_api_key(&id, (state.clock)(), ACTOR)
     })
-    .await;
-    answer_key_write(written).await
+    .await
 }
 
 /// Delete a key.
@@ -837,18 +827,19 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let written = on_store(&state, move |state| {
-        state.store.delete_api_key(&id, ACTOR)?;
-        Ok(state.start_reload())
-    })
-    .await;
-    answer_key_write(written).await
+    answer_key_write(&state, move |state| state.store.delete_api_key(&id, ACTOR)).await
 }
 
 /// The 204 a key's revoke or delete answers once the registry reloads, or the write's refusal.
-async fn answer_key_write(
-    written: Result<tokio::task::JoinHandle<Result<(), phoebis_routing::ReloadError>>, StoreError>,
-) -> Response {
+async fn answer_key_write<F>(state: &Arc<AdminState>, write: F) -> Response
+where
+    F: FnOnce(&AdminState) -> Result<(), StoreError> + Send + 'static,
+{
+    let written = on_store(state, move |state| {
+        write(state)?;
+        Ok(state.start_reload())
+    })
+    .await;
     match written {
         Ok(reload) => reload_or_no_content(reload).await,
         Err(StoreError::KeyNotFound(_)) => failure(StatusCode::NOT_FOUND, "key not found"),
