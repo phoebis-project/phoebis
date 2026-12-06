@@ -1125,33 +1125,23 @@ impl UsageService {
     /// with it, its `Ended` edge handed to the hook as a clean answer's is.
     pub fn plan_ended(&self, account_id: &str) {
         let at = (self.inner.clock)();
-        let edge = {
-            let (mut cache, holder) = self.inner.cache_for_first_entry(account_id);
-            match cache.get_mut(account_id) {
-                Some(entry) => {
-                    entry.last_error = Some(PLAN_ENDED.into());
-                    // The paused poll sends no usage request, so the clean answer that ends a run never comes: a
-                    // run left open would hold `poll_backoff` and keep the ledger's end row unwritten until a restart.
-                    let edge = entry.backoff_since.take().map(|since| BackoffEdge::Ended {
-                        account_id: account_id.to_string(),
-                        at,
-                        since,
-                        attempts: std::mem::take(&mut entry.rate_limited_in_a_row),
-                        resumed_at: at,
-                        cause: BackoffEndCause::PlanEnded,
-                    });
-                    self.inner.backoff_hook(edge)
-                }
-                None => {
-                    // A start reads the profile before any usage request, so the pause has no entry to name it on yet.
-                    cache.insert(
-                        account_id.to_string(),
-                        Inner::first_entry(account_id, holder, at, PLAN_ENDED),
-                    );
-                    None
-                }
-            }
-        };
+        // A start reads the profile before any usage request, so the pause may find no entry to name it on yet.
+        let edge = self
+            .inner
+            .update_entry(account_id, at, PLAN_ENDED, |entry| {
+                entry.last_error = Some(PLAN_ENDED.into());
+                // The paused poll sends no usage request, so the clean answer that ends a run never comes: a
+                // run left open would hold `poll_backoff` and keep the ledger's end row unwritten until a restart.
+                let edge = entry.backoff_since.take().map(|since| BackoffEdge::Ended {
+                    account_id: account_id.to_string(),
+                    at,
+                    since,
+                    attempts: std::mem::take(&mut entry.rate_limited_in_a_row),
+                    resumed_at: at,
+                    cause: BackoffEndCause::PlanEnded,
+                });
+                self.inner.backoff_hook(edge)
+            });
         announce(edge);
     }
 
@@ -1790,26 +1780,32 @@ impl Inner {
         }
     }
 
-    /// The cache, locked, with the holder that the account's first entry takes where the cache holds no entry for it.
-    /// The holder is read from the store with the lock free, so no reader of the cache waits behind the registry, and
-    /// only where the first take of the lock finds no entry: an entry found there stays under the guard handed back,
-    /// and the holder reads `None`. A pairing whose invalidation falls between the two takes can leave a first entry
-    /// under the earlier holder, and the new sign-in waits out any hold that the entry carries. The polls read the true
-    /// state once a clean poll follows the hold, and not at the hold's end: a failed poll keeps the entry's holder.
-    fn cache_for_first_entry(
+    /// Runs `update` on the account's cache entry under the cache's lock. Where the cache holds no entry for the
+    /// account, `update` gets the first entry of an attempt at `at` that failed with `error`, under the holder read
+    /// from the store. The holder is read with the lock free, so no reader of the cache waits behind the registry, and
+    /// only where the first take of the lock finds no entry: an entry found there stays under that guard. A pairing
+    /// whose invalidation falls between the two takes can leave a first entry under the earlier holder, and the new
+    /// sign-in waits out any hold that the entry carries. The polls read the true state once a clean poll follows
+    /// the hold, and not at the hold's end: a failed poll keeps the entry's holder.
+    fn update_entry<R>(
         &self,
         account_id: &str,
-    ) -> (
-        MutexGuard<'_, HashMap<String, CachedEntry>>,
-        Option<Identity>,
-    ) {
+        at: i64,
+        error: &str,
+        update: impl FnOnce(&mut CachedEntry) -> R,
+    ) -> R {
         let cache = self.cache.lock().expect(LOCK_POISONED);
-        if cache.contains_key(account_id) {
-            return (cache, None);
-        }
-        drop(cache);
-        let holder = self.identity(account_id);
-        (self.cache.lock().expect(LOCK_POISONED), holder)
+        let (mut cache, holder) = if cache.contains_key(account_id) {
+            (cache, None)
+        } else {
+            drop(cache);
+            let holder = self.identity(account_id);
+            (self.cache.lock().expect(LOCK_POISONED), holder)
+        };
+        let entry = cache
+            .entry(account_id.to_string())
+            .or_insert_with(|| Inner::first_entry(account_id, holder, at, error));
+        update(entry)
     }
 
     /// The cache entry of an account that has none yet, under the holder that the caller read from the store ahead of
@@ -2124,18 +2120,6 @@ impl Inner {
                 (Ok((snapshot, None)), edge)
             }
             Err(failure) => {
-                let previous = cache.get(account_id);
-                let (backoff_since, last_clean_at, rate_limited_in_a_row, identity) = previous
-                    .map(|entry| {
-                        (
-                            entry.backoff_since,
-                            entry.last_clean_at,
-                            entry.rate_limited_in_a_row,
-                            entry.identity,
-                        )
-                    })
-                    .unwrap_or((None, None, 0, ended.unwrap_or_default()));
-                let previous = previous.map(|entry| entry.snapshot.clone());
                 let (message, rate_limited, issue) = match failure {
                     FetchFailure::Message(message) => (message, None, None),
                     FetchFailure::RateLimited {
@@ -2148,35 +2132,29 @@ impl Inner {
                     ),
                     FetchFailure::Issue(issue) => (issue.text(), None, Some(issue)),
                 };
-                let last_error = Some(message.clone());
-                let snapshot = match previous {
+                let mut entry = match cache.get(account_id) {
                     // The snapshot's timestamp says when its windows were read, and a failed attempt read
                     // none, so it keeps the one from the last success rather than passing stale quota off as
                     // freshly fetched. The cache entry's own timestamp is this attempt's, which the poll's
                     // standing answers as its last attempt.
-                    Some(previous) => UsageSnapshot {
-                        error: Some(message),
-                        ..previous
-                    },
-                    None => empty_snapshot(
-                        account_id,
-                        ended.map(|identity| identity.lifecycle_generation),
+                    Some(previous) => CachedEntry {
                         fetched_at,
-                        message,
-                    ),
+                        identity: previous.identity,
+                        not_before: held,
+                        snapshot: UsageSnapshot {
+                            error: Some(message.clone()),
+                            ..previous.snapshot.clone()
+                        },
+                        held_by,
+                        backoff_since: previous.backoff_since,
+                        last_clean_at: previous.last_clean_at,
+                        last_error: Some(message),
+                        last_outcome: PollOutcome::Failed,
+                        rate_limited_in_a_row: previous.rate_limited_in_a_row,
+                    },
+                    None => Inner::first_entry(account_id, ended, fetched_at, &message),
                 };
-                let mut entry = CachedEntry {
-                    fetched_at,
-                    identity,
-                    not_before: held,
-                    snapshot: snapshot.clone(),
-                    held_by,
-                    backoff_since,
-                    last_clean_at,
-                    last_error,
-                    last_outcome: PollOutcome::Failed,
-                    rate_limited_in_a_row,
-                };
+                let snapshot = entry.snapshot.clone();
                 let edge = rate_limited.and_then(|(received, retry_after)| {
                     entry.rate_limited(account_id, USAGE_ENDPOINT, received, retry_after)
                 });
@@ -2195,33 +2173,10 @@ impl Inner {
         at: Stamp,
         retry_after: Option<i64>,
     ) {
-        let edge = {
-            let (mut cache, holder) = self.cache_for_first_entry(account_id);
-            let edge =
-                Inner::rate_limited_in(&mut cache, account_id, holder, endpoint, at, retry_after);
-            self.backoff_hook(edge)
-        };
+        let edge = self.update_entry(account_id, at.wall, "no usage fetched yet", |entry| {
+            self.backoff_hook(entry.rate_limited(account_id, endpoint, at, retry_after))
+        });
         announce(edge);
-    }
-
-    fn rate_limited_in(
-        cache: &mut HashMap<String, CachedEntry>,
-        account_id: &str,
-        holder: Option<Identity>,
-        endpoint: &'static str,
-        at: Stamp,
-        retry_after: Option<i64>,
-    ) -> Option<BackoffEdge> {
-        match cache.get_mut(account_id) {
-            Some(entry) => entry.rate_limited(account_id, endpoint, at, retry_after),
-            None => {
-                let mut entry =
-                    Inner::first_entry(account_id, holder, at.wall, "no usage fetched yet");
-                let edge = entry.rate_limited(account_id, endpoint, at, retry_after);
-                cache.insert(account_id.to_string(), entry);
-                edge
-            }
-        }
     }
 }
 
