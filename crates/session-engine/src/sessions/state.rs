@@ -217,11 +217,7 @@ impl Session {
     /// The session's records that count against its key's bound of agents with no slot: each one until the session
     /// takes its slots, and none from then on.
     pub(crate) fn unslotted_agents(&self) -> usize {
-        if self.slotted {
-            0
-        } else {
-            self.agents.len()
-        }
+        self.agents.len() - self.agent_slots()
     }
 }
 
@@ -366,6 +362,41 @@ pub(crate) struct SessionsState {
 /// facts they filed leave by this one test, so they leave together.
 pub(crate) fn key_stands(snapshot: &RegistrySnapshot, key_id: &str, key_generation: i64) -> bool {
     snapshot.key_holder(key_id, key_generation).is_some()
+}
+
+/// The bound of its key that a leaving entry with no slot passes, which names the tally that the load counts it in.
+pub(crate) enum KeyBound {
+    Agents,
+    Sessions,
+}
+
+/// The candidates that leave so that a key stands at its bounds of `max_sessions` entries and `max_agents` agents with
+/// no slot, the one whose last report is oldest first and two of one instant in the order of their session ids, each
+/// with the bound that it passes, and the entries and agents left. A candidate is its last report, the caller's item
+/// and its agents with no slot, and each one that leaves takes one entry and its agents off the two counts.
+pub(crate) fn leave_oldest<T>(
+    mut candidates: Vec<(i64, T, usize)>,
+    session_id: impl Fn(&T) -> &str,
+    mut entries: usize,
+    mut agents: usize,
+    max_sessions: usize,
+    max_agents: usize,
+) -> (Vec<(T, KeyBound)>, usize, usize) {
+    candidates.sort_by(|a, b| (a.0, session_id(&a.1)).cmp(&(b.0, session_id(&b.1))));
+    let mut leaving = Vec::new();
+    for (_, item, item_agents) in candidates {
+        let bound = if entries > max_sessions {
+            KeyBound::Sessions
+        } else if agents > max_agents {
+            KeyBound::Agents
+        } else {
+            break;
+        };
+        leaving.push((item, bound));
+        entries -= 1;
+        agents -= item_agents;
+    }
+    (leaving, entries, agents)
 }
 
 impl SessionsState {
@@ -682,13 +713,6 @@ impl SessionsState {
     /// Whether the agent count fits under `max_agents` once `joining` records join it and `leaving` leave it.
     pub(crate) fn agents_fit(&self, joining: usize, leaving: usize) -> bool {
         self.agent_count() - leaving + joining <= self.max_agents
-    }
-
-    /// The entries of `key_id` that hold no slot of `max_sessions`, the ended ones included.
-    pub(crate) fn unslotted_entries(&self, key_id: &str) -> usize {
-        self.entries_of(key_id)
-            .filter(|(_, s)| !s.holds_slot())
-            .count()
     }
 
     /// The agents of `key_id` that hold no slot of `max_agents`: each record of an entry that never took its slots.

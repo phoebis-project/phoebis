@@ -11,8 +11,8 @@ use phoebis_store::FactsKind;
 use crate::sessions::config::LEASE_MS;
 use crate::sessions::facts::{AgentFacts, RawAgentFacts, RawSessionFacts, SessionFacts};
 use crate::sessions::state::{
-    agent_mut, agent_ref, Agent, AgentState, Park, ParkKind, Session, SessionKey, SessionsState,
-    AGENT_HELD, MAIN_AGENT,
+    agent_mut, agent_ref, leave_oldest, Agent, AgentState, Park, ParkKind, Session, SessionKey,
+    SessionsState, AGENT_HELD, MAIN_AGENT,
 };
 use crate::sessions::view::CompanionState;
 
@@ -103,6 +103,7 @@ pub(crate) const fn err(code: &'static str, status: u16) -> EventError {
 const AGENT_LIMIT: EventError = err("agent_limit", 429);
 pub(crate) const INVALID_EVENT: EventError = err("invalid_event", 400);
 const INVALID_STATE: EventError = err("invalid_state", 400);
+const SESSION_LIMIT: EventError = err("session_limit", 429);
 const STALE_SEQUENCE: EventError = err("stale_sequence", 409);
 const UNKNOWN_INSTANCE: EventError = err("unknown_instance", 409);
 
@@ -633,16 +634,17 @@ impl SessionsState {
         if existing.is_some_and(|s| s.key_generation > key_generation) {
             return Err(REPLACED_KEY);
         }
+        let held_session = self.held_by(key, key_generation);
         // An ended session holds no slot, and a registered one holds none until the first real request the caps admit,
         // so neither fills this count, and the key's own bounds behind the agent check hold them. The bound is met by
         // every start that brings a session to life, an instance replacement included. A same-instance recovery of a
         // live session consumes nothing.
         if existing.is_none_or(|s| s.ended) && !self.session_fits() {
-            return Err(err("session_limit", 429));
+            return Err(SESSION_LIMIT);
         }
         // What a previous holder of this key id left under the same session id is not this caller's to
         // re-adopt or to conflict with. The start below replaces it whole, as it replaces an instance.
-        if let Some(session) = self.held_by(key, key_generation) {
+        if let Some(session) = held_session {
             if session.instance == report.instance_id {
                 // A same-instance start after a lapse re-adopts the session: the mod may only have been silent,
                 // and the recipes it left are still the ones its next request needs. One after the session's end
@@ -655,7 +657,7 @@ impl SessionsState {
                 // A main the revival registers anew counts as any new record does, and a refusal leaves the session as
                 // its end left it.
                 let registers_main = revived && !session.agents.contains_key(MAIN_AGENT);
-                if registers_main && !self.agent_fits(key, session.slotted) {
+                if registers_main && !self.agent_fits(key) {
                     return Err(AGENT_LIMIT);
                 }
                 return Ok((StartKind::SameInstance, Vec::new()));
@@ -678,7 +680,7 @@ impl SessionsState {
         }
         // A record that replaces this key generation's session after it took its slots keeps that slot, so it counts
         // under the router's cap, which the lines above read, and joins neither of the key's counts.
-        let leaving = if self.held_by(key, key_generation).is_some_and(|s| s.slotted) {
+        let leaving = if held_session.is_some_and(|s| s.slotted) {
             Vec::new()
         } else {
             self.room_for_registration(key)?
@@ -698,42 +700,48 @@ impl SessionsState {
         &self,
         key: &SessionKey,
     ) -> Result<Vec<SessionKey>, EventError> {
-        // The registration replaces what stands under its ids, so that entry leaves both counts. The new record has
-        // taken no slot, so it joins them with its main.
-        let (held_entries, held_agents) = self.entries.get(key).map_or((0, 0), |s| {
-            (usize::from(!s.holds_slot()), s.unslotted_agents())
-        });
-        let mut entries = self.unslotted_entries(&key.0) - held_entries + 1;
-        let mut agents = self.unslotted_agents(&key.0) - held_agents + 1;
-        let mut ended: Vec<(&SessionKey, &Session)> = self
+        // The registration replaces what stands under its ids, so that entry counts in neither bound. The new record
+        // has taken no slot, so it joins both with its main.
+        let others: Vec<(&SessionKey, &Session)> = self
             .entries_of(&key.0)
-            .filter(|&(ended_key, s)| s.ended && ended_key != key)
+            .filter(|&(other, _)| other != key)
             .collect();
-        ended.sort_by_key(|&(ended_key, s)| (s.last_report_at, &ended_key.1));
+        let entries = 1 + others.iter().filter(|(_, s)| !s.holds_slot()).count();
+        let agents = 1 + others
+            .iter()
+            .map(|(_, s)| s.unslotted_agents())
+            .sum::<usize>();
+        let ended = others
+            .into_iter()
+            .filter(|(_, s)| s.ended)
+            .map(|(ended_key, s)| (s.last_report_at, ended_key, s.unslotted_agents()))
+            .collect();
         // An ended session's place in the list is the age of its end alone. The records of one that took its slots
         // count under the router's cap and never against the key, so its removal frees no room of the key's agents.
-        let mut leaving = Vec::new();
-        for (ended_key, session) in ended {
-            if entries <= self.max_sessions && agents <= self.max_agents {
-                break;
-            }
-            leaving.push(ended_key.clone());
-            entries -= 1;
-            agents -= session.unslotted_agents();
-        }
+        let (leaving, entries, agents) = leave_oldest(
+            ended,
+            |k: &&SessionKey| k.1.as_str(),
+            entries,
+            agents,
+            self.max_sessions,
+            self.max_agents,
+        );
         if entries > self.max_sessions {
-            return Err(err("session_limit", 429));
+            return Err(SESSION_LIMIT);
         }
         if agents > self.max_agents {
             return Err(AGENT_LIMIT);
         }
-        Ok(leaving)
+        Ok(leaving
+            .into_iter()
+            .map(|(ended_key, _)| ended_key.clone())
+            .collect())
     }
 
     /// Whether one more agent fits in a session of `key`: under the router's cap where the session took its slots,
     /// and under the key's bound of agents with no slot where it has not.
-    fn agent_fits(&self, key: &SessionKey, slotted: bool) -> bool {
-        if slotted {
+    fn agent_fits(&self, key: &SessionKey) -> bool {
+        if self.entries[key].slotted {
             self.agents_fit(1, 0)
         } else {
             self.unslotted_agents(&key.0) < self.max_agents
@@ -833,7 +841,7 @@ impl SessionsState {
                 Ok(AgentStartKind::Restart)
             }
             None => {
-                if !self.agent_fits(key, self.entries[key].slotted) {
+                if !self.agent_fits(key) {
                     return Err(AGENT_LIMIT);
                 }
                 Ok(AgentStartKind::New)

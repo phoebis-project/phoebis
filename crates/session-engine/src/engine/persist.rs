@@ -23,7 +23,7 @@ use phoebis_store::{
 use crate::engine::{Engine, Inner};
 use crate::sessions::facts::{StoredSessionFacts, FACTS_RECORD_VERSION};
 use crate::sessions::persist::{decode_session, session_row, SESSION_RECORD_VERSION};
-use crate::sessions::state::{key_stands, Agent, SessionKey, MAIN_AGENT};
+use crate::sessions::state::{key_stands, leave_oldest, Agent, KeyBound, SessionKey, MAIN_AGENT};
 use crate::warming::agent::{warming_mut, AgentWarming};
 use crate::warming::causes::{Reason, Wasted};
 use crate::warming::config::KeepaliveTiming;
@@ -102,12 +102,6 @@ fn decode_agent(
     Some((agent, warming, observation))
 }
 
-/// The bound of its key that a stored row with no slot passes at the load, which names the tally it counts in.
-enum KeyBound {
-    Agents,
-    Sessions,
-}
-
 /// The stored rows with no slot that leave so that each key stands at its bounds of `max_sessions` entries and
 /// `max_agents` agents with no slot, the row whose last report is oldest first and two of one instant in the order of
 /// their session ids, each with the bound that it passes. An ended row is no input, since the load drops it as a
@@ -142,22 +136,18 @@ fn past_key_bounds(
             .push((session.last_report_at, stored, agents));
     }
     let mut past = BTreeMap::new();
-    for mut rows in by_key.into_values() {
-        rows.sort_by(|a, b| (a.0, &a.1.session_id).cmp(&(b.0, &b.1.session_id)));
-        let mut entries = rows.len();
-        let mut agents: usize = rows.iter().map(|(_, _, agents)| agents).sum();
-        for (_, stored, row_agents) in rows {
-            let bound = if entries > max_sessions {
-                KeyBound::Sessions
-            } else if agents > max_agents {
-                KeyBound::Agents
-            } else {
-                break;
-            };
-            past.insert(stored, bound);
-            entries -= 1;
-            agents -= row_agents;
-        }
+    for rows in by_key.into_values() {
+        let entries = rows.len();
+        let agents: usize = rows.iter().map(|(_, _, agents)| agents).sum();
+        let (leaving, _, _) = leave_oldest(
+            rows,
+            |stored: &SessionRowKey| stored.session_id.as_str(),
+            entries,
+            agents,
+            max_sessions,
+            max_agents,
+        );
+        past.extend(leaving);
     }
     past
 }
