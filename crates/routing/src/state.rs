@@ -1644,6 +1644,9 @@ pub struct RoutingState {
     /// Each `funding_required` account's retry by account id. Memory only: the store keeps no instant for a mark,
     /// so a restart starts with none.
     funding_retries: HashMap<String, FundingRetry>,
+    /// The request each moved pin's next requests wait for the head of, by the pin's key. Memory only, as the paces
+    /// are, and it leaves with the row in `take_pin`, so a restart holds none.
+    head_marks: HashMap<PinKey, HeadMark>,
     in_flight: InFlight,
     /// Each lapsed agent's record by the key of the pin that the purge took as expired or that a client error released,
     /// that key's dated form once a resolution moved it. A placement of the agent reads the record in place of a fresh
@@ -1660,8 +1663,8 @@ pub struct RoutingState {
     pins: HashMap<PinKey, PinRow>,
     /// The keys of the pins on each account. Each writer of `pins` keeps it: the load, `insert_pin` and `take_pin`.
     pins_by_account: HashMap<String, HashSet<PinKey>>,
-    /// What the state holds of each pin beside its row, by the pin's key. Memory only, so a restart holds none, and
-    /// an entry leaves with its row in `take_pin`.
+    /// Each pin's open observation, renewal flag and stamp count, by the pin's key. Memory only, so a restart holds
+    /// none, and an entry leaves with its row in `take_pin`.
     pin_memory: HashMap<PinKey, PinMemory>,
     /// Each pin's pace by its key, which outlives `take_pin`: a move and a failover's landing write their fresh row
     /// under the same key, and the session's pace does not change with its account. Memory only, so the first request
@@ -1714,11 +1717,9 @@ pub struct RoutingState {
     turn_ends: HashMap<(String, String), TurnEnd>,
 }
 
-/// What the state holds of one pin beside its row, for as long as the row stands.
+/// One pin's open observation, renewal flag and stamp count, for as long as its row stands.
 #[derive(Default)]
 struct PinMemory {
-    /// The request the moved pin's next requests wait for the head of.
-    head_mark: Option<HeadMark>,
     /// The move whose first answer has yet to say whether the account moved to dropped the thinking of the account
     /// left. A restart inside one teaches nothing, and it leaves with a row that `put_pin` replaces under another
     /// epoch.
@@ -1947,6 +1948,7 @@ impl RoutingState {
                 .collect(),
             funding_ordinals: HashMap::new(),
             funding_retries: HashMap::new(),
+            head_marks: HashMap::new(),
             in_flight: InFlight::default(),
             lapsed_agents: load
                 .lapsed_agents
@@ -2211,6 +2213,7 @@ impl RoutingState {
     fn take_pin(&mut self, key: &PinKey) -> Option<PinRow> {
         let pin = self.pins.remove(key)?;
         self.unindex_pin(&pin.account_id, key);
+        self.head_marks.remove(key);
         self.pin_memory.remove(key);
         Some(pin)
     }
@@ -3631,18 +3634,19 @@ impl RoutingState {
 
     /// A landing that finds a mark replaces it, since the earlier request's entry is on an account the pin left.
     pub(crate) fn mark_head(&mut self, key: &PinKey, request_id: &str, attempt: u32, at: i64) {
-        self.pin_memory.entry(key.clone()).or_default().head_mark = Some(HeadMark {
-            request_id: request_id.to_string(),
-            attempt,
-            at,
-        });
+        self.head_marks.insert(
+            key.clone(),
+            HeadMark {
+                request_id: request_id.to_string(),
+                attempt,
+                at,
+            },
+        );
     }
 
     /// The mark under `key` as the pin row spells it, with no resolution applied.
     pub fn head_mark(&self, key: &PinKey) -> Option<&HeadMark> {
-        self.pin_memory
-            .get(key)
-            .and_then(|memory| memory.head_mark.as_ref())
+        self.head_marks.get(key)
     }
 
     /// Clears the mark naming `request_id` at `attempt`, or at any attempt under `None`, wherever it stands: at most
@@ -3650,26 +3654,17 @@ impl RoutingState {
     /// delivered late never clears the mark a failover's landing set for the same request, while `Ended` names none
     /// and clears whatever the request left.
     pub(crate) fn clear_head_mark(&mut self, request_id: &str, attempt: Option<u32>) -> bool {
-        let mut cleared = false;
-        for memory in self.pin_memory.values_mut() {
-            let named = memory.head_mark.as_ref().is_some_and(|mark| {
-                mark.request_id == request_id
-                    && attempt.is_none_or(|attempt| mark.attempt == attempt)
-            });
-            if named {
-                memory.head_mark = None;
-                cleared = true;
-            }
-        }
-        cleared
+        let before = self.head_marks.len();
+        self.head_marks.retain(|_, mark| {
+            !(mark.request_id == request_id
+                && attempt.is_none_or(|attempt| mark.attempt == attempt))
+        });
+        self.head_marks.len() != before
     }
 
     /// Clears the mark under `key`, the renewal's and the release's backstop for a report the closed queue refused.
     pub(crate) fn clear_head_mark_of(&mut self, key: &PinKey) -> bool {
-        self.pin_memory
-            .get_mut(key)
-            .and_then(|memory| memory.head_mark.take())
-            .is_some()
+        self.head_marks.remove(key).is_some()
     }
 
     /// Set by the task at spawn from its config, and by a test that prices a round through its own tables.
@@ -4298,9 +4293,11 @@ impl RoutingState {
             let spelled = pin.key();
             // The pin keeps its epoch under the dated id, so a renewal it had still fences its release there, and
             // its flag and its fast and unmetered usage move with it. Its ended agent stays ended there too, since a
-            // resolution is no new request from that agent. Its memory is taken ahead of `take_pin`, which drops it:
-            // the mark, the open observation and the stamp count live as long as their row, so a `Head` report, the
-            // row's first answer with usage and a renewal's compare still find them under the dated id.
+            // resolution is no new request from that agent. Its mark and its memory are taken ahead of `take_pin`,
+            // which drops them: the mark, the open observation and the stamp count live as long as their row, so a
+            // `Head` report, the row's first answer with usage and a renewal's compare still find them under the
+            // dated id.
+            let mark = self.head_marks.remove(&spelled);
             let memory = self.pin_memory.remove(&spelled);
             self.take_pin(&spelled);
             // The pace follows the row the merge keeps, so the session's cycle reads on under the dated id.
@@ -4323,6 +4320,9 @@ impl RoutingState {
                 }
                 if let Some(pace) = pace {
                     self.pin_paces.insert(dated_key.clone(), pace);
+                }
+                if let Some(mark) = mark {
+                    self.head_marks.insert(dated_key.clone(), mark);
                 }
                 if let Some(memory) = memory {
                     self.pin_memory.insert(dated_key.clone(), memory);
