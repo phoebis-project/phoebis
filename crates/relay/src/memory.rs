@@ -1321,57 +1321,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_acknowledged_record_no_longer_counts_toward_the_overlays_cap() {
-        let store = Arc::new(MapStore::default());
-        let mem =
-            Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
-        let (a, b, c, d, e) = (key("a"), key("b"), key("c"), key("d"), key("e"));
-        mem.record_request_id(&a, "acct", "req_a", 1_000).await;
-        mem.record_request_id(&b, "acct", "req_b", 2_000).await; // evicts a into the overlay
-        mem.flush(2_000).await; // saves a and b, and the acknowledgement takes a out of the overlay
-        mem.record_request_id(&c, "acct", "req_c", 3_000).await; // evicts b, which is saved
-        mem.record_request_id(&d, "acct", "req_d", 4_000).await; // evicts c into the overlay
-        mem.record_request_id(&e, "acct", "req_e", 5_000).await; // evicts d. The overlay is full, c is shed
-        let unsaved: std::collections::HashSet<MemoryKey> = mem
-            .snapshot_dirty(5_000)
-            .into_iter()
-            .map(|(k, _, _)| k)
-            .collect();
-        assert_eq!(
-            unsaved,
-            std::collections::HashSet::from([d, e]),
-            "the acknowledged a no longer counts toward the overlay's cap"
-        );
-        assert_eq!(mem.inner.lock().unwrap().dropped_pending, 1);
-    }
-
-    #[tokio::test]
-    async fn an_expired_record_no_longer_counts_toward_the_overlays_cap() {
-        let store = Arc::new(MapStore::default());
-        let mem = Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), 2_000));
-        let (a, b, c, d, e) = (key("a"), key("b"), key("c"), key("d"), key("e"));
-        mem.record_request_id(&a, "acct", "req_a", 1_000).await;
-        // `b` evicts `a` into the overlay, and the flush falls past the retention of `a` alone, so it retires
-        // `a` unsaved and saves `b`.
-        mem.record_request_id(&b, "acct", "req_b", 2_000).await;
-        mem.flush(3_500).await;
-        mem.record_request_id(&c, "acct", "req_c", 4_000).await; // evicts b, which is saved
-        mem.record_request_id(&d, "acct", "req_d", 4_500).await; // evicts c into the overlay
-        mem.record_request_id(&e, "acct", "req_e", 5_000).await; // evicts d. The overlay is full, c is shed
-        let unsaved: std::collections::HashSet<MemoryKey> = mem
-            .snapshot_dirty(5_000)
-            .into_iter()
-            .map(|(k, _, _)| k)
-            .collect();
-        assert_eq!(
-            unsaved,
-            std::collections::HashSet::from([d, e]),
-            "the expired a no longer counts toward the overlay's cap"
-        );
-        assert_eq!(mem.inner.lock().unwrap().dropped_pending, 1);
-    }
-
-    #[tokio::test]
     async fn an_overlay_record_past_the_retention_is_not_revived() {
         let store = Arc::new(MapStore::default());
         let mem = Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), 1_000));

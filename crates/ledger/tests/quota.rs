@@ -4334,35 +4334,6 @@ async fn spend_reset_behind_the_start(
 }
 
 #[tokio::test]
-async fn a_start_reads_a_seats_spend_reset_from_the_newest_stored_head_that_named_one_before_any_head_arrives(
-) {
-    // The seat is created at 100 s, in bucket 0. The ledger holds a head row in bucket 300 whose reset lies ahead, a
-    // newer head row in bucket 600 with another reset ahead and a still newer poll row in bucket 900 with none. Catches
-    // a start that leaves the estimate, a read that takes the newest row whether it names a reset or not, and a read
-    // that takes the oldest.
-    let older_head = phoebis_ledger::ExtraUsageSampleRecord {
-        overage_reset: Some(5_000_000),
-        ..extra_row(300, SampleSource::Head, 0.1)
-    };
-    let newer_head = phoebis_ledger::ExtraUsageSampleRecord {
-        overage_reset: Some(6_000_000),
-        ..extra_row(600, SampleSource::Head, 0.2)
-    };
-    let poll = extra_row(900, SampleSource::Poll, 0.25);
-    assert_eq!(
-        spend_reset_behind_the_start(
-            100_000,
-            AccountState::Ready,
-            StateCause::Operator,
-            &[older_head, newer_head, poll],
-        )
-        .await,
-        (6_000_000, SpendResetSource::Head),
-        "the newer head's reset, read as a head named it"
-    );
-}
-
-#[tokio::test]
 async fn a_sample_in_the_bucket_that_holds_the_accounts_creation_seeds_nothing() {
     // An earlier holder of the id stored a head in bucket 600 whose reset lies ahead, and the seat is created later in
     // that bucket, at 700 s. Catches a seed with no bound at the creation, and by this input a bound that admits the

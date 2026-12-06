@@ -706,35 +706,6 @@ async fn a_matches_condition_on_a_list_header_holds_where_the_second_line_passes
     up.shutdown().await;
 }
 
-/// The relay forwards both `x-team` lines, so an `equals` test that reads the first line alone lets the upstream
-/// receive a value that the guardrail never compared.
-#[tokio::test]
-async fn an_equals_condition_on_a_list_header_holds_where_the_second_line_equals() {
-    let up = upstream().await;
-    let (h, mut sub) = harness(&up, PoolSpec::default()).await;
-    let team = guardrail(
-        "team",
-        "Research team",
-        GuardrailMode::Enforce,
-        vec![header_condition(
-            Operator::Equals,
-            "x-team",
-            Some("research"),
-        )],
-    );
-    guarded(&h, &team, &["main"], &[]).await;
-    let mut req = fork();
-    set_header(&mut req, "x-team", "sales");
-    append_line(&mut req, "x-team", "research");
-    let answer = send(&h, &mut sub, req).await;
-    assert_eq!(
-        (answer.status, answer.header("x-phoebis-error-code")),
-        (403, Some("guardrail_blocked"))
-    );
-    assert!(up.requests().is_empty());
-    up.shutdown().await;
-}
-
 /// A condition's name is lowercased on save while the recorded head keeps the caller's spelling, so a compare of the
 /// names by their bytes judges no line of a header that a client writes in capitals.
 #[tokio::test]

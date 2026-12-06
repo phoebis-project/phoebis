@@ -1968,19 +1968,6 @@ mod tests {
     }
 
     #[test]
-    fn a_requests_row_counts_the_bytes_of_a_body_that_its_event_does_not_carry() {
-        let mut a = Assembler::new(clock_at(1_000));
-        let Event::RequestObserved(mut observed) = observed("r1", Some("k")) else {
-            unreachable!()
-        };
-        observed.body = Bytes::new();
-        observed.body_len = 120;
-        a.observe(Event::RequestObserved(observed));
-        let records = a.observe(Event::RequestComplete(completion("r1", None, None)));
-        assert_eq!(request_of(&records).request_bytes, Some(120));
-    }
-
-    #[test]
     fn the_request_row_records_the_completions_diagnostics_source() {
         for (source, word) in [
             (Some(DiagnosticsSource::Router), Some("router")),

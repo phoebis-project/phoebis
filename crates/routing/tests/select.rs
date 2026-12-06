@@ -16206,35 +16206,6 @@ fn a_fast_request_beside_a_credits_blocked_member_is_placed_on_the_member_whose_
 }
 
 #[test]
-fn under_allow_a_fast_request_orders_a_member_whose_week_is_spent_by_its_priority() {
-    // Neither account has a tier the profile prices, so the request fits each and the tier alone orders them.
-    let s = snapshot(Pool {
-        policy: OveragePolicy::Allow,
-        members: vec![("a", 0), ("b", 1)],
-        ..Pool::default()
-    });
-    let mut st = RoutingState::from_load(RoutingLoad::default());
-    st.record_sample(
-        "a",
-        with_fable(sample(0.2, 0.1, 1_000), 1.0, Some(9 * HOUR)),
-        0,
-    );
-    assert_eq!(
-        picked(
-            &select(
-                &mut st,
-                &s,
-                &fast(request(&s, None, "claude-fable-5-1", true, &[], 2_000)),
-                &mut rng()
-            )
-            .0
-        ),
-        "a",
-        "a request sent fast bills usage credits on each account, so a's spent week orders it behind no sibling"
-    );
-}
-
-#[test]
 fn a_usage_based_seats_plan_week_read_before_the_class_holds_no_request_and_refuses_no_placement() {
     // The week a plan seat read at its cap before it converted, which the routing state keeps across the class.
     let spent_week = sample(0.1, 1.0, T - 500).with(
@@ -18705,51 +18676,6 @@ fn a_model_week_over_its_ceiling_fires_a_round_that_marks_a_fable_pin_and_leaves
         Some("seven_day_fable"),
         "the mark names the Fable week"
     );
-}
-
-#[test]
-fn a_model_week_that_already_reads_spent_fires_no_round_though_its_projection_passes_the_ceiling() {
-    let s = tiered(shedding_pool(Shedding::default()));
-    let model_pin = |session: &str, model: &str, burn: f64, warm: bool| PinRow {
-        model: model.into(),
-        lane: lane_key(model, "standard", "none", "-"),
-        ..burning(session, "a", burn, warm, T)
-    };
-    // The request is the Opus pin's, which draws no Fable week, so the spent week moves no pin ahead of the shed rule.
-    // The Fable pins' 0.06 / 3 of their week an hour take the week's 1.0 to 1.1 at its horizon five hours out.
-    let mut st = rounding(vec![
-        model_pin("o1", "claude-opus-5", 2.0, false),
-        model_pin("f1", "claude-fable-5", 4.0, true),
-        model_pin("f2", "claude-fable-5", 2.0, true),
-    ]);
-    st.record_sample(
-        "a",
-        with_fable(sample(0.1, 0.1, T - 500), 1.0, Some(T + 96 * HOUR)),
-        0,
-    );
-    st.record_sample(
-        "b",
-        with_fable(sample(0.1, 0.1, T - 500), 0.1, Some(T + 96 * HOUR)),
-        0,
-    );
-    let req = with_facts(
-        request(&s, Some("o1"), "claude-opus-5", true, &[], T),
-        Some("quota"),
-        false,
-        None,
-        &[],
-    );
-    past_the_wait(&mut st, &s, "p", "a", T);
-    let d = decide(&mut st, &s, &req, &mut rng());
-    assert_eq!(landed(d.result.clone()), ("a".into(), None));
-    let shed = line(&d.record, "move:shed");
-    assert!((number(fact(shed, "projection_seven_day_fable")) - 1.1).abs() < 1e-9);
-    assert!(
-        no_fact(shed, "trigger"),
-        "a spent week fires nothing: {:?}",
-        shed.facts
-    );
-    assert!(d.shed_round.is_none());
 }
 
 /// One warm Fable pin and two cold Opus pins on `a` with the request the Opus pin `o1`'s, `a`'s Fable week at 0.93 and

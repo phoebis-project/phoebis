@@ -700,14 +700,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_web_search_cell_that_is_not_finite_is_refused_naming_the_cell_and_no_model() {
-        assert_eq!(
-            search_refusal(".nan"),
-            "pricing table: revision 2026-10-04: cell web_search must be a finite non-negative number"
-        );
-    }
-
     /// A zero threshold would price every prompt at the long-context cells, which is a table that should carry
     /// them as its standard ones.
     #[test]

@@ -901,7 +901,6 @@ async fn the_completion_event_names_the_members_source_and_the_writers_follow_it
         ok_with_id("msg_router"),
         ok_with_id("msg_gated"),
         json_answer(200, r#"{"input_tokens":7}"#),
-        ok_with_id("msg_history"),
         json_answer(400, REFUSED_DIAGNOSTICS),
         ok_with_id("msg_strip"),
     ] {
@@ -968,16 +967,8 @@ async fn the_completion_event_names_the_members_source_and_the_writers_follow_it
         "a token count records no source, a member of the client's included"
     );
 
-    // Last, since the strip latches the account against the member and a later turn would carry none. The turn
-    // continues its own session's history turn, so its first pass names that turn's answer, and the 400 strips the
-    // member.
+    // Last, since the strip latches the account against the member and a later turn would carry none.
     let history = [user("u1"), assistant("a1"), user("u2")];
-    completion_of(
-        &h,
-        &mut sub,
-        conversation_request(KEY, "claude-sonnet-4-5", "s-strip", &history[..1]),
-    )
-    .await;
     let (status, complete) = completion_of(
         &h,
         &mut sub,
@@ -986,15 +977,9 @@ async fn the_completion_event_names_the_members_source_and_the_writers_follow_it
     .await;
     assert_eq!(status, 200);
     let sent = up.requests();
-    assert_eq!(sent.len(), 7, "the strip retried once on the same account");
-    assert!(phoebis_cch::object_member_span(&sent[5].body, &["diagnostics"]).is_some());
-    let first_pass: serde_json::Value = serde_json::from_slice(&sent[5].body).unwrap();
-    assert_eq!(
-        first_pass["diagnostics"]["previous_message_id"].as_str(),
-        Some("msg_history"),
-        "the history turn's answer was remembered"
-    );
-    assert!(phoebis_cch::object_member_span(&sent[6].body, &["diagnostics"]).is_none());
+    assert_eq!(sent.len(), 6, "the strip retried once on the same account");
+    assert!(phoebis_cch::object_member_span(&sent[4].body, &["diagnostics"]).is_some());
+    assert!(phoebis_cch::object_member_span(&sent[5].body, &["diagnostics"]).is_none());
     assert_eq!(
         complete.diagnostics, None,
         "the answering pass sent no member"

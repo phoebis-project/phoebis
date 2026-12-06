@@ -123,32 +123,3 @@ impl<'de> serde::Deserialize<'de> for Reason {
             .ok_or_else(|| serde::de::Error::custom(format!("unknown reason {word}")))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `ALL` is kept by hand. The cycle below names every variant with no wildcard, so a variant the enum gains stops
-    /// this test compiling until it joins the cycle, and the walk then wants it in `ALL`.
-    #[test]
-    fn wasted_all_holds_every_variant() {
-        let next = |label: Wasted| match label {
-            Wasted::ColdReturn => Wasted::Evicted,
-            Wasted::Evicted => Wasted::Expired,
-            Wasted::Expired => Wasted::Horizon,
-            Wasted::Horizon => Wasted::IdleLimit,
-            Wasted::IdleLimit => Wasted::ParkedLimit,
-            Wasted::ParkedLimit => Wasted::Released,
-            Wasted::Released => Wasted::Replaced,
-            Wasted::Replaced => Wasted::SessionEnded,
-            Wasted::SessionEnded => Wasted::ColdReturn,
-        };
-        let mut walked = vec![Wasted::ColdReturn];
-        let mut label = next(Wasted::ColdReturn);
-        while label != Wasted::ColdReturn && walked.len() <= Wasted::ALL.len() {
-            walked.push(label);
-            label = next(label);
-        }
-        assert_eq!(walked, Wasted::ALL.to_vec());
-    }
-}

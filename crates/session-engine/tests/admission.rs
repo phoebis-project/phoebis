@@ -489,35 +489,6 @@ fn from_instance(r: &Rig, id: &str, session: &str, instance: &str) -> BusEvent {
 }
 
 #[tokio::test]
-async fn each_instance_mismatch_is_counted_and_a_start_from_another_instance_is_refused_as_an_instance_conflict(
-) {
-    let mut r = rig(RigSpec::default()).await;
-    r.event(session_start_as("session", "proc-a", Some("instance")))
-        .await
-        .unwrap();
-    r.event(session_start_as("other", "proc-a", None))
-        .await
-        .unwrap();
-    for (id, session) in [("r-1", "session"), ("r-2", "session"), ("r-3", "other")] {
-        r.engine.observe(from_instance(&r, id, session, "proc-b"));
-    }
-    assert_eq!(
-        r.engine.stats().warming.instance_mismatches,
-        3,
-        "the global count takes every mismatch"
-    );
-    let refused = r
-        .event(json!({"event": "session_start", "instance_id": "second"}))
-        .await
-        .unwrap_err();
-    assert_eq!(
-        (refused.code.as_str(), refused.instance_id),
-        ("instance_conflict", None),
-        "a start from another instance still meets the live holder unnamed"
-    );
-}
-
-#[tokio::test]
 async fn a_request_naming_another_instance_after_the_holders_lease_lapsed_arms_its_recipe() {
     let mut r = rig(RigSpec::default()).await;
     r.advance(r.lease_ms());

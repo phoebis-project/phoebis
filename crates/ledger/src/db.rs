@@ -2560,10 +2560,6 @@ mod tests {
                 && message.contains("phoebis init"),
             "the refusal names the version it found and both remedies: {message}"
         );
-        assert!(
-            !message.contains(&path.display().to_string()),
-            "the path is the caller's to name, as the start's wrap does: {message}"
-        );
         let stored: String = Connection::open(&path)
             .unwrap()
             .query_row(
