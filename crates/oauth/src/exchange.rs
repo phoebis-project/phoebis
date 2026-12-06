@@ -248,30 +248,27 @@ pub struct TokenOrg {
 // `Secret` has no `Deserialize`, by design: it must not be constructible from a wire type by accident.
 // The token strings land here and are wrapped immediately. No `Debug`, so the raw values cannot be
 // printed even from a deserialization failure path.
-#[derive(serde::Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
+#[derive(serde::Deserialize)]
 struct RawToken {
     access_token: String,
     refresh_token: Option<String>,
-    #[zeroize(skip)]
     expires_in: i64,
-    #[zeroize(skip)]
     refresh_token_expires_in: Option<i64>,
-    #[zeroize(skip)]
     scope: Option<String>,
-    #[zeroize(skip)]
     account: Option<TokenAccount>,
-    #[zeroize(skip)]
     organization: Option<TokenOrg>,
 }
 
 pub fn parse_token_response(body: &[u8]) -> Result<TokenResponse, OauthError> {
-    let mut raw: RawToken = serde_json::from_slice(body)?;
-    if raw.access_token.is_empty() {
+    let raw: RawToken = serde_json::from_slice(body)?;
+    let access_token = zeroize::Zeroizing::new(raw.access_token);
+    let refresh_token = raw.refresh_token.map(zeroize::Zeroizing::new);
+    if access_token.is_empty() {
         return Err(OauthError::Malformed("empty access token".into()));
     }
     // The access token goes out in a header line of each request under the account, where a line break would split
     // the head, and no working token holds a control byte. The refresh token goes out in a body and in no header.
-    if raw.access_token.bytes().any(|b| b.is_ascii_control()) {
+    if access_token.bytes().any(|b| b.is_ascii_control()) {
         return Err(OauthError::Malformed(
             "the access token holds a control character".into(),
         ));
@@ -285,13 +282,13 @@ pub fn parse_token_response(body: &[u8]) -> Result<TokenResponse, OauthError> {
         )));
     }
     Ok(TokenResponse {
-        access_token: Secret::new(&raw.access_token),
-        refresh_token: raw.refresh_token.as_deref().map(Secret::new),
+        access_token: Secret::new(&access_token),
+        refresh_token: refresh_token.as_ref().map(|token| Secret::new(token)),
         expires_in: raw.expires_in,
         refresh_token_expires_in: raw.refresh_token_expires_in,
-        scope: std::mem::take(&mut raw.scope),
-        account: std::mem::take(&mut raw.account),
-        organization: std::mem::take(&mut raw.organization),
+        scope: raw.scope,
+        account: raw.account,
+        organization: raw.organization,
     })
 }
 

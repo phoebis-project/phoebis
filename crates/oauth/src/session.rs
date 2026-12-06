@@ -25,8 +25,9 @@ pub struct PairingSession {
     pub redirect_uri: String,
     pub deadline: i64,
     pub status: PairingStatus,
-    /// When the session ended: the instant its status moved to `Confirmed`, `Canceled` or `Failed`, or the deadline of
-    /// a session that expired. The sweep keeps an ended session readable for one lifetime past it.
+    /// When the session ended: the instant its status moved to `Confirmed`, `Canceled` or `Failed`. The sweep keeps an
+    /// ended session readable for one lifetime past it. An expired session keeps `None`, and the sweep counts its
+    /// lifetime from the deadline.
     pub ended_at: Option<i64>,
 }
 
@@ -377,17 +378,14 @@ fn is_in_flight(status: &PairingStatus) -> bool {
 /// re-checks the deadline against the caller's `now` and flips a stale in-flight session to `Expired` on the spot.
 fn expire_if_stale(session: &mut PairingSession, now: i64) {
     if is_in_flight(&session.status) && now > session.deadline {
-        // Stamped at the deadline and not at this read, so a session that is first read late leaves one lifetime behind
-        // its deadline, as one that nobody read past its deadline does.
-        end(session, PairingStatus::Expired, session.deadline);
+        session.status = PairingStatus::Expired;
     }
 }
 
-/// Keeps the first end's stamp, which the sweep counts a session's lifetime from. Every caller ends a session still
-/// in flight, and `cancel` refuses one that has ended.
+/// Every caller ends a session still in flight, and `cancel` refuses one that has ended.
 fn end(session: &mut PairingSession, status: PairingStatus, at: i64) {
     session.status = status;
-    session.ended_at.get_or_insert(at);
+    session.ended_at = Some(at);
 }
 
 fn extract_code(url: &str, redirect_uri: &str, state: &str) -> Result<String, PairingError> {

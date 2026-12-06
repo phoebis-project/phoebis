@@ -970,19 +970,29 @@ impl Inner {
             .await;
         // A failure names the sign-in of the row that the job read, as its token does, so a joined caller of another
         // sign-in can tell that the refresh was not its own.
-        let read = read
-            .map_err(|error| {
-                (
-                    RefreshFailure::Unavailable(format!("the refresh read failed: {error}")),
-                    None,
-                )
-            })
-            .and_then(|read| read.map_err(|error| (store_failure(error.error), error.sign_in)))
-            .and_then(|read| read.ok_or((RefreshFailure::Unpaired, None)))
-            .map_err(|(failure, sign_in)| Failed {
-                failure,
-                sign_in: sign_in.or(held),
-            })?;
+        let read = match read {
+            Ok(Ok(Some(read))) => read,
+            Ok(Ok(None)) => {
+                return Err(Failed {
+                    failure: RefreshFailure::Unpaired,
+                    sign_in: held,
+                })
+            }
+            Ok(Err(error)) => {
+                return Err(Failed {
+                    failure: store_failure(error.error),
+                    sign_in: error.sign_in.or(held),
+                })
+            }
+            Err(error) => {
+                return Err(Failed {
+                    failure: RefreshFailure::Unavailable(format!(
+                        "the refresh read failed: {error}"
+                    )),
+                    sign_in: held,
+                })
+            }
+        };
         let sign_in = Some(read.account.sign_in());
         self.refresh_row(read, epoch, observed_generation, held, backoff)
             .await
