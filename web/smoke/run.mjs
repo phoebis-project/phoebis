@@ -26459,21 +26459,33 @@ await forView('/analytics', async () => {
   page.unmount();
   // An advisor's turns book a model's row with tokens and a Pro-week figure beside no request, which the route answers
   // apart from its request's group under the model grouping alone. Cache by model keeps the row while it holds cache
-  // tokens and the native Cost table while it holds a Pro-week figure, so each table's rows sum to its totals.
+  // tokens and the native Cost table while it holds a Pro-week figure, so each table's rows sum to its totals. A model
+  // with no weight books such a row with no Pro-week figure, which turns the Cost total to a dash, so the native Cost
+  // table and the note of the Cost by chart name it.
   localStorage.removeItem('phoebis.unit');
   const advisor = (template) => {
     const row = nothing(template, 'advisor-only');
     return { ...row, costEquivalent: 0.004, planOutputTokens: 120, tokens: { ...row.tokens, cacheRead: 1_200, output: 120 } };
   };
+  const unweighted = (template) => {
+    const row = nothing(template, 'advisor-unpriced');
+    return { ...row, costEquivalent: null, planOutputTokens: 80, tokens: { ...row.tokens, output: 80 } };
+  };
   api.getAnalyticsBreakdown = async (q) => {
     const groups = cut(q.groupBy, await breakdownRead.call(api, q));
-    return q.groupBy === 'model' && groups.length > 0 ? [...groups, advisor(groups[0])] : groups;
+    return q.groupBy === 'model' && groups.length > 0 ? [...groups, advisor(groups[0]), unweighted(groups[0])] : groups;
+  };
+  api.getAnalyticsSeries = async (q) => {
+    const answer = await seriesRead.call(api, q);
+    return { ...answer, points: answer.points.map((p) => ({ ...p, groups: q.groupBy === 'model' && p.groups.length > 0 ? [...cut(q.groupBy, p.groups), unweighted(p.groups[0])] : cut(q.groupBy, p.groups) })) };
   };
   const byModel = await mount('/analytics?by=model', { now: CLOCK_ORIGIN });
   await tab(byModel, 'Cache');
   const advisorRows = { cacheByModel: keysOf(tableOf('Cache by model', byModel)) };
   await tab(byModel, 'Cost');
   advisorRows.nativeCost = keysOf(tableOf('Cost by model', byModel));
+  const costChart = [...byModel.container.querySelectorAll('#cost .card:not(.card--table)')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cost by model');
+  advisorRows.chartNote = costChart?.querySelector('.unpriced-note')?.textContent?.trim() ?? null;
   byModel.unmount();
   delete api.getAnalyticsBreakdown;
   delete api.getAnalyticsSeries;
@@ -26489,6 +26501,8 @@ await forView('/analytics', async () => {
   });
   results.push({ name: "/analytics Cache by model keeps a model's row that counts no request while the row holds cache tokens", ok: advisorRows.cacheByModel.includes('advisor-only'), missing: [JSON.stringify(advisorRows.cacheByModel)] });
   results.push({ name: '/analytics the native Cost table keeps a group that counts no request while it holds a Pro-week figure', ok: advisorRows.nativeCost.includes('advisor-only'), missing: [JSON.stringify(advisorRows.nativeCost)] });
+  results.push({ name: '/analytics the native Cost table keeps a group that counts no request and that the cost model priced nothing', ok: advisorRows.nativeCost.includes('advisor-unpriced'), missing: [JSON.stringify(advisorRows.nativeCost)] });
+  results.push({ name: "/analytics the Cost by chart's note names a group that counts no request and that the cost model priced nothing", ok: (advisorRows.chartNote ?? '').includes('advisor-unpriced'), missing: [String(advisorRows.chartNote)] });
 });
 
 await forView('/analytics', async () => {

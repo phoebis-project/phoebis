@@ -367,6 +367,9 @@ the first release, 0.1.0.
 - The pool dialog's shedding preview reads no round on a window whose utilization reads 100 % or more, as the router
   runs none there, and reads the member's next window, where it drew a round on such a window or said that the member's
   stretch round could not be read.
+- The Native unit's Cost by table and the Cost by chart keep a group that counts no request and that the cost model
+  priced nothing, such as the row of an advisor's model with no weight, so the table and the chart's note name the row
+  behind the dash of the Cost total.
 
 ## 0.2.0
 

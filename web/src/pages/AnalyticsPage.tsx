@@ -634,8 +634,9 @@ export function AnalyticsPage() {
   // With Include probes off the route answers a group of billed probes alone for its dollars beside no request, and an
   // advisor's turns book a model's row with tokens beside no request, so each Cost table keeps a group whose figures it
   // draws are above zero, as the total and the Cost by chart keep them: the native table's Pro-week figure and billed
-  // dollars and the dollar table's cost.
-  const nativeCostGroups = useMemo(() => costGroups.filter((g) => countsRequest(g) || g.billedUsd > 0 || (g.costEquivalent ?? 0) > 0), [costGroups]);
+  // dollars and the dollar table's cost. The native table also keeps a row whose Pro-week figure priced nothing, as a
+  // model with no weight books it, since that row turns the total to a dash.
+  const nativeCostGroups = useMemo(() => costGroups.filter((g) => countsRequest(g) || g.billedUsd > 0 || g.costEquivalent !== 0), [costGroups]);
   const dollarCostGroups = useMemo(() => costGroups.filter((g) => countsRequest(g) || g.costUsd > 0), [costGroups]);
   const costBuckets = useMemo(() => (costPoints === points ? buckets : bucketsOf(costPoints)), [costPoints, points, buckets]);
   const costTotals = useMemo(() => (costGroups === groups ? totals : totalsOf(costGroups)), [costGroups, groups, totals]);
@@ -2132,9 +2133,10 @@ type Stack = { data: Record<string, number | null>[]; keys: string[]; labels: Ma
  * figure is one the route priced nothing on: it leaves its stack's bucket a gap, a dash in the tooltip, since a partial
  * sum would read as the whole. `drawn` keeps only the groups whose figure is above zero somewhere in range or unpriced
  * somewhere, for a side that holds some of the page's groups, so a group priced nothing throughout stays listed with
- * its gaps. A group that counts no request in any bucket and totals zero leaves whatever `drawn` says, as the group
- * tables leave it out. `unpriced` names the drawn groups that `flagged` reads unpriced in a bucket, a group folded into
- * Other among them, by their labels in the chart's order, and counts the buckets holding one.
+ * its gaps. A group that counts no request in any bucket, totals zero and is priced in each bucket leaves whatever
+ * `drawn` says, as the group tables leave it out. `unpriced` names the drawn groups that `flagged` reads unpriced in a
+ * bucket, a group folded into Other among them, by their labels in the chart's order, and counts the buckets holding
+ * one.
  */
 function stackOf(points: AnalyticsPoint[], value: (g: AnalyticsGroup) => number | null, drawn = false, flagged: (g: AnalyticsGroup) => boolean = () => false): Stack {
   const totals = new Map<string, number>();
@@ -2151,7 +2153,7 @@ function stackOf(points: AnalyticsPoint[], value: (g: AnalyticsGroup) => number 
     }
   }
   const ranked = [...totals.entries()]
-    .filter(([k, total]) => (counted.has(k) || total !== 0) && (!drawn || total > 0 || unpriced.has(k)))
+    .filter(([k, total]) => (counted.has(k) || total !== 0 || unpriced.has(k)) && (!drawn || total > 0 || unpriced.has(k)))
     .sort((a, b) => b[1] - a[1])
     .map(([k]) => k);
   const top = ranked.slice(0, MAX_STACKED_GROUPS);
