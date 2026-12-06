@@ -91,10 +91,7 @@ pub(crate) async fn key_models(
             Ok(row) => row,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let members = match state.store.pool_members(&pool.id) {
-            Ok(rows) => rows,
-            Err(e) => return Ok(Err(store_failure(e))),
-        };
+        let members = state.store.pool_members(&pool.id)?;
         Ok(Ok((key, pool, members)))
     })
     .await;
