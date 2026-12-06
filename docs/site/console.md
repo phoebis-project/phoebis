@@ -1335,17 +1335,18 @@ header "The refused requests and the client's cancels are left out, see the Refu
 Refused header the Dashboard's Refused tile hover. Under the model grouping a request refused before it resolved a model
 groups under "no model", which the Cache by model table leaves out, and a group with no request, as that one, reads a
 muted dash in its Error rate cell, as the head's `{pct}` reads a dash where the range rated no request. A group that
-counts no request leaves the Latency and Cache group tables. The Cost table and the Cost by chart keep such a group only
-where it still holds a cost, as a group of billed keepalive probes alone does, and Traffic keeps it for its Refused
-column. A request the router refused before any account was asked is counted in its group's Refused column and in the
-"Refusals by code" card, a guardrail's block on the Guardrails card's Blocked and "Blocked bytes" as well, and never in
-the request count, the outcome columns, the error rate, the cache figures or the latency. A request whose client left
-before its answer ended counts among its group's requests, and the head's errors, the Error rate column and Errors by
-code leave it out. The bars of Errors by code carry the upstream's own error types beside the router's words. Three of
-Traffic's cards follow fewer controls than the bar holds: Refusals by category follows every control but the Agent and
-Session filters, Migration rewrites the range and the Account filter, its "Held by the slow-down" chart the Pool filter
-too, and Guardrails the range alone. Each names the controls it ignores under its title while one of them is set, the
-chart under its legend line.
+counts no request leaves the Latency tables and the Cache tab's group tables, but Cache by model keeps a model's row of
+that kind while the row holds cache tokens. The Cost table and the Cost by chart keep such a group only where it still
+holds a cost, as a group of billed keepalive probes alone does, and Traffic keeps it for its Refused column. A request
+the router refused before any account was asked is counted in its group's Refused column and in the "Refusals by code"
+card, a guardrail's block on the Guardrails card's Blocked and "Blocked bytes" as well, and never in the request count,
+the outcome columns, the error rate, the cache figures or the latency. A request whose client left before its answer
+ended counts among its group's requests, and the head's errors, the Error rate column and Errors by code leave it out.
+The bars of Errors by code carry the upstream's own error types beside the router's words. Three of Traffic's cards
+follow fewer controls than the bar holds: Refusals by category follows every control but the Agent and Session filters,
+Migration rewrites the range and the Account filter, its "Held by the slow-down" chart the Pool filter too, and
+Guardrails the range alone. Each names the controls it ignores under its title while one of them is set, the chart under
+its legend line.
 
 Burn follows the page's grouping, and "Session (Burn only)" groups it by session while every other section keeps the key
 grouping, since no rollup carries a session. Of the filters, the Account, Key and Pool filters and the user agent groups
@@ -1441,24 +1442,26 @@ output tokens the same two ways. Where one account is named in the Accounts filt
 hint the Requests view's Cost column describes, and each row's Cost cell does under the account grouping, or under any
 grouping while one account is named, since every row is then that account's, while a figure that sums several accounts
 carries none. Cost by the chosen group stacks the figure per bucket with "Billed by {group}" beside it in dollars, the
-Cost split draws a ring per side by token kind, the subscription requests' with its figure in the chosen week in the
-center (each token kind's figure in full on hover) and the billed requests' in dollars, and the table reads Requests,
-Cost, Per request and Per 1k output, each with the billed dollars on a line under the figure. A subscription side the
-route could not price, as when a request ran on a model without a weight in the cost model, reads a dash, its bucket on
-the Cost by chart a gap, and the Cost split draws no ring for it. The Cost tile's dash carries the Dashboard's hover,
-and the Cost by chart names the groups it draws that read unpriced on a line under its subtitle,
-`{group} unpriced in {m} buckets, drawn as gaps` for one group (`research unpriced in 1 bucket, drawn as a gap`), the
-groups' labels joined by middle dots for up to three, and `{n} groups unpriced in {m} buckets, drawn as gaps` past
-three. Under the Max and Ultra weeks the figures wait on the settings, so the section draws its placeholders until they
-answer. Where that read fails, the tiles draw the read's error and the cards their error state. Under All in dollars,
-Billed dollars and Dollar equivalent Cost draws the tiles Estimated cost, Billed dollars or Dollar equivalent, Cost per
-request and Cost per 1k output tokens, then Cost by the chosen group as a chart and a table (Requests, Cost, Input,
-Cache read, Cache write 5m, Cache write 1h, Thinking, Output, Per request, Per 1k output) and the Cost split as one ring
-in dollars (Input, Cache read, Cache write 5m, Cache write 1h, Thinking, Output). The Output column and the Output slice
-leave the thinking share out, which the Thinking column and slice show. Every position draws Fast mode spend. A billed
-keepalive probe's dollars count in the cost and the billed dollars, while its request and its tokens follow the Include
-probes toggle, and under All in dollars and Billed dollars with the toggle off the tab's head says so, in a session view
-as well: "A billed probe's dollars count whatever the Include probes toggle says". The prices behind the dollars are on
+Cost split draws a ring per side, the subscription requests' by token kind with its figure in the chosen week in the
+center (each token kind's figure in full on hover) and the billed requests' in dollars with the fee of their web
+searches as a part of its own, and the table reads Requests, Cost, Per request and Per 1k output, each with the billed
+dollars on a line under the figure. A subscription side the route could not price, as when a request ran on a model
+without a weight in the cost model, reads a dash, its bucket on the Cost by chart a gap, and the Cost split draws no
+ring for it. The Cost tile's dash carries the Dashboard's hover, and the Cost by chart names the groups it draws that
+read unpriced on a line under its subtitle, `{group} unpriced in {m} buckets, drawn as gaps` for one group (`research
+unpriced in 1 bucket, drawn as a gap`), the groups' labels joined by middle dots for up to three, and `{n} groups
+unpriced in {m} buckets, drawn as gaps` past three. Under the Max and Ultra weeks the figures wait on the settings, so
+the section draws its placeholders until they answer. Where that read fails, the tiles draw the read's error and the
+cards their error state. Under All in dollars, Billed dollars and Dollar equivalent Cost draws the tiles Estimated cost,
+Billed dollars or Dollar equivalent, Cost per request and Cost per 1k output tokens, then Cost by the chosen group as a
+chart and a table (Requests, Cost, Input, Cache read, Cache write 5m, Cache write 1h, Thinking, Output, Web search, Per
+request, Per 1k output) and the Cost split as one ring in dollars (Input, Cache read, Cache write 5m, Cache write 1h,
+Thinking, Output, Web search). The Output column and the Output slice leave the thinking share out, which the Thinking
+column and slice show. The Web search column holds the fee of a group's web searches and the Web search slice the fee
+over the range, a part of the cost that is no token kind. Every position draws Fast mode spend. A billed keepalive
+probe's dollars count in the cost and the billed dollars, while its request and its tokens follow the Include probes
+toggle, and under All in dollars and Billed dollars with the toggle off the tab's head says so, in a session view as
+well: "A billed probe's dollars count whatever the Include probes toggle says". The prices behind the dollars are on
 [Pricing](statistics.md#pricing), and the cost model behind the subscription figures on [Plan
 meter](statistics.md#plan-meter). Cost follows every filter of the bar.
 

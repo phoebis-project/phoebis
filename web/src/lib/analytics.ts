@@ -317,10 +317,12 @@ export function oneAccountShares(groups: AnalyticsGroup[], required: (g: Analyti
  * Whether a group carries chargeable plan usage, so it must carry both shared windows on its shares and equivalents and
  * one it lacks is a window the ledger could not price a plan row on. The rule the named account's whole reads, since
  * the shares carry no flag of their own. The ledger prices nothing on a row with no token, and of a group's plan
- * tokens the routes answer the output count alone, so a group whose plan rows wrote no output token is let off. A
- * group that carries no plan count has plan rows where its Pro-week figure is not zero, as `sidesOf` reads it.
+ * tokens the routes answer the output count alone, so a group whose plan rows wrote no output token is let off. The
+ * output count also sums an advisor's turns, whose row counts no request, so a group that carries a plan count reads
+ * its output count alone. A group that carries no plan count has plan rows where its Pro-week figure is not zero, as
+ * `sidesOf` reads it.
  */
-export const planRowsRequired = (g: AnalyticsGroup): boolean => (g.planRequests === null ? g.costEquivalent !== 0 : g.planRequests > 0 && g.planOutputTokens !== 0);
+export const planRowsRequired = (g: AnalyticsGroup): boolean => (g.planRequests === null ? g.costEquivalent !== 0 : g.planOutputTokens !== 0);
 /** The failed share of a group's requests, null for a group with no request. The refused requests are in neither
  *  count, and the client's cancels leave the failures, since a client that hangs up is no fault of the route. */
 export const errorRateOf = (g: Pick<AnalyticsGroup, 'clientCanceled' | 'requests' | 'succeeded'>): number | null =>
@@ -436,12 +438,14 @@ export function nativeCellOf(equivalent: number | null | undefined, billed: numb
  * The two sides of a sum over both fundings: the plan rows' Pro-week figure and the billed rows' dollars, in
  * `nativeCellOf`'s vocabulary: undefined leaves out a side with no rows, and a null figure reads a dash for plan rows
  * the route priced nothing on. The route and the session fold count the plan requests, and a group that carries no
- * count tells the sides apart by their figures. Billed dollars above zero draw the billed side with no billed request
- * counted too, since a billed probe's dollars count while the Include probes toggle keeps its request out. A sum with
- * no row and no billed dollar reads both sides, so an empty range reads its zero in each unit rather than nothing.
+ * count tells the sides apart by their figures. A count of 0 tells the plan side by its figure as no count does, since
+ * an advisor's turns book a model's row with plan tokens beside no request. Billed dollars above zero draw the billed
+ * side with no billed request counted too, since a billed probe's dollars count while the Include probes toggle keeps
+ * its request out. A sum with no row and no billed dollar reads both sides, so an empty range reads its zero in each
+ * unit rather than nothing.
  */
 export function sidesOf(g: Pick<AnalyticsGroup, 'billedUsd' | 'costEquivalent' | 'planRequests' | 'requests'>): { billed: number | undefined; equivalent: number | null | undefined } {
-  const plan = g.planRequests === null ? g.costEquivalent !== 0 : g.planRequests > 0;
+  const plan = g.planRequests === null || g.planRequests === 0 ? g.costEquivalent !== 0 : g.planRequests > 0;
   const billed = g.billedUsd > 0 || (g.planRequests !== null && g.requests > g.planRequests);
   return plan || billed ? { billed: billed ? g.billedUsd : undefined, equivalent: plan ? g.costEquivalent : undefined } : { billed: g.billedUsd, equivalent: g.costEquivalent ?? 0 };
 }

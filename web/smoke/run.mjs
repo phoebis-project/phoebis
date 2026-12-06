@@ -23112,7 +23112,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         });
         results.push({
           name: "/analytics under native the Cost split's subscription rows read each token kind's share of the chosen week, its full form on the figure's hover, and the billed rows carry no hover",
-          ok: subscriptionRows?.length === 6 && wrongRows.length === 0 && billedRows?.length === 6 && billedRows.every((r) => r.title === null),
+          ok: subscriptionRows?.length === 6 && wrongRows.length === 0 && billedRows?.length === 7 && billedRows.every((r) => r.title === null),
           missing: [JSON.stringify(subscriptionRows), JSON.stringify(billedRows), JSON.stringify(parts)],
         });
       }
@@ -23144,8 +23144,8 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         ok: (rowOf('nightly')?.titles[1] ?? '').startsWith('Max: ') && (rowOf('workshop')?.titles[1] ?? '').startsWith('Ultra: ') && !(rowOf('workshop')?.titles[1] ?? '').includes('5-hour') && rowOf('overflow') !== undefined && !(rowOf('overflow')?.titles[1] ?? '').includes(': '),
         missing: [JSON.stringify(['nightly', 'workshop', 'overflow'].map((l) => rowOf(l) ?? l))],
       });
-      // The other three positions keep today's surfaces: one dollar tile, one ring and the ten-column table, and no
-      // Billed by card under any of them.
+      // The other three positions keep today's surfaces: one dollar tile, one ring and the table with a column per
+      // part, and no Billed by card under any of them.
       const dollarsPage = await mount('/analytics#cost', { now: CLOCK_ORIGIN });
       const others = [];
       for (const value of ['all', 'usd', 'equivalent']) {
@@ -23164,11 +23164,11 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       }
       dollarsPage.unmount();
       localStorage.removeItem('phoebis.unit');
-      const TEN = ['Key', 'Requests', 'Cost', 'Input', 'Cache read', 'Cache write 5m', 'Cache write 1h', 'Thinking', 'Output', 'Per request', 'Per 1k output'];
+      const DOLLAR_HEADS = ['Key', 'Requests', 'Cost', 'Input', 'Cache read', 'Cache write 5m', 'Cache write 1h', 'Thinking', 'Output', 'Web search', 'Per request', 'Per 1k output'];
       const LABEL = { all: 'Estimated cost', equivalent: 'Dollar equivalent', usd: 'Billed dollars' };
       results.push({
-        name: '/analytics under All in dollars, Billed dollars and Dollar equivalent the Cost section keeps its one-figure tiles, one ring and the ten-column table, and no Billed by card',
-        ok: others.every((o) => !o.billedCard && o.pairs === 0 && o.tile === LABEL[o.unit] && o.rings === 1 && JSON.stringify(o.heads) === JSON.stringify(TEN) && isUsd(o.value)),
+        name: '/analytics under All in dollars, Billed dollars and Dollar equivalent the Cost section keeps its one-figure tiles, one ring and the table with a column per part, and no Billed by card',
+        ok: others.every((o) => !o.billedCard && o.pairs === 0 && o.tile === LABEL[o.unit] && o.rings === 1 && JSON.stringify(o.heads) === JSON.stringify(DOLLAR_HEADS) && isUsd(o.value)),
         missing: others.map((o) => JSON.stringify(o)),
       });
       // The story's range holds requests on Sonnet 4.5, which the cost model has no weight for, so with no account
@@ -23176,7 +23176,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       // the billed ring alone. A range of plan rows alone, stood in for, reads the dash alone and a dash for the split.
       const breakdownOf = api.getAnalyticsBreakdown;
       const unpricedRead = async (plan) => {
-        if (plan) api.getAnalyticsBreakdown = async (q) => (await breakdownOf.call(api, q)).map((g) => ({ ...g, billed: { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 }, billedUsd: 0, cacheEquivalent: null, costEquivalent: null, equivalentSplit: null, planRequests: g.requests }));
+        if (plan) api.getAnalyticsBreakdown = async (q) => (await breakdownOf.call(api, q)).map((g) => ({ ...g, billed: { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0, webSearch: 0 }, billedUsd: 0, cacheEquivalent: null, costEquivalent: null, equivalentSplit: null, planRequests: g.requests }));
         const page = await mount('/analytics#cost', { now: CLOCK_ORIGIN });
         const metaOf = page.container.querySelector('#cost .analytics-section__meta');
         const splitOf = [...page.container.querySelectorAll('#cost .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cost split');
@@ -23353,7 +23353,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         const cost = g.planRequests * 0.0001;
         const probes = (g.probes.ok + g.probes.failed) * 0.00004;
         const kept = g.keptWarm ? (g.keptWarm.tokens1h + g.keptWarm.tokens5m) * 1e-9 : 0;
-        return { ...g, cacheEquivalent: { read: cost * 0.2, write: cost * 0.3 }, costEquivalent: cost, equivalentSplit: { cacheRead: cost * 0.2, cacheWrite: cost * 0.3, cacheWrite1h: cost * 0.1, cacheWrite5m: cost * 0.2, input: cost * 0.1, output: cost * 0.4, thinking: cost * 0.1 }, probeEquivalent: { cost: probes, wasted: probes * 0.25 }, savingEquivalent: kept };
+        return { ...g, cacheEquivalent: { read: cost * 0.2, write: cost * 0.3 }, costEquivalent: cost, equivalentSplit: { cacheRead: cost * 0.2, cacheWrite: cost * 0.3, cacheWrite1h: cost * 0.1, cacheWrite5m: cost * 0.2, input: cost * 0.1, output: cost * 0.4, thinking: cost * 0.1, webSearch: 0 }, probeEquivalent: { cost: probes, wasted: probes * 0.25 }, savingEquivalent: kept };
       };
       api.getAnalyticsBreakdown = async (q) => (await breakdownRead.call(api, q)).map(pricedGroup);
       api.getAnalyticsSeries = async (q) => {
@@ -26360,7 +26360,7 @@ await forView('/analytics', async () => {
   const seriesRead = api.getAnalyticsSeries;
   const STORY = { key: ['ci', 'laptop'], model: ['claude-fable-5-1', 'claude-sonnet-5-5'] };
   const NO_PERCENTILES = { p50: null, p90: null, p95: null, p99: null };
-  const NO_SPLIT = { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 };
+  const NO_SPLIT = { cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0, webSearch: 0 };
   // A story group lends the shape: the reason maps' names and the histograms' length.
   const zeroed = (map) => Object.fromEntries(Object.keys(map).map((k) => [k, 0]));
   const nothing = (template, key) => ({
@@ -26427,7 +26427,7 @@ await forView('/analytics', async () => {
     return { ...answer, points: answer.points.map((p) => ({ ...p, groups: cut(q.groupBy, p.groups) })) };
   };
   const page = await mount('/analytics', { now: CLOCK_ORIGIN });
-  const tableOf = (title) => [...page.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === title);
+  const tableOf = (title, on = page) => [...on.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === title);
   // A table's state row holds one cell, so a group's row is one with more.
   const rowsOf = (table) => [...(table?.querySelectorAll('tbody tr') ?? [])].filter((tr) => tr.children.length > 1).map((tr) => [...tr.children].map((td) => td.textContent?.trim() ?? ''));
   const keysOf = (table) => rowsOf(table).map(([label]) => label).sort();
@@ -26456,6 +26456,24 @@ await forView('/analytics', async () => {
   const chart = [...page.container.querySelectorAll('#cost .card:not(.card--table)')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cost by key');
   read.legend = [...(chart?.querySelectorAll('.legend li') ?? [])].map((li) => li.textContent?.trim() ?? '').sort();
   page.unmount();
+  // An advisor's turns book a model's row with tokens and a Pro-week figure beside no request, which the route answers
+  // apart from its request's group under the model grouping alone. Cache by model keeps the row while it holds cache
+  // tokens and the native Cost table while it holds a Pro-week figure, so each table's rows sum to its totals.
+  localStorage.removeItem('phoebis.unit');
+  const advisor = (template) => {
+    const row = nothing(template, 'advisor-only');
+    return { ...row, costEquivalent: 0.004, planOutputTokens: 120, tokens: { ...row.tokens, cacheRead: 1_200, output: 120 } };
+  };
+  api.getAnalyticsBreakdown = async (q) => {
+    const groups = cut(q.groupBy, await breakdownRead.call(api, q));
+    return q.groupBy === 'model' && groups.length > 0 ? [...groups, advisor(groups[0])] : groups;
+  };
+  const byModel = await mount('/analytics?by=model', { now: CLOCK_ORIGIN });
+  await tab(byModel, 'Cache');
+  const advisorRows = { cacheByModel: keysOf(tableOf('Cache by model', byModel)) };
+  await tab(byModel, 'Cost');
+  advisorRows.nativeCost = keysOf(tableOf('Cost by model', byModel));
+  byModel.unmount();
   delete api.getAnalyticsBreakdown;
   delete api.getAnalyticsSeries;
   localStorage.removeItem('phoebis.unit');
@@ -26468,6 +26486,8 @@ await forView('/analytics', async () => {
     ok: JSON.stringify(read) === JSON.stringify(want),
     missing: Object.entries(read).map(([list, value]) => `${list} ${JSON.stringify(value)}`),
   });
+  results.push({ name: "/analytics Cache by model keeps a model's row that counts no request while the row holds cache tokens", ok: advisorRows.cacheByModel.includes('advisor-only'), missing: [JSON.stringify(advisorRows.cacheByModel)] });
+  results.push({ name: '/analytics the native Cost table keeps a group that counts no request while it holds a Pro-week figure', ok: advisorRows.nativeCost.includes('advisor-only'), missing: [JSON.stringify(advisorRows.nativeCost)] });
 });
 
 await forView('/analytics', async () => {

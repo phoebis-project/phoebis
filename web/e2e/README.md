@@ -289,7 +289,7 @@ against the turn origin chip at 26 px, on an address that holds them), the Cost 
 figure inside its ring, the billed ring alone in the mock pass, whose range prices its plan rows nothing), the native
 Cost by table (its width recorded, every column inside its wrap at 1280 by 800), the dollar Cost by table under a dollar
 unit, All in dollars and Billed dollars (each width and its count of group rows recorded, at least one group row drawn,
-every column of the ten inside its wrap at 1280 by 800), the filter bar of every list view at 1280 by 800 and 1440 by
+each column of the table inside its wrap at 1280 by 800), the filter bar of every list view at 1280 by 800 and 1440 by
 900, at rest, with the view's chips, on a ranged view with a span across midnight, on Requests under "Sort: Output
 tokens" and on Sessions under "Sort: Cost" with a search that keeps one row (the row 32 px on one line with every
 control 32 px at one top and a segmented's pills 28 px, the bar 32 px at rest and 66 px with a chip line, 49 and 83 px

@@ -12,7 +12,7 @@ import type { AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, CostSplit, Fundi
 const METRICS = ['durationMs', 'outputTps', 'ttfbMs', 'ttftMs'] as const;
 
 export const emptyProbes = (): AnalyticsGroup['probes'] => ({ failed: 0, held: 0, ok: 0, planOk: 0, skipped: 0, unsentFailed: 0 });
-export const emptySplit = (): CostSplit => ({ cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 });
+export const emptySplit = (): CostSplit => ({ cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0, webSearch: 0 });
 
 /**
  * A group as the routes answer one, every figure present and the shares null. `foldGroups` fills `costShares` under

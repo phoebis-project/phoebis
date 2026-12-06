@@ -1545,7 +1545,7 @@ test('an answer without the Pro-week members reads them null and the billed doll
   const group = d.decodeAnalyticsGroup({});
   assert.deepEqual(
     [group.billed, group.billedUsd, group.cacheEquivalent, group.costEquivalent, group.equivalentSplit, group.probeEquivalent, group.savingEquivalent],
-    [{ cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 }, 0, null, null, null, null, null],
+    [{ cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0, webSearch: 0 }, 0, null, null, null, null, null],
     'a group',
   );
   const [point] = d.decodeBurn({ points: [{}] }).points;
@@ -1768,7 +1768,8 @@ test('analytics groups and points keep the histograms and reasons whole', () => 
   assert.equal(d.decodeAnalyticsSeries({ ...fixture('analytics_series'), input_transformations_reported_from: null }).inputTransformationsReportedFrom, null, 'a ledger with no reported hour names no instant');
   // The Pro-week figures, the billed side and the plan counts read under the key grouping, where no share does.
   const wire = fixture('analytics_breakdown').rows.find((r) => r.key === 'desktop');
-  const split = (c) => ({ cacheRead: c.cache_read, cacheWrite: c.cache_write, cacheWrite1h: c.cache_write_1h, cacheWrite5m: c.cache_write_5m, input: c.input, output: c.output, thinking: c.thinking });
+  // A Pro-week split holds no fee member, which the decoder reads as 0.
+  const split = (c) => ({ cacheRead: c.cache_read, cacheWrite: c.cache_write, cacheWrite1h: c.cache_write_1h, cacheWrite5m: c.cache_write_5m, input: c.input, output: c.output, thinking: c.thinking, webSearch: c.web_search ?? 0 });
   assert.equal(wire.cost_shares, null, 'the key grouping answers no share');
   // The live key served a model without a weight, so its figures read null, and the earlier holder's priced ones.
   assert.deepEqual([desktop.costEquivalent, desktop.cacheEquivalent, desktop.equivalentSplit], [null, null, null], "the live key's figures read null as the route answered them");
@@ -2440,18 +2441,18 @@ test("a sum of groups adds the Pro-week figures, the billed side and the plan co
   const [folded] = d.foldGroups(rows, 'all');
   const [, second] = fixture('analytics_breakdown').rows;
   // Each billed split's two writes sum to its cache write and its thinking share stands within its output.
-  const a = d.decodeAnalyticsGroup({ ...second, billed: { cache_read: 0.5, cache_write: 0.0625, cache_write_1h: 0.015625, cache_write_5m: 0.046875, input: 0.25, output: 0.125, thinking: 0 }, cache_equivalent: { read: 0.125, write: 0.0625 }, cost_equivalent: 0.25, equivalent_split: { cache_read: 0.125, cache_write: 0.0625, input: 0.0625, output: 0 }, probe_equivalent: { cost: 0.25, wasted: 0.125 } });
-  const b = d.decodeAnalyticsGroup({ ...second, billed: { cache_read: 1, cache_write: 0.125, cache_write_1h: 0.03125, cache_write_5m: 0.09375, input: 0.375, output: 0.25, thinking: 0.015625 }, cache_equivalent: { read: 0.25, write: 0.125 }, cost_equivalent: 0.5, equivalent_split: { cache_read: 0.25, cache_write: 0.125, input: 0.0625, output: 0.0625 }, probe_equivalent: { cost: 0.5, wasted: 0 } });
+  const a = d.decodeAnalyticsGroup({ ...second, billed: { cache_read: 0.5, cache_write: 0.0625, cache_write_1h: 0.015625, cache_write_5m: 0.046875, input: 0.25, output: 0.125, thinking: 0, web_search: 0.0625 }, cache_equivalent: { read: 0.125, write: 0.0625 }, cost_equivalent: 0.25, equivalent_split: { cache_read: 0.125, cache_write: 0.0625, input: 0.0625, output: 0 }, probe_equivalent: { cost: 0.25, wasted: 0.125 } });
+  const b = d.decodeAnalyticsGroup({ ...second, billed: { cache_read: 1, cache_write: 0.125, cache_write_1h: 0.03125, cache_write_5m: 0.09375, input: 0.375, output: 0.25, thinking: 0.015625, web_search: 0.125 }, cache_equivalent: { read: 0.25, write: 0.125 }, cost_equivalent: 0.5, equivalent_split: { cache_read: 0.25, cache_write: 0.125, input: 0.0625, output: 0.0625 }, probe_equivalent: { cost: 0.5, wasted: 0 } });
   const close = (got, want, what) => assert.ok(typeof got === 'number' && Math.abs(got - want) <= Math.abs(want) * 1e-12, `${what}: ${got} against ${want}`);
   const routeOnly = d.sumGroups([a, b]);
   assert.deepEqual(
     [routeOnly.costEquivalent, routeOnly.cacheEquivalent, routeOnly.probeEquivalent, routeOnly.equivalentSplit],
-    [0.75, { read: 0.375, write: 0.1875 }, { cost: 0.75, wasted: 0.125 }, { cacheRead: 0.375, cacheWrite: 0.1875, cacheWrite1h: 0, cacheWrite5m: 0, input: 0.125, output: 0.0625, thinking: 0 }],
+    [0.75, { read: 0.375, write: 0.1875 }, { cost: 0.75, wasted: 0.125 }, { cacheRead: 0.375, cacheWrite: 0.1875, cacheWrite1h: 0, cacheWrite5m: 0, input: 0.125, output: 0.0625, thinking: 0, webSearch: 0 }],
     'each figure adds, its halves and its token kinds apart',
   );
   close(routeOnly.billedUsd, a.billedUsd + b.billedUsd, 'billedUsd');
   assert.deepEqual([routeOnly.planRequests, routeOnly.planOutputTokens], [a.planRequests + b.planRequests, a.planOutputTokens + b.planOutputTokens], 'the plan counts sum');
-  assert.deepEqual(routeOnly.billed, { cacheRead: 1.5, cacheWrite: 0.1875, cacheWrite1h: 0.046875, cacheWrite5m: 0.140625, input: 0.625, output: 0.375, thinking: 0.015625 }, 'the billed split adds by token kind');
+  assert.deepEqual(routeOnly.billed, { cacheRead: 1.5, cacheWrite: 0.1875, cacheWrite1h: 0.046875, cacheWrite5m: 0.140625, input: 0.625, output: 0.375, thinking: 0.015625, webSearch: 0.1875 }, 'the billed split adds by part');
   const mixed = d.sumGroups([a, b, folded]);
   assert.equal(mixed.billed, null, "a fold's billed split reads null, so the sum's billed split reads null whole");
   assert.deepEqual([mixed.equivalentSplit, mixed.cacheEquivalent, mixed.probeEquivalent], [null, null, null], 'a fold carries one total and no probe, so the split, the cache and the probe figures are unknown');

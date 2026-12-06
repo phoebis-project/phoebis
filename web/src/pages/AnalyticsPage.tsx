@@ -24,7 +24,7 @@ import { FilterBar } from '@/components/FilterBar';
 import { GroupBy as GroupByControl, GroupsButton } from '@/components/GroupBy';
 import { SectionBar, sectionPanel } from '@/components/SectionBar';
 import { SortControl } from '@/components/SortControl';
-import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, type AnalyticsAddress, type SortDir } from '@/lib/address';
+import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, WEB_SEARCH_WORD, type AnalyticsAddress, type SortDir } from '@/lib/address';
 import { NO_RESET_IN_RANGE, allowanceRows, fleetFigures, rangeAllowanceSpan, resetInstant, weeklyKeys, weeklyResetsKey, type AllowanceFigure, type AllowanceRow, type FleetFigure } from '@/lib/allowance';
 import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, bucketsCover, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedFromCovers, sentences, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
 import { ignoredNote, type AnalyticsControl } from '@/lib/analyticsControls';
@@ -83,6 +83,9 @@ const NATIVE_SPLIT_NOTE = `By token kind, ${NATIVE_SUBSET}`;
 const UNAVAILABLE_NOTE = 'not in the request log';
 const WARMING_UNAVAILABLE = 'Cache warming figures are not available for a session view.';
 const COST_PARTS = TOKEN_SERIES.map((s) => ({ key: s.key, label: s.key === 'uncachedInput' ? 'Input' : s.label, slot: s.slot }));
+/** The fee is no token kind, so it joins the parts of a dollar ring here and stays out of `TOKEN_SERIES`. */
+const DOLLAR_PARTS = [...COST_PARTS, { key: 'webSearch', label: WEB_SEARCH_WORD, slot: 4 }] as const;
+const partsOf = (cost: CostSplit) => ({ ...countsOf(cost), webSearch: cost.webSearch });
 const LATENCY_METRICS: { format: (v: number | null) => string; key: keyof LatencyHistograms; label: string; unit: string }[] = [
   { key: 'ttfbMs', label: 'Time to first byte', unit: 'ms', format: fmtMs },
   { key: 'ttftMs', label: 'Time to first content token', unit: 'ms', format: fmtMs },
@@ -629,10 +632,11 @@ export function AnalyticsPage() {
     if (sessionId !== null) return funding === undefined ? groups : stale || !fundedTab ? [] : foldGroups(kept, groupBy, { ...foldOptions, funding }, latest);
     return funded || warming ? (costBreakdownAnswer ?? []) : groups;
   }, [sessionId, funding, funded, warming, groups, stale, fundedTab, kept, groupBy, foldOptions, latest, costBreakdownAnswer]);
-  // With Include probes off the route answers a group of billed probes alone for its dollars beside no request, so each
-  // Cost table keeps a group whose dollars it draws are above zero, as the total and the Cost by chart keep them: the
-  // native table's billed dollars and the dollar table's cost.
-  const nativeCostGroups = useMemo(() => costGroups.filter((g) => countsRequest(g) || g.billedUsd > 0), [costGroups]);
+  // With Include probes off the route answers a group of billed probes alone for its dollars beside no request, and an
+  // advisor's turns book a model's row with tokens beside no request, so each Cost table keeps a group whose figures it
+  // draws are above zero, as the total and the Cost by chart keep them: the native table's Pro-week figure and billed
+  // dollars and the dollar table's cost.
+  const nativeCostGroups = useMemo(() => costGroups.filter((g) => countsRequest(g) || g.billedUsd > 0 || (g.costEquivalent ?? 0) > 0), [costGroups]);
   const dollarCostGroups = useMemo(() => costGroups.filter((g) => countsRequest(g) || g.costUsd > 0), [costGroups]);
   const costBuckets = useMemo(() => (costPoints === points ? buckets : bucketsOf(costPoints)), [costPoints, points, buckets]);
   const costTotals = useMemo(() => totalsOf(costGroups), [costGroups]);
@@ -1096,7 +1100,7 @@ export function AnalyticsPage() {
                 ) : costSplit === null ? (
                   <Skeleton height={148} />
                 ) : (
-                  <CostDonut cost={costSplit} />
+                  <CostDonut cost={costSplit} parts={DOLLAR_PARTS} />
                 )}
               </Card>
             </div>
@@ -1115,6 +1119,7 @@ export function AnalyticsPage() {
             )}
             {sessionId === null && unit !== 'native' && (
               <BreakdownTable
+                className="dollar-cost-table"
                 title={`Cost by ${groupLabel.toLowerCase()}`}
                 subtitle={`Totals for the selected range and filters, ${costHead?.subset ?? ''}`}
                 failure={costFailure}
@@ -1130,8 +1135,8 @@ export function AnalyticsPage() {
                   return {
                     key: g.key,
                     label: g.label,
-                    cells: [fmtInt(g.requests), fmtUsd(g.costUsd), usdOrDash(g.cost?.input ?? null), usdOrDash(g.cost?.cacheRead ?? null), usdOrDash(g.cost?.cacheWrite5m ?? null), usdOrDash(g.cost?.cacheWrite1h ?? null), usdOrDash(g.cost?.thinking ?? null), usdOrDash(output), usdOrDash(perRequest), usdOrDash(perThousand)],
-                    figures: { cache_read: g.cost?.cacheRead ?? null, cache_write_1h: g.cost?.cacheWrite1h ?? null, cache_write_5m: g.cost?.cacheWrite5m ?? null, cost: g.costUsd, input: g.cost?.input ?? null, output, per_1k_output: perThousand, per_request: perRequest, requests: g.requests, thinking: g.cost?.thinking ?? null },
+                    cells: [fmtInt(g.requests), fmtUsd(g.costUsd), usdOrDash(g.cost?.input ?? null), usdOrDash(g.cost?.cacheRead ?? null), usdOrDash(g.cost?.cacheWrite5m ?? null), usdOrDash(g.cost?.cacheWrite1h ?? null), usdOrDash(g.cost?.thinking ?? null), usdOrDash(output), usdOrDash(g.cost?.webSearch ?? null), usdOrDash(perRequest), usdOrDash(perThousand)],
+                    figures: { cache_read: g.cost?.cacheRead ?? null, cache_write_1h: g.cost?.cacheWrite1h ?? null, cache_write_5m: g.cost?.cacheWrite5m ?? null, cost: g.costUsd, input: g.cost?.input ?? null, output, per_1k_output: perThousand, per_request: perRequest, requests: g.requests, thinking: g.cost?.thinking ?? null, web_search: g.cost?.webSearch ?? null },
                   };
                 })}
               />
@@ -1976,8 +1981,10 @@ function Histogram({ h, format, p99 }: { format: (v: number) => string; h: numbe
  * so they carry no hint, and the table reads no rows while the scale is out, which its loading draws.
  */
 function CacheByModel({ failure, funded, groups, loading, reading, unit }: { failure: WeekReading['failure']; funded: Map<string, AnalyticsGroup>; groups: AnalyticsGroup[]; loading: boolean; reading: WeekReading; unit: UnitPosition }) {
-  // A request refused before it resolved a model reads no cache, so the group without a model has no row here.
-  const rows = useMemo(() => groups.filter((g) => g.key !== '' && countsRequest(g)).sort((a, b) => b.tokens.cacheRead - a.tokens.cacheRead), [groups]);
+  // A request refused before it resolved a model reads no cache, so the group without a model has no row here. An
+  // advisor's turns book a model's row beside no request, which stays while it holds cache tokens, so the rows sum to
+  // the tab's totals.
+  const rows = useMemo(() => groups.filter((g) => g.key !== '' && (countsRequest(g) || g.tokens.cacheRead > 0 || g.tokens.cacheWrite5m > 0 || g.tokens.cacheWrite1h > 0)).sort((a, b) => b.tokens.cacheRead - a.tokens.cacheRead), [groups]);
   const subtitle = unit === 'native' ? `Totals for the selected range and filters, ${NATIVE_SUBSET}` : `Totals for the selected range and filters, ${UNIT_SUBSET[dollarsOf(unit)]}`;
   const { scale: weekFactor, week } = reading;
   const costsOf = (g: AnalyticsGroup, factor: number): ReactNode[] => {
@@ -2070,21 +2077,21 @@ function KeepaliveByPool({ failure, funded, groups, loading, reading, unit }: { 
 }
 
 /**
- * One ring of the cost by token kind. `format` prints each kind's figure in the ring's unit and the center's total
- * unless `center` prints it shorter, and `label` names the ring at its center. `figureTitle` is a kind's figure's own
- * hover text.
+ * One ring of a cost split by part, `parts` its slices: the token kinds, and on a ring in dollars the fee of the web
+ * searches. `format` prints each part's figure in the ring's unit and the center's total unless `center` prints it
+ * shorter, and `label` names the ring at its center. `figureTitle` is a part's figure's own hover text.
  */
-function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost' }: { center?: (v: number) => string; cost: CostSplit; figureTitle?: (v: number) => string; format?: (v: number) => string; label?: string }) {
+function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost', parts }: { center?: (v: number) => string; cost: CostSplit; figureTitle?: (v: number) => string; format?: (v: number) => string; label?: string; parts: readonly { key: keyof ReturnType<typeof partsOf>; label: string; slot: number }[] }) {
   const ink = useChartInk();
   const [hover, setHover] = useState<string | null>(null);
-  const values = countsOf(cost);
-  const total = COST_PARTS.reduce((s, p) => s + values[p.key], 0);
+  const values = partsOf(cost);
+  const total = parts.reduce((s, p) => s + values[p.key], 0);
   return (
     <div className="split-row">
-      <Donut slices={COST_PARTS.map((p) => ({ id: p.key, label: p.label, value: values[p.key], color: ink.series[p.slot] }))} total={total} centerLabel={label} centerValue={(center ?? format)(total)} onHover={setHover} />
+      <Donut slices={parts.map((p) => ({ id: p.key, label: p.label, value: values[p.key], color: ink.series[p.slot] }))} total={total} centerLabel={label} centerValue={(center ?? format)(total)} onHover={setHover} />
       <DonutLegend
         hover={hover}
-        items={COST_PARTS.map((p) => ({
+        items={parts.map((p) => ({
           color: ink.series[p.slot],
           id: p.key,
           label: <span>{p.label}</span>,
@@ -2112,8 +2119,8 @@ function NativeSplit({ totals, week, weekFactor }: { totals: AnalyticsGroup; wee
   const split = sides.equivalent === undefined || sides.equivalent === null ? null : totals.equivalentSplit;
   const billed = sides.billed === undefined ? null : totals.billed;
   const rings = [
-    ...(split === null ? [] : [<CostDonut key="subscription" cost={split} center={(v) => fmtShare(v * weekFactor)} figureTitle={(v) => fmtWeek(v * weekFactor, week)} format={(v) => weekShort(v * weekFactor, week)} label="subscription" />]),
-    ...(billed === null ? [] : [<CostDonut key="billed" cost={billed} label="billed" />]),
+    ...(split === null ? [] : [<CostDonut key="subscription" cost={split} center={(v) => fmtShare(v * weekFactor)} figureTitle={(v) => fmtWeek(v * weekFactor, week)} format={(v) => weekShort(v * weekFactor, week)} label="subscription" parts={COST_PARTS} />]),
+    ...(billed === null ? [] : [<CostDonut key="billed" cost={billed} label="billed" parts={DOLLAR_PARTS} />]),
   ];
   if (rings.length === 0) return sides.equivalent === null ? <p className="muted">-</p> : <Skeleton height={148} />;
   return rings.length === 1 ? rings[0] : <div className="split-pair">{rings}</div>;

@@ -234,7 +234,7 @@ const partOf = (u: Usage, ...kinds: (keyof Usage)[]): Usage => {
   return part;
 };
 
-const TOKEN_KINDS: Record<Exclude<keyof CostSplit, 'thinking'>, (u: Usage) => Usage> = {
+const TOKEN_KINDS: Record<Exclude<keyof CostSplit, 'thinking' | 'webSearch'>, (u: Usage) => Usage> = {
   cacheRead: (u) => partOf(u, 'cacheRead'),
   cacheWrite: (u) => partOf(u, 'cacheWrite1h', 'cacheWrite5m'),
   cacheWrite1h: (u) => partOf(u, 'cacheWrite1h'),
@@ -277,6 +277,8 @@ function figuresOf(r: HourlyRollup): Record<keyof CostSplit | 'keptRead' | 'kept
     keptWrite: figure(TOKEN_KINDS.cacheWrite(kept)),
     output: figure(TOKEN_KINDS.output(usage)),
     thinking: figure({ ...NO_USAGE, output: r.tokens.thinking }),
+    // The route's Pro-week split prices the tokens alone and holds no fee.
+    webSearch: 0,
   };
   pricedRows.set(r, figures);
   return figures;
@@ -706,9 +708,11 @@ export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, f
     if (hour >= hours.fromMs && hour < hours.toMs) ranked.set(group, (ranked.get(group) ?? 0) + tokens);
     // The route prices each row at the read, at the revision in force at the row, and splits the dollars by the row's
     // funding: a plan row's list dollars to the plan side and every other row's to the billed side. A free classifier
-    // call prices at zero, so it adds nothing.
-    if (!billed) s.planUsd += r.costUsd;
-    else s.usd += r.costUsd;
+    // call prices at zero, so it adds nothing. A session's burn prices its tokens alone, as its spend does, so the
+    // session grouping leaves the fee of the web searches out.
+    const usd = groupBy === 'session' ? r.costUsd - r.cost.webSearch : r.costUsd;
+    if (!billed) s.planUsd += usd;
+    else s.usd += usd;
     // A row with no token has nothing to price, as the route reads it: a failed request on a model the cost model has
     // no weight for never nulls a priced bucket.
     if (tokens === 0) continue;

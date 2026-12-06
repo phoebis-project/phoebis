@@ -354,6 +354,13 @@ the first release, 0.1.0.
   the ledger's last row where that run wrote no stop. It draws no Held requests line. The releases 0.1.0 and 0.2.0 drew
   Down from at the ledger's last row beside a Held requests line, and a start that either release wrote reads Last
   ledger row.
+- The Cost tab lists the fee of a group's web searches as a part of its own, "Web search", in the dollar Cost by table
+  and in each cost ring that draws dollars, so the listed parts sum to the cost.
+- Cache by model keeps a model's row that counts no request while the row holds cache tokens, and the Native unit's Cost
+  by table keeps a group that counts no request while it holds a Pro-week figure, so each table's rows sum to the totals
+  beside it. A subscription group of that kind draws no billed `$0.00`. With one account named, the Native unit's Cost
+  tile hover leaves out a shared window that such a row's shares lack, where it read the other rows' share of that
+  window as the account's.
 
 ## 0.2.0
 

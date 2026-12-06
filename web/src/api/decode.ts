@@ -52,10 +52,11 @@ const numberMaps = (v: unknown): Record<string, Record<string, number>> => Objec
 /** A map the route keys by data whose value may be null (a window the cost model could not price), each value read
  *  through `numOrNull`, so an unpriced window decodes null rather than zero. */
 const nullableNumberMap = (v: unknown): Record<string, number | null> => Object.fromEntries(Object.entries(rec(v)).map(([k, x]) => [k, numOrNull(x)]));
-/** Dollars or Pro-week figures by token kind, as the routes split a group's figure. */
+/** Dollars or Pro-week figures by part, as the routes split a group's figure: each token kind and the fee of the web
+ *  searches, which a Pro-week split holds none of, so its fee reads 0. */
 const costSplit = (v: unknown): CostSplit => {
   const c = rec(v);
-  return { cacheRead: num(c.cache_read), cacheWrite: num(c.cache_write), cacheWrite1h: num(c.cache_write_1h), cacheWrite5m: num(c.cache_write_5m), input: num(c.input), output: num(c.output), thinking: num(c.thinking) };
+  return { cacheRead: num(c.cache_read), cacheWrite: num(c.cache_write), cacheWrite1h: num(c.cache_write_1h), cacheWrite5m: num(c.cache_write_5m), input: num(c.input), output: num(c.output), thinking: num(c.thinking), webSearch: num(c.web_search) };
 };
 
 /** The wire carries Unix milliseconds; every page formats ISO strings. */

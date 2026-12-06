@@ -8186,8 +8186,8 @@ async function nativeCostTable(theme) {
  * The dollar Cost by table at the pass's 1280 by 800, read on the Cost tab under All in dollars and Billed dollars, the
  * positions `recentDollarCosts` reads, whose figures differ, and their widths with them: each column's width and the
  * count of the table's group rows recorded, at least one group row drawn, so the widths are read off its figures, and
- * every column of the ten inside its wrap, so no figure sits behind the wrap's scroll. The mock pass takes the page
- * under All in dollars as its Cost tab's shot. The view returns to native and to Traffic afterwards.
+ * each column inside its wrap, so no figure sits behind the wrap's scroll. The mock pass takes the page under All in
+ * dollars as its Cost tab's shot. The view returns to native and to Traffic afterwards.
  */
 async function dollarCostTable(theme) {
   const unit = page.locator('.topbar select[aria-label="Unit"]');

@@ -481,10 +481,12 @@ test("the mock's client classifier group reads zero cache, saving and split figu
   const tokens = { ...template.tokens, cacheRead: 2_000_000, cacheWrite1h: 300_000, cacheWrite5m: 200_000, output: 40_000, thinking: 10_000, uncachedInput: 50_000 };
   const row = (classifier, sessionId) => ({ ...template, classifier, equivalent: 0, keptWarm: { requests: 3, tokens1h: 400_000, tokens5m: 100_000 }, model: 'claude-sonnet-5-5', sessionId, shares: { five_hour: 0, seven_day: 0 }, tokens });
   const groups = d.breakdownOf([row('client', 's-free'), row('client', 's-free-again'), row('-', 's-plain')], { accountIds: ['primary'], from: template.hour, groupBy: 'classifier', includeProbes: false, to: new Date(Date.parse(template.hour) + HOUR).toISOString() });
+  // A Pro-week split holds no fee, so its fee member reads 0 under either rule and the split's family reads the token
+  // kinds alone.
   const figures = (g) => ({
     cache: [g.cacheEquivalent?.read, g.cacheEquivalent?.write],
     saving: [g.savingEquivalent],
-    split: Object.values(g.equivalentSplit ?? {}),
+    split: Object.entries(g.equivalentSplit ?? {}).flatMap(([part, v]) => (part === 'webSearch' ? [] : [v])),
   });
   const free = figures(groups.find((g) => g.key === 'client'));
   const plain = figures(groups.find((g) => g.key === '-'));
@@ -507,7 +509,10 @@ test("the mock prices a fast hour at the model's fast cells", async () => {
   }
   const api = new pinned.MockApi();
   const cells = new Map((await api.getSettings()).apiPrices.models.map((p) => [p.model, p.fast]));
-  const priced = (fast, u) => (u.input * fast.inputPerM + u.cacheRead * fast.cacheReadPerM + u.cacheWrite5m * fast.cacheWrite5mPerM + u.cacheWrite1h * fast.cacheWrite1hPerM + u.output * fast.outputPerM) / 1_000_000;
+  // The wire's price entry lists no cell for a web search, so the case holds the upstream's price, 10 dollars for 1,000
+  // searches, as a figure of its own.
+  const WEB_SEARCH_USD_PER_K = 10;
+  const priced = (fast, u) => (u.input * fast.inputPerM + u.cacheRead * fast.cacheReadPerM + u.cacheWrite5m * fast.cacheWrite5mPerM + u.cacheWrite1h * fast.cacheWrite1hPerM + u.output * fast.outputPerM) / 1_000_000 + (u.webSearch * WEB_SEARCH_USD_PER_K) / 1000;
   // A synthesized hour prices its tokens whole; one folded from the log sums its requests, each rounded to 1e-4.
   const hours = pinned.ALL_ROLLUPS.filter((r) => r.speed === 'fast');
   assert.ok(hours.length > 0);
@@ -744,6 +749,13 @@ test("a group with nothing to charge a plan window forces no gap on the named ac
   assert.deepEqual(d.oneAccountShares([priced, failed], d.planRowsRequired), priced.costShares, 'plan requests that wrote no token carry no window to lack');
 });
 
+// Catches a reader that takes a plan count of 0 for a sum with no plan row: an advisor's turns book a model's row whose
+// output tokens join the plan output count beside no request.
+test('a group whose plan output count holds tokens carries chargeable plan usage whatever its plan count', () => {
+  assert.equal(d.planRowsRequired({ costEquivalent: 0.4, planOutputTokens: 120, planRequests: 0 }), true, 'output tokens beside a count of 0');
+  assert.equal(d.planRowsRequired({ costEquivalent: 0, planOutputTokens: 0, planRequests: 0 }), false, 'neither a count nor an output token');
+});
+
 test('the probe cost counts the probes that reached the upstream, so a group whose probes were all held or skipped costs nothing', () => {
   const base = accountGroup();
   assert.equal(d.upstreamProbes(accountGroup({ probes: { ...base.probes, failed: 0, held: 3, ok: 0, skipped: 2 } })), 0, 'held and skipped probes never ran');
@@ -944,6 +956,12 @@ test('native reads a dash under its title on the subscription side where the rou
   assert.deepEqual(d.sidesOf(accountGroup({ costEquivalent: 0, planRequests: 0 })), { billed: g.billedUsd, equivalent: undefined }, 'a sum with no plan row leaves the side out');
   const unpriced = d.costHeadOf('native', g, 'ultra', 0.1, false);
   assert.deepEqual([unpriced.tile.figures, unpriced.meta, unpriced.unpriced], [[{ text: '-', word: 'subscription' }, { text: billed, word: 'billed' }], `- and ${billed} in range`, true], 'the dash takes the unpriced title whatever the other rows priced');
+});
+
+// Catches a reader that takes a plan count of 0 for a sum with no row, which draws a billed $0.00 beside the plan
+// figure of an advisor's row: tokens and a Pro-week figure beside no request.
+test('a plan count of 0 tells the plan side by its figure, so a row of plan tokens beside no request draws no billed side', () => {
+  assert.deepEqual(d.sidesOf({ billedUsd: 0, costEquivalent: 0.4, planRequests: 0, requests: 0 }), { billed: undefined, equivalent: 0.4 });
 });
 
 test('a native table cell reads the short form in the chosen week with the billed dollars under it, the full reading and the hint on its title', () => {

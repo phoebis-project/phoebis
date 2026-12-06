@@ -361,6 +361,8 @@ const GROUP_BYS = Object.keys(GROUP_BY_KEYS) as BurnGroup[];
 const NAME_KEY = { defaultDir: 'asc', id: 'name', label: 'Name' } as const satisfies SortKey;
 /** Every group table column holds a count, a rate, a cost or a duration, so each key starts descending. */
 const column = (id: string, label: string): SortKey => ({ defaultDir: 'desc', id, label });
+/** The fee of the web searches is no token kind, so the dollar columns and the dollar rings name it by this word. */
+export const WEB_SEARCH_WORD = 'Web search';
 /** The known reasons alone, since the address's keys are fixed: a reason the console does not know draws its column
  *  with no key. */
 const MISS_REASON_KEYS: readonly SortKey[] = CACHE_MISS_REASONS.map((reason) => column(reason, missShort(reason)));
@@ -377,6 +379,7 @@ const ANALYTICS_SORT_KEYS: Readonly<Record<'cache' | 'cost_dollars' | 'cost_nati
     column('cache_write_1h', tokenWord('cacheWrite1h')),
     column('thinking', tokenWord('thinking')),
     column('output', tokenWord('plainOutput')),
+    column('web_search', WEB_SEARCH_WORD),
     column('per_request', 'Per request'),
     column('per_1k_output', 'Per 1k output'),
   ],

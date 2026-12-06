@@ -10,7 +10,7 @@ import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
 import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './catalog';
 import { FIXTURES } from './generated/fixtures';
 import { affinityTtlMsOf, eligibilityOf, keyById, poolById, servedFigures } from './pools';
-import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, accountBoundAt, attemptEnd, fastTurn, pinCacheTtlOf, pinKeyFor, pinReadAt, pinStampOf, requestById } from './requests';
+import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, accountBoundAt, attemptEnd, fastTurn, pinCacheTtlOf, pinKeyFor, pinReadAt, pinStampOf, requestById, webSearchFeeOf } from './requests';
 import { dropSizeOf, droppedThinkingOf, modelWeekRewriteOf, moveSizeOf } from './rewrite';
 import { createRng } from './rng';
 import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, regimeFor, tablesFor } from './samples';
@@ -1475,21 +1475,25 @@ for (const s of SESSIONS) Object.assign(s, foldSessionSpend(REQUESTS, s, NOW));
  * and reads the model, the account, the type and the instant of its newest client request, or of an agent with probes
  * alone its newest probe's model and none of the other three. The two instants and each entry's first request read the
  * refused rows too: the first request that is no probe and the newest of kind `inference`, null where none stands.
+ * The dollars leave the fee of a request's web searches out, as the route's spend does.
  */
 export function foldSessionSpend(rows: readonly RequestLog[], session: Pick<Session, 'keyGeneration' | 'keyId' | 'sessionId'>, now: number): Pick<Session, 'agentRequests' | 'day' | 'firstRequestAt' | 'lastInferenceAt' | 'spend' | 'userAgent'> {
   const emptyPart = (): SessionSpendPart => ({ billedUsd: {}, billedUsdByAccount: {}, equivalent: 0, requests: 0, shares: {}, usd: 0 });
+  // The route prices a session's tokens alone, and a request that cost nothing holds no fee.
+  const tokenUsd = (r: RequestLog): number => (r.costUsd > 0 ? r.costUsd - webSearchFeeOf(r.usage.webSearch) : 0);
   // A plan-funded request adds its Pro-week figure, and one that priced none leaves the sum unknown. Any other funding
   // bills its dollars, a request that cost nothing filing none. It answers whether it filed the dollars as billed, so
   // the map by account reads that one condition, as the ledger's does.
   const addMoney = (into: Pick<SessionSpendPart, 'billedUsd' | 'equivalent' | 'usd'>, r: RequestLog): boolean => {
     const funding = fundingOf(servingAttempt(r));
-    into.usd += r.costUsd;
+    const usd = tokenUsd(r);
+    into.usd += usd;
     if (funding === 'plan') {
       into.equivalent = into.equivalent === null || r.costEquivalent === null ? null : into.equivalent + r.costEquivalent;
       return false;
     }
-    if (r.costUsd <= 0) return false;
-    into.billedUsd[funding] = (into.billedUsd[funding] ?? 0) + r.costUsd;
+    if (usd <= 0) return false;
+    into.billedUsd[funding] = (into.billedUsd[funding] ?? 0) + usd;
     return true;
   };
   // The route prices no usage without a token, so such a request, a failed one among them, adds its count alone.
@@ -1500,7 +1504,7 @@ export function foldSessionSpend(rows: readonly RequestLog[], session: Pick<Sess
     if (!priced(r)) return;
     const serving = servingAttempt(r);
     // A request no attempt served costs nothing (`fundingOf`), so a billed one always names its account.
-    if (addMoney(into, r) && serving !== null) into.billedUsdByAccount[serving.accountId] = (into.billedUsdByAccount[serving.accountId] ?? 0) + r.costUsd;
+    if (addMoney(into, r) && serving !== null) into.billedUsdByAccount[serving.accountId] = (into.billedUsdByAccount[serving.accountId] ?? 0) + tokenUsd(r);
     if (serving === null || fundingOf(serving) !== 'plan') return;
     const windows = (into.shares[serving.accountId] ??= {});
     for (const [window, share] of Object.entries(r.costShares ?? {})) if (share !== null) windows[window] = (windows[window] ?? 0) + share;

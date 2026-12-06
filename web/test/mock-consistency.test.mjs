@@ -262,13 +262,13 @@ test("a billed probe's dollars count with probes off", async () => {
   const template = d.ALL_ROLLUPS.find((r) => r.kind === 'probe');
   const outcomes = (ok) => ({ client_gone: 0, incomplete: 0, ok, overloaded: 0, rate_limited: 0, router_shutdown: 0, undecodable: 0, upstream_error: 0 });
   const probes = (ok) => ({ failed: 0, held: 0, ok, skipped: 0 });
-  const seat = { ...template, cost: { cacheRead: 0.38, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0 }, costUsd: 0.4, funding: 'usage_based', probes: probes(2), requests: outcomes(2) };
-  const plan = { ...template, cost: { cacheRead: 0.28, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0 }, costUsd: 0.3, funding: 'plan', probes: probes(3), requests: outcomes(3) };
+  const seat = { ...template, cost: { cacheRead: 0.38, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0, webSearch: 0 }, costUsd: 0.4, funding: 'usage_based', probes: probes(2), requests: outcomes(2) };
+  const plan = { ...template, cost: { cacheRead: 0.28, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0, webSearch: 0 }, costUsd: 0.3, funding: 'plan', probes: probes(3), requests: outcomes(3) };
   const query = { from: template.hour, groupBy: 'all', includeProbes: false, to: iso(Date.parse(template.hour) + HOUR) };
   const [all] = d.breakdownOf([seat, plan], query);
   // The seat's dollars and their split under both sums, as the route adds a billed probe whatever the flag, and no
   // request of either row.
-  const split = { cacheRead: 0.38, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0 };
+  const split = { cacheRead: 0.38, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0, webSearch: 0 };
   assert.deepEqual(all && [all.costUsd, all.cost, all.billedUsd, all.billed, all.requests], [0.4, split, 0.4, split, 0]);
   // A group of plan probes alone leaves the answer, as the route drops one from a read that does not count probes.
   assert.deepEqual(d.breakdownOf([plan], query), []);
@@ -3634,7 +3634,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
     // The router answers a zero split for a free call, so the rollup part that files the two prices nothing either.
     const parts = s.allRollups.filter((r) => r.classifier === 'client');
-    assert.deepEqual(parts.map((r) => r.cost), [{ cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0 }], 'the one rollup part of the client classifier calls');
+    assert.deepEqual(parts.map((r) => r.cost), [{ cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0, thinking: 0, webSearch: 0 }], 'the one rollup part of the client classifier calls');
     assert.deepEqual(s.requests.filter((r) => r.shareReason !== null).map((r) => r.id).sort(), calls.map((r) => r.id).sort(), 'the reason stands on the classifier calls alone');
     // A classifier selection books nothing, as a fast one does, so its walk ends at a reserve station that booked none.
     const records = (await decisionsOf(s)).filter((rec) => calls.some((r) => r.id === rec.requestId));
@@ -3700,13 +3700,16 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const s = await story;
     const revisions = s.settings.apiPrices.revisions ?? [];
     assert.ok(revisions.length > 1, 'the wire lists the price revisions');
-    // A dated id prices at its undated row, the ledger's lookup. Null for a model the entry lacks.
+    // The wire's price entry lists no cell for a web search, so the case holds the upstream's price, 10 dollars for
+    // 1,000 searches, as a figure of its own.
+    const WEB_SEARCH_USD_PER_K = 10;
+    // A dated id prices at its undated row, the ledger's lookup. Null for a model the entry lacks, which takes no fee.
     const dollarsAt = (entry, model, u, fast) => {
       const row = entry?.models.find((m) => m.model === model) ?? entry?.models.find((m) => m.model === s.lib.undatedModel(model));
       if (row === undefined) return null;
       const prompt = u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h;
       const cells = fast && row.fast ? row.fast : row.longContext && prompt > row.longContext.over ? row.longContext : row;
-      return (u.input * cells.inputPerM + u.cacheRead * cells.cacheReadPerM + u.cacheWrite5m * cells.cacheWrite5mPerM + u.cacheWrite1h * cells.cacheWrite1hPerM + u.output * cells.outputPerM) / 1_000_000;
+      return (u.input * cells.inputPerM + u.cacheRead * cells.cacheReadPerM + u.cacheWrite5m * cells.cacheWrite5mPerM + u.cacheWrite1h * cells.cacheWrite1hPerM + u.output * cells.outputPerM) / 1_000_000 + (u.webSearch * WEB_SEARCH_USD_PER_K) / 1000;
     };
     // The story's rows run under the latest entry, each priced to the hundredth of a cent: the fleet's first turn on
     // Sonnet 5.5, 2,900 input, 12,400 cache read, 6,200 5-minute write and 1,120 output tokens at $2, $0.10, $2.50 and
@@ -3739,11 +3742,24 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const entry = s.lib.revisionAt(revisions, r.hour);
       if (r.kind !== 'inference' || entry?.effective === latest) continue;
       const t = r.tokens;
-      const want = dollarsAt(entry, r.model, { cacheRead: t.cacheRead, cacheWrite1h: t.cacheWrite1h, cacheWrite5m: t.cacheWrite5m, input: t.uncachedInput, output: t.output }, r.speed === 'fast') ?? 0;
+      const want = dollarsAt(entry, r.model, { cacheRead: t.cacheRead, cacheWrite1h: t.cacheWrite1h, cacheWrite5m: t.cacheWrite5m, input: t.uncachedInput, output: t.output, webSearch: t.webSearch }, r.speed === 'fast') ?? 0;
       assert.ok(Math.abs(r.costUsd - want) <= 1e-9 * Math.max(1, want), `the hour ${r.hour} on ${r.model} reads ${r.costUsd} against the entry of ${entry?.effective}'s ${want}`);
       earlier += 1;
     }
     assert.ok(earlier > 0, `no hour of the story prices before the entry of ${latest}`);
+  });
+
+  // Catches a split that leaves the fee out while the total holds it. A request's dollars are rounded to the hundredth
+  // of a cent and its split's parts are not, so a group's parts can part from its dollars by half a hundredth of a cent
+  // per request it counts.
+  test(`each group's parts in dollars sum to its cost, the fee of its web searches among them, at ${at}`, async () => {
+    const s = await story;
+    const groups = await s.api.getAnalyticsBreakdown({ from: iso(s.now - 7 * DAY), groupBy: 'key', includeProbes: true, to: iso(s.now) });
+    for (const g of groups) {
+      const parts = g.cost.input + g.cost.cacheRead + g.cost.cacheWrite + g.cost.output + g.cost.webSearch;
+      assert.ok(Math.abs(parts - g.costUsd) <= 0.00005 * g.requests + 1e-9, `${g.key} sums its parts to ${parts} against its ${g.costUsd}`);
+    }
+    assert.ok(groups.some((g) => g.cost.webSearch > 0), 'a group holds a fee');
   });
 
   test(`the breakdown by model's Pro-week figures are the sums of the account rows' under the same filters, null where one is, at ${at}`, async () => {

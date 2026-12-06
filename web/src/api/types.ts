@@ -1943,6 +1943,8 @@ export interface CostSplit {
   output: number;
   /** The share of `output` that the thinking tokens cost. */
   thinking: number;
+  /** The fee of the web searches in dollars, 0 where no fee stands. */
+  webSearch: number;
 }
 
 /** Counts per bucket, one for each of the 84 log-spaced buckets src/lib/histogram.ts defines. */

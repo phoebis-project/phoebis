@@ -265,6 +265,13 @@ function usageFor(model: string, kind: RequestKind): Usage {
   };
 }
 
+/** The upstream's dollars for 1,000 web searches. Each price revision of the router's `crates/ledger/api_prices.yaml`
+ *  holds this figure, and no route serves the cell, so the mock holds it here. */
+const WEB_SEARCH_USD_PER_K = 10;
+
+/** The fee of a priced answer's `searches` web searches, the ledger's count times the cell over 1,000. */
+export const webSearchFeeOf = (searches: number): number => (searches * WEB_SEARCH_USD_PER_K) / 1000;
+
 /** An answer prices at the cells the ledger selects for it in the price entry in force at `at`, its arrival: the
  *  model's fast cells for a fast answer on a row that has them, else the long-context cells when its prompt is over
  *  the threshold, else the standard cells. A model the entry lacks prices at nothing. */
@@ -281,12 +288,13 @@ export function costSplitOf(model: string, u: Usage, fast: boolean, at: string |
     input: (u.input * p.inputPerM) / 1_000_000,
     output: (u.output * p.outputPerM) / 1_000_000,
     thinking: (u.thinking * p.outputPerM) / 1_000_000,
+    webSearch: webSearchFeeOf(u.webSearch),
   };
 }
 
 export function costOf(model: string, u: Usage, fast: boolean, at: string | number): number {
   const c = costSplitOf(model, u, fast, at);
-  return c.input + c.cacheRead + c.cacheWrite + c.output;
+  return c.input + c.cacheRead + c.cacheWrite + c.output + c.webSearch;
 }
 
 /** The cells `cellsFor` selects for a prompt of `prompt` tokens, whatever tokens the figure it prices counts. Null for

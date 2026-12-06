@@ -3084,18 +3084,20 @@
   color: var(--ink-2);
 }
 
-/* The headers of these two tables wrap, so each fit column sizes to its widest word or figure and the group column
-   keeps its room at 1280: the reason headers carry a raw reason name after each underscore, and the Traffic table's
-   thirteen count and rate columns pass the card's width on one header line. The class outranks the fit rule's
-   nowrap. */
+/* The headers of these three tables wrap, so each fit column sizes to its widest word or figure and the group column
+   keeps its room at 1280: the reason headers carry a raw reason name after each underscore, the Traffic table's
+   thirteen count and rate columns pass the card's width on one header line, and so do the dollar cost table's eleven
+   figure columns. The class outranks the fit rule's nowrap. */
+.dollar-cost-table th.col-fit,
 .misses-table th.col-fit,
 .traffic-table th.col-fit {
   white-space: normal;
 }
 
-/* At 1280 px each figure column of these two tables keeps 8 px of padding a side. The Traffic table sets thirteen
-   beside its group column and gives the room back to the key names, and the native cost table fits its four in a
-   990 px card. */
+/* At 1280 px each figure column of these three tables keeps 8 px of padding a side. The Traffic table sets thirteen
+   beside its group column and the dollar cost table eleven, each giving the room back to the group names, and the
+   native cost table fits its four in a 990 px card. */
+.dollar-cost-table .col-fit,
 .native-cost-table .col-fit,
 .traffic-table .col-fit {
   padding-right: 8px;
