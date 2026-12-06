@@ -110,9 +110,11 @@ fn scan(raw: &[u8]) -> Parsed {
 /// decides where the head ends.
 fn scan_if_ended(raw: &[u8], from: usize) -> Parsed {
     let tail = &raw[from..];
-    if tail.windows(2).any(|pair| pair == b"\n\n")
-        || tail.windows(3).any(|three| three == b"\n\r\n")
-    {
+    let ended = tail
+        .iter()
+        .enumerate()
+        .any(|(i, &b)| b == b'\n' && matches!(&tail[i + 1..], [b'\n', ..] | [b'\r', b'\n', ..]));
+    if ended {
         scan(raw)
     } else {
         Parsed::Partial

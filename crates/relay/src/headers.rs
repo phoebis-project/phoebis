@@ -66,11 +66,7 @@ pub fn outbound_headers(
     // A caller may split a list-valued beta across several lines. Every line's tokens are entries in one
     // list, so they are joined in order and kept once each, and the credential's own claim is applied to the
     // whole list once. A caller that wrote one line has it travel exactly as it was written.
-    let beta_lines: Vec<&str> = sent
-        .iter()
-        .filter(|(name, _)| name.eq_ignore_ascii_case("anthropic-beta"))
-        .map(|(_, value)| *value)
-        .collect();
+    let beta_lines: Vec<&str> = values_named(&sent, "anthropic-beta").collect();
     let beta_list = match beta_lines.as_slice() {
         [] => None,
         [only] => Some(Cow::Borrowed(*only)),
@@ -93,67 +89,59 @@ pub fn outbound_headers(
     let mut injected: Vec<Injected> = Vec::new();
     // A caller may write the same line twice, and hyper's map and the recorded head both hold each line, so a slot
     // whose value the relay owns would be written twice upstream.
-    let (mut saw_app, mut saw_beta, mut saw_credential, mut saw_host, mut saw_length) =
-        (false, false, false, false, false);
-    let mut saw_connection = false;
-    let mut saw_encoding = false;
+    let owned = [
+        "anthropic-beta",
+        "authorization",
+        "connection",
+        "content-encoding",
+        "content-length",
+        "host",
+    ];
+    let mut seen: Vec<&str> = Vec::new();
+    let mut saw_app = false;
     for (name, value) in sent {
         let lower = name.to_ascii_lowercase();
+        let slot = match lower.as_str() {
+            "x-api-key" => "authorization",
+            other => other,
+        };
+        if let Some(&slot) = owned.iter().find(|&&candidate| candidate == slot) {
+            if seen.contains(&slot) {
+                continue;
+            }
+            seen.push(slot);
+        }
         match lower.as_str() {
             // The caller presented the router's key here, never the account's: the slot is the caller's, the
             // header name and the secret are the account's.
             "authorization" | "x-api-key" => {
-                if !saw_credential {
-                    saw_credential = true;
-                    if let (false, Some(id)) = (caller_has_app, generated) {
-                        out.push(("x-client-request-id".into(), id.into()));
-                        injected.push(Injected::ClientRequestId);
-                    }
-                    out.push(credential_header(kind.kind, &kind.secret));
+                if let (false, Some(id)) = (caller_has_app, generated) {
+                    out.push(("x-client-request-id".into(), id.into()));
+                    injected.push(Injected::ClientRequestId);
                 }
+                out.push(credential_header(kind.kind, &kind.secret));
             }
             // Only a line no account header replaced reaches here, so the effective list is the caller's own.
             "anthropic-beta" => {
-                if !saw_beta {
-                    saw_beta = true;
-                    // A drop can empty a list whose only entry it removed; the caller's line then has
-                    // nothing left to say, so the header is left out rather than sent empty.
-                    if let Some((line, added)) = merged.take() {
-                        if !line.is_empty() {
-                            out.push((name.into(), line));
-                        }
-                        injected.extend(added);
+                // A drop can empty a list whose only entry it removed. The caller's line then has nothing left to
+                // say, so the header is left out rather than sent empty.
+                if let Some((line, added)) = merged.take() {
+                    if !line.is_empty() {
+                        out.push((name.into(), line));
                     }
+                    injected.extend(added);
                 }
             }
             // The relay's upstream connection is pooled and independent of the caller's, so it declares its
             // own hop rather than repeating what the caller said about a connection that ends here.
-            "connection" => {
-                if !saw_connection {
-                    saw_connection = true;
-                    out.push((name.into(), "keep-alive".into()));
-                }
-            }
+            "connection" => out.push((name.into(), "keep-alive".into())),
             "content-encoding" => {
-                if !saw_encoding {
-                    saw_encoding = true;
-                    if let Some(coding) = content_encoding {
-                        out.push((name.into(), coding.into()));
-                    }
+                if let Some(coding) = content_encoding {
+                    out.push((name.into(), coding.into()));
                 }
             }
-            "content-length" => {
-                if !saw_length {
-                    saw_length = true;
-                    out.push((name.into(), content_length.to_string()));
-                }
-            }
-            "host" => {
-                if !saw_host {
-                    saw_host = true;
-                    out.push((name.into(), host.into()));
-                }
-            }
+            "content-length" => out.push((name.into(), content_length.to_string())),
+            "host" => out.push((name.into(), host.into())),
             _ if NEVER_COPIED.contains(&lower.as_str()) => {}
             _ => {
                 out.push((name.into(), value.into()));
@@ -167,7 +155,7 @@ pub fn outbound_headers(
             }
         }
     }
-    if !saw_credential {
+    if !seen.contains(&"authorization") {
         // An in-process caller presents no credential of its own, so there is no slot to take over. The
         // measured client puts its API key right after `anthropic-version`, the one position the capture
         // gives for a credential the caller did not place.
@@ -205,13 +193,13 @@ pub fn outbound_headers(
         out.insert(at, ("anthropic-beta".into(), line));
         injected.extend(inject_betas.iter().copied());
     }
-    if !saw_host {
+    if !seen.contains(&"host") {
         out.push(("Host".into(), host.into()));
     }
-    if !saw_length {
+    if !seen.contains(&"content-length") {
         out.push(("Content-Length".into(), content_length.to_string()));
     }
-    if let (false, Some(coding)) = (saw_encoding, content_encoding) {
+    if let (false, Some(coding)) = (seen.contains(&"content-encoding"), content_encoding) {
         out.push(("Content-Encoding".into(), coding.into()));
     }
     OutboundHead {
@@ -259,60 +247,59 @@ pub(crate) fn feature_headers(
 ) -> Vec<(String, String)> {
     let sent = sent_lines(caller, original);
     let mut out: Vec<(String, String)> = Vec::with_capacity(sent.len() + 2);
-    let (mut saw_connection, mut saw_credential, mut saw_host, mut saw_length) =
-        (false, false, false, false);
+    let owned: &[&str] = match hop {
+        Hop::Socket => &["authorization", "content-length", "host"],
+        Hop::Close | Hop::KeepAlive => &["authorization", "connection", "content-length", "host"],
+    };
+    let mut seen: Vec<&str> = Vec::new();
     for (name, value) in sent {
         let lower = name.to_ascii_lowercase();
+        let slot = match lower.as_str() {
+            "x-api-key" => "authorization",
+            other => other,
+        };
+        if let Some(&slot) = owned.iter().find(|&&candidate| candidate == slot) {
+            if seen.contains(&slot) {
+                continue;
+            }
+            seen.push(slot);
+        }
         match lower.as_str() {
             // The caller presented the router's key here: the slot is the caller's, the header name and the secret
             // are the account's.
             "authorization" | "x-api-key" => {
-                if !saw_credential {
-                    saw_credential = true;
-                    if let Some(secret) = bearer {
-                        out.push(credential_header(AccountKind::Oauth, secret));
-                    }
+                if let Some(secret) = bearer {
+                    out.push(credential_header(AccountKind::Oauth, secret));
                 }
             }
             "connection" | "upgrade" if hop == Hop::Socket => {
                 out.push((name.into(), value.into()));
             }
             "connection" => {
-                if !saw_connection {
-                    saw_connection = true;
-                    let word = if hop == Hop::Close {
-                        "close"
-                    } else {
-                        "keep-alive"
-                    };
-                    out.push((name.into(), word.into()));
-                }
+                let word = if hop == Hop::Close {
+                    "close"
+                } else {
+                    "keep-alive"
+                };
+                out.push((name.into(), word.into()));
             }
             "content-length" => {
-                if !saw_length {
-                    saw_length = true;
-                    if let Some(length) = content_length {
-                        out.push((name.into(), length.to_string()));
-                    }
+                if let Some(length) = content_length {
+                    out.push((name.into(), length.to_string()));
                 }
             }
-            "host" => {
-                if !saw_host {
-                    saw_host = true;
-                    out.push((name.into(), host.into()));
-                }
-            }
+            "host" => out.push((name.into(), host.into())),
             _ if NEVER_COPIED.contains(&lower.as_str()) => {}
             _ => out.push((name.into(), value.into())),
         }
     }
-    if !saw_host {
+    if !seen.contains(&"host") {
         out.push(("Host".into(), host.into()));
     }
-    if !saw_connection && hop == Hop::Close {
+    if !seen.contains(&"connection") && hop == Hop::Close {
         out.push(("Connection".into(), "close".into()));
     }
-    if let (false, Some(length)) = (saw_length, content_length) {
+    if let (false, Some(length)) = (seen.contains(&"content-length"), content_length) {
         out.push(("Content-Length".into(), length.to_string()));
     }
     out
@@ -320,20 +307,17 @@ pub(crate) fn feature_headers(
 
 /// The values under `name` among the caller's lines, in the order sent: the lines that the outbound head is built from,
 /// with the names compared without regard to case, as `OriginalHead::get` compares them.
-pub(crate) fn sent_values<'a>(
-    caller: &'a HeaderMap,
-    original: Option<&'a OriginalHead>,
-    name: &str,
-) -> Vec<&'a str> {
-    sent_lines(caller, original)
-        .into_iter()
-        .filter(|(sent, _)| sent.eq_ignore_ascii_case(name))
-        .map(|(_, value)| value)
-        .collect()
+pub(crate) fn values_named<'a, 's>(
+    sent: &'s [(&'a str, &'a str)],
+    name: &'s str,
+) -> impl Iterator<Item = &'a str> + 's {
+    sent.iter()
+        .filter(move |(sent, _)| sent.eq_ignore_ascii_case(name))
+        .map(|&(_, value)| value)
 }
 
 /// The caller's lines in the order and the spelling they were sent, from the recorded head.
-fn sent_lines<'a>(
+pub(crate) fn sent_lines<'a>(
     caller: &'a HeaderMap,
     original: Option<&'a OriginalHead>,
 ) -> Vec<(&'a str, &'a str)> {

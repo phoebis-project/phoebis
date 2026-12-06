@@ -138,8 +138,8 @@ pub enum RelayError {
     NoModel,
     #[error("request body is not a JSON object")]
     NotAnObject,
-    /// A top-level member outside the ones `RepeatedMember` names, carried more than once. Code `body_shape`, with
-    /// the text of `RepeatedMember::carried_twice` for a top-level member. The key is the body's own, decoded.
+    /// A top-level member carried more than once. Code `body_shape`, with the text of `RepeatedMember::carried_twice`
+    /// for a top-level member. The key is the body's own, decoded.
     #[error("request body carries the top-level member \"{0}\" more than once")]
     RepeatedTopLevelMember(String),
     /// A body that `phoebis_guardrails::parse_body` cannot read. Code `invalid_body`, the message of `NotAnObject`.

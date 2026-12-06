@@ -75,7 +75,9 @@ use crate::facts::{
     element_count, AttributionLine, BodyFacts, ClientHints, MAX_BODY_ELEMENTS,
     TREE_BYTES_PER_ELEMENT,
 };
-use crate::headers::{outbound_headers, sent_values, starts_with_ignoring_case, CredentialKind};
+use crate::headers::{
+    outbound_headers, sent_lines, starts_with_ignoring_case, values_named, CredentialKind,
+};
 use crate::hold::{hold, Commit, Held, Inspect, INSPECT_BUFFER};
 use crate::identity::{
     client_of, climb, contract_gap, identify, restores_prev_req, single_value_fault,
@@ -1119,27 +1121,13 @@ pub(crate) fn publish_from_drop(
 }
 
 /// The refusal of the first member admission finds spelled twice: a top-level member, then the billing line's `text`,
-/// then `metadata.user_id`. A top-level member that `RepeatedMember` names is refused under its variant, and each
-/// other one as `RelayError::RepeatedTopLevelMember`.
+/// then `metadata.user_id`. A top-level member is refused as `RelayError::RepeatedTopLevelMember`.
 fn repeated_member(
     members: &phoebis_cch::TopLevelMembers<'_>,
 ) -> Result<Option<RelayError>, phoebis_cch::CchError> {
     let refusal = |member| RelayError::BodyShape(BodyMember::Repeated(member));
     if let Some(key) = members.first_repeated_top_level_member()? {
-        let named = [
-            RepeatedMember::CreditToken,
-            RepeatedMember::Metadata,
-            RepeatedMember::Model,
-            RepeatedMember::Safeguards,
-            RepeatedMember::Stream,
-            RepeatedMember::System,
-        ]
-        .into_iter()
-        .find(|member| member.path() == key);
-        return Ok(Some(match named {
-            Some(member) => refusal(member),
-            None => RelayError::RepeatedTopLevelMember(key),
-        }));
+        return Ok(Some(RelayError::RepeatedTopLevelMember(key)));
     }
     if members.first_system_block_member_count("text")? > 1 {
         return Ok(Some(refusal(RepeatedMember::BillingLine)));
@@ -1185,11 +1173,17 @@ fn client_facts(
 
 /// The live request's headers as the guardrail evaluator reads them: each line under a name among the lines that the
 /// outbound head is built from, absent where the request carries none, and never unknown.
-struct HeaderMapLookup<'a>(&'a HeaderMap, Option<&'a OriginalHead>);
+struct HeaderMapLookup<'a>(Vec<(&'a str, &'a str)>);
+
+impl<'a> HeaderMapLookup<'a> {
+    fn new(caller: &'a HeaderMap, original: Option<&'a OriginalHead>) -> Self {
+        HeaderMapLookup(sent_lines(caller, original))
+    }
+}
 
 impl HeaderLookup for HeaderMapLookup<'_> {
     fn values(&self, name: &str) -> Option<Vec<&str>> {
-        Some(sent_values(self.0, self.1, name))
+        Some(values_named(&self.0, name).collect())
     }
 }
 
@@ -1857,7 +1851,7 @@ impl Relay {
         let evaluation = if trace.kind == Kind::Probe || set.is_empty() {
             Evaluation::default()
         } else {
-            let headers = HeaderMapLookup(&parts.headers, original);
+            let headers = HeaderMapLookup::new(&parts.headers, original);
             let user_agent =
                 crate::identity::user_agent_of(&parts.headers).map(phoebis_bus::user_agent_cut);
             let request = RequestFacts {

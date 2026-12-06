@@ -120,10 +120,10 @@ pub enum BodyMember {
     MetadataUserId,
     Model,
     /// A member that `RepeatedMember` lists, carried more than once in the caller's body, raw or escaped: one of the
-    /// six top-level members that admission and the body edit act on, `metadata.user_id`, whose first raw spelling the
-    /// account splice writes, `metadata.user_id.account_uuid`, the key at the top level of that string whose first raw
-    /// match the splice edits, or `BILLING_LINE_PATH`, whose first spelling alone the drift check reads. Each other
-    /// top-level member carried more than once is `RelayError::RepeatedTopLevelMember`.
+    /// two top-level members that the body edit cuts, `metadata.user_id`, whose first raw spelling the account splice
+    /// writes, `metadata.user_id.account_uuid`, the key at the top level of that string whose first raw match the
+    /// splice edits, or `BILLING_LINE_PATH`, whose first spelling alone the drift check reads. Admission refuses each
+    /// top-level member carried more than once as `RelayError::RepeatedTopLevelMember`.
     Repeated(RepeatedMember),
     /// A `safeguards` member the decoded top-level key count finds and the raw walk cannot reach.
     Safeguards,
@@ -138,12 +138,8 @@ pub enum RepeatedMember {
     AccountUuid,
     BillingLine,
     CreditToken,
-    Metadata,
     MetadataUserId,
-    Model,
     Safeguards,
-    Stream,
-    System,
 }
 
 impl RepeatedMember {
@@ -152,12 +148,8 @@ impl RepeatedMember {
             RepeatedMember::AccountUuid => "metadata.user_id.account_uuid",
             RepeatedMember::BillingLine => BILLING_LINE_PATH,
             RepeatedMember::CreditToken => "fallback_credit_token",
-            RepeatedMember::Metadata => "metadata",
             RepeatedMember::MetadataUserId => "metadata.user_id",
-            RepeatedMember::Model => "model",
             RepeatedMember::Safeguards => "safeguards",
-            RepeatedMember::Stream => "stream",
-            RepeatedMember::System => "system",
         }
     }
 
@@ -191,7 +183,9 @@ impl BodyMember {
             BodyMember::BillingLine | BodyMember::BillingStamp => BILLING_LINE_PATH,
             BodyMember::CacheControl => "cache_control",
             BodyMember::CreditToken => RepeatedMember::CreditToken.path(),
-            BodyMember::MetadataUserId | BodyMember::UserIdForm => "metadata.user_id",
+            BodyMember::MetadataUserId | BodyMember::UserIdForm => {
+                RepeatedMember::MetadataUserId.path()
+            }
             BodyMember::Model => "model",
             BodyMember::Repeated(member) => member.path(),
             BodyMember::Safeguards => RepeatedMember::Safeguards.path(),
@@ -794,7 +788,7 @@ fn account_uuid_value_span(body: &[u8]) -> Option<(usize, usize)> {
 /// The span of the `account_uuid` value inside the `metadata.user_id` string whose span, quotes included, is
 /// `user_id`, `None` where the string has no `account_uuid` key or the value never closes. The admission admits an
 /// inference request only where this span is the value of the string's one top-level `account_uuid` key.
-pub(crate) fn account_uuid_in(body: &[u8], user_id: (usize, usize)) -> Option<(usize, usize)> {
+fn account_uuid_in(body: &[u8], user_id: (usize, usize)) -> Option<(usize, usize)> {
     let (start, end) = user_id;
     let key_at = find(&body[start..end], ESCAPED_UUID_KEY)?;
     let value_start = start + key_at + ESCAPED_UUID_KEY.len();
