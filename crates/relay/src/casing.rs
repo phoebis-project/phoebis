@@ -372,6 +372,21 @@ mod tests {
         assert!(drain(preface.to_vec()).await.is_empty());
     }
 
+    fn targets(reads: &[&[u8]]) -> Vec<String> {
+        let queue = head_queue();
+        let mut recorder = HeadRecorder::new(std::io::Cursor::new(Vec::<u8>::new()), queue.clone());
+        for read in reads {
+            recorder.observe(read);
+        }
+        let targets: Vec<String> = queue
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|h| h.target.clone())
+            .collect();
+        targets
+    }
+
     #[test]
     fn three_heads_are_found_whether_they_arrive_in_one_read_or_split_across_two() {
         let head = |target: &str| {
@@ -379,21 +394,6 @@ mod tests {
                 .into_bytes()
         };
         let stream = [head("/a"), head("/b"), head("/c")].concat();
-        let targets = |reads: &[&[u8]]| {
-            let queue = head_queue();
-            let mut recorder =
-                HeadRecorder::new(std::io::Cursor::new(Vec::<u8>::new()), queue.clone());
-            for read in reads {
-                recorder.observe(read);
-            }
-            let targets: Vec<String> = queue
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|h| h.target.clone())
-                .collect();
-            targets
-        };
         // In one read the second head starts past the first one's body, so its end counts from there.
         assert_eq!(targets(&[&stream]), ["/a", "/b", "/c"]);
         // Split inside the second head: the second read finishes the held bytes and carries the third whole, so
@@ -407,19 +407,15 @@ mod tests {
 
     #[test]
     fn a_crlf_blank_line_behind_bare_line_feeds_ends_the_head_when_split_before_its_last_byte() {
-        let queue = head_queue();
-        let mut recorder = HeadRecorder::new(std::io::Cursor::new(Vec::<u8>::new()), queue.clone());
         // The blank line spans the two reads: its carriage return ends the first and its line feed opens
         // the second.
-        recorder.observe(b"POST /a HTTP/1.1\nHost: h\nContent-Length: 2\n\r");
-        recorder.observe(b"\n{}");
-        let targets: Vec<String> = queue
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|h| h.target.clone())
-            .collect();
-        assert_eq!(targets, ["/a"]);
+        assert_eq!(
+            targets(&[
+                b"POST /a HTTP/1.1\nHost: h\nContent-Length: 2\n\r".as_slice(),
+                b"\n{}".as_slice(),
+            ]),
+            ["/a"]
+        );
     }
 
     #[test]
