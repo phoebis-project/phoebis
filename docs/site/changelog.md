@@ -370,6 +370,9 @@ the first release, 0.1.0.
 - The Native unit's Cost by table and the Cost by chart keep a group that counts no request and that the cost model
   priced nothing, such as the row of an advisor's model with no weight, so the table and the chart's note name the row
   behind the dash of the Cost total.
+- The pool dialog's shedding preview reads `A round there would mark no session: none burns.` for a round whose
+  sessions are each served in dollars at a burn of zero, as the router leaves such a session out of its round, where it
+  read `none is priced.`
 
 ## 0.2.0
 
