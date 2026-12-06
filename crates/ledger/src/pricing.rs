@@ -379,6 +379,14 @@ impl PriceTable {
             .map_or(0.0, |cell| searches as f64 * cell / 1_000.0)
     }
 
+    /// `split` with the fee of `searches` web searches under this revision on it. A missing split takes no fee.
+    pub fn with_web_search(&self, split: Option<CostSplit>, searches: u64) -> Option<CostSplit> {
+        split.map(|split| CostSplit {
+            web_search_usd: self.web_search_fee(searches),
+            ..split
+        })
+    }
+
     /// The row for the id, else the row for the id with a trailing `-YYYYMMDD` removed, with the key it sits
     /// under: a dated id the catalog lists prices as the undated id the table ships. `price` and `model_label`
     /// both read this, so a label never names another row than the one that priced the request.

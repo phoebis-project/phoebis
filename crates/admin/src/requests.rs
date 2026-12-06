@@ -620,9 +620,7 @@ pub(crate) fn request_summary(
         .map(|a| {
             let key = RowKey::of_attempt(r, a, table, shares.now);
             let mut priced = price_row(&shares.prices, &shares.tables, &key, a.usage());
-            if let Some(usd) = priced.usd.as_mut() {
-                usd.web_search_usd = table.web_search_fee(a.web_search_requests.unwrap_or(0));
-            }
+            priced.usd = table.with_web_search(priced.usd, a.web_search_requests.unwrap_or(0));
             (key, priced)
         })
         .collect();

@@ -2309,14 +2309,9 @@ fn shared_figures(
     now: i64,
 ) -> (f64, f64, Option<f64>) {
     shared_of(
-        &with_search_fee(
-            priced(row, part, prices, costs, now),
-            prices,
-            part.at,
-            part.searches,
-        ),
+        &priced(row, part, prices, costs, now),
         row.funding_kind(),
-        part.usage,
+        part.counts.usage,
     )
 }
 
@@ -2693,10 +2688,10 @@ pub fn apply_filter(rows: Vec<RollupRow>, f: &RollupFilter) -> Vec<RollupRow> {
     rows.into_iter().filter(|r| passes_patterns(r, f)).collect()
 }
 
-/// One part of a rollup row priced through `price_row` at the row's own key with no tier and the part's instant, a
-/// plain call that fills nothing in after it. Its reader, `shared_figures`, reads its `usd` and `equivalent` and not
-/// its `shares`, since the shares a route answers come from `ShareSums::add` where the read's groups each hold one
-/// account's rows. So the key carries no tier, as `price_group`'s does, and `price_row` prices no share window.
+/// One part of a rollup row priced through `price_with_searches` at the row's own key with no tier and the part's
+/// instant. Its reader, `shared_figures`, reads its `usd` and `equivalent` and not its `shares`, since the shares a
+/// route answers come from `ShareSums::add` where the read's groups each hold one account's rows. So the key carries no
+/// tier, as `price_group`'s does, and `price_row` prices no share window.
 fn priced(
     row: &RollupRow,
     part: Part,
@@ -2708,15 +2703,23 @@ fn priced(
         tier: None,
         ..row.price_key(part.at, now)
     };
-    price_row(prices, costs, &key, part.usage)
+    price_with_searches(prices, costs, &key, part.counts.usage, part.counts.searches)
 }
 
-/// The figures of a part with the fee of its `searches` web searches on their split, at the revision in force at `at`,
-/// the one that priced its tokens. A part whose model that revision lacks has no split and so takes no fee.
-fn with_search_fee(mut priced: Priced, prices: &PriceRevisions, at: i64, searches: u64) -> Priced {
-    if let Some(usd) = priced.usd.as_mut() {
-        usd.web_search_usd = prices.in_force(at).web_search_fee(searches);
-    }
+/// A part's figures as `price_row` answers them at `key`, with the fee of its `searches` web searches on their split
+/// at the revision in force at the key's instant, the one that priced its tokens. A part whose model that revision
+/// lacks has no split and so takes no fee.
+fn price_with_searches(
+    prices: &PriceRevisions,
+    costs: &PlanTables,
+    key: &RowKey<'_>,
+    usage: PinUsage,
+    searches: u64,
+) -> Priced {
+    let mut priced = price_row(prices, costs, key, usage);
+    priced.usd = prices
+        .in_force(key.at)
+        .with_web_search(priced.usd, searches);
     priced
 }
 
@@ -3008,6 +3011,10 @@ impl SplitSum {
         (read_part, write_part): CacheHalves,
         week: impl Fn(PinUsage) -> Option<f64>,
     ) {
+        let output = week(PinUsage {
+            output: usage.output,
+            ..PinUsage::default()
+        });
         let parts = [
             week(PinUsage {
                 input: usage.input,
@@ -3015,10 +3022,7 @@ impl SplitSum {
             }),
             read_part,
             write_part,
-            week(PinUsage {
-                output: usage.output,
-                ..PinUsage::default()
-            }),
+            output,
             week(PinUsage {
                 write_5m: usage.write_5m,
                 ..PinUsage::default()
@@ -3027,9 +3031,8 @@ impl SplitSum {
                 write_1h: usage.write_1h,
                 ..PinUsage::default()
             }),
+            output.map(|output| thinking_share(output, thinking, usage.output)),
         ];
-        let thinking_part = parts[3].map(|output| thinking_share(output, thinking, usage.output));
-        let parts = parts.into_iter().chain([thinking_part]);
         let mut priced = [0.0; 7];
         for (slot, part) in priced.iter_mut().zip(parts) {
             let Some(part) = part else {
@@ -3105,12 +3108,13 @@ impl PlanSums {
         // Each part prices through `price_equivalent_at` at the row's key, whose classifier rule reads a free call's
         // every part at zero, so a model the cost model cannot price marks nothing unpriced for a charge of nothing.
         let price = |usage: PinUsage| price_equivalent_at(costs, key, usage);
-        let halves = self
-            .equivalent
-            .add_priced(row, part.usage, counted, priced.equivalent, price);
+        let halves =
+            self.equivalent
+                .add_priced(row, part.counts.usage, counted, priced.equivalent, price);
         // The halves are priced for a counted part with tokens alone, the parts the split takes.
         if let Some(halves) = halves {
-            self.split.add(part.usage, part.thinking, halves, price);
+            self.split
+                .add(part.counts.usage, part.counts.thinking, halves, price);
         }
     }
 }
@@ -3269,26 +3273,29 @@ impl GroupSums {
             // A failed request books a row with no token and an accounting row carries the wasted counts alone, while
             // the cost model refuses a model it has no weight for before it reads the usage: such a row would null a
             // priced window for a charge of nothing.
-            let share_row =
-                shares && plan && own_key.tier.is_some() && counted && tokens_of(part.usage) > 0;
+            let share_row = shares
+                && plan
+                && own_key.tier.is_some()
+                && counted
+                && tokens_of(part.counts.usage) > 0;
             // The dollars read no tier and the figure is the same under every tier, so a share row prices once, at its
             // own key.
-            let row_priced = with_search_fee(
-                price_row(
-                    prices,
-                    costs,
-                    if share_row { &own_key } else { &price_key },
-                    part.usage,
-                ),
+            let row_priced = price_with_searches(
                 prices,
-                part.at,
-                part.searches,
+                costs,
+                if share_row { &own_key } else { &price_key },
+                part.counts.usage,
+                part.counts.searches,
             );
             let row_shares = share_row
                 .then(|| row_priced.plan_shares(&own_key))
                 .flatten();
             let usd = row_priced.usd.clone().unwrap_or_default();
-            let thinking_usd = thinking_share(usd.output_usd, part.thinking, part.usage.output);
+            let thinking_usd = thinking_share(
+                usd.output_usd,
+                part.counts.thinking,
+                part.counts.usage.output,
+            );
             if row.kind == Kind::Probe.as_str() {
                 entry.dollars.probe_usd += usd.total();
             }
@@ -4058,11 +4065,21 @@ pub(crate) struct Side {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SideCounts {
     pub(crate) usage: PinUsage,
+    /// The thinking tokens among `usage.output`.
     pub(crate) thinking: u64,
     pub(crate) searches: u64,
 }
 
 impl SideCounts {
+    /// The counts of a stored rollup row, or of a delta that `deltas_of` answers.
+    fn of(row: &RollupRow) -> SideCounts {
+        SideCounts {
+            usage: row.usage(),
+            thinking: row.thinking_tokens,
+            searches: row.web_search_requests,
+        }
+    }
+
     /// The counts of `self` and `o` added, the tokens, the thinking tokens and the web searches.
     fn plus(self, o: SideCounts) -> SideCounts {
         SideCounts {
@@ -4116,17 +4133,9 @@ pub(crate) fn earlier_sides(
         for (request, attempts) in with_attempts(conn, requests)? {
             let side = &mut sides[instants.partition_point(|at| *at <= request.received_at)];
             for mut delta in deltas_of(&request, &attempts, prices) {
-                let (usage, thinking, searches) = (
-                    delta.usage(),
-                    delta.thinking_tokens,
-                    delta.web_search_requests,
-                );
+                let delta_counts = SideCounts::of(&delta);
                 let counts = side.counts.entry(SideKey::take(&mut delta)).or_default();
-                *counts = counts.plus(SideCounts {
-                    usage,
-                    thinking,
-                    searches,
-                });
+                *counts = counts.plus(delta_counts);
             }
         }
         Ok(())
@@ -4290,37 +4299,15 @@ impl Sides {
 pub(crate) struct Part {
     /// In milliseconds.
     pub(crate) at: i64,
-    pub(crate) usage: PinUsage,
-    /// The thinking tokens among `usage.output`.
-    pub(crate) thinking: u64,
-    pub(crate) searches: u64,
+    pub(crate) counts: SideCounts,
 }
 
 impl Part {
-    fn new(at: i64, counts: SideCounts) -> Part {
-        Part {
-            at,
-            usage: counts.usage,
-            thinking: counts.thinking,
-            searches: counts.searches,
-        }
-    }
-
-    fn counts(&self) -> SideCounts {
-        SideCounts {
-            usage: self.usage,
-            thinking: self.thinking,
-            searches: self.searches,
-        }
-    }
-
     /// The row's own counts at the last millisecond of its hour.
     fn whole(row: &RollupRow) -> Part {
         Part {
             at: last_millisecond(row.hour),
-            usage: row.usage(),
-            thinking: row.thinking_tokens,
-            searches: row.web_search_requests,
+            counts: SideCounts::of(row),
         }
     }
 }
@@ -4360,9 +4347,10 @@ pub(crate) fn row_parts(row: &RollupRow, sides: &Sides) -> Parts {
     let mut earlier: Vec<Part> = hour
         .iter()
         .filter_map(|side| {
-            side.counts
-                .get(&key)
-                .map(|counts| Part::new(side.at - 1, *counts))
+            side.counts.get(&key).map(|counts| Part {
+                at: side.at - 1,
+                counts: *counts,
+            })
         })
         .collect();
     if earlier.is_empty() {
@@ -4370,12 +4358,15 @@ pub(crate) fn row_parts(row: &RollupRow, sides: &Sides) -> Parts {
     }
     let summed = earlier
         .iter()
-        .fold(SideCounts::default(), |sum, part| sum.plus(part.counts()));
-    let Some(rest) = whole.counts().less(summed) else {
+        .fold(SideCounts::default(), |sum, part| sum.plus(part.counts));
+    let Some(rest) = whole.counts.less(summed) else {
         return Parts::Whole(std::iter::once(whole));
     };
-    earlier.push(Part::new(whole.at, rest));
-    earlier.retain(|part| tokens_of(part.usage) > 0);
+    earlier.push(Part {
+        at: whole.at,
+        counts: rest,
+    });
+    earlier.retain(|part| tokens_of(part.counts.usage) > 0);
     Parts::Split(earlier.into_iter())
 }
 
@@ -4403,14 +4394,22 @@ impl Default for Totals {
     }
 }
 
+/// The five token sums in the order `summed_usage` reads them, then the web search sum: the priced sums that both
+/// `PRICE_GROUP_SUMS` and the statement of `member_spends` hold, so both readers' column offsets follow one list.
+macro_rules! priced_sums {
+    () => {
+        "SUM(input_tokens), SUM(cache_read_tokens), SUM(cache_write_5m_tokens), SUM(cache_write_1h_tokens), \
+         SUM(output_tokens), SUM(web_search_requests)"
+    };
+}
+
 /// The price columns, the hour and whether the rows are probes, which a SQL sum groups by beside its own column, and
 /// the sums it answers in the order `price_group` reads them, spelled once for both totals. The client is a price
 /// column, since its entrypoint names the regime a group's equivalent prices under, and so is the classifier, whose
 /// call prices at no share. The probe rows group apart, since a group of them adds its dollars alone.
 const PRICE_GROUP_COLUMNS: &str =
     "canonical_model, speed, band, funding, client, classifier, hour, kind = 'probe'";
-const PRICE_GROUP_SUMS: &str = "SUM(requests), SUM(input_tokens), SUM(cache_read_tokens), \
-     SUM(cache_write_5m_tokens), SUM(cache_write_1h_tokens), SUM(output_tokens), SUM(web_search_requests)";
+const PRICE_GROUP_SUMS: &str = concat!("SUM(requests), ", priced_sums!());
 
 /// A summed count read from column `i`, clamped at zero.
 pub(crate) fn clamped_count(r: &Row<'_>, i: usize) -> rusqlite::Result<u64> {
@@ -4458,12 +4457,7 @@ fn price_group(
     let probes: bool = r.get(offset + 7)?;
     let usage = summed_usage(r, offset + 9)?;
     let key = group.price_key(last_millisecond(group.hour), now);
-    let priced = with_search_fee(
-        price_row(prices, costs, &key, usage),
-        prices,
-        key.at,
-        clamped_count(r, offset + 14)?,
-    );
+    let priced = price_with_searches(prices, costs, &key, usage, clamped_count(r, offset + 14)?);
     let (cost_usd, billed_usd, equivalent) = shared_of(&priced, key.funding, usage);
     let totals = Totals {
         cost_usd,
@@ -4542,8 +4536,7 @@ impl std::ops::AddAssign<&Totals> for Totals {
 /// Request, token, and cost totals per live key over `[since_hour, to_hour)`, a billed probe's dollars in and every
 /// other figure of a probe row left out: the answer of `key_request_totals_by_generation` with only the live generation
 /// of each id kept, so a key's row never carries an earlier holder's. `now` is the read's instant, whose anchor row
-/// divides the Pro-week figure. Whoever calls it, it reads the sides of a boundary hour and the hour's stored rows on
-/// one state of the ledger, and it opens a read transaction of its own where the caller's connection holds none.
+/// divides the Pro-week figure.
 pub fn key_request_totals(
     conn: &Connection,
     since_hour: i64,
@@ -4553,29 +4546,25 @@ pub fn key_request_totals(
     costs: &PlanTables,
     now: i64,
 ) -> Result<BTreeMap<String, Totals>, LedgerError> {
-    on_one_snapshot(conn, |conn| {
-        grouped_totals(
-            conn,
-            &["key_id", "key_generation"],
-            (since_hour, to_hour),
-            prices,
-            costs,
-            now,
-            |r| {
-                let (id, generation) = (r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
-                Ok((live.0.get(&id) == Some(&generation)).then_some(id))
-            },
-        )
-    })
+    grouped_totals(
+        conn,
+        &["key_id", "key_generation"],
+        (since_hour, to_hour),
+        prices,
+        costs,
+        now,
+        |r| {
+            let (id, generation) = (r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
+            Ok((live.0.get(&id) == Some(&generation)).then_some(id))
+        },
+    )
 }
 
 /// Request, token, and cost totals per key and generation over `[since_hour, to_hour)`, a billed probe's dollars in
 /// and every other figure of a probe row left out: the pair is grouped in SQL beside the price columns and the hour.
 /// Every generation is answered, so a caller that keeps the answer across a key's creation or deletion filters the
 /// live generations through [`LiveKeys::live_totals`], and a key created again under an id reads none of its earlier
-/// holder's rows. `now` is the read's instant, whose anchor row divides the Pro-week figure. Whoever calls it, it reads
-/// the sides of a boundary hour and the hour's stored rows on one state of the ledger, and it opens a read transaction
-/// of its own where the caller's connection holds none.
+/// holder's rows. `now` is the read's instant, whose anchor row divides the Pro-week figure.
 pub fn key_request_totals_by_generation(
     conn: &Connection,
     since_hour: i64,
@@ -4584,22 +4573,20 @@ pub fn key_request_totals_by_generation(
     costs: &PlanTables,
     now: i64,
 ) -> Result<BTreeMap<String, BTreeMap<i64, Totals>>, LedgerError> {
-    on_one_snapshot(conn, |conn| {
-        let pairs = grouped_totals(
-            conn,
-            &["key_id", "key_generation"],
-            (since_hour, to_hour),
-            prices,
-            costs,
-            now,
-            |r| Ok(Some((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))),
-        )?;
-        let mut out: BTreeMap<String, BTreeMap<i64, Totals>> = BTreeMap::new();
-        for ((id, generation), totals) in pairs {
-            out.entry(id).or_default().insert(generation, totals);
-        }
-        Ok(out)
-    })
+    let pairs = grouped_totals(
+        conn,
+        &["key_id", "key_generation"],
+        (since_hour, to_hour),
+        prices,
+        costs,
+        now,
+        |r| Ok(Some((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))),
+    )?;
+    let mut out: BTreeMap<String, BTreeMap<i64, Totals>> = BTreeMap::new();
+    for ((id, generation), totals) in pairs {
+        out.entry(id).or_default().insert(generation, totals);
+    }
+    Ok(out)
 }
 
 /// The priced SQL sum of both totals reads over the hour range: grouped by `group_columns`, the price columns, the hour
@@ -4607,7 +4594,8 @@ pub fn key_request_totals_by_generation(
 /// whose key is `None` left out unpriced. The statement orders the groups as it groups them, so a key adds its groups'
 /// figures in one order whichever plan SQLite picks. A boundary hour of the range is bound out of the statement: its
 /// stored rows are read under the statement's own filter, each priced by its parts as `row_totals` prices it and added
-/// to its key's totals.
+/// to its key's totals. Whoever calls it, it reads the sides of a boundary hour and the hour's stored rows on one
+/// state of the ledger, and it opens a read transaction of its own where the caller's connection holds none.
 fn grouped_totals<K: Ord>(
     conn: &Connection,
     group_columns: &[&str],
@@ -4619,49 +4607,51 @@ fn grouped_totals<K: Ord>(
 ) -> Result<BTreeMap<K, Totals>, LedgerError> {
     let offset = group_columns.len();
     let group_columns = group_columns.join(", ");
-    let sides = Sides::on(conn, prices, Some(&costs.revisions), since_hour, to_hour)?;
-    let mut stmt = conn.prepare(&format!("SELECT {group_columns}, {PRICE_GROUP_COLUMNS}, {PRICE_GROUP_SUMS} FROM rollups_hourly WHERE {NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2 GROUP BY {group_columns}, {PRICE_GROUP_COLUMNS} ORDER BY {group_columns}, {PRICE_GROUP_COLUMNS}"))?;
-    let mut rows_stmt: Option<rusqlite::Statement<'_>> = None;
-    let mut out: BTreeMap<K, Totals> = BTreeMap::new();
-    sides.split_sum(since_hour, to_hour, |piece| {
-        match piece {
-            Piece::Hours { from_hour, to_hour } => {
-                let rows = stmt.query_map(params![from_hour, to_hour], |r| {
-                    let Some(key) = key_of(r)? else {
-                        return Ok(None);
+    on_one_snapshot(conn, |conn| {
+        let sides = Sides::on(conn, prices, Some(&costs.revisions), since_hour, to_hour)?;
+        let mut stmt = conn.prepare(&format!("SELECT {group_columns}, {PRICE_GROUP_COLUMNS}, {PRICE_GROUP_SUMS} FROM rollups_hourly WHERE {NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2 GROUP BY {group_columns}, {PRICE_GROUP_COLUMNS} ORDER BY {group_columns}, {PRICE_GROUP_COLUMNS}"))?;
+        let mut rows_stmt: Option<rusqlite::Statement<'_>> = None;
+        let mut out: BTreeMap<K, Totals> = BTreeMap::new();
+        sides.split_sum(since_hour, to_hour, |piece| {
+            match piece {
+                Piece::Hours { from_hour, to_hour } => {
+                    let rows = stmt.query_map(params![from_hour, to_hour], |r| {
+                        let Some(key) = key_of(r)? else {
+                            return Ok(None);
+                        };
+                        let (_, totals) = price_group(r, offset, prices, costs, now)?;
+                        Ok(Some((key, totals)))
+                    })?;
+                    for row in rows {
+                        if let Some((key, totals)) = row? {
+                            out.entry(key).or_default().add(&totals);
+                        }
+                    }
+                }
+                Piece::Stored(hour) => {
+                    let stmt = match rows_stmt.as_mut() {
+                        Some(stmt) => stmt,
+                        None => rows_stmt.insert(conn.prepare(&format!("SELECT {group_columns}, {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2"))?),
                     };
-                    let (_, totals) = price_group(r, offset, prices, costs, now)?;
-                    Ok(Some((key, totals)))
-                })?;
-                for row in rows {
-                    if let Some((key, totals)) = row? {
-                        out.entry(key).or_default().add(&totals);
+                    let rows = stmt.query_map(params![hour, hour_end(hour)], |r| {
+                        let Some(key) = key_of(r)? else {
+                            return Ok(None);
+                        };
+                        Ok(Some((key, row_to_rollup_at(r, offset)?)))
+                    })?;
+                    for row in rows {
+                        if let Some((key, row)) = row? {
+                            out.entry(key)
+                                .or_default()
+                                .add(&row_totals(&row, &sides, prices, costs, now));
+                        }
                     }
                 }
             }
-            Piece::Stored(hour) => {
-                let stmt = match rows_stmt.as_mut() {
-                    Some(stmt) => stmt,
-                    None => rows_stmt.insert(conn.prepare(&format!("SELECT {group_columns}, {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2"))?),
-                };
-                let rows = stmt.query_map(params![hour, hour_end(hour)], |r| {
-                    let Some(key) = key_of(r)? else {
-                        return Ok(None);
-                    };
-                    Ok(Some((key, row_to_rollup_at(r, offset)?)))
-                })?;
-                for row in rows {
-                    if let Some((key, row)) = row? {
-                        out.entry(key)
-                            .or_default()
-                            .add(&row_totals(&row, &sides, prices, costs, now));
-                    }
-                }
-            }
-        }
-        Ok(())
-    })?;
-    Ok(out)
+            Ok(())
+        })?;
+        Ok(out)
+    })
 }
 
 /// The requests per account over `[since_hour, to_hour)`, probe rows left out, summed in one statement with no
@@ -5022,9 +5012,9 @@ pub fn member_spends(
     // Prepared once outside the per-member loop: a monthly member's period scans up to a month of rows, and
     // re-parsing the same statement text for every member in a pool would add nothing but overhead.
     let mut stmt = conn.prepare(&format!(
-        "SELECT canonical_model, speed, band, SUM(input_tokens), SUM(cache_read_tokens), \
-         SUM(cache_write_5m_tokens), SUM(cache_write_1h_tokens), SUM(output_tokens), SUM(web_search_requests) \
-         FROM rollups_hourly WHERE {MEMBER_SPEND_FILTER} GROUP BY canonical_model, speed, band"
+        "SELECT canonical_model, speed, band, {} \
+         FROM rollups_hourly WHERE {MEMBER_SPEND_FILTER} GROUP BY canonical_model, speed, band",
+        priced_sums!()
     ))?;
     let mut rows_stmt: Option<rusqlite::Statement<'_>> = None;
     // A model the revision cannot price contributes nothing: the analytics already read such a row as unpriced, and a
@@ -5036,8 +5026,11 @@ pub fn member_spends(
                   usage: PinUsage,
                   searches: u64| {
         table
-            .estimate_banded(model, Speed::of(Some(speed)), Band::of_rollup(band), usage)
-            .map_or(0.0, |split| split.total() + table.web_search_fee(searches))
+            .with_web_search(
+                table.estimate_banded(model, Speed::of(Some(speed)), Band::of_rollup(band), usage),
+                searches,
+            )
+            .map_or(0.0, |s| s.total())
     };
     for (
         BudgetedMember {
@@ -5091,8 +5084,8 @@ pub fn member_spends(
                                     &row.canonical_model,
                                     &row.speed,
                                     &row.band,
-                                    part.usage,
-                                    part.searches,
+                                    part.counts.usage,
+                                    part.counts.searches,
                                 );
                             }
                         }
@@ -5953,8 +5946,8 @@ pub async fn burn_groups_paged(
                     prices,
                     tables,
                     row.price_key(part.at, now),
-                    part.usage,
-                    part.searches,
+                    part.counts.usage,
+                    part.counts.searches,
                     shares,
                 );
             }
@@ -7417,9 +7410,11 @@ mod tests {
         );
         let part = Part {
             at: last_millisecond(row.hour),
-            usage: row.usage(),
-            thinking: 0,
-            searches: 0,
+            counts: SideCounts {
+                usage: row.usage(),
+                thinking: 0,
+                searches: 0,
+            },
         };
         let read = priced(&row, part, &prices, &costs, HOUR * 1_000);
         assert_eq!(read.shares, None, "{read:?}");
@@ -7479,9 +7474,11 @@ mod tests {
             &row,
             Part {
                 at: last_millisecond(row.hour),
-                usage: row.usage(),
-                thinking: 0,
-                searches: 0,
+                counts: SideCounts {
+                    usage: row.usage(),
+                    thinking: 0,
+                    searches: 0,
+                },
             },
             &row.price_key(last_millisecond(row.hour), at),
             Priced {
@@ -7637,7 +7634,7 @@ mod tests {
         let sides = Sides(BTreeMap::from([(HOUR, vec![side])]));
         assert_eq!(
             row_parts(&row, &sides)
-                .map(|part| (part.at, part.usage))
+                .map(|part| (part.at, part.counts.usage))
                 .collect::<Vec<_>>(),
             [(
                 HOUR * 1_000 + 3_599_999,
@@ -7690,9 +7687,11 @@ mod tests {
         let costs = crate::test_tables::subscription_costs();
         let part = Part {
             at: last_millisecond(row.hour),
-            usage: row.usage(),
-            thinking: 0,
-            searches: 0,
+            counts: SideCounts {
+                usage: row.usage(),
+                thinking: 0,
+                searches: 0,
+            },
         };
         let usd = priced(row, part, &prices, &costs, row.hour * 1_000)
             .usd
@@ -7765,9 +7764,11 @@ mod tests {
             .map(|d| {
                 let part = Part {
                     at: last_millisecond(d.hour),
-                    usage: d.usage(),
-                    thinking: 0,
-                    searches: 0,
+                    counts: SideCounts {
+                        usage: d.usage(),
+                        thinking: 0,
+                        searches: 0,
+                    },
                 };
                 priced(d, part, &prices, &costs, d.hour * 1_000)
                     .usd

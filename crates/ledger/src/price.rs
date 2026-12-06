@@ -242,7 +242,7 @@ pub(crate) fn price_equivalent_at(
 /// `price_row`'s dollars alone: the counts at the price revision in force at the row's instant, `None` for a
 /// model that revision lacks, and a zero split for a client classifier call the plan paid, which is free on its
 /// account in every unit whatever the revision lists. The `/v1/usage` sums read these and add the fee of the row's web
-/// searches beside them.
+/// searches through `PriceTable::with_web_search`.
 pub(crate) fn price_usd(
     prices: &PriceRevisions,
     key: &RowKey<'_>,
