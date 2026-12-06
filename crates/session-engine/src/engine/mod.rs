@@ -1188,6 +1188,7 @@ impl Engine {
             policies: pool_policies(&snapshot),
             snapshot,
             spent: holds.spent.into_iter().collect(),
+            spent_moves: holds.spent_moves.into_iter().collect(),
             spent_windows: holds.spent_windows,
         }
     }

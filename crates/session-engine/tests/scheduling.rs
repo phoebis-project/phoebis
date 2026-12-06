@@ -460,15 +460,20 @@ async fn a_usage_based_member_under_prefer_plan_holds_under_its_budget_and_never
     );
 }
 
-/// A rig whose one account `a` reads its 7-day window spent until `reset_after` past main's request, under an idle
-/// limit of 30 minutes, at the tick main's first probe is due.
+/// A rig whose account `a` reads its 7-day window spent until `reset_after` past main's request, under an idle limit of
+/// 30 minutes, at the tick main's first probe is due. Its pool is under `allow`, and its api_key sibling `b` holds a
+/// known allowance, so the spent rule would move main's pin there.
 async fn week_spent_at_the_due_probe(reset_after: i64) -> Rig {
     let mut r = armed(RigSpec {
-        accounts: vec![oauth("a", "sk-ant-oat01-AAAA", 0)],
+        accounts: vec![oauth("a", "sk-ant-oat01-AAAA", 0), api_key("b", B, 1)],
         policy: KeepalivePolicy {
             enabled: true,
             max_idle_seconds: 1_800,
             ..KeepalivePolicy::default()
+        },
+        pool: PoolSpec {
+            overage_policy: OveragePolicy::Allow,
+            ..PoolSpec::default()
         },
         ..RigSpec::default()
     })

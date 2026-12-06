@@ -44,7 +44,9 @@ the first release, 0.1.0.
   first start of this build answers null. `down_since` keeps naming the ledger's newest row.
 - A keepalive probe waits while its account's plan window reads spent until past the recipe's idle limit. The recipe
   reads `spent` in that time, and a fast recipe, a window that the recipe's model does not draw and a pool with
-  `migrate_when_spent` off are left out.
+  `migrate_when_spent` off are left out. In a pool whose overage policy is `allow`, the probe waits only while the spent
+  rule would move the session to a sibling or while the account's extra usage reads as blocked, and it is sent as in
+  0.1.0 and 0.2.0 where the account can serve the next turn in overage.
 - A request no longer waits for a reset on a pinned account that cannot serve after it: a paused, unready or deleted
   account, or one that another obstacle holds past the reset, moves the request or answers it at once.
 - A request placed over a live pin on an account that its pool still lists and that cannot serve keeps the session's

@@ -5135,6 +5135,38 @@ fn gate<'a>(
     }
 }
 
+/// The spent rule's destination test: the gate over the siblings whose allowance in `window` is known. A sibling
+/// holding no reading of the window has an unknown allowance, and a guess could land the session on another spent
+/// account, so the upstream decides instead. Under `prefer_plan` a sibling in overage is no destination: the overage
+/// rule would hand the session back on the next request, the two rules trading it on no new evidence. The rule and the
+/// probe holds' list of the pins it would move both read this test, so the two cannot read a pin apart.
+fn spent_gate<'a>(
+    ctx: ReadContext<'_>,
+    pool: &PoolRow,
+    request: &SelectRequest,
+    current: &PinRow,
+    eligible: &[&'a Candidate],
+    window: &str,
+    rec: &mut Recorder,
+) -> Gate<'a> {
+    let (now, fallback_ms) = (request.now, request.fallback_ms);
+    let prefer_plan = pool.overage_policy == OveragePolicy::PreferPlan;
+    gate(
+        ctx,
+        pool,
+        request,
+        current,
+        eligible,
+        window,
+        &|c| {
+            allowance_known(ctx.state, ctx.snapshot, &c.account_id, window, now)
+                && !(prefer_plan && ctx.state.in_overage(&c.account_id, now, fallback_ms))
+        },
+        false,
+        rec,
+    )
+}
+
 /// Step 4's rules in their order: spent, overage, return to plan, drain, shed. Each yields the siblings it
 /// would move the pin to, and the first with any moves it under its own reason. Each rule appends its line: `no`
 /// with the fact that kept it, or `fired` with its destinations and `not_run` for every rule after it. The spent
@@ -5169,11 +5201,7 @@ fn move_of<'a>(
 
     // A spent window is not a hover: the pinned account cannot serve the request until the window resets, so
     // the pin moves outside the round's budget as soon as a sibling is known to hold allowance, rather than
-    // renewing until the upstream's 429 moves it one request later. A sibling holding no reading of the window
-    // has an unknown allowance, and a guess could land the session on another spent account, so the upstream
-    // decides instead.
-    // Under `prefer_plan` a sibling in overage is no destination: the overage rule would hand the session back
-    // on the next request, the two rules trading it on no new evidence.
+    // renewing until the upstream's 429 moves it one request later.
     // A fast request draws usage credits and no plan window, so neither a spent window nor plan overage is a
     // reason to move its session.
     if request.fast {
@@ -5268,20 +5296,7 @@ fn move_of<'a>(
             not_run_after(rec, MigrateReason::Spent, &slow_down_facts);
             return MoveVerdict::Wait { until };
         }
-        let gate = gate(
-            ctx,
-            pool,
-            request,
-            current,
-            eligible,
-            window,
-            &|c| {
-                allowance_known(ctx.state, ctx.snapshot, &c.account_id, window, now)
-                    && !(prefer_plan && ctx.state.in_overage(&c.account_id, now, fallback_ms))
-            },
-            false,
-            rec,
-        );
+        let gate = spent_gate(ctx, pool, request, current, eligible, window, rec);
         let facts = vec![Fact::bool("holds_allowance", false)];
         if let Some(moved) = concluded(rec, MigrateReason::Spent, facts, gate, &slow_down_facts) {
             return moved;
@@ -7110,6 +7125,41 @@ pub(crate) fn standing_move_read(
         cost: read.cost.filter(|_| movable),
         ..read
     }
+}
+
+/// Whether the spent rule's destination test finds a sibling for `pin`'s next turn among `eligible`, the set
+/// `standing_eligible` answers for the pin's pool, model and lane speed, under `pool`, the pool of the pin's key. It
+/// reads the destination test and not the wait in place, so inside the last retry bound ahead of an idle limit it can
+/// name a pin whose turn the rule would hold for its window's reset. `memo` holds the siblings' projections for every
+/// pin of one ask.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn standing_spent_move(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    affinity: &AffinityMap,
+    pool: &PoolRow,
+    eligible: &[Candidate],
+    pin: &PinRow,
+    now: i64,
+    memo: &ProjectionMemo,
+) -> bool {
+    let request = standing_request(pin, now);
+    let ctx = ReadContext {
+        memo: Some(memo),
+        ..ReadContext::new(state, snapshot, affinity)
+    };
+    let eligible: Vec<&Candidate> = eligible.iter().collect();
+    !spent_gate(
+        ctx,
+        pool,
+        &request,
+        pin,
+        &eligible,
+        window_for(&pin.model),
+        &mut Recorder::default(),
+    )
+    .set
+    .is_empty()
 }
 
 /// The word a round leaves a pin out of its walk under or skips a walked pin with, its record's spelling through

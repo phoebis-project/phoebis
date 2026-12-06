@@ -8058,6 +8058,69 @@ async fn probe_holds_list_each_spent_plan_window_with_its_own_reset_and_none_of_
     );
 }
 
+/// Under `allow` the spent rule moves a pin off an account whose week reads spent only to a sibling whose allowance is
+/// known, and a session that holds account state keeps its account, so the list names the pin in the middle state
+/// alone.
+#[tokio::test]
+async fn probe_holds_list_a_pin_on_a_spent_week_where_a_sibling_holds_a_known_allowance_and_not_where_none_does_or_the_pin_is_bound(
+) {
+    let store = seeded_oauth(&["a", "b"]);
+    let mut pool = store.pool("p").unwrap().unwrap();
+    pool.overage_policy = OveragePolicy::Allow;
+    store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    // Both members stand at priority 0, so the pin is placed before either holds a reading that could steer the draw.
+    selected_pin(handle.select(turn(&handle, false, 1_000)).await.unwrap());
+    let pinned = handle.pins().await.unwrap()[0].account_id.clone();
+    let sibling = if pinned == "a" { "b" } else { "a" };
+    handle
+        .report(observed(
+            &pinned,
+            sample_with(1_000, SEVEN_DAY, 1.0, Some(30 * HOUR)),
+        ))
+        .await;
+    let unknown = handle.probe_holds().await.unwrap().spent_moves;
+    handle
+        .report(observed(
+            sibling,
+            sample_with(1_000, FIVE_HOUR, 0.2, Some(2 * HOUR)).with(
+                SEVEN_DAY,
+                WindowReading {
+                    utilization: 0.2,
+                    reset: Some(30 * HOUR),
+                    observed_at: 1_000,
+                    source: WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+        ))
+        .await;
+    let known = handle.probe_holds().await.unwrap().spent_moves;
+    selected_pin(
+        handle
+            .select(SelectRequest {
+                portability: Portability::Hold,
+                ..turn(&handle, false, 1_000)
+            })
+            .await
+            .unwrap(),
+    );
+    let bound = handle.probe_holds().await.unwrap().spent_moves;
+    let main = (
+        "k".to_string(),
+        "s1".to_string(),
+        "main".to_string(),
+        "claude-sonnet-5".to_string(),
+    );
+    assert_eq!(
+        (unknown, known, bound),
+        (Vec::new(), vec![main], Vec::new()),
+        "a sibling with no reading of the week has an unknown allowance, and the non-portable turn binds the pin"
+    );
+}
+
 #[tokio::test]
 async fn two_pending_spend_heads_of_one_account_fold_to_the_newer() {
     let store = seeded_oauth(&["a"]);

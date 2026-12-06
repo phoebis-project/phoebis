@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use phoebis_oauth::{Clock, LandedMark, UsageSnapshot};
 use phoebis_store::{
-    AccountState, BindingReason, Cancellation, CooldownRow, CooldownScope, LapsedAgentRow, PinBurn,
-    PinKey, PinRow, PoolRow, RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow,
-    StateCause, Store, StoreError, ThinkingSum,
+    AccountState, BindingReason, Cancellation, CooldownRow, CooldownScope, LapsedAgentRow,
+    OveragePolicy, PinBurn, PinKey, PinRow, PoolRow, RegistryLoad, RekeyWrite, RoutingLoad,
+    RoutingTx, ShedRoundRow, StateCause, Store, StoreError, ThinkingSum,
 };
 use tokio::sync::{broadcast, mpsc, oneshot, Notify};
 use tokio::time::Instant;
@@ -29,9 +29,9 @@ use crate::select::{
     account_end, budget_facts, burn_unit, decide, fresh_fit, fresh_prior, keyed_in, lane_is_fast,
     lapsed_record, mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of, runway,
     slow_down_ramp, spend_spent, spent_plan_windows, standing_eligible, standing_move_read,
-    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Holder,
-    Judged, JudgedCharge, MoveRead, Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult,
-    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
+    standing_spent_move, zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, FitRead,
+    FitWord, Holder, Judged, JudgedCharge, MoveRead, Obstacle, ProjectionMemo, Refusal,
+    SelectRequest, SelectResult, RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
     all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling,
@@ -1652,6 +1652,10 @@ pub struct ProbeHolds {
     pub overage: Vec<String>,
     /// The usage-based seats at their spend cap.
     pub spent: Vec<String>,
+    /// `(key, session, agent, canonical model)` of each standard pin that the spent rule would move at the task's clock,
+    /// in a pool under `allow` whose spent rule is on. A pin whose session holds account state is left out, and so is
+    /// each pin on an account that `credits` lists. Sorted.
+    pub spent_moves: Vec<(String, String, String, String)>,
     /// Each `(account, window)` that reads spent at the task's clock, as the spent rule reads it, with the window's
     /// reset, `None` where the reading names none. Sorted.
     pub spent_windows: Vec<(String, String, Option<i64>)>,
@@ -2025,9 +2029,10 @@ impl RouterHandle {
     }
     /// What the selector's tests read against a probe at the task's clock: the pool members whose spend rows refuse
     /// them, the accounts whose usage credits block the fast lane, the accounts whose overage evidence stands under
-    /// each overage policy of their pools, the usage-based seats at their spend cap and the plan windows that read
-    /// spent, each list sorted. The selector itself passes a probe on a spent plan window, which the keepalive gate
-    /// holds. One ask for the five, so a keepalive tick queues no command per recipe.
+    /// each overage policy of their pools, the usage-based seats at their spend cap, the standard pins that the spent
+    /// rule would move and the plan windows that read spent, each list sorted. The selector itself passes a probe on a
+    /// spent plan window, which the keepalive gate holds. One ask for the six, so a keepalive tick queues no command
+    /// per recipe.
     pub async fn probe_holds(&self) -> Result<ProbeHolds, RouterGone> {
         self.ask(|reply| Command::ProbeHolds { reply }).await
     }
@@ -4042,12 +4047,18 @@ impl Task {
                     .filter(|(_, evidence)| evidence.stands(now, fallback_ms))
                     .map(|(account_id, _)| account_id)
                     .collect();
+                // Shared across the ask as the standings ask shares them: the list reads standard pins alone, so a pin's
+                // eligible set depends on its pool and model, and a sibling's projections on its pool.
+                let mut eligible_sets: HashMap<(String, String), Vec<Candidate>> = HashMap::new();
+                let projections = ProjectionMemo::default();
+                let affinity_handle = self.state.affinity();
+                let affinity = affinity_handle.read().expect("affinity lock poisoned");
                 for account in snapshot.accounts() {
-                    if self
+                    let credits_blocked = self
                         .state
                         .credits_blocked(&snapshot, &account.id, now)
-                        .is_some()
-                    {
+                        .is_some();
+                    if credits_blocked {
                         holds.credits.push(account.id.clone());
                     }
                     if spend_spent(&self.state, &snapshot, &account.id, now).is_some() {
@@ -4055,13 +4066,64 @@ impl Task {
                     }
                     // As the spent rule reads them: it reads no plan window of a usage-based seat, which can keep a
                     // reading from before its class while the rule serves its turns.
-                    for (reset, window) in spent_plan_windows(
+                    let spent_windows = spent_plan_windows(
                         &self.state,
                         &snapshot,
                         &account.id,
                         all_plan_windows(),
                         now,
-                    ) {
+                    );
+                    // The gate holds a probe on an account whose extra usage reads as blocked whatever the list says,
+                    // and a session that holds account state keeps its account, where its turn reads the cache.
+                    if !credits_blocked && !spent_windows.is_empty() {
+                        let keep = |pin: &PinRow| {
+                            !lane_is_fast(&pin.lane)
+                                && plan_windows(&pin.model).any(|name| {
+                                    spent_windows.iter().any(|(_, window)| *window == name)
+                                })
+                                && !pin.account_bound
+                        };
+                        for pin in self.state.pins_on(&account.id, &keep) {
+                            let Some(pool) = snapshot.key_pool(&pin.key_id).filter(|pool| {
+                                pool.overage_policy == OveragePolicy::Allow
+                                    && pool.shedding.migrate_when_spent
+                            }) else {
+                                continue;
+                            };
+                            let eligible = eligible_sets
+                                .entry((pool.id.clone(), pin.model.clone()))
+                                .or_insert_with(|| {
+                                    standing_eligible(
+                                        &self.state,
+                                        &snapshot,
+                                        pool,
+                                        &pin.model,
+                                        false,
+                                        now,
+                                        fallback_ms,
+                                    )
+                                });
+                            if standing_spent_move(
+                                &self.state,
+                                &snapshot,
+                                &affinity,
+                                pool,
+                                eligible,
+                                pin,
+                                now,
+                                &projections,
+                            ) {
+                                let (key, session, agent, model) = pin.key_parts();
+                                holds.spent_moves.push((
+                                    key.to_string(),
+                                    session.to_string(),
+                                    agent.to_string(),
+                                    model.to_string(),
+                                ));
+                            }
+                        }
+                    }
+                    for (reset, window) in spent_windows {
                         holds
                             .spent_windows
                             .push((account.id.clone(), window.to_string(), reset));
@@ -4070,6 +4132,7 @@ impl Task {
                 holds.budgets.sort();
                 holds.credits.sort();
                 holds.spent.sort();
+                holds.spent_moves.sort();
                 holds.spent_windows.sort();
                 let _ = reply.send(holds);
             }

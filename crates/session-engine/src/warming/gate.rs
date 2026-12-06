@@ -30,7 +30,9 @@ pub(crate) struct RouterView {
     pub canonical: HashMap<String, String>,
     /// `(account, scope)` of every live cooldown row to its window, so the gate can tell a plan-window row apart.
     pub cooled: BTreeMap<(String, CooldownScope), String>,
-    /// The accounts whose usage credits block the fast lane: the gate holds a fast probe pinned there.
+    /// The accounts whose usage credits block the fast lane: the gate holds a fast probe pinned there. The same reading
+    /// blocks the account's extra usage, so in a pool under `allow` a spent plan window holds a standard probe pinned
+    /// there whatever `spent_moves` names.
     pub credits: BTreeSet<String>,
     pub overage: BTreeSet<String>,
     /// `(key, session, agent, canonical model)` to the pinned account's id and the incarnation the pin was made on:
@@ -41,9 +43,13 @@ pub(crate) struct RouterView {
     pub snapshot: Arc<RegistrySnapshot>,
     /// The usage-based seats at their spend cap: the gate holds a probe pinned there.
     pub spent: BTreeSet<String>,
+    /// `(key, session, agent, canonical model)` of each standard pin that the router's spent rule would move to a
+    /// sibling, keyed like `pins`.
+    pub spent_moves: BTreeSet<(String, String, String, String)>,
     /// `(account, window, reset)` of each plan window that reads spent, as the router's spent rule reads it: the gate
     /// holds a standard probe that is pinned there and whose model draws the window, while the window resets past the
-    /// recipe's idle limit or names no reset.
+    /// recipe's idle limit or names no reset. In a pool under `allow` it holds such a probe only while `spent_moves`
+    /// names its pin or `credits` names its account.
     pub spent_windows: Vec<(String, String, Option<i64>)>,
 }
 
@@ -190,17 +196,18 @@ pub(crate) fn gate(
             Reason::PinMoved
         });
     };
+    let pin_key = (
+        key_id,
+        session_id.to_string(),
+        agent.id.clone(),
+        warming.canonical_model.clone(),
+    );
     // The probe replays the prompt on the holder that last answered the recipe. A pin that names another holder has
     // moved since, and a probe there would write the whole prompt cold, so the recipe waits for the next request that
     // arms it on the pin's account.
     if view
         .pins
-        .get(&(
-            key_id.clone(),
-            session_id.to_string(),
-            agent.id.clone(),
-            warming.canonical_model.clone(),
-        ))
+        .get(&pin_key)
         .is_some_and(|pinned| pinned != holder)
     {
         return Err(Reason::PinMoved);
@@ -260,10 +267,15 @@ pub(crate) fn gate(
         return Err(Reason::Credits);
     }
     // A spent plan window whose reset lies past the recipe's idle limit: no probe before the limit keeps a cache that
-    // a turn could read on this account. A window that names no reset holds under each ceiling, and a dated one only
-    // where an idle limit ends the recipe. Read live like the holds above, and the pin stays.
+    // a turn could read on this account. Under `allow` the account can serve the returning turn in overage unless the
+    // spent rule moves the pin, so there the window holds a pin that `spent_moves` names or one on an account whose
+    // extra usage reads as blocked. A window that names no reset holds under each ceiling, and a dated one only where
+    // an idle limit ends the recipe. Read live like the holds above, and the pin stays.
     let spent_past_idle = !fast
         && pool.shedding.migrate_when_spent
+        && (pool.overage_policy != OveragePolicy::Allow
+            || view.credits.contains(&account.id)
+            || view.spent_moves.contains(&pin_key))
         && view.spent_windows.iter().any(|(id, window, reset)| {
             id == &account.id
                 && phoebis_routing::plan_windows(&warming.canonical_model)
@@ -368,6 +380,7 @@ mod tests {
             policies: pool_policies(&snapshot),
             snapshot,
             spent: BTreeSet::new(),
+            spent_moves: BTreeSet::new(),
             spent_windows: Vec::new(),
         }
     }
@@ -625,10 +638,13 @@ revisions:
         );
     }
 
-    /// `view` with main's pin on `pin` and `o`'s `window` listed as spent until `reset`.
+    /// `view` with main's pin on `pin`, named among the pins that the spent rule would move, and `o`'s `window` listed as
+    /// spent until `reset`.
     fn spent_on(view: RouterView, pin: &str, window: &str, reset: Option<i64>) -> RouterView {
+        let pins = pinned_on(pin, 1).pins;
         RouterView {
-            pins: pinned_on(pin, 1).pins,
+            spent_moves: pins.keys().cloned().collect(),
+            pins,
             spent_windows: vec![("o".to_string(), window.to_string(), reset)],
             ..view
         }
@@ -720,6 +736,51 @@ revisions:
                 )
             ),
             (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1)))
+        );
+    }
+
+    #[test]
+    fn under_allow_a_pin_that_the_spent_rule_would_not_move_probes_while_its_window_reads_spent_past_the_idle_limit(
+    ) {
+        let end = 1_800_000;
+        let unmoved = RouterView {
+            spent_moves: BTreeSet::new(),
+            ..spent_on(pool_view(false), "o", "seven_day", Some(end + 1))
+        };
+        assert_eq!(
+            gate_until(&unmoved, &mut holding(Some(holder("o", 1))), Some(end)),
+            Ok(holder("o", 1)),
+            "the account can serve the next turn in overage, so the probe keeps its cache"
+        );
+    }
+
+    #[test]
+    fn a_pin_that_the_spent_rule_would_not_move_holds_where_its_accounts_extra_usage_reads_blocked_and_under_never(
+    ) {
+        let end = 1_800_000;
+        let unmoved = |view: RouterView| RouterView {
+            spent_moves: BTreeSet::new(),
+            ..spent_on(view, "o", "seven_day", Some(end + 1))
+        };
+        let blocked = RouterView {
+            credits: BTreeSet::from(["o".to_string()]),
+            ..pool_view(false)
+        };
+        assert_eq!(
+            (
+                gate_until(
+                    &unmoved(blocked),
+                    &mut holding(Some(holder("o", 1))),
+                    Some(end)
+                ),
+                gate_until(
+                    &unmoved(pool_view_under(false, OveragePolicy::Never)),
+                    &mut holding(Some(holder("o", 1))),
+                    Some(end)
+                )
+            ),
+            (Err(Gate::Hold(Reason::Spent)), Err(Gate::Hold(Reason::Spent))),
+            "neither blocked extra usage nor a pool under `never` serves the turn on `o` in overage"
         );
     }
 }
