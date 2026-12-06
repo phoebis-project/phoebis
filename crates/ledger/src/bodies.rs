@@ -104,10 +104,9 @@ impl Family {
             | Family::Events
             | Family::Decisions => cutoffs.request,
             Family::QuotaSamples | Family::ExtraUsageSamples => cutoffs.sample,
-            Family::Rollups
-            | Family::AccountRollups
-            | Family::CooldownSpans
-            | Family::CooldownSegments => cutoffs.rollup,
+            Family::Rollups | Family::AccountRollups | Family::CooldownSegments => cutoffs.rollup,
+            // A span's `until` holds milliseconds, while the rollups' cutoff holds seconds.
+            Family::CooldownSpans => cutoffs.rollup.map(|at| at * 1_000),
         }
     }
 }
@@ -267,19 +266,34 @@ fn delete_bodies(
     Ok((admitted.len(), left_outside))
 }
 
+macro_rules! request_slice {
+    () => {
+        "(SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)"
+    };
+}
+
 /// The attempts of the requests `PURGE_REQUESTS` selects next in the same transaction, so a request row never
 /// outlives its attempts or the other way round. Ordered as the bodies slice is, by the received index.
-const PURGE_ATTEMPTS: &str = "DELETE FROM attempts WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
+const PURGE_ATTEMPTS: &str = concat!(
+    "DELETE FROM attempts WHERE request_id IN ",
+    request_slice!()
+);
 
 /// The guardrail matches of the requests `PURGE_REQUESTS` selects next in the same transaction, so no match outlives
 /// its request. The same slice as the attempts'. The primary key is named: once statistics count few matches, SQLite
 /// prices a walk of every match below a lookup per request, and a table grown past its statistics would then be walked
 /// whole on every slice.
-const PURGE_REQUEST_GUARDRAILS: &str = "DELETE FROM request_guardrails INDEXED BY sqlite_autoindex_request_guardrails_1 WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
+const PURGE_REQUEST_GUARDRAILS: &str = concat!(
+    "DELETE FROM request_guardrails INDEXED BY sqlite_autoindex_request_guardrails_1 WHERE request_id IN ",
+    request_slice!()
+);
 
 /// The advisor turns of the attempts that `PURGE_ATTEMPTS` takes, in the same slice, so no turn outlives its attempt.
 /// The primary key is named for the reason `PURGE_REQUEST_GUARDRAILS` names it.
-const PURGE_ATTEMPT_ITERATIONS: &str = "DELETE FROM attempt_iterations INDEXED BY sqlite_autoindex_attempt_iterations_1 WHERE request_id IN (SELECT id FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
+const PURGE_ATTEMPT_ITERATIONS: &str = concat!(
+    "DELETE FROM attempt_iterations INDEXED BY sqlite_autoindex_attempt_iterations_1 WHERE request_id IN ",
+    request_slice!()
+);
 
 const PURGE_REQUESTS: &str = "DELETE FROM requests WHERE rowid IN (SELECT rowid FROM requests WHERE received_at < ?1 ORDER BY received_at, rowid LIMIT ?2)";
 
@@ -295,15 +309,29 @@ static PURGE_SESSION_SUMS: LazyLock<String> = LazyLock::new(|| {
 /// was received before it was decided. One whose request never landed leaves at the same age by its own stamp.
 const PURGE_DECISIONS: &str = "DELETE FROM decisions WHERE rowid IN (SELECT rowid FROM decisions WHERE at < ?1 ORDER BY at, rowid LIMIT ?2)";
 
-const PURGE_KEPT_WARM_MARKS: &str = "DELETE FROM kept_warm_marks WHERE rowid IN (SELECT rowid FROM kept_warm_marks WHERE marked_at < ?1 LIMIT ?2)";
+macro_rules! purge_below {
+    ($table:literal, $column:literal) => {
+        concat!(
+            "DELETE FROM ",
+            $table,
+            " WHERE rowid IN (SELECT rowid FROM ",
+            $table,
+            " WHERE ",
+            $column,
+            " < ?1 LIMIT ?2)"
+        )
+    };
+}
 
-const PURGE_QUOTA_SAMPLES: &str = "DELETE FROM quota_samples WHERE rowid IN (SELECT rowid FROM quota_samples WHERE bucket < ?1 LIMIT ?2)";
+const PURGE_KEPT_WARM_MARKS: &str = purge_below!("kept_warm_marks", "marked_at");
 
-const PURGE_EXTRA_USAGE_SAMPLES: &str = "DELETE FROM extra_usage_samples WHERE rowid IN (SELECT rowid FROM extra_usage_samples WHERE bucket < ?1 LIMIT ?2)";
+const PURGE_QUOTA_SAMPLES: &str = purge_below!("quota_samples", "bucket");
 
-const PURGE_COOLDOWN_SPANS: &str = "DELETE FROM cooldown_spans WHERE rowid IN (SELECT rowid FROM cooldown_spans WHERE until < ?1 LIMIT ?2)";
+const PURGE_EXTRA_USAGE_SAMPLES: &str = purge_below!("extra_usage_samples", "bucket");
 
-const PURGE_COOLDOWN_SEGMENTS: &str = "DELETE FROM cooldown_segments WHERE rowid IN (SELECT rowid FROM cooldown_segments WHERE hour < ?1 LIMIT ?2)";
+const PURGE_COOLDOWN_SPANS: &str = purge_below!("cooldown_spans", "until");
+
+const PURGE_COOLDOWN_SEGMENTS: &str = purge_below!("cooldown_segments", "hour");
 
 /// One transaction under the purger over at most `PURGE_SLICE` rows of one family, selected by rowid, or by primary key
 /// for the session totals, whose table holds no rowid, a bodies slice freeing about `PURGE_SLICE_BYTES` with the stored
@@ -387,16 +415,11 @@ fn purge_slice(
                 rollups
             }
             Family::AccountRollups => cut(
-                "DELETE FROM account_rollups_hourly WHERE rowid IN (SELECT rowid FROM account_rollups_hourly WHERE hour < ?1 LIMIT ?2)",
+                purge_below!("account_rollups_hourly", "hour"),
                 cutoff,
                 &mut purged.rollups,
             )?,
-            // A span's `until` holds milliseconds, while the rollups' cutoff holds seconds.
-            Family::CooldownSpans => cut(
-                PURGE_COOLDOWN_SPANS,
-                cutoff * 1_000,
-                &mut purged.cooldown_rows,
-            )?,
+            Family::CooldownSpans => cut(PURGE_COOLDOWN_SPANS, cutoff, &mut purged.cooldown_rows)?,
             Family::CooldownSegments => {
                 cut(PURGE_COOLDOWN_SEGMENTS, cutoff, &mut purged.cooldown_rows)?
             }
@@ -419,7 +442,7 @@ fn purge_hourly_rollups(
 ) -> Result<usize, LedgerError> {
     if budgeted.is_empty() {
         return Ok(tx.execute(
-            "DELETE FROM rollups_hourly WHERE rowid IN (SELECT rowid FROM rollups_hourly WHERE hour < ?1 LIMIT ?2)",
+            purge_below!("rollups_hourly", "hour"),
             params![cutoff, PURGE_SLICE as i64],
         )?);
     }

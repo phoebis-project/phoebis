@@ -84,9 +84,6 @@ pub(crate) struct InFlight {
     pub gapped: bool,
     /// The last moment anything about this request arrived.
     pub seen_at: i64,
-    /// The request body's length, kept when the body itself is cleared because the key does not capture or
-    /// the capture budget dropped it.
-    pub request_len: u64,
     /// Insertion order, used only to break a tie between entries an eviction could otherwise pick between at
     /// random: a real clock rarely ties, but a flood arriving in the same millisecond must still evict the
     /// same entry every time.
@@ -213,7 +210,6 @@ impl Assembler {
                         next_index: 0,
                         gapped: false,
                         seen_at: now,
-                        request_len,
                         seq,
                         rejected_by: Vec::new(),
                         stream_end_at: None,
@@ -468,11 +464,11 @@ fn finish(entry: InFlight, mut complete: RequestComplete, now: i64) -> Vec<Recor
         response_len_seen,
         next_index,
         gapped,
-        request_len,
         rejected_by,
         stream_end_at,
         ..
     } = entry;
+    let request_len = observed.body_len;
     let mut records = Vec::new();
     // The serving attempt is the one the completion names, by number and account; a trail the bus lost a
     // selection from must not put the serving account's usage on another account's row.
