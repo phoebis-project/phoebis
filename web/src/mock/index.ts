@@ -6,7 +6,7 @@ import { clientLeft } from '@/api/fold';
 import { ApiError, catalogUnion, noteBuild, slug } from '@/api/http';
 import type {
   Account, AccountCatalog, AccountInput, AccountRollup, AnalyticsQuery, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, DecisionRecord, FeatureAccountIds, FeatureCall, FeatureCallPage, FeatureCallQuery, FeatureWord, KeepaliveOverview, KeyFeatureAccount, KeyModels, LimitResetsRead, MemberEligibility,
-  ModelRule, Overview, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, PoolMember, RateLimitWindow, RequestDetail, RequestEvent, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
+  ModelRule, Overview, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, PoolMember, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestEvent, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
   Subscription,
 } from '@/api/types';
 import type { Guardrail, GuardrailAttachment, GuardrailCounts, GuardrailRef, GuardrailTestResult } from '@/api/types';
@@ -84,6 +84,11 @@ const FIRST_BACKOFF_MS = 120_000;
  * the read that lands it, as the router stamps a reading when it reads it, so none predates the confirm.
  */
 const FIRST_READING = accountById.get('primary')?.windows ?? [];
+
+/** The snapshot fields that a clean usage poll at `at` leaves on an account's row. */
+function cleanPoll(at: string): Pick<QuotaSnapshot, 'error' | 'fetchedAt' | 'heldUntil' | 'poll'> {
+  return { error: null, fetchedAt: at, heldUntil: null, poll: cleanPollAt(at) };
+}
 
 // The routes' own wording, so a page draws the text the router would have sent.
 const ACCOUNT_STALE = 'the account changed while it was being edited, so reload and try again';
@@ -372,6 +377,7 @@ function accountHours(): AccountRollup[] {
 }
 const ACCOUNT_HOURS = accountHours();
 const REPORTED_FROM = reportedFromOf(ALL_ROLLUPS);
+const WIDE_SUMMARIES = [WIDE_SUMMARY, ...SUMMARIES];
 
 const NO_REQUESTS = new Map<string, RequestLog>();
 /**
@@ -401,7 +407,7 @@ const ledger = () => {
     requests: empty ? [] : REQUESTS,
     rollups: empty ? [] : ALL_ROLLUPS,
     routingEvents: empty ? [] : ROUTING_EVENTS,
-    summaries: empty ? [] : wide ? [WIDE_SUMMARY, ...SUMMARIES] : SUMMARIES,
+    summaries: empty ? [] : wide ? WIDE_SUMMARIES : SUMMARIES,
   };
 };
 /**
@@ -677,7 +683,7 @@ export class MockApi implements Api {
     for (const d of due) {
       this.writeEvent('window_dropped', d.accountId, null, d.at, d.detail);
       const read = iso(d.at);
-      this.accounts = this.accounts.map((a) => (a.id === d.accountId ? { ...a, usage: a.usage && { ...a.usage, error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) } } : a));
+      this.accounts = this.accounts.map((a) => (a.id === d.accountId ? { ...a, usage: a.usage && { ...a.usage, ...cleanPoll(read) } } : a));
     }
   }
 
@@ -895,7 +901,7 @@ export class MockApi implements Api {
         this.writeEvent('poll_backoff_started', id, null, at, { attempts: 1, endpoint: 'usage', last_clean_poll_at: null, next_attempt_at: at + FIRST_BACKOFF_MS, reason: '429' });
         continue;
       }
-      const usage = a.usage && { ...a.usage, error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) };
+      const usage = a.usage && { ...a.usage, ...cleanPoll(read) };
       const windows = (readWindows(a).length === 0 ? FIRST_READING : a.windows).map((w) => ({ ...w, observedAt: read }));
       this.putAccount({ ...a, fableWindow: a.fableWindow && { ...a.fableWindow, observedAt: read }, usage, windows });
     }
