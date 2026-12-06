@@ -247,8 +247,8 @@ export interface ShedPreview {
   /** The excess the marks take off, in share an hour, each member's in the share of the window that fired it. */
   covered: number;
   /**
-   * The members whose 5-hour window projects over the round's line under the hold, read on their next window, in the
-   * members' order.
+   * The members whose 5-hour window projects over the round's line under the hold and is not spent, read on their next
+   * window, in the members' order.
    */
   held: ShedHeld[];
   /** The members over the round's line, in the order the Members group lists them. */
@@ -570,7 +570,7 @@ export function shedPreview(
   };
   // The router reads a window whose utilization reaches 1 as spent, runs no round of any kind there and tests the
   // member's next window. A window with no utilization is not spent.
-  const spent = (w: RateLimitWindow | null): boolean => (w?.utilization ?? 0) >= 1;
+  const spent = (w: RateLimitWindow): boolean => (w.utilization ?? 0) >= 1;
   const windowRounds: Round[] = [];
   const reservationRounds: Round[] = [];
   for (const { account, end, short } of listed) {

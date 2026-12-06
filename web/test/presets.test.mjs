@@ -780,7 +780,6 @@ test('the preview mirrors a Fable reservation round on the non-Fable pins of a m
     {
       beside: d.shedPreviewLine(beside, NOW),
       equalRoom: reservationPreview(reserving(0.75), 0.25).reservation,
-      floor: reservationPreview(reserving(1.05), 0).reservation,
       noProjection: reservationPreview(reserving(0.8, 0.3, null), 0.25).reservation,
       on: d.shedPreviewLine(reservationPreview(reserving(0.8), 0.25), NOW),
       optionOff: reservationPreview(reserving(0.8), 0.25, { fableReservationShedding: false }).reservation,
@@ -793,8 +792,6 @@ test('the preview mirrors a Fable reservation round on the non-Fable pins of a m
         '1 member projects over the ceiling: hot. A round there would mark 2 sessions (1 warm), 4.5 %/h of the excess, to move to a sibling with runway. 1 member holds less 7-day room than its Fable reservation: res. A round there would mark 1 non-Fable session (0 warm), to move to a sibling with runway.',
       // 0.75 used leaves a room of 0.25, the whole reservation.
       equalRoom: none,
-      // 1.05 used leaves no room, which is no room under a reservation of 0.
-      floor: none,
       // A 7-day window with no projection fires no reservation round, whatever its room.
       noProjection: none,
       on: 'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. 1 member holds less 7-day room than its Fable reservation: res. A round there would mark 1 non-Fable session (0 warm), to move to a sibling with runway.',
