@@ -331,6 +331,14 @@ fn per_token(p: &ModelPrice) -> phoebis_routing::Rates {
     }
 }
 
+fn cell_rule(path: &str, value: f64) -> Result<(), String> {
+    if value.is_finite() && value >= 0.0 {
+        Ok(())
+    } else {
+        Err(format!("{path} must be a finite non-negative number"))
+    }
+}
+
 impl PriceTable {
     /// The cell rules `PriceRevisions::from_yaml` holds each entry to.
     fn check(&self) -> Result<(), String> {
@@ -349,10 +357,8 @@ impl PriceTable {
                     ("cache_read", p.cache_read),
                     ("output", p.output),
                 ];
-                if let Some((cell, _)) = named.iter().find(|(_, v)| !v.is_finite() || *v < 0.0) {
-                    return Err(format!(
-                        "model {model}, cell {prefix}{cell} must be a finite non-negative number"
-                    ));
+                for (cell, value) in named {
+                    cell_rule(&format!("model {model}, cell {prefix}{cell}"), value)?;
                 }
             }
             // A zero would price every prompt at the long-context cells, which is a table that should carry them
@@ -363,11 +369,8 @@ impl PriceTable {
                 ));
             }
         }
-        if self
-            .web_search
-            .is_some_and(|cell| !cell.is_finite() || cell < 0.0)
-        {
-            return Err("cell web_search must be a finite non-negative number".to_string());
+        if let Some(cell) = self.web_search {
+            cell_rule("cell web_search", cell)?;
         }
         Ok(())
     }
