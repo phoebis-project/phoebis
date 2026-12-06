@@ -6579,6 +6579,44 @@ mod tests {
         handle.dropped_reports().iter().map(|(_, n)| n).sum()
     }
 
+    fn pin_row(model: &str) -> PinRow {
+        PinRow {
+            key_id: "k".into(),
+            session_id: "s".into(),
+            agent_id: "main".into(),
+            model: model.into(),
+            account_id: "a".into(),
+            epoch: 1,
+            created_at: 0,
+            last_used_at: 0,
+            key_generation: 0,
+            incarnation: 1,
+            burn: PinBurn::default(),
+            burn_at: None,
+            burn_banded: PinBurn::default(),
+            burn_fast: PinBurn::default(),
+            burn_unmetered: PinBurn::default(),
+            burn_unmetered_model: None,
+            last_input_tokens: 0,
+            last_refresh_at: 0,
+            cache_ttl_ms: 300_000,
+            shed: None,
+            static_hash: None,
+            tail_hash: None,
+            lane: crate::lane_key(model, "standard", "none", "-"),
+            entrypoint: None,
+            mark: None,
+            auxiliary_only: false,
+            effort: None,
+            ended: false,
+            thinking_sums: Default::default(),
+            account_bound: false,
+            compacted: false,
+            parent_agent_id: None,
+            marker: None,
+        }
+    }
+
     #[test]
     fn regime_rates_answer_the_regimes_table_for_a_listed_entrypoint_and_the_base_otherwise() {
         let desk = RateTable {
@@ -6636,39 +6674,10 @@ mod tests {
             ..PinBurn::default()
         };
         let pin = PinRow {
-            key_id: "k".into(),
-            session_id: "s".into(),
-            agent_id: "main".into(),
-            model: "m".into(),
-            account_id: "a".into(),
-            epoch: 1,
-            created_at: 0,
-            last_used_at: 0,
-            key_generation: 0,
-            incarnation: 1,
             burn: input(4.0),
-            burn_at: None,
             burn_banded: input(16.0),
             burn_fast: input(6.0),
-            burn_unmetered: PinBurn::default(),
-            burn_unmetered_model: None,
-            last_input_tokens: 0,
-            last_refresh_at: 0,
-            cache_ttl_ms: 300_000,
-            shed: None,
-            static_hash: None,
-            tail_hash: None,
-            lane: crate::lane_key("m", "standard", "none", "-"),
-            entrypoint: None,
-            mark: None,
-            auxiliary_only: false,
-            effort: None,
-            ended: false,
-            thinking_sums: Default::default(),
-            account_bound: false,
-            compacted: false,
-            parent_agent_id: None,
-            marker: None,
+            ..pin_row("m")
         };
         assert_eq!(
             rates.price_pin(BurnUnit::Usd, &pin, FIVE_HOUR),
@@ -6692,42 +6701,12 @@ mod tests {
             ..BurnRates::default()
         };
         let pin = PinRow {
-            key_id: "k".into(),
-            session_id: "s".into(),
-            agent_id: "main".into(),
-            model: "pinned".into(),
-            account_id: "a".into(),
-            epoch: 1,
-            created_at: 0,
-            last_used_at: 0,
-            key_generation: 0,
-            incarnation: 1,
-            burn: PinBurn::default(),
-            burn_at: None,
-            burn_banded: PinBurn::default(),
-            burn_fast: PinBurn::default(),
             burn_unmetered: PinBurn {
                 input: 2.0,
                 ..PinBurn::default()
             },
             burn_unmetered_model: Some("classifier".into()),
-            last_input_tokens: 0,
-            last_refresh_at: 0,
-            cache_ttl_ms: 300_000,
-            shed: None,
-            static_hash: None,
-            tail_hash: None,
-            lane: crate::lane_key("pinned", "standard", "none", "-"),
-            entrypoint: None,
-            mark: None,
-            auxiliary_only: false,
-            effort: None,
-            ended: false,
-            thinking_sums: Default::default(),
-            account_bound: false,
-            compacted: false,
-            parent_agent_id: None,
-            marker: None,
+            ..pin_row("pinned")
         };
         assert_eq!(
             rates.price_pin(BurnUnit::Usd, &pin, FIVE_HOUR),
@@ -7063,42 +7042,15 @@ mod tests {
         let model = "claude-sonnet-5";
         let mut state = RoutingState::from_load(RoutingLoad {
             pins: vec![PinRow {
-                key_id: "k".into(),
                 session_id: "s1".into(),
-                agent_id: "main".into(),
-                model: model.into(),
-                account_id: "a".into(),
-                epoch: 1,
-                created_at: 0,
                 last_used_at: T,
-                key_generation: 0,
-                incarnation: 1,
                 burn: PinBurn {
                     input: 1.0,
                     ..PinBurn::default()
                 },
                 burn_at: Some(T),
-                burn_banded: PinBurn::default(),
-                burn_fast: PinBurn::default(),
-                burn_unmetered: PinBurn::default(),
-                burn_unmetered_model: None,
-                last_input_tokens: 0,
                 last_refresh_at: T,
-                cache_ttl_ms: 300_000,
-                shed: None,
-                static_hash: None,
-                tail_hash: None,
-                lane: crate::lane_key(model, "standard", "none", "-"),
-                entrypoint: None,
-                mark: None,
-                auxiliary_only: false,
-                effort: None,
-                ended: false,
-                thinking_sums: Default::default(),
-                account_bound: false,
-                compacted: false,
-                parent_agent_id: None,
-                marker: None,
+                ..pin_row(model)
             }],
             ..RoutingLoad::default()
         });
