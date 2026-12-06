@@ -8,6 +8,7 @@ import { modelWeeks } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
 import { servingAttempt } from '@/lib/dimensions';
 import { placementHit } from '@/lib/format';
+import { recipeFiler } from '@/lib/keepalive';
 import { SHED_CAUSES, SHED_MARK_SHARE } from '@/lib/presets';
 import { MODEL_SCOPE_PREFIX, endOf, isPaidSource, readWindows, windowOf } from '@/lib/quota';
 import { compareRows, movedFrom } from '@/lib/routingLog';
@@ -357,6 +358,7 @@ const entry = (boundary: string, o: { at: number; depth: number; prefixTokens: n
 });
 
 const NO_PREFIX: RecordCandidate['prefix'] = { content: null, contentMatch: null, static: null, staticMatch: null, withMain: false };
+const NO_PIN: RecordPin = { accountId: null, createdAt: null, cycleMs: null, epoch: null, found: 'none', idleMs: null, incarnation: null, lane: null, lastRefreshAt: null, lastUsedAt: null, marked: false, markedAt: null, markedOn: null, markedWindow: null, refreshAgeMs: null, released: [], shed: null, slowDownUntil: null, warmth: null, warmthCause: null };
 
 /** The burn per hour the account routes answer on each plan window of an account. */
 const ACCOUNT_BURNS = new Map(
@@ -421,6 +423,21 @@ function horizonOf(name: string, resetsAt: string | null, end: number | null, at
   const horizon = byReset ? reset : span;
   const byEnd = end !== null && end <= horizon;
   return { at: Math.max(at, byEnd ? end : horizon), bound: byReset || byEnd ? 'wall' : 'span' };
+}
+
+/** A candidate's plan window off one reading, with its lead and its projection as the router reads them. */
+function planWindowOf(
+  name: string,
+  reading: { resetsAt: string | null; utilization: number },
+  o: { ageMs: number; at: number; burn: number; demand: number | null; end: number | null; source: string },
+): RecordCandidate['windows'][string] {
+  const ahead = leadOf(reading, hoursOfKey(name) * HOUR, o.at, o.end);
+  const horizon = horizonOf(name, reading.resetsAt, o.end, o.at).at;
+  return {
+    ageMs: o.ageMs, ahead: name === 'seven_day_fable' ? null : round3(ahead), demand: o.demand,
+    horizon: iso(horizon), observedAt: iso(o.at - o.ageMs),
+    projection: round3(reading.utilization + (o.burn * (horizon - o.at)) / HOUR), reserved: 0, reset: reading.resetsAt, source: o.source, utilization: reading.utilization,
+  };
 }
 
 /**
@@ -579,15 +596,12 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
       for (const w of readingsOf(spec, a.id)) {
         const name = WINDOW_KEY[w.id];
         if (name === undefined || w.utilization === null) continue;
-        const ahead = leadOf({ resetsAt: w.resetsAt, utilization: w.utilization }, hoursOfKey(name) * HOUR, at, end);
-        const horizon = horizonOf(name, w.resetsAt, end, at).at;
-        windows[name] = {
-          ageMs, ahead: name === 'seven_day_fable' ? null : round3(ahead),
+        windows[name] = planWindowOf(name, { resetsAt: w.resetsAt, utilization: w.utilization }, {
+          ageMs, at, burn: burn[name] ?? 0,
           // The 5-hour window's burn over the speed the account's holds realize, 1 with no entry in force.
           demand: name === 'five_hour' ? round5((burn[name] ?? 0) / (entry?.speed ?? 1)) : null,
-          horizon: iso(horizon), observedAt: iso(at - ageMs),
-          projection: round3(w.utilization + ((burn[name] ?? 0) * (horizon - at)) / HOUR), reserved: 0, reset: w.resetsAt, source: head ? 'head' : 'poll', utilization: w.utilization,
-        };
+          end, source: head ? 'head' : 'poll',
+        });
       }
       // The engine writes a usage-based seat's spend window while a share is held, its source the reset's.
       const spend = a.usageBased ? a.spend : null;
@@ -1500,6 +1514,18 @@ function cycleStands(spec: Spec, accountId: string, pool: PoolSeed): boolean {
   return [...pins.values()].some((p) => p.accountId === accountId && p.cycleMs !== null && spec.at - p.lastUsedAt <= pool.affinityTtlSeconds * 1_000);
 }
 
+/** A booking's reservation and the reserve step that names its facts. */
+function bookingOf(accountId: string, rewrite: Record<string, number>, burn: Record<string, number>, expiresAt: number, attempt: number): { reservation: NonNullable<RecordOutcome['reservation']>; step: WalkStep } {
+  const facts = [
+    fact('account_id', accountId, null, accountId),
+    ...Object.entries(rewrite).map(([w, x]) => fact(`reserved_${w}`, x, 'percent', accountId)),
+    ...Object.entries(burn).map(([w, x]) => fact(`burn_${w}`, x, 'percent_per_hour', accountId)),
+    fact('expires_at', expiresAt, 'time', accountId),
+    fact('attempt', attempt, 'count', accountId),
+  ];
+  return { reservation: { accountId, burn, expiresAt: iso(expiresAt), rewrite }, step: step('reserve', 'booked', facts) };
+}
+
 /**
  * What a placement or a move books on the account it chose until the usage replaces it: the rewrite of the pin's last
  * prompt, or of the body for a fresh session, and the burn it brings, per plan window the model draws. A count, a
@@ -1514,15 +1540,7 @@ function reservationOf(spec: Spec, chosen: RecordCandidate | undefined): { reser
   const rewrite = rewriteOf(spec.kind === 'moved' ? (spec.pinFigures?.tokens ?? bodyTokensOf(r)) : bodyTokensOf(r), r.canonicalModel);
   const brought = spec.kind === 'moved' && spec.pinFigures ? spec.pinFigures.burn : priorOf(spec);
   const burn = Object.fromEntries(drawnWindows(r.canonicalModel).flatMap((w) => (brought[w] === undefined ? [] : [[w, brought[w]]])));
-  const expiresAt = spec.at + RESERVATION_MS;
-  const facts = [
-    fact('account_id', id, null, id),
-    ...Object.entries(rewrite).map(([w, x]) => fact(`reserved_${w}`, x, 'percent', id)),
-    ...Object.entries(burn).map(([w, x]) => fact(`burn_${w}`, x, 'percent_per_hour', id)),
-    fact('expires_at', expiresAt, 'time', id),
-    fact('attempt', spec.attempt, 'count', id),
-  ];
-  return { reservation: { accountId: id, burn, expiresAt: iso(expiresAt), rewrite }, step: step('reserve', 'booked', facts) };
+  return bookingOf(id, rewrite, burn, spec.at + RESERVATION_MS, spec.attempt);
 }
 
 /** The mark the newest round on an account wrote by `at`: its time, its account, and the window that fired it. */
@@ -1585,8 +1603,7 @@ function pinStepOf(spec: Spec, pool: PoolSeed, pinKey: string): { pin: RecordPin
       };
       return { pin, pinReason: null, steps: [step('pin', 'none', [fact('found', 'expired_idle'), ...pinFacts(held, idleMs, spec.at - held.lastRefreshAt)])] };
     }
-    const pin: RecordPin = { accountId: null, createdAt: null, cycleMs: null, epoch: null, found: 'none', idleMs: null, incarnation: null, lane: null, lastRefreshAt: null, lastUsedAt: null, marked: false, markedAt: null, markedOn: null, markedWindow: null, refreshAgeMs: null, released: [], shed: null, slowDownUntil: null, warmth: null, warmthCause: null };
-    return { pin, pinReason: null, steps: [step('pin', 'none', [fact('found', 'none')])] };
+    return { pin: NO_PIN, pinReason: null, steps: [step('pin', 'none', [fact('found', 'none')])] };
   }
   const on = spec.from ?? spec.accountId ?? '';
   // A drawn trace names where the pin lived. A pin the day's rows last left past its window was used by a request
@@ -1957,7 +1974,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
       holds: spec.holds ?? [],
       keyGeneration: r.keyGeneration, keyId: r.keyId ?? '', lane: { effort: r.shape.effort ?? '-', speed: fast ? 'fast' : 'standard', thinking: r.shape.thinkingType ?? 'none' }, parentAgentId: r.agentId === 'main' ? null : 'main', poolId: r.poolId ?? '',
       registryRevision: 412, requestClass: r.requestClass, requestId: r.id, seq: spec.seq, sessionId: r.sessionId,
-      ...(spec.refusal?.kind === 'guardrail' || spec.refusal?.kind === 'client' ? refusedFacts(r, spec.refusal.code === 'drift') : {}),
+      ...(spec.refusal ? refusedFacts(r, spec.refusal.code === 'drift') : {}),
     },
     requestId: r.id,
     seq: spec.seq,
@@ -2390,8 +2407,7 @@ const roundOfPins = (pins: RoundPin[]): ShedRound => ({ marks: pins.filter((p) =
  * A refusal at admission (a guardrail's block, a client's drift or contract) comes before any selection, so its record
  * leaves the parent agent, the lane, the chains, the accounts attempted and the holds empty. The block and the contract
  * keep the class and the count and probe flags the request carried, the drift keeps none of them, and each writes the
- * marker flag false whatever the body, as the relay's three refusal records do. A key refusal is the selection's own
- * and keeps the request's facts.
+ * marker flag false whatever the body, as the relay's three refusal records do.
  */
 const refusedFacts = (r: RequestLog, drift: boolean): Pick<RecordRequest, 'attempted' | 'chain' | 'flags' | 'holds' | 'lane' | 'parentAgentId' | 'requestClass'> => ({
   attempted: [],
@@ -3520,10 +3536,11 @@ const REGISTERED_ONLY_AT = NOW - 2 * MINUTE;
  * the session and the agent, and leaves the account, the pool and the model out, as the router writes the kind.
  */
 function registrations(seeds: readonly EventSeed[]): EventSeed[] {
+  const recipesOf = recipeFiler(RECIPES);
   // A session that its mod ended reads no companion and keeps the end as its companion's instant.
   const registered = SESSIONS.filter((s) => !s.historical && (s.companion !== 'none' || s.companionSince !== null));
   return registered.flatMap((s) => {
-    const recipes = RECIPES.filter((r) => r.keyId === s.keyId && r.sessionId === s.sessionId);
+    const recipes = recipesOf(s);
     const agents = ['main', ...recipes.filter((r) => r.agentId !== 'main').map((r) => r.agentId)];
     return agents.map((agentId): EventSeed => {
       const main = agentId === 'main';
@@ -3932,6 +3949,11 @@ export function getDecision(requestId: string, seq: number): DecisionRecord | nu
 /** The request of the wide decision, an id that no request of the story holds. */
 const WIDE_ID = 'req_c47e2a90-d15';
 const WIDE_ACCOUNT = 'evening';
+const WIDE_CACHE = { hit: false, inputTokens: 1_400, promisedTokens: null, readTokens: 0 };
+const WIDE_KEY = 'tablet';
+const WIDE_MODEL = 'claude-sonnet-5';
+const WIDE_POOL = 'dusk';
+const WIDE_ROOM = 0.19;
 const WIDE_SESSION = 'b5e19c47-2d8a-4f31-9c06-7a3e5d2f8b14';
 /** Three minutes before the story's instant, on its clock. */
 const WIDE_AT = clock(14, 27);
@@ -3939,28 +3961,19 @@ const WIDE_AT = clock(14, 27);
 const WIDE_READ_AT = WIDE_AT - (3 * HOUR + 59 * MINUTE);
 /** The canceled subscription ends inside five hours, so its end is the horizon of each weekly window. */
 const WIDE_END = WIDE_AT + 4 * HOUR + 59 * MINUTE;
+const WIDE_HOURS = (WIDE_END - WIDE_AT) / HOUR;
 const WIDE_WEEK_RESET = startOfDay(WIDE_AT) + 5 * DAY + 9 * HOUR;
 /** The share of each plan window that the pool's sessions on the account burn per hour. */
 const WIDE_BURN = { five_hour: 0.06, seven_day: 0.012, seven_day_fable: 0.004 };
 /** Pace's spare rate on the 7-day window: its room of 0.19 over the hours to the account's end, less its burn. */
-const WIDE_SCORE = 0.19 / ((WIDE_END - WIDE_AT) / HOUR) - WIDE_BURN.seven_day;
+const WIDE_SCORE = WIDE_ROOM / WIDE_HOURS - WIDE_BURN.seven_day;
 
 /** A plan window of the wide decision's candidate, with its lead and its projection as the router reads them. */
 function wideWindowOf(name: keyof typeof WIDE_BURN, utilization: number, reset: number): RecordCandidate['windows'][string] {
-  const horizon = horizonOf(name, iso(reset), WIDE_END, WIDE_AT).at;
-  return {
-    ageMs: WIDE_AT - WIDE_READ_AT,
-    ahead: name === 'seven_day_fable' ? null : round3(leadOf({ resetsAt: iso(reset), utilization }, hoursOfKey(name) * HOUR, WIDE_AT, WIDE_END)),
-    demand: name === 'five_hour' ? WIDE_BURN.five_hour : null,
-    horizon: iso(horizon),
-    observedAt: iso(WIDE_READ_AT),
-    projection: round3(utilization + (WIDE_BURN[name] * (horizon - WIDE_AT)) / HOUR),
-    reserved: 0,
-    reset: iso(reset),
-    source: 'predicted',
-    utilization,
-  };
+  return planWindowOf(name, { resetsAt: iso(reset), utilization }, { ageMs: WIDE_AT - WIDE_READ_AT, at: WIDE_AT, burn: WIDE_BURN[name], demand: name === 'five_hour' ? WIDE_BURN.five_hour : null, end: WIDE_END, source: 'predicted' });
 }
+
+const WIDE_BOOKING = bookingOf(WIDE_ACCOUNT, { five_hour: 0.00145, seven_day: 0.00017 }, { five_hour: 0.01, seven_day: 0.0012 }, WIDE_AT + RESERVATION_MS, 1);
 
 /**
  * The wide decision's record as the mock answers it, which its `raw` repeats, so the card's copy is the record itself.
@@ -3970,7 +3983,7 @@ const WIDE_ANSWERED: Omit<DecisionRecord, 'raw'> = {
     {
       accountId: WIDE_ACCOUNT, allowanceKnown: true, budget: [], burn: WIDE_BURN, cooldowns: [], credits: null, enabled: true, factor: null, fit: 'fits', inFlight: 0, inFlightCap: 16,
       inOverage: false, incarnation: 1, kind: 'oauth', obstacle: null, overage: null,
-      pace: { burn: WIDE_BURN.seven_day, deadline: iso(WIDE_END), end: iso(WIDE_END), fableReservation: null, hours: (WIDE_END - WIDE_AT) / HOUR, remaining: 0.19, reset: iso(WIDE_WEEK_RESET), score: WIDE_SCORE, window: 'seven_day' },
+      pace: { burn: WIDE_BURN.seven_day, deadline: iso(WIDE_END), end: iso(WIDE_END), fableReservation: null, hours: WIDE_HOURS, remaining: WIDE_ROOM, reset: iso(WIDE_WEEK_RESET), score: WIDE_SCORE, window: 'seven_day' },
       partition: null, planTier: 'max_20x', prefix: NO_PREFIX, priority: 0, rank: 1,
       // The 7-day runway to its ceiling with the request's rewrite and burn. The 5-hour one runs past its reset, which
       // the row reads as unbounded, so the weekly window binds.
@@ -3989,20 +4002,20 @@ const WIDE_ANSWERED: Omit<DecisionRecord, 'raw'> = {
   outcome: {
     accountId: WIDE_ACCOUNT, cause: null, cohortHold: null,
     completion: {
-      cacheMapWritten: [{ accountId: WIDE_ACCOUNT, depth: 1, prefixTokens: 46_800, tier: 'message', ttlMs: 300_000 }], cacheReadTokens: 0, cacheWriteTokens: 46_800,
-      completedAt: iso(WIDE_AT + 52_000), freed: false, heldMs: null, hit: false, inputTokens: 1_400, inputTransformations: null, promisedTokens: null, status: 200,
+      cacheMapWritten: [{ accountId: WIDE_ACCOUNT, depth: 1, prefixTokens: 46_800, tier: 'message', ttlMs: 300_000 }], cacheReadTokens: WIDE_CACHE.readTokens, cacheWriteTokens: 46_800,
+      completedAt: iso(WIDE_AT + 52_000), freed: false, heldMs: null, hit: WIDE_CACHE.hit, inputTokens: WIDE_CACHE.inputTokens, inputTransformations: null, promisedTokens: WIDE_CACHE.promisedTokens, status: 200,
     },
     exhaustion: null, fromAccountId: null, hold: null, inOverage: false, kind: 'placed', markCleared: null, pinEvents: [{ kind: 'pin_created', reason: null }],
-    pinWritten: { action: 'created', epoch: 1, hashesStamped: true, lane: 'claude-sonnet-5|standard|none|-', refreshStamped: true }, refusal: null,
-    reservation: { accountId: WIDE_ACCOUNT, burn: { five_hour: 0.01, seven_day: 0.0012 }, expiresAt: iso(WIDE_AT + RESERVATION_MS), rewrite: { five_hour: 0.00145, seven_day: 0.00017 } },
-    rule: null, rung: null, shedMarks: null, strategy: 'pace', tier: [0, 0, 0], upstreamModel: 'claude-sonnet-5',
+    pinWritten: { action: 'created', epoch: 1, hashesStamped: true, lane: `${WIDE_MODEL}|standard|none|-`, refreshStamped: true }, refusal: null,
+    reservation: WIDE_BOOKING.reservation,
+    rule: null, rung: null, shedMarks: null, strategy: 'pace', tier: [0, 0, 0], upstreamModel: WIDE_MODEL,
   },
-  pin: { accountId: null, createdAt: null, cycleMs: null, epoch: null, found: 'none', idleMs: null, incarnation: null, lane: null, lastRefreshAt: null, lastUsedAt: null, marked: false, markedAt: null, markedOn: null, markedWindow: null, refreshAgeMs: null, released: [], shed: null, slowDownUntil: null, warmth: null, warmthCause: null },
+  pin: NO_PIN,
   pinReason: null,
   request: {
-    agentId: 'main', at: iso(WIDE_AT), attempt: 1, attempted: [], bodyTokens: 48_200, canonicalModel: 'claude-sonnet-5', chain: { boundaries: 1, staticBoundaries: 2, staticHash: true }, clientClass: 'claude_code',
-    flags: { contextCompacted: false, count: false, fast: false, marker: false, portable: true, probe: false }, holds: [], keyGeneration: WIDE_AT - 41 * DAY, keyId: 'tablet',
-    lane: { effort: '-', speed: 'standard', thinking: 'none' }, parentAgentId: null, poolId: 'dusk', registryRevision: 412, requestClass: null, requestId: WIDE_ID, seq: 1, sessionId: WIDE_SESSION,
+    agentId: 'main', at: iso(WIDE_AT), attempt: 1, attempted: [], bodyTokens: 48_200, canonicalModel: WIDE_MODEL, chain: { boundaries: 1, staticBoundaries: 2, staticHash: true }, clientClass: 'claude_code',
+    flags: { contextCompacted: false, count: false, fast: false, marker: false, portable: true, probe: false }, holds: [], keyGeneration: WIDE_AT - 41 * DAY, keyId: WIDE_KEY,
+    lane: { effort: '-', speed: 'standard', thinking: 'none' }, parentAgentId: null, poolId: WIDE_POOL, registryRevision: 412, requestClass: null, requestId: WIDE_ID, seq: 1, sessionId: WIDE_SESSION,
   },
   requestId: WIDE_ID,
   seq: 1,
@@ -4021,10 +4034,7 @@ const WIDE_ANSWERED: Omit<DecisionRecord, 'raw'> = {
     step('rung:with_main', 'none', [fact('reason', 'class')]),
     step('rung:static', 'none', [fact('reason', 'cache_gate')]),
     step('pick', 'chosen', [fact('strategy', 'pace'), fact('tier', ['0', '0', '0']), fact('score', WIDE_SCORE, 'percent_per_hour', WIDE_ACCOUNT), fact('burn', WIDE_BURN.seven_day, 'percent_per_hour', WIDE_ACCOUNT), fact('ties', [WIDE_ACCOUNT]), fact('drawn', false)]),
-    step('reserve', 'booked', [
-      fact('account_id', WIDE_ACCOUNT, null, WIDE_ACCOUNT), fact('reserved_five_hour', 0.00145, 'percent', WIDE_ACCOUNT), fact('reserved_seven_day', 0.00017, 'percent', WIDE_ACCOUNT),
-      fact('burn_five_hour', 0.01, 'percent_per_hour', WIDE_ACCOUNT), fact('burn_seven_day', 0.0012, 'percent_per_hour', WIDE_ACCOUNT), fact('expires_at', WIDE_AT + RESERVATION_MS, 'time', WIDE_ACCOUNT), fact('attempt', 1, 'count', WIDE_ACCOUNT),
-    ]),
+    WIDE_BOOKING.step,
   ],
 };
 
@@ -4038,7 +4048,7 @@ export const WIDE_RECORD: DecisionRecord = { ...WIDE_ANSWERED, raw: WIDE_ANSWERE
 /** The routing log's row of `WIDE_RECORD`. */
 export const WIDE_SUMMARY: DecisionSummary = {
   type: 'decision', accountId: WIDE_ACCOUNT, agentId: 'main', at: iso(WIDE_AT), attempt: 1, attemptCount: 1, by: { kind: 'strategy', tier: [0, 0, 0], value: 'pace' },
-  cache: { hit: false, inputTokens: 1_400, promisedTokens: null, readTokens: 0 }, exhaustion: null, fact: [summaryFact('pick', 'only candidate', 'text')], fast: false, fromAccountId: null, hold: null,
-  keyId: 'tablet', kind: 'placed', model: 'claude-sonnet-5', poolId: 'dusk', probe: false, refusal: null, requestId: WIDE_ID, rule: null, rung: null, runnerUp: null,
+  cache: WIDE_CACHE, exhaustion: null, fact: [summaryFact('pick', 'only candidate', 'text')], fast: false, fromAccountId: null, hold: null,
+  keyId: WIDE_KEY, kind: 'placed', model: WIDE_MODEL, poolId: WIDE_POOL, probe: false, refusal: null, requestId: WIDE_ID, rule: null, rung: null, runnerUp: null,
   score: { accountId: WIDE_ACCOUNT, score: WIDE_SCORE, unit: 'percent_per_hour' }, seq: 1, sessionId: WIDE_SESSION, skipped: 0, status: 200, strategy: 'pace', tier: [0, 0, 0], warmth: null,
 };
