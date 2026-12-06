@@ -1475,10 +1475,10 @@ until the reset that the response names, and the cooldown keeps the spend share 
 names none, since the stream's head came ahead of the refusal. Where a second refusal arrives while the cooldown stands,
 the cooldown keeps the higher of the two shares, and a refusal behind the cooldown's end brings its own. A model's
 rate-limit cooldown of the seat keeps a share and lifts by the same rules. A cooldown that a `Retry-After` alone timed,
-or that names a plan window, keeps the share that the router held at the refusal, 1.0 where it held none. A poll's spend
-reading taken after the refusal that names a lower share lifts the cooldown, since a spend does not fall inside its
-window, as long as the reading has room: a share under one, no reason of its own and no disabled flag. A reading at or
-over the kept share leaves it, but for a cooldown that names a plan window, which lifts on a reading with room as a
+or that names a plan window, keeps the share that the router held at the refusal, 1.0 where it held none. A poll's
+credits reading taken after the refusal that names a lower share lifts the cooldown, since a spend does not fall inside
+its window, as long as the reading has room: a share under one, no reason of its own and no disabled flag. A reading at
+or over the kept share leaves it, but for a cooldown that names a plan window, which lifts on a reading with room as a
 subscription account's does, and the hold at a share of one or more stands with or without the cooldown.
 
 Under `allow`, a subscription account whose five-hour window, seven-day window or model week is spent stays a candidate
