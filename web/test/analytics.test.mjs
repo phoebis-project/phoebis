@@ -13,6 +13,8 @@ const point = (at, group, over = {}) => {
 const NONE = new Set();
 /** The cost model with nothing in it, which a test fills with the rows it needs. */
 const EMPTY = d.decodeSubscriptionCosts(undefined, fixture('test_tables').subscription_costs.unit);
+/** The story's standing keys by id with each one's generation, the map the analytics folds file a row's key by. */
+const LIVE_KEYS = new Map([...d.keyById.values()].map((k) => [k.id, d.keyGenerationOf(k)]));
 
 test('a conversation class and an overhead class split as the legend says', () => {
   for (const conversation of ['compaction', 'main', 'subagent']) assert.equal(d.classLegendOf(conversation), 'conversation', conversation);
@@ -284,7 +286,7 @@ test("the mock's burn fold sums the rows' own shares, prices only rows with toke
   const row = (model, uncachedInput, completedAt = hour) => ({ accountId: 'primary', client: '-', costUsd: 0, equivalent: d.equivalentIn(costs, model, usageOf(uncachedInput), d.inBand(costs, completedAt)), funding: 'plan', hour: new Date(hour).toISOString(), keyId: 'desktop', model, requestClass: 'main', sessionId: 's', shares: sharesAt(model, uncachedInput, completedAt), tier, tokens: { cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, output: 0, uncachedInput } });
   // Two hours, so a token in the second keeps a group whose first hour holds rows with no token alone.
   const range = { from: new Date(hour).toISOString(), to: new Date(hour + 2 * HOUR).toISOString() };
-  const shareOf = (rows) => d.burnOf(rows, range, 'account').points.find((p) => p.group === 'primary' && Date.parse(p.at) === hour).fiveHourShare;
+  const shareOf = (rows) => d.burnOf(rows, range, 'account', {}, LIVE_KEYS).points.find((p) => p.group === 'primary' && Date.parse(p.at) === hour).fiveHourShare;
   // A request that arrived before the band opened and completed inside it, so the band's factor prices it.
   const priced = row('claude-opus-5-5', 1_000_000, edge + 60_000);
   const want = priced.shares.five_hour;
@@ -452,7 +454,7 @@ test("a range that starts ahead of the reported count's first whole hour is not 
 });
 
 test("the mock files its hourly rows under the speed each hour's answers reported, one key's Opus hours fast", () => {
-  const groups = d.breakdownOf(d.ALL_ROLLUPS, { from: d.ALL_ROLLUPS[0].hour, groupBy: 'speed', to: new Date(Date.parse(d.ALL_ROLLUPS.at(-1).hour) + HOUR).toISOString() });
+  const groups = d.breakdownOf(d.ALL_ROLLUPS, { from: d.ALL_ROLLUPS[0].hour, groupBy: 'speed', to: new Date(Date.parse(d.ALL_ROLLUPS.at(-1).hour) + HOUR).toISOString() }, LIVE_KEYS);
   assert.deepEqual(groups.map((g) => g.key), ['fast', 'standard']);
   const fast = d.ALL_ROLLUPS.filter((r) => r.speed === 'fast');
   assert.ok(fast.length > 0 && fast.every((r) => r.keyId === 'desktop' && r.model.includes('opus') && r.kind === 'inference'));
@@ -469,7 +471,7 @@ test('the probe totals sum each group\'s held probes, and the mock holds a few o
   const lastHour = Date.parse(d.ALL_ROLLUPS.at(-1).hour);
   const lastDay = probeRows.filter((r) => Date.parse(r.hour) >= lastHour - 23 * HOUR);
   assert.equal(lastDay.reduce((n, r) => n + r.probes.held, 0), 1, 'the last day holds one, so the default range draws the slice');
-  const [all] = d.breakdownOf(d.ALL_ROLLUPS, { from: d.ALL_ROLLUPS[0].hour, groupBy: 'all', to: new Date(Date.parse(d.ALL_ROLLUPS.at(-1).hour) + HOUR).toISOString() });
+  const [all] = d.breakdownOf(d.ALL_ROLLUPS, { from: d.ALL_ROLLUPS[0].hour, groupBy: 'all', to: new Date(Date.parse(d.ALL_ROLLUPS.at(-1).hour) + HOUR).toISOString() }, LIVE_KEYS);
   assert.equal(all.probes.held, held, 'the mock route sums the probe rows it groups');
 });
 
@@ -480,7 +482,7 @@ test("the mock's client classifier group reads zero cache, saving and split figu
   assert.ok(template, 'the story holds a plan-funded hour on primary');
   const tokens = { ...template.tokens, cacheRead: 2_000_000, cacheWrite1h: 300_000, cacheWrite5m: 200_000, output: 40_000, thinking: 10_000, uncachedInput: 50_000 };
   const row = (classifier, sessionId) => ({ ...template, classifier, equivalent: 0, keptWarm: { requests: 3, tokens1h: 400_000, tokens5m: 100_000 }, model: 'claude-sonnet-5-5', sessionId, shares: { five_hour: 0, seven_day: 0 }, tokens });
-  const groups = d.breakdownOf([row('client', 's-free'), row('client', 's-free-again'), row('-', 's-plain')], { accountIds: ['primary'], from: template.hour, groupBy: 'classifier', includeProbes: false, to: new Date(Date.parse(template.hour) + HOUR).toISOString() });
+  const groups = d.breakdownOf([row('client', 's-free'), row('client', 's-free-again'), row('-', 's-plain')], { accountIds: ['primary'], from: template.hour, groupBy: 'classifier', includeProbes: false, to: new Date(Date.parse(template.hour) + HOUR).toISOString() }, LIVE_KEYS);
   // A Pro-week split holds no fee, so its fee member reads 0 under either rule and the split's family reads the token
   // kinds alone.
   const figures = (g) => ({
@@ -557,7 +559,7 @@ test('the refusal count narrows by the client and user agent patterns, the agent
   const at = Date.parse(row.at);
   const kept = (lists) =>
     d
-      .refusalCategoriesOf(rows, { from: new Date(at - HOUR).toISOString(), groupBy: 'all', to: new Date(at + HOUR).toISOString(), ...lists })
+      .refusalCategoriesOf(rows, { from: new Date(at - HOUR).toISOString(), groupBy: 'all', to: new Date(at + HOUR).toISOString(), ...lists }, LIVE_KEYS)
       .rows.map((r) => r.category)
       .sort();
   assert.deepEqual(kept({}), ['cli-new', 'cli-old', 'sdk-new', 'unnamed'], 'no pattern keeps every refusal');

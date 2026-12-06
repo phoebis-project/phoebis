@@ -84,7 +84,7 @@ export { breakdownOf, burnOf, placementsOf, refusalCategoriesOf, rewritesOf } fr
 export { windowFitOf } from '@/mock/fit';
 export { leadOf } from '@/mock/lead';
 export { SESSIONS, sessionsListedAt } from '@/mock/operations';
-export { poolById } from '@/mock/pools';
+export { keyById, poolById } from '@/mock/pools';
 export { ALL_ROLLUPS, REQUESTS, requestById } from '@/mock/requests';
 export { GUARDRAIL_STORY_IDS, NIGHTLY_CAP_RAISED, SESSION_IDS, STORY_IDS, UNSEEDED_IDS } from '@/mock/requests';
 export { ROUTER_RESTARTED_AT, pinReadAt } from '@/mock/requests';

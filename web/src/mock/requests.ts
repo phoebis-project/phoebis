@@ -10,7 +10,7 @@ import { AGENT_TYPES } from '@/lib/client';
 import { equivalentIn, fundingOf, inBand, modelWeeks, pricedWindow, shareIn, tierCapacity, weightOf } from '@/lib/costs';
 import { addCount, emptyCounts } from '@/lib/counts';
 import { NO_CLASS, NO_EFFORT, expiredBetweenTurns, foldClassifier, foldEffort, foldRequestClass, foldSpeed, hitUnderReason, servedMissReason, servingAttempt, servingResponse } from '@/lib/dimensions';
-import { byteOrder, tokensTotal } from '@/lib/format';
+import { byteOrder, keyGenerationOf, tokensTotal } from '@/lib/format';
 import { fnv1a } from '@/lib/hash';
 import { emptyHistogram, histogramOf } from '@/lib/histogram';
 import { TRANSFORMATION_KEYS } from '@/lib/inputTransformations';
@@ -807,7 +807,7 @@ function buildRequests(): RequestLog[] {
       id,
       at: iso(atMs),
       autoMode,
-      keyGeneration: Date.parse(keyById.get(lane.keyId)!.createdAt),
+      keyGeneration: keyGenerationOf(keyById.get(lane.keyId)!),
       keyId: lane.keyId,
       poolId: lane.poolId,
       accountId: head?.accountId ?? null,
@@ -877,7 +877,7 @@ function buildRequests(): RequestLog[] {
         capturedBodies: false,
         costUsd: round(costOf(drawn, moved.usage, false, atMs), 4),
         diagnosticsSource: notebookSource,
-        keyGeneration: Date.parse(keyById.get('notebook')!.createdAt),
+        keyGeneration: keyGenerationOf(keyById.get('notebook')!),
         keyId: 'notebook',
         model: drawn,
         poolId: 'work',
@@ -1457,7 +1457,7 @@ function storyRow(seed: StorySeed): RequestLog {
     guardrails: seed.guardrails ?? [],
     held: seed.held ?? null,
     id: seed.id,
-    keyGeneration: key === null ? 0 : Date.parse(key.createdAt),
+    keyGeneration: key === null ? 0 : keyGenerationOf(key),
     keyId: seed.keyId,
     kind,
     model: seed.model,
@@ -2463,7 +2463,7 @@ function releaseReasonsOf(r: RequestLog, accountId: string): string[] {
       : [
           ...(pool === undefined || !serves(accountId, r.canonicalModel) ? ['unserved'] : []),
           ...(enabledAt(account, at) ? [] : ['paused']),
-          ...(stateAt(account, at) === 'ready' ? [] : [stateAt(account, at)]),
+          ...[stateAt(account, at)].filter((state) => state !== 'ready'),
         ];
   return [
     ...held,
@@ -3618,7 +3618,7 @@ function historicalRollups(): HourlyRollup[] {
       // Every desktop hour before the live key's creation belongs to the earlier holder of its id, so every range
       // that reaches past that hour answers the pair of key groups, and no hour carries both generations.
       const earlierHolder = lane.keyId === 'desktop' && t < DELETED_HOLDER_END;
-      const generation = earlierHolder ? DELETED_HOLDER_GENERATION : Date.parse(keyById.get(lane.keyId)!.createdAt);
+      const generation = earlierHolder ? DELETED_HOLDER_GENERATION : keyGenerationOf(keyById.get(lane.keyId)!);
       const laneWeight = lane.keyId === 'desktop' ? 1 : lane.keyId === 'laptop' ? 0.45 : 0.14;
       const n = Math.round(volume * laneWeight * h.float(3, 9));
       if (n === 0) continue;
@@ -3937,7 +3937,7 @@ function deriveFigures() {
   for (const k of keyById.values()) {
     // A bare id totals its live key alone, so an earlier holder's rows count for neither figure. A billed probe's
     // dollars join both dollar sums, and neither its requests nor its tokens count.
-    const live = (r: HourlyRollup) => r.keyId === k.id && r.keyGeneration === Date.parse(k.createdAt);
+    const live = (r: HourlyRollup) => r.keyId === k.id && r.keyGeneration === keyGenerationOf(k);
     const mine = PRICED_ROLLUPS.filter(live);
     const counted = COUNTED_ROLLUPS.filter(live);
     const week = mine.filter(inWeek);

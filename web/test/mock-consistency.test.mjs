@@ -11,6 +11,11 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const startOfHour = (ms) => Math.floor(ms / HOUR) * HOUR;
 const iso = (ms) => new Date(ms).toISOString();
+/**
+ * The story's standing keys by id with each one's generation, the map the analytics folds file a row's key by. Each
+ * load of the bundle dates its keys from its own instant, so the map comes from the load whose fold reads it.
+ */
+const liveKeysOf = (lib) => new Map([...lib.keyById.values()].map((k) => [k.id, lib.keyGenerationOf(k)]));
 
 /**
  * Whether an instant, a request's arrival or a rollup's hour, falls in a range as the analytics routes read it: from
@@ -214,7 +219,7 @@ test("the placements answer counts a row from the hour that holds the range's st
   const placed = (at) => ({ at, attempts: [{ selection: { cacheRead: 100, placement: { prefixTokens: 0, rung: 'static' } } }] });
   // A past range from 21:31 to 23:31: the route reads 21:00 up to midnight, the hour ceiling, which it leaves out.
   const rows = [placed('2026-09-16T20:59:30.000Z'), placed('2026-09-16T21:10:00.000Z'), placed('2026-09-16T23:45:00.000Z'), placed('2026-09-17T00:00:00.000Z')];
-  const answer = d.placementsOf(rows, { from: '2026-09-16T21:31:00.000Z', to: '2026-09-16T23:31:00.000Z' });
+  const answer = d.placementsOf(rows, { from: '2026-09-16T21:31:00.000Z', to: '2026-09-16T23:31:00.000Z' }, liveKeysOf(d));
   assert.deepEqual(answer.map((r) => [r.rung, r.placements]), [['static', 2]], 'the rows of 21:10 and 23:45');
 });
 
@@ -223,8 +228,8 @@ test('the placements answer matches a Clients pattern against the client label f
   // A label of 72 bytes, past the fold's 64, which the route reads as `other`.
   const placed = { at: '2026-09-16T21:10:00.000Z', attempts: [{ selection: { cacheRead: 100, placement: { prefixTokens: 0, rung: 'static' } } }], client: `claude-code/${'x'.repeat(60)}` };
   const range = { from: '2026-09-16T21:00:00.000Z', to: '2026-09-16T22:00:00.000Z' };
-  assert.deepEqual(d.placementsOf([placed], { ...range, clients: ['other'] }).map((r) => r.placements), [1], 'under other');
-  assert.deepEqual(d.placementsOf([placed], { ...range, clients: ['claude-code/*'] }), [], 'under claude-code/*');
+  assert.deepEqual(d.placementsOf([placed], { ...range, clients: ['other'] }, liveKeysOf(d)).map((r) => r.placements), [1], 'under other');
+  assert.deepEqual(d.placementsOf([placed], { ...range, clients: ['claude-code/*'] }, liveKeysOf(d)), [], 'under claude-code/*');
 });
 
 test("the rewrites answer counts a move from the hour that holds the range's start up to the hour ceiling of its end", async () => {
@@ -244,7 +249,7 @@ test("the refusal categories answer counts a refusal from the hour that holds th
   const refused = (at) => ({ at, attempts: [{ response: { refusalCategory: 'cyber', stopReason: 'refusal' } }], canonicalModel: 'claude-sonnet-5-5', fallbackDigest: null, kind: 'inference' });
   // A past range from 21:31 to 23:31: the route reads 21:00 up to midnight, the hour ceiling, which it leaves out.
   const rows = [refused('2026-09-16T20:59:30.000Z'), refused('2026-09-16T21:10:00.000Z'), refused('2026-09-16T23:45:00.000Z'), refused('2026-09-17T00:00:00.000Z')];
-  const answer = d.refusalCategoriesOf(rows, { from: '2026-09-16T21:31:00.000Z', groupBy: 'all', to: '2026-09-16T23:31:00.000Z' });
+  const answer = d.refusalCategoriesOf(rows, { from: '2026-09-16T21:31:00.000Z', groupBy: 'all', to: '2026-09-16T23:31:00.000Z' }, liveKeysOf(d));
   assert.deepEqual(answer.rows, [{ category: 'cyber', model: 'claude-sonnet-5-5', requests: 2 }], 'the refusals of 21:10 and 23:45');
 });
 
@@ -252,7 +257,7 @@ test('the refusal categories answer counts a request filed under no pool under t
   const d = await import('./dist/api.js');
   // Two refusals of one hour, one of a request the router filed under no pool and one on the work pool.
   const refused = (poolId) => ({ at: '2026-09-16T21:10:00.000Z', attempts: [{ response: { refusalCategory: 'cyber', stopReason: 'refusal' } }], canonicalModel: 'claude-sonnet-5-5', fallbackDigest: null, kind: 'inference', poolId });
-  const answer = d.refusalCategoriesOf([refused(null), refused('work')], { from: '2026-09-16T21:00:00.000Z', groupBy: 'all', poolIds: ['-'], to: '2026-09-16T22:00:00.000Z' });
+  const answer = d.refusalCategoriesOf([refused(null), refused('work')], { from: '2026-09-16T21:00:00.000Z', groupBy: 'all', poolIds: ['-'], to: '2026-09-16T22:00:00.000Z' }, liveKeysOf(d));
   assert.deepEqual(answer.rows, [{ category: 'cyber', model: 'claude-sonnet-5-5', requests: 1 }], 'the refusal with no pool alone');
 });
 
@@ -265,13 +270,13 @@ test("a billed probe's dollars count with probes off", async () => {
   const seat = { ...template, cost: { cacheRead: 0.38, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0, webSearch: 0 }, costUsd: 0.4, funding: 'usage_based', probes: probes(2), requests: outcomes(2) };
   const plan = { ...template, cost: { cacheRead: 0.28, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0, webSearch: 0 }, costUsd: 0.3, funding: 'plan', probes: probes(3), requests: outcomes(3) };
   const query = { from: template.hour, groupBy: 'all', includeProbes: false, to: iso(Date.parse(template.hour) + HOUR) };
-  const [all] = d.breakdownOf([seat, plan], query);
+  const [all] = d.breakdownOf([seat, plan], query, liveKeysOf(d));
   // The seat's dollars and their split under both sums, as the route adds a billed probe whatever the flag, and no
   // request of either row.
   const split = { cacheRead: 0.38, cacheWrite: 0, cacheWrite1h: 0, cacheWrite5m: 0, input: 0, output: 0.02, thinking: 0, webSearch: 0 };
   assert.deepEqual(all && [all.costUsd, all.cost, all.billedUsd, all.billed, all.requests], [0.4, split, 0.4, split, 0]);
   // A group of plan probes alone leaves the answer, as the route drops one from a read that does not count probes.
-  assert.deepEqual(d.breakdownOf([plan], query), []);
+  assert.deepEqual(d.breakdownOf([plan], query, liveKeysOf(d)), []);
 });
 
 test("the mock counts a probe's cancel under the client's code as failed, as the route keeps the keepalive's own request", async () => {
@@ -279,7 +284,7 @@ test("the mock counts a probe's cancel under the client's code as failed, as the
   const template = d.ALL_ROLLUPS.find((r) => r.kind === 'probe');
   const requests = { client_gone: 1, incomplete: 0, ok: 0, overloaded: 0, rate_limited: 0, rejected: 0, router_shutdown: 0, undecodable: 0, upstream_error: 0 };
   const cut = { ...template, errors: { client_gone: 1 }, requests };
-  const [all] = d.breakdownOf([cut], { from: template.hour, groupBy: 'all', includeProbes: true, to: iso(Date.parse(template.hour) + HOUR) });
+  const [all] = d.breakdownOf([cut], { from: template.hour, groupBy: 'all', includeProbes: true, to: iso(Date.parse(template.hour) + HOUR) }, liveKeysOf(d));
   assert.deepEqual(all && [all.clientCanceled, all.failed, { ...all.errors }], [0, 1, { client_gone: 1 }]);
 });
 
@@ -292,7 +297,7 @@ test("the breakdown prices each row's cache tokens under its own client's tables
   const template = d.ALL_ROLLUPS.find((r) => r.kind === 'inference' && r.funding === 'plan' && r.client === 'claude-code/cli' && r.equivalent > 0);
   const tokens = { ...template.tokens, cacheRead: 1_000_000, cacheWrite1h: 0, cacheWrite5m: 100_000, output: 0, uncachedInput: 0 };
   const row = (client) => ({ ...template, client, tokens });
-  const groups = d.breakdownOf([row('claude-code/cli'), row('claude-code/sdk-cli')], { from: template.hour, groupBy: 'client', includeProbes: false, to: iso(Date.parse(template.hour) + HOUR) });
+  const groups = d.breakdownOf([row('claude-code/cli'), row('claude-code/sdk-cli')], { from: template.hour, groupBy: 'client', includeProbes: false, to: iso(Date.parse(template.hour) + HOUR) }, liveKeysOf(d));
   const cache = Object.fromEntries(groups.map((g) => [g.key, g.cacheEquivalent]));
   assert.ok(cache['claude-code/cli'] && cache['claude-code/sdk-cli'], `both clients price their cache tokens: ${JSON.stringify(cache)}`);
   assert.notDeepEqual(cache['claude-code/cli'], cache['claude-code/sdk-cli']);
@@ -326,7 +331,7 @@ test("the burn answer keeps an unregistered account's plan row in its share and 
     row('gone-billed', { costUsd: 0.4, funding: 'overage', tokens: tokens(1_000) }),
     row('gone-billed', { equivalent: 0 }),
   ];
-  const { points } = d.burnOf(rows, { from: hour, to: '2026-09-16T11:00:00.000Z' }, 'account', { accountIds: ['gone-plan', 'gone-failed', 'gone-unpriced', 'gone-billed'] });
+  const { points } = d.burnOf(rows, { from: hour, to: '2026-09-16T11:00:00.000Z' }, 'account', { accountIds: ['gone-plan', 'gone-failed', 'gone-unpriced', 'gone-billed'] }, liveKeysOf(d));
   const units = Object.fromEntries(points.map((p) => [p.group, p.unit]));
   const plan = points.find((p) => p.group === 'gone-plan');
   assert.deepEqual([units['gone-plan'], plan?.planUsd, plan?.usd], ['window_share', 0.25, 0], 'its plan row reads a window share with its dollars on the plan side');
@@ -2711,7 +2716,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
 
   test(`the default range's kept-warm saving nets a figure per pool, a saving where the pool keeps caches warm and a loss on one whose probes cost more than they saved, at ${at}`, async () => {
     const s = await story;
-    const groups = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'pool', includeProbes: false });
+    const groups = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'pool', includeProbes: false }, liveKeysOf(s.lib));
     const nets = groups.map((g) => ({ kept: g.keptWarm.tokens1h + g.keptWarm.tokens5m, net: g.savingUsd - g.probeCostUsd, pool: g.key }));
     assert.ok(nets.every((n) => Number.isFinite(n.net)), `every pool nets a figure: ${JSON.stringify(nets)}`);
     assert.ok(nets.some((n) => n.kept > 0 && n.net > 0), `a pool that keeps caches warm nets a saving: ${JSON.stringify(nets)}`);
@@ -4046,7 +4051,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
 
   test(`every reason the default range's totals count lists a request under it in the window its link writes, at ${at}`, async () => {
     const s = await story;
-    const [totals] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'all', includeProbes: false });
+    const [totals] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'all', includeProbes: false }, liveKeysOf(s.lib));
     const counted = Object.entries(totals.cacheMissReasons).filter(([, n]) => n > 0);
     assert.ok(counted.length > 1, 'the range counts several reasons');
     const filters = { accountIds: [], clientPattern: '', includeProbes: false, keyIds: [], models: [], poolIds: [], sessionId: null, userAgentPattern: '' };
@@ -4072,12 +4077,12 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const want = {};
       for (const r of rows) want[fold(r)] = (want[fold(r)] ?? 0) + 1;
       // A group of probe rows alone counts no request while probes are left out, as the route answers it.
-      const groups = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy, includeProbes: false }).filter((g) => g.requests > 0);
+      const groups = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy, includeProbes: false }, liveKeysOf(s.lib)).filter((g) => g.requests > 0);
       assert.deepEqual(Object.fromEntries(groups.map((g) => [g.key, g.requests]).sort()), Object.fromEntries(Object.entries(want).sort()), groupBy);
     }
     // A client classifier call takes no plan share, so its group's cost, cache, saving and split figures read zero,
     // its account's shares and the Pro-week figures alike.
-    const [free] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), accountIds: ['primary'], groupBy: 'classifier', includeProbes: false }).filter((g) => g.key === 'client');
+    const [free] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), accountIds: ['primary'], groupBy: 'classifier', includeProbes: false }, liveKeysOf(s.lib)).filter((g) => g.key === 'client');
     const figures = [free?.costEquivalent, free?.cacheEquivalent?.read, free?.cacheEquivalent?.write, free?.savingEquivalent, ...Object.values(free?.equivalentSplit ?? {}), ...Object.values(free?.costShares ?? {})];
     assert.ok(free?.requests === 2 && figures.every((v) => v === 0), `the client group reads ${JSON.stringify(free && { cacheEquivalent: free.cacheEquivalent, costEquivalent: free.costEquivalent, costShares: free.costShares, equivalentSplit: free.equivalentSplit, requests: free.requests, savingEquivalent: free.savingEquivalent })}`);
   });
@@ -4114,7 +4119,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.ok(closed.length > 0, 'the story holds a canceled request');
     for (const r of closed) assert.ok(['client_gone', 'router_shutdown'].includes(r.errorCode), `${r.id} names the code, not ${r.errorCode}`);
     const rows = s.asked(s.requests.filter((r) => r.kind !== 'probe' && startOfHour(Date.parse(r.at)) >= startOfHour(s.now - DAY)));
-    const [totals] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'all', includeProbes: false });
+    const [totals] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'all', includeProbes: false }, liveKeysOf(s.lib));
     const gone = rows.filter((r) => r.errorCode === 'client_gone').length;
     assert.ok(gone > 0, "the default range holds the client's cancel");
     assert.deepEqual([totals.clientCanceled, totals.errors.client_gone], [gone, undefined], 'the Client canceled column reads the story, and the Errors by code panel names no client_gone');
@@ -4131,7 +4136,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   test(`the default range's outcome totals add up to its request total, and that total to the rows it counts, at ${at}`, async () => {
     const s = await story;
     const rows = s.asked(s.requests.filter((r) => r.kind !== 'probe' && startOfHour(Date.parse(r.at)) >= startOfHour(s.now - DAY)));
-    const [totals] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'all', includeProbes: false });
+    const [totals] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'all', includeProbes: false }, liveKeysOf(s.lib));
     const outcomes = { clientCanceled: totals.clientCanceled, exhausted: totals.exhausted, failed: totals.failed, incomplete: totals.incomplete, rateLimited: totals.rateLimited, rejected: totals.rejected, succeeded: totals.succeeded };
     assert.equal(sum(Object.values(outcomes), (n) => n), totals.requests, `the outcomes ${JSON.stringify(outcomes)} against ${totals.requests} requests`);
     assert.equal(totals.requests, rows.length, 'each row counts once');
@@ -4154,7 +4159,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(s.requests.filter((r) => 'refusalCategory' in r || 'stopReason' in r).map((r) => r.id), [], 'the serving attempt alone carries the refusal');
     // Requests by outcome and the Traffic table's OK column count a refused answer as the request that succeeded.
     const rows = s.asked(s.requests.filter((r) => r.kind !== 'probe' && startOfHour(Date.parse(r.at)) >= startOfHour(s.now - DAY)));
-    const [totals] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'all', includeProbes: false });
+    const [totals] = s.lib.breakdownOf(s.allRollups, { ...defaultRange(s), groupBy: 'all', includeProbes: false }, liveKeysOf(s.lib));
     assert.ok(refused.some((r) => rows.includes(r)), 'the default range holds a refused answer');
     assert.equal(totals.succeeded, rows.filter((r) => r.outcome === 'succeeded').length, 'the OK count holds the refused answers');
     const range = { from: iso(Math.min(...s.requests.map((r) => Date.parse(r.at)))), groupBy: 'all', to: iso(s.now) };
@@ -4325,7 +4330,7 @@ test("the story's 14:00 hour counts desktop's token count as uncacheable and the
   // Three of desktop's answers in the hour read and wrote nothing: the subagent turn whose body marked no breakpoint
   // (req_69e30548-32e), which all's cache TTL policy marks, the token count (req_3b8e51f4-0a9) and the classifier call
   // that marked one (req_7c2e9f41-d03).
-  const [desktop] = s.lib.breakdownOf(s.allRollups, { from: '2026-09-16T14:00:00Z', groupBy: 'all', includeProbes: false, keyIds: ['desktop'], to: '2026-09-16T15:00:00Z' });
+  const [desktop] = s.lib.breakdownOf(s.allRollups, { from: '2026-09-16T14:00:00Z', groupBy: 'all', includeProbes: false, keyIds: ['desktop'], to: '2026-09-16T15:00:00Z' }, liveKeysOf(s.lib));
   assert.deepEqual(desktop && [desktop.uncached, desktop.uncacheable], [3, 1]);
 });
 

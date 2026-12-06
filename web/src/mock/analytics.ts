@@ -10,13 +10,12 @@ import { WASTED_PROBE_REASONS, emptyCacheMissReasons, emptyWastedProbeReasons } 
 import { anchorTier, equivalentIn, modelWeeks, pricedWindow, shareIn, tableAt, tierCapacity, type CostWindow, type Usage } from '@/lib/costs';
 import { addCounts, emptyCounts, groupInto } from '@/lib/counts';
 import { foldRequestClass, servingResponse } from '@/lib/dimensions';
-import { byteOrder, earlierHolderLabel, keyGenerationOf, keyLifetime, placementHit } from '@/lib/format';
+import { byteOrder, earlierHolderLabel, keyLifetime, placementHit } from '@/lib/format';
 import { mergeHistograms, quartet } from '@/lib/histogram';
 import { matchesPattern } from '@/lib/pattern';
 import { RESET_SLACK_MS, endOf } from '@/lib/quota';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
-import { keyById } from './pools';
 import { ZERO_OUTCOMES, ZERO_PROBES, bandAt, freedPart, requestsIn, sumEach, sumOf, sumSplit, tokensIn } from './requests';
 import { createRng } from './rng';
 import { round } from './round';
@@ -126,12 +125,6 @@ export interface HourlyRollup {
   wastedProbeReasons: Record<WastedProbeReason, number>;
   wastedProbeUsd: number;
 }
-
-/**
- * The story's standing keys by id with each one's generation, the folds' default for a reader of the story's rows
- * alone. A route hands the folds its registry's own map, which a key's delete or creation moves.
- */
-const LIVE_KEYS: ReadonlyMap<string, number> = new Map([...keyById.values()].map((k) => [k.id, keyGenerationOf(k)]));
 
 const GROUP_KEY: Record<AnalyticsGroupBy, (r: HourlyRollup, live: ReadonlyMap<string, number>) => string> = {
   account: (r) => r.accountId,
@@ -495,7 +488,7 @@ function groupsOf(rows: HourlyRollup[], q: AnalyticsQuery, live: ReadonlyMap<str
     .sort((a, b) => a.label.localeCompare(b.label) || (a.keyCreatedAt ?? 0) - (b.keyCreatedAt ?? 0) || a.key.localeCompare(b.key));
 }
 
-export function breakdownOf(rows: HourlyRollup[], q: AnalyticsQuery, live: ReadonlyMap<string, number> = LIVE_KEYS): AnalyticsGroup[] {
+export function breakdownOf(rows: HourlyRollup[], q: AnalyticsQuery, live: ReadonlyMap<string, number>): AnalyticsGroup[] {
   const { fromMs, toMs } = wholeHoursOf(q);
   return groupsOf(
     rows.filter((r) => inQuery(r, q, Date.parse(r.hour), fromMs, toMs, live)),
@@ -673,7 +666,7 @@ const BURN_SESSIONS = 20;
  */
 const burnGroupOf = (groupBy: BurnGroup, named: string[], live: ReadonlyMap<string, number>): ((r: HourlyRollup) => string) => (groupBy === 'session' ? (r) => r.sessionId : groupKeyOf(groupBy, named, live));
 
-export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, filters: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'poolIds' | 'userAgentGroups'> = {}, live: ReadonlyMap<string, number> = LIVE_KEYS): { bucketSeconds: number; points: BurnPoint[] } {
+export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, filters: Pick<AnalyticsQuery, 'accountIds' | 'keyIds' | 'poolIds' | 'userAgentGroups'> = {}, live: ReadonlyMap<string, number>): { bucketSeconds: number; points: BurnPoint[] } {
   const { bucketMs, slotOf, starts } = bucketsOf(range);
   const first = starts[0] ?? 0;
   const end = (starts[starts.length - 1] ?? 0) + bucketMs;
@@ -896,7 +889,7 @@ function passesRequestFilters(r: RequestLog, q: Pick<AnalyticsQuery, 'accountIds
  * hours the range touches and narrows them by the accounts, the keys, the pools, the models and the client and user
  * agent patterns here. It leaves the probes out too, and no probe places in the story.
  */
-export function placementsOf(requests: RequestLog[], q: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'from' | 'keyIds' | 'models' | 'poolIds' | 'to' | 'userAgents'>, live: ReadonlyMap<string, number> = LIVE_KEYS): PlacementRow[] {
+export function placementsOf(requests: RequestLog[], q: Pick<AnalyticsQuery, 'accountIds' | 'clients' | 'from' | 'keyIds' | 'models' | 'poolIds' | 'to' | 'userAgents'>, live: ReadonlyMap<string, number>): PlacementRow[] {
   const { fromMs, toMs } = wholeHoursOf(q);
   const byRung = new Map<string, Omit<PlacementRow, 'hitShare'>>();
   for (const r of requests) {
@@ -927,7 +920,7 @@ export function placementsOf(requests: RequestLog[], q: Pick<AnalyticsQuery, 'ac
  * and user agent patterns as `passesRequestFilters` reads them, and echoes the range as asked. The user agent groups
  * partition the rows and narrow nothing.
  */
-export function refusalCategoriesOf(requests: RequestLog[], q: AnalyticsQuery, live: ReadonlyMap<string, number> = LIVE_KEYS): RefusalCategoriesAnswer {
+export function refusalCategoriesOf(requests: RequestLog[], q: AnalyticsQuery, live: ReadonlyMap<string, number>): RefusalCategoriesAnswer {
   const fromMs = Date.parse(q.from);
   const toMs = Date.parse(q.to);
   const hours = wholeHoursOf(q);
