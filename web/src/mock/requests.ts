@@ -3389,7 +3389,8 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
     const migrations = retried && h.chance(0.5) && moved.length > 0 ? 1 : 0;
     const probeCostUsd = isProbe ? sumOf(list, (r) => r.costUsd) : 0;
     // A failed probe with no attempt never reached the upstream, which the ledger counts apart, and a refused request
-    // counts in no outcome there.
+    // counts in no outcome there. The mock's request row holds no attempt count, so its empty attempt list stands
+    // for the count of 0 that the router reads.
     const probes = isProbe ? { ok: okRows.length, failed: list.length - okRows.length, held: 0, skipped: h.int(0, 2), unsentFailed: list.filter((r) => r.status !== 200 && !r.refused && r.attempts.length === 0).length } : null;
     // The stream was seeded while a probe lane hour drew probes served by another account, so the hour still draws the
     // chance and the count, and drops both, which keeps every later draw in its place.
@@ -3729,8 +3730,9 @@ function historicalRollups(): HourlyRollup[] {
         const probeUsage: Usage = { input: 0, cacheRead: probes * h.int(30_000, 80_000), cacheWrite5m: 0, cacheWrite1h: 0, output: probes, ...NO_ANSWER_FACTS };
         const probeCost = costOf(model, probeUsage, false, t);
         const probeOutcomes: HourlyRollup['requests'] = { ...ZERO_OUTCOMES, ok: probes, upstream_error: failed };
-        // The stream was seeded with this hour's draws in this order: the histograms, `skipped`, the kept chance, then
-        // the push's own, so the histograms draw outside the push: a draw moved into it would move each later one.
+        // The stream's draws of this hour keep their order: the probes' count, the failed chance and the read's size
+        // above, then the histograms, `skipped`, the dropped chance and the push's own. The histograms draw outside the
+        // push, since a draw moved into it would move each later one.
         const histograms = { durationMs: histogramOf(sampled(h, probes, 600, 0.3)), outputTps: emptyHistogram(), ttfbMs: histogramOf(sampled(h, probes, 320, 0.3)), ttftMs: emptyHistogram() };
         const skipped = h.int(0, 2);
         // The stream was seeded while a probe hour drew a probe served by another account between `skipped` and the

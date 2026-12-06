@@ -2208,9 +2208,11 @@ export interface BurnFigures {
 /** A pin's move figures: a row's for its display pin, a line's for its own. */
 export interface MoveFigures {
   /** The cost a move of the pin pays as a warm pin, as a shedding round's pick compares it: 0 for a move whose
-   *  destination holds the whole rewrite and that drops no priced thinking. Null where nothing prices the move, as on
-   *  a model with no weight or on a pin with no prompt size, and for a pin that no round can move: one that holds
-   *  state on its account and one with no destination. */
+   *  destination holds the whole rewrite and that drops no priced thinking. Null where nothing prices the move, as for
+   *  a model with no weight, for a pin with no prompt size whose move drops no priced thinking and for a move that
+   *  drops priced thinking where the cost model's cache writes weigh nothing. Null too for a pin that no round can
+   *  move: one with no destination, one whose pool left the registry, one that holds account state and one that a
+   *  reservation's round marked, while each other account stands under its own reservation. */
   moveCost: number | null;
   /** The share of the dropped thinking as output on the window moveCost reads, which a cold pin's move pays. Null
    *  where moveDropSize is. */
@@ -2325,11 +2327,13 @@ export interface SessionAgentFacts {
 }
 
 /**
- * On a row with no pin, `burnAt`, `moveCost` and `moveSize` read null. `moveCost` reads null too on a pin that holds
- * state on its account and on a pin with no destination, since no round moves either, and on a move that nothing
- * prices, as on a model with no weight or on a pin with no prompt size. A `moveCost` of 0 is a move whose destination
- * holds the whole rewrite and that drops no priced thinking. The row's `moveSize` is the rewrite at the pin's
- * destination plus the dropped thinking at the output's weight.
+ * On a row with no pin, `burnAt`, `moveCost` and `moveSize` read null. `moveCost` reads null too on a move that
+ * nothing prices, as for a model with no weight, for a pin with no prompt size whose move drops no priced thinking
+ * and for a move that drops priced thinking where the cost model's cache writes weigh nothing. It also reads null on
+ * a pin that no round can move: one with no destination, one whose pool left the registry, one that holds account
+ * state and one that a reservation's round marked, while each other account stands under its own reservation. A
+ * `moveCost` of 0 is a move whose destination holds the whole rewrite and that drops no priced thinking. The row's
+ * `moveSize` is the rewrite at the pin's destination plus the dropped thinking at the output's weight.
  */
 export interface Session extends BurnFigures, MoveFigures {
   /** Whether the pin holds state on its account, such as a file, a container or a skill, so that the router keeps it
@@ -2469,8 +2473,13 @@ export type GuardVerdict = (typeof GUARD_VERDICT_VALUES)[number];
 /** One row per agent that has sent a real request: its recipe's state and cause, its lifecycle and its probes. */
 export interface KeepaliveRecipe {
   /**
-   * The recipe's holder, the account its probes run on: the account the agent is pinned to, except behind `pin_moved`,
-   * where it keeps the account the pin left until the agent's next request arms the recipe.
+   * The recipe's holder, the account its probes run on: the account the agent is pinned to. Under `pin_moved` it
+   * still names the account the recipe was last answered on, whatever the pin names now. It is null while the
+   * recipe names no such account: from the agent's first request until a selection of one of its requests reaches
+   * the engine, and again on a record restored from before agents carried an incarnation, until the selection of a
+   * request that completes. A request that fails or is canceled behind its selection puts back the recipe that its
+   * arrival set aside, with the null, and sends no probe. A line that no selection reached, as one whose first
+   * request was refused at its arrival or ended ahead of its selection, keeps null.
    */
   accountId: string | null;
   agentId: string;

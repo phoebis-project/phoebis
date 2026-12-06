@@ -1651,7 +1651,7 @@ const DROPPED_THINKING_BLURB = 'From the thinking-binding beta: requests whose a
  * One bar per key of the blocks the answers dropped, largest first, a key under an account reason in the fault ink,
  * then the moved requests and the requests with nothing dropped as plain lines, since the Requests filter lists keys
  * alone. A share reads of the answers that reported their blocks, and only where `covered` holds: the instant that the
- * series answers decides it for a range of the route, since the requests of an earlier hour stand outside that base,
+ * series answers decides it for a range of the route, since some requests of an earlier hour stand outside that base,
  * and the buckets decide it under a session view.
  */
 function DroppedThinkingBars({ covered, link, plainLinks, totals }: { covered: boolean; link: ReasonLink; plainLinks: boolean; totals: AnalyticsGroup }) {

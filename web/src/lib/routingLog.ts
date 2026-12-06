@@ -2406,12 +2406,16 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
       // A stored event carries no limit and keeps the words it read.
       const under = limit === null ? 'under the ceiling' : `under ${lineWords(limit)}`;
       pin();
-      // A mark heals when the account's projection reads under its line again on the window that fired. Under the
-      // slow-down it heals when its stretch reads at or under the threshold, or once the window's reset, or the
-      // account's end where it comes first, lies nearer than the threshold, with the stretch it read over the
-      // threshold. The record carries no member for the kind of heal, so the words tell the two apart by the router's
-      // own test of the stretch against the threshold. The threshold is the detail's own, since the pool's setting may
-      // have moved since.
+      // A mark heals when the account's projection on the window that fired reads at or under its line again, and
+      // the record carries that projection and the line. A five-hour mark on a pool that slows its pins heals by its
+      // stretch instead: when the stretch reads at or under the threshold, or once the window's reset, or the
+      // account's end where it comes first, lies no farther off than the threshold, with the stretch it read over the
+      // threshold. With the stretch over the threshold and that instant farther off, it heals when the stretch test's
+      // projection reads at or under the window's ceiling, and the record carries that projection and the ceiling as
+      // its line. A heal on a window that no test reads any more carries no figure and keeps the reason's word. The
+      // record carries no member for the kind of heal, so the words tell the stretch's two heals apart by the
+      // router's own test of the stretch against the threshold. The threshold is the detail's own, since the pool's
+      // setting may have moved since.
       const healed =
         stretch !== null && threshold !== null
           ? stretch > threshold

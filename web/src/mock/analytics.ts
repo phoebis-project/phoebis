@@ -1095,8 +1095,9 @@ function dropSource(drop: EventSeed, window: string, utilization: number, events
   return (drop.detail as DropDetail).pair_changed ? 'plan_changed' : 'claim';
 }
 
-/** One window's rows in the route's order: the weeks newest first, a week being the rows of one reset by the router's
- *  test (`same_reset`), and a week's rows by their observation, newest first. */
+/** One window's rows in the route's order: the weeks newest first, and a week's rows by their observation, newest
+ *  first. A week starts at its newest reset and takes each row whose reset lies within `RESET_SLACK_MS` of that
+ *  first row, as the router's test of one reset does (`same_reset`). */
 function weekOrder(rows: readonly AllowanceReset[]): AllowanceReset[] {
   const weeks: AllowanceReset[][] = [];
   for (const row of [...rows].sort((x, y) => Date.parse(y.resetAt) - Date.parse(x.resetAt))) {
