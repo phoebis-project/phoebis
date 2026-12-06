@@ -402,15 +402,10 @@ impl<'a> TopLevelMembers<'a> {
         number_at(&self.raw_value(name)?.1)
     }
 
+    /// `reachable_stamp` of the billing line at `text`, the span of the string at `system[0].text`.
     /// The stamp the body carries as the relay reads it: the raw walk's stamp, `Unreadable` where that stamp is not
     /// `None` while the decoded line reads as no stamp (`reads_as_a_stamp`), since the server reads no stamp where a
-    /// restamp would write one. A stamp only the decoded walk reaches, and a first field that the two place
-    /// differently, answer as the raw walk reads the line, so refusing them is `checked_stamp`'s.
-    pub fn reachable_stamp(&self) -> Stamp {
-        self.reachable_stamp_at(self.string_member_span(&LINE_PATH))
-    }
-
-    /// `reachable_stamp` of the billing line at `text`, the span of the string at `system[0].text`.
+    /// restamp would write one.
     fn reachable_stamp_at(&self, text: Option<(usize, usize)>) -> Stamp {
         let stamp = stamp_in(self.body, text);
         match text {
@@ -2189,14 +2184,16 @@ mod tests {
             0,
             "the decoded line holds none"
         );
+        let members = TopLevelMembers::read(&swallowed);
         assert!(matches!(
-            TopLevelMembers::read(&swallowed).reachable_stamp(),
+            members.reachable_stamp_at(members.string_member_span(&LINE_PATH)),
             Stamp::Unreadable
         ));
 
         let plain = body("x-anthropic-billing-header: cc_version=2.1.220.test; cch=01234;");
+        let members = TopLevelMembers::read(&plain);
         assert!(matches!(
-            TopLevelMembers::read(&plain).reachable_stamp(),
+            members.reachable_stamp_at(members.string_member_span(&LINE_PATH)),
             Stamp::Hash(_)
         ));
     }
