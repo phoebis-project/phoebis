@@ -200,6 +200,15 @@ impl Session {
         self.attended || self.restored_until.is_some_and(|until| now < until)
     }
 
+    /// The state the views read for `agent` at `now`: a busy agent of a session whose lease ran out reads `Unknown`,
+    /// since nothing reports its state any more.
+    pub(crate) fn reported_state(&self, agent: &Agent, now: i64) -> AgentState {
+        match agent.state {
+            AgentState::Busy if !self.attended_at(now) => AgentState::Unknown,
+            state => state,
+        }
+    }
+
     /// Holds a slot of `max_sessions`: it took its slots and has not ended.
     pub(crate) fn holds_slot(&self) -> bool {
         !self.ended && self.slotted

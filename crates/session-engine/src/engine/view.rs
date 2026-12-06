@@ -29,11 +29,10 @@ pub enum Lifecycle {
 }
 
 impl Lifecycle {
-    /// The agent's word, read off its state and its reason together, so every view words one record alike. A busy
-    /// agent of a session whose lease ran out (`silent`) reads `Unknown`, since nothing reports its state any more.
-    fn of(agent: &Agent, warming: &AgentWarming, silent: bool) -> Lifecycle {
-        match agent.state {
-            AgentState::Busy if silent => Lifecycle::Unknown,
+    /// The agent's word, read off its state as `Session::reported_state` answers it and its reason together, so every
+    /// view words one record alike.
+    fn of(state: AgentState, warming: &AgentWarming) -> Lifecycle {
+        match state {
             AgentState::Busy if warming.reason == Reason::AwaitingRequest => Lifecycle::Registered,
             AgentState::Busy => Lifecycle::Busy,
             AgentState::Idle => Lifecycle::Idle,
@@ -105,7 +104,7 @@ pub struct SessionView {
 fn recipe_of(
     agent: &Agent,
     warming: &AgentWarming,
-    silent: bool,
+    state: AgentState,
     key_id: &str,
     session_id: &str,
     now: i64,
@@ -115,7 +114,7 @@ fn recipe_of(
     RecipeView {
         account_id: warming.account_id().map(str::to_owned),
         agent_id: agent.id.clone(),
-        agent_state: Lifecycle::of(agent, warming, silent),
+        agent_state: Lifecycle::of(state, warming),
         cause: warming.reason,
         credited_today,
         deadline,
@@ -156,7 +155,7 @@ impl Engine {
                     .iter()
                     .map(|(id, a)| {
                         let warming = inner.warming.held(key, id);
-                        (id.clone(), Lifecycle::of(a, warming, !s.attended_at(now)))
+                        (id.clone(), Lifecycle::of(s.reported_state(a, now), warming))
                     })
                     .collect(),
                 presence_age_seconds: s.presence_age_seconds(now),
@@ -175,10 +174,10 @@ impl Engine {
         inner
             .warming
             .with_agents(&inner.sessions)
-            .filter(|(_, _, warming)| warming.last_real_at.is_some())
-            .map(|(key, a, warming)| {
-                let silent = !inner.sessions.entries[key].attended_at(now);
-                recipe_of(a, warming, silent, &key.0, &key.1, now)
+            .filter(|(_, _, _, warming)| warming.last_real_at.is_some())
+            .map(|(key, session, a, warming)| {
+                let state = session.reported_state(a, now);
+                recipe_of(a, warming, state, &key.0, &key.1, now)
             })
             .collect()
     }

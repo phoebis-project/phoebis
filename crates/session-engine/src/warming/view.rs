@@ -196,10 +196,7 @@ impl WarmingState {
                     .keys()
                     .filter_map(|id| warming_of(id).next_probe_at())
                     .min(),
-                state: summary.map(|(agent, _)| match agent.state {
-                    AgentState::Busy if !session.attended_at(now) => SummaryState::Unknown,
-                    state => state.into(),
-                }),
+                state: summary.map(|(agent, _)| session.reported_state(agent, now).into()),
             }
         } else {
             KeepaliveSummary {
@@ -212,16 +209,16 @@ impl WarmingState {
         }
     }
 
-    /// Every agent the session engine holds, with its session's key and its warming record: the one walk that the
-    /// recipes route and the agent gauge read, so the two views visit the same agents.
+    /// Every agent the session engine holds, with its session's key, its session and its warming record: the one walk
+    /// that the recipes route and the agent gauge read, so the two views visit the same agents.
     pub(crate) fn with_agents<'a>(
         &'a self,
         sessions: &'a SessionsState,
-    ) -> impl Iterator<Item = (&'a SessionKey, &'a Agent, &'a AgentWarming)> + 'a {
+    ) -> impl Iterator<Item = (&'a SessionKey, &'a Session, &'a Agent, &'a AgentWarming)> + 'a {
         sessions.entries.iter().flat_map(move |(key, s)| {
             s.agents
                 .iter()
-                .map(move |(id, a)| (key, a, self.held(key, id)))
+                .map(move |(id, a)| (key, s, a, self.held(key, id)))
         })
     }
 
@@ -229,12 +226,11 @@ impl WarmingState {
     /// idle ones, and a busy agent of a session whose lease ran out in none, since nothing reports its state any more.
     pub(crate) fn agent_counts(&self, sessions: &SessionsState, now: i64) -> AgentCounts {
         let mut counts = AgentCounts::default();
-        for (key, agent, _) in self
+        for (_, session, agent, _) in self
             .with_agents(sessions)
-            .filter(|(_, _, warming)| warming.holds_recipe())
+            .filter(|(_, _, _, warming)| warming.holds_recipe())
         {
-            match agent.state {
-                AgentState::Busy if !sessions.entries[key].attended_at(now) => {}
+            match session.reported_state(agent, now) {
                 AgentState::Busy => counts.busy += 1,
                 AgentState::Idle => counts.idle += 1,
                 AgentState::Parked => counts.parked += 1,

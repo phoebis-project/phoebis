@@ -256,25 +256,24 @@ pub fn make_recipe(
 /// one with a known TTL. The markers are the ones the relay's TTL rewrite edits, so a recipe's TTL and the rewrite read
 /// one set of positions.
 fn marker_ttls(root: &Value) -> Option<i64> {
-    let mut shortest = 0i64;
     let markers = root
         .as_object()
         .map(phoebis_relay::schema_cache_controls)
         .unwrap_or_default();
-    for marker in markers {
-        if marker.get("type").and_then(Value::as_str) != Some("ephemeral") {
-            return None;
-        }
-        let this = match marker.get("ttl").and_then(Value::as_str).unwrap_or("") {
-            "" | "5m" => FIVE_MINUTES_MS,
-            "1h" => ONE_HOUR_MS,
-            _ => return None,
-        };
-        if shortest == 0 || this < shortest {
-            shortest = this;
-        }
-    }
-    Some(shortest)
+    let ttls = markers
+        .into_iter()
+        .map(|marker| {
+            if marker.get("type").and_then(Value::as_str) != Some("ephemeral") {
+                return None;
+            }
+            match marker.get("ttl").and_then(Value::as_str).unwrap_or("") {
+                "" | "5m" => Some(FIVE_MINUTES_MS),
+                "1h" => Some(ONE_HOUR_MS),
+                _ => None,
+            }
+        })
+        .collect::<Option<Vec<i64>>>()?;
+    Some(ttls.into_iter().min().unwrap_or(0))
 }
 
 #[cfg(test)]
