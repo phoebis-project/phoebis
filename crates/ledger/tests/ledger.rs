@@ -946,6 +946,62 @@ fn an_advisor_iteration_of_another_model_is_booked_under_the_advisors_model_and_
     );
 }
 
+/// One attempt of Sonnet 5 carries four advisor turns: two of Fable 5.2 under its threshold, one of Sonnet 5 and one of
+/// Fable 5.2 past the threshold. The two short Fable turns sum into one row: 2 and 13 input tokens, 5 and 19 cache
+/// reads, 7 and 23 tokens of 5-minute writes, 11 and 29 tokens of 1-hour writes and 3 and 17 output tokens. The long
+/// Fable turn keeps a row of its own, and the Sonnet turn joins the attempt's row, which holds the request.
+#[test]
+fn an_attempts_advisor_turns_sum_into_one_row_per_model_and_band() {
+    let (db, _dir) = common::temp_ledger();
+    let at = phoebis_ledger::test_tables::JANUARY_2026;
+    let turn = |place: u32, canonical_model: &str, counts: [u64; 5]| IterationRecord {
+        place,
+        canonical_model: canonical_model.into(),
+        input_tokens: counts[0],
+        cache_read_tokens: counts[1],
+        cache_write_5m_tokens: counts[2],
+        cache_write_1h_tokens: counts[3],
+        output_tokens: counts[4],
+    };
+    let attempt = AttemptRecord {
+        iterations: vec![
+            turn(1, "claude-fable-5-2", [2, 5, 7, 11, 3]),
+            turn(2, "claude-fable-5-2", [13, 19, 23, 29, 17]),
+            turn(3, "claude-sonnet-5", [31, 41, 43, 47, 37]),
+            IterationRecord {
+                place: 4,
+                ..advisor_turn()
+            },
+        ],
+        ..answered("r1", 1, "a", at, 100)
+    };
+    db.insert_request_at(
+        &session_request("r1", "s", at),
+        &[attempt],
+        None,
+        &advisor_prices(),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            rows_of_model(&db, "claude-fable-5-2"),
+            rows_of_model(&db, "claude-sonnet-5")
+        ),
+        (
+            vec![
+                (
+                    "long".to_string(),
+                    0,
+                    0,
+                    [2_000, 10_000, 1_000, 1_000, 4_000]
+                ),
+                ("standard".to_string(), 0, 0, [15, 24, 30, 40, 20])
+            ],
+            vec![("standard".to_string(), 1, 1, [131, 41, 43, 47, 37])]
+        )
+    );
+}
+
 /// An advisor's turn of an upstream answer reaches the rollups under the advisor model's canonical id: the answer
 /// spells the advisor's model in capitals, and the hour holds the turn's counts under the lowercase id alone.
 #[tokio::test]

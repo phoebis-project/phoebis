@@ -167,10 +167,16 @@ pub(crate) fn fold_user_agent_of(raw: Option<&str>) -> String {
     raw.map_or_else(|| UNATTRIBUTED.into(), fold_user_agent)
 }
 
-/// A class, classifier or client as the hour key folds it, `none` where the value is absent. Every reader that matches
-/// the key folds through this one rule.
-pub(crate) fn fold_identifier_of(raw: Option<&str>, none: &str) -> String {
-    raw.map_or_else(|| none.into(), fold_identifier)
+/// A client as the hour key folds it, `UNATTRIBUTED` where none was sent. Every reader that matches the key folds
+/// through this one rule.
+pub(crate) fn fold_client_of(raw: Option<&str>) -> String {
+    raw.map_or_else(|| UNATTRIBUTED.into(), fold_identifier)
+}
+
+/// A request class or a classifier as the hour key folds it, `NO_CLASS` where the value is absent. Every reader that
+/// matches the key folds through this one rule.
+pub(crate) fn fold_class_of(raw: Option<&str>) -> String {
+    raw.map_or_else(|| NO_CLASS.into(), fold_identifier)
 }
 
 /// How far past its announcement a cooldown is booked. The deadline is the upstream's to set, and the
@@ -650,72 +656,42 @@ fn subtract_counts(into: &mut BTreeMap<String, u64>, from: &BTreeMap<String, u64
 /// The shortest span from the first content to the end that records a tokens-per-second sample.
 pub const THROUGHPUT_FLOOR_MS: u64 = 500;
 
-/// A fold rule, named by `as_str` in its `meta` row's key and in a rules cursor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FoldRule {
-    /// A short read past its entry's lifetime counts as an expiry between turns under each miss reason that does not
-    /// end in `_changed`. A fold without the rule counts it under no reason and the relay's own words alone.
-    ExpiryReason,
-    /// An expiry between turns needs a cache marker on the body and an entry past its lifetime, and the expiries of the
-    /// agents that were not released count under `EXPIRED_BETWEEN_TURNS_UNRELEASED` too.
-    ExpiryRelease,
-    /// A request whose serving attempt read `HIT_SHARE_PERCENT` percent or more of its prompt from the cache counts
-    /// under its miss reason's `<reason>/hit` key too.
-    HitSplit,
-    /// The three millisecond samples leave out the request's slow-down wait.
-    SlowDownHold,
-    /// A tokens-per-second sample needs a span of at least `THROUGHPUT_FLOOR_MS`.
-    ThroughputFloor,
-    /// A tokens-per-second sample needs an output above zero.
-    ThroughputOutput,
-    /// A request whose serving attempt's answer carried the dropped-blocks member counts under
-    /// `TRANSFORMATIONS_REPORTED`.
-    TransformationsReported,
-    /// A sample past 100,000 files in its own bucket of the 84 rather than in bucket 63.
-    WideEdges,
-}
-
-impl FoldRule {
-    pub(crate) const EVERY: [FoldRule; 8] = [
-        FoldRule::ExpiryReason,
-        FoldRule::ExpiryRelease,
-        FoldRule::HitSplit,
-        FoldRule::SlowDownHold,
-        FoldRule::ThroughputFloor,
-        FoldRule::ThroughputOutput,
-        FoldRule::TransformationsReported,
-        FoldRule::WideEdges,
-    ];
-
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            FoldRule::ExpiryReason => "expiry_reason",
-            FoldRule::ExpiryRelease => "expiry_release",
-            FoldRule::HitSplit => "hit_split",
-            FoldRule::SlowDownHold => "slow_down_hold",
-            FoldRule::ThroughputFloor => "throughput_floor",
-            FoldRule::ThroughputOutput => "throughput_output",
-            FoldRule::TransformationsReported => "transformations_reported",
-            FoldRule::WideEdges => "wide_edges",
-        }
-    }
-
-    /// The rule a stored name carries, `None` for a name this build holds no rule for.
-    pub(crate) fn parse(name: &str) -> Option<FoldRule> {
-        FoldRule::EVERY
-            .into_iter()
-            .find(|rule| rule.as_str() == name)
+phoebis_store::text_enum! {
+    plain
+    /// A fold rule, named by `as_str` in its `meta` row's key and in a rules cursor.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum FoldRule {
+        /// A short read past its entry's lifetime counts as an expiry between turns under each miss reason that does
+        /// not end in `_changed`. A fold without the rule counts it under no reason and the relay's own words alone.
+        ExpiryReason => "expiry_reason",
+        /// An expiry between turns needs a cache marker on the body and an entry past its lifetime, and the expiries of
+        /// the agents that were not released count under `EXPIRED_BETWEEN_TURNS_UNRELEASED` too.
+        ExpiryRelease => "expiry_release",
+        /// A request whose serving attempt read `HIT_SHARE_PERCENT` percent or more of its prompt from the cache counts
+        /// under its miss reason's `<reason>/hit` key too.
+        HitSplit => "hit_split",
+        /// The three millisecond samples leave out the request's slow-down wait.
+        SlowDownHold => "slow_down_hold",
+        /// A tokens-per-second sample needs a span of at least `THROUGHPUT_FLOOR_MS`.
+        ThroughputFloor => "throughput_floor",
+        /// A tokens-per-second sample needs an output above zero.
+        ThroughputOutput => "throughput_output",
+        /// A request whose serving attempt's answer carried the dropped-blocks member counts under
+        /// `TRANSFORMATIONS_REPORTED`.
+        TransformationsReported => "transformations_reported",
+        /// A sample past 100,000 files in its own bucket of the 84 rather than in bucket 63.
+        WideEdges => "wide_edges",
     }
 }
 
-/// The fold rules a request's deltas are computed under, one bit per rule at the rule's discriminant, so `ALL` holds
-/// each rule only while `FoldRule::EVERY` lists every variant. The landing applies `FoldRules::ALL`, and the re-fold
-/// pass computes a stored request's old deltas under the rules it was folded under.
+/// The fold rules a request's deltas are computed under, one bit per rule at the rule's discriminant. The landing
+/// applies `FoldRules::ALL`, and the re-fold pass computes a stored request's old deltas under the rules it was folded
+/// under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FoldRules(u16);
 
 impl FoldRules {
-    pub(crate) const ALL: FoldRules = FoldRules((1 << FoldRule::EVERY.len()) - 1);
+    pub(crate) const ALL: FoldRules = FoldRules((1 << FoldRule::ALL.len()) - 1);
 
     fn has(self, rule: FoldRule) -> bool {
         self.0 & (1 << rule as u16) != 0
@@ -735,9 +711,9 @@ impl FoldRules {
 /// its speed, its funding). A request with no attempt with usage files one delta under `STANDARD_BAND` keyed by the
 /// serving attempt's speed and funding. The tier is the serving attempt's on every delta, so a fast retry beside a
 /// standard answer prices at the fast cells and a standard one at the standard cells. Each advisor turn of an attempt
-/// adds a delta of its own under the turn's model, at the band of the turn's own prompt and the speed of the attempt
-/// that carries it, with the serving attempt's funding, holding the turn's five counts and no request, attempt or
-/// outcome. The samples follow every fold rule, as the landing folds them.
+/// adds its five counts, and no request, attempt or outcome, to the delta of its own model and cells: the turn's model,
+/// the band of the turn's own prompt, the speed of the attempt that carries it and the serving attempt's funding. The
+/// samples follow every fold rule, as the landing folds them.
 pub fn deltas_of(
     request: &RequestRecord,
     attempts: &[AttemptRecord],
@@ -772,14 +748,14 @@ pub(crate) fn deltas_under(
         &request.canonical_model,
         &request.kind,
         &fold_user_agent_of(request.user_agent.as_deref()),
-        &fold_identifier_of(request.client.as_deref(), UNATTRIBUTED),
+        &fold_client_of(request.client.as_deref()),
         fold_effort(request.effort.as_deref()),
-        &fold_identifier_of(request.request_class.as_deref(), NO_CLASS),
+        &fold_class_of(request.request_class.as_deref()),
         STANDARD_SPEED,
         PLAN_FUNDING,
         STANDARD_BAND,
         last.and_then(|a| a.tier.as_deref()).unwrap_or(UNATTRIBUTED),
-        &fold_identifier_of(request.classifier.as_deref(), NO_CLASS),
+        &fold_class_of(request.classifier.as_deref()),
     );
     let mut deltas: Vec<RollupRow> = Vec::new();
     // Every answered attempt adds its own counts at the cells its own prompt, speed and funding selected, so the row
@@ -788,6 +764,7 @@ pub(crate) fn deltas_under(
         let d = delta_for(
             &mut deltas,
             &base,
+            model,
             band_of(a),
             answered_speed(a.speed.as_deref()),
             funding_word(Some(a)),
@@ -808,6 +785,7 @@ pub(crate) fn deltas_under(
     let d = delta_for(
         &mut deltas,
         &base,
+        model,
         last.filter(|a| a.has_usage())
             .map_or(STANDARD_BAND, band_of),
         fold_speed(last, request.requested_speed.as_deref()),
@@ -959,26 +937,24 @@ pub(crate) fn deltas_under(
             count_one(&mut d.errors, code);
         }
     }
-    // Pushed behind every lookup of `delta_for`, which matches a delta by its band, speed and funding and would take an
-    // advisor's delta for one of the request's own model.
     for a in attempts {
         for iteration in &a.iterations {
             let usage = iteration.usage();
-            deltas.push(RollupRow {
-                canonical_model: iteration.canonical_model.clone(),
-                speed: answered_speed(a.speed.as_deref()).into(),
-                funding: funding_word(last).into(),
-                band: table
+            let d = delta_for(
+                &mut deltas,
+                &base,
+                &iteration.canonical_model,
+                table
                     .band_of(&iteration.canonical_model, usage.prompt_tokens())
-                    .as_str()
-                    .into(),
-                input_tokens: usage.input,
-                cache_read_tokens: usage.cache_read,
-                cache_write_5m_tokens: usage.write_5m,
-                cache_write_1h_tokens: usage.write_1h,
-                output_tokens: usage.output,
-                ..base.clone()
-            });
+                    .as_str(),
+                answered_speed(a.speed.as_deref()),
+                funding_word(last),
+            );
+            d.input_tokens += usage.input;
+            d.cache_read_tokens += usage.cache_read;
+            d.cache_write_5m_tokens += usage.write_5m;
+            d.cache_write_1h_tokens += usage.write_1h;
+            d.output_tokens += usage.output;
         }
     }
     deltas
@@ -1024,21 +1000,23 @@ fn expired_between_turns(
             || (request.cache_marker == Some(true) && serving.entry_expired == Some(true)))
 }
 
-/// The delta of `deltas` at `band`, `speed` and `funding`, pushed as `base` at those cells where none is yet.
+/// The delta of `deltas` of `model` at `band`, `speed` and `funding`, pushed as `base` under that model and those cells
+/// where none is yet.
 fn delta_for<'d>(
     deltas: &'d mut Vec<RollupRow>,
     base: &RollupRow,
+    model: &str,
     band: &str,
     speed: &str,
     funding: &str,
 ) -> &'d mut RollupRow {
-    let index = match deltas
-        .iter()
-        .position(|d| d.band == band && d.speed == speed && d.funding == funding)
-    {
+    let index = match deltas.iter().position(|d| {
+        d.canonical_model == model && d.band == band && d.speed == speed && d.funding == funding
+    }) {
         Some(index) => index,
         None => {
             deltas.push(RollupRow {
+                canonical_model: model.into(),
                 band: band.into(),
                 speed: speed.into(),
                 funding: funding.into(),
@@ -1426,12 +1404,9 @@ pub fn fold_keepalive(tx: &Transaction<'_>, delta: &KeepaliveDelta) -> Result<()
         &fold_user_agent_of(delta.user_agent.as_deref()),
         // Folded as `deltas_of` folds the request row's, so a delta lands on the label its request's row keys, and an
         // empty client, a default-built delta's, where an unlabeled request does.
-        &fold_identifier_of(
-            (!delta.client.is_empty()).then_some(delta.client.as_str()),
-            UNATTRIBUTED,
-        ),
+        &fold_client_of((!delta.client.is_empty()).then_some(delta.client.as_str())),
         fold_effort(delta.effort.as_deref()),
-        &fold_identifier_of(delta.request_class.as_deref(), NO_CLASS),
+        &fold_class_of(delta.request_class.as_deref()),
         delta.speed.as_str(),
         // A credit files beside its probe's request row, under the tier the router prices by as that row does (none
         // for a free organization or a usage-based seat), and in the order `funding_of` reads an attempt: `billed` on
@@ -1680,44 +1655,34 @@ fn window_settings(lead: &[&'static str], windows: &BTreeSet<&str>) -> Vec<&'sta
     names
 }
 
-/// The kind of a condition the fold writes, stored as its `as_str` word.
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
-pub enum RoutingKind {
-    /// An account that read a window spent within the hour after a move landed on it.
-    DestinationSpent,
-    /// An account where the newest reconciled window of any kind reads off its priced share.
-    MeterDrift,
-    /// A pool whose shedding round marked nothing for want of a destination with runway.
-    ShedNoRunway,
-    /// An account whose requests the slow-down held past twice its pool's stretch threshold in a day, at least an hour.
-    SlowedLong,
-    /// An account that read a window spent.
-    WallReached,
+phoebis_store::text_enum! {
+    plain
+    /// The kind of a condition the fold writes, stored as its `as_str` word.
+    #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
+    pub enum RoutingKind {
+        /// An account that read a window spent within the hour after a move landed on it.
+        DestinationSpent => "destination_spent",
+        /// An account where the newest reconciled window of any kind reads off its priced share.
+        MeterDrift => "meter_drift",
+        /// A pool whose shedding round marked nothing for want of a destination with runway.
+        ShedNoRunway => "shed_no_runway",
+        /// An account whose requests the slow-down held past twice its pool's stretch threshold in a day, at least an
+        /// hour.
+        SlowedLong => "slowed_long",
+        /// An account that read a window spent.
+        WallReached => "wall_reached",
+    }
 }
 
 impl RoutingKind {
-    const EVERY: [RoutingKind; 5] = [
-        RoutingKind::DestinationSpent,
-        RoutingKind::MeterDrift,
-        RoutingKind::ShedNoRunway,
-        RoutingKind::SlowedLong,
-        RoutingKind::WallReached,
-    ];
-
-    /// The kind a stored word names, `None` for a word no kind writes.
-    pub fn parse(word: &str) -> Option<RoutingKind> {
-        RoutingKind::EVERY
-            .into_iter()
-            .find(|kind| kind.as_str() == word)
-    }
-
-    pub const fn as_str(self) -> &'static str {
+    /// The `subject_kind` that a condition of this kind is stored under.
+    pub const fn subject_kind(self) -> &'static str {
         match self {
-            RoutingKind::DestinationSpent => "destination_spent",
-            RoutingKind::MeterDrift => "meter_drift",
-            RoutingKind::ShedNoRunway => "shed_no_runway",
-            RoutingKind::SlowedLong => "slowed_long",
-            RoutingKind::WallReached => "wall_reached",
+            RoutingKind::ShedNoRunway => "pool",
+            RoutingKind::DestinationSpent
+            | RoutingKind::MeterDrift
+            | RoutingKind::SlowedLong
+            | RoutingKind::WallReached => "account",
         }
     }
 }
@@ -1801,7 +1766,7 @@ pub fn fold_tick(
 
 /// The conditions of one fold by kind and subject, as `read_routing_conditions` answers them and
 /// `write_routing_conditions` writes them.
-type Conditions = BTreeMap<(RoutingKind, &'static str, String), Held>;
+type Conditions = BTreeMap<(RoutingKind, String), Held>;
 
 /// The five routing conditions at `now` that `write_routing_conditions` writes, answered from reads alone: the trailing
 /// 24 hours of events, the slow-down spans standing at the day's cutoff, the hourly rollups' held time, the newest
@@ -1930,7 +1895,7 @@ fn read_routing_conditions(
     }
     for (pool, (since, count, accounts)) in rounds {
         held.insert(
-            (RoutingKind::ShedNoRunway, "pool", pool.to_string()),
+            (RoutingKind::ShedNoRunway, pool.to_string()),
             Held {
                 pool_id: Some(pool.to_string()),
                 since,
@@ -1988,11 +1953,7 @@ fn read_routing_conditions(
     }
     for (account, (since, count, fits, windows)) in moves {
         held.insert(
-            (
-                RoutingKind::DestinationSpent,
-                "account",
-                account.to_string(),
-            ),
+            (RoutingKind::DestinationSpent, account.to_string()),
             Held {
                 pool_id: None,
                 since,
@@ -2037,7 +1998,7 @@ fn read_routing_conditions(
             .filter(|round| matches!(round["trigger"].as_str(), None | Some("projection")))
             .and_then(|round| round["projection"].as_f64());
         held.insert(
-            (RoutingKind::WallReached, "account", account.to_string()),
+            (RoutingKind::WallReached, account.to_string()),
             Held {
                 pool_id: None,
                 since,
@@ -2148,7 +2109,7 @@ fn read_routing_conditions(
             continue;
         }
         held.insert(
-            (RoutingKind::SlowedLong, "account", account),
+            (RoutingKind::SlowedLong, account),
             Held {
                 pool_id: Some(newest.pool.clone()),
                 since: oldest,
@@ -2190,7 +2151,7 @@ fn read_routing_conditions(
             })
             .collect();
         held.insert(
-            (RoutingKind::MeterDrift, "account", account),
+            (RoutingKind::MeterDrift, account),
             Held {
                 pool_id: None,
                 since,
@@ -2214,13 +2175,13 @@ fn write_routing_conditions(
     now: i64,
 ) -> Result<(), LedgerError> {
     tx.execute("DELETE FROM routing_conditions", [])?;
-    for ((kind, subject_kind, subject_id), row) in held {
+    for ((kind, subject_id), row) in held {
         tx.execute(
             "INSERT INTO routing_conditions (kind, subject_kind, subject_id, pool_id, since, count, detail_json, \
              computed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 kind.as_str(),
-                subject_kind,
+                kind.subject_kind(),
                 subject_id,
                 row.pool_id,
                 row.since,

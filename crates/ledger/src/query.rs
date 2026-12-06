@@ -31,7 +31,7 @@ use crate::record::{
     AttemptRecord, EventRecord, ExtraUsageSampleRecord, QuotaSampleRecord, RequestRecord,
 };
 use crate::rollup::{
-    add_counts, deltas_of, detail_json, fold_identifier_of, fold_user_agent_of, hour_end, hour_of,
+    add_counts, deltas_of, detail_json, fold_client_of, fold_user_agent_of, hour_end, hour_of,
     last_millisecond, migration_reason, read_rollups, row_to_rollup_at, trailing_day_hours,
     visit_rollups, CostSplit, KeySelector, RollupRow, RollupSelect, RoutingKind,
     COLUMNS as ROLLUP_COLUMNS, DIMENSION_MAX_BYTES, EXPIRED_BETWEEN_TURNS,
@@ -979,8 +979,7 @@ fn passes_request_patterns(
         let value = fold(raw);
         patterns.iter().any(|p| crate::pattern::matches(p, &value))
     };
-    passes(user_agents, user_agent, fold_user_agent_of)
-        && passes(clients, client, |raw| fold_identifier_of(raw, UNATTRIBUTED))
+    passes(user_agents, user_agent, fold_user_agent_of) && passes(clients, client, fold_client_of)
 }
 
 /// The same three queries `LedgerDb::request` runs, over a connection the caller already holds.

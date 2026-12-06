@@ -37,8 +37,8 @@ use crate::refold::{
     delete_meta, first_difference, read_meta, revisions_of, thresholds_of, write_meta, Thresholds,
 };
 use crate::rollup::{
-    answered_speed, fold_identifier_of, hour_of, last_millisecond, numbered_marks, serving_speed,
-    trailing_day_hours, StoredWords, NO_CLASS, PLAN_FUNDING, STANDARD_BAND, UNATTRIBUTED,
+    answered_speed, fold_class_of, fold_client_of, hour_of, last_millisecond, numbered_marks,
+    serving_speed, trailing_day_hours, StoredWords, PLAN_FUNDING, STANDARD_BAND, UNATTRIBUTED,
 };
 use crate::{LedgerDb, LedgerError};
 
@@ -254,9 +254,9 @@ pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<
         tier: serving
             .and_then(|s| s.tier.clone())
             .unwrap_or_else(|| UNATTRIBUTED.to_string()),
-        client: fold_identifier_of(request.client.as_deref(), UNATTRIBUTED),
-        classifier: fold_identifier_of(request.classifier.as_deref(), NO_CLASS),
-        request_class: fold_identifier_of(request.request_class.as_deref(), NO_CLASS),
+        client: fold_client_of(request.client.as_deref()),
+        classifier: fold_class_of(request.classifier.as_deref()),
+        request_class: fold_class_of(request.request_class.as_deref()),
         received_hour: hour_of(request.received_at),
         completed_hour: hour_of(request.completed_at()),
     };

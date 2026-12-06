@@ -71,7 +71,7 @@ pub fn mark_fold_rules(db: &LedgerDb) -> Result<(), LedgerError> {
     db.write(|c| {
         let tx = begin_write(c)?;
         let mark = newest_landing_stamp(&tx)? + 1;
-        for rule in FoldRule::EVERY {
+        for rule in FoldRule::ALL {
             let key = rule_key(rule.as_str());
             if read_meta::<RuleMark>(&tx, &key)?.is_none() {
                 write_meta(&tx, &key, &RuleMark { mark, done: false })?;
@@ -141,7 +141,7 @@ struct OpenRule {
 
 fn open_rules(conn: &Connection) -> Result<Vec<OpenRule>, LedgerError> {
     let mut open = Vec::new();
-    for rule in FoldRule::EVERY {
+    for rule in FoldRule::ALL {
         let mark = read_meta::<RuleMark>(conn, &rule_key(rule.as_str()))?;
         if let Some(mark) = mark.filter(|mark| !mark.done) {
             open.push(OpenRule { rule, mark });
@@ -1551,7 +1551,7 @@ mod tests {
 
     /// The fold of a build that held none of the rules.
     fn no_rules() -> FoldRules {
-        FoldRule::EVERY
+        FoldRule::ALL
             .into_iter()
             .fold(FoldRules::ALL, FoldRules::without)
     }
@@ -1702,7 +1702,7 @@ mod tests {
         // deltas under each rule but this one, as the first start of an upgrade does.
         db.write(|c| {
             let tx = begin_write(c)?;
-            for rule in FoldRule::EVERY
+            for rule in FoldRule::ALL
                 .into_iter()
                 .filter(|rule| *rule != FoldRule::ExpiryReason)
             {
@@ -1850,7 +1850,7 @@ mod tests {
             20_000,
         );
         let other = timed("r3", at + 2_000, 100, (5_000, 5_500, 9_000));
-        let hold_alone = FoldRule::EVERY
+        let hold_alone = FoldRule::ALL
             .into_iter()
             .filter(|rule| *rule != FoldRule::SlowDownHold)
             .fold(FoldRules::ALL, FoldRules::without);
