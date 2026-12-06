@@ -16,15 +16,39 @@ use crate::body::{user_id_form, UserIdForm};
 use crate::facts::{AttributionLine, BodyFacts, ClientHints};
 use crate::RelayError;
 
-// The words of the contract's items, in the table's order: the refusal's reason, the request row's
-// `client_contract` column and the routing log carry them.
-pub(crate) const ITEM_CLIENT_VERSION: &str = "client_version";
-pub(crate) const ITEM_SESSION_HEADER: &str = "session_header";
-pub(crate) const ITEM_CLASS_HEADER: &str = "class_header";
-pub(crate) const ITEM_ATTRIBUTION_LINE: &str = "attribution_line";
-pub(crate) const ITEM_METADATA_USER_ID: &str = "metadata_user_id";
-pub(crate) const ITEM_AGENT_ID_HEADER: &str = "agent_id_header";
-pub(crate) const ITEM_COMPACTION_HEADER: &str = "compaction_header";
+/// The contract's items, in the table's order.
+#[derive(Clone, Copy, Debug)]
+pub enum ContractItem {
+    ClientVersion,
+    SessionHeader,
+    ClassHeader,
+    AttributionLine,
+    MetadataUserId,
+    AgentIdHeader,
+    CompactionHeader,
+}
+
+impl ContractItem {
+    /// The item's word, which the refusal's reason, the request row's `client_contract` column and the routing log
+    /// carry.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            ContractItem::ClientVersion => "client_version",
+            ContractItem::SessionHeader => "session_header",
+            ContractItem::ClassHeader => "class_header",
+            ContractItem::AttributionLine => "attribution_line",
+            ContractItem::MetadataUserId => "metadata_user_id",
+            ContractItem::AgentIdHeader => "agent_id_header",
+            ContractItem::CompactionHeader => "compaction_header",
+        }
+    }
+}
+
+impl std::fmt::Display for ContractItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.word())
+    }
+}
 
 /// Bound on an identifier or model name the relay repeats into logs and ledger keys.
 pub(crate) const MAX_ID_LEN: usize = 256;
@@ -90,12 +114,12 @@ pub fn identify(
         return Err(RelayError::InvalidModel);
     }
     // The header is the client's own statement of the session, and the climb starts from it.
-    let session_id = header_id(headers, "x-claude-code-session-id");
+    let session_id = header_id(headers, SESSION_ID_HEADER);
     Ok(RequestIdentity {
         session_id,
-        agent_id: agent_header_id(headers, "x-claude-code-agent-id")
+        agent_id: agent_header_id(headers, AGENT_ID_HEADER)
             .unwrap_or_else(|| MAIN_AGENT.to_string()),
-        parent_agent_id: agent_header_id(headers, "x-claude-code-parent-agent-id"),
+        parent_agent_id: agent_header_id(headers, PARENT_AGENT_ID_HEADER),
         instance_id: header_id(headers, phoebis_bus::INSTANCE_ID_HEADER),
         model,
         canonical_model: folded_model.clone(),
@@ -230,48 +254,53 @@ pub(crate) fn contract_gap(
     hints: &ClientHints,
     client_version: Option<&str>,
     kind: Kind,
-) -> Option<&'static str> {
+) -> Option<ContractItem> {
     if client_version.and_then(restorable_version).is_none() {
-        return Some(ITEM_CLIENT_VERSION);
+        return Some(ContractItem::ClientVersion);
     }
     if identity.session_id.is_none() {
-        return Some(ITEM_SESSION_HEADER);
+        return Some(ContractItem::SessionHeader);
     }
     if kind != Kind::Inference {
         return None;
     }
     let Some(class) = hints.request_class.as_deref() else {
-        return Some(ITEM_CLASS_HEADER);
+        return Some(ContractItem::ClassHeader);
     };
     if facts.line == AttributionLine::Missing {
-        return Some(ITEM_ATTRIBUTION_LINE);
+        return Some(ContractItem::AttributionLine);
     }
     if identity.user_id == UserIdForm::NoKey {
-        return Some(ITEM_METADATA_USER_ID);
+        return Some(ContractItem::MetadataUserId);
     }
     if matches!(class, "subagent" | "workflow")
-        && agent_header_id(headers, "x-claude-code-agent-id").is_none()
+        && agent_header_id(headers, AGENT_ID_HEADER).is_none()
     {
-        return Some(ITEM_AGENT_ID_HEADER);
+        return Some(ContractItem::AgentIdHeader);
     }
     if class == "compaction" && hints.compaction.is_none() {
-        return Some(ITEM_COMPACTION_HEADER);
+        return Some(ContractItem::CompactionHeader);
     }
     None
 }
+
+pub(crate) const AGENT_ID_HEADER: &str = "x-claude-code-agent-id";
+pub(crate) const PARENT_AGENT_ID_HEADER: &str = "x-claude-code-parent-agent-id";
+pub(crate) const PROMPT_ID_HEADER: &str = "x-claude-code-prompt-id";
+pub(crate) const SESSION_ID_HEADER: &str = "x-claude-code-session-id";
 
 /// The headers that take one value. The contract refuses a request that carries one of them more than once, or with
 /// a value that is not visible ASCII, so a request that travels carries one readable line of each that it sends.
 pub(crate) const SINGLE_VALUE_HEADERS: [&str; 10] = [
     "user-agent",
-    "x-claude-code-agent-id",
-    "x-claude-code-agent-type",
-    "x-claude-code-compaction",
+    AGENT_ID_HEADER,
+    phoebis_guardrails::AGENT_TYPE_HEADER,
+    phoebis_guardrails::COMPACTION_HEADER,
     phoebis_guardrails::CONTEXT_COMPACTED_HEADER,
-    "x-claude-code-parent-agent-id",
-    "x-claude-code-prompt-id",
-    "x-claude-code-request-class",
-    "x-claude-code-session-id",
+    PARENT_AGENT_ID_HEADER,
+    PROMPT_ID_HEADER,
+    phoebis_guardrails::REQUEST_CLASS_HEADER,
+    SESSION_ID_HEADER,
     phoebis_bus::INSTANCE_ID_HEADER,
 ];
 
@@ -317,7 +346,7 @@ pub(crate) fn restores_prev_req(request_class: Option<&str>, headers: &HeaderMap
     match request_class {
         Some("main" | "subagent" | "workflow" | "compaction") => true,
         Some("auxiliary") => {
-            agent_header_id(headers, "x-claude-code-agent-id").is_some()
+            agent_header_id(headers, AGENT_ID_HEADER).is_some()
                 || crate::facts::header_prompt_id(headers).is_some()
         }
         _ => false,
@@ -607,6 +636,7 @@ mod tests {
         let hints = ClientHints::read(headers);
         let version = crate::drift::client_version(headers);
         contract_gap(headers, &identity, &facts, &hints, version.as_deref(), kind)
+            .map(ContractItem::word)
     }
 
     /// The gap of an inference request.
@@ -625,7 +655,7 @@ mod tests {
         misspelled.remove("x-claude-code-session-id");
         assert_eq!(
             gap(&misspelled, &whole_body()),
-            Some(ITEM_CLIENT_VERSION),
+            Some(ContractItem::ClientVersion.word()),
             "the version is judged before the session header"
         );
         let prerelease = {
@@ -651,7 +681,7 @@ mod tests {
             sessionless.remove("x-claude-code-session-id");
             assert_eq!(
                 gap_of(&sessionless, &count_body, kind),
-                Some(ITEM_SESSION_HEADER),
+                Some(ContractItem::SessionHeader.word()),
                 "{kind:?}"
             );
         }
@@ -665,40 +695,40 @@ mod tests {
         sessionless.remove("x-claude-code-session-id");
         assert_eq!(
             gap(&sessionless, &whole_body()),
-            Some(ITEM_SESSION_HEADER),
+            Some(ContractItem::SessionHeader.word()),
             "the body's session never stands in for the header"
         );
         assert_eq!(
             gap(&contract_headers(None), &whole_body()),
-            Some(ITEM_CLASS_HEADER)
+            Some(ContractItem::ClassHeader.word())
         );
         assert_eq!(
             gap(&main, &without_line(whole_body())),
-            Some(ITEM_ATTRIBUTION_LINE)
+            Some(ContractItem::AttributionLine.word())
         );
         assert_eq!(
             gap(&main, &without_metadata(whole_body())),
-            Some(ITEM_METADATA_USER_ID)
+            Some(ContractItem::MetadataUserId.word())
         );
         let mut numbered = whole_body();
         numbered["metadata"]["user_id"] = serde_json::json!(7);
         assert_eq!(
             gap(&main, &numbered),
-            Some(ITEM_METADATA_USER_ID),
+            Some(ContractItem::MetadataUserId.word()),
             "a member that is not a string is not the member"
         );
         let mut empty = whole_body();
         empty["metadata"]["user_id"] = serde_json::json!("");
         assert_eq!(
             gap(&main, &empty),
-            Some(ITEM_METADATA_USER_ID),
+            Some(ContractItem::MetadataUserId.word()),
             "an empty string carries no account_uuid"
         );
         let mut keyless = whole_body();
         keyless["metadata"]["user_id"] = serde_json::json!("{\"session_id\":\"s-1\"}");
         assert_eq!(
             gap(&main, &keyless),
-            Some(ITEM_METADATA_USER_ID),
+            Some(ContractItem::MetadataUserId.word()),
             "a string without the account_uuid member is not the member"
         );
         let mut blank_uuid = whole_body();
@@ -712,11 +742,11 @@ mod tests {
         );
         assert_eq!(
             gap(&contract_headers(Some("subagent")), &whole_body()),
-            Some(ITEM_AGENT_ID_HEADER)
+            Some(ContractItem::AgentIdHeader.word())
         );
         assert_eq!(
             gap(&contract_headers(Some("compaction")), &whole_body()),
-            Some(ITEM_COMPACTION_HEADER)
+            Some(ContractItem::CompactionHeader.word())
         );
         let mut bare = HeaderMap::new();
         bare.insert(
@@ -725,23 +755,23 @@ mod tests {
         );
         assert_eq!(
             gap(&bare, &without_metadata(without_line(whole_body()))),
-            Some(ITEM_SESSION_HEADER),
+            Some(ContractItem::SessionHeader.word()),
             "two missing answer the lower-numbered"
         );
         assert_eq!(
             gap(&contract_headers(None), &without_line(whole_body())),
-            Some(ITEM_CLASS_HEADER)
+            Some(ContractItem::ClassHeader.word())
         );
         assert_eq!(
             gap(&main, &without_metadata(without_line(whole_body()))),
-            Some(ITEM_ATTRIBUTION_LINE)
+            Some(ContractItem::AttributionLine.word())
         );
         assert_eq!(
             gap(
                 &contract_headers(Some("subagent")),
                 &without_metadata(whole_body())
             ),
-            Some(ITEM_METADATA_USER_ID)
+            Some(ContractItem::MetadataUserId.word())
         );
     }
 
@@ -760,7 +790,7 @@ mod tests {
         assert_eq!(gap(&main, &string), None, "a string carries no slot either");
         assert_eq!(
             gap(&main, &without_line(whole_body())),
-            Some(ITEM_ATTRIBUTION_LINE),
+            Some(ContractItem::AttributionLine.word()),
             "the opt-out shape: the CLI prompt at system[0]"
         );
         let mut stamped = whole_body();
@@ -792,7 +822,7 @@ mod tests {
             let mut headers = contract_headers(Some(class));
             assert_eq!(
                 gap(&headers, &whole_body()),
-                Some(ITEM_AGENT_ID_HEADER),
+                Some(ContractItem::AgentIdHeader.word()),
                 "{class}"
             );
             headers.insert("x-claude-code-agent-id", "agent-1".parse().unwrap());
@@ -802,7 +832,7 @@ mod tests {
         headers.insert("x-claude-code-agent-id", "agent-1".parse().unwrap());
         assert_eq!(
             gap(&headers, &whole_body()),
-            Some(ITEM_COMPACTION_HEADER),
+            Some(ContractItem::CompactionHeader.word()),
             "the agent id stands in for nothing"
         );
         headers.insert("x-claude-code-compaction", "1".parse().unwrap());
@@ -853,7 +883,7 @@ mod tests {
             headers.insert("x-claude-code-session-id", malformed.parse().unwrap());
             assert_eq!(
                 gap(&headers, &whole_body()),
-                Some(ITEM_SESSION_HEADER),
+                Some(ContractItem::SessionHeader.word()),
                 "{malformed}"
             );
         }

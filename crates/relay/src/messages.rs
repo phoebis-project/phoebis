@@ -94,9 +94,9 @@ use crate::stream::{
     OnMessageId, Publish, Relayed, Renewal, TurnClass, Waiting, MAX_BUFFERED_BODY,
 };
 use crate::{
-    edit_body, BodyEdits, BodyMember, CacheTtl, CacheTtlPolicy, DriftKind, HeaderFault, Markerless,
-    NativeEdit, RelayError, SafeguardsEdit, TtlBranch, UpstreamGzip, DANGEROUS_TOOL_USE_BETA,
-    EXTENDED_TTL_BETA,
+    edit_body, BodyEdits, BodyMember, CacheTtl, CacheTtlPolicy, ContractItem, DriftKind,
+    HeaderFault, Markerless, NativeEdit, RelayError, SafeguardsEdit, TtlBranch, UpstreamGzip,
+    DANGEROUS_TOOL_USE_BETA, EXTENDED_TTL_BETA,
 };
 
 /// How often the session memory's changes reach the store; a crash loses at most this much of it, and the
@@ -4298,7 +4298,10 @@ impl Relay {
                     "a Claude Code client sent a request without the {item} the router requires. \
                      Read the client page for the environment block",
                 );
-                (item, relay_failure(&RelayError::ClientContract { item }))
+                (
+                    item.word(),
+                    relay_failure(&RelayError::ClientContract { item }),
+                )
             }
             ContractBreach::Header(header, fault) => {
                 tracing::warn!(
@@ -5221,7 +5224,7 @@ enum Next {
 /// What the contract refuses a request for: an item that it lacks, or a header that takes one value, which it carries
 /// in the fault's form.
 enum ContractBreach {
-    Item(&'static str),
+    Item(ContractItem),
     Header(&'static str, HeaderFault),
 }
 

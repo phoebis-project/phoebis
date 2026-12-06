@@ -12,7 +12,7 @@ use phoebis_store::Feature;
 
 use crate::auth::AuthError;
 use crate::body::carried_twice_at;
-use crate::{BodyMember, DriftKind, HeaderFault, RelayError};
+use crate::{BodyMember, ContractItem, DriftKind, HeaderFault, RelayError};
 
 /// Carries the adapter's own failure code, which is finer grained than the Anthropic error type a downstream
 /// client reads, so an operator can tell two failures apart without a log line.
@@ -283,42 +283,38 @@ pub(crate) fn auth_failure(error: &AuthError) -> Failure {
 }
 
 /// The item's own message: what is missing, and the environment line that sends it.
-fn contract_message(item: &str) -> &'static str {
+fn contract_message(item: ContractItem) -> &'static str {
     match item {
-        "client_version" => {
+        ContractItem::ClientVersion => {
             "the client version in the User-Agent header is not spelled as Claude Code spells one. \
              Report the client version to the operator, who updates the router"
         }
-        "session_header" => {
+        ContractItem::SessionHeader => {
             "the request carries no x-claude-code-session-id header the router requires of a \
              Claude Code client. Send the requests as Claude Code sends them"
         }
-        "class_header" => {
+        ContractItem::ClassHeader => {
             "the request carries no x-claude-code-request-class header the router requires of a \
              Claude Code client. Set CLAUDE_CODE_GATEWAY_HINT_HEADERS=1"
         }
-        "attribution_line" => {
+        ContractItem::AttributionLine => {
             "the request carries no attribution line at system[0] the router requires of a \
              Claude Code client. Leave CLAUDE_CODE_ATTRIBUTION_HEADER unset"
         }
-        "metadata_user_id" => {
+        ContractItem::MetadataUserId => {
             "the request body has no metadata.user_id with an account_uuid member the router requires of a \
              Claude Code client. Send the requests as Claude Code sends them"
         }
-        "agent_id_header" => {
+        ContractItem::AgentIdHeader => {
             "the request names a subagent class and carries no \
              x-claude-code-agent-id header the router requires of a Claude Code client. \
              Send the requests as Claude Code sends them"
         }
-        "compaction_header" => {
+        ContractItem::CompactionHeader => {
             "the request names the compaction class and carries no \
              x-claude-code-compaction header the router requires of a Claude Code client. \
              Set CLAUDE_CODE_GATEWAY_HINT_HEADERS=1"
         }
-        _ => unreachable!(
-            "contract_gap only ever names client_version, session_header, class_header, attribution_line, \
-             metadata_user_id, agent_id_header or compaction_header"
-        ),
     }
 }
 
@@ -501,7 +497,7 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
         // client four posts. The gateway protocol the client embeds gives 403 to a caller that is
         // authenticated but not allowed, and 400 to a malformed body, which the body refusals keep.
         RelayError::ClientContract { item } => {
-            client_contract(Cow::Borrowed(contract_message(item)))
+            client_contract(Cow::Borrowed(contract_message(*item)))
         }
         RelayError::ClientHeader { header, fault } => {
             client_contract(Cow::Owned(header_message(header, *fault)))
@@ -810,43 +806,39 @@ mod tests {
     /// the page does not show.
     #[test]
     fn every_contract_message_reads_as_the_client_page_quotes_it() {
-        use crate::identity::{
-            ITEM_AGENT_ID_HEADER, ITEM_ATTRIBUTION_LINE, ITEM_CLASS_HEADER, ITEM_CLIENT_VERSION,
-            ITEM_COMPACTION_HEADER, ITEM_METADATA_USER_ID, ITEM_SESSION_HEADER,
-        };
         for (item, quoted) in [
             (
-                ITEM_CLIENT_VERSION,
+                ContractItem::ClientVersion,
                 "the client version in the User-Agent header is not spelled as Claude Code spells one. Report the \
                  client version to the operator, who updates the router",
             ),
             (
-                ITEM_SESSION_HEADER,
+                ContractItem::SessionHeader,
                 "the request carries no x-claude-code-session-id header the router requires of a Claude Code \
                  client. Send the requests as Claude Code sends them",
             ),
             (
-                ITEM_CLASS_HEADER,
+                ContractItem::ClassHeader,
                 "the request carries no x-claude-code-request-class header the router requires of a Claude Code \
                  client. Set CLAUDE_CODE_GATEWAY_HINT_HEADERS=1",
             ),
             (
-                ITEM_ATTRIBUTION_LINE,
+                ContractItem::AttributionLine,
                 "the request carries no attribution line at system[0] the router requires of a Claude Code \
                  client. Leave CLAUDE_CODE_ATTRIBUTION_HEADER unset",
             ),
             (
-                ITEM_METADATA_USER_ID,
+                ContractItem::MetadataUserId,
                 "the request body has no metadata.user_id with an account_uuid member the router requires of a \
                  Claude Code client. Send the requests as Claude Code sends them",
             ),
             (
-                ITEM_AGENT_ID_HEADER,
+                ContractItem::AgentIdHeader,
                 "the request names a subagent class and carries no x-claude-code-agent-id header the router \
                  requires of a Claude Code client. Send the requests as Claude Code sends them",
             ),
             (
-                ITEM_COMPACTION_HEADER,
+                ContractItem::CompactionHeader,
                 "the request names the compaction class and carries no x-claude-code-compaction header the \
                  router requires of a Claude Code client. Set CLAUDE_CODE_GATEWAY_HINT_HEADERS=1",
             ),
@@ -877,11 +869,10 @@ mod tests {
     /// holds a phrase the client reads in a 4xx as a cue to act on its own.
     #[test]
     fn each_403_arm_answers_permission_error_under_its_own_code_and_asks_for_no_retry() {
-        use crate::identity::ITEM_CLIENT_VERSION;
         for (error, code) in [
             (
                 RelayError::ClientContract {
-                    item: ITEM_CLIENT_VERSION,
+                    item: ContractItem::ClientVersion,
                 },
                 "client_contract",
             ),
@@ -1001,7 +992,7 @@ mod tests {
         assert_eq!(gate.headers()[SHOULD_RETRY_HEADER], "false");
         assert_eq!(gate.headers()[ERROR_CODE_HEADER], "client_not_allowed");
         let contract = relay_failure(&RelayError::ClientContract {
-            item: "class_header",
+            item: ContractItem::ClassHeader,
         })
         .response("r-1");
         assert_eq!(contract.headers()[SHOULD_RETRY_HEADER], "false");

@@ -342,7 +342,7 @@ pub(crate) fn carried_field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 /// anything the client would not have written reads as absent.
 pub(crate) fn header_prompt_id(headers: &HeaderMap) -> Option<String> {
     let value = headers
-        .get("x-claude-code-prompt-id")?
+        .get(crate::identity::PROMPT_ID_HEADER)?
         .to_str()
         .ok()?
         .trim();

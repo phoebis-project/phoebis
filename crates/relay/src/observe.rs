@@ -81,16 +81,18 @@ pub(crate) fn answer_from_json(body: &[u8], path: &[&str], named: bool) -> Answe
         usage.output_tokens = count(block.get("output_tokens"));
         usage.cache_read_tokens = count(block.get("cache_read_input_tokens"));
         usage.service_tier = text(block.get("service_tier"));
-        match block.get("cache_creation") {
-            // The split object is the newer shape and says which TTL was written; the total is the older one.
-            Some(split) => {
-                usage.cache_write_5m_tokens = count(split.get("ephemeral_5m_input_tokens"));
-                usage.cache_write_1h_tokens = count(split.get("ephemeral_1h_input_tokens"));
-            }
-            None => {
-                usage.cache_write_5m_tokens = count(block.get("cache_creation_input_tokens"));
-            }
-        }
+        let (sums, advisors) = read_iterations(block);
+        usage.advisor_iterations = advisors;
+        (usage.cache_write_5m_tokens, usage.cache_write_1h_tokens) =
+            match (sums, block.get("cache_creation")) {
+                (Some((five_minute, hour)), _) => (Some(five_minute), Some(hour)),
+                // The split object is the newer shape and says which TTL was written, and the total is the older one.
+                (None, Some(split)) => (
+                    count(split.get("ephemeral_5m_input_tokens")),
+                    count(split.get("ephemeral_1h_input_tokens")),
+                ),
+                (None, None) => (count(block.get("cache_creation_input_tokens")), None),
+            };
         usage.thinking_tokens = count(
             block
                 .get("output_tokens_details")
@@ -99,7 +101,6 @@ pub(crate) fn answer_from_json(body: &[u8], path: &[&str], named: bool) -> Answe
         let tools = block.get("server_tool_use");
         usage.web_search_requests = count(tools.and_then(|t| t.get("web_search_requests")));
         usage.web_fetch_requests = count(tools.and_then(|t| t.get("web_fetch_requests")));
-        read_iterations(block, &mut usage);
     }
     usage.cache_miss_reason = match at.get("diagnostics") {
         None => None,
@@ -154,35 +155,42 @@ pub(crate) fn answer_from_json(body: &[u8], path: &[&str], named: bool) -> Answe
     }
 }
 
-/// The usage block's `iterations` list, one entry per turn of an answer of several turns, read behind the block's own
-/// members. The block's write total of such an answer carries no split, so the entries of the type `message` give the
-/// two write counts as their sums per tier, a turn that wrote nothing adding to neither. Each entry of the type
-/// `advisor_message` that names a model is carried as an advisor iteration, its write filed as a 5-minute one where it
-/// holds no split object. An entry of another type, an entry that is no object and a list that is no array add no
-/// count.
-fn read_iterations(block: &Value, usage: &mut Usage) {
+/// The usage block's `iterations` list, one entry per turn of an answer of several turns. The block's write total of
+/// such an answer carries no split, so the entries of the type `message` give the two write counts as their sums per
+/// tier, a turn that wrote nothing adding to neither. The sums are `None` where the list holds no such entry or one
+/// whose write names no tier. Each entry of the type `advisor_message` that names a model is carried as an advisor
+/// iteration, its write filed as a 5-minute one where it holds no split object. An entry of another type, an entry that
+/// is no object and a list that is no array add no count.
+fn read_iterations(block: &Value) -> (Option<(u64, u64)>, Vec<AdvisorIteration>) {
     let Some(entries) = block.get("iterations").and_then(Value::as_array) else {
-        return;
+        return (None, Vec::new());
     };
     let count = |v: Option<&Value>| v.and_then(Value::as_u64).unwrap_or(0);
     let mut turns = false;
     let mut unknown_tier = false;
     let (mut five_minute, mut hour) = (0, 0);
+    let mut advisors = Vec::new();
     for (place, entry) in entries.iter().enumerate() {
         let total = count(entry.get("cache_creation_input_tokens"));
-        let split = entry
+        let tiers = entry
             .get("cache_creation")
-            .filter(|split| split.is_object());
+            .filter(|split| split.is_object())
+            .map(|split| {
+                (
+                    count(split.get("ephemeral_5m_input_tokens")),
+                    count(split.get("ephemeral_1h_input_tokens")),
+                )
+            });
         match entry.get("type").and_then(Value::as_str) {
             Some("message") => {
                 turns = true;
                 if total == 0 {
                     continue;
                 }
-                match split {
-                    Some(split) => {
-                        five_minute += count(split.get("ephemeral_5m_input_tokens"));
-                        hour += count(split.get("ephemeral_1h_input_tokens"));
+                match tiers {
+                    Some((write_5m, write_1h)) => {
+                        five_minute += write_5m;
+                        hour += write_1h;
                     }
                     // The turn's write names no tier, so the sums would leave it out or guess its tier, and the
                     // block's own split stands.
@@ -193,14 +201,8 @@ fn read_iterations(block: &Value, usage: &mut Usage) {
                 let Some(model) = entry.get("model").and_then(Value::as_str) else {
                     continue;
                 };
-                let (write_5m, write_1h) = match split {
-                    Some(split) => (
-                        count(split.get("ephemeral_5m_input_tokens")),
-                        count(split.get("ephemeral_1h_input_tokens")),
-                    ),
-                    None => (total, 0),
-                };
-                usage.advisor_iterations.push(AdvisorIteration {
+                let (write_5m, write_1h) = tiers.unwrap_or((total, 0));
+                advisors.push(AdvisorIteration {
                     place: place as u32,
                     model: model.to_string(),
                     input_tokens: count(entry.get("input_tokens")),
@@ -213,10 +215,8 @@ fn read_iterations(block: &Value, usage: &mut Usage) {
             _ => {}
         }
     }
-    if turns && !unknown_tier {
-        usage.cache_write_5m_tokens = Some(five_minute);
-        usage.cache_write_1h_tokens = Some(hour);
-    }
+    let sums = (turns && !unknown_tier).then_some((five_minute, hour));
+    (sums, advisors)
 }
 
 /// Files the relay's own word on an answer's usage once every event of it merged, where the usage holds a report and
