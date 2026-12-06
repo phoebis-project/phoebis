@@ -1823,6 +1823,62 @@ async fn a_shutdown_with_a_full_writer_channel_lands_every_deferred_write() {
     assert_eq!(load.cooldowns.len(), WRITER_DEPTH + 1);
 }
 
+#[tokio::test]
+async fn a_shorter_repeat_rejection_in_the_backlog_keeps_the_standing_deadline_across_a_restart() {
+    let store = seeded(&["a", "b"]);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let (handle, hold) = parked_writer(&store, &now).await;
+    for index in 0..WRITER_DEPTH {
+        fill(&handle, index).await;
+    }
+    let rejection = |set_at: i64, until: i64| Report::Cooldown {
+        account_id: "a".into(),
+        row: CooldownRow {
+            account_id: "a".into(),
+            scope: CooldownScope::parse("model:claude-sonnet-4-5").unwrap(),
+            until,
+            set_at,
+            reason: "rate_limit".into(),
+            window: "five_hour".into(),
+            source_request_id: None,
+            incarnation: 1,
+            spend_share: None,
+        },
+        refused_share: None,
+        pin: None,
+        lifecycle_generation: 1,
+        credential_generation: 1,
+        incarnation: 1,
+    };
+    handle.report(rejection(1_000, 91_000)).await;
+    // The loop dates each rejection by its own clock when it handles the report. The clock moves only once the first
+    // one is handled, or both carry the later date and the second moves nothing.
+    handle.cooldowns().await.unwrap();
+    now.store(2_000, Ordering::SeqCst);
+    handle.report(rejection(2_000, 52_000)).await;
+    // Asked behind the second report, so the count below includes its write.
+    handle.cooldowns().await.unwrap();
+    assert_eq!(
+        handle.writer_status().deferred,
+        1,
+        "both rejections wait in the backlog as their row's one write"
+    );
+    hold.release();
+    handle.shutdown().await.unwrap();
+    let restarted = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let held = restarted
+        .cooldowns()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|c| c.account_id == "a")
+        .unwrap();
+    assert_eq!(
+        held.until, 91_000,
+        "the restart loads the first rejection's later deadline"
+    );
+}
+
 /// `a_refused_rekey`'s shape with the writer parked on an earlier write before the resolution, so the refused
 /// rekey and whatever the test queues next share the wake after the release.
 async fn a_refused_rekey_behind_a_hold() -> (Arc<Store>, RouterHandle, phoebis_store::Hold) {

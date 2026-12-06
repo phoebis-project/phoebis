@@ -4294,8 +4294,9 @@ impl Task {
                 };
                 let mut writes = Vec::new();
                 let (changed, held) = self.state.record_cooldown(row.clone());
-                // The event and the move's cause name the row the state holds behind the merge: a repeat under a
-                // shorter deadline keeps the standing deadline, reason and window.
+                // The event, the move's cause and the write name the row the state holds behind the merge: a repeat
+                // under a shorter deadline keeps the standing deadline, reason and window. The writer's backlog keeps
+                // one write per row, so the incoming row would replace the merged one before the store's merge sees it.
                 let held = held.clone();
                 let cause = MoveCause::Cooldown {
                     scope: row.scope.to_string(),
@@ -4307,12 +4308,12 @@ impl Task {
                         account_id: account_id.clone(),
                         scope: row.scope.clone(),
                         until: held.until,
-                        reason: held.reason,
-                        window: held.window,
+                        reason: held.reason.clone(),
+                        window: held.window.clone(),
                         source_request_id: row.source_request_id.clone(),
                         at: (self.clock)(),
                     });
-                    writes.push(StateWrite::UpsertCooldown(row));
+                    writes.push(StateWrite::UpsertCooldown(held));
                 }
                 if let Some(mut pin) = pin {
                     let key = self.canonical_pin(&mut pin);
