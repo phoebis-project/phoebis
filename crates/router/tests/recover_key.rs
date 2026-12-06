@@ -1102,10 +1102,7 @@ fn a_registry_whose_only_sealed_row_is_a_stored_fact_set_refuses_a_second_key() 
     let dir = tempfile::tempdir().unwrap();
     let old = key(OLD_KEY);
     store_a_fact_set(&Store::open(&registry(dir.path()), &old, wall()).unwrap());
-    rusqlite::Connection::open(registry(dir.path()))
-        .unwrap()
-        .execute("DELETE FROM meta WHERE key = 'storage_key_canary'", [])
-        .unwrap();
+    drop_canary(&registry(dir.path()));
     assert!(
         matches!(
             Store::open(&registry(dir.path()), &key(NEW_KEY), wall()),

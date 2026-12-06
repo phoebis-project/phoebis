@@ -775,36 +775,47 @@ mod tests {
     fn the_proxy_keys_refuse_outside_their_bounds() {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("TEST_CFG_ADMIN", "admin-secret-001");
-        let refused = |name: &str, keys: &str| {
-            load_unresolved(&file_with_proxy(dir.path(), name, keys)).unwrap_err()
-        };
-        let error = refused("max-request-low", "  max_request_bytes: 1023\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "proxy.max_request_bytes",
-                    min: 1_024,
-                    max: 33_554_432,
-                    value: 1_023
-                }
+        for (name, keys, expected) in [
+            (
+                "max-request-low",
+                "  max_request_bytes: 1023\n",
+                ("proxy.max_request_bytes", 1_024, 33_554_432, 1_023),
             ),
-            "{error:?}"
-        );
-        let error = refused("max-request-high", "  max_request_bytes: 33554433\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "proxy.max_request_bytes",
-                    min: 1_024,
-                    max: 33_554_432,
-                    value: 33_554_433
-                }
+            (
+                "max-request-high",
+                "  max_request_bytes: 33554433\n",
+                ("proxy.max_request_bytes", 1_024, 33_554_432, 33_554_433),
             ),
-            "{error:?}"
-        );
-        let error = refused("budget-small", "  body_budget_bytes: 1024\n");
+            (
+                "read-zero",
+                "  body_read_seconds: 0\n",
+                ("proxy.body_read_seconds", 1, 599, 0),
+            ),
+            (
+                "read-long",
+                "  body_read_seconds: 600\n",
+                ("proxy.body_read_seconds", 1, 599, 600),
+            ),
+            (
+                "reads-zero",
+                "  key_body_reads: 0\n",
+                ("proxy.key_body_reads", 1, 4_096, 0),
+            ),
+            (
+                "reads-high",
+                "  key_body_reads: 4097\n",
+                ("proxy.key_body_reads", 1, 4_096, 4_097),
+            ),
+        ] {
+            let error = load_unresolved(&file_with_proxy(dir.path(), name, keys)).unwrap_err();
+            assert_eq!(out_of_range(&error), Some(expected), "{name}: {error:?}");
+        }
+        let error = load_unresolved(&file_with_proxy(
+            dir.path(),
+            "budget-small",
+            "  body_budget_bytes: 1024\n",
+        ))
+        .unwrap_err();
         assert!(
             matches!(
                 error,
@@ -815,64 +826,17 @@ mod tests {
             ),
             "{error:?}"
         );
-        let error = refused("budget-large", "  body_budget_bytes: 1099511627777\n");
+        let error = load_unresolved(&file_with_proxy(
+            dir.path(),
+            "budget-large",
+            "  body_budget_bytes: 1099511627777\n",
+        ))
+        .unwrap_err();
         assert!(
             matches!(
                 error,
                 ConfigError::BodyBudgetTooLarge {
                     value: 1_099_511_627_777
-                }
-            ),
-            "{error:?}"
-        );
-        let error = refused("read-zero", "  body_read_seconds: 0\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "proxy.body_read_seconds",
-                    min: 1,
-                    max: 599,
-                    value: 0
-                }
-            ),
-            "{error:?}"
-        );
-        let error = refused("read-long", "  body_read_seconds: 600\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "proxy.body_read_seconds",
-                    min: 1,
-                    max: 599,
-                    value: 600
-                }
-            ),
-            "{error:?}"
-        );
-        let error = refused("reads-zero", "  key_body_reads: 0\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "proxy.key_body_reads",
-                    min: 1,
-                    max: 4_096,
-                    value: 0
-                }
-            ),
-            "{error:?}"
-        );
-        let error = refused("reads-high", "  key_body_reads: 4097\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "proxy.key_body_reads",
-                    min: 1,
-                    max: 4_096,
-                    value: 4_097
                 }
             ),
             "{error:?}"
@@ -1012,6 +976,18 @@ mod tests {
             source = cause.source();
         }
         chain
+    }
+
+    fn out_of_range(error: &ConfigError) -> Option<(&'static str, u64, u64, u64)> {
+        match *error {
+            ConfigError::OutOfRange {
+                key,
+                min,
+                max,
+                value,
+            } => Some((key, min, max, value)),
+            _ => None,
+        }
     }
 
     #[test]
@@ -1165,79 +1141,36 @@ mod tests {
     fn the_cooldown_and_usage_bounds_refuse_outside_their_ranges_and_load_at_their_edges() {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("TEST_CFG_ADMIN", "admin-secret-001");
-        let refused =
-            |name: &str, body: &str| load_unresolved(&file(dir.path(), name, body)).unwrap_err();
-        let error = refused("cooldown-low", "routing:\n  cooldown_fallback_seconds: 0\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "routing.cooldown_fallback_seconds",
-                    min: 1,
-                    max: 3_600,
-                    value: 0
-                }
+        for (name, body, expected) in [
+            (
+                "cooldown-low",
+                "routing:\n  cooldown_fallback_seconds: 0\n",
+                ("routing.cooldown_fallback_seconds", 1, 3_600, 0),
             ),
-            "{error:?}"
-        );
-        let error = refused(
-            "cooldown-high",
-            "routing:\n  cooldown_fallback_seconds: 3601\n",
-        );
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "routing.cooldown_fallback_seconds",
-                    min: 1,
-                    max: 3_600,
-                    value: 3_601
-                }
+            (
+                "cooldown-high",
+                "routing:\n  cooldown_fallback_seconds: 3601\n",
+                ("routing.cooldown_fallback_seconds", 1, 3_600, 3_601),
             ),
-            "{error:?}"
-        );
-        let error = refused("concurrency-low", "usage:\n  refresh_concurrency: 0\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "usage.refresh_concurrency",
-                    min: 1,
-                    max: 16,
-                    value: 0
-                }
+            (
+                "concurrency-low",
+                "usage:\n  refresh_concurrency: 0\n",
+                ("usage.refresh_concurrency", 1, 16, 0),
             ),
-            "{error:?}"
-        );
-        let error = refused("concurrency-high", "usage:\n  refresh_concurrency: 17\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "usage.refresh_concurrency",
-                    min: 1,
-                    max: 16,
-                    value: 17
-                }
+            (
+                "concurrency-high",
+                "usage:\n  refresh_concurrency: 17\n",
+                ("usage.refresh_concurrency", 1, 16, 17),
             ),
-            "{error:?}"
-        );
-        let error = refused(
-            "warning-days-high",
-            "usage:\n  limit_reset_warning_days: 31\n",
-        );
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "usage.limit_reset_warning_days",
-                    min: 0,
-                    max: 30,
-                    value: 31
-                }
+            (
+                "warning-days-high",
+                "usage:\n  limit_reset_warning_days: 31\n",
+                ("usage.limit_reset_warning_days", 0, 30, 31),
             ),
-            "{error:?}"
-        );
+        ] {
+            let error = load_unresolved(&file(dir.path(), name, body)).unwrap_err();
+            assert_eq!(out_of_range(&error), Some(expected), "{name}: {error:?}");
+        }
         for (name, body) in [
             ("cooldown-one", "routing:\n  cooldown_fallback_seconds: 1\n"),
             ("concurrency-sixteen", "usage:\n  refresh_concurrency: 16\n"),
@@ -1253,89 +1186,41 @@ mod tests {
     fn the_session_memory_keys_are_bounded() {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("TEST_CFG_ADMIN", "admin-secret-001");
-        let refused =
-            |name: &str, body: &str| load_unresolved(&file(dir.path(), name, body)).unwrap_err();
-        let error = refused("cap-low", "sessions:\n  memory_cap: 0\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "sessions.memory_cap",
-                    min: 1,
-                    max: 1_048_576,
-                    value: 0
-                }
+        for (name, body, expected) in [
+            (
+                "cap-low",
+                "sessions:\n  memory_cap: 0\n",
+                ("sessions.memory_cap", 1, 1_048_576, 0),
             ),
-            "{error:?}"
-        );
-        let error = refused("cap-high", "sessions:\n  memory_cap: 1048577\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "sessions.memory_cap",
-                    min: 1,
-                    max: 1_048_576,
-                    value: 1_048_577
-                }
+            (
+                "cap-high",
+                "sessions:\n  memory_cap: 1048577\n",
+                ("sessions.memory_cap", 1, 1_048_576, 1_048_577),
             ),
-            "{error:?}"
-        );
-        let error = refused("idle-low", "sessions:\n  memory_idle_seconds: 59\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "sessions.memory_idle_seconds",
-                    min: 60,
-                    max: 31_536_000,
-                    value: 59
-                }
+            (
+                "idle-low",
+                "sessions:\n  memory_idle_seconds: 59\n",
+                ("sessions.memory_idle_seconds", 60, 31_536_000, 59),
             ),
-            "{error:?}"
-        );
-        let error = refused("idle-high", "sessions:\n  memory_idle_seconds: 31536001\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "sessions.memory_idle_seconds",
-                    min: 60,
-                    max: 31_536_000,
-                    value: 31_536_001
-                }
+            (
+                "idle-high",
+                "sessions:\n  memory_idle_seconds: 31536001\n",
+                ("sessions.memory_idle_seconds", 60, 31_536_000, 31_536_001),
             ),
-            "{error:?}"
-        );
-        let error = refused("retention-low", "sessions:\n  memory_retention_days: 0\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "sessions.memory_retention_days",
-                    min: 1,
-                    max: 3_650,
-                    value: 0
-                }
+            (
+                "retention-low",
+                "sessions:\n  memory_retention_days: 0\n",
+                ("sessions.memory_retention_days", 1, 3_650, 0),
             ),
-            "{error:?}"
-        );
-        let error = refused(
-            "retention-high",
-            "sessions:\n  memory_retention_days: 3651\n",
-        );
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "sessions.memory_retention_days",
-                    min: 1,
-                    max: 3_650,
-                    value: 3_651
-                }
+            (
+                "retention-high",
+                "sessions:\n  memory_retention_days: 3651\n",
+                ("sessions.memory_retention_days", 1, 3_650, 3_651),
             ),
-            "{error:?}"
-        );
+        ] {
+            let error = load_unresolved(&file(dir.path(), name, body)).unwrap_err();
+            assert_eq!(out_of_range(&error), Some(expected), "{name}: {error:?}");
+        }
         let custom = load_unresolved(&file(
             dir.path(),
             "custom",
@@ -1355,34 +1240,21 @@ mod tests {
     fn the_two_session_caps_are_refused_outside_their_bounds() {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("TEST_CFG_ADMIN", "admin-secret-001");
-        let refused =
-            |name: &str, body: &str| load_unresolved(&file(dir.path(), name, body)).unwrap_err();
-        let error = refused("agents-low", "sessions:\n  max_agents: 0\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "sessions.max_agents",
-                    min: 1,
-                    max: 16_384,
-                    value: 0
-                }
+        for (name, body, expected) in [
+            (
+                "agents-low",
+                "sessions:\n  max_agents: 0\n",
+                ("sessions.max_agents", 1, 16_384, 0),
             ),
-            "{error:?}"
-        );
-        let error = refused("agents-high", "sessions:\n  max_agents: 16385\n");
-        assert!(
-            matches!(
-                error,
-                ConfigError::OutOfRange {
-                    key: "sessions.max_agents",
-                    min: 1,
-                    max: 16_384,
-                    value: 16_385
-                }
+            (
+                "agents-high",
+                "sessions:\n  max_agents: 16385\n",
+                ("sessions.max_agents", 1, 16_384, 16_385),
             ),
-            "{error:?}"
-        );
+        ] {
+            let error = load_unresolved(&file(dir.path(), name, body)).unwrap_err();
+            assert_eq!(out_of_range(&error), Some(expected), "{name}: {error:?}");
+        }
         let zero = load_unresolved(&file(
             dir.path(),
             "sessions-zero",
@@ -1404,7 +1276,12 @@ mod tests {
             "sessions:\n  max_sessions: 1\n",
         ));
         assert!(one.is_ok(), "{one:?}");
-        let error = refused("sessions-high", "sessions:\n  max_sessions: 4097\n");
+        let error = load_unresolved(&file(
+            dir.path(),
+            "sessions-high",
+            "sessions:\n  max_sessions: 4097\n",
+        ))
+        .unwrap_err();
         // The pair above holds the lower bound, so this row leaves `min` open.
         assert!(
             matches!(
@@ -1559,39 +1436,38 @@ mod tests {
     #[test]
     fn two_listeners_on_one_address_are_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let named = file(dir.path(), "named", "");
-        let text = std::fs::read_to_string(&named).unwrap();
-        std::fs::write(
-            &named,
-            text.replace("listen: 127.0.0.1:0", "listen: 127.0.0.1:8080"),
-        )
-        .unwrap();
+        let named = file(
+            dir.path(),
+            "named",
+            "features:\n  listen: 127.0.0.1:8080\nstats:\n  metrics_listen: 127.0.0.1:8080\n",
+        );
         let loaded = load_unresolved(&named);
         assert!(
             matches!(
                 loaded,
                 Err(ConfigError::SharedListenAddress {
-                    first: "admin.listen",
-                    second: "proxy.listen",
+                    first: "features.listen",
+                    second: "stats.metrics_listen",
                     address,
                 }) if address == SocketAddr::from(([127, 0, 0, 1], 8080))
             ),
             "{loaded:?}"
         );
         // The file names no `stats.metrics_listen`, and the start binds the metrics listener at its default anyway.
-        let defaulted = file(dir.path(), "defaulted", "");
-        let text = std::fs::read_to_string(&defaulted).unwrap();
-        std::fs::write(
-            &defaulted,
-            text.replacen("listen: 127.0.0.1:0", "listen: 127.0.0.1:9464", 1),
-        )
-        .unwrap();
+        let defaulted = file(
+            dir.path(),
+            "defaulted",
+            &format!(
+                "features:\n  listen: {}\n",
+                StatsConfig::default().metrics_listen
+            ),
+        );
         let loaded = load_unresolved(&defaulted);
         assert!(
             matches!(
                 loaded,
                 Err(ConfigError::SharedListenAddress {
-                    first: "admin.listen",
+                    first: "features.listen",
                     second: "stats.metrics_listen",
                     ..
                 })
