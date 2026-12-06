@@ -76,6 +76,13 @@ pub struct CredentialBundle {
     pub holder: u64,
 }
 
+impl CredentialBundle {
+    /// The pair `(holder, lifecycle_generation)`, in the order of `AccountRow::sign_in`.
+    pub fn sign_in(&self) -> (u64, u64) {
+        (self.holder, self.lifecycle_generation)
+    }
+}
+
 /// A credential's bookkeeping fields without its sealed tokens, for a view that shows nothing the caller
 /// could use to authenticate.
 #[derive(Debug)]
@@ -382,18 +389,17 @@ fn newest_resolved_attempts_in(
         .map_err(StoreError::from)
 }
 
-// (generation, sealed, nonce, issued_at, expires_at, refresh_expires_at, scopes, lifecycle_generation, holder)
-type CredentialRow = (
-    i64,
-    Vec<u8>,
-    Vec<u8>,
-    i64,
-    i64,
-    Option<i64>,
-    String,
-    i64,
-    i64,
-);
+struct StoredBundle {
+    generation: i64,
+    sealed: Vec<u8>,
+    nonce: Vec<u8>,
+    issued_at: i64,
+    expires_at: i64,
+    refresh_expires_at: Option<i64>,
+    scopes: String,
+    lifecycle_generation: i64,
+    holder: i64,
+}
 
 // (generation, sealed, nonce, refresh_expires_at) of the row a commit replaces
 type ReplacedRow = (i64, Vec<u8>, Vec<u8>, Option<i64>);
@@ -425,42 +431,49 @@ fn credentials_in(
     key: &StorageKey,
     account_id: &str,
 ) -> Result<Option<CredentialBundle>, StoreError> {
-    let row: Option<CredentialRow> = conn
+    let row = conn
         .query_row(
             "SELECT c.generation, c.sealed, c.nonce, c.issued_at, c.expires_at, c.refresh_expires_at, c.scopes, \
              c.lifecycle_generation, a.incarnation \
              FROM credentials c JOIN accounts a ON a.id = c.account_id WHERE c.account_id = ?1",
             params![account_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?)),
+            |row| {
+                Ok(StoredBundle {
+                    generation: row.get(0)?,
+                    sealed: row.get(1)?,
+                    nonce: row.get(2)?,
+                    issued_at: row.get(3)?,
+                    expires_at: row.get(4)?,
+                    refresh_expires_at: row.get(5)?,
+                    scopes: row.get(6)?,
+                    lifecycle_generation: row.get(7)?,
+                    holder: row.get(8)?,
+                })
+            },
         )
         .optional()?;
-    let Some((
-        generation,
-        sealed,
-        nonce,
-        issued_at,
-        expires_at,
-        refresh_expires_at,
-        scopes,
-        lifecycle_generation,
-        holder,
-    )) = row
-    else {
+    let Some(stored) = row else {
         return Ok(None);
     };
 
-    let tokens = open_tokens(key, account_id, generation, &nonce, &sealed)?;
+    let tokens = open_tokens(
+        key,
+        account_id,
+        stored.generation,
+        &stored.nonce,
+        &stored.sealed,
+    )?;
 
     Ok(Some(CredentialBundle {
         access_token: Secret::new(&tokens.access_token),
         refresh_token: tokens.refresh_token.as_deref().map(Secret::new),
-        issued_at,
-        expires_at,
-        refresh_expires_at,
-        scopes,
-        generation: generation as u64,
-        lifecycle_generation: lifecycle_generation as u64,
-        holder: holder as u64,
+        issued_at: stored.issued_at,
+        expires_at: stored.expires_at,
+        refresh_expires_at: stored.refresh_expires_at,
+        scopes: stored.scopes,
+        generation: stored.generation as u64,
+        lifecycle_generation: stored.lifecycle_generation as u64,
+        holder: stored.holder as u64,
     }))
 }
 

@@ -863,9 +863,7 @@ impl Inner {
         if slot.epoch != epoch {
             return Remembered::NotServed;
         }
-        if bundle.lifecycle_generation != account.lifecycle_generation
-            || bundle.holder != account.incarnation
-        {
+        if bundle.sign_in() != account.sign_in() {
             return Remembered::AnotherSignIn;
         }
         let lineage = Refused::of(account, bundle.generation);
@@ -1250,8 +1248,7 @@ impl Inner {
             return Err(failure);
         };
         if stored.generation != bundle.generation
-            || stored.lifecycle_generation != bundle.lifecycle_generation
-            || stored.holder != bundle.holder
+            || stored.sign_in() != bundle.sign_in()
             || stored.expires_at <= (self.clock)()
         {
             return Err(failure);
