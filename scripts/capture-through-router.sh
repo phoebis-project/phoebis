@@ -111,8 +111,10 @@ if [[ ! -x "$PHOEBIS_BIN" ]]; then
   exit 1
 fi
 
-# The namespace alone: the rest of lib.sh serves the native captures, and this script keeps its own.
+# The namespace and the output's refusal alone: the rest of lib.sh serves the native captures, and this script keeps
+# its own.
 PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 source "$CAPTURE_DIR/lib.sh"
+refuse_output_under_state_root capture-through-router.sh "$OUT"
 enter_capture_namespace capture-through-router.sh "$SELF" "$@"
 
 # A test points PHOEBIS_CAPTURE_STATE at a throwaway tree. A real capture leaves it unset: the system prompt embeds

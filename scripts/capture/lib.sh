@@ -2,17 +2,18 @@
 # scripts/capture-feature-hellos.sh share, so one loopback-only namespace, one credential refusal, one set of client
 # state directories, and one runcli serve every capture and a change to any of them cannot land in one script and not
 # the others.
-# scripts/capture-through-router.sh shares the namespace alone: it keeps its own checks and state.
+# scripts/capture-through-router.sh shares the namespace and the refusal of an output below the state root alone: it
+# keeps its own other checks and state.
 #
 # Sourced, never run on its own: it reads the sourcing script's own arguments and re-executes that script
 # inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets
-# enter_capture_namespace alone, the file returning before its checks and state.
+# enter_capture_namespace and refuse_output_under_state_root alone, the file returning before its checks and state.
 #
 # What a sourcing script may read from here, since a shell file declares no interface of its own: BINARY,
 # CAPTURE_DIR, CLEAN_DURATION, CLIENT_CWD, CLIENT_ENV, CONNECT_PORT, CONTROL_RECEIVER_PID, CONTROL_RECEIVER_PORT,
 # DUMMY_API_KEY, DUMMY_OAUTH_TOKEN, HTTP_PORT, OUT, RECEIVER_PID, ROOT, RUN_COUNT, RUN_FAILURES, SCRIPT_NAME, SELF,
-# SHORT_DURATION, STATE, and the functions client_env, enter_capture_namespace, runcli, start_control_receiver,
-# start_receiver, stop_control_receiver, and stop_receiver.
+# SHORT_DURATION, STATE, and the functions client_env, enter_capture_namespace, refuse_output_under_state_root, runcli,
+# start_control_receiver, start_receiver, stop_control_receiver, and stop_receiver.
 
 # shellcheck shell=bash
 # The sourcing scripts read the values defined here, as the header lists, so a lint of this file alone flags them.
@@ -91,6 +92,18 @@ enter_capture_namespace() { # $1 the script's name for its messages, $2 the scri
   ' "$name" "$self" "$@"
 }
 
+# The namespace mounts a tmpfs over the state root, so a capture written at or below it would be gone once the
+# namespace exits. The root is resolved as the scripts resolve their output, so the two compare as paths.
+refuse_output_under_state_root() { # $1 the script's name for its messages, $2 the resolved output directory
+  local root
+  root=$(realpath -m "${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture}")
+  if [[ "$2" == "$root" || "$2" == "$root"/* ]]; then
+    echo "$1: the output directory $2 is at or below the state root $root," \
+      "refusing to write the capture onto its tmpfs" >&2
+    exit 1
+  fi
+}
+
 [[ "${PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY:-}" != "1" ]] || return 0
 
 set -euo pipefail
@@ -123,6 +136,7 @@ CAPTURE_DIR="$(cd "$(dirname "$SELF")/capture" && pwd)"
 ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 BINARY=$(realpath "$1")
 OUT=$(realpath -m "$2")
+refuse_output_under_state_root "$SCRIPT_NAME" "$OUT"
 
 if [[ ! -x "$BINARY" ]]; then
   echo "$SCRIPT_NAME: $BINARY is not an executable file" >&2

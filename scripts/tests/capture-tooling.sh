@@ -17,9 +17,10 @@
 # refuses a real token. capture-through-router.sh stops where its receiver cannot bind its port and hands the check a
 # relative baseline as the directory under the caller's own, and the self-test of rewrite_config.py passes. lib.sh's
 # runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's
-# environment, its start_receiver runs the receiver isolated, its namespace hides from the client a file that stood in
-# the state root before the run, and it refuses a state root that is a symlink. capture-through-router.sh removes the
-# capture CA's keys by the end of a run that reaches its last line, and where the rewrite refuses its configuration.
+# environment, its start_receiver runs the receiver isolated, it refuses an output directory at or below the state root
+# ahead of any client, its namespace hides from the client a file that stood in the state root before the run, and it
+# refuses a state root that is a symlink. capture-through-router.sh removes the capture CA's keys by the end of a run
+# that reaches its last line, and where the rewrite refuses its configuration.
 # capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own stands. Every case runs
 # against a throwaway tree, never /tmp/cc-capture or ~/.claude, and reaches no host off loopback.
 set -euo pipefail
@@ -846,6 +847,18 @@ out=$(env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN KEEP_CONFIG=1 ALLOW_NO
   || status=$?
 [[ "$status" -eq 0 ]] || fail "the lib.sh harness exited $status, want 0: $out"
 [[ "$out" == "$want" ]] || fail "the lib.sh harness with both switches exported printed: $out"
+
+# The namespace mounts a tmpfs over the state root, so an output directory at or below that root would be gone once the
+# namespace exits. The refusal stands ahead of the namespace, so it holds where PHOEBIS_CAPTURE_NETNS=1 skips it, and
+# the harness's client, which prints a line of its own, never starts.
+harness_root=$(realpath -m "$tmp/harness-state")
+status=0
+out=$(env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN PHOEBIS_CAPTURE_STATE="$tmp/harness-state" \
+  bash "$harness/lib-check.sh" "$harness/client" "$tmp/harness-state/out" 2>&1) || status=$?
+[[ "$status" -eq 1 ]] || fail "the lib.sh harness with its output in the state root exited $status, want 1: $out"
+want="lib-check.sh: the output directory $harness_root/out is at or below the state root $harness_root,"
+want+=" refusing to write the capture onto its tmpfs"
+[[ "$out" == "$want" ]] || fail "the lib.sh harness with its output in the state root printed: $out"
 
 # The capture's namespace mounts a tmpfs of its own over the state root, so its client sees no file that stood there
 # before the run, such as one that another user planted at the shared path. A root that is a symlink is refused ahead of
