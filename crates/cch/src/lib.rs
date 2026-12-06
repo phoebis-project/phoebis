@@ -7,6 +7,7 @@ use xxhash_rust::xxh64::xxh64;
 
 pub const SEED: u64 = 0x4D65_9218_E32A_3268;
 const LEN: usize = 5;
+const FIELD: &str = "cch=";
 
 /// How deep the scanner follows nesting. The scanners recurse, and this runs on an authenticated but still
 /// caller-controlled body, so without a bound a few thousand nested arrays end the process rather than the
@@ -65,7 +66,12 @@ pub struct HiddenStamp;
 /// The span comes from the scanner, not from a search for the text: a tool-use input can carry its own `"system"`
 /// member holding a string that matches the billing header, and it can sit earlier in the body than the real one.
 pub fn find_cch(body: &[u8]) -> Option<CchLocation> {
-    let (line, digits_start) = billing_line(body, string_member_span(body, &LINE_PATH))?;
+    location_in(body, string_member_span(body, &LINE_PATH))
+}
+
+/// `find_cch` of the billing line at `text`, the span of the string at `system[0].text`.
+fn location_in(body: &[u8], text: Option<(usize, usize)>) -> Option<CchLocation> {
+    let (line, digits_start) = billing_line(body, text)?;
     Some(CchLocation {
         digits_start: digits_start?,
         line,
@@ -93,7 +99,7 @@ fn billing_line(
         if raw[at] == b'\\' {
             at += if raw[at + 1] == b'u' { 6 } else { 2 };
         } else if field_at(raw, at) {
-            return Some(((start, end), Some(start + at + 4)));
+            return Some(((start, end), Some(start + at + FIELD.len())));
         } else {
             at += 1;
         }
@@ -103,8 +109,8 @@ fn billing_line(
 
 /// Whether a field starts at `at` of `line`: the name, five lowercase hex digits and the field's end.
 fn field_at(line: &[u8], at: usize) -> bool {
-    let digits = at + 4;
-    line[at..].starts_with(b"cch=")
+    let digits = at + FIELD.len();
+    line[at..].starts_with(FIELD.as_bytes())
         && line.get(digits + LEN) == Some(&b';')
         && line[digits..digits + LEN]
             .iter()
@@ -120,7 +126,7 @@ fn first_field(line: &str) -> Option<usize> {
     }
     (0..line.len())
         .find(|&at| field_at(line, at))
-        .map(|at| at + 4)
+        .map(|at| at + FIELD.len())
 }
 
 /// Whether the field the scan reads at `location` is the first field of `line`, the decoded billing line: the raw
@@ -132,9 +138,7 @@ fn is_first_field(body: &[u8], location: &CchLocation, line: &str) -> bool {
     };
     let digits = location.digits_start;
     // The walk stands on a byte behind a whole escape, so the prefix closed with a quote is a string a decoder reads.
-    let mut ahead = body[location.line.0..digits].to_vec();
-    ahead.push(b'"');
-    decode_tolerant::<String>(&ahead).is_some_and(|ahead| ahead.len() == first)
+    decode_token_prefix(body, location.line.0, digits).is_some_and(|ahead| ahead.len() == first)
         && line.as_bytes()[first..first + LEN] == body[digits..digits + LEN]
 }
 
@@ -149,7 +153,9 @@ fn stamp_in(body: &[u8], text: Option<(usize, usize)>) -> Stamp {
     let Some((line, digits_start)) = billing_line(body, text) else {
         return Stamp::None;
     };
-    if find(&body[line.0..line.1], b"cch=").map(|at| line.0 + at + 4) != digits_start {
+    if find(&body[line.0..line.1], FIELD.as_bytes()).map(|at| line.0 + at + FIELD.len())
+        != digits_start
+    {
         return Stamp::Unreadable;
     }
     let Some(digits_start) = digits_start else {
@@ -175,9 +181,8 @@ fn placeholder_alone(body: &[u8], location: &CchLocation) -> bool {
     // field spelled with an escape counts as the server reads it, and a line the strict decoder refuses is not taken
     // for the placeholder.
     let (start, end) = location.line;
-    serde_json::from_slice::<String>(&body[start..end]).is_ok_and(|line| {
-        is_first_field(body, location, &line) && line.matches("cch=").count() == 1
-    })
+    serde_json::from_slice::<String>(&body[start..end])
+        .is_ok_and(|line| is_first_field(body, location, &line) && line.matches(FIELD).count() == 1)
 }
 
 /// The array and object walk every span helper needs before reading its own terminal value; kept in one place
@@ -402,7 +407,11 @@ impl<'a> TopLevelMembers<'a> {
     /// restamp would write one. A stamp only the decoded walk reaches, and a first field that the two place
     /// differently, answer as the raw walk reads the line, so refusing them is `checked_stamp`'s.
     pub fn reachable_stamp(&self) -> Stamp {
-        let text = self.string_member_span(&LINE_PATH);
+        self.reachable_stamp_at(self.string_member_span(&LINE_PATH))
+    }
+
+    /// `reachable_stamp` of the billing line at `text`, the span of the string at `system[0].text`.
+    fn reachable_stamp_at(&self, text: Option<(usize, usize)>) -> Stamp {
         let stamp = stamp_in(self.body, text);
         match text {
             Some((start, end))
@@ -418,9 +427,10 @@ impl<'a> TopLevelMembers<'a> {
     /// stamps than the raw walk reaches, or where the decoded line holds a first field that the scan reads at another
     /// place or not at all.
     pub fn checked_stamp(&self) -> Result<Stamp, HiddenStamp> {
-        let stamp = self.reachable_stamp();
+        let text = self.string_member_span(&LINE_PATH);
+        let stamp = self.reachable_stamp_at(text);
         if self.decoded_stamp_count() > usize::from(!matches!(stamp, Stamp::None))
-            || !self.first_field_is_scanned()
+            || !self.first_field_is_scanned(text)
         {
             return Err(HiddenStamp);
         }
@@ -430,23 +440,15 @@ impl<'a> TopLevelMembers<'a> {
     /// Whether the decoded billing line's first field, where it holds one, is the field that the walk reads, which an
     /// `Unreadable` stamp can stand behind. Read over the tolerant decode, since an admitted line can hold a lone
     /// surrogate escape.
-    fn first_field_is_scanned(&self) -> bool {
-        let text = self.string_member_span(&LINE_PATH);
+    fn first_field_is_scanned(&self, text: Option<(usize, usize)>) -> bool {
         let Some(line) =
             text.and_then(|(start, end)| decode_tolerant::<String>(&self.body[start..end]))
         else {
             return true;
         };
-        match billing_line(self.body, text) {
-            Some((span, Some(digits_start))) => is_first_field(
-                self.body,
-                &CchLocation {
-                    digits_start,
-                    line: span,
-                },
-                &line,
-            ),
-            _ => first_field(&line).is_none(),
+        match location_in(self.body, text) {
+            Some(location) => is_first_field(self.body, &location, &line),
+            None => first_field(&line).is_none(),
         }
     }
 
@@ -836,7 +838,7 @@ fn cache_control_walk(body: &[u8], keys: Keys) -> Result<PlacedSpans, CchError> 
     each_member(&mut s, keys, |s, key| match key {
         b"cache_control" => s.value_span().map(|span| spans.push((span, None))),
         b"system" => system_array(s, &mut spans, keys),
-        b"tools" => block_array(s, &mut spans, false, keys, None),
+        b"tools" => block_array(s, &mut spans, false, keys),
         b"messages" => message_array(s, &mut spans, keys),
         _ => s.value(false),
     })?;
@@ -846,40 +848,42 @@ fn cache_control_walk(body: &[u8], keys: Keys) -> Result<PlacedSpans, CchError> 
 /// `system[]`, walked as `block_array` walks `tools`, each span with the place of the entry that holds it.
 fn system_array(s: &mut Scanner<'_>, spans: &mut PlacedSpans, keys: Keys) -> Result<(), CchError> {
     each_object_element(s, |s, place| {
-        block_object(s, spans, false, keys, Some(place))
+        let from = spans.len();
+        block_object(s, spans, false, keys)?;
+        for (_, p) in &mut spans[from..] {
+            *p = Some(place);
+        }
+        Ok(())
     })
 }
 
 /// The array behind `tools`, or a `messages[]` element's `content`. Each object entry's own members are scanned for
 /// `cache_control`, and anything not an array is skipped whole, as a value at that position with the wrong shape gives
 /// the scanner nothing to walk. `inner` says whether this array is already a block's own `content`, in which case its
-/// objects' `content` is skipped whole. Each span takes `place`, the place of the `system[]` entry that holds the
-/// array, where one does.
+/// objects' `content` is skipped whole.
 fn block_array(
     s: &mut Scanner<'_>,
     spans: &mut PlacedSpans,
     inner: bool,
     keys: Keys,
-    place: Option<usize>,
 ) -> Result<(), CchError> {
-    each_object_element(s, |s, _| block_object(s, spans, inner, keys, place))
+    each_object_element(s, |s, _| block_object(s, spans, inner, keys))
 }
 
-/// One `system[]`, `tools[]`, or content-block object. Its own `cache_control` member is recorded with `place`, its
-/// `content` member, when it is not itself inside one, is walked one level as `block_array` walks
-/// `messages[].content`, and every other member is skipped whole.
+/// One `system[]`, `tools[]`, or content-block object. Its own `cache_control` member is recorded, its `content`
+/// member, when it is not itself inside one, is walked one level as `block_array` walks `messages[].content`, and
+/// every other member is skipped whole.
 fn block_object(
     s: &mut Scanner<'_>,
     spans: &mut PlacedSpans,
     inner: bool,
     keys: Keys,
-    place: Option<usize>,
 ) -> Result<(), CchError> {
     each_member(s, keys, |s, key| match key {
-        b"cache_control" => s.value_span().map(|span| spans.push((span, place))),
+        b"cache_control" => s.value_span().map(|span| spans.push((span, None))),
         // A `tool_result` is the one block the API gives a `content` array of blocks, and its `type` may
         // follow `content` in body order, so the member is read on its name alone and one level only.
-        b"content" if !inner => block_array(s, spans, true, keys, place),
+        b"content" if !inner => block_array(s, spans, true, keys),
         _ => s.value(false),
     })
 }
@@ -897,7 +901,7 @@ fn message_object(
 ) -> Result<(), CchError> {
     each_member(s, keys, |s, key| {
         if key == b"content" {
-            block_array(s, spans, false, keys, None)
+            block_array(s, spans, false, keys)
         } else {
             s.value(false)
         }
@@ -1032,8 +1036,8 @@ fn each_first_block_member<'a>(
 /// bytes, as `stamp` reads a line whose field the scan cannot read, so this count never falls below the raw walk's.
 fn reads_as_a_stamp(token: &[u8]) -> bool {
     match decode_tolerant::<String>(token) {
-        Some(line) => line.as_bytes().starts_with(&BILLING_BLOCK[1..]) && line.contains("cch="),
-        None => token.starts_with(BILLING_BLOCK) && find(token, b"cch=").is_some(),
+        Some(line) => line.as_bytes().starts_with(&BILLING_BLOCK[1..]) && line.contains(FIELD),
+        None => token.starts_with(BILLING_BLOCK) && find(token, FIELD.as_bytes()).is_some(),
     }
 }
 
@@ -1044,6 +1048,15 @@ pub fn decode_tolerant<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T
         let copy = lone_surrogates_mapped(bytes)?;
         serde_json::from_slice(&copy).ok()
     })
+}
+
+/// The text of the string token whose opening quote is at `start`, decoded up to the raw offset `raw_end` as
+/// `decode_tolerant` decodes a token. `raw_end` must stand behind a whole escape: the copy ahead of it is closed with
+/// a quote, and an escape cut in two leaves a copy that no decoder reads.
+pub fn decode_token_prefix(body: &[u8], start: usize, raw_end: usize) -> Option<String> {
+    let mut token = body[start..raw_end].to_vec();
+    token.push(b'"');
+    decode_tolerant(&token)
 }
 
 /// A reading copy of `body` in which every lone surrogate escape inside a string token, a `\uD800` to `\uDFFF`
@@ -1734,8 +1747,7 @@ mod tests {
                     &mut scanner_at(b"[]", 0, MAX_DEPTH - 1),
                     &mut Vec::new(),
                     false,
-                    Keys::Raw,
-                    None
+                    Keys::Raw
                 ),
                 Err(CchError::TooDeep(0))
             ),
@@ -1763,7 +1775,7 @@ mod tests {
             "one level less reads as serde reads it"
         );
         let mut s = scanner_at(&under_it, br#"{"system":["#.len(), 2);
-        block_object(&mut s, &mut Vec::new(), false, Keys::Raw, None).unwrap();
+        block_object(&mut s, &mut Vec::new(), false, Keys::Raw).unwrap();
         assert_eq!(
             s.depth, 2,
             "the walk counts back out at the closing bracket"

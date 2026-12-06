@@ -771,9 +771,7 @@ pub(crate) fn user_id_form(body: &[u8], user_id: Option<(usize, usize)>) -> User
     // quote. The span ends at the first escaped quote, short of a value that holds a quote of its own and past one
     // whose closing quote the string spells as a unicode escape.
     let decodes_to = |raw_end: usize, text_end: usize| {
-        let mut token = body[start..raw_end].to_vec();
-        token.push(b'"');
-        phoebis_cch::decode_tolerant::<String>(&token).as_deref() == Some(&text[..text_end])
+        phoebis_cch::decode_token_prefix(body, start, raw_end).as_deref() == Some(&text[..text_end])
     };
     if decodes_to(span_start - ESCAPED_UUID_KEY.len(), key_start)
         && decodes_to(span_end, value_end - 1)
