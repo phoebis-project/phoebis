@@ -488,15 +488,13 @@ fn sessions_on_retired_secret(
 )]
 pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
     let read = on_store(&state, |state| {
-        Ok(match state.store.api_keys() {
-            Ok(rows) => AttachmentIndex::read(&state.store).map(|(_, index)| (rows, index)),
-            Err(error) => Err(store_failure(error)),
-        })
+        let rows = state.store.api_keys()?;
+        let (_, index) = AttachmentIndex::read(&state.store)?;
+        Ok((rows, index))
     })
     .await;
     let (rows, index) = match read {
-        Ok(Ok(read)) => read,
-        Ok(Err(response)) => return response,
+        Ok(read) => read,
         Err(error) => return store_failure(error),
     };
     let (week, lifetime) = totals(&state).await;
@@ -851,9 +849,9 @@ where
 /// store read goes first, so a refusal from it answers before any ledger read runs.
 #[allow(clippy::result_large_err)]
 async fn key_view(state: &Arc<AdminState>, row: &ApiKeyRow, now: i64) -> Result<Key, Response> {
-    let (_, index) = on_store(state, |state| Ok(AttachmentIndex::read(&state.store)))
+    let (_, index) = on_store(state, |state| AttachmentIndex::read(&state.store))
         .await
-        .unwrap_or_else(|error| Err(store_failure(error)))?;
+        .map_err(store_failure)?;
     let (week, lifetime) = totals(state).await;
     let activity = recent_activity(state, std::slice::from_ref(row), now).await;
     Ok(key_json(

@@ -310,10 +310,9 @@ impl AttachmentIndex {
         AttachmentIndex::from_parts(&load.guardrails, &load.guardrail_attachments, labels)
     }
 
-    /// The guardrails with their index off one take of the store, a failed read answered as `store_failure`.
-    #[allow(clippy::result_large_err)]
-    pub(crate) fn read(store: &Store) -> Result<(Vec<GuardrailRow>, AttachmentIndex), Response> {
-        let read = store.guardrail_index().map_err(store_failure)?;
+    /// The guardrails with their index off one take of the store.
+    pub(crate) fn read(store: &Store) -> Result<(Vec<GuardrailRow>, AttachmentIndex), StoreError> {
+        let read = store.guardrail_index()?;
         let index =
             AttachmentIndex::from_parts(&read.guardrails, &read.guardrail_attachments, read.labels);
         Ok((read.guardrails, index))
@@ -441,21 +440,19 @@ fn preset_view(preset: &Preset) -> GuardrailPresetView {
     }
 }
 
-/// `Condition::from_words` over the list, then `CompiledGuardrail::compile`, which checks and compiles each
-/// condition, the refusal `conditions[{i}]: {reason}` or `conditions holds 1 to 16 entries`. The count is checked
-/// first, so a list of the wrong length names its length before any of its conditions. The compiled form is dropped,
-/// so a row never holds a pattern the router's build could not compile.
+/// `Condition::from_words` over the list, the refusal `conditions[{i}]: {reason}` or `conditions holds 1 to 16
+/// entries`. The count is checked first, so a list of the wrong length names its length before any of its conditions.
 // The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
 // pointer chase and nothing else.
 #[allow(clippy::result_large_err)]
-pub(crate) fn validate_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response> {
+fn parse_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response> {
     if views.is_empty() || views.len() > MAX_CONDITIONS {
         return Err(failure(
             StatusCode::BAD_REQUEST,
             &CompileError::Count.to_string(),
         ));
     }
-    let conditions = views
+    views
         .iter()
         .enumerate()
         .map(|(i, view)| {
@@ -466,7 +463,17 @@ pub(crate) fn validate_conditions(views: &[ConditionView]) -> Result<Vec<Conditi
                 )
             })
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect()
+}
+
+/// `parse_conditions`, then `CompiledGuardrail::compile`, which checks and compiles each condition, the refusal
+/// `conditions[{i}]: {reason}`. The compiled form is dropped, so a row never holds a pattern the router's build could
+/// not compile.
+// The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
+// pointer chase and nothing else.
+#[allow(clippy::result_large_err)]
+pub(crate) fn validate_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response> {
+    let conditions = parse_conditions(views)?;
     CompiledGuardrail::compile(
         "",
         "",
@@ -586,17 +593,15 @@ async fn publish(
     if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
     }
-    let id = id.to_string();
-    on_store(state, move |state| Ok(read_back(state, &id, status)))
-        .await
-        .unwrap_or_else(store_failure)
+    read_back(state, id, status).await
 }
 
 /// The guardrail as the registry holds it, with its attachments, answered under `status`.
-fn read_back(state: &AdminState, id: &str, status: StatusCode) -> Response {
-    let (guardrails, index) = match AttachmentIndex::read(&state.store) {
+async fn read_back(state: &Arc<AdminState>, id: &str, status: StatusCode) -> Response {
+    let read = on_store(state, |state| AttachmentIndex::read(&state.store)).await;
+    let (guardrails, index) = match read {
         Ok(read) => read,
-        Err(response) => return response,
+        Err(error) => return store_failure(error),
     };
     match guardrails.iter().find(|row| row.id == id) {
         Some(row) => (status, Json(guardrail_json(row, &index))).into_response(),
@@ -616,15 +621,14 @@ fn read_back(state: &AdminState, id: &str, status: StatusCode) -> Response {
     ),
 )]
 pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
-    match on_store(&state, |state| Ok(AttachmentIndex::read(&state.store))).await {
-        Ok(Ok((guardrails, index))) => {
+    match on_store(&state, |state| AttachmentIndex::read(&state.store)).await {
+        Ok((guardrails, index)) => {
             let guardrails = guardrails
                 .iter()
                 .map(|row| guardrail_json(row, &index))
                 .collect();
             Json(GuardrailList { guardrails }).into_response()
         }
-        Ok(Err(response)) => response,
         Err(error) => store_failure(error),
     }
 }
@@ -827,14 +831,13 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
         let subject = subject.clone();
         on_store(&state, move |state| {
             let (id, conditions) = match definition {
-                Definition::Saved(id) => match state.store.guardrail(&id) {
-                    Ok(Some(row)) => (row.id, row.conditions),
-                    Ok(None) => {
-                        return Ok(Err(failure(StatusCode::NOT_FOUND, "no such guardrail")))
+                Definition::Saved(id) => {
+                    match found(state.store.guardrail(&id), "no such guardrail") {
+                        Ok(row) => (row.id, row.conditions),
+                        Err(refusal) => return Ok(Err(refusal)),
                     }
-                    Err(error) => return Ok(Err(store_failure(error))),
-                },
-                Definition::Unsaved(views) => match validate_conditions(&views) {
+                }
+                Definition::Unsaved(views) => match parse_conditions(&views) {
                     Ok(conditions) => ("test".to_string(), conditions),
                     Err(refusal) => return Ok(Err(refusal)),
                 },
@@ -855,13 +858,12 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
                 AttachmentSubject::Key(id) => state.store.api_key(id).map(|key| key.is_some()),
                 AttachmentSubject::Pool(id) => state.store.pool(id).map(|pool| pool.is_some()),
             };
-            match known {
-                Ok(true) => Ok(Ok(compiled)),
-                Ok(false) => Ok(Err(failure(
+            match known? {
+                true => Ok(Ok(compiled)),
+                false => Ok(Err(failure(
                     StatusCode::NOT_FOUND,
                     &format!("no such {}", subject.kind().as_str()),
                 ))),
-                Err(error) => Ok(Err(store_failure(error))),
             }
         })
         .await
@@ -1012,11 +1014,7 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
     ),
 )]
 pub(crate) async fn show(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    on_store(&state, move |state| {
-        Ok(read_back(state, &id, StatusCode::OK))
-    })
-    .await
-    .unwrap_or_else(store_failure)
+    read_back(&state, &id, StatusCode::OK).await
 }
 
 /// Edit a guardrail.
