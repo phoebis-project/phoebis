@@ -44,15 +44,17 @@ docker compose cp phoebis:/var/lib/phoebis/backups/<name> .
 ```
 
 `phoebis backup` copies each database through the online backup API from a read-only connection, one consistent
-snapshot per database inside one read transaction, while the router serves or while it is stopped. It takes no lock,
+snapshot per database inside one read transaction, while the router serves or while it is stopped. A backup copies the
+registry and then the ledger, each consistent by itself, so a saved probe's settlement can stand in one copy and not in
+the other, and a settlement that meets a full ledger queue is dropped and counted in `ledger.dropped`. It takes no lock,
 opens no socket and loads the file without the admin secret, as `check-config` does. It runs as the user that owns the
-databases (`phoebis` on the host, uid 65532 in the container, which `exec` already is), since the files and their
-`-shm` files are `0600`. `--to DIR` names the directory, and without it the directory is
+databases (`phoebis` on the host, uid 65532 in the container, which `exec` already is), since the files and their `-shm`
+files are `0600`. `--to DIR` names the directory, and without it the directory is
 `./phoebis-backup-<YYYYMMDD>T<HHMMSS>Z`, stamped in UTC. `backup` creates the directory and every missing parent at
 `0700`, or takes an existing empty directory that only its owner can write, and refuses one that group or other can
 write or that another user owns, since the ledger copy holds the prompts and tool results its captured bodies contain,
-in plain text. A mode wider than `0700` that gives group or other no write access is taken with a warning. The
-directory then holds `router.sqlite`, `ledger.sqlite` and `manifest.json`, each at `0600`, and nothing else.
+in plain text. A mode wider than `0700` that gives group or other no write access is taken with a warning. The directory
+then holds `router.sqlite`, `ledger.sqlite` and `manifest.json`, each at `0600`, and nothing else.
 
 `manifest.json` is written last, once both copies have answered `PRAGMA quick_check` with `ok` and every file and the
 directory are synced, so a directory that holds a manifest holds two complete copies. It carries `format` (1),
