@@ -539,9 +539,9 @@ fn matched(
     if let Some(mark) = call.iter().position(|byte| matches!(byte, b'?' | b'#')) {
         call.truncate(mark);
     }
-    // An upstream that drops such a byte leaves an empty segment where a segment held nothing else, and one that then
-    // folds a doubled or a closing slash would read the excepted call, so the compare drops each empty segment. No dot
-    // segment is left to fold: a part with one by its visible characters matched no row above.
+    // An upstream that drops a space or a byte outside ASCII leaves an empty segment where a segment held nothing else,
+    // and one that then folds a doubled or a closing slash would read the excepted call, so the compare drops each
+    // empty segment. No dot segment is left to fold: a part with one by its visible characters matched no row above.
     call.dedup_by(|byte, kept| *byte == b'/' && *kept == b'/');
     if call.ends_with(b"/") {
         call.pop();
