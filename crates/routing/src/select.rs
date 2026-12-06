@@ -1555,9 +1555,27 @@ fn allowance_windows(window: &str) -> impl Iterator<Item = &str> {
         .chain([FIVE_HOUR, SEVEN_DAY])
 }
 
+/// The plan windows among `windows` that read spent, each with its reset, `None` for one that names none. A usage-based
+/// account lists no plan window, as `holds_allowance` reads none for it. The selector's spent windows and the probe
+/// holds both read this list, so the keepalive and the selector judge a seat's plan windows alike.
+pub(crate) fn spent_plan_windows<'a>(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    account_id: &str,
+    windows: impl IntoIterator<Item = &'a str>,
+    now: i64,
+) -> Vec<(Option<i64>, &'a str)> {
+    if snapshot.usage_based(account_id) {
+        return Vec::new();
+    }
+    windows
+        .into_iter()
+        .filter_map(|name| spent_reading(state, account_id, name, now).map(|r| (r.reset, name)))
+        .collect()
+}
+
 /// The spent windows `holds_allowance` reads for `window`, each with its reset, `None` for one that names none, and
-/// the window `spend` at its reset where `spend_spent` holds the account out. A usage-based account lists no plan
-/// window, as `holds_allowance` reads none for it.
+/// the window `spend` at its reset where `spend_spent` holds the account out.
 fn spent_windows<'a>(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1565,12 +1583,11 @@ fn spent_windows<'a>(
     window: &'a str,
     now: i64,
 ) -> Vec<(Option<i64>, &'a str)> {
-    let usage_based = snapshot.usage_based(account_id);
-    allowance_windows(window)
-        .filter(|_| !usage_based)
-        .filter_map(|name| spent_reading(state, account_id, name, now).map(|r| (r.reset, name)))
-        .chain(spend_spent(state, snapshot, account_id, now).map(|reset| (Some(reset), "spend")))
-        .collect()
+    let mut spent = spent_plan_windows(state, snapshot, account_id, allowance_windows(window), now);
+    if let Some(reset) = spend_spent(state, snapshot, account_id, now) {
+        spent.push((Some(reset), "spend"));
+    }
+    spent
 }
 
 /// The spend window's reset where a usage-based account's share reads at or above one at `now`: the one read the

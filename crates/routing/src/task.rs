@@ -28,9 +28,9 @@ use crate::record::{
 use crate::select::{
     account_end, budget_facts, burn_unit, decide, fresh_fit, fresh_prior, keyed_in, lane_is_fast,
     lapsed_record, mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of, runway,
-    slow_down_ramp, spend_spent, spent_reading, standing_eligible, standing_move_read,
-    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Judged,
-    JudgedCharge, MoveRead, Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult,
+    slow_down_ramp, spend_spent, spent_plan_windows, standing_eligible, standing_move_read,
+    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, FitRead, FitWord, Holder,
+    Judged, JudgedCharge, MoveRead, Obstacle, ProjectionMemo, Refusal, SelectRequest, SelectResult,
     RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
@@ -548,21 +548,14 @@ pub enum RouterEvent {
 }
 
 impl RouterEvent {
-    fn pin_created(
-        key: &PinKey,
-        account_id: &str,
-        epoch: u64,
-        pool_id: Option<String>,
-        at: i64,
-        auxiliary_only: bool,
-    ) -> RouterEvent {
+    fn pin_created(key: &PinKey, row: &PinRow, pool_id: Option<String>, at: i64) -> RouterEvent {
         RouterEvent::PinCreated {
             pin: key.clone(),
-            account_id: account_id.to_string(),
-            epoch,
+            account_id: row.account_id.clone(),
+            epoch: row.epoch,
             pool_id,
             at,
-            auxiliary_only,
+            auxiliary_only: row.auxiliary_only,
         }
     }
 
@@ -1323,7 +1316,7 @@ enum Command {
     },
     PinsOf {
         keys: Vec<PinKey>,
-        reply: oneshot::Sender<Vec<PinRow>>,
+        reply: oneshot::Sender<Vec<(PinKey, Holder)>>,
     },
     PinsStanding {
         reply: oneshot::Sender<Vec<PinStanding>>,
@@ -1983,9 +1976,9 @@ impl RouterHandle {
     pub async fn pins(&self) -> Result<Vec<PinRow>, RouterGone> {
         self.ask(|reply| Command::Pins { reply }).await
     }
-    /// The pins that stand under `keys`, each as the state holds it under the resolved model. A key with no pin answers
-    /// no row.
-    pub async fn pins_of(&self, keys: Vec<PinKey>) -> Result<Vec<PinRow>, RouterGone> {
+    /// The key and the holder of each pin that stands under `keys`, the key as the state holds it under the resolved
+    /// model. A key with no pin answers no row.
+    pub async fn pins_of(&self, keys: Vec<PinKey>) -> Result<Vec<(PinKey, Holder)>, RouterGone> {
         self.ask(|reply| Command::PinsOf { keys, reply }).await
     }
     /// The pins with their standing, the one ask the sessions list makes.
@@ -3654,11 +3647,9 @@ impl Task {
                             );
                             pin_events.push(RouterEvent::pin_created(
                                 &pin_key,
-                                &new.account_id,
-                                new.epoch,
+                                new,
                                 Some(pool_id.to_string()),
                                 now,
-                                new.auxiliary_only,
                             ));
                         }
                     },
@@ -3693,11 +3684,9 @@ impl Task {
                                     ));
                                     pin_events.push(RouterEvent::pin_created(
                                         &pin_key,
-                                        &new.account_id,
-                                        new.epoch,
+                                        new,
                                         Some(pool_id.to_string()),
                                         now,
-                                        new.auxiliary_only,
                                     ));
                                 }
                                 (Some(reason), _) => pin_events.push(RouterEvent::pin_migrated(
@@ -3933,7 +3922,16 @@ impl Task {
             Command::PinsOf { keys, reply } => {
                 let _ = reply.send(
                     keys.iter()
-                        .filter_map(|key| self.state.pin(key).cloned())
+                        .filter_map(|key| self.state.pin(key))
+                        .map(|row| {
+                            (
+                                row.key(),
+                                Holder {
+                                    account_id: row.account_id.clone(),
+                                    incarnation: row.incarnation,
+                                },
+                            )
+                        })
                         .collect(),
                 );
             }
@@ -4057,16 +4055,16 @@ impl Task {
                     }
                     // As the spent rule reads them: it reads no plan window of a usage-based seat, which can keep a
                     // reading from before its class while the rule serves its turns.
-                    let usage_based = snapshot.usage_based(&account.id);
-                    for window in all_plan_windows().filter(|_| !usage_based) {
-                        if let Some(reading) = spent_reading(&self.state, &account.id, window, now)
-                        {
-                            holds.spent_windows.push((
-                                account.id.clone(),
-                                window.to_string(),
-                                reading.reset,
-                            ));
-                        }
+                    for (reset, window) in spent_plan_windows(
+                        &self.state,
+                        &snapshot,
+                        &account.id,
+                        all_plan_windows(),
+                        now,
+                    ) {
+                        holds
+                            .spent_windows
+                            .push((account.id.clone(), window.to_string(), reset));
                     }
                 }
                 holds.budgets.sort();
@@ -4268,15 +4266,22 @@ impl Task {
                 row.set_at = (self.clock)();
                 row.incarnation = incarnation;
                 row.scope = self.state.canonical_scope(&row.scope);
+                // A fast-lane row moves the session for fast mode alone. The name tells the drawer it was no
+                // rate limit on the account's standard traffic.
+                let fast_lane = match row.scope {
+                    CooldownScope::Fast | CooldownScope::FastCredits => true,
+                    CooldownScope::Account | CooldownScope::Model(_) => false,
+                };
+                let moved = if fast_lane { "fast_lane" } else { "cooldown" };
                 // A seat's account row and its model rows keep the line that a later spend reading must come under to
                 // lift them. A refusal at the cap keeps the share that its own response named, 1.0 where it named
                 // none, since the seat stood at its cap, so a poll that landed between the refusal and this instant
                 // does not lower it. A `Retry-After` alone names no cap, so the row keeps the share the state reads
                 // and lifts on a raised cap or a reset inside the wait. A plan window's row keeps the state's share
                 // too, and any reading with room lifts it.
-                let keeps_share =
-                    matches!(row.scope, CooldownScope::Account | CooldownScope::Model(_));
-                row.spend_share = if keeps_share {
+                row.spend_share = if fast_lane {
+                    None
+                } else {
                     self.state
                         .spend_window(&self.snapshot(), &account_id, row.set_at)
                         .map(|window| {
@@ -4286,16 +4291,7 @@ impl Task {
                                 refused_share.unwrap_or(1.0)
                             }
                         })
-                } else {
-                    None
                 };
-                // A fast-lane row moves the session for fast mode alone; the name tells the drawer it was no
-                // rate limit on the account's standard traffic.
-                let fast_lane = match row.scope {
-                    CooldownScope::Fast | CooldownScope::FastCredits => true,
-                    CooldownScope::Account | CooldownScope::Model(_) => false,
-                };
-                let moved = if fast_lane { "fast_lane" } else { "cooldown" };
                 let mut writes = Vec::new();
                 let (changed, held) = self.state.record_cooldown(row.clone());
                 // The event and the move's cause name the row the state holds behind the merge: a repeat under a
@@ -4360,9 +4356,8 @@ impl Task {
                 state.incarnation = incarnation;
                 let observed_at = state.observed_at;
                 let room = state.blocked().is_none();
-                let seat_share = state
-                    .utilization
-                    .filter(|_| snapshot.usage_based(&account_id));
+                let usage_based = snapshot.usage_based(&account_id);
+                let seat_share = state.utilization.filter(|_| usage_based);
                 let row = RoutingState::credits_row(&account_id, &state);
                 // Read before the fold replaces it, and the holder's own: another holder's state is no edge. The edge's
                 // before is the state the selector read at this clock, a lapsed spend share included.
@@ -4375,7 +4370,7 @@ impl Task {
                 if !self.state.record_credits(&account_id, state) {
                     return;
                 }
-                if snapshot.usage_based(&account_id) {
+                if usage_based {
                     self.state.record_poll_share(&account_id, observed_at);
                 }
                 self.write(vec![StateWrite::UpsertCredits(row)]);
@@ -4402,6 +4397,9 @@ impl Task {
                 // refusal is the first reading that shows room again. A seat's model row takes its account row's two
                 // rules: with room where it names a plan window, else only under its kept share.
                 let now = (self.clock)();
+                let under_kept_share = |row: &CooldownRow| {
+                    seat_share.is_some_and(|share| share < row.spend_share.unwrap_or(1.0))
+                };
                 let mut lifted: Vec<CooldownScope> = self
                     .state
                     .cooldowns_of(&account_id, now)
@@ -4410,16 +4408,13 @@ impl Task {
                         CooldownScope::FastCredits => true,
                         CooldownScope::Model(_) => {
                             row.reason == RATE_LIMIT_REASON
-                                && (!snapshot.usage_based(&account_id)
+                                && (!usage_based
                                     || is_plan_window(&row.window)
-                                    || seat_share.is_some_and(|share| {
-                                        share < row.spend_share.unwrap_or(1.0)
-                                    }))
+                                    || under_kept_share(row))
                         }
                         CooldownScope::Account => {
                             (row.reason == RATE_LIMIT_REASON && is_plan_window(&row.window))
-                                || seat_share
-                                    .is_some_and(|share| share < row.spend_share.unwrap_or(1.0))
+                                || under_kept_share(row)
                         }
                         CooldownScope::Fast => false,
                     })

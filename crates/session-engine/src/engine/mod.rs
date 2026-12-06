@@ -1175,14 +1175,14 @@ impl Engine {
         let pins = pins
             .unwrap_or_default()
             .into_iter()
-            .map(|p| {
-                (
-                    (p.key_id, p.session_id, p.agent_id, p.model),
-                    Holder {
-                        account_id: p.account_id,
-                        incarnation: p.incarnation,
-                    },
-                )
+            .map(|(key, holder)| {
+                let PinKey {
+                    key_id,
+                    session_id,
+                    agent_id,
+                    model,
+                } = key;
+                ((key_id, session_id, agent_id, model), holder)
             })
             .collect();
         let cooled = cooled
