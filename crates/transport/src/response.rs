@@ -25,21 +25,37 @@ impl ResponseHead {
     }
 
     /// Each value under `name` in the head, matched without regard to case.
-    fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
-        self.headers
-            .iter()
-            .filter(move |(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+    pub(crate) fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        values(&self.headers, name)
     }
 }
 
 /// The first value under `name` in a recorded header list, matched without regard to case, for every head the
 /// relay keeps as name and value pairs.
 pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    values(headers, name).next()
+}
+
+/// Each value under `name` in a recorded header list, matched without regard to case.
+pub(crate) fn values<'h, 'n>(
+    headers: &'h [(String, String)],
+    name: &'n str,
+) -> impl Iterator<Item = &'h str> + 'n
+where
+    'h: 'n,
+{
     headers
         .iter()
-        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .filter(move |(n, _)| n.eq_ignore_ascii_case(name))
         .map(|(_, v)| v.as_str())
+}
+
+/// Whether an element of the comma-separated values under `name`, trimmed, passes `item`.
+pub fn lists(headers: &[(String, String)], name: &str, item: impl Fn(&str) -> bool) -> bool {
+    values(headers, name)
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .any(item)
 }
 
 pub async fn read_head<R: AsyncRead + Unpin>(
@@ -116,11 +132,9 @@ pub fn framing(head: &ResponseHead) -> Framing {
     if matches!(head.status, 204 | 304) {
         return Framing::ContentLength(0);
     }
-    if head
-        .all("transfer-encoding")
-        .flat_map(|v| v.split(','))
-        .any(|token| token.trim().eq_ignore_ascii_case("chunked"))
-    {
+    if lists(&head.headers, "transfer-encoding", |t| {
+        t.eq_ignore_ascii_case("chunked")
+    }) {
         return Framing::Chunked;
     }
     if let Some(n) = head
@@ -147,10 +161,9 @@ pub fn keep_alive(head: &ResponseHead, framing: &Framing) -> bool {
     };
     !matches!(framing, Framing::UntilClose)
         && one_length
-        && !head
-            .all("connection")
-            .flat_map(|v| v.split(','))
-            .any(|token| token.trim().eq_ignore_ascii_case("close"))
+        && !lists(&head.headers, "connection", |t| {
+            t.eq_ignore_ascii_case("close")
+        })
 }
 
 /// Reads more into `buf` and answers whether any bytes arrived. Free rather than a method, since

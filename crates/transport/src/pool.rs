@@ -71,14 +71,16 @@ impl Pool {
 
     pub fn checkin(&self, key: PoolKey, conn: Conn) {
         let mut idle = self.idle.lock().unwrap();
+        let now = Instant::now();
         // Each list, not the checked one alone: a key that no later call reaches, a removed account's among them,
         // would hold its sockets to the end of the process.
         idle.retain(|_, list| {
-            list.retain(|(_, at)| at.elapsed() < self.ttl);
+            list.retain(|(_, at)| now.duration_since(*at) < self.ttl);
             !list.is_empty()
         });
-        if idle.get(&key).map_or(0, Vec::len) < self.max_idle {
-            idle.entry(key).or_default().push((conn, Instant::now()));
+        let list = idle.entry(key).or_default();
+        if list.len() < self.max_idle {
+            list.push((conn, now));
         }
     }
 

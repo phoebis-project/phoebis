@@ -20,34 +20,29 @@ pub enum Encoding {
 /// Empty list elements are skipped (RFC 9110 section 5.6.1.2), so a trailing comma or an empty field beside a coding
 /// reads as that coding.
 pub fn encoding(head: &ResponseHead) -> Result<Encoding, TransportError> {
-    let fields: Vec<&str> = head
-        .headers
-        .iter()
-        .filter(|(name, _)| name.eq_ignore_ascii_case("content-encoding"))
-        .map(|(_, value)| value.as_str())
-        .collect();
-    if fields.is_empty() {
-        return Ok(Encoding::Identity);
-    }
-    let raw = fields.join(", ");
-    let elements: Vec<&str> = raw
-        .split(',')
+    let mut elements = head
+        .all("content-encoding")
+        .flat_map(|v| v.split(','))
         .map(str::trim)
-        .filter(|e| !e.is_empty())
-        .collect();
-    let known = match elements.as_slice() {
-        [] => Some(Encoding::Identity),
-        [coding] => match coding.to_ascii_lowercase().as_str() {
-            "identity" => Some(Encoding::Identity),
-            "gzip" => Some(Encoding::Gzip),
-            "deflate" => Some(Encoding::Deflate),
-            "br" => Some(Encoding::Brotli),
-            "zstd" => Some(Encoding::Zstd),
-            _ => None,
-        },
+        .filter(|e| !e.is_empty());
+    let known = match (elements.next(), elements.next()) {
+        (None, _) => Some(Encoding::Identity),
+        (Some(coding), None) => [
+            ("identity", Encoding::Identity),
+            ("gzip", Encoding::Gzip),
+            ("deflate", Encoding::Deflate),
+            ("br", Encoding::Brotli),
+            ("zstd", Encoding::Zstd),
+        ]
+        .into_iter()
+        .find(|(token, _)| coding.eq_ignore_ascii_case(token))
+        .map(|(_, e)| e),
         _ => None,
     };
-    known.ok_or_else(|| TransportError::Decode(format!("unsupported content-encoding: {raw}")))
+    known.ok_or_else(|| {
+        let raw = head.all("content-encoding").collect::<Vec<_>>().join(", ");
+        TransportError::Decode(format!("unsupported content-encoding: {raw}"))
+    })
 }
 
 /// The request side of `encoding`: the caller's `content-encoding` token, with the same refusal of an unknown
