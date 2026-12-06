@@ -346,6 +346,7 @@ pub async fn run_until(
         router: router_task.clone(),
         store: store.clone(),
     });
+    let startup = Duration::from_secs(config.routing.startup_fetch_seconds);
     let catalog = Arc::new(CatalogService::new(
         store.clone(),
         manager.clone(),
@@ -353,7 +354,7 @@ pub async fn run_until(
         router_task.clone(),
         clock.clone(),
         DISCOVERY_TIMEOUT,
-        Duration::from_secs(config.routing.startup_fetch_seconds),
+        startup,
     ));
     catalog.set_on_change(Arc::new({
         let ledger = ledger.clone();
@@ -583,7 +584,6 @@ pub async fn run_until(
     // place, and a connection made during the fetches waits. Each half bounds its upstream fetches by the same clock,
     // and the quota half's ledger reads of the spend resets run ahead of that bound. What is still running at the bound
     // finishes in the background. The store and the usage service live in the admin state by now.
-    let startup = Duration::from_secs(config.routing.startup_fetch_seconds);
     let quota = QuotaPoll {
         ledger: ledger.clone(),
         router: router_task.clone(),
@@ -892,8 +892,6 @@ pub async fn run_until(
 /// Milliseconds on the system's monotonic clock that counts a suspend of the host, `None` on a system other than Linux
 /// or where its read fails.
 #[cfg(target_os = "linux")]
-// `time_t` and `c_long` are 32 bits wide on a 32-bit Linux, where the casts widen.
-#[allow(clippy::unnecessary_cast)]
 fn boot_clock_ms() -> Option<i64> {
     let mut at = libc::timespec {
         tv_sec: 0,
@@ -901,11 +899,8 @@ fn boot_clock_ms() -> Option<i64> {
     };
     // SAFETY: `at` is a valid `timespec` that the call fills, and the clock id is a constant of the system.
     let read = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut at) };
-    (read == 0).then(|| {
-        (at.tv_sec as i64)
-            .saturating_mul(1_000)
-            .saturating_add(at.tv_nsec as i64 / 1_000_000)
-    })
+    (read == 0)
+        .then(|| phoebis_routing::saturating_ms(Duration::new(at.tv_sec as u64, at.tv_nsec as u32)))
 }
 
 #[cfg(not(target_os = "linux"))]
