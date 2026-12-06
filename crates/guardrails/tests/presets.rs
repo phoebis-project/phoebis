@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use phoebis_guardrails::{
-    evaluate, presets, CompiledGuardrail, GuardrailAction, GuardrailMode, HeaderLookup, Lookup,
-    Preset, RequestFacts, Verdict,
+    evaluate, presets, CompiledGuardrail, GuardrailAction, GuardrailMode, HeaderLookup, Preset,
+    RequestFacts, Verdict,
 };
 use serde_json::Value;
 
@@ -14,8 +14,8 @@ const CLASSIFIER: &str = include_str!("fixtures/auto_mode_classifier.json");
 struct NoHeaders;
 
 impl HeaderLookup for NoHeaders {
-    fn get(&self, _name: &str) -> Lookup<'_> {
-        Lookup::Absent
+    fn values(&self, _name: &str) -> Option<Vec<&str>> {
+        Some(Vec::new())
     }
 }
 

@@ -12,13 +12,10 @@ pub enum Lookup<'a> {
 }
 
 pub trait HeaderLookup {
-    fn get(&self, name: &str) -> Lookup<'_>;
-
-    /// Each further value under `name` behind the one that `get` answers, for a header that a request carries on
-    /// several lines. Empty by default: a lookup over a recorded row holds one value per name.
-    fn more(&self, _name: &str) -> Vec<&str> {
-        Vec::new()
-    }
+    /// Each value under `name` in the order sent, empty where the request carries none, and `None` where the lookup
+    /// cannot answer for the name. A request can carry a header on several lines: a value test holds where any of them
+    /// passes, and `absent` and `present` read whether one stands.
+    fn values(&self, name: &str) -> Option<Vec<&str>>;
 }
 
 // The client's hint headers, under the names the relay reads them by and `HintLookup` answers for, so a guardrail
@@ -32,7 +29,7 @@ pub const CONTEXT_COMPACTED_HEADER: &str = "x-claude-code-context-compacted";
 /// The hint that names the request's class, such as `compaction`, `main` or `subagent`.
 pub const REQUEST_CLASS_HEADER: &str = "x-claude-code-request-class";
 
-/// The five hints a request row keeps, answering `Unknown` for every other header name.
+/// The five hints a request row keeps, answering `None` for every other header name.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HintLookup<'a> {
     pub request_class: Option<&'a str>,
@@ -43,16 +40,16 @@ pub struct HintLookup<'a> {
 }
 
 impl HeaderLookup for HintLookup<'_> {
-    fn get(&self, name: &str) -> Lookup<'_> {
+    fn values(&self, name: &str) -> Option<Vec<&str>> {
         let hint = match name {
             REQUEST_CLASS_HEADER => self.request_class,
             AGENT_TYPE_HEADER => self.agent_type,
             "user-agent" => self.user_agent,
             COMPACTION_HEADER => self.compaction,
             CONTEXT_COMPACTED_HEADER => self.context_compacted,
-            _ => return Lookup::Unknown,
+            _ => return None,
         };
-        hint.map_or(Lookup::Absent, Lookup::Value)
+        Some(hint.into_iter().collect())
     }
 }
 
@@ -153,18 +150,16 @@ pub fn texts(message: &Value) -> Box<dyn Iterator<Item = &str> + '_> {
 fn decides(condition: &CompiledCondition, facts: &RequestFacts<'_>) -> Option<bool> {
     match &condition.probe {
         Probe::Fact(subject, test) => holds(test, fact(*subject, facts)),
-        // A request can carry a header on several lines: a value test holds where any of them passes, and `absent` and
-        // `present` read whether one stands.
-        Probe::Header(name, test) => match holds(test, facts.headers.get(name)) {
-            Some(false) if matches!(test, FactTest::Equals(_) | FactTest::Matches(_)) => Some(
-                facts
-                    .headers
-                    .more(name)
+        Probe::Header(name, test) => {
+            let values = facts.headers.values(name)?;
+            Some(match test {
+                FactTest::Absent => values.is_empty(),
+                FactTest::Present => !values.is_empty(),
+                FactTest::Equals(_) | FactTest::Matches(_) => values
                     .into_iter()
                     .any(|value| holds(test, Lookup::Value(value)) == Some(true)),
-            ),
-            first => first,
-        },
+            })
+        }
         Probe::Body(path, test) => Some(body_holds(path, test, facts.body)),
         Probe::Message(selector, pattern) => Some(message_holds(*selector, pattern, facts.body)),
     }

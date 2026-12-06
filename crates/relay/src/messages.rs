@@ -27,7 +27,7 @@ use phoebis_bus::{
     ResponseHead as BusHead, Usage,
 };
 use phoebis_cch::Stamp;
-use phoebis_guardrails::{evaluate_all, Evaluation, HeaderLookup, Lookup, RequestFacts};
+use phoebis_guardrails::{evaluate_all, Evaluation, HeaderLookup, RequestFacts};
 use phoebis_oauth::{AccessToken, AcquireError, Clock, CredentialManager};
 use phoebis_routing::{
     cohort_hold, latest_full_reset, resolve, AccountTicket, AffinityReport, ChainFacts,
@@ -1188,18 +1188,8 @@ fn client_facts(
 struct HeaderMapLookup<'a>(&'a HeaderMap, Option<&'a OriginalHead>);
 
 impl HeaderLookup for HeaderMapLookup<'_> {
-    fn get(&self, name: &str) -> Lookup<'_> {
-        sent_values(self.0, self.1, name)
-            .into_iter()
-            .next()
-            .map_or(Lookup::Absent, Lookup::Value)
-    }
-
-    fn more(&self, name: &str) -> Vec<&str> {
-        sent_values(self.0, self.1, name)
-            .into_iter()
-            .skip(1)
-            .collect()
+    fn values(&self, name: &str) -> Option<Vec<&str>> {
+        Some(sent_values(self.0, self.1, name))
     }
 }
 

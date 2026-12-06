@@ -1,7 +1,7 @@
 use phoebis_guardrails::{
     evaluate, evaluate_all, parse_body, texts, CompiledGuardrail, Condition, Evaluation,
-    GuardrailAction, GuardrailMode, HeaderLookup, HintLookup, Lookup, Match, Operator, Probe,
-    RequestFacts, Selector, Subject, Verdict,
+    GuardrailAction, GuardrailMode, HeaderLookup, HintLookup, Match, Operator, Probe, RequestFacts,
+    Selector, Subject, Verdict,
 };
 use serde_json::{json, Value};
 
@@ -19,11 +19,14 @@ fn classifier() -> Value {
 struct Headers(Vec<(&'static str, &'static str)>);
 
 impl HeaderLookup for Headers {
-    fn get(&self, name: &str) -> Lookup<'_> {
-        self.0
-            .iter()
-            .find(|(listed, _)| *listed == name)
-            .map_or(Lookup::Absent, |(_, value)| Lookup::Value(value))
+    fn values(&self, name: &str) -> Option<Vec<&str>> {
+        Some(
+            self.0
+                .iter()
+                .filter(|(listed, _)| *listed == name)
+                .map(|(_, value)| *value)
+                .collect(),
+        )
     }
 }
 
@@ -693,23 +696,23 @@ fn an_unknown_header_is_set_aside_and_decides_only_when_every_other_condition_he
         compaction: Some("auto"),
         context_compacted: Some("true"),
     };
-    let answers: Vec<Lookup<'_>> = names.iter().map(|name| full.get(name)).collect();
+    let answers: Vec<Option<Vec<&str>>> = names.iter().map(|name| full.values(name)).collect();
     assert_eq!(
         answers,
         [
-            Lookup::Value("auxiliary"),
-            Lookup::Value("explorer"),
-            Lookup::Value("claude-cli/2.1.300 (external, cli)"),
-            Lookup::Value("auto"),
-            Lookup::Value("true"),
+            Some(vec!["auxiliary"]),
+            Some(vec!["explorer"]),
+            Some(vec!["claude-cli/2.1.300 (external, cli)"]),
+            Some(vec!["auto"]),
+            Some(vec!["true"]),
         ]
     );
     let empty = HintLookup::default();
     for name in names {
-        assert_eq!(empty.get(name), Lookup::Absent, "{name}");
+        assert_eq!(empty.values(name), Some(vec![]), "{name}");
     }
-    assert_eq!(full.get("x-other"), Lookup::Unknown);
-    assert_eq!(empty.get("anthropic-beta"), Lookup::Unknown);
+    assert_eq!(full.values("x-other"), None);
+    assert_eq!(empty.values("anthropic-beta"), None);
 }
 
 #[test]
