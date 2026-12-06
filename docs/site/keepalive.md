@@ -608,7 +608,7 @@ The state's cause on the Sessions view reads a label in place of the engine's id
 | session limit | `session_limit` |
 | cache warming off for the session | `session_opted_out` |
 | slow probe | `slow_probe` |
-| spend cap reached | `spent` |
+| no allowance left | `spent` |
 | storage limit | `storage_limit` |
 | structured output | `structured_output` |
 | unexpected output | `unexpected_output` |

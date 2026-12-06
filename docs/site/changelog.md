@@ -361,6 +361,9 @@ the first release, 0.1.0.
   beside it. A subscription group of that kind draws no billed `$0.00`. With one account named, the Native unit's Cost
   tile hover leaves out a shared window that such a row's shares lack, where it read the other rows' share of that
   window as the account's.
+- The Cache warming details of an open Sessions row read `no allowance left` for a recipe under the cause `spent`, where
+  they read `spend cap reached`, and the cause's sentence names a plan window spent past the recipe's idle limit beside
+  the spend cap.
 
 ## 0.2.0
 
