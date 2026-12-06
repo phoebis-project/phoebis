@@ -288,6 +288,10 @@ export function PoolsPage() {
   }, [dir, filters.sort, pools.data, unit]);
   const keysByPool = useMemo(() => groupInto(keys.data ?? [], (k) => k.poolId), [keys.data]);
 
+  const reloadPoolsAndKeys = () => {
+    void pools.reload();
+    void keys.reload();
+  };
   const removePool = async (p: Pool) => {
     try {
       await api.deletePool(p.id);
@@ -295,8 +299,7 @@ export function PoolsPage() {
     } catch (e) {
       notify(e instanceof ApiError && e.status === 409 ? 'Move or revoke its keys first' : messageOf(e));
     }
-    void pools.reload();
-    void keys.reload();
+    reloadPoolsAndKeys();
   };
   // `useAsync` keeps the last list through a reload and after a failed one, so the read's state decides rather than the
   // list: during a refresh the old list lacks the key just created, and a failed refresh leaves it standing.
@@ -386,10 +389,7 @@ export function PoolsPage() {
           initialGroup={dialog?.initialGroup ?? null}
           onClose={(reload) => {
             setDialog(null);
-            if (reload) {
-              void pools.reload();
-              void keys.reload();
-            }
+            if (reload) reloadPoolsAndKeys();
           }}
           accounts={accounts}
           keys={keys.data ?? []}
@@ -398,15 +398,11 @@ export function PoolsPage() {
           onSaved={(created) => {
             setDialog(null);
             notify(created ? 'Pool created' : 'Pool saved');
-            void pools.reload();
-            void keys.reload();
+            reloadPoolsAndKeys();
           }}
           // The pool route lists its keys, so a key created, moved or revoked from the dialog changes the card's
           // warning too.
-          onKeysChanged={() => {
-            void keys.reload();
-            void pools.reload();
-          }}
+          onKeysChanged={reloadPoolsAndKeys}
         />
         <ConfirmDialog
           open={deleting !== null}

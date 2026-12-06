@@ -10,10 +10,6 @@ export interface TokenSegment {
   slot: number;
 }
 
-const TOKEN_WORD = Object.fromEntries(TOKEN_SERIES.map((s) => [s.key, s.label])) as Record<TokenSegment['key'], string>;
-/** The Tokens chart's word for a kind, which the Cost split's parts and the dollar columns name the kind by too. */
-export const tokenWord = (key: TokenSegment['key']): string => TOKEN_WORD[key];
-
 /** The routes answer one output sum, so each view that splits it into thinking and plain output reads the rest here. */
 export const plainOutputOf = (t: { output: number; thinking: number }): number => Math.max(0, t.output - t.thinking);
 
