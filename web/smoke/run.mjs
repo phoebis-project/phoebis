@@ -23144,8 +23144,8 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
         ok: (rowOf('nightly')?.titles[1] ?? '').startsWith('Max: ') && (rowOf('workshop')?.titles[1] ?? '').startsWith('Ultra: ') && !(rowOf('workshop')?.titles[1] ?? '').includes('5-hour') && rowOf('overflow') !== undefined && !(rowOf('overflow')?.titles[1] ?? '').includes(': '),
         missing: [JSON.stringify(['nightly', 'workshop', 'overflow'].map((l) => rowOf(l) ?? l))],
       });
-      // The other three positions keep today's surfaces: one dollar tile, one ring and the table with a column per
-      // part, and no Billed by card under any of them.
+      // The other three positions keep today's surfaces: one dollar tile, one ring whose legend lists seven parts, the
+      // table with a column per part, and no Billed by card under any of them.
       const dollarsPage = await mount('/analytics#cost', { now: CLOCK_ORIGIN });
       const others = [];
       for (const value of ['all', 'usd', 'equivalent']) {
@@ -23156,6 +23156,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
           billedCard: dollarCard('Billed by key') !== undefined,
           heads: tableRead('Cost by key', dollarsPage).heads,
           pairs: dollarsPage.container.querySelectorAll('#cost .stat__pair').length,
+          parts: dollarCard('Cost split')?.querySelectorAll('.remaining__list li').length ?? 0,
           rings: dollarCard('Cost split')?.querySelectorAll('svg.donut').length ?? 0,
           tile: t[0]?.label,
           unit: value,
@@ -23168,7 +23169,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       const LABEL = { all: 'Estimated cost', equivalent: 'Dollar equivalent', usd: 'Billed dollars' };
       results.push({
         name: '/analytics under All in dollars, Billed dollars and Dollar equivalent the Cost section keeps its one-figure tiles, one ring and the table with a column per part, and no Billed by card',
-        ok: others.every((o) => !o.billedCard && o.pairs === 0 && o.tile === LABEL[o.unit] && o.rings === 1 && JSON.stringify(o.heads) === JSON.stringify(DOLLAR_HEADS) && isUsd(o.value)),
+        ok: others.every((o) => !o.billedCard && o.pairs === 0 && o.tile === LABEL[o.unit] && o.rings === 1 && o.parts === 7 && JSON.stringify(o.heads) === JSON.stringify(DOLLAR_HEADS) && isUsd(o.value)),
         missing: others.map((o) => JSON.stringify(o)),
       });
       // The story's range holds requests on Sonnet 4.5, which the cost model has no weight for, so with no account
