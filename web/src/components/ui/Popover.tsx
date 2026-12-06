@@ -16,8 +16,9 @@ export const TABBABLE = 'a[href], button:not(:disabled), input:not(:disabled):no
  */
 function stopAfter(anchor: HTMLElement, box: HTMLElement): HTMLElement | undefined {
   const scope = anchor.closest('dialog[open]') ?? document;
+  // `TABBABLE` matches a button whatever its tab index, and a tab list keeps each tab but the selected one at -1.
   return [...scope.querySelectorAll<HTMLElement>(TABBABLE)].find(
-    (el) => (anchor.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && !anchor.contains(el) && !box.contains(el) && el.closest('[hidden]') === null && (el.checkVisibility?.() ?? true),
+    (el) => (anchor.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && el.tabIndex >= 0 && !anchor.contains(el) && !box.contains(el) && el.closest('[hidden]') === null && (el.checkVisibility?.() ?? true),
   );
 }
 

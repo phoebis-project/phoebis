@@ -26022,6 +26022,21 @@ await forView('/analytics', async () => {
     });
   }
   {
+    // With Cost selected each other tab stands at a tab index of -1, outside the Tab order, so Tab off the interval
+    // box's last stop lands on Cost, the one stop of the tab list, and on no tab ahead of it.
+    const page = await mount('/analytics#cost', { now: CLOCK_ORIGIN });
+    intervalPart(page)?.click();
+    await page.settle(100);
+    const last = [...document.querySelectorAll('.popover[role="menu"] button:not(:disabled)')].at(-1) ?? null;
+    last?.focus();
+    pressKey('Tab', last);
+    await page.settle(100);
+    const at = document.activeElement;
+    const read = { chips: page.container.querySelectorAll('.chip--filter').length, focus: at?.getAttribute('role') === 'tab' ? (at.textContent?.trim() ?? '') : (at?.getAttribute('aria-label') ?? at?.tagName ?? null), selected: at?.getAttribute('aria-selected') ?? null };
+    page.unmount();
+    results.push({ name: "/analytics Tab off the auto reload interval's last stop lands on the selected tab", ok: last !== null && JSON.stringify(read) === JSON.stringify({ chips: 0, focus: 'Cost', selected: 'true' }), missing: [last === null ? 'no box' : 'a box', JSON.stringify(read)] });
+  }
+  {
     // The registry feeds the account slots and the weekly resets alone, so it reads with the window: once per move of a
     // preset's end and never at the interval, and at the interval under a custom range whose end is open, as the
     // window's own reads do.
