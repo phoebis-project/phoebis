@@ -1,4 +1,4 @@
-import type { Usage } from '@/api/types';
+import type { CostSplit, Usage } from '@/api/types';
 import { TOKEN_SERIES } from '@/components/charts/theme';
 import { fmtInt, joinPresent, plural, tokensTotal } from '@/lib/format';
 
@@ -32,6 +32,17 @@ export const countsOf = (usage: Pick<Usage, 'cacheRead' | 'cacheWrite1h' | 'cach
   thinking: usage.thinking,
   uncachedInput: usage.input,
 });
+
+/** The fee of the web searches is no token kind, so the dollar columns and the dollar rings name it by this word. */
+export const WEB_SEARCH_WORD = 'Web search';
+export const partsOf = (cost: CostSplit) => ({ ...countsOf(cost), webSearch: cost.webSearch });
+/** The dollar table's sort ids, which a saved address names, so each keeps its spelling. */
+const DOLLAR_IDS: Record<TokenSegment['key'], string> = { cacheRead: 'cache_read', cacheWrite1h: 'cache_write_1h', cacheWrite5m: 'cache_write_5m', plainOutput: 'output', thinking: 'thinking', uncachedInput: 'input' };
+/**
+ * The parts of a split in dollars, in the order the dollar rings, the dollar table's cells and its sort columns read
+ * them. The fee is no token kind, so it joins the parts here and stays out of `TOKEN_SERIES`.
+ */
+export const DOLLAR_PARTS = [...TOKEN_SERIES.map((s) => ({ id: DOLLAR_IDS[s.key], key: s.key, label: s.key === 'uncachedInput' ? 'Input' : s.label, slot: s.slot })), { id: 'web_search', key: 'webSearch', label: WEB_SEARCH_WORD, slot: 4 }] as const;
 
 /**
  * The request's token kinds in the Tokens chart's order, each with its count and its share of the total. A kind with

@@ -24,7 +24,7 @@ import { FilterBar } from '@/components/FilterBar';
 import { GroupBy as GroupByControl, GroupsButton } from '@/components/GroupBy';
 import { SectionBar, sectionPanel } from '@/components/SectionBar';
 import { SortControl } from '@/components/SortControl';
-import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, WEB_SEARCH_WORD, type AnalyticsAddress, type SortDir } from '@/lib/address';
+import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, type AnalyticsAddress, type SortDir } from '@/lib/address';
 import { NO_RESET_IN_RANGE, allowanceRows, fleetFigures, rangeAllowanceSpan, resetInstant, weeklyKeys, weeklyResetsKey, type AllowanceFigure, type AllowanceRow, type FleetFigure } from '@/lib/allowance';
 import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, bucketsCover, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedFromCovers, sentences, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
 import { ignoredNote, type AnalyticsControl } from '@/lib/analyticsControls';
@@ -45,7 +45,7 @@ import { CLIENT_PATTERNS_PLAIN, linkedKeyIds, refusalLink, requestsLink, type Re
 import { words } from '@/lib/routingLog';
 import { orderRows, type SortFigure } from '@/lib/sort';
 import { HOUR } from '@/lib/time';
-import { countsOf, plainOutputOf } from '@/lib/tokenBar';
+import { DOLLAR_PARTS, partsOf, plainOutputOf } from '@/lib/tokenBar';
 import { UNIT_FUNDING, UNIT_POSITIONS, WEEK_SHORT, type UnitPosition, type WeekPosition } from '@/lib/unit';
 import { WINDOW_KEYS, windowLabelOf, windowWord } from '@/lib/windows';
 
@@ -82,10 +82,7 @@ const AGENT_NEEDS_SESSION = "An agent narrows one session's view, so pick a sess
 const NATIVE_SPLIT_NOTE = `By token kind, ${NATIVE_SUBSET}`;
 const UNAVAILABLE_NOTE = 'not in the request log';
 const WARMING_UNAVAILABLE = 'Cache warming figures are not available for a session view.';
-const COST_PARTS = TOKEN_SERIES.map((s) => ({ key: s.key, label: s.key === 'uncachedInput' ? 'Input' : s.label, slot: s.slot }));
-/** The fee is no token kind, so it joins the parts of a dollar ring here and stays out of `TOKEN_SERIES`. */
-const DOLLAR_PARTS = [...COST_PARTS, { key: 'webSearch', label: WEB_SEARCH_WORD, slot: 4 }] as const;
-const partsOf = (cost: CostSplit) => ({ ...countsOf(cost), webSearch: cost.webSearch });
+const COST_PARTS = DOLLAR_PARTS.filter((p) => p.key !== 'webSearch');
 const LATENCY_METRICS: { format: (v: number | null) => string; key: keyof LatencyHistograms; label: string; unit: string }[] = [
   { key: 'ttfbMs', label: 'Time to first byte', unit: 'ms', format: fmtMs },
   { key: 'ttftMs', label: 'Time to first content token', unit: 'ms', format: fmtMs },
@@ -102,7 +99,7 @@ const rateCell = (rate: number | null): ReactNode => (rate === null ? <span clas
 
 const inputOf = (g: AnalyticsGroup) => g.tokens.uncachedInput + g.tokens.cacheRead + g.tokens.cacheWrite5m + g.tokens.cacheWrite1h;
 const cachedShareOf = (g: AnalyticsGroup) => (inputOf(g) ? g.tokens.cacheRead / inputOf(g) : null);
-const usdOrDash = (v: number | null) => (v === null ? '-' : fmtUsd(v));
+const usdOrDash = (v: number | null | undefined) => (v === null || v === undefined ? '-' : fmtUsd(v));
 /** A figure per counted unit, scaled, and null where the figure or the count is unknown or the count is not positive. */
 const per = (v: number | null, count: number | null, scale: number) => (v === null || count === null || !(count > 0) ? null : (v / count) * scale);
 /** The billed rows' count, the whole less the plan rows, unknown where the plan count is. */
@@ -226,6 +223,13 @@ const WHOLE_ENDS: PartialEnds = { first: false, last: false };
  */
 function useGatedRead<T>(reads: boolean, load: () => Promise<T>, deps: readonly unknown[], reload: { paused: boolean; refreshMs: number }): Loaded<T | null> {
   return useAsync(() => (reads ? load() : Promise.resolve(null)), [...deps, reads], { paused: reload.paused || !reads, refreshMs: reload.refreshMs });
+}
+
+/** A gated read that answers from the page's own read where its request is the page's, so it never goes out twice. */
+function useOwnOrPage<Q, T>(reads: boolean, q: Q, pageQuery: Q, page: Loaded<T | null>, load: (q: Q) => Promise<T>, deps: readonly unknown[], reload: { paused: boolean; refreshMs: number }): Loaded<T | null> {
+  const same = JSON.stringify(q) === JSON.stringify(pageQuery);
+  const own = useGatedRead(reads && !same, () => load(q), deps, reload);
+  return reads && same ? page : own;
 }
 
 /**
@@ -459,26 +463,24 @@ export function AnalyticsPage() {
   // rows or the group is probe-only in the whole (the probe kind, an idle account over a short range), and the three
   // positions add up only when all three keep it. So this breakdown answers them, with no funding under the whole.
   const warming = sessionId === null && tab === 'cache-warming';
-  // With the toggle on and no dollar side the tab's breakdown and series would repeat the page's own requests, so the
-  // tab reads the page's answers, as its third read does.
-  const ownWarmingReads = warming && (funded || !includeProbes);
-  const costBreakdown = useGatedRead(
-    (funded && fundedTab) || ownWarmingReads,
-    () => api.getAnalyticsBreakdown({ ...query, funding: funded ? funding : undefined, includeProbes: query.includeProbes || warming }),
-    [query, funding, funded, fundedTab, warming, generation],
+  // With the toggle on and no dollar side the tab's request is the page's own, so it reads the page's breakdown.
+  const costBreakdown = useOwnOrPage(
+    (funded && fundedTab) || warming,
+    { ...query, funding, includeProbes: query.includeProbes || warming },
+    query,
+    breakdown,
+    (q) => api.getAnalyticsBreakdown(q),
+    [query, funding, fundedTab, warming, generation],
     reload,
   );
   // The Saved by probes chart's series twin of that breakdown, counting probes under the same funding: the page's
   // series counts them only when the address asks, and a bucket left with plan probes alone would draw no probe cost
-  // there.
-  const warmingSeries = useGatedRead(ownWarmingReads, () => api.getAnalyticsSeries({ ...query, funding: funded ? funding : undefined, includeProbes: true }), [query, funding, funded, warming, generation], reload);
-  const tabBreakdown = warming && !ownWarmingReads ? breakdown : costBreakdown;
-  const tabSeries = warming && !ownWarmingReads ? series : warmingSeries;
+  // there. With the toggle on and no dollar side it is the page's own series.
+  const warmingSeries = useOwnOrPage(warming, { ...query, funding, includeProbes: true }, query, series, (q) => api.getAnalyticsSeries(q), [query, funding, warming, generation], reload);
   // Probes by outcome counts the probes of both sides. Under native and All in dollars the tab's breakdown and series
-  // carry no funding and answer it, the page's own with the toggle on, and under a dollar side, whose reads keep that
-  // side's rows, the chart reads the whole once more. With the Probes toggle on, that read is the page's own series
-  // request, so the chart reads `series` instead.
-  const probeSeries = useGatedRead(warming && funded && !includeProbes, () => api.getAnalyticsSeries({ ...query, includeProbes: true }), [query, funded, warming, generation], reload);
+  // carry no funding and answer it, and under a dollar side, whose reads keep that side's rows, the chart reads the
+  // whole once more, which is the page's own series with the Probes toggle on.
+  const probeSeries = useOwnOrPage(warming && funded, { ...query, includeProbes: true }, query, series, (q) => api.getAnalyticsSeries(q), [query, funded, warming, generation], reload);
   // Native pairs the whole read's plan probes with the billed probes' dollars, which no member of the whole carries, so
   // the Cache warming tab reads the billed rows once more, counting probes as the whole read does.
   const nativeWarming = warming && unit === 'native';
@@ -549,12 +551,11 @@ export function AnalyticsPage() {
   const stale = series.stale || breakdown.stale || log.stale;
   // An outage of the ledger fails the section and filter-choice reads with these three, and Try again and the bar's
   // Refresh are the controls that read again, so they read everything the view draws from: the reads keyed on the
-  // window through the moved end and the generation in one update, so none runs twice, and the two with no window by
-  // reloading.
+  // window through the moved end and the generation in one update, so none runs twice, and the cost settings, which
+  // hold no window, by reloading.
   const retry = () => {
     setNow(clock.now());
     setGeneration((g) => g + 1);
-    void budgets.reload();
     void costSettings.reload();
   };
   // The memos below key on a read's current answer through a local, since the hooks lint takes a `.current` in a
@@ -599,9 +600,7 @@ export function AnalyticsPage() {
     const ends = all.length <= 3 ? all : [all[0], all[1], all[all.length - 1]];
     return partialEndsOf(ends.map((p) => ({ at: Date.parse(p.at) })), { fromMs: read.fromMs, toMs: read.endMs }, read.readAt, true);
   };
-  // In a session view the Cache warming tab's empty sentence counts the probes that the tab's table and totals count.
-  const groupOptions = tab === 'cache-warming' ? warmingFoldOptions : foldOptions;
-  const groups = useMemo(() => (stale ? [] : sessionId === null ? (breakdown.data ?? []) : foldGroups(kept, groupBy, groupOptions, latest)), [stale, sessionId, breakdown.data, kept, groupBy, groupOptions, latest]);
+  const groups = useMemo(() => (stale ? [] : sessionId === null ? (breakdown.data ?? []) : foldGroups(kept, groupBy, foldOptions, latest)), [stale, sessionId, breakdown.data, kept, groupBy, foldOptions, latest]);
   // Every group table but Traffic leaves out a group of refused requests alone.
   const requestGroups = useMemo(() => groups.filter(countsRequest), [groups]);
   const byPoolAnswer = byPool.current;
@@ -627,7 +626,7 @@ export function AnalyticsPage() {
     if (sessionId !== null) return funding === undefined ? points : stale || !fundedTab ? [] : foldRequests(kept, rangeBucketMs, fromIso, toIso, groupBy, { ...foldOptions, funding }, latest);
     return funded ? (costSeriesPoints ?? []) : points;
   }, [sessionId, funding, funded, points, stale, fundedTab, kept, rangeBucketMs, fromIso, toIso, groupBy, foldOptions, latest, costSeriesPoints]);
-  const costBreakdownAnswer = tabBreakdown.current;
+  const costBreakdownAnswer = costBreakdown.current;
   const costGroups = useMemo(() => {
     if (sessionId !== null) return funding === undefined ? groups : stale || !fundedTab ? [] : foldGroups(kept, groupBy, { ...foldOptions, funding }, latest);
     return funded || warming ? (costBreakdownAnswer ?? []) : groups;
@@ -639,7 +638,7 @@ export function AnalyticsPage() {
   const nativeCostGroups = useMemo(() => costGroups.filter((g) => countsRequest(g) || g.billedUsd > 0 || (g.costEquivalent ?? 0) > 0), [costGroups]);
   const dollarCostGroups = useMemo(() => costGroups.filter((g) => countsRequest(g) || g.costUsd > 0), [costGroups]);
   const costBuckets = useMemo(() => (costPoints === points ? buckets : bucketsOf(costPoints)), [costPoints, points, buckets]);
-  const costTotals = useMemo(() => totalsOf(costGroups), [costGroups]);
+  const costTotals = useMemo(() => (costGroups === groups ? totals : totalsOf(costGroups)), [costGroups, groups, totals]);
   // Dollar equivalent reads the plan rows, which hold no billed probe.
   const costHead = costHeadOf(unit, costTotals, week, scale, !includeProbes && unit !== 'equivalent');
   // A session view's figures come from the request log, so a head that draws them names that source after them.
@@ -678,10 +677,10 @@ export function AnalyticsPage() {
   // fold would read as zero traffic, so the sections it feeds stay out until a read succeeds.
   const shown = failure === null;
   const loading = shown && (stale || (sessionId === null ? series.data === null || breakdown.data === null : log.data === null));
-  // The Cache warming tab's table counts the probes whatever the toggle says, so outside a session view its sentence
-  // reads the by-pool answer. A by-pool read that is still out, failed or stale draws none, since the table draws its
-  // skeleton or its failure there.
-  const empty = shown && !loading && (warming ? byPoolAnswer?.length === 0 : groups.length === 0);
+  // The Cache warming tab's table counts the probes whatever the toggle says, so its sentence reads the tab's pools:
+  // outside a session view the by-pool answer, and in one the pools folded from the log. A by-pool read that is still
+  // out, failed or stale draws none, since the table draws its skeleton or its failure there.
+  const empty = shown && !loading && (warming ? byPoolAnswer?.length === 0 : tab === 'cache-warming' ? poolGroups.length === 0 : groups.length === 0);
   const speedLoading = sessionId === null ? bySpeed.current === null : loading;
   const effortLoading = sessionId === null ? byEffort.current === null : loading;
   const speedError = sessionId === null ? bySpeed.error : null;
@@ -690,9 +689,9 @@ export function AnalyticsPage() {
   const costLoading = funded
     ? (seriesTab && costSeries.current === null) || costBreakdown.current === null
     : warming
-      ? tabBreakdown.current === null || (nativeWarming && billedBreakdown.current === null)
+      ? costBreakdown.current === null || (nativeWarming && billedBreakdown.current === null)
       : loading;
-  const costError = funded ? ((seriesTab ? costSeries.error : null) ?? costBreakdown.error) : warming ? (tabBreakdown.error ?? billedBreakdown.error) : null;
+  const costError = funded ? ((seriesTab ? costSeries.error : null) ?? costBreakdown.error) : warming ? (costBreakdown.error ?? billedBreakdown.error) : null;
   const costFailure = failed(costError);
   // Under native every week figure waits on the scale: a surface draws its skeleton while the cost model is out and the
   // reading's error in its place, never a Pro-week figure under another week's label.
@@ -700,7 +699,7 @@ export function AnalyticsPage() {
   const figureLoading = costLoading || weekWait;
   const weekFailure = (error: string | null) => failed(error) ?? (weekWait ? reading.failure : null);
   const figureFailure = weekFailure(costError);
-  const warmingError = sessionId === null ? (tabSeries.error ?? billedWarmingSeries.error) : null;
+  const warmingError = sessionId === null ? (warmingSeries.error ?? billedWarmingSeries.error) : null;
   const modelError = byModel.error ?? byModelFunded.error;
   const poolError = sessionId === null ? (byPool.error ?? fundedByPool.error) : null;
   const billedBreakdownAnswer = billedBreakdown.current;
@@ -709,15 +708,14 @@ export function AnalyticsPage() {
   const probeTile = warmingTile(`${fmtInt(upstreamProbes(costTotals))} probes sent`, probeSidesOf(costTotals, billedTotals, 'cost'), costTotals.probeCostUsd);
   const savingTile = warmingTile(keptWarmRequests(costTotals), savingSidesOf(costTotals, billedTotals, 'gross'), costTotals.savingUsd);
   const netTile = warmingTile('less the probe cost', savingSidesOf(costTotals, billedTotals, 'net'), netSaving(costTotals.savingUsd, costTotals.probeCostUsd));
-  const warmingPoints = tabSeries.current?.points ?? NO_POINTS;
-  const warmingBuckets = useMemo(() => bucketsOf(warmingPoints), [warmingPoints]);
+  const warmingPoints = warmingSeries.current?.points ?? NO_POINTS;
+  const warmingBuckets = useMemo(() => (warmingPoints === points ? buckets : bucketsOf(warmingPoints)), [warmingPoints, points, buckets]);
   const billedWarmingPoints = nativeWarming ? (billedWarmingSeries.current?.points ?? null) : null;
-  const warmingLoading = tabSeries.current === null || (nativeWarming && billedWarmingSeries.current === null);
+  const warmingLoading = warmingSeries.current === null || (nativeWarming && billedWarmingSeries.current === null);
   // Under the whole the chart's legend reads the Probe cost tile's breakdown, and under a dollar side it sums the
   // chart's own buckets. In a session view Probes by outcome draws no bar and a dash in each legend cell, since a
   // request row measures no probe outcome.
-  const fundedProbes = includeProbes ? series : probeSeries;
-  const probePoints = (funded ? fundedProbes : tabSeries).current?.points ?? null;
+  const probePoints = (funded ? probeSeries : warmingSeries).current?.points ?? null;
   const { probeBuckets, probeTotals } = useMemo(() => {
     const raw = sessionId !== null ? buckets : funded ? (probePoints === points ? buckets : bucketsOf(probePoints ?? NO_POINTS)) : warmingBuckets;
     // The counters are whole numbers, so the buckets sum to the answer's whole.
@@ -725,8 +723,8 @@ export function AnalyticsPage() {
     if (funded) for (const b of raw) addCounts(summed, b.probes);
     return { probeBuckets: raw, probeTotals: sessionId !== null ? warmingTotals.probes : funded ? summed : costTotals.probes };
   }, [sessionId, funded, probePoints, points, warmingBuckets, buckets, warmingTotals.probes, costTotals.probes]);
-  const probeLoading = sessionId === null ? probePoints === null || (!funded && tabBreakdown.current === null) : loading;
-  const probeFailure = sessionId === null ? failed(funded ? fundedProbes.error : (tabSeries.error ?? tabBreakdown.error)) : null;
+  const probeLoading = sessionId === null ? probePoints === null || (!funded && costBreakdown.current === null) : loading;
+  const probeFailure = sessionId === null ? failed(funded ? probeSeries.error : (warmingSeries.error ?? costBreakdown.error)) : null;
   const byModelFundedAnswer = byModelFunded.current;
   const fundedModels = useMemo(() => new Map((byModelFundedAnswer ?? []).map((g) => [g.key, g])), [byModelFundedAnswer]);
   const fundedByPoolAnswer = fundedByPool.current;
@@ -997,7 +995,7 @@ export function AnalyticsPage() {
                 title="Write cost vs read cost"
                 subtitle={
                   cacheEquivalent
-                    ? `Share of the chosen week per bucket spent writing the cache and reading it back by the subscription requests${cacheSides.billed === undefined ? '' : `, the billed requests ${usdOrDash(cacheSplit?.cacheWrite ?? null)} writing and ${usdOrDash(cacheSplit?.cacheRead ?? null)} reading`}`
+                    ? `Share of the chosen week per bucket spent writing the cache and reading it back by the subscription requests${cacheSides.billed === undefined ? '' : `, the billed requests ${usdOrDash(cacheSplit?.cacheWrite)} writing and ${usdOrDash(cacheSplit?.cacheRead)} reading`}`
                     : `USD per bucket spent writing the cache and reading it back, ${UNIT_SPLIT[unit === 'native' ? 'usd' : dollars]}`
                 }
                 loading={cacheEquivalent ? figureLoading : costLoading}
@@ -1009,8 +1007,8 @@ export function AnalyticsPage() {
                         { color: ink.series[2], label: 'Read cost', value: equivalentOrDash(cacheFigure?.read, week, cacheScale) },
                       ]
                     : [
-                        { color: ink.series[3], label: 'Write cost', value: usdOrDash(cacheSplit?.cacheWrite ?? null) },
-                        { color: ink.series[2], label: 'Read cost', value: usdOrDash(cacheSplit?.cacheRead ?? null) },
+                        { color: ink.series[3], label: 'Write cost', value: usdOrDash(cacheSplit?.cacheWrite) },
+                        { color: ink.series[2], label: 'Read cost', value: usdOrDash(cacheSplit?.cacheRead) },
                       ]
                 }
               >
@@ -1038,8 +1036,8 @@ export function AnalyticsPage() {
                     <Tooltip
                       cursor={{ fill: ink.grid, opacity: 0.6 }}
                       content={timeTip<Bucket>((p) => [
-                        { color: ink.series[3], label: 'write cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars]?.cacheWrite ?? null) },
-                        { color: ink.series[2], label: 'read cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars]?.cacheRead ?? null) },
+                        { color: ink.series[3], label: 'write cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars]?.cacheWrite) },
+                        { color: ink.series[2], label: 'read cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars]?.cacheRead) },
                       ])}
                     />
                     {cacheSplit !== null && <Bar dataKey={`${cacheDollars}.cacheWrite`} fill={ink.series[3]} maxBarSize={12} {...TIME_BAR} />}
@@ -1131,12 +1129,12 @@ export function AnalyticsPage() {
                   // $0.00 would read as a cost of nothing, so a ratio with a zero count to divide by draws the dash.
                   const perRequest = per(g.costUsd, g.requests, 1);
                   const perThousand = per(g.costUsd, g.tokens.output, 1000);
-                  const output = g.cost === null ? null : plainOutputOf({ output: g.cost.output, thinking: g.cost.thinking });
+                  const parts = g.cost === null ? null : partsOf(g.cost);
                   return {
                     key: g.key,
                     label: g.label,
-                    cells: [fmtInt(g.requests), fmtUsd(g.costUsd), usdOrDash(g.cost?.input ?? null), usdOrDash(g.cost?.cacheRead ?? null), usdOrDash(g.cost?.cacheWrite5m ?? null), usdOrDash(g.cost?.cacheWrite1h ?? null), usdOrDash(g.cost?.thinking ?? null), usdOrDash(output), usdOrDash(g.cost?.webSearch ?? null), usdOrDash(perRequest), usdOrDash(perThousand)],
-                    figures: { cache_read: g.cost?.cacheRead ?? null, cache_write_1h: g.cost?.cacheWrite1h ?? null, cache_write_5m: g.cost?.cacheWrite5m ?? null, cost: g.costUsd, input: g.cost?.input ?? null, output, per_1k_output: perThousand, per_request: perRequest, requests: g.requests, thinking: g.cost?.thinking ?? null, web_search: g.cost?.webSearch ?? null },
+                    cells: [fmtInt(g.requests), fmtUsd(g.costUsd), ...DOLLAR_PARTS.map((p) => usdOrDash(parts?.[p.key])), usdOrDash(perRequest), usdOrDash(perThousand)],
+                    figures: { cost: g.costUsd, per_1k_output: perThousand, per_request: perRequest, requests: g.requests, ...Object.fromEntries(DOLLAR_PARTS.map((p) => [p.id, parts?.[p.key] ?? null])) },
                   };
                 })}
               />
@@ -1997,7 +1995,7 @@ function CacheByModel({ failure, funded, groups, loading, reading, unit }: { fai
     }
     // A model the side has no row of spent nothing on that side.
     const side = unit === 'all' ? g : (funded.get(g.key) ?? null);
-    return side === null ? [fmtUsd(0), fmtUsd(0)] : [usdOrDash(side.cost?.cacheRead ?? null), usdOrDash(side.cost?.cacheWrite ?? null)];
+    return side === null ? [fmtUsd(0), fmtUsd(0)] : [usdOrDash(side.cost?.cacheRead), usdOrDash(side.cost?.cacheWrite)];
   };
   // A dollar position reads no scale.
   const factor = unit === 'native' ? weekFactor : 1;

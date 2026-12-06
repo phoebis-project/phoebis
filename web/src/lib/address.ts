@@ -9,7 +9,7 @@ import type { SessionFilters } from './keepalive';
 import { ALL_KINDS } from './kinds';
 import { ACCOUNT_STATUSES } from './quota';
 import { DAY, HOUR, MINUTE } from './time';
-import { tokenWord } from './tokenBar';
+import { DOLLAR_PARTS } from './tokenBar';
 import type { UnitPosition } from './unit';
 
 /** One preset of the range control's one table: the name the address carries, the width and the label. */
@@ -361,8 +361,6 @@ const GROUP_BYS = Object.keys(GROUP_BY_KEYS) as BurnGroup[];
 const NAME_KEY = { defaultDir: 'asc', id: 'name', label: 'Name' } as const satisfies SortKey;
 /** Every group table column holds a count, a rate, a cost or a duration, so each key starts descending. */
 const column = (id: string, label: string): SortKey => ({ defaultDir: 'desc', id, label });
-/** The fee of the web searches is no token kind, so the dollar columns and the dollar rings name it by this word. */
-export const WEB_SEARCH_WORD = 'Web search';
 /** The known reasons alone, since the address's keys are fixed: a reason the console does not know draws its column
  *  with no key. */
 const MISS_REASON_KEYS: readonly SortKey[] = CACHE_MISS_REASONS.map((reason) => column(reason, missShort(reason)));
@@ -373,13 +371,7 @@ const ANALYTICS_SORT_KEYS: Readonly<Record<'cache' | 'cost_dollars' | 'cost_nati
   cost_dollars: [
     column('requests', 'Requests'),
     column('cost', 'Cost'),
-    column('input', 'Input'),
-    column('cache_read', tokenWord('cacheRead')),
-    column('cache_write_5m', tokenWord('cacheWrite5m')),
-    column('cache_write_1h', tokenWord('cacheWrite1h')),
-    column('thinking', tokenWord('thinking')),
-    column('output', tokenWord('plainOutput')),
-    column('web_search', WEB_SEARCH_WORD),
+    ...DOLLAR_PARTS.map((p) => column(p.id, p.label)),
     column('per_request', 'Per request'),
     column('per_1k_output', 'Per 1k output'),
   ],
