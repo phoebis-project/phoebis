@@ -638,8 +638,8 @@ revisions:
         );
     }
 
-    /// `view` with main's pin on `pin`, named among the pins that the spent rule would move, and `o`'s `window` listed as
-    /// spent until `reset`.
+    /// `view` with main's pin on `pin`, named among the pins that the spent rule would move, and `o`'s `window` listed
+    /// as spent until `reset`.
     fn spent_on(view: RouterView, pin: &str, window: &str, reset: Option<i64>) -> RouterView {
         let pins = pinned_on(pin, 1).pins;
         RouterView {

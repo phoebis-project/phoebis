@@ -1652,9 +1652,9 @@ pub struct ProbeHolds {
     pub overage: Vec<String>,
     /// The usage-based seats at their spend cap.
     pub spent: Vec<String>,
-    /// `(key, session, agent, canonical model)` of each standard pin that the spent rule would move at the task's clock,
-    /// in a pool under `allow` whose spent rule is on. A pin whose session holds account state is left out, and so is
-    /// each pin on an account that `credits` lists. Sorted.
+    /// `(key, session, agent, canonical model)` of each standard pin that the spent rule would move at the task's
+    /// clock, in a pool under `allow` whose spent rule is on. A pin whose session holds account state is left out, and
+    /// so is each pin on an account that `credits` lists. Sorted.
     pub spent_moves: Vec<(String, String, String, String)>,
     /// Each `(account, window)` that reads spent at the task's clock, as the spent rule reads it, with the window's
     /// reset, `None` where the reading names none. Sorted.
@@ -4047,8 +4047,8 @@ impl Task {
                     .filter(|(_, evidence)| evidence.stands(now, fallback_ms))
                     .map(|(account_id, _)| account_id)
                     .collect();
-                // Shared across the ask as the standings ask shares them: the list reads standard pins alone, so a pin's
-                // eligible set depends on its pool and model, and a sibling's projections on its pool.
+                // Shared across the ask as the standings ask shares them: the list reads standard pins alone, so a
+                // pin's eligible set depends on its pool and model, and a sibling's projections on its pool.
                 let mut eligible_sets: HashMap<(String, String), Vec<Candidate>> = HashMap::new();
                 let projections = ProjectionMemo::default();
                 let affinity_handle = self.state.affinity();

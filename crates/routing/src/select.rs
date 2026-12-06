@@ -3714,7 +3714,8 @@ pub(crate) struct Projection {
 type SharedProjections = Rc<BTreeMap<String, Projection>>;
 
 /// The demand projections of one ask by pool and account: the standings ask projects each sibling once for every pin
-/// whose move read ranks it, and the projections ask each member once for its demand and every fresh fit it reads.
+/// whose move read ranks it, the probe holds ask once for every pin whose spent move it reads, and the projections
+/// ask each member once for its demand and every fresh fit it reads.
 #[derive(Default)]
 pub(crate) struct ProjectionMemo(RefCell<HashMap<(String, String), SharedProjections>>);
 
