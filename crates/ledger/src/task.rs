@@ -17,7 +17,7 @@ use phoebis_routing::{
 };
 use phoebis_store::{AccountKind, BudgetPeriod, Store, StoreError};
 use serde_json::json;
-use tokio::sync::{mpsc, oneshot, watch, Mutex};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::assemble::{Assembler, Record};
 use crate::bodies::{request_cutoff, run_retention};
@@ -70,7 +70,7 @@ const EXPIRE_INTERVAL: Duration = Duration::from_secs(60);
 
 const TASKS_POISONED: &str = "ledger background-task list poisoned by a prior panic";
 
-const PURGE_POISONED: &str = "ledger purge-task handle poisoned by a prior panic";
+const ENDS_POISONED: &str = "ledger writer-done and purge-task slot poisoned by a prior panic";
 
 const UNPRICED_POISONED: &str = "ledger unpriced-model map poisoned by a prior panic";
 
@@ -192,6 +192,8 @@ struct ReplayParked {
     reply: oneshot::Sender<Result<Replayed, LedgerError>>,
 }
 
+type Ends = (oneshot::Receiver<()>, tokio::task::JoinHandle<()>);
+
 #[derive(Clone)]
 pub struct Ledger {
     db: Arc<LedgerDb>,
@@ -208,14 +210,13 @@ pub struct Ledger {
     /// Flipped by `shutdown`; the writer closes its receiver on it, so no clone of the handle can keep the
     /// channel open past the drain.
     stop: Arc<watch::Sender<bool>>,
-    /// Taken by the first `shutdown`; the writer resolves it once the channel is drained.
-    done: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
+    /// The signal the writer resolves once the channel is drained, and the purge task, kept apart from `tasks` because
+    /// `shutdown` joins it behind the writer rather than aborting it: an abort leaves a retention pass running on its
+    /// blocking worker past the shutdown. `spawn` fills the pair, and the first `shutdown` takes it.
+    ends: Arc<std::sync::Mutex<Option<Ends>>>,
     /// Background tasks the ledger owns beyond the writer, such as the quota poll. Aborted by `shutdown`
     /// before the stop signal goes out, so none of them can enqueue into a channel that is closing.
     tasks: Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
-    /// The purge task, kept apart from `tasks` because `shutdown` joins it behind the writer rather than aborting it:
-    /// an abort leaves a retention pass running on its blocking worker past the shutdown. `spawn` fills it.
-    purge: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
     /// The writer's control channel: a replay asks for the writer's own turn through it.
     control: mpsc::Sender<ReplayParked>,
     /// The writer's clock, which a replay's deadline is read on.
@@ -423,15 +424,17 @@ impl Ledger {
         for task in self.tasks.lock().expect(TASKS_POISONED).drain(..) {
             task.abort();
         }
-        let done = self.done.lock().await.take().ok_or(LedgerGone)?;
+        let (done, purge) = self
+            .ends
+            .lock()
+            .expect(ENDS_POISONED)
+            .take()
+            .ok_or(LedgerGone)?;
         self.db.stop_retention();
         let _ = self.stop.send(true);
         let drained = done.await.map_err(|_| LedgerGone);
-        let purge = self.purge.lock().expect(PURGE_POISONED).take();
-        if let Some(purge) = purge {
-            // The task's blocking units answer a panic as an error, which the task logs, so the join has none to add.
-            let _ = purge.await;
-        }
+        // The task's blocking units answer a panic as an error, which the task logs, so the join has none to add.
+        let _ = purge.await;
         drained
     }
 }
@@ -465,9 +468,8 @@ pub fn spawn(
         metrics: metrics.clone(),
         tx,
         stop: Arc::new(stop),
-        done: Arc::new(Mutex::new(Some(done_rx))),
+        ends: Arc::new(std::sync::Mutex::new(None)),
         tasks: Arc::new(std::sync::Mutex::new(Vec::new())),
-        purge: Arc::new(std::sync::Mutex::new(None)),
         control,
         clock: clock.clone(),
         retention_days: config.retention_days,
@@ -544,9 +546,6 @@ pub fn spawn(
                 .stats
                 .condition_folds
                 .fetch_add(1, Ordering::Relaxed);
-            if stop_set(&purge_stop) {
-                return;
-            }
             // The session totals fill ahead of the first wait and behind each pass, until a run finds none left, and
             // again once a landing drops the cursor of the fill that ended: each pass calls the fill, which reads that
             // cursor itself.
@@ -563,15 +562,12 @@ pub fn spawn(
                 (purging.clock)(),
             )
             .await;
-            if stop_set(&purge_stop) {
-                return;
-            }
             if let Some(written) = backfill {
                 backfill = continue_backfill(&purging.db, written, &purge_stop).await;
             }
         }
     });
-    *ledger.purge.lock().expect(PURGE_POISONED) = Some(purge);
+    *ledger.ends.lock().expect(ENDS_POISONED) = Some((done_rx, purge));
     tokio::spawn(writer(
         handles,
         rx,
@@ -857,10 +853,7 @@ async fn writer(
     // Ahead of `done`, so the shutdown that waits on it returns behind the stamp. A stamp that fails to land leaves the
     // next start reading this run as one that wrote none.
     let at = clock();
-    let stamping = db.clone();
-    let _ =
-        tokio::task::spawn_blocking(move || stamping.write(|conn| Ok(stamp_stop_in(conn, at)?)))
-            .await;
+    let _ = blocking(db, move |db| db.write(|conn| Ok(stamp_stop_in(conn, at)?))).await;
     let _ = done.send(());
 }
 
@@ -2032,10 +2025,9 @@ async fn continue_backfill(
 
 /// The fill of the sessions no landing marked, one session per blocking call, with the stop read between two sessions,
 /// so the shutdown waits for the session in flight and no further one starts, and a due purge pass waits for one
-/// session at most. An exit at the stop leaves the purge's tick as it is, and every other exit leaves it taken. A call
-/// whose stored cursor reads ended reads that cursor alone and waits for the tick or the stop, so the fill walks again
-/// once a landing drops the cursor, and a call the ledger refused leaves the run to go on behind the next pass from the
-/// cursor, or from the top where that pass dropped it.
+/// session at most. A call whose stored cursor reads ended reads that cursor alone and waits for the tick or the stop,
+/// so the fill walks again once a landing drops the cursor, and a call the ledger refused leaves the run to go on
+/// behind the next pass from the cursor, or from the top where that pass dropped it.
 async fn fill_sessions(
     db: &Arc<LedgerDb>,
     pricing: &Arc<Pricing>,
@@ -2043,6 +2035,9 @@ async fn fill_sessions(
     stopped: &mut watch::Receiver<bool>,
 ) {
     loop {
+        if stop_set(stopped) {
+            return;
+        }
         let prices = pricing.revisions();
         let more = blocking(db, move |db| crate::session_totals::fill_step(db, &prices))
             .await
@@ -2060,7 +2055,7 @@ async fn fill_sessions(
             }
             return;
         }
-        if stop_set(stopped) || tick_due(tick).await {
+        if tick_due(tick).await {
             return;
         }
     }
@@ -2111,9 +2106,8 @@ mod tests {
             metrics: Arc::new(Metrics::new()),
             tx,
             stop: Arc::new(stop),
-            done: Arc::new(Mutex::new(None)),
+            ends: Arc::new(std::sync::Mutex::new(None)),
             tasks: Arc::new(std::sync::Mutex::new(Vec::new())),
-            purge: Arc::new(std::sync::Mutex::new(None)),
             control: mpsc::channel::<ReplayParked>(1).0,
             clock: Arc::new(|| 0),
             retention_days: LedgerConfig::default().retention_days,
