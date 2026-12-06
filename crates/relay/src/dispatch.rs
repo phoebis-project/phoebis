@@ -81,12 +81,16 @@ pub(crate) async fn attempt(
     let sending = AtomicBool::new(false);
     let once = async {
         let checkout = async {
-            let (conn, _) = if fresh {
-                (checkout_fresh(&relay.pool, key).await?, false)
+            if fresh {
+                checkout_fresh(&relay.pool, key).await
             } else {
-                relay.pool.checkout(key).await.map_err(not_checked_out)?
-            };
-            Ok::<_, AttemptFailure>(conn)
+                relay
+                    .pool
+                    .checkout(key)
+                    .await
+                    .map(|(conn, _)| conn)
+                    .map_err(not_checked_out)
+            }
         };
         // The connect and the handshake have their own bound: a stalled handshake would otherwise wait out the
         // whole head timeout, ten minutes, before the one retry on a fresh connection.

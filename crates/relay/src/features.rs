@@ -494,18 +494,6 @@ fn matched(
     let host = host?;
     // A path the upstream could fold into another one would carry a refused call under the account's token.
     let mut call = plain_path(path)?;
-    // An upstream that folds a character outside ASCII to a letter (the Kelvin sign to `k`), a compatibility form to
-    // its plain letters or an overlong sequence to its short form would read the excepted call, and no such form can be
-    // listed, so the row matches no path that holds a byte outside ASCII under a method it excepts. An escape of `%u`
-    // or `%U` with four hex digits is no percent escape, so no decode here reads it, and an upstream that decodes it
-    // would read a character that no check here read, a letter of the excepted path among them.
-    let visible: Vec<u8> = call.iter().copied().filter(u8::is_ascii_graphic).collect();
-    let unchecked_spelling = !call.is_ascii()
-        || visible.windows(6).any(|six| {
-            six[0] == b'%'
-                && six[1].eq_ignore_ascii_case(&b'u')
-                && six[2..].iter().all(u8::is_ascii_hexdigit)
-        });
     // An upstream that decodes a path and then cuts it at a `?` or a `#` would read the part ahead of the mark as the
     // path, so each form's part keeps the segment rules. The cut can change the last segment of a part alone, and the
     // marks of the last form stand in for each form's: an empty segment or a dot segment by its visible characters
@@ -531,14 +519,26 @@ fn matched(
             _ => {}
         }
     }
+    let outside_ascii = !call.is_ascii();
+    // An upstream that drops a space or a byte outside ASCII would read the excepted call in a part that holds one at
+    // any place, so the compare reads the visible characters alone.
+    call.retain(u8::is_ascii_graphic);
+    // An upstream that folds a character outside ASCII to a letter (the Kelvin sign to `k`), a compatibility form to
+    // its plain letters or an overlong sequence to its short form would read the excepted call, and no such form can be
+    // listed, so the row matches no path that holds a byte outside ASCII under a method it excepts. An escape of `%u`
+    // or `%U` with four hex digits is no percent escape, so no decode here reads it, and an upstream that decodes it
+    // would read a character that no check here read, a letter of the excepted path among them.
+    let unchecked_spelling = outside_ascii
+        || call.windows(6).any(|six| {
+            six[0] == b'%'
+                && six[1].eq_ignore_ascii_case(&b'u')
+                && six[2..].iter().all(u8::is_ascii_hexdigit)
+        });
     // An upstream that decodes each escape cuts the path at the last form's first mark, so the excepted call is looked
     // for ahead of it.
     if let Some(mark) = call.iter().position(|byte| matches!(byte, b'?' | b'#')) {
         call.truncate(mark);
     }
-    // An upstream that drops a space or a byte outside ASCII would read the excepted call in a part that holds one at
-    // any place, so the compare reads the visible characters alone.
-    call.retain(u8::is_ascii_graphic);
     // An upstream that drops such a byte leaves an empty segment where a segment held nothing else, and one that then
     // folds a doubled or a closing slash would read the excepted call, so the compare drops each empty segment. No dot
     // segment is left to fold: a part with one by its visible characters matched no row above.
