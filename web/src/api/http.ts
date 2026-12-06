@@ -110,10 +110,14 @@ export function abortable<T>(signal: AbortSignal | null, fn: () => T): T {
   }
 }
 
-/** The sessions that ended so far. A call notes it as it starts, so its 401 ends the session that sent it alone. */
+/**
+ * The sessions that ended or started so far: each end and each login raise it. A call notes it as it starts, so its 401
+ * ends the session that sent it alone, and the 401 of a call sent between two sessions ends neither.
+ */
 let sessionsEnded = 0;
 
-/** `HttpApi.logout` calls it once its `DELETE` settles, whether the router answered or not. */
+/** `HttpApi.logout` calls it once its `DELETE` settles, whether the router answered or not, and `HttpApi.login` once
+ *  the router accepts its `POST`, so the calls of the session that the login starts note a count of their own. */
 function sessionEnded(): void {
   sessionsEnded += 1;
 }
@@ -351,6 +355,7 @@ export class HttpApi implements Api {
   listSessions = async () => (await call<{ sessions: unknown[] }>('GET', '/admin/sessions')).sessions.map(d.decodeSession);
   login = async (secret: string, stayLoggedIn?: boolean): Promise<SessionInfo> => {
     await call<void>('POST', '/admin/session', { secret, stay_logged_in: stayLoggedIn === true }, { report: 'none' });
+    sessionEnded();
     const me = await this.getSession();
     if (!me) throw new SessionNotKept();
     return me;

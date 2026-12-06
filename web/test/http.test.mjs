@@ -50,6 +50,27 @@ test('a 401 that answers a read sent before a logout calls no unauthorized hook'
   assert.equal(unauthorized, 0);
 });
 
+test('a 401 that answers a read sent between a logout and the next login calls no unauthorized hook', async () => {
+  let unauthorized = 0;
+  setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => { unauthorized += 1; } });
+  const held = [];
+  globalThis.fetch = (url, init) => {
+    if (url !== '/admin/session') return new Promise((resolve) => { held.push(resolve); });
+    return Promise.resolve(init.method === 'GET' ? new Response('{"persistent":false,"session_id":"s"}', { status: 200 }) : new Response(null, { status: 204 }));
+  };
+  const api = new HttpApi();
+  await api.logout();
+  const between = call('GET', '/admin/keys');
+  await api.login('s');
+  held[0](new Response('{"error":"no session"}', { status: 401 }));
+  await assert.rejects(between, (e) => e instanceof ApiError && e.status === 401);
+  assert.equal(unauthorized, 0, 'the read went out while no session stood');
+  const behind = call('GET', '/admin/keys');
+  held[1](new Response('{"error":"no session"}', { status: 401 }));
+  await assert.rejects(behind, (e) => e instanceof ApiError && e.status === 401);
+  assert.equal(unauthorized, 1, 'a read sent behind the login answers for the session that the login started');
+});
+
 test("two 401 answers of one session's reads run the unauthorized hook once", async () => {
   let unauthorized = 0;
   setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => { unauthorized += 1; } });
