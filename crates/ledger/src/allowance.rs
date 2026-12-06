@@ -136,8 +136,13 @@ struct DropDetail {
     #[serde(default)]
     pair_changed: bool,
     // A row written before the detail named the fall's instant lacks it, which reads as none.
-    #[serde(default)]
     fell_at: Option<i64>,
+}
+
+impl DropDetail {
+    fn fell(&self, at: i64) -> i64 {
+        self.fell_at.unwrap_or(at)
+    }
 }
 
 /// The members of a `limit_reset_claimed` row's detail the join reads. `result` is null where the router parsed no
@@ -258,7 +263,7 @@ pub fn unused_allowance(
     // with a claim ahead of the start.
     let claims_from = drops
         .iter()
-        .map(|(_, at, detail)| detail.fell_at.unwrap_or(*at))
+        .map(|(_, at, detail)| detail.fell(*at))
         .min()
         .unwrap_or(from)
         .saturating_sub(CLAIM_JOIN_MS);
@@ -278,7 +283,7 @@ pub fn unused_allowance(
         if left_out(&account_id, &detail.window, at) {
             continue;
         }
-        let fell_at = detail.fell_at.unwrap_or(at);
+        let fell_at = detail.fell(at);
         // Each account's claims stand newest first, so the first inside the span is the newest.
         let answered = claims
             .get(&account_id)
