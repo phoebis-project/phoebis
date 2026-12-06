@@ -348,28 +348,29 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>
  * the router's round walks each pin under the pool's keys. A pin stands under a mark where its own mark names its
  * account, and it is warm before its first cold instant at `now`, by its served `warm` where it carries none. The
  * router's predicates leave a pin out by `leftOutAs`, and a priced pin that burns nothing on the window leaves under
- * `no_burn`, while a fast pin's model week still counts among the windows the trigger reads. The round orders the rest
- * by their served burn, decayed from the instant it was served to `now`: cold pins first, those whose move drops
- * nothing by burn and then those that drop thinking by burn over the weighted drop, then warm ones by burn over the
- * move's size, all by burn over the size under `always`, and walks them by `shedMarks` toward the excess under
- * `shedCap`. A move costs the pin's served move cost where the pin is warm or the mode reads `always`, and a cold pin
- * the share of the thinking its move drops. A member without `eligible`, as one that the form adds carries none, counts
- * as eligible where its account's routing is on and its status carries no flag. Such a member in a cooldown still
- * counts as eligible, since the row's cooldowns are scoped by model and lane and the verdict's rule over them is the
- * router's.
+ * `no_burn`, as does a pin served in dollars whose burn decays to 0 at `now`, while a fast pin's model week still
+ * counts among the windows the trigger reads. The round orders the rest by their served burn, decayed from the instant
+ * it was served to `now`: cold pins first, those whose move drops nothing by burn and then those that drop thinking by
+ * burn over the weighted drop, then warm ones by burn over the move's size, all by burn over the size under `always`,
+ * and walks them by `shedMarks` toward the excess under `shedCap`. A move costs the pin's served move cost where the
+ * pin is warm or the mode reads `always`, and a cold pin the share of the thinking its move drops. A member without
+ * `eligible`, as one that the form adds carries none, counts as eligible where its account's routing is on and its
+ * status carries no flag. Such a member in a cooldown still counts as eligible, since the row's cooldowns are scoped by
+ * model and lane and the verdict's rule over them is the router's.
  *
  * With the pool's Fable reservation option on, under Pace and with load shedding on, a member no window fired on runs a
  * round of its own where its 7-day room, 1 less its served 7-day utilization floored at 0, stands under its
  * `fableReservation`. A member whose pins that have not ended are each left out by the predicates, or that holds none,
  * runs no round and stands in `idle`, as the router cancels such a round. A member whose pins that the predicates keep
  * each burn nothing on the 7-day window or read no share of it runs no round in the preview either. Where none of them
- * is served in dollars it stands in `unburned`, as the router's test reads no priced burn there. Where one is, as the
- * route serves each pin of an account in overage, the router prices that pin on the 7-day window and can run the round,
- * so the member stands in `unread` and the preview marks nothing for it. The round walks the member's pins on the 7-day
- * window toward `shedCap` of their burn with no excess to bound it, its marks counted apart from the rounds the windows
- * fire, and the Fable pins it leaves out whose agent has not ended stay on the account for its guard, at their burns on
- * the 7-day window. A null reservation, a missing 7-day window, a spent one, one with no projection and one whose reset
- * has passed, which reads a room of 1, fire nothing. The router waits before each round, and the preview reads no wait.
+ * is served in dollars at a burn above 0 it stands in `unburned`, as the router's test reads no priced burn there.
+ * Where one is, as the route serves each pin of an account in overage, the router prices that pin on the 7-day window
+ * and can run the round, so the member stands in `unread` and the preview marks nothing for it. The round walks the
+ * member's pins on the 7-day window toward `shedCap` of their burn with no excess to bound it, its marks counted apart
+ * from the rounds the windows fire, and the Fable pins it leaves out whose agent has not ended stay on the account for
+ * its guard, at their burns on the 7-day window. A null reservation, a missing 7-day window, a spent one, one with no
+ * projection and one whose reset has passed, which reads a room of 1, fire nothing. The router waits before each round,
+ * and the preview reads no wait.
  *
  * The preview parts from the router's record in four places. A round whose walked pins that burn are each warm under
  * `never` reads `warm`, where the record reads `unpriced`. A target of zero or less reads no word, where the record
@@ -471,9 +472,9 @@ export function shedPreview(
    * walked burn. The served burn is a pin's share of the window its `burnWindow` names: the 5-hour window, or the 7-day
    * one on an account without it. A round on another window reads each pin's burn scaled by the account's burn on the
    * fired window over its burn on the pin's own, the preview's approximation of the router's pricing of each pin on the
-   * fired window, and a pin served in dollars has no share to scale, so it reads unpriced. Each burn reads over the
-   * round's `speed`, which reads other than 1 in the stretch round alone, whose excess the router reads off the
-   * unslowed demand.
+   * fired window, and a pin served in dollars has no share to scale, so it reads unpriced, unless its dollars decay to
+   * 0, where it leaves under `no_burn`. Each burn reads over the round's `speed`, which reads other than 1 in the
+   * stretch round alone, whose excess the router reads off the unslowed demand.
    */
   const walkOn = (account: Account, onAccount: RoundPin[], fired: { burn: number | null; id: ShedWindow; reservation: boolean; speed: number }, targetOf: (total: number) => number) => {
     const burnOf = (p: RoundPin) => {
@@ -496,8 +497,9 @@ export function shedPreview(
       }
       const { burn, served } = burnOf(p);
       // A pin that burns nothing on the fired window has nothing to shed, so it leaves before the order and the guard's
-      // sum, as the router's partition takes it.
-      if (burn === 0) {
+      // sum, as the router's partition takes it. A pin served in dollars has no share to read, and it burns nothing
+      // where its dollars decay to 0 at `now`.
+      if (burn === 0 || (p.burnUnit === 'usd' && p.burn !== null && burnDecayed(p.burn, p.burnAt, now, windowMs) === 0)) {
         left.push('no_burn');
         return [];
       }

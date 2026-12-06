@@ -821,6 +821,16 @@ test('a member under its reservation whose walked pins are served in dollars rea
   );
 });
 
+test('a member under its reservation whose walked pins burn zero dollars reads no priced burn', () => {
+  // res's 7-day room of 0.2 stands under its reservation of 0.25, and its two pins of another model are served in
+  // dollars at a burn of 0, as the route serves a pin of an account in overage that was never renewed with usage. Such
+  // a pin burns nothing, so the router finds no priced burn and cancels the round.
+  const res = reserving(0.8);
+  const dollars = [pin('res', 's1', 0, false, { burnUnit: 'usd' }), pin('res', 's2', 0, false, { burnUnit: 'usd' })];
+  const preview = previewOf(pool([res, runway], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, member('cool')], strategy: 'pace' }), [res, runway], dollars, NOW);
+  assert.deepEqual({ unburned: preview.reservation.unburned, unread: preview.reservation.unread }, { unburned: ['res'], unread: [] });
+});
+
 test('a member under its reservation whose 7-day window is spent runs no reservation round', () => {
   // res's 7-day window reads a utilization of 100 %, which leaves no room under its reservation of 0.25, and projects
   // 90 % five hours out, at the weekly ceiling of 90, so no window fires. The router runs no round on a spent window,
