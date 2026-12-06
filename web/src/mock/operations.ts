@@ -113,7 +113,8 @@ const sessionSpec: ({
   /**
    * The story request whose move wrote the row's pin on its account. The row and main's line date their pin by the
    * move, and `stamped` gives the row the no-return stamp the move left. A row that also holds `lastUseFromRows` reads
-   * the later of the move and its last request as its last use, and a row without it keeps its rolled one.
+   * the later of the move and its last request as its last use, and a row without it keeps its written `idleMinutes`,
+   * or its rolled figure where it holds none.
    */
   pinnedBy?: { requestId: string; stamped?: true };
   /**

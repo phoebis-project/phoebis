@@ -243,8 +243,9 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
     const agents = recipesOf(session);
     const key = keyById.get(session.keyId) ?? null;
     const pool = key ? poolById.get(key.poolId) ?? null : null;
-    // Every agent ended at the idle limit means the retained prompts are already
-    // gone, so the session reads as having no recipe even though the rows remain.
+    // Where each listed agent ended at the idle limit, the retained prompts are gone. The session then reads as having
+    // no recipe only while its summary names no agent, and under a summary that names one the cell keeps the dash of an
+    // unlisted recipe.
     const idleLimitOnly = agents.length > 0 && agents.every((a) => a.cause === 'idle_limit');
     // The router answers this cause wherever the session's own option holds the warming off, and no agent of such a
     // session keeps a prompt, so it reads as having no recipe too, whatever its lines' causes say.
@@ -1043,7 +1044,8 @@ function SessionRows({
             ) : cache.kind === 'unlisted' ? (
               <>
                 {/* The summary's state is the agent's lifecycle word and its next probe the session's earliest, so
-                    the cell claims no recipe state until the recipes read lists the named agent's line. */}
+                    the cell claims no recipe state until the recipes read lists the named agent's line, and none while
+                    each line that it lists ended at the idle limit. */}
                 <CacheBadge title={cacheTitle(session.warm, null, session.keepalive.cause === null ? null : CAUSE_HINT[session.keepalive.cause])} warm={session.warm} />
                 <span className="sub muted">-</span>
               </>

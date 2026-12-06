@@ -1551,7 +1551,8 @@ function rowObstacleChip(c: RecordCandidate, obstacle: NonNullable<RecordCandida
  */
 const FIT_CHIP: Record<string, { tone: VerdictTone; word: string }> = { ending: { tone: 'neutral', word: 'ending' }, least_bad: { tone: 'warning', word: LAST_RESORT_LABEL.least_bad }, rewrite_only: { tone: 'warning', word: LAST_RESORT_LABEL.rewrite_only }, spent: { tone: 'serious', word: LAST_RESORT_LABEL.spent } };
 
-/** The verdict cell's one chip, and the tone it carries where it names the destination's fit. */
+/** The verdict cell's one chip, and the tone it carries where it names a fit, on a placement's own member and on a
+ *  move's destination alike. */
 function verdictChipOf(c: RecordCandidate, now: number): { chip: Chip | null; tone: VerdictTone | null } {
   const untoned = (chip: Chip | null) => ({ chip, tone: null });
   if (c.obstacle !== null) return untoned(rowObstacleChip(c, c.obstacle, now));

@@ -336,8 +336,9 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
     setAnswered(null);
   }
   const current = answered ?? account;
-  // The list holds its refresh while anything here is open or running, and the hold leaves with the detail: the list
-  // read behind Delete account drops the deleted row, so the detail can unmount before `busy` clears.
+  // The list holds its refresh while anything here is open or running, and the hold leaves with the detail: the guard
+  // `deleted`, set at the delete's answer, takes the row out of the loaded list, so the detail can unmount before
+  // `busy` clears.
   useHold(busy || editing || endForm !== null, 'dialog');
   const mounted = useRef(true);
   useEffect(() => {
