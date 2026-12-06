@@ -6322,8 +6322,8 @@ struct Waiting {
 /// On a pool that slows its pins the 5-hour window's test is the stretch: it fires once `over_since`, the instant the
 /// stretch first read over the threshold, is `SLOW_DOWN_WAIT_MS` past, with the demand's projection at the read's
 /// horizon less the threshold over the ceiling. Removing the excess then brings the remaining demand's stretch to the
-/// threshold, so the round takes what the slow-down cannot cover. A read's horizon nearer than the threshold puts that
-/// instant at or before `now` and fires nothing, since the slow-down alone holds the window to the horizon, and an
+/// threshold, so the round takes what the slow-down cannot cover. A read's horizon at or nearer than the threshold puts
+/// that instant at or before `now` and fires nothing, since the slow-down alone holds the window to the horizon, and an
 /// account with no read fires nothing on the window. Every other window's test is the projection at its horizon over
 /// the limit the horizon's bound sets, strictly, on the achieved burn: the wall, 1.0, under `HorizonBound::Wall`, since
 /// the quota left at the horizon is lost, and the window's ceiling under `HorizonBound::Span`. It fires once the window
@@ -6637,8 +6637,8 @@ fn healed(
         if reads_spent(read.utilization) {
             return None;
         }
-        // With the read's horizon nearer than the threshold the slow-down alone holds the window to the horizon, as the
-        // round's test reads it, so the mark has nothing left to shed.
+        // With the read's horizon at or nearer than the threshold the slow-down alone holds the window to the horizon,
+        // as the round's test reads it, so the mark has nothing left to shed.
         if read.stretch_ms > read.threshold_ms && read.stretch_horizon() > now {
             // A stretch record would carry a stretch over its threshold, which the routing log words as a reset nearer
             // than the threshold, so this heal is recorded as the projection's.
