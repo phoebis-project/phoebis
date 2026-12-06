@@ -243,11 +243,7 @@ pub(crate) fn price_equivalent_at(
 /// model that revision lacks, and a zero split for a client classifier call the plan paid, which is free on its
 /// account in every unit whatever the revision lists. The `/v1/usage` sums read these and add the fee of the row's web
 /// searches through `PriceTable::with_web_search`.
-pub(crate) fn price_usd(
-    prices: &PriceRevisions,
-    key: &RowKey<'_>,
-    counts: PinUsage,
-) -> Option<CostSplit> {
+pub fn price_usd(prices: &PriceRevisions, key: &RowKey<'_>, counts: PinUsage) -> Option<CostSplit> {
     if key.free() {
         return Some(CostSplit::default());
     }

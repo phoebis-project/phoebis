@@ -52,7 +52,7 @@ pub use plan::{
     Override, Peak, PerWindow, PlanTables, Regime, RegimePeak, SubscriptionCosts, TypeMultiplier,
     TypeOverride, Unit, WindowShares,
 };
-pub use price::{price_row, Priced, RowKey, SHARE_REASON_CLIENT_CLASSIFIER};
+pub use price::{price_row, price_usd, Priced, RowKey, SHARE_REASON_CLIENT_CLASSIFIER};
 pub use pricing::{
     effective_instant, Band, LongContext, ModelPrice, ModelRow, PriceRevisions, PriceTable,
     Pricing, Speed,

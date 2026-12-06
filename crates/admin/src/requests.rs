@@ -9,9 +9,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use phoebis_ledger::{
-    list_request_page, price_row, request_by_id, request_events, AttemptRecord, CostSplit,
-    Direction, Funding, LiveKeys, Patterns, PlanTables, PriceRevisions, Priced, RequestCursor,
-    RequestFilter, RequestOrder, RequestRecord, RowKey, WindowShares,
+    list_request_page, price_row, price_usd, request_by_id, request_events, AttemptRecord,
+    CostSplit, Direction, Funding, LiveKeys, Patterns, PlanTables, PriceRevisions, Priced,
+    RequestCursor, RequestFilter, RequestOrder, RequestRecord, RowKey, WindowShares,
 };
 use phoebis_routing::{UtilizationSample, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_OVERAGE_INCLUDED};
 use serde_json::Value;
@@ -642,8 +642,7 @@ pub(crate) fn request_summary(
                     band: table.band_of(&turn.canonical_model, usage.prompt_tokens()),
                     ..*attempt_key
                 };
-                price_row(&shares.prices, &shares.tables, &key, usage)
-                    .usd
+                price_usd(&shares.prices, &key, usage)
                     .as_ref()
                     .map(CostSplit::total)
             })
