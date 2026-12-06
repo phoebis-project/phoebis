@@ -22695,6 +22695,50 @@ fn a_round_plans_a_pin_whose_last_request_carried_no_marker_at_the_strategys_pic
 }
 
 #[test]
+fn a_round_behind_a_release_class_request_plans_a_pin_whose_last_request_carried_no_marker_at_the_strategys_pick(
+) {
+    // Priority ranks b first among a's siblings.
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 2)],
+        ..Pool::default()
+    });
+    // A subagent's pin opens the static rung under the suite's `by_cohort`, and c holds its static prefix live, but the
+    // pin's last request carried no cache marker.
+    let mut st = planning(
+        &s,
+        vec![PinRow {
+            agent_id: "sub-1".into(),
+            last_input_tokens: 100_000,
+            static_hash: Some("y".into()),
+            marker: Some(false),
+            ..burning("held", "a", 0.4, true, T)
+        }],
+        &["b", "c"],
+    );
+    st.affinity().write().unwrap().record(&static_report(
+        "c",
+        &[("y", 30_000)],
+        &standard_lane(),
+        T - 10 * MINUTE,
+    ));
+    // A cooldown on a past `small`'s idle expiry keeps a out of the eligible set, so the request of the release class
+    // goes on with its pin to the moves, where the round runs behind it.
+    st.record_cooldown(cooled(
+        "a",
+        "account",
+        T + 2 * HOUR,
+        "retry_after",
+        "rate_limit",
+    ));
+    let req = SelectRequest {
+        portability: Portability::Release,
+        ..auxiliary(&s, "small", T)
+    };
+    let (planned, _) = planned_move(&mut st, &s, &req, "held");
+    assert_eq!(planned.as_deref(), Some("b"));
+}
+
+#[test]
 fn a_round_plans_a_pin_of_another_model_at_no_destination_where_its_one_sibling_is_cooled_for_that_model(
 ) {
     let s = tiered(Pool {

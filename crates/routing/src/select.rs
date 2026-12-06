@@ -6723,7 +6723,8 @@ pub(crate) fn mark_cleared_of(
 /// the round hands each read the set of the pin's own model and lane. Its static chain is the one boundary its row
 /// names, so the read matches a destination that holds the pin's whole static prefix and no shorter one. Its message
 /// chain is the row's `tail_hash` alone, and its parent and its cache gate are those of the row, `main` and a passed
-/// gate for a row that keeps neither.
+/// gate for a row that keeps neither. It reads as portable, since the read answers where the pin's own move lands, and
+/// the request that moves a pin is portable.
 fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRequest {
     if current {
         return request.clone();
@@ -6737,6 +6738,7 @@ fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRe
         canonical_model: pin.model.clone(),
         folded_model: pin.model.clone(),
         candidates: Vec::new(),
+        portability: Portability::Portable,
         lane: pin.lane.clone(),
         fast: lane_is_fast(&pin.lane),
         entrypoint: pin.entrypoint.clone(),
