@@ -21832,6 +21832,21 @@ async fn a_rounds_record_states_the_rewrite_of_a_pin_whose_pair_reads_bound_at_t
     assert!(close(s1.rewrite, 0.000_3), "{:?}", s1.rewrite);
 }
 
+/// Written ahead of the router's start, which loads them.
+fn write(store: &Store, pins: &[PinRow], records: &[LapsedAgentRow]) {
+    store
+        .write_routing(|tx| {
+            for pin in pins {
+                tx.upsert_pin(pin)?;
+            }
+            for record in records {
+                tx.upsert_lapsed_agent(record)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
 mod session_standing {
     use super::*;
     use phoebis_routing::{
@@ -21911,21 +21926,6 @@ mod session_standing {
             auxiliary_only: false,
             cold_at: last_used_at,
         }
-    }
-
-    /// Written ahead of the router's start, which loads them.
-    fn write(store: &Store, pins: &[PinRow], records: &[LapsedAgentRow]) {
-        store
-            .write_routing(|tx| {
-                for pin in pins {
-                    tx.upsert_pin(pin)?;
-                }
-                for record in records {
-                    tx.upsert_lapsed_agent(record)?;
-                }
-                Ok(())
-            })
-            .unwrap();
     }
 
     #[tokio::test]
@@ -22419,21 +22419,6 @@ mod actions {
             auxiliary_only: false,
             cold_at: AT - HOUR,
         }
-    }
-
-    /// Written ahead of the router's start, which loads them.
-    fn write(store: &Store, pins: &[PinRow], records: &[LapsedAgentRow]) {
-        store
-            .write_routing(|tx| {
-                for pin in pins {
-                    tx.upsert_pin(pin)?;
-                }
-                for record in records {
-                    tx.upsert_lapsed_agent(record)?;
-                }
-                Ok(())
-            })
-            .unwrap();
     }
 
     /// `a` spent on its 5-hour window and `b` with allowance on both shared windows, read at `at`.
