@@ -260,6 +260,7 @@ impl Session {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Agent {
     pub id: String,
     /// The session's key, repeated here so a gate over one agent needs no session lookup.

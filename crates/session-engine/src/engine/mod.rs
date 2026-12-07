@@ -28,8 +28,8 @@ use tokio_util::task::TaskTracker;
 use crate::engine::persist::Dirty;
 use crate::sessions::config::SessionCaps;
 use crate::sessions::state::{
-    agent_ref, ActionKind, Arrived, ParkPassed, SessionKey, SessionsState, Slot, AGENT_HELD,
-    MAIN_AGENT,
+    agent_ref, Action, ActionKind, Arrived, ParkPassed, SessionKey, SessionsState, Slot,
+    AGENT_HELD, MAIN_AGENT,
 };
 use crate::sessions::view::SessionCounts;
 use crate::warming::agent::warming_mut;
@@ -44,6 +44,7 @@ use crate::warming::idle::{utc_day, IdleReturns};
 use crate::warming::observation::{
     BookedCredit, ChainMark, Credit, Skipped, Unanswered, CHAIN_CONTRADICTION_COVERAGE,
 };
+use crate::warming::plan::Plan;
 use crate::warming::probe::{
     ceiling, idle_ends_at, run_job, Exchange, ProbeGuard, ProbeJob, ProbeRecord,
 };
@@ -504,7 +505,50 @@ pub fn spawn_actions(engine: Arc<Engine>) -> tokio::task::JoinHandle<()> {
     })
 }
 
+/// What the session route reads of the engine for one session.
+pub(crate) struct SessionView {
+    pub action_sequence: u64,
+    /// The actions above the cursor, oldest first, and none with no cursor.
+    pub actions: Vec<Action>,
+    /// The plan of the main agent, `None` where the engine holds no warming record for it.
+    pub plan: Option<Plan>,
+}
+
 impl Engine {
+    /// The view of the session that `key_generation` registered under `key`. A session of another generation answers
+    /// as one that the engine does not hold: a key id can come back under a new generation, and the sessions of the
+    /// dead generation stay until the next tick.
+    pub(crate) fn session_view(
+        &self,
+        key: &SessionKey,
+        key_generation: i64,
+        after: Option<u64>,
+        now: i64,
+    ) -> SessionView {
+        let inner = self.lock();
+        let Some(session) = inner.sessions.held_by(key, key_generation) else {
+            return SessionView {
+                action_sequence: 0,
+                actions: Vec::new(),
+                plan: None,
+            };
+        };
+        // A mod that just started takes no transcript line for the session's past, so a read with no cursor gets none.
+        let actions = after.map_or_else(Vec::new, |after| {
+            session
+                .actions
+                .iter()
+                .filter(|action| action.seq > after)
+                .cloned()
+                .collect()
+        });
+        SessionView {
+            action_sequence: inner.sessions.action_sequence(key),
+            actions,
+            plan: inner.warming.plan(&inner.sessions, key, MAIN_AGENT, now),
+        }
+    }
+
     /// One action of the routing task, kept for its session where the engine holds the session.
     pub fn on_action(&self, action: PinAction) {
         let key: SessionKey = (action.key_id, action.session_id);
@@ -1047,6 +1091,10 @@ impl Engine {
                         ceilings,
                     )
                 };
+                // Kept so the session route's plan reads the lengths this tick acted on and asks the router nothing.
+                warming_mut(&mut inner.warming.agents, &key, &agent_id)
+                    .expect(AGENT_HELD)
+                    .ceilings = Some(ceilings);
                 // When the entry goes cold where a ceiling stops the probes at this tick. The session's line follows
                 // the main agent alone, and a pause records no stop, since it can clear and probe again.
                 let cold_at = {

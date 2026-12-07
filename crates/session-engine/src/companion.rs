@@ -1,6 +1,8 @@
-//! The companion's allowance read, on the proxy listener under the API key: the key's pool as the router reads it,
-//! each active account under a pseudonym, and the asking session's pins. The answer names no label, email, account id
-//! or key id, so a key holder learns what is left on the pool without learning whose accounts serve it.
+//! The companion's two reads, on the proxy listener under the API key. The allowance read answers the key's pool as the
+//! router reads it, each active account under a pseudonym, and the asking session's pins. The session read answers the
+//! session's display pin with its cache, its runways and the router's actions on it. Neither answer names a label, an
+//! email, an account id or a key id, so a key holder learns what is left on the pool without learning whose accounts
+//! serve it.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,15 +18,19 @@ use phoebis_ledger::{funding_of, Speed};
 use phoebis_relay::is_valid_id as valid_id;
 use phoebis_relay::{authenticated_key, new_request_id, no_store_answer};
 use phoebis_routing::{
-    warm, warm_until, AccountProjection, Obstacle, PinStanding, RegistrySnapshot,
+    longest_runway, warm, warm_until, AccountProjection, DisplayRow, FullState, Obstacle,
+    PinActionKind, PinStanding, RegistrySnapshot, SessionStanding,
 };
-use phoebis_store::{AccountRow, AccountState, CompanionKey, PinBind};
+use phoebis_store::{AccountKind, AccountRow, AccountState, BindClass, CompanionKey, PinBind};
 use serde::Serialize;
 
-use crate::engine::Engine;
+use crate::engine::{Engine, SessionView};
 use crate::routes::json;
+use crate::sessions::state::{Action, ActionKind, MAIN_AGENT};
+use crate::warming::plan::Stop;
 
 const ALLOWANCE_PATH: &str = "/v0/companion/allowance";
+const SESSION_PATH: &str = "/v0/companion/session";
 
 /// The body's version, which the companion checks before it reads any other field.
 const PROTOCOL: u32 = 1;
@@ -40,6 +46,7 @@ struct CompanionState {
 pub fn companion_router(engine: Arc<Engine>) -> Router {
     Router::new()
         .route(ALLOWANCE_PATH, get(allowance))
+        .route(SESSION_PATH, get(session))
         .layer(map_response(no_store_answer))
         .with_state(Arc::new(CompanionState { engine }))
 }
@@ -149,6 +156,158 @@ impl BindView {
     }
 }
 
+/// The session read's answer. `pin`, `cache`, `runway`, `bind` and `last_request` are null together, where the main
+/// agent holds neither a conversation pin nor a record.
+#[derive(Serialize)]
+struct Session {
+    protocol: u32,
+    now: String,
+    action_sequence: u64,
+    pin: Option<DisplayPinView>,
+    cache: Option<CacheView>,
+    runway: Option<RunwayView>,
+    bind: Option<BindView>,
+    last_request: Option<LastRequestView>,
+    actions: Vec<ActionView>,
+}
+
+#[derive(Serialize)]
+struct DisplayPinView {
+    state: &'static str,
+    agent: &'static str,
+    model: String,
+    account: String,
+    funding: &'static str,
+    tier: Option<String>,
+    placed_at: Option<String>,
+    last_used_at: String,
+    /// The allowance read answers an entry with no open span too, and the line marks a slow-down period alone.
+    slow_down: Option<PinSlowDownView>,
+    hold: Option<HoldView>,
+    agents: usize,
+    agents_elsewhere: usize,
+}
+
+#[derive(Serialize)]
+struct HoldView {
+    reason: &'static str,
+    until: String,
+}
+
+#[derive(Serialize)]
+struct CacheView {
+    state: &'static str,
+    warm_until: String,
+    cold_at: String,
+    next_probe_at: Option<String>,
+    last_probe_at: Option<String>,
+    final_probe_at: Option<String>,
+    stop: Option<StopView>,
+}
+
+#[derive(Serialize)]
+struct StopView {
+    reason: &'static str,
+    limit_seconds: Option<i64>,
+    break_even: bool,
+}
+
+impl StopView {
+    fn of(stop: Stop) -> StopView {
+        StopView {
+            reason: stop.reason.as_str(),
+            limit_seconds: stop.limit_ms.map(|ms| ms / 1_000),
+            break_even: stop.break_even,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct RunwayView {
+    session_minutes: Option<u64>,
+    cut_by_bind: bool,
+    own: Option<OwnRunwayView>,
+    best_move_minutes: Option<u64>,
+    moves: Vec<MoveView>,
+}
+
+#[derive(Serialize)]
+struct OwnRunwayView {
+    minutes: Option<u64>,
+    window: Option<String>,
+    utilization: Option<f64>,
+    ceiling: Option<f64>,
+    reset_at: Option<String>,
+}
+
+#[derive(Serialize)]
+struct MoveView {
+    account: String,
+    minutes: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct LastRequestView {
+    at: String,
+    cache_read_share: f64,
+}
+
+#[derive(Serialize)]
+struct ActionView {
+    seq: u64,
+    at: String,
+    #[serde(flatten)]
+    kind: ActionKindView,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum ActionKindView {
+    BindEnded {
+        class: &'static str,
+        cause: Option<&'static str>,
+    },
+    Bound {
+        class: &'static str,
+        cause: Option<&'static str>,
+        block_type: Option<String>,
+        message_index: Option<u32>,
+        own_minutes: Option<u64>,
+        best_move_minutes: Option<u64>,
+    },
+    BoundAccountFull {
+        window: String,
+        state: &'static str,
+        reset_at: Option<String>,
+    },
+    HoldEnded {
+        reason: &'static str,
+        window: String,
+        requests: u64,
+        waited_ms: i64,
+        from: String,
+        to: String,
+    },
+    HoldStarted {
+        reason: &'static str,
+        window: String,
+        /// Left out for a slow-down period, which waits for no instant.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        until: Option<String>,
+    },
+    KeepaliveStopped {
+        reason: &'static str,
+        break_even: bool,
+        cold_at: String,
+    },
+    PinMoved {
+        rule: &'static str,
+        account: String,
+        rewrite_tokens: u64,
+        dropped_thinking_tokens: Option<u64>,
+    },
+}
+
 async fn allowance(
     State(state): State<Arc<CompanionState>>,
     RawQuery(query): RawQuery,
@@ -227,8 +386,89 @@ fn session_id(query: &str) -> Option<&str> {
         .filter(|value| valid_id(value))
 }
 
+async fn session(
+    State(state): State<Arc<CompanionState>>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let engine = &state.engine;
+    let now = engine.now();
+    let router = &engine.parts.router;
+    for _ in 0..READ_ATTEMPTS {
+        let snapshot = router.snapshot();
+        let key = match authenticated_key(&snapshot, &headers, now, &new_request_id()) {
+            Ok(key) => key,
+            Err(refused) => return refused,
+        };
+        let (session_id, after) = match session_query(query.as_deref()) {
+            Ok(read) => read,
+            Err(code) => return refusal(StatusCode::BAD_REQUEST, code),
+        };
+        if !key.companion_permissions.allowance {
+            return refusal(StatusCode::FORBIDDEN, "companion_not_permitted");
+        }
+        if snapshot.key_pool(&key.id).is_none() {
+            return refusal(StatusCode::SERVICE_UNAVAILABLE, "router_unavailable");
+        }
+        // The engine first: an action reaches the engine behind the change that made it, so the standing read after it
+        // is never older than the newest action that the body hands the mod.
+        let view = engine.session_view(
+            &(key.id.clone(), session_id.to_string()),
+            key.created_at,
+            after,
+            now,
+        );
+        let Ok(standing) = router
+            .session_standing(&key.id, key.created_at, session_id)
+            .await
+        else {
+            return refusal(StatusCode::SERVICE_UNAVAILABLE, "router_unavailable");
+        };
+        // As in the allowance read, an equal revision makes the authorization and the standing one registry.
+        if router.snapshot().revision != snapshot.revision {
+            continue;
+        }
+        let body = session_body(
+            &engine.parts.store.companion_key(),
+            &snapshot,
+            view,
+            standing,
+            now,
+        );
+        return json(
+            StatusCode::OK,
+            serde_json::to_string(&body).unwrap_or_default(),
+        );
+    }
+    refusal(StatusCode::SERVICE_UNAVAILABLE, "router_unavailable")
+}
+
+/// The session read's query: `session_id=<value>` as the allowance read takes it, with `&after=<number>` behind it or
+/// nothing, or the code of its refusal. A remainder behind the value that is no such pair is a bad cursor.
+fn session_query(query: Option<&str>) -> Result<(&str, Option<u64>), &'static str> {
+    let pairs = query
+        .and_then(|query| query.strip_prefix("session_id="))
+        .ok_or("invalid_identity")?;
+    let (session_id, cursor) = match pairs.split_once('&') {
+        Some((session_id, cursor)) => (session_id, Some(cursor)),
+        None => (pairs, None),
+    };
+    if !valid_id(session_id) {
+        return Err("invalid_identity");
+    }
+    let after = cursor
+        .map(|cursor| {
+            cursor
+                .strip_prefix("after=")
+                .and_then(|after| after.parse::<u64>().ok())
+                .ok_or("invalid_cursor")
+        })
+        .transpose()?;
+    Ok((session_id, after))
+}
+
 fn refusal(status: StatusCode, code: &'static str) -> Response {
-    tracing::debug!(code, "the companion's allowance read was refused");
+    tracing::debug!(code, "a read of the companion was refused");
     json(status, serde_json::json!({ "code": code }).to_string())
 }
 
@@ -265,13 +505,7 @@ fn account_view(
     projection: AccountProjection,
     entrypoint: Option<&str>,
 ) -> AccountView {
-    let funding = funding_of(
-        Some(row.kind),
-        snapshot.usage_based(&row.id),
-        Some(false),
-        Speed::Standard,
-    )
-    .as_str();
+    let funding = funding(snapshot, Some(row.kind), &row.id);
     let words = &projection.regime_fit(entrypoint).windows;
     let windows = projection
         .windows
@@ -318,6 +552,21 @@ fn account_view(
     }
 }
 
+/// The funding word of an account of `kind`, as the ledger reads an attempt on it at standard speed outside overage.
+fn funding(
+    snapshot: &RegistrySnapshot,
+    kind: Option<AccountKind>,
+    account_id: &str,
+) -> &'static str {
+    funding_of(
+        kind,
+        snapshot.usage_based(account_id),
+        Some(false),
+        Speed::Standard,
+    )
+    .as_str()
+}
+
 /// The asking session's pins, ordered by agent, then model.
 fn session_pins(companion_key: &CompanionKey, pins: Vec<PinStanding>, now: i64) -> Vec<PinView> {
     let mut pins: Vec<PinView> = pins
@@ -346,6 +595,274 @@ fn session_pins(companion_key: &CompanionKey, pins: Vec<PinStanding>, now: i64) 
     pins
 }
 
+/// The session read's answer from the engine's view and the routing task's standing of the session.
+fn session_body(
+    companion_key: &CompanionKey,
+    snapshot: &RegistrySnapshot,
+    view: SessionView,
+    standing: SessionStanding,
+    now: i64,
+) -> Session {
+    let actions = view
+        .actions
+        .into_iter()
+        .map(|action| action_view(companion_key, action))
+        .collect();
+    let mut body = Session {
+        protocol: PROTOCOL,
+        now: stamp(now),
+        action_sequence: view.action_sequence,
+        pin: None,
+        cache: None,
+        runway: None,
+        bind: None,
+        last_request: None,
+        actions,
+    };
+    let Some(display) = standing.display else {
+        return body;
+    };
+    let (model, account_id, placed_at, last_used_at, bind) = match &display.row {
+        DisplayRow::Live(pin) => (
+            &pin.model,
+            &pin.account_id,
+            Some(pin.created_at),
+            pin.last_used_at,
+            pin.bind.as_ref(),
+        ),
+        DisplayRow::Lapsed(record) => (
+            &record.model,
+            &record.account_id,
+            None,
+            record.last_used_at,
+            record.bind.as_ref(),
+        ),
+    };
+    // The engine keeps one recipe per agent and the router one pin per agent and model, so a plan of another model
+    // warms another entry than the display pin's.
+    let plan = view
+        .plan
+        .filter(|plan| plan.model.as_ref().is_none_or(|planned| planned == model));
+    let last_probe_at = plan.as_ref().and_then(|plan| plan.last_probe_at).map(stamp);
+    let stop = plan.as_ref().map(|plan| StopView::of(plan.stop));
+    let cache = match &display.row {
+        DisplayRow::Live(pin) => {
+            let warm = warm(pin, now);
+            let warm_until = warm_until(pin);
+            // A slow probe across the entry's expiry, or the second before the lapse, leaves a plan with probes beside a
+            // cold row, and its cold instant would lie ahead of a cold cache.
+            let probing = plan.filter(|plan| warm && plan.cold_at.is_some());
+            CacheView {
+                state: if warm { "warm" } else { "cold" },
+                warm_until: stamp(warm_until),
+                cold_at: stamp(
+                    probing
+                        .as_ref()
+                        .and_then(|plan| plan.cold_at)
+                        .unwrap_or(warm_until),
+                ),
+                next_probe_at: probing
+                    .as_ref()
+                    .and_then(|plan| plan.next_probe_at)
+                    .map(stamp),
+                last_probe_at,
+                final_probe_at: probing
+                    .as_ref()
+                    .and_then(|plan| plan.final_probe_at)
+                    .map(stamp),
+                stop,
+            }
+        }
+        DisplayRow::Lapsed(record) => CacheView {
+            state: "cold",
+            warm_until: stamp(record.cold_at),
+            cold_at: stamp(record.cold_at),
+            next_probe_at: None,
+            last_probe_at,
+            final_probe_at: None,
+            stop,
+        },
+    };
+    let own_minutes = display
+        .own
+        .as_ref()
+        .map(|own| runway_minutes(own.runway_ms));
+    let best_move_minutes =
+        runway_minutes(longest_runway(display.moves.iter().map(|m| m.runway_ms)));
+    let (session_minutes, cut_by_bind) = session_runway(
+        own_minutes.unwrap_or(Some(0)),
+        best_move_minutes,
+        bind.is_some_and(|bind| bind.class == BindClass::Hold),
+    );
+    let mut moves: Vec<MoveView> = display
+        .moves
+        .iter()
+        .map(|m| MoveView {
+            account: companion_key.pseudonym(&m.account_id),
+            minutes: runway_minutes(m.runway_ms),
+        })
+        .collect();
+    moves.sort_by(|a, b| a.account.cmp(&b.account));
+    body.pin = Some(DisplayPinView {
+        state: match display.row {
+            DisplayRow::Live(_) => "live",
+            DisplayRow::Lapsed(_) => "lapsed",
+        },
+        agent: MAIN_AGENT,
+        model: model.clone(),
+        account: companion_key.pseudonym(account_id),
+        funding: funding(
+            snapshot,
+            snapshot.account(account_id).map(|row| row.kind),
+            account_id,
+        ),
+        tier: snapshot.priced_tier(account_id).map(String::from),
+        placed_at: placed_at.map(stamp),
+        last_used_at: stamp(last_used_at),
+        slow_down: display
+            .slow_down
+            .filter(|entry| entry.slowed)
+            .map(|entry| PinSlowDownView {
+                factor: entry.factor,
+                speed: entry.speed,
+            }),
+        hold: display.hold_until.map(|until| HoldView {
+            reason: "reset",
+            until: stamp(until),
+        }),
+        agents: standing.agents,
+        agents_elsewhere: standing.agents_elsewhere,
+    });
+    body.cache = Some(cache);
+    body.runway = Some(RunwayView {
+        session_minutes,
+        cut_by_bind,
+        own: display.own.map(|own| {
+            let window = own.window;
+            OwnRunwayView {
+                minutes: runway_minutes(own.runway_ms),
+                window: window.as_ref().map(|w| w.window.clone()),
+                utilization: window.as_ref().map(|w| w.utilization),
+                ceiling: window.as_ref().map(|w| w.ceiling),
+                reset_at: window.and_then(|w| w.reset_at).map(stamp),
+            }
+        }),
+        best_move_minutes,
+        moves,
+    });
+    body.bind = bind.map(BindView::of);
+    body.last_request = display.last_request.map(|last| LastRequestView {
+        at: stamp(last.at),
+        cache_read_share: last.cache_read_share,
+    });
+    body
+}
+
+/// One action with the members of its kind, its account under the pseudonym of the allowance read.
+fn action_view(companion_key: &CompanionKey, action: Action) -> ActionView {
+    let kind = match action.kind {
+        ActionKind::KeepaliveStopped {
+            reason,
+            break_even,
+            cold_at,
+        } => ActionKindView::KeepaliveStopped {
+            reason: reason.as_str(),
+            break_even,
+            cold_at: stamp(cold_at),
+        },
+        ActionKind::Pin(PinActionKind::BindEnded { class, cause }) => ActionKindView::BindEnded {
+            class: class.as_str(),
+            cause: cause.map(|cause| cause.as_str()),
+        },
+        ActionKind::Pin(PinActionKind::Bound {
+            bind,
+            own_ms,
+            best_move_ms,
+        }) => {
+            let BindView {
+                class,
+                cause,
+                block_type,
+                message_index,
+                ..
+            } = BindView::of(&bind);
+            ActionKindView::Bound {
+                class,
+                cause,
+                block_type,
+                message_index,
+                own_minutes: runway_minutes(own_ms),
+                best_move_minutes: runway_minutes(best_move_ms),
+            }
+        }
+        ActionKind::Pin(PinActionKind::BoundAccountFull {
+            window,
+            state,
+            reset_at,
+        }) => ActionKindView::BoundAccountFull {
+            window,
+            state: match state {
+                FullState::Ceiling => "ceiling",
+                FullState::Spent => "spent",
+            },
+            reset_at: reset_at.map(stamp),
+        },
+        ActionKind::Pin(PinActionKind::HoldEnded {
+            reason,
+            window,
+            requests,
+            waited_ms,
+            from,
+            to,
+        }) => ActionKindView::HoldEnded {
+            reason: reason.as_str(),
+            window,
+            requests,
+            waited_ms,
+            from: stamp(from),
+            to: stamp(to),
+        },
+        ActionKind::Pin(PinActionKind::HoldStarted {
+            reason,
+            window,
+            until,
+        }) => ActionKindView::HoldStarted {
+            reason: reason.as_str(),
+            window,
+            until: until.map(stamp),
+        },
+        ActionKind::Pin(PinActionKind::PinMoved {
+            rule,
+            account_id,
+            rewrite_tokens,
+            dropped_thinking_tokens,
+        }) => ActionKindView::PinMoved {
+            rule,
+            account: companion_key.pseudonym(&account_id),
+            rewrite_tokens,
+            dropped_thinking_tokens,
+        },
+    };
+    ActionView {
+        seq: action.seq,
+        at: stamp(action.at),
+        kind,
+    }
+}
+
+/// The session's runway and whether a bind of the hold class cut it, in minutes, where `None` is unbounded. A bind of
+/// the hold class keeps the pin on its account, so the session's runway is the own one. Else the session can move to the
+/// account with the best runway, and the longer of the two stands.
+fn session_runway(own: Option<u64>, best_move: Option<u64>, hold: bool) -> (Option<u64>, bool) {
+    // An unbounded runway is longer than each bounded one, against the order of `Option`.
+    let rank = |minutes: &Option<u64>| (minutes.is_none(), *minutes);
+    if hold {
+        (own, rank(&own) < rank(&best_move))
+    } else {
+        (std::cmp::max_by_key(own, best_move, rank), false)
+    }
+}
+
 /// The router's runway in whole minutes, floored, a window's and a pin's alike. The router answers the milliseconds and
 /// whether the runway is bounded, so the route adds no rule of its own.
 fn runway_minutes(runway_ms: Option<i64>) -> Option<u64> {
@@ -361,4 +878,36 @@ fn stamp(ms: i64) -> String {
             Timestamp::MAX
         })
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn session_runway() {
+        assert_eq!(
+            super::session_runway(Some(48), Some(330), true),
+            (Some(48), true),
+            "a hold keeps the session on its own runway"
+        );
+        assert_eq!(
+            super::session_runway(Some(95), Some(380), false),
+            (Some(380), false),
+            "with no hold the session can move"
+        );
+        assert_eq!(
+            super::session_runway(Some(95), None, false),
+            (None, false),
+            "an unbounded move stands above a number"
+        );
+        assert_eq!(
+            super::session_runway(None, Some(380), true),
+            (None, false),
+            "an unbounded own runway is cut by nothing"
+        );
+        assert_eq!(
+            super::session_runway(Some(48), Some(48), true),
+            (Some(48), false),
+            "a hold cuts nothing beside a move of the same length"
+        );
+    }
 }

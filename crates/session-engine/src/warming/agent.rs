@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use phoebis_routing::Holder;
 
 use crate::sessions::state::{agent_ref, Agent, SessionKey, SessionsState, AGENT_HELD};
+use crate::warming::breakeven::Ceilings;
 use crate::warming::causes::{Reason, SettlementOutcome, Wasted};
 use crate::warming::config::KeepaliveTiming;
 use crate::warming::guard::Guard;
@@ -55,6 +56,8 @@ pub(crate) struct AgentWarming {
     pub retry_at: Option<i64>,
     /// The engine's timing, held here so a due time and a retry never need the engine.
     pub timing: KeepaliveTiming,
+    /// The ceilings that the scheduler resolved for the recipe at its last tick, `None` until the first one. Never saved.
+    pub ceilings: Option<Ceilings>,
     pub cache_started: i64,
     pub ttl_ms: i64,
     pub cold: u32,
@@ -127,6 +130,7 @@ impl AgentWarming {
             jitter_frac: 0.0,
             retry_at: None,
             timing,
+            ceilings: None,
             cache_started: now,
             ttl_ms: 0,
             cold: 0,

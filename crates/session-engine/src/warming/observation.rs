@@ -632,6 +632,7 @@ impl WarmingState {
                     jitter_frac,
                     retry_at,
                     timing: _,
+                    ceilings: _,
                     cache_started,
                     ttl_ms,
                     cold,

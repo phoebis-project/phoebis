@@ -1,0 +1,118 @@
+{
+  "protocol": 1,
+  "now": "1970-01-01T00:21:10Z",
+  "action_sequence": 1270005,
+  "pin": {
+    "state": "live",
+    "agent": "main",
+    "model": "claude-sonnet-4-5",
+    "account": "aaaaaaaa",
+    "funding": "plan",
+    "tier": "default_claude_max_20x",
+    "placed_at": "1970-01-01T00:16:40Z",
+    "last_used_at": "1970-01-01T00:21:10Z",
+    "slow_down": null,
+    "hold": null,
+    "agents": 1,
+    "agents_elsewhere": 0
+  },
+  "cache": {
+    "state": "warm",
+    "warm_until": "1970-01-01T00:26:10Z",
+    "cold_at": "1970-01-01T01:20:10Z",
+    "next_probe_at": "1970-01-01T00:25:40Z",
+    "last_probe_at": "1970-01-01T00:21:10Z",
+    "final_probe_at": "1970-01-01T01:15:10Z",
+    "stop": {
+      "reason": "idle_limit",
+      "limit_seconds": 3600,
+      "break_even": false
+    }
+  },
+  "runway": {
+    "session_minutes": 104,
+    "cut_by_bind": false,
+    "own": {
+      "minutes": 104,
+      "window": "five_hour",
+      "utilization": 0.8,
+      "ceiling": 0.95,
+      "reset_at": "1970-01-01T02:16:40Z"
+    },
+    "best_move_minutes": 46,
+    "moves": [
+      {
+        "account": "bbbbbbbb",
+        "minutes": 46
+      }
+    ]
+  },
+  "bind": {
+    "class": "hold",
+    "cause": "file",
+    "block_type": "document",
+    "message_index": 0,
+    "since": "1970-01-01T00:16:40Z",
+    "request_id": "req_phoebis_3ecd99cecfbc50ce497acfda21d054a1"
+  },
+  "last_request": {
+    "at": "1970-01-01T00:16:40Z",
+    "cache_read_share": 1.0
+  },
+  "actions": [
+    {
+      "seq": 1270000,
+      "at": "1970-01-01T00:21:10Z",
+      "kind": "bind_ended",
+      "class": "release",
+      "cause": "web_search"
+    },
+    {
+      "seq": 1270001,
+      "at": "1970-01-01T00:21:10Z",
+      "kind": "bound",
+      "class": "hold",
+      "cause": "file",
+      "block_type": "document",
+      "message_index": 2,
+      "own_minutes": 48,
+      "best_move_minutes": 330
+    },
+    {
+      "seq": 1270002,
+      "at": "1970-01-01T00:21:10Z",
+      "kind": "bound_account_full",
+      "window": "five_hour",
+      "state": "ceiling",
+      "reset_at": "1970-01-01T02:16:40Z"
+    },
+    {
+      "seq": 1270003,
+      "at": "1970-01-01T00:21:10Z",
+      "kind": "hold_started",
+      "reason": "reset",
+      "window": "five_hour",
+      "until": "1970-01-01T00:22:10Z"
+    },
+    {
+      "seq": 1270004,
+      "at": "1970-01-01T00:21:10Z",
+      "kind": "hold_ended",
+      "reason": "reset",
+      "window": "five_hour",
+      "requests": 1,
+      "waited_ms": 30000,
+      "from": "1970-01-01T00:21:10Z",
+      "to": "1970-01-01T00:21:40Z"
+    },
+    {
+      "seq": 1270005,
+      "at": "1970-01-01T00:21:10Z",
+      "kind": "pin_moved",
+      "rule": "drain",
+      "account": "bbbbbbbb",
+      "rewrite_tokens": 2000,
+      "dropped_thinking_tokens": 0
+    }
+  ]
+}

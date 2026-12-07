@@ -11,7 +11,9 @@ use common::*;
 use phoebis_ledger::{
     hour_of, read_rollups, CostRevisions, PlanTables, PriceRevisions, RollupSelect,
 };
-use phoebis_session_engine::{KeepalivePolicy, KeepaliveTiming, Lifecycle, Reason};
+use phoebis_session_engine::{
+    companion_router, KeepalivePolicy, KeepaliveTiming, Lifecycle, Reason,
+};
 use serde_json::{json, Value};
 
 const HOUR: i64 = 3_600_000;
@@ -1270,5 +1272,62 @@ async fn a_horizon_hold_records_one_stop_and_a_paused_recipe_none() {
         (r.view("main").cause, action_sequence(&mut r).await),
         (Reason::Scheduled, 0),
         "the probes go on"
+    );
+}
+
+/// The session route's answer under the rig's key, as the mod reads it, its query as written.
+async fn session_read(r: &Rig, query: &str) -> Value {
+    let request = axum::http::Request::builder()
+        .method("GET")
+        .uri(format!("/v0/companion/session?{query}"))
+        .header("authorization", format!("Bearer {KEY}"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let answer = companion_router(r.engine.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    let bytes = answer.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn the_routes_plan_is_the_one_that_the_scheduler_follows() {
+    let mut r = rig(RigSpec {
+        timing: exact(),
+        ..dollars(policy(|p| p.max_idle_seconds = 1_800))
+    })
+    .await;
+    r.observe("main").await;
+    let start = r.now();
+    r.state("main", "idle").await;
+    // A presence five minutes on starts the idle window a probe interval past the session's last request, so a walk
+    // that read the session as silent or counted from that request would stop a probe early.
+    tick_to(&mut r, start + 300_000).await;
+    presence(&mut r).await;
+    let planned = session_read(&r, "session_id=session").await;
+    let cache = planned["cache"].clone();
+    assert!(cache["final_probe_at"].is_string(), "{planned}");
+    tick_to(&mut r, start + 300_000 + 1_800_000).await;
+    let last_probe = jiff::Timestamp::from_millisecond(r.view("main").last_probe_at.unwrap())
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        json!(last_probe),
+        cache["final_probe_at"],
+        "the last probe sent is the planned final one"
+    );
+    let stopped = session_read(&r, "session_id=session&after=0").await;
+    let stops: Vec<(&Value, &Value)> = stopped["actions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no action list: {stopped}"))
+        .iter()
+        .filter(|action| action["kind"] == "keepalive_stopped")
+        .map(|action| (&action["cold_at"], &action["reason"]))
+        .collect();
+    assert_eq!(
+        stops,
+        [(&cache["cold_at"], &cache["stop"]["reason"])],
+        "{stopped}"
     );
 }

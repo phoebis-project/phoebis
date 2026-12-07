@@ -72,6 +72,11 @@ async fn get(app: &axum::Router, session_id: Option<&str>, key: Option<&str>) ->
         Some(id) => format!("{ALLOWANCE_PATH}?session_id={id}"),
         None => ALLOWANCE_PATH.to_string(),
     };
+    fetch(app, uri, key).await
+}
+
+/// One GET of `uri` under the bearer `key`, where the case names one.
+async fn fetch(app: &axum::Router, uri: String, key: Option<&str>) -> Answer {
     let mut req = Request::builder().method("GET").uri(uri);
     if let Some(key) = key {
         req = req.header("authorization", format!("Bearer {key}"));
@@ -1060,4 +1065,446 @@ async fn the_route_answer_on_the_seeded_rig_holds_the_fixtures_shape() {
          defect of the route or a contract change the companion's decoder and documentation follow. Re-capture with \
          PHOEBIS_WRITE_FIXTURES=1 only for the latter"
     );
+}
+
+/// The companion's session read: the asking session's display pin with its cache and its runways, and the router's
+/// actions on it above the mod's cursor.
+mod session {
+    use phoebis_routing::{FullState, HoldReason, PinAction, PinActionKind};
+
+    use super::*;
+
+    const SESSION_PATH: &str = "/v0/companion/session";
+
+    /// The session read under the bearer `key`, its query as written.
+    async fn read(app: &axum::Router, query: &str, key: &str) -> Answer {
+        fetch(app, format!("{SESSION_PATH}?{query}"), Some(key)).await
+    }
+
+    /// An action of the routing task on the rig's session, handed to the engine as the task's subscriber hands it.
+    fn act(r: &Rig, at: i64, kind: PinActionKind) {
+        r.engine.on_action(PinAction {
+            key_id: "desktop".into(),
+            session_id: SESSION.into(),
+            at,
+            kind,
+        });
+    }
+
+    fn slow_down_started() -> PinActionKind {
+        PinActionKind::HoldStarted {
+            reason: HoldReason::SlowDown,
+            window: FIVE_HOUR.into(),
+            until: None,
+        }
+    }
+
+    /// The rig's body with a one-hour marker.
+    fn hour_body() -> String {
+        BODY.replace(
+            r#""cache_control":{"type":"ephemeral"}"#,
+            r#""cache_control":{"type":"ephemeral","ttl":"1h"}"#,
+        )
+    }
+
+    #[tokio::test]
+    async fn the_refusals_come_in_the_order_of_the_seam() {
+        let r = rig(RigSpec::default()).await;
+        let app = companion_router(r.engine.clone());
+        let without = CompanionPermissions {
+            allowance: false,
+            keepalive: true,
+        };
+        r.h.store
+            .insert_api_key(&laptop_key(&r, without), "test")
+            .unwrap();
+        r.h.router.reload().await.unwrap();
+        let refused = |answer: Answer| (answer.status, answer.body);
+        assert_eq!(
+            refused(read(&app, "session_id=bad%20id&after=x", KEY).await),
+            (400, json!({"code": "invalid_identity"}))
+        );
+        assert_eq!(
+            refused(read(&app, "session_id=session&after=x", OTHER_KEY).await),
+            (400, json!({"code": "invalid_cursor"}))
+        );
+        assert_eq!(
+            refused(read(&app, "session_id=session&after=0", OTHER_KEY).await),
+            (403, json!({"code": "companion_not_permitted"}))
+        );
+        r.h.router.shutdown().await.unwrap();
+        assert_eq!(
+            refused(read(&app, "session_id=session&after=0", KEY).await),
+            (503, json!({"code": "router_unavailable"}))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cursor_bounds_the_actions() {
+        let r = rig(RigSpec::default()).await;
+        let app = companion_router(r.engine.clone());
+        // A first action takes its instant as its number, and each later one of a later instant too.
+        let (a, b, c) = (NOW + 1_000, NOW + 2_000, NOW + 3_000);
+        for at in [a, b, c] {
+            act(&r, at, slow_down_started());
+        }
+        let numbers = |answer: &Answer| -> Vec<i64> {
+            answer.body["actions"]
+                .as_array()
+                .unwrap_or_else(|| panic!("no action list: {}", answer.text))
+                .iter()
+                .map(|action| action["seq"].as_i64().unwrap())
+                .collect()
+        };
+        let fresh = read(&app, "session_id=session", KEY).await;
+        assert_eq!(
+            (numbers(&fresh), fresh.body["action_sequence"].clone()),
+            (vec![], json!(c)),
+            "{}",
+            fresh.text
+        );
+        let behind = read(&app, &format!("session_id=session&after={a}"), KEY).await;
+        assert_eq!(numbers(&behind), [b, c], "{}", behind.text);
+        let caught_up = read(&app, &format!("session_id=session&after={c}"), KEY).await;
+        assert_eq!(numbers(&caught_up), Vec::<i64>::new(), "{}", caught_up.text);
+    }
+
+    #[tokio::test]
+    async fn a_session_whose_main_agent_holds_no_pin_answers_nulls() {
+        let mut r = rig(RigSpec::default()).await;
+        let app = companion_router(r.engine.clone());
+        r.observe("sub").await;
+        assert_eq!(
+            r.h.router.pins().await.unwrap().len(),
+            1,
+            "the subagent's pin"
+        );
+        let answer = read(&app, "session_id=session", KEY).await;
+        let body = &answer.body;
+        assert_eq!(
+            (
+                answer.status,
+                [
+                    &body["pin"],
+                    &body["cache"],
+                    &body["runway"],
+                    &body["bind"],
+                    &body["last_request"]
+                ],
+                &body["actions"]
+            ),
+            (200, [&Value::Null; 5], &json!([])),
+            "{}",
+            answer.text
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lapsed_pin_answers_a_cold_cache() {
+        let mut r = rig(RigSpec::default()).await;
+        let app = companion_router(r.engine.clone());
+        r.observe_with("main", &hour_body()).await;
+        r.step().await;
+        let live = read(&app, "session_id=session", KEY).await;
+        assert_eq!(
+            (
+                live.body["pin"]["state"].clone(),
+                live.body["cache"]["next_probe_at"].is_string()
+            ),
+            (json!("live"), true),
+            "the engine's plan probes the pin's entry: {}",
+            live.text
+        );
+        // The reload behind the shorter affinity purges the pin, whose last use lies six minutes back.
+        r.advance(6 * MINUTE);
+        set_affinity(&r, 300, AffinityMode::Always).await;
+        let lapsed = read(&app, "session_id=session", KEY).await;
+        let (pin, cache) = (&lapsed.body["pin"], &lapsed.body["cache"]);
+        assert_eq!(
+            (
+                [
+                    &pin["state"],
+                    &pin["placed_at"],
+                    &pin["slow_down"],
+                    &pin["hold"]
+                ],
+                [
+                    &cache["state"],
+                    &cache["next_probe_at"],
+                    &cache["final_probe_at"]
+                ]
+            ),
+            (
+                [&json!("lapsed"), &Value::Null, &Value::Null, &Value::Null],
+                [&json!("cold"), &Value::Null, &Value::Null]
+            ),
+            "{}",
+            lapsed.text
+        );
+        // The entry was warm at the take, so the record's cold instant is the take, at the read's instant.
+        assert_eq!(
+            (&cache["warm_until"], &cache["cold_at"]),
+            (&lapsed.body["now"], &lapsed.body["now"]),
+            "{}",
+            lapsed.text
+        );
+    }
+
+    #[tokio::test]
+    async fn a_recipe_of_another_model_answers_no_probe_times() {
+        let mut r = rig(RigSpec::default()).await;
+        let app = companion_router(r.engine.clone());
+        r.observe("main").await;
+        r.advance(1_000);
+        r.observe_with("main", &BODY.replace("claude-sonnet-4-5", "claude-opus-5"))
+            .await;
+        r.step().await;
+        assert_eq!(r.view("main").model, "claude-opus-5");
+        r.advance(1_000);
+        // A title call renews the pin of the first model and leaves the recipe of the second.
+        let mut helper = r.request("main");
+        relay_common::set_header(&mut helper, "x-claude-code-request-class", "title");
+        let resp = r.h.app.clone().oneshot(helper).await.unwrap();
+        assert_eq!(resp.status(), 200);
+        let id = relay_common::outcome(&resp).request_id;
+        let _ = resp.into_body().collect().await.unwrap();
+        r.pump(Some(&id)).await;
+        let answer = read(&app, "session_id=session", KEY).await;
+        let cache = &answer.body["cache"];
+        assert_eq!(
+            (
+                &answer.body["pin"]["model"],
+                &cache["cold_at"],
+                [
+                    &cache["final_probe_at"],
+                    &cache["last_probe_at"],
+                    &cache["next_probe_at"],
+                    &cache["stop"]
+                ]
+            ),
+            (
+                &json!("claude-sonnet-4-5"),
+                &cache["warm_until"],
+                [&Value::Null; 4]
+            ),
+            "{}",
+            answer.text
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cold_pin_answers_no_probe_times() {
+        let mut r = rig(RigSpec::default()).await;
+        let app = companion_router(r.engine.clone());
+        r.observe("main").await;
+        r.step().await;
+        let armed = read(&app, "session_id=session", KEY).await;
+        assert!(
+            armed.body["cache"]["next_probe_at"].is_string(),
+            "the engine's plan probes the pin's entry: {}",
+            armed.text
+        );
+        // The five-minute entry ran out with no tick between, as while a slow probe crosses the expiry.
+        r.advance(5 * MINUTE + 1_000);
+        let answer = read(&app, "session_id=session", KEY).await;
+        let cache = &answer.body["cache"];
+        assert_eq!(
+            (
+                &cache["state"],
+                &cache["cold_at"],
+                [&cache["final_probe_at"], &cache["next_probe_at"]]
+            ),
+            (&json!("cold"), &cache["warm_until"], [&Value::Null; 2]),
+            "{}",
+            answer.text
+        );
+    }
+
+    #[tokio::test]
+    async fn a_slow_down_entry_with_no_open_span_answers_null() {
+        let mut r = rig(RigSpec {
+            accounts: vec![oauth("a", "sk-ant-oat01-AAAA", 0)],
+            tier: Some(TIER),
+            ..RigSpec::default()
+        })
+        .await;
+        let app = companion_router(r.engine.clone());
+        let mut pool = r.h.store.pool("main").unwrap().unwrap();
+        pool.slow_down.slow_down = true;
+        r.h.store
+            .update_pool(&pool, pool.updated_at, "test")
+            .unwrap();
+        r.h.router.reload().await.unwrap();
+        read_window(&r, "a", FIVE_HOUR, 0.25, NOW + 2 * HOUR_MS).await;
+        r.observe("main").await;
+        r.advance(1_000);
+        r.observe("main").await;
+        let allowance = get(&app, Some(SESSION), Some(KEY)).await;
+        assert_eq!(
+            allowance.body["pins"][0]["slow_down"],
+            json!({"factor": 1.0, "speed": 1.0}),
+            "{}",
+            allowance.text
+        );
+        let answer = read(&app, "session_id=session", KEY).await;
+        assert_eq!(
+            answer.body["pin"]["slow_down"],
+            Value::Null,
+            "{}",
+            answer.text
+        );
+    }
+
+    #[tokio::test]
+    async fn the_body_names_no_account_id() {
+        let mut r = rig(RigSpec::default()).await;
+        let app = companion_router(r.engine.clone());
+        r.observe("main").await;
+        act(
+            &r,
+            r.now(),
+            PinActionKind::PinMoved {
+                rule: "drain",
+                account_id: "b".into(),
+                rewrite_tokens: 0,
+                dropped_thinking_tokens: None,
+            },
+        );
+        let answer = read(&app, "session_id=session&after=0", KEY).await;
+        for named in ["\"a\"", "\"b\"", "desktop"] {
+            assert!(
+                !answer.text.contains(named),
+                "the answer names {named}: {}",
+                answer.text
+            );
+        }
+        let b = r.h.store.companion_key().pseudonym("b");
+        assert!(
+            get(&app, Some(SESSION), Some(KEY))
+                .await
+                .account_ids()
+                .contains(&b),
+            "the allowance read lists b under its pseudonym"
+        );
+        assert_eq!(
+            answer.body["actions"][0]["account"],
+            json!(b),
+            "{}",
+            answer.text
+        );
+    }
+
+    #[tokio::test]
+    async fn the_session_answer_on_the_seeded_rig_holds_the_fixtures_shape() {
+        // Every pin burns a tenth of the 5-hour window an hour, so each runway has a bound and a binding window.
+        let share = SharePricer::default()
+            .with_rate(|window, _, _, _, _, _| (window == FIVE_HOUR).then_some(0.1 / 3_600.0));
+        let mut r = rig(RigSpec {
+            accounts: vec![
+                oauth("a", "sk-ant-oat01-AAAA", 0),
+                oauth("b", "sk-ant-oat01-BBBB", 1),
+            ],
+            router: RouterConfig {
+                share,
+                ..RouterConfig::default()
+            },
+            tier: Some(TIER),
+            ..RigSpec::default()
+        })
+        .await;
+        let app = companion_router(r.engine.clone());
+        // At 0.8 the window reaches each line before its reset two hours out.
+        for account in ["a", "b"] {
+            read_window(&r, account, FIVE_HOUR, 0.8, NOW + 2 * HOUR_MS).await;
+            read_window(&r, account, SEVEN_DAY, 0.4, NOW + 72 * HOUR_MS).await;
+        }
+        // A document that names a file binds the session's pin under the hold class.
+        r.observe_with(
+            "main",
+            &BODY.replace(
+                r#""content":"hello""#,
+                r#""content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]"#,
+            ),
+        )
+        .await;
+        // The tick at the due probe resolves the recipe's ceilings and sends the probe.
+        r.advance(270_000);
+        r.step().await;
+        let at = r.now();
+        let bind = PinBind {
+            class: BindClass::Hold,
+            start: Some(BindStart {
+                cause: BindCause {
+                    kind: BindCauseKind::File,
+                    block_type: Some("document".into()),
+                    message_index: Some(2),
+                },
+                since: at,
+                request_id: "req_phoebis_5c1f0a9e37d24b6c8e1a2f3b4c5d6e7f".into(),
+            }),
+        };
+        for kind in [
+            PinActionKind::BindEnded {
+                class: BindClass::Release,
+                cause: Some(BindCauseKind::WebSearch),
+            },
+            PinActionKind::Bound {
+                bind,
+                own_ms: Some(48 * MINUTE),
+                best_move_ms: Some(330 * MINUTE),
+            },
+            PinActionKind::BoundAccountFull {
+                window: FIVE_HOUR.into(),
+                state: FullState::Ceiling,
+                reset_at: Some(NOW + 2 * HOUR_MS),
+            },
+            PinActionKind::HoldStarted {
+                reason: HoldReason::Reset,
+                window: FIVE_HOUR.into(),
+                until: Some(at + MINUTE),
+            },
+            PinActionKind::HoldEnded {
+                reason: HoldReason::Reset,
+                window: FIVE_HOUR.into(),
+                requests: 1,
+                waited_ms: 30_000,
+                from: at,
+                to: at + 30_000,
+            },
+            PinActionKind::PinMoved {
+                rule: "drain",
+                account_id: "b".into(),
+                rewrite_tokens: 2_000,
+                dropped_thinking_tokens: Some(0),
+            },
+        ] {
+            act(&r, at, kind);
+        }
+        let answer = read(&app, "session_id=session&after=0", KEY).await;
+        assert_eq!(answer.status, 200, "{}", answer.text);
+        // The store's key is drawn per rig, so each pseudonym is written as a placeholder of its account.
+        let key = r.h.store.companion_key();
+        let text = answer
+            .text
+            .replace(&format!("\"{}\"", key.pseudonym("a")), "\"aaaaaaaa\"")
+            .replace(&format!("\"{}\"", key.pseudonym("b")), "\"bbbbbbbb\"");
+        let live: Value = serde_json::from_str(&text).unwrap();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/session.json");
+        if std::env::var_os("PHOEBIS_WRITE_FIXTURES").is_some() {
+            std::fs::write(path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
+            return;
+        }
+        let committed: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|_| {
+                panic!("{path} is missing; run with PHOEBIS_WRITE_FIXTURES=1")
+            }))
+            .unwrap();
+        assert_eq!(
+            shape(&live),
+            shape(&committed),
+            "the route's answer differs in shape from the committed fixture. A renamed, dropped or retyped member is \
+             a defect of the route or a change of the seam that the mod's decoder and the documentation follow. \
+             Re-capture with PHOEBIS_WRITE_FIXTURES=1 only for the latter"
+        );
+    }
 }
