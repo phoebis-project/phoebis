@@ -1158,7 +1158,8 @@ fn the_receipt_of_a_registry_below_version_11_names_its_recipe_bodies() {
     std::fs::write(key_file(dir.path()), NEW_KEY).unwrap();
     // Step 12 adds the column, step 13 the affinity's, step 14 the pins' two and step 15 the account's, so a registry
     // that version 10 wrote holds none of them. Step 16 puts the bind's columns in place of the flag on the pins and on
-    // the lapsed agents' records, so such a registry holds the flag and none of the bind's columns.
+    // the lapsed agents' records and adds `cold_at` and `auxiliary_only` to the records, so such a registry holds the
+    // flag and none of those columns.
     rusqlite::Connection::open(registry(dir.path()))
         .unwrap()
         .execute_batch(
