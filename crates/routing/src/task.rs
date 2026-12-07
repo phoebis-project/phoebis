@@ -4072,7 +4072,9 @@ impl Task {
                         cause: entry.cause(),
                     });
                 // Both read ahead of the selection, which takes the row that it moves off the account with the row's
-                // memory, and which can stand a reset hold of its own for this request.
+                // memory, and which can stand a reset hold of its own for this request. The span is the entry's as
+                // written: behind the reset of its window the entry is out of force, and its span stays open until a
+                // write or the purge ends it for the pins that still stand on the account.
                 let reset_end = self.state.take_reset_hold(&pin_key, &request.request_id);
                 let span_left = before
                     .as_ref()
@@ -4081,7 +4083,7 @@ impl Task {
                         let pool = snapshot.key_pool(&row.key_id)?;
                         let since = self
                             .state
-                            .slow_down_in_force(pool, &row.account_id, request.now)?
+                            .slow_down_state(&pool.id, &row.account_id)?
                             .slowed_since?;
                         Some(self.state.slow_down_totals(&pin_key, since))
                     });

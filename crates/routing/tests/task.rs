@@ -22311,7 +22311,9 @@ mod session_standing {
 
 mod actions {
     use super::*;
-    use phoebis_routing::{DisplayRow, FullState, PinAction, PinActionKind, SLOW_DOWN_WAIT_MS};
+    use phoebis_routing::{
+        CreditAccount, DisplayRow, FullState, PinAction, PinActionKind, SLOW_DOWN_WAIT_MS,
+    };
     use tokio::sync::broadcast::Receiver;
 
     /// The actions the receiver holds. The task sends a selection's actions ahead of its answer, so they stand in the
@@ -23391,5 +23393,64 @@ mod actions {
             "the span on a ended"
         );
         assert_eq!(by_session(&mut actions), []);
+    }
+
+    #[tokio::test]
+    async fn a_pin_that_leaves_behind_the_reset_ahead_of_the_purge_ends_its_period_once() {
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = slowing(&now, &["a", "b"], 1, &[("s1", "main")], 0.9).await;
+        handle.report(windows("b", 0.1, 0.1, AT)).await;
+        handle.samples().await.unwrap();
+        let mut actions = handle.subscribe_actions();
+        let mut events = handle.subscribe_events();
+        open_span(&handle, &now, "s1").await;
+        select_at(&handle, &now, "s1", "r-1", AT).await;
+        let t2 = AT + 30_000;
+        let held = select_at(&handle, &now, "s1", "r-2", t2).await;
+        assert!(
+            matches!(&held, SelectResult::Held(hold) if hold.until == Some(t2 + 1_000)),
+            "{held:?}"
+        );
+        assert_eq!(by_session(&mut actions), [slow_down_started("s1")]);
+        // A fallback credit token of b directs the request there. A directed move reads no pace on a, so a's entry,
+        // read before the reset that has passed, stands with its span open until the purge drops it.
+        let moved = SLOWED_RESET + 10_000;
+        now.store(moved, Ordering::SeqCst);
+        handle
+            .select(SelectRequest {
+                credit_account: Some(CreditAccount {
+                    account_id: "b".into(),
+                    incarnation: 1,
+                }),
+                ..turn(&handle, "s1", "r-3", moved, Portability::Portable, None)
+            })
+            .await
+            .unwrap();
+        let kinds = kinds(&mut actions);
+        assert!(
+            matches!(moves(&kinds).as_slice(), [(_, "b", ..)]),
+            "{kinds:?}"
+        );
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|kind| matches!(kind, PinActionKind::HoldEnded { .. }))
+                .collect::<Vec<_>>(),
+            [&slow_down_ended("s1", 1, 1_000, AT - SLOWED_AVERAGE_MS, moved).1]
+        );
+        handle.release_purge().await;
+        loop {
+            if matches!(
+                next_event(&mut events).await,
+                phoebis_routing::RouterEvent::SlowDownEnded { account_id, .. } if account_id == "a"
+            ) {
+                break;
+            }
+        }
+        assert_eq!(
+            by_session(&mut actions),
+            [],
+            "the purge ends a's span, on which s1 holds no pin now"
+        );
     }
 }
