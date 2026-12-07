@@ -815,7 +815,7 @@ count, a keepalive probe and an auxiliary request.
 | --- | --- |
 | `class` | `hold` or `release`. `release` where the request's references to account state are all web search results or advisor results: another account refuses that request once, and the client then drops what bound it. `hold` where the request holds any other reference: it fails on another account, so the pin stays |
 | `cause` | What decided the class in the request that started the bind: `container` for the request's top-level `container`, `file` for a block that names a `file_id`, `tool_result` for a server tool's result block and `web_search` for a web search result block. `null` for a bind that the release 0.1.0 or 0.2.0 stored |
-| `block_type` | The `type` of the deciding block. `null` for `container`, for a block that names a `file_id` and holds no `type`, and with a null `cause` |
+| `block_type` | The `type` of the deciding block, or `other` where that `type` is no word of 1 to 64 bytes of ASCII letters, digits, `-`, `.`, `/`, `:` and `_`. `null` for `container`, for a block that names a `file_id` and holds no `type`, and with a null `cause` |
 | `message_index` | The index in `messages` of the message that holds the deciding block. `null` for `container` and with a null `cause` |
 | `since` | When the relay received the request that started the bind. `null` with a null `cause` |
 | `request_id` | The router's id of that request, as the console's request drawer shows it. `null` with a null `cause` |

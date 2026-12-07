@@ -2188,8 +2188,9 @@ export const BIND_CLASS_VALUES = ['hold', 'release'] as const;
  * portable gives it a start.
  */
 export interface SessionBind {
-  /** The `type` of the deciding block, null for the `container` cause, for a block that names a `file_id` and holds no
-   *  `type`, and with no cause. */
+  /** The `type` of the deciding block, or `other` where that `type` is no word of 1 to 64 bytes of ASCII letters,
+   *  digits, `-`, `.`, `/`, `:` and `_`. Null for the `container` cause, for a block that names a `file_id` and holds
+   *  no `type`, and with no cause. */
   blockType: string | null;
   /** What decided the class at the request that started the bind: the request's top-level `container`, a block that
    *  names a `file_id`, a server tool's result block or a web search result block. An advisor result block reads

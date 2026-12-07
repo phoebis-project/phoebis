@@ -5,10 +5,13 @@ use phoebis_routing::Portability;
 use phoebis_store::{BindCause, BindCauseKind};
 use serde_json::Value;
 
+use crate::identity::is_filed_word;
+
 /// The class of the parsed body's references to account state, with what decided it: the hold class for a top-level
 /// `container`, else the strongest class that a block of `messages` gives, decided by the first block in the walk's
-/// order that gives it. The cause is `None` for the portable class. The relay's `BodyFacts::portability` and
-/// `BodyFacts::bind_cause` read it off the parse it already ran.
+/// order that gives it. The cause is `None` for the portable class, and its block type is `other` for a type that is
+/// no filed word (`is_filed_word`). The relay's `BodyFacts::portability` and `BodyFacts::bind_cause` read it off the
+/// parse it already ran.
 pub fn portable_of(root: &Value) -> (Portability, Option<BindCause>) {
     let Some(object) = root.as_object() else {
         return (Portability::Portable, None);
@@ -30,9 +33,17 @@ pub fn portable_of(root: &Value) -> (Portability, Option<BindCause>) {
         .filter_map(|(message, index)| Some((index, message.get("content")?.as_array()?)))
         .flat_map(|(index, blocks)| blocks.iter().map(move |block| (index, block)));
     let (class, decider) = strongest((Portability::Portable, None), blocks);
+    // The client writes the type, and the bind keeps it in the store for the pin's life and answers it on three routes.
     let cause = decider.map(|decider| BindCause {
         kind: decider.kind,
-        block_type: decider.block_type.map(String::from),
+        block_type: decider.block_type.map(|block_type| {
+            if is_filed_word(block_type) {
+                block_type
+            } else {
+                "other"
+            }
+            .into()
+        }),
         message_index: Some(decider.message_index),
     });
     (class, cause)
@@ -260,6 +271,30 @@ mod tests {
             (
                 Portability::Hold,
                 block_cause(BindCauseKind::File, "image", 1)
+            )
+        );
+    }
+
+    #[test]
+    fn a_block_type_past_the_filed_words_bound_reads_other() {
+        let file_block = |block_type: &str| {
+            format!(
+                r#"{{"model":"m","messages":[{{"role":"user","content":[{{"type":"{block_type}","file_id":"file_1"}}]}}]}}"#
+            )
+        };
+        let at_the_bound = "t".repeat(64);
+        assert_eq!(
+            read(file_block(&at_the_bound).as_bytes()),
+            (
+                Portability::Hold,
+                block_cause(BindCauseKind::File, &at_the_bound, 0)
+            )
+        );
+        assert_eq!(
+            read(file_block(&"t".repeat(65)).as_bytes()),
+            (
+                Portability::Hold,
+                block_cause(BindCauseKind::File, "other", 0)
             )
         );
     }

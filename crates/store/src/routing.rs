@@ -97,7 +97,8 @@ text_enum! {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BindCause {
     pub kind: BindCauseKind,
-    /// The `type` of the deciding block, `None` for `Container` and for a block that names a `file_id` and holds no
+    /// The `type` of the deciding block, or `other` where that `type` is no word of 1 to 64 bytes of ASCII letters,
+    /// digits, `-`, `.`, `/`, `:` and `_`. `None` for `Container` and for a block that names a `file_id` and holds no
     /// `type`.
     pub block_type: Option<String>,
     /// The index in `messages` of the message that holds the deciding block, `None` for `Container`.
