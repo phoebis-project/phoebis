@@ -1,4 +1,4 @@
-import type { AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, MoveFigures, PoolPin, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionBind, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
+import type { AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, MoveFigures, PoolPin, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
 import { anchorTier, fundingOf, tierCapacity, weightOf, type CostWindow } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { expiredBetweenTurns, servingAttempt } from '@/lib/dimensions';
@@ -10,7 +10,7 @@ import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
 import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './catalog';
 import { FIXTURES } from './generated/fixtures';
 import { affinityTtlMsOf, eligibilityOf, keyById, poolById, servedFigures } from './pools';
-import { ACCOUNT_BOUND_SESSION_ID, ACCOUNT_BOUND_TURN_IDS, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, accountBoundAt, attemptEnd, fastTurn, pinCacheTtlOf, pinKeyFor, pinKeyOf, pinReadAt, pinStampOf, requestById, webSearchFeeOf } from './requests';
+import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, fastTurn, pinCacheTtlOf, pinKeyFor, pinReadAt, pinStampOf, requestById, webSearchFeeOf } from './requests';
 import { dropSizeOf, droppedThinkingOf, modelWeekRewriteOf, moveSizeOf } from './rewrite';
 import { createRng } from './rng';
 import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, regimeFor, tablesFor } from './samples';
@@ -423,14 +423,7 @@ const hasDestination = (accountId: string, keyId: string): boolean => {
   DESTINATIONS.set(memo, found);
   return found;
 };
-/**
- * The bind that the turn naming account state starts on the pin under `pinKey`. The story reads that state as a
- * document in the turn's first message, the one message of a session's first turn.
- */
-const boundTurnBind = (pinKey: string): SessionBind => {
-  const turn = REQUESTS.find((r) => ACCOUNT_BOUND_TURN_IDS.has(r.id) && pinKeyOf(r) === pinKey)!;
-  return { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 0, requestId: turn.id, since: turn.at };
-};
+type MoveMembers = 'accountBound' | 'bind' | keyof MoveFigures;
 /**
  * A pin's move as the mock's rounds read it, under the regime its key's client label names: the size the round divides
  * its burn by, the dropped thinking at the output's weight, and the cost of each that a warm move and a cold one pay,
@@ -442,18 +435,27 @@ const boundTurnBind = (pinKey: string): SessionBind => {
  * alone. A pin that no round can move reads no cost and keeps its other figures: one that holds state on its account,
  * whose flag and bind the figures carry, and one whose pool holds no destination for it by `hasDestination`.
  */
-const moveFiguresOf = (pin: Parameters<typeof droppedThinkingOf>[0], tokens: number | null, ttlMs: number): Pick<AgentContext, 'accountBound' | 'bind' | 'moveCost' | 'moveDropCost' | 'moveDropSize' | 'moveSize'> => {
+const moveFiguresOf = (pin: Parameters<typeof droppedThinkingOf>[0], tokens: number | null, ttlMs: number): Pick<AgentContext, MoveMembers> => {
   const pinKey = pinKeyFor(pin.keyId, pin.sessionId, pin.agentId, pin.model);
-  const accountBound = accountBoundAt(pinKey, NOW);
+  const turn = boundTurnAt(pinKey, NOW);
   const dropped = droppedThinkingOf(pin, NOW);
   const client = CLIENTS[pin.keyId] ?? null;
   const drop = dropSizeOf(dropped, pin.model, client, ttlMs);
   const size = moveSizeOf(tokens, dropped, drop);
   const dropCost = drop === null ? null : modelWeekRewriteOf(drop, pin.model, client, ttlMs);
-  return { accountBound, bind: accountBound ? boundTurnBind(pinKey) : null, moveCost: accountBound || !hasDestination(pin.accountId, pin.keyId) ? null : size === null ? dropCost : modelWeekRewriteOf(size, pin.model, client, ttlMs), moveDropCost: dropCost, moveDropSize: drop, moveSize: size };
+  return {
+    accountBound: turn !== null,
+    // The story reads the bound turn's account state as a document in its first message, the one message of a
+    // session's first turn.
+    bind: turn === null ? null : { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 0, requestId: turn.id, since: turn.at },
+    moveCost: turn !== null || !hasDestination(pin.accountId, pin.keyId) ? null : size === null ? dropCost : modelWeekRewriteOf(size, pin.model, client, ttlMs),
+    moveDropCost: dropCost,
+    moveDropSize: drop,
+    moveSize: size,
+  };
 };
 /** A row with no pin, which answers no flag of held account state, no bind and none of its move's figures. */
-const NO_MOVE: Pick<Session, 'accountBound' | 'bind' | 'moveCost' | 'moveDropCost' | 'moveDropSize' | 'moveSize'> = { accountBound: null, bind: null, moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null };
+const NO_MOVE: Pick<Session, MoveMembers> = { accountBound: null, bind: null, moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null };
 /** A pin's lane by the story's rule for its key's turns on its model, which the router stores on the pin. */
 const fastPin = (keyId: string, model: string): boolean => fastTurn(keyId, model, 'inference');
 /**
@@ -513,7 +515,7 @@ type UndatedLine = Omit<AgentContext, 'pinnedAt'> & Partial<Pick<AgentContext, '
  * it decayed to the story's clock with that instant beside it.
  */
 const pinLine = (
-  line: Omit<UndatedLine, 'accountBound' | 'bind' | keyof BurnFigures | 'cacheTtlMs' | 'fast' | keyof MoveFigures | 'warm' | 'warmUntil'> & Partial<Pick<AgentContext, 'burnAt'>>,
+  line: Omit<UndatedLine, keyof BurnFigures | 'cacheTtlMs' | 'fast' | MoveMembers | 'warm' | 'warmUntil'> & Partial<Pick<AgentContext, 'burnAt'>>,
   keyId: string,
   sessionId: string,
   folded: { burn: number | null; dollars: number | null },

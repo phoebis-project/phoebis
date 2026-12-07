@@ -2109,14 +2109,17 @@ export const carriesConversation = (r: Pick<RequestLog, 'kind' | 'requestClass'>
 /** The pin keys of the turns that name account state, the only keys whose pin can hold the flag. */
 const BOUND_PIN_KEYS: ReadonlySet<string> = new Set([...ACCOUNT_BOUND_TURN_IDS].map((id) => pinKeyOf(requestById.get(id)!)));
 /**
- * Whether the pin under `pinKey` holds state on its account at `at`: its newest conversation turn by then named the
- * state, since the router writes the flag from each such turn and a portable one clears it.
+ * The turn whose account state the pin under `pinKey` holds at `at`: its newest conversation turn by then, where that
+ * turn named the state, since the router writes the flag from each such turn and a portable one clears it. Null where
+ * the pin holds no state on its account.
  */
-export const accountBoundAt = (pinKey: string, at: number): boolean => {
-  if (!BOUND_PIN_KEYS.has(pinKey)) return false;
+export const boundTurnAt = (pinKey: string, at: number): RequestLog | null => {
+  if (!BOUND_PIN_KEYS.has(pinKey)) return null;
   const newest = REQUESTS.filter((r) => pinKeyOf(r) === pinKey && carriesConversation(r) && Date.parse(r.at) <= at).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
-  return newest !== undefined && ACCOUNT_BOUND_TURN_IDS.has(newest.id);
+  return newest !== undefined && ACCOUNT_BOUND_TURN_IDS.has(newest.id) ? newest : null;
 };
+/** Whether the pin under `pinKey` holds state on its account at `at`. */
+export const accountBoundAt = (pinKey: string, at: number): boolean => boundTurnAt(pinKey, at) !== null;
 /** The rows oldest first by arrival, the order the router's pins and a session's turns see them in. */
 const byArrival = () => [...REQUESTS].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
