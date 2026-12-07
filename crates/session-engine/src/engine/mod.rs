@@ -1095,8 +1095,8 @@ impl Engine {
                 warming_mut(&mut inner.warming.agents, &key, &agent_id)
                     .expect(AGENT_HELD)
                     .ceilings = Some(ceilings);
-                // When the entry goes cold where a ceiling stops the probes at this tick. The session's line follows
-                // the main agent alone, and a pause records no stop, since it can clear and probe again.
+                // The session's line follows the main agent alone, and a pause records no stop, since it can clear and
+                // probe again.
                 let cold_at = {
                     let warming = inner.warming.held(&key, &agent_id);
                     warming.expires.filter(|expires| {
