@@ -392,8 +392,8 @@ the first release, 0.1.0.
   sessions are each served in dollars at a burn of zero, as the router leaves such a session out of its round, where it
   read `none is priced.`
 - The router and the console build on the patched releases of the dependencies that `cargo audit` and `npm audit` named
-  on 2026-12-06, React Router, the bundled SQLite, the URL parser `url`, Vite and the `zstd` crates among them. An
-  operator has nothing to change.
+  on 2026-12-06 and 2026-12-07, React Router, the JSON parser `serde_json`, the bundled SQLite, the URL parser `url`,
+  Vite and the `zstd` crates among them. An operator has nothing to change.
 
 ## 0.2.0
 
