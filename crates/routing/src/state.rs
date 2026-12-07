@@ -1675,8 +1675,9 @@ pub struct RoutingState {
     /// under the same key, and the session's pace does not change with its account. Memory only, so the first request
     /// of a pin after a restart reads none.
     pin_paces: HashMap<PinKey, PinPace>,
-    /// The newest turn that ended on each pin since the router started. An entry outlives `take_pin` and leaves where
-    /// the pin's pace leaves.
+    /// The newest turn of the main agent that ended on one of its pins with prompt tokens in its usage since the router
+    /// started, a keepalive probe left out, by the pin's key. An entry outlives `take_pin` and leaves where the pin's
+    /// pace leaves.
     last_requests: HashMap<PinKey, LastRequest>,
     /// When each window of the projection test first read over the ceiling at a pinned selection, keyed by pool id,
     /// account id and window. Memory only: a restart starts from none. The stamp and the reading's reset it was set
