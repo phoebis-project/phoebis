@@ -21831,3 +21831,435 @@ async fn a_rounds_record_states_the_rewrite_of_a_pin_whose_pair_reads_bound_at_t
     // 4,000 less a's 1,000.
     assert!(close(s1.rewrite, 0.000_3), "{:?}", s1.rewrite);
 }
+
+mod session_standing {
+    use super::*;
+    use phoebis_routing::{
+        DisplayRow, LastRequest, MigrateReason, MoveRunway, OwnRunway, SessionStanding,
+    };
+
+    const HAIKU: &str = "claude-haiku-4-5";
+
+    async fn standing(handle: &RouterHandle, session: &str) -> SessionStanding {
+        let generation = handle.snapshot().key("k").unwrap().created_at;
+        handle
+            .session_standing("k", generation, session)
+            .await
+            .unwrap()
+    }
+
+    /// Whether the display pin is a live pin or a record, with its agent and its model.
+    fn shown(standing: &SessionStanding) -> Option<(&'static str, &str, &str)> {
+        standing.display.as_ref().map(|display| match &display.row {
+            DisplayRow::Live(pin) => ("live", pin.agent_id.as_str(), pin.model.as_str()),
+            DisplayRow::Lapsed(record) => {
+                ("lapsed", record.agent_id.as_str(), record.model.as_str())
+            }
+        })
+    }
+
+    /// `stored_pin`'s row, held by `agent` on `model` and last used at `last_used_at`.
+    fn pin(
+        store: &Store,
+        session: &str,
+        agent: &str,
+        model: &str,
+        account: &str,
+        last_used_at: i64,
+    ) -> PinRow {
+        PinRow {
+            agent_id: agent.into(),
+            model: model.into(),
+            lane: lane_key(model, "standard", "none", "-"),
+            last_used_at,
+            ..stored_pin(store, session, account, 1, 10.0)
+        }
+    }
+
+    /// The main agent's record of its pin on `model` and `account`, last used at `last_used_at`, with the pin's burn of
+    /// 10 input tokens a second kept and no prompt, so a read prices no rewrite.
+    fn record(
+        store: &Store,
+        session: &str,
+        model: &str,
+        account: &str,
+        last_used_at: i64,
+    ) -> LapsedAgentRow {
+        let burn = PinBurn {
+            input: 10.0,
+            ..PinBurn::default()
+        };
+        LapsedAgentRow {
+            key_id: "k".into(),
+            session_id: session.into(),
+            agent_id: "main".into(),
+            model: model.into(),
+            key_generation: store.api_key("k").unwrap().unwrap().created_at,
+            account_id: account.into(),
+            incarnation: 1,
+            last_used_at,
+            last_input_tokens: 0,
+            burn,
+            burn_banded: burn,
+            burn_fast: PinBurn::default(),
+            burn_unmetered: PinBurn::default(),
+            burn_unmetered_model: None,
+            speed: 1.0,
+            thinking_sums: Default::default(),
+            bind: None,
+            compacted: false,
+            auxiliary_only: false,
+            cold_at: last_used_at,
+        }
+    }
+
+    /// Written ahead of the router's start, which loads them.
+    fn write(store: &Store, pins: &[PinRow], records: &[LapsedAgentRow]) {
+        store
+            .write_routing(|tx| {
+                for pin in pins {
+                    tx.upsert_pin(pin)?;
+                }
+                for record in records {
+                    tx.upsert_lapsed_agent(record)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_display_pin_is_the_main_agents_newest_conversation_pin() {
+        let store = seeded(&["a"]);
+        write(
+            &store,
+            &[
+                pin(&store, "s1", "main", SONNET, "a", AT + 10),
+                PinRow {
+                    auxiliary_only: true,
+                    ..pin(&store, "s1", "main", HAIKU, "a", AT + 20)
+                },
+                pin(&store, "s1", "sub", SONNET, "a", AT + 30),
+                pin(&store, "s2", "sub", SONNET, "a", AT + 30),
+                pin(&store, "s3", "sub", SONNET, "a", AT + 30),
+            ],
+            &[record(&store, "s2", SONNET, "a", AT - HOUR)],
+        );
+        let now = Arc::new(AtomicI64::new(AT + 1_000));
+        let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+        assert_eq!(
+            shown(&standing(&handle, "s1").await),
+            Some(("live", "main", SONNET))
+        );
+        assert_eq!(
+            shown(&standing(&handle, "s2").await),
+            Some(("lapsed", "main", SONNET)),
+            "the main agent's record stands in for its pin, and a subagent's pin does not"
+        );
+        assert_eq!(shown(&standing(&handle, "s3").await), None);
+    }
+
+    #[tokio::test]
+    async fn a_record_of_a_helper_call_or_of_a_gone_account_is_no_display_pin() {
+        let store = seeded(&["a", "x"]);
+        write(
+            &store,
+            &[],
+            &[
+                record(&store, "s1", SONNET, "a", AT + 10),
+                LapsedAgentRow {
+                    auxiliary_only: true,
+                    ..record(&store, "s1", HAIKU, "a", AT + 20)
+                },
+                record(&store, "s2", SONNET, "x", AT + 10),
+            ],
+        );
+        let now = Arc::new(AtomicI64::new(AT + 1_000));
+        let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+        assert_eq!(
+            shown(&standing(&handle, "s1").await),
+            Some(("lapsed", "main", SONNET))
+        );
+        assert_eq!(
+            shown(&standing(&handle, "s2").await),
+            Some(("lapsed", "main", SONNET)),
+            "the record shows while the registry holds its account"
+        );
+        store.delete_account("x", "test").unwrap();
+        handle.reload().await.unwrap();
+        assert_eq!(standing(&handle, "s2").await.display, None);
+    }
+
+    #[tokio::test]
+    async fn the_counts_are_of_agents() {
+        let store = seeded(&["a", "b"]);
+        write(
+            &store,
+            &[
+                pin(&store, "s1", "main", SONNET, "a", AT + 10),
+                pin(&store, "s1", "main", HAIKU, "a", AT + 20),
+                pin(&store, "s1", "sub-1", SONNET, "a", AT + 10),
+                pin(&store, "s1", "sub-2", SONNET, "b", AT + 10),
+                pin(&store, "s1", "sub-2", HAIKU, "b", AT + 10),
+            ],
+            &[],
+        );
+        let now = Arc::new(AtomicI64::new(AT + 1_000));
+        let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+        let standing = standing(&handle, "s1").await;
+        assert_eq!((standing.agents, standing.agents_elsewhere), (3, 1));
+    }
+
+    #[tokio::test]
+    async fn a_move_reads_each_other_eligible_account() {
+        let store = shedding_store(&["a", "b", "c", "d"]);
+        store
+            .insert_account(&AccountRow::for_tests("e", AccountKind::ApiKey))
+            .unwrap();
+        store
+            .set_pool_members(
+                "p",
+                &["a", "b", "c", "d", "e"].map(|id| MemberWrite {
+                    account_id: id.into(),
+                    priority: 0,
+                    budget_daily_usd: None,
+                    budget_monthly_usd: None,
+                }),
+                "test",
+            )
+            .unwrap();
+        for account in ["a", "b", "c", "d"] {
+            with_tier(&store, account);
+        }
+        // Twenty minutes out, inside the pool's thirty-minute wind-down.
+        store
+            .set_canceled(
+                "d",
+                Cancellation::On {
+                    ends_at: Some(AT + 20 * 60_000),
+                },
+            )
+            .unwrap();
+        write(
+            &store,
+            &[PinRow {
+                last_input_tokens: 0,
+                ..stored_pin(&store, "s1", "a", 1, 10.0)
+            }],
+            &[],
+        );
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        handle.report(windows("c", 0.5, 0.1, AT)).await;
+        handle
+            .report(cooled("b", "account", AT + HOUR, "rate_limit", FIVE_HOUR))
+            .await;
+        handle
+            .report(observed(
+                "e",
+                sample_with(AT, "rpm:claude-sonnet-5", 1.0, Some(AT + 60_000)),
+            ))
+            .await;
+        handle.samples().await.unwrap();
+        let moves = standing(&handle, "s1").await.display.unwrap().moves;
+        // On c the pin's 0.1 of the 5-hour window an hour reads to the move's line half its five hours' burn under the
+        // ceiling, 0.95 - 0.25, and fills the 0.2 above the 0.5 it reads in two hours.
+        assert_eq!(
+            moves,
+            [
+                MoveRunway {
+                    account_id: "c".into(),
+                    runway_ms: Some(2 * HOUR),
+                },
+                MoveRunway {
+                    account_id: "d".into(),
+                    runway_ms: Some(0),
+                },
+                MoveRunway {
+                    account_id: "e".into(),
+                    runway_ms: Some(0),
+                },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_live_pin_with_no_projected_window_reads_an_unbounded_own_runway() {
+        let store = seeded(&["a"]);
+        write(&store, &[stored_pin(&store, "s1", "a", 1, 10.0)], &[]);
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+        assert_eq!(
+            standing(&handle, "s1").await.display.unwrap().own,
+            Some(OwnRunway {
+                runway_ms: None,
+                window: None,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_record_reads_a_placement() {
+        let store = shedding_store(&["a", "b"]);
+        with_tier(&store, "a");
+        with_tier(&store, "b");
+        write(&store, &[], &[record(&store, "s1", SONNET, "a", AT - HOUR)]);
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        handle.report(windows("a", 0.5, 0.1, AT)).await;
+        handle.report(windows("b", 0.2, 0.1, AT)).await;
+        handle.samples().await.unwrap();
+        let runways = |standing: SessionStanding| {
+            let display = standing.display.unwrap();
+            (
+                display
+                    .own
+                    .map(|own| (own.runway_ms, own.window.map(|window| window.window))),
+                display.moves,
+            )
+        };
+        // The kept 0.1 of the 5-hour window an hour fills the 0.45 under a's ceiling in four and a half hours, and the
+        // 0.75 under b's in seven and a half.
+        let b = vec![MoveRunway {
+            account_id: "b".into(),
+            runway_ms: Some(7 * HOUR + HOUR / 2),
+        }];
+        assert_eq!(
+            runways(standing(&handle, "s1").await),
+            (
+                Some((Some(4 * HOUR + HOUR / 2), Some(FIVE_HOUR.to_string()))),
+                b.clone()
+            )
+        );
+        handle
+            .report(cooled("a", "account", AT + HOUR, "rate_limit", FIVE_HOUR))
+            .await;
+        assert_eq!(runways(standing(&handle, "s1").await), (None, b));
+    }
+
+    /// Session `s1`'s turn placed at 1,000 whose renewal at 2,000 read 30 uncached input tokens and 970 from the cache.
+    async fn a_turn_of_97_percent_cache(handle: &RouterHandle) -> PinRef {
+        let pin = selected_pin(
+            handle
+                .select(request(handle, Some("s1"), 1_000))
+                .await
+                .unwrap(),
+        );
+        handle
+            .report(renewal(
+                pin.clone(),
+                2_000,
+                PinUsage {
+                    input: 30,
+                    cache_read: 970,
+                    ..PinUsage::default()
+                },
+                false,
+                300_000,
+            ))
+            .await;
+        pin
+    }
+
+    async fn last_request(handle: &RouterHandle) -> Option<LastRequest> {
+        standing(handle, "s1").await.display?.last_request
+    }
+
+    const READ_AT_97: LastRequest = LastRequest {
+        at: 2_000,
+        cache_read_share: 0.97,
+    };
+
+    #[tokio::test]
+    async fn the_last_request_is_the_share_of_the_pins_newest_turn() {
+        let now = Arc::new(AtomicI64::new(1_000));
+        let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+        let pin = a_turn_of_97_percent_cache(&handle).await;
+        assert_eq!(last_request(&handle).await, Some(READ_AT_97));
+        handle
+            .report(renewal(
+                pin.clone(),
+                3_000,
+                PinUsage {
+                    cache_read: 1_000,
+                    ..PinUsage::default()
+                },
+                true,
+                300_000,
+            ))
+            .await;
+        handle
+            .report(Report::PinRenewed {
+                pin: pin.clone(),
+                now: 4_000,
+                usage: Some(PinUsage {
+                    input: 500,
+                    ..PinUsage::default()
+                }),
+                keepalive: false,
+                cache_ttl_ms: 300_000,
+                fast: false,
+                turn_end: RenewalEnd::NoTurn,
+                thinking_tokens: None,
+                input_transformations: None,
+            })
+            .await;
+        handle
+            .report(renewal(
+                pin,
+                5_000,
+                PinUsage {
+                    output: 40,
+                    ..PinUsage::default()
+                },
+                false,
+                300_000,
+            ))
+            .await;
+        assert_eq!(
+            last_request(&handle).await,
+            Some(READ_AT_97),
+            "a probe, a helper call and a usage of output tokens alone leave the turn's reading"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_last_request_stays_across_a_move() {
+        let store = shedding_store(&["a", "b"]);
+        with_tier(&store, "a");
+        with_tier(&store, "b");
+        let now = Arc::new(AtomicI64::new(1_000));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        a_turn_of_97_percent_cache(&handle).await;
+        handle.report(windows("a", 1.0, 0.3, 2_500)).await;
+        handle.report(windows("b", 0.1, 0.1, 2_500)).await;
+        handle.samples().await.unwrap();
+        now.store(3_000, Ordering::SeqCst);
+        assert_eq!(
+            landed_on(
+                handle
+                    .select(request(&handle, Some("s1"), 3_000))
+                    .await
+                    .unwrap()
+            ),
+            ("b".into(), Some(MigrateReason::Spent))
+        );
+        assert_eq!(
+            last_request(&handle).await,
+            Some(READ_AT_97),
+            "the moved pin keeps its reading until the moved turn ends"
+        );
+        // One millisecond past the pool's hour-long affinity TTL, so the reload's purge takes the pin as idle.
+        let back = 3_000 + HOUR + 1;
+        now.store(back, Ordering::SeqCst);
+        handle.reload().await.unwrap();
+        assert_eq!(handle.pins().await.unwrap(), Vec::new());
+        handle
+            .select(request(&handle, Some("s1"), back))
+            .await
+            .unwrap();
+        let standing = standing(&handle, "s1").await;
+        assert_eq!(shown(&standing), Some(("live", "main", SONNET)));
+        assert_eq!(standing.display.unwrap().last_request, None);
+    }
+}

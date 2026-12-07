@@ -6810,7 +6810,7 @@ fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRe
 /// carries the read's instant, at which the rungs read an entry's liveness, since at an instant of 0 every entry would
 /// read live. No request stands behind a standing, so it holds no body estimate and no candidates, and every other
 /// member reads empty.
-fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
+pub(crate) fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
     // Every member is written out, so a member the type gains states its value for a standing too.
     SelectRequest {
         request_id: String::new(),
@@ -6852,6 +6852,96 @@ fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
         body_tokens: 0,
         effort: None,
     }
+}
+
+/// The request a lapsed agent's record is read by at `now` for the agent's next request, shaped from the facts the
+/// record keeps: its key and generation, its session, agent and model, and its last prompt as the body's size. The
+/// record keeps no lane and no entrypoint, so the request runs on the standard lane, an empty one that is not fast as
+/// `fresh_fit`'s, under no entrypoint, and every other member reads empty.
+pub(crate) fn lapsed_request(record: &LapsedAgentRow, now: i64) -> SelectRequest {
+    // Every member is written out, as `standing_request` writes them, so a member the type gains states its value here.
+    SelectRequest {
+        request_id: String::new(),
+        attempt: 0,
+        seq: 0,
+        key_id: record.key_id.clone(),
+        key_generation: record.key_generation,
+        agent_id: record.agent_id.clone(),
+        session_id: record.session_id.clone(),
+        canonical_model: record.model.clone(),
+        folded_model: record.model.clone(),
+        candidates: Vec::new(),
+        portability: Portability::Portable,
+        bind_cause: None,
+        credit_account: None,
+        attempted: Vec::new(),
+        now,
+        received_at: now,
+        fallback_ms: 0,
+        revision: 0,
+        probe: None,
+        count: false,
+        request_class: None,
+        context_compacted: false,
+        boundaries: Arc::from([]),
+        client: ClientClass::Other,
+        entrypoint: None,
+        static_boundaries: Arc::from([]),
+        marker: false,
+        parent_agent_id: None,
+        holds: Vec::new(),
+        failed_over: None,
+        pin_ended: false,
+        dialed: false,
+        held_out: false,
+        lane: String::new(),
+        fast: false,
+        classifier: false,
+        body_tokens: record.last_input_tokens,
+        effort: None,
+    }
+}
+
+/// The runway that `fit_of` reads for `request` with `figures` on `candidate` under `judge`, with no booking planned
+/// and no own key, and the window that binds it. Where the read holds no runway, the runway is unbounded under `Fits`
+/// and `RewriteOnly` alone and 0 under each other verdict. `fit_of` leaves the runway out under `Ending` inside the
+/// wind-down, and under `LeastBad` for an api_key account with a full bucket and, under `Judge::Move`, for an account
+/// with an unread window or no tier. The selector grants a request nothing on such an account, so an unbounded read
+/// there would promise a runway that no selection grants.
+pub(crate) fn granted_runway(
+    ctx: ReadContext<'_>,
+    pool: &PoolRow,
+    request: &SelectRequest,
+    figures: Figures<'_>,
+    candidate: &str,
+    now: i64,
+    judge: Judge,
+) -> (Option<i64>, Option<String>) {
+    let read = fit_of(
+        ctx,
+        pool,
+        request,
+        figures,
+        candidate,
+        &[],
+        now,
+        judge,
+        None,
+    );
+    let runway_ms = match (read.runway_ms, read.verdict) {
+        (Some(runway_ms), _) => Some(runway_ms),
+        (None, FitWord::Fits | FitWord::RewriteOnly) => None,
+        (None, _) => Some(0),
+    };
+    (runway_ms, read.binding)
+}
+
+/// The longest of `runways`, where `None` is an unbounded runway and stands above each bounded one, and `Some(0)` for
+/// an empty list.
+pub fn longest_runway(runways: impl IntoIterator<Item = Option<i64>>) -> Option<i64> {
+    runways.into_iter().try_fold(0, |longest, runway| {
+        runway.map(|runway| longest.max(runway))
+    })
 }
 
 /// What a shedding round reads of a pin's move to one destination. The round's order, its pick and the standing
@@ -10898,7 +10988,7 @@ mod banded_tests {
 mod runway_tests {
     use std::collections::BTreeMap;
 
-    use super::{runway_ties, Candidate, FitRead, FitWord};
+    use super::{longest_runway, runway_ties, Candidate, FitRead, FitWord};
 
     fn candidate(account_id: &str) -> Candidate {
         Candidate {
@@ -10944,6 +11034,13 @@ mod runway_tests {
             ["b", "c"],
             "nothing says the unread tie's runway is shorter"
         );
+    }
+
+    #[test]
+    fn the_longest_runway_stands_an_unbounded_one_above_each_bounded_one() {
+        assert_eq!(longest_runway([Some(60_000), None]), None);
+        assert_eq!(longest_runway([Some(60_000), Some(120_000)]), Some(120_000));
+        assert_eq!(longest_runway([]), Some(0));
     }
 }
 

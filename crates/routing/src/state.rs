@@ -24,7 +24,7 @@ use crate::select::{
     affinity_ttl_ms, lane_with_model, resolved, seconds_ms, Banded, SlowDownRead,
     RATE_LIMIT_REASON, RETRY_AFTER_WINDOW, SLOW_DOWN_WAIT_MS,
 };
-use crate::task::{account_reason, BurnRates};
+use crate::task::{account_reason, BurnRates, LastRequest};
 use crate::windows::{model_week, window_for, MODEL_WINDOWS};
 use crate::RegistrySnapshot;
 
@@ -1674,6 +1674,9 @@ pub struct RoutingState {
     /// under the same key, and the session's pace does not change with its account. Memory only, so the first request
     /// of a pin after a restart reads none.
     pin_paces: HashMap<PinKey, PinPace>,
+    /// The newest turn that ended on each pin since the router started. An entry outlives `take_pin` and leaves where
+    /// the pin's pace leaves.
+    last_requests: HashMap<PinKey, LastRequest>,
     /// When each window of the projection test first read over the ceiling at a pinned selection, keyed by pool id,
     /// account id and window. Memory only: a restart starts from none. The stamp and the reading's reset it was set
     /// under, `None` where the reading named none.
@@ -1983,6 +1986,7 @@ impl RoutingState {
             pins_by_account,
             pin_memory: HashMap::new(),
             pin_paces: HashMap::new(),
+            last_requests: HashMap::new(),
             projection_over: HashMap::new(),
             rates: BurnRates::default(),
             reservation_over: HashMap::new(),
@@ -2051,6 +2055,11 @@ impl RoutingState {
     /// The lapsed agent's record under `key`, found as `pin` finds a row.
     pub(crate) fn lapsed_agent(&self, key: &PinKey) -> Option<&LapsedAgentRow> {
         self.lapsed_agents.get(&*self.canonical_key(key))
+    }
+
+    /// Every lapsed agent's record, in no order.
+    pub(crate) fn lapsed_records(&self) -> impl Iterator<Item = &LapsedAgentRow> + '_ {
+        self.lapsed_agents.values()
     }
 
     /// Takes the lapsed agent's record under `key` off the state, found as `pin` finds a row.
@@ -3600,9 +3609,22 @@ impl RoutingState {
         pace.gaps = (pace.gaps + 1).min(CYCLE_GAPS);
     }
 
-    /// Ends the pace under `key` with its pin's session: a fresh placement under the key starts with none.
+    /// Ends the pace and the last request under `key` with its pin's session: a fresh placement under the key starts
+    /// with neither.
     pub(crate) fn drop_pace(&mut self, key: &PinKey) {
         self.pin_paces.remove(key);
+        self.last_requests.remove(key);
+    }
+
+    /// The newest turn that ended on the pin under `key` as the pin row spells it, `None` before the first since the
+    /// router started.
+    pub(crate) fn last_request(&self, key: &PinKey) -> Option<LastRequest> {
+        self.last_requests.get(key).copied()
+    }
+
+    /// Keeps `reading` as the newest turn that ended on the pin under `key`.
+    pub(crate) fn note_last_request(&mut self, key: &PinKey, reading: LastRequest) {
+        self.last_requests.insert(key.clone(), reading);
     }
 
     /// A hold answered for a request of the pin under `key` dispatches the request at its end, so the wait never lands
@@ -4304,8 +4326,10 @@ impl RoutingState {
             let mark = self.head_marks.remove(&spelled);
             let memory = self.pin_memory.remove(&spelled);
             self.take_pin(&spelled);
-            // The pace follows the row the merge keeps, so the session's cycle reads on under the dated id.
+            // The pace and the last request follow the row the merge keeps, so the session's cycle reads on under the
+            // dated id.
             let pace = self.pin_paces.remove(&spelled);
+            let last_request = self.last_requests.remove(&spelled);
             rekey.delete_pins.push(spelled);
             let dated_key = PinKey {
                 model: dated_id.to_string(),
@@ -4324,6 +4348,9 @@ impl RoutingState {
                 }
                 if let Some(pace) = pace {
                     self.pin_paces.insert(dated_key.clone(), pace);
+                }
+                if let Some(last_request) = last_request {
+                    self.last_requests.insert(dated_key.clone(), last_request);
                 }
                 if let Some(mark) = mark {
                     self.head_marks.insert(dated_key.clone(), mark);
@@ -4679,6 +4706,7 @@ impl RoutingState {
         // new one.
         let held = &self.pins;
         self.pin_paces.retain(|key, _| held.contains_key(key));
+        self.last_requests.retain(|key, _| held.contains_key(key));
         self.turn_ends.retain(|_, end| held.contains_key(&end.key));
         let slow_downs = self.purge_slow_downs(snapshot, now, &pinned);
         self.purge_projection_over(snapshot, &pinned);
