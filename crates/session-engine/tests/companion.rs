@@ -1114,7 +1114,7 @@ mod session {
     }
 
     #[tokio::test]
-    async fn the_refusals_come_in_the_order_of_the_seam() {
+    async fn the_refusals_come_in_the_documented_order() {
         let r = rig(RigSpec::default()).await;
         let app = companion_router(r.engine.clone());
         let without = CompanionPermissions {
@@ -1509,7 +1509,7 @@ mod session {
             shape(&live),
             shape(&committed),
             "the route's answer differs in shape from the committed fixture. A renamed, dropped or retyped member is \
-             a defect of the route or a change of the seam that the mod's decoder and the documentation follow. \
+             a defect of the route or a contract change that the mod's decoder and the documentation follow. \
              Re-capture with PHOEBIS_WRITE_FIXTURES=1 only for the latter"
         );
     }
