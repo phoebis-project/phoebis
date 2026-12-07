@@ -855,7 +855,7 @@ A refusal takes the allowance route's two shapes, with one code more. The checks
 | `invalid_identity` | 400 | `session_id` is missing, does not lead the query or is not a valid id |
 | `invalid_cursor` | 400 | `after` is not a non-negative integer, or the query holds anything else behind `session_id` |
 | `companion_not_permitted` | 403 | The key's permission set lacks `allowance` ([Keys](routing.md#keys)) |
-| `router_unavailable` | 503 | The router is not ready, as the allowance route reads it: it holds no pool for the key yet, its loop has stopped answering, or the registry changed under the read three times in a row |
+| `router_unavailable` | 503 | The router is not ready: its loop has stopped answering, or the registry changed under the read three times in a row |
 
 The route refuses no session id for being unknown. A session whose main agent holds no display pin answers `200` with
 `pin`, `cache`, `runway`, `bind` and `last_request` `null`, and so does a session id that the router holds nothing of,
