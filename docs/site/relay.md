@@ -900,7 +900,7 @@ as one that only auxiliary requests have used until a turn uses it.
 | `last_used_at` | When a request last used the pin |
 | `slow_down` | `factor` and `speed` of the slow-down entry on the pin's account while that entry holds an open slow-down span ([Slow-down](routing.md#slow-down)). `null` outside a span, where the allowance route's pin still answers the entry, and for a lapsed pin |
 | `hold` | `{"reason": "reset", "until": "<instant>"}` while the router holds a request of the pin for the reset of a window, which `until` names. `null` otherwise and for a lapsed pin |
-| `agents` | The count of the session's agents that hold a pin, main among them |
+| `agents` | The count of the session's agents that hold a pin, main among them while the display pin is live |
 | `agents_elsewhere` | The count of those agents that hold a pin on another account than the display pin's |
 
 `cache` holds the pin's cache entry and the keepalive's plan for it:
