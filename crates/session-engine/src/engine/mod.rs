@@ -21,7 +21,7 @@ use phoebis_oauth::Clock;
 use phoebis_relay::Relay;
 use phoebis_routing::{listing, saturating_ms, Holder, PinAction, RegistrySnapshot, RouterHandle};
 use phoebis_store::{AccountKind, PinKey, Store};
-use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -486,9 +486,12 @@ pub fn spawn_observer(engine: Arc<Engine>) -> tokio::task::JoinHandle<()> {
     })
 }
 
-/// The engine's task for the actions of the routing task.
-pub fn spawn_actions(engine: Arc<Engine>) -> tokio::task::JoinHandle<()> {
-    let mut actions = engine.parts.router.subscribe_actions();
+/// The engine's task for the actions of the routing task. The caller subscribes `actions` at the routing task
+/// (`RouterHandle::subscribe_actions`).
+pub fn spawn_actions(
+    engine: Arc<Engine>,
+    mut actions: broadcast::Receiver<PinAction>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         loop {
             match actions.recv().await {
@@ -550,7 +553,7 @@ impl Engine {
     }
 
     /// One action of the routing task, kept for its session where the engine holds the session.
-    pub fn on_action(&self, action: PinAction) {
+    fn on_action(&self, action: PinAction) {
         let key: SessionKey = (action.key_id, action.session_id);
         self.lock()
             .sessions

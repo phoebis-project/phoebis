@@ -470,7 +470,7 @@ pub async fn run_until(
             usage: Some(usage.clone()),
         });
     let observer = spawn_observer(keepalive.clone());
-    let actions = spawn_actions(keepalive.clone());
+    let actions = spawn_actions(keepalive.clone(), router_task.subscribe_actions());
     // Captured here so the metrics listener reads the engine's agent counts on every scrape without depending
     // on the session engine's crate.
     let keepalive_gauge_source = keepalive.gauge_source();

@@ -883,7 +883,7 @@ async fn each_acknowledgment_carries_the_action_sequence() {
         "a session starts with no action"
     );
     let t = NOW - MINUTE;
-    r.engine.on_action(slow_down_started("s", t));
+    r.announce(vec![slow_down_started("s", t)]).await;
     let beat = r
         .event(json!({"event": "heartbeat", "session_id": "s"}))
         .await
@@ -909,7 +909,8 @@ async fn each_acknowledgment_carries_the_action_sequence() {
 #[tokio::test]
 async fn an_action_of_a_session_the_engine_does_not_hold_is_dropped() {
     let mut r = rig(RigSpec::default()).await;
-    r.engine.on_action(slow_down_started("unregistered", NOW));
+    r.announce(vec![slow_down_started("unregistered", NOW)])
+        .await;
     let beat = r.event(json!({"event": "heartbeat"})).await.unwrap();
     assert_eq!(
         beat.action_sequence, 0,

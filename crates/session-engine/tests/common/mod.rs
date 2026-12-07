@@ -25,13 +25,15 @@ use phoebis_ledger::{
 };
 use phoebis_oauth::Clock;
 use phoebis_relay::AccountingSource;
-use phoebis_routing::RouterConfig;
+use phoebis_routing::{PinAction, RouterConfig};
 use phoebis_session_engine::{
-    events_router, AgentState, Engine, EngineParts, KeepaliveLimits, KeepalivePolicy,
-    KeepaliveTiming, Lifecycle, Reason, RecipeState, RecipeView, SessionCaps, EVENTS_PATH,
+    events_router, spawn_actions, AgentState, Engine, EngineParts, KeepaliveLimits,
+    KeepalivePolicy, KeepaliveTiming, Lifecycle, Reason, RecipeState, RecipeView, SessionCaps,
+    EVENTS_PATH,
 };
 use phoebis_store::{AccountKind, StorageKey, Store};
 use serde_json::{json, Value};
+use tokio::sync::broadcast;
 // Re-exported for every test binary that shares this rig; only some of them, this one included, reach for all
 // of `oauth`, `wait_for`, and `NOW` themselves.
 #[allow(unused_imports)]
@@ -821,6 +823,23 @@ impl Rig {
             );
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+    }
+
+    /// Hands `actions` to the engine through its actions task, as the routing task announces them, and returns once the
+    /// task has applied each one.
+    pub async fn announce(&self, actions: Vec<PinAction>) {
+        // The task can make its first read after the last send, and a receiver that lags loses the oldest actions, so
+        // the channel holds them all.
+        let (sender, receiver) = broadcast::channel(actions.len());
+        let task = spawn_actions(self.engine.clone(), receiver);
+        for action in actions {
+            sender.send(action).unwrap();
+        }
+        // The task returns at the closed channel behind the last action, so the await below ends with each one applied.
+        drop(sender);
+        // A panic in the engine ends the task without failing the case, so the handle's error fails it here.
+        task.await
+            .expect("the engine applies each action without a panic");
     }
 
     /// One engine tick, drained: the probes it starts are awaited and their bus events pumped, so an assertion

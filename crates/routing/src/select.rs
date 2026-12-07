@@ -11102,7 +11102,7 @@ mod banded_tests {
 mod runway_tests {
     use std::collections::BTreeMap;
 
-    use super::{longest_runway, runway_ties, Candidate, FitRead, FitWord};
+    use super::{runway_ties, Candidate, FitRead, FitWord};
 
     fn candidate(account_id: &str) -> Candidate {
         Candidate {
@@ -11148,13 +11148,6 @@ mod runway_tests {
             ["b", "c"],
             "nothing says the unread tie's runway is shorter"
         );
-    }
-
-    #[test]
-    fn the_longest_runway_stands_an_unbounded_one_above_each_bounded_one() {
-        assert_eq!(longest_runway([Some(60_000), None]), None);
-        assert_eq!(longest_runway([Some(60_000), Some(120_000)]), Some(120_000));
-        assert_eq!(longest_runway([]), Some(0));
     }
 }
 

@@ -1081,14 +1081,20 @@ mod session {
         fetch(app, format!("{SESSION_PATH}?{query}"), Some(key)).await
     }
 
-    /// An action of the routing task on the rig's session, handed to the engine as the task's subscriber hands it.
-    fn act(r: &Rig, at: i64, kind: PinActionKind) {
-        r.engine.on_action(PinAction {
-            key_id: "desktop".into(),
-            session_id: SESSION.into(),
-            at,
-            kind,
-        });
+    /// Actions of the routing task on the rig's session, each at its instant, handed to the engine's actions task.
+    async fn act(r: &Rig, actions: impl IntoIterator<Item = (i64, PinActionKind)>) {
+        r.announce(
+            actions
+                .into_iter()
+                .map(|(at, kind)| PinAction {
+                    key_id: "desktop".into(),
+                    session_id: SESSION.into(),
+                    at,
+                    kind,
+                })
+                .collect(),
+        )
+        .await;
     }
 
     fn slow_down_started() -> PinActionKind {
@@ -1145,9 +1151,7 @@ mod session {
         let app = companion_router(r.engine.clone());
         // A first action takes its instant as its number, and each later one of a later instant too.
         let (a, b, c) = (NOW + 1_000, NOW + 2_000, NOW + 3_000);
-        for at in [a, b, c] {
-            act(&r, at, slow_down_started());
-        }
+        act(&r, [a, b, c].map(|at| (at, slow_down_started()))).await;
         let numbers = |answer: &Answer| -> Vec<i64> {
             answer.body["actions"]
                 .as_array()
@@ -1362,14 +1366,17 @@ mod session {
         r.observe("main").await;
         act(
             &r,
-            r.now(),
-            PinActionKind::PinMoved {
-                rule: "drain",
-                account_id: "b".into(),
-                rewrite_tokens: 0,
-                dropped_thinking_tokens: None,
-            },
-        );
+            [(
+                r.now(),
+                PinActionKind::PinMoved {
+                    rule: "drain",
+                    account_id: "b".into(),
+                    rewrite_tokens: 0,
+                    dropped_thinking_tokens: None,
+                },
+            )],
+        )
+        .await;
         let answer = read(&app, "session_id=session&after=0", KEY).await;
         for named in ["\"a\"", "\"b\"", "desktop"] {
             assert!(
@@ -1443,7 +1450,7 @@ mod session {
                 request_id: "req_phoebis_5c1f0a9e37d24b6c8e1a2f3b4c5d6e7f".into(),
             }),
         };
-        for kind in [
+        let kinds = [
             PinActionKind::BindEnded {
                 class: BindClass::Release,
                 cause: Some(BindCauseKind::WebSearch),
@@ -1477,9 +1484,8 @@ mod session {
                 rewrite_tokens: 2_000,
                 dropped_thinking_tokens: Some(0),
             },
-        ] {
-            act(&r, at, kind);
-        }
+        ];
+        act(&r, kinds.map(|kind| (at, kind))).await;
         let answer = read(&app, "session_id=session&after=0", KEY).await;
         assert_eq!(answer.status, 200, "{}", answer.text);
         // The store's key is drawn per rig, so each pseudonym is written as a placeholder of its account.
