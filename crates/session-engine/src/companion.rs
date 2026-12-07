@@ -907,5 +907,10 @@ mod tests {
             (Some(48), false),
             "a hold cuts nothing beside a move of the same length"
         );
+        assert_eq!(
+            super::session_runway(Some(48 * 60_000 + 10_000), Some(48 * 60_000 + 50_000), true),
+            (Some(48), false),
+            "a hold cuts nothing beside a move that is longer by seconds within the same minute"
+        );
     }
 }
