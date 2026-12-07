@@ -57,11 +57,15 @@ impl WarmingState {
     ) -> Option<Plan> {
         let warming = warming_if_held_ref(&self.agents, sessions, key, MAIN_AGENT)?;
         let session = &sessions.entries[key];
+        // The tick lapses a recipe whose entry expires at or ahead of its due time, so that probe is never sent.
+        let first = warming
+            .due_at()
+            .filter(|first| warming.expires.is_none_or(|expires| *first < expires));
         let walk = warming
             .ceilings
             .as_ref()
             .filter(|_| probes(warming))
-            .zip(warming.due_at())
+            .zip(first)
             .map(|(ceilings, first)| {
                 walk(
                     warming,
@@ -472,6 +476,35 @@ mod tests {
         assert_eq!(
             plan_at(&sessions, &warming, &key, clock(14, 55, 0)).next_probe_at,
             Some(clock(14, 56, 0))
+        );
+    }
+
+    #[test]
+    fn a_retry_due_at_the_expiry_is_no_probe() {
+        let (sessions, mut warming, key) =
+            idle_main(clock(14, 0, 0), clock(15, 0, 0), ceilings(4 * HOUR, HOUR));
+        let behind = record(&mut warming, &key);
+        behind.reason = Reason::LedgerBehind;
+        behind.retry_at = Some(clock(15, 0, 0));
+        let plan = plan_at(&sessions, &warming, &key, clock(14, 58, 0));
+        assert_eq!(
+            (
+                plan.next_probe_at,
+                plan.final_probe_at,
+                plan.cold_at,
+                plan.stop
+            ),
+            (
+                None,
+                None,
+                None,
+                Stop {
+                    reason: Reason::LedgerBehind,
+                    limit_ms: None,
+                    break_even: false,
+                }
+            ),
+            "the tick lapses the recipe at the expiry, so the cold instant is the entry's own"
         );
     }
 
