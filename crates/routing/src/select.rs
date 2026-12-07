@@ -2613,7 +2613,8 @@ fn run(
             } = moved
             {
                 state.pace_held_until(&current_key, until);
-                if carries_conversation(request) {
+                // The task reads the reset hold of the main agent's pins alone.
+                if request.agent_id == MAIN_AGENT && carries_conversation(request) {
                     state.stand_reset_hold(
                         &current_key,
                         ResetHold {
