@@ -23247,6 +23247,26 @@ mod actions {
     }
 
     #[tokio::test]
+    async fn a_pin_that_only_helper_calls_used_starts_no_slow_down_period() {
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = slowing(&now, &["a"], 2, &[("s2", "main")], 0.9).await;
+        let mut actions = handle.subscribe_actions();
+        // The first request of s1's main agent is a helper call, so its pin on `a` counts as a helper's pin. A
+        // placement reads no slow-down, so the span opens at s2's helper call on its pin.
+        let stamped = AT - SLOWED_AVERAGE_MS;
+        now.store(stamped, Ordering::SeqCst);
+        handle
+            .select(SelectRequest {
+                request_class: Some("quota".into()),
+                ..turn(&handle, "s1", "r-aux", stamped, Portability::Portable, None)
+            })
+            .await
+            .unwrap();
+        open_span(&handle, &now, "s2").await;
+        assert_eq!(by_session(&mut actions), [slow_down_started("s2")]);
+    }
+
+    #[tokio::test]
     async fn a_selection_that_opens_the_span_keeps_its_own_hold() {
         let now = Arc::new(AtomicI64::new(AT));
         let handle = slowing(&now, &["a"], 1, &[("s1", "main")], 0.1).await;
