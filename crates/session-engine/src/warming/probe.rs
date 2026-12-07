@@ -954,6 +954,15 @@ pub(crate) fn ceiling(
     }
 }
 
+/// When the scheduler lifts a `horizon` hold on `agent`: its park's wake less the horizon.
+pub(crate) fn horizon_lifted_at(agent: &Agent, ceilings: &Ceilings) -> i64 {
+    agent
+        .park
+        .and_then(|held| held.park.wake_at())
+        .expect("a horizon verdict reads the wake of the agent's park")
+        - ceilings.horizon_ms
+}
+
 /// The instant at which the idle limit ends the recipe of `agent`, where its idle window is open at `now`: each agent
 /// of a silent session from the session's last real request, and main of an attended one from `idle_window_start`.
 /// `None` where no idle limit ends the recipe: a subagent of an attended session has no idle window, and main past its
@@ -974,6 +983,21 @@ pub(crate) fn idle_ends_at(
         return None;
     };
     (now - since < ceilings.idle_ms).then(|| since.saturating_add(ceilings.idle_ms))
+}
+
+/// `ceiling` at `now` with the idle end that it read, which the tick hands the gate too.
+pub(crate) fn verdict_with_idle_end(
+    agent: &Agent,
+    attended: bool,
+    session_last_real_at: Option<i64>,
+    ceilings: &Ceilings,
+    now: i64,
+) -> (Verdict, Option<i64>) {
+    let idle_end = idle_ends_at(agent, attended, session_last_real_at, ceilings, now);
+    (
+        ceiling(agent, attended, idle_end.is_some(), ceilings, now),
+        idle_end,
+    )
 }
 
 #[cfg(test)]

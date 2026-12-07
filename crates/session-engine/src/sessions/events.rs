@@ -878,7 +878,7 @@ impl SessionsState {
         let session = &self.entries[key];
         let agent = session.agents.get(named.unwrap_or(MAIN_AGENT));
         Ack {
-            action_sequence: self.action_sequence(key),
+            action_sequence: session.action_sequence(),
             agent_id: named.and(agent).map(|a| a.id.clone()),
             agents: None,
             instance_id: session.instance.clone(),

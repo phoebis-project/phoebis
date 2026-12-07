@@ -612,9 +612,7 @@ impl WarmingState {
         now: i64,
     ) -> Changes {
         let aside = warming_if_held_mut(&mut self.agents, sessions, key, agent_id)
-            .filter(|warming| {
-                !warming.paused && warming.expires.is_some_and(|expires| expires > now)
-            })
+            .filter(|warming| warming.armed_expiry(now).is_some())
             .and_then(|warming| {
                 // Each member is named, so one that joins the record is mirrored or left out here by name.
                 let AgentWarming {

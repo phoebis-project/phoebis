@@ -41,8 +41,39 @@ impl RecipeState {
 /// word reads `paused` while the pause bit holds: a pause clears the schedule, and a hold a gate places on a paused
 /// recipe at a later tick re-arms nothing.
 pub fn recipe_state(reason: Reason, paused: bool) -> RecipeState {
+    let state = match kind(reason) {
+        Kind::Ended => RecipeState::Ended,
+        Kind::Gate | Kind::Retry => RecipeState::Held,
+        Kind::NotRetained => RecipeState::NotRetained,
+        Kind::Paused => RecipeState::Paused,
+        Kind::Retained => RecipeState::Retained,
+    };
+    match state {
+        RecipeState::Held | RecipeState::Retained if paused => RecipeState::Paused,
+        state => state,
+    }
+}
+
+/// Whether a recipe under `reason` waits for a retry that the tick sends at `due_at`: the reasons that `retry` takes
+/// and the one of a held result of a probe. Each reads the state word `held`, as a gate's hold does.
+pub(crate) fn retries(reason: Reason) -> bool {
+    matches!(kind(reason), Kind::Retry)
+}
+
+/// The class of a reason, which `recipe_state` and `retries` both read. A retry reads the word `held` as a gate's hold
+/// does, and the plan tells the two apart, since the tick sends a retry at its due time.
+enum Kind {
+    Ended,
+    Gate,
+    NotRetained,
+    Paused,
+    Retained,
+    Retry,
+}
+
+fn kind(reason: Reason) -> Kind {
     use Reason::*;
-    let state = match reason {
+    match reason {
         // A failed or canceled request leaves the last answered recipe armed, so its word says the prompt is kept.
         AwaitingCacheEvidence
         | AwaitingSelection
@@ -50,17 +81,17 @@ pub fn recipe_state(reason: Reason, paused: bool) -> RecipeState {
         | Probing
         | RequestCanceled
         | RequestFailed
-        | Scheduled => RecipeState::Retained,
+        | Scheduled => Kind::Retained,
         AgentLimit | AwaitingRequest | FixedThinking | ForcedTool | HeadersTooLarge
         | InstanceMismatch | InvalidCacheControl | InvalidModel | InvalidRequest
         | NoCacheEvidence | RequestLimit | RequestTooLarge | SessionLimit | StorageLimit
-        | StructuredOutput | UnsupportedShape => RecipeState::NotRetained,
+        | StructuredOutput | UnsupportedShape => Kind::NotRetained,
+        AffinityTooShort | Budget | Cooled | Credits | Horizon | IneligibleCredential
+        | KeepaliveOff | Overage | Paused | PinMoved | PoolDisabled | Reauth | Spent => Kind::Gate,
         // A probe's transient failure, and a probe that read no cache, keep the prompt and retry on the ladder until
         // the entry's expiry would come first.
-        AffinityTooShort | Budget | Cooled | Credits | Horizon | IneligibleCredential
-        | KeepaliveOff | LedgerBehind | NoProbeCacheEvidence | Overage | Paused | PinMoved
-        | PoolDisabled | ProbePoolExhausted | ProbeQuotaExhausted | ProbeTransportError
-        | Reauth | RetryableProbeError | SlowProbe | Spent => RecipeState::Held,
+        LedgerBehind | NoProbeCacheEvidence | ProbePoolExhausted | ProbeQuotaExhausted
+        | ProbeTransportError | RetryableProbeError | SlowProbe => Kind::Retry,
         InvalidProbeUsage
         | MissingAccount
         | NoPin
@@ -70,16 +101,10 @@ pub fn recipe_state(reason: Reason, paused: bool) -> RecipeState {
         | RepeatedColdProbe
         | RequestRejected
         | UnexpectedOutput
-        | UnsupportedProbe => RecipeState::Paused,
+        | UnsupportedProbe => Kind::Paused,
         AgentReleased | AgentUnknown | BusGap | Compacted | Evicted | Expired
         | ExpiredAtRestart | IdleLimit | InstanceReplaced | KeyOptedOut | OptedOut
-        | ParkedLimit | Reset | SessionEnded | SessionExpired | SessionOptedOut => {
-            RecipeState::Ended
-        }
-    };
-    match state {
-        RecipeState::Held | RecipeState::Retained if paused => RecipeState::Paused,
-        state => state,
+        | ParkedLimit | Reset | SessionEnded | SessionExpired | SessionOptedOut => Kind::Ended,
     }
 }
 

@@ -6,9 +6,9 @@ use crate::warming::agent::{warming_if_held_ref, AgentWarming};
 use crate::warming::breakeven::Ceilings;
 use crate::warming::causes::Reason;
 use crate::warming::gate::Verdict;
-use crate::warming::probe::{ceiling, idle_ends_at};
+use crate::warming::probe::{horizon_lifted_at, idle_ends_at, verdict_with_idle_end};
 use crate::warming::state::WarmingState;
-use crate::warming::view::RecipeState;
+use crate::warming::view::{retries, RecipeState};
 
 /// What the keepalive does for one agent when no new turn comes.
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -45,18 +45,6 @@ impl Stop {
     }
 }
 
-/// The reasons under which a recipe waits for a retry that the tick sends at `due_at`: the ones `retry` takes and the
-/// one of a held result of a probe. Each reads the state word `Held`, as a gate's hold does, so the plan names them.
-const RETRY_REASONS: [Reason; 7] = [
-    Reason::LedgerBehind,
-    Reason::NoProbeCacheEvidence,
-    Reason::ProbePoolExhausted,
-    Reason::ProbeQuotaExhausted,
-    Reason::ProbeTransportError,
-    Reason::RetryableProbeError,
-    Reason::SlowProbe,
-];
-
 impl WarmingState {
     /// The plan of the main agent of the session `key` at `now`, `None` where the engine holds no warming record for
     /// it. The main agent alone, since no ceiling ends the walk for a busy subagent of an attended session, and that
@@ -84,12 +72,7 @@ impl WarmingState {
                     now,
                 )
             })
-            .unwrap_or(Walk {
-                next_probe_at: None,
-                final_probe_at: None,
-                cold_at: None,
-                stop: warming.reason,
-            });
+            .unwrap_or(Walk::stopped(warming.reason));
         Some(Plan {
             model: warming
                 .current
@@ -111,7 +94,7 @@ fn probes(warming: &AgentWarming) -> bool {
         && warming.compaction.is_none()
         && (warming.view_state() == RecipeState::Retained
             || warming.reason == Reason::Horizon
-            || (warming.retry_at.is_some() && RETRY_REASONS.contains(&warming.reason)))
+            || (warming.retry_at.is_some() && retries(warming.reason)))
 }
 
 /// The probes that a walk counted and the reason that ended it.
@@ -120,6 +103,18 @@ struct Walk {
     final_probe_at: Option<i64>,
     cold_at: Option<i64>,
     stop: Reason,
+}
+
+impl Walk {
+    /// A walk that counted no probe.
+    fn stopped(stop: Reason) -> Walk {
+        Walk {
+            next_probe_at: None,
+            final_probe_at: None,
+            cold_at: None,
+            stop,
+        }
+    }
 }
 
 /// The probes of the recipe from its due time `first` on, read at each instant on a copy of the agent as the tick reads
@@ -135,17 +130,10 @@ fn walk(
 ) -> Walk {
     let attended = session.attended_at(now);
     let verdict_at = |copy: &Agent, at: i64| {
-        let idle_end = idle_ends_at(copy, attended, session.last_real_at, ceilings, at);
-        ceiling(copy, attended, idle_end.is_some(), ceilings, at)
+        verdict_with_idle_end(copy, attended, session.last_real_at, ceilings, at).0
     };
     let mut copy = agent.clone();
-    let mut walk = Walk {
-        next_probe_at: None,
-        final_probe_at: None,
-        cold_at: None,
-        stop: warming.reason,
-    };
-    let mut expiry = warming.expires;
+    let mut walk = Walk::stopped(warming.reason);
     let mut at = first;
     loop {
         // The tick ends each part as it passes, so a later part's end reads the park the earlier one left.
@@ -180,7 +168,6 @@ fn walk(
                 walk.final_probe_at = Some(at);
                 let expires = at.saturating_add(warming.ttl_ms);
                 walk.cold_at = Some(expires);
-                expiry = Some(expires);
                 let next = warming.due_from(expires);
                 // The build's timing leads by less than each TTL, but a debug variable of the test build can set a lead
                 // at the TTL, and a walk that does not advance would hold the engine's lock for good.
@@ -190,14 +177,14 @@ fn walk(
                 at = next;
             }
             Verdict::Horizon => {
-                let wake = copy
-                    .park
-                    .and_then(|held| held.park.wake_at())
-                    .expect("a horizon verdict reads the wake of the agent's park");
                 // The scheduler lifts the hold when the wake comes inside the horizon, and sends the probe that is due
                 // where the entry is still warm then.
-                let lifted = wake - ceilings.horizon_ms;
-                if expiry.is_none_or(|expiry| lifted >= expiry) {
+                let lifted = horizon_lifted_at(&copy, ceilings);
+                if walk
+                    .cold_at
+                    .or(warming.expires)
+                    .is_none_or(|expiry| lifted >= expiry)
+                {
                     walk.stop = Reason::Horizon;
                     return walk;
                 }

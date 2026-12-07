@@ -18,10 +18,10 @@ use phoebis_ledger::{funding_of, Speed};
 use phoebis_relay::is_valid_id as valid_id;
 use phoebis_relay::{authenticated_key, new_request_id, no_store_answer};
 use phoebis_routing::{
-    longest_runway, warm, warm_until, AccountProjection, DisplayRow, FullState, Obstacle,
-    PinActionKind, PinStanding, RegistrySnapshot, SessionStanding,
+    longest_runway, warm, warm_until, AccountProjection, DisplayRow, FullState, HoldReason,
+    Obstacle, PinActionKind, PinSlowDown, PinStanding, RegistrySnapshot, SessionStanding,
 };
-use phoebis_store::{AccountKind, AccountRow, AccountState, BindClass, CompanionKey, PinBind};
+use phoebis_store::{AccountRow, AccountState, ApiKeyRow, BindClass, CompanionKey, PinBind};
 use serde::Serialize;
 
 use crate::engine::{Engine, SessionView};
@@ -41,14 +41,19 @@ const READ_ATTEMPTS: u32 = 3;
 
 struct CompanionState {
     engine: Arc<Engine>,
+    companion_key: CompanionKey,
 }
 
 pub fn companion_router(engine: Arc<Engine>) -> Router {
+    let companion_key = engine.parts.store.companion_key();
     Router::new()
         .route(ALLOWANCE_PATH, get(allowance))
         .route(SESSION_PATH, get(session))
         .layer(map_response(no_store_answer))
-        .with_state(Arc::new(CompanionState { engine }))
+        .with_state(Arc::new(CompanionState {
+            engine,
+            companion_key,
+        }))
 }
 
 #[derive(Serialize)]
@@ -127,6 +132,15 @@ struct PinView {
 struct PinSlowDownView {
     factor: f64,
     speed: f64,
+}
+
+impl PinSlowDownView {
+    fn of(entry: PinSlowDown) -> PinSlowDownView {
+        PinSlowDownView {
+            factor: entry.factor,
+            speed: entry.speed,
+        }
+    }
 }
 
 /// What keeps a pin's session on its account and the request that started it. A bind that a registry before schema 16
@@ -318,17 +332,18 @@ async fn allowance(
     let router = &engine.parts.router;
     for _ in 0..READ_ATTEMPTS {
         let snapshot = router.snapshot();
-        // The relay's own resolution, so a revoked or expired key gets the same refusal here as on the messages route.
-        let key = match authenticated_key(&snapshot, &headers, now, &new_request_id()) {
-            Ok(key) => key,
+        let (key, session_id) = match admitted(
+            &snapshot,
+            &headers,
+            now,
+            query
+                .as_deref()
+                .and_then(session_id)
+                .ok_or("invalid_identity"),
+        ) {
+            Ok(admitted) => admitted,
             Err(refused) => return refused,
         };
-        let Some(session_id) = query.as_deref().and_then(session_id) else {
-            return refusal(StatusCode::BAD_REQUEST, "invalid_identity");
-        };
-        if !key.companion_permissions.allowance {
-            return refusal(StatusCode::FORBIDDEN, "companion_not_permitted");
-        }
         let Some(pool) = snapshot.key_pool(&key.id) else {
             return refusal(StatusCode::SERVICE_UNAVAILABLE, "router_unavailable");
         };
@@ -344,7 +359,7 @@ async fn allowance(
         if router.snapshot().revision != snapshot.revision {
             continue;
         }
-        let companion_key = engine.parts.store.companion_key();
+        let companion_key = &state.companion_key;
         // The entrypoint that the session used last names the regime that its next request most likely prices under.
         let entrypoint = pins
             .iter()
@@ -362,13 +377,8 @@ async fn allowance(
                 },
                 strategy: pool.strategy.as_str(),
             },
-            accounts: accounts(
-                &companion_key,
-                &snapshot,
-                projections,
-                entrypoint.as_deref(),
-            ),
-            pins: session_pins(&companion_key, pins, now),
+            accounts: accounts(companion_key, &snapshot, projections, entrypoint.as_deref()),
+            pins: session_pins(companion_key, pins, now),
         };
         return json(
             StatusCode::OK,
@@ -396,20 +406,11 @@ async fn session(
     let router = &engine.parts.router;
     for _ in 0..READ_ATTEMPTS {
         let snapshot = router.snapshot();
-        let key = match authenticated_key(&snapshot, &headers, now, &new_request_id()) {
-            Ok(key) => key,
-            Err(refused) => return refused,
-        };
-        let (session_id, after) = match session_query(query.as_deref()) {
-            Ok(read) => read,
-            Err(code) => return refusal(StatusCode::BAD_REQUEST, code),
-        };
-        if !key.companion_permissions.allowance {
-            return refusal(StatusCode::FORBIDDEN, "companion_not_permitted");
-        }
-        if snapshot.key_pool(&key.id).is_none() {
-            return refusal(StatusCode::SERVICE_UNAVAILABLE, "router_unavailable");
-        }
+        let (key, (session_id, after)) =
+            match admitted(&snapshot, &headers, now, session_query(query.as_deref())) {
+                Ok(admitted) => admitted,
+                Err(refused) => return refused,
+            };
         // The engine first: an action reaches the engine behind the change that made it, so the standing read after it
         // is never older than the newest action that the body hands the mod.
         let view = engine.session_view(
@@ -428,13 +429,7 @@ async fn session(
         if router.snapshot().revision != snapshot.revision {
             continue;
         }
-        let body = session_body(
-            &engine.parts.store.companion_key(),
-            &snapshot,
-            view,
-            standing,
-            now,
-        );
+        let body = session_body(&state.companion_key, &snapshot, view, standing, now);
         return json(
             StatusCode::OK,
             serde_json::to_string(&body).unwrap_or_default(),
@@ -446,16 +441,12 @@ async fn session(
 /// The session read's query: `session_id=<value>` as the allowance read takes it, with `&after=<number>` behind it or
 /// nothing, or the code of its refusal. A remainder behind the value that is no such pair is a bad cursor.
 fn session_query(query: Option<&str>) -> Result<(&str, Option<u64>), &'static str> {
-    let pairs = query
-        .and_then(|query| query.strip_prefix("session_id="))
-        .ok_or("invalid_identity")?;
-    let (session_id, cursor) = match pairs.split_once('&') {
-        Some((session_id, cursor)) => (session_id, Some(cursor)),
-        None => (pairs, None),
+    let query = query.ok_or("invalid_identity")?;
+    let (pair, cursor) = match query.split_once('&') {
+        Some((pair, cursor)) => (pair, Some(cursor)),
+        None => (query, None),
     };
-    if !valid_id(session_id) {
-        return Err("invalid_identity");
-    }
+    let session_id = session_id(pair).ok_or("invalid_identity")?;
     let after = cursor
         .map(|cursor| {
             cursor
@@ -465,6 +456,24 @@ fn session_query(query: Option<&str>) -> Result<(&str, Option<u64>), &'static st
         })
         .transpose()?;
     Ok((session_id, after))
+}
+
+/// The key that the headers present with the read's parsed query, or the refusal of the read: the key's own first, then
+/// the query's code, then the key's permission.
+#[allow(clippy::result_large_err)]
+fn admitted<'s, Q>(
+    snapshot: &'s RegistrySnapshot,
+    headers: &HeaderMap,
+    now: i64,
+    query: Result<Q, &'static str>,
+) -> Result<(&'s ApiKeyRow, Q), Response> {
+    // The relay's own resolution, so a revoked or expired key gets the same refusal here as on the messages route.
+    let key = authenticated_key(snapshot, headers, now, &new_request_id())?;
+    let query = query.map_err(|code| refusal(StatusCode::BAD_REQUEST, code))?;
+    if !key.companion_permissions.allowance {
+        return Err(refusal(StatusCode::FORBIDDEN, "companion_not_permitted"));
+    }
+    Ok((key, query))
 }
 
 fn refusal(status: StatusCode, code: &'static str) -> Response {
@@ -505,7 +514,7 @@ fn account_view(
     projection: AccountProjection,
     entrypoint: Option<&str>,
 ) -> AccountView {
-    let funding = funding(snapshot, Some(row.kind), &row.id);
+    let funding = funding(snapshot, &row.id);
     let words = &projection.regime_fit(entrypoint).windows;
     let windows = projection
         .windows
@@ -552,14 +561,11 @@ fn account_view(
     }
 }
 
-/// The funding word of an account of `kind`, as the ledger reads an attempt on it at standard speed outside overage.
-fn funding(
-    snapshot: &RegistrySnapshot,
-    kind: Option<AccountKind>,
-    account_id: &str,
-) -> &'static str {
+/// The funding word of the account under `account_id`, as the ledger reads an attempt on it at standard speed outside
+/// overage.
+fn funding(snapshot: &RegistrySnapshot, account_id: &str) -> &'static str {
     funding_of(
-        kind,
+        snapshot.account(account_id).map(|row| row.kind),
         snapshot.usage_based(account_id),
         Some(false),
         Speed::Standard,
@@ -583,10 +589,7 @@ fn session_pins(companion_key: &CompanionKey, pins: Vec<PinStanding>, now: i64) 
                 warm_until: stamp(warm_until(pin)),
                 runway_minutes: runway_minutes(standing.runway_ms),
                 binding_window: standing.binding,
-                slow_down: standing.slow_down.map(|entry| PinSlowDownView {
-                    factor: entry.factor,
-                    speed: entry.speed,
-                }),
+                slow_down: standing.slow_down.map(PinSlowDownView::of),
                 bind: pin.bind.as_ref().map(BindView::of),
             }
         })
@@ -683,15 +686,11 @@ fn session_body(
             stop,
         },
     };
-    let own_minutes = display
-        .own
-        .as_ref()
-        .map(|own| runway_minutes(own.runway_ms));
-    let best_move_minutes =
-        runway_minutes(longest_runway(display.moves.iter().map(|m| m.runway_ms)));
+    let best_move_ms = longest_runway(display.moves.iter().map(|m| m.runway_ms));
+    let best_move_minutes = runway_minutes(best_move_ms);
     let (session_minutes, cut_by_bind) = session_runway(
-        own_minutes.unwrap_or(Some(0)),
-        best_move_minutes,
+        display.own.as_ref().map_or(Some(0), |own| own.runway_ms),
+        best_move_ms,
         bind.is_some_and(|bind| bind.class == BindClass::Hold),
     );
     let mut moves: Vec<MoveView> = display
@@ -711,23 +710,16 @@ fn session_body(
         agent: MAIN_AGENT,
         model: model.clone(),
         account: companion_key.pseudonym(account_id),
-        funding: funding(
-            snapshot,
-            snapshot.account(account_id).map(|row| row.kind),
-            account_id,
-        ),
+        funding: funding(snapshot, account_id),
         tier: snapshot.priced_tier(account_id).map(String::from),
         placed_at: placed_at.map(stamp),
         last_used_at: stamp(last_used_at),
         slow_down: display
             .slow_down
             .filter(|entry| entry.slowed)
-            .map(|entry| PinSlowDownView {
-                factor: entry.factor,
-                speed: entry.speed,
-            }),
+            .map(PinSlowDownView::of),
         hold: display.hold_until.map(|until| HoldView {
-            reason: "reset",
+            reason: HoldReason::Reset.as_str(),
             until: stamp(until),
         }),
         agents: standing.agents,
@@ -850,16 +842,22 @@ fn action_view(companion_key: &CompanionKey, action: Action) -> ActionView {
     }
 }
 
-/// The session's runway and whether a bind of the hold class cut it, in minutes, where `None` is unbounded. A bind of
-/// the hold class keeps the pin on its account, so the session's runway is the own one. Else the session can move to the
-/// account with the best runway, and the longer of the two stands.
-fn session_runway(own: Option<u64>, best_move: Option<u64>, hold: bool) -> (Option<u64>, bool) {
-    // An unbounded runway is longer than each bounded one, against the order of `Option`.
-    let rank = |minutes: &Option<u64>| (minutes.is_none(), *minutes);
+/// The session's runway in minutes and whether a bind of the hold class cut it, from the own runway and the best move's
+/// in milliseconds, where `None` is unbounded. A bind of the hold class keeps the pin on its account, so the session's
+/// runway is the own one. Else the session can move to the account with the best runway, and the longer of the two
+/// stands. The cut compares the whole minutes that the body answers, so the body never marks a cut between two equal
+/// figures.
+fn session_runway(
+    own_ms: Option<i64>,
+    best_move_ms: Option<i64>,
+    hold: bool,
+) -> (Option<u64>, bool) {
+    let own = runway_minutes(own_ms);
+    let longest = runway_minutes(longest_runway([own_ms, best_move_ms]));
     if hold {
-        (own, rank(&own) < rank(&best_move))
+        (own, longest != own)
     } else {
-        (std::cmp::max_by_key(own, best_move, rank), false)
+        (longest, false)
     }
 }
 
@@ -885,27 +883,27 @@ mod tests {
     #[test]
     fn session_runway() {
         assert_eq!(
-            super::session_runway(Some(48), Some(330), true),
+            super::session_runway(Some(48 * 60_000), Some(330 * 60_000), true),
             (Some(48), true),
             "a hold keeps the session on its own runway"
         );
         assert_eq!(
-            super::session_runway(Some(95), Some(380), false),
+            super::session_runway(Some(95 * 60_000), Some(380 * 60_000), false),
             (Some(380), false),
             "with no hold the session can move"
         );
         assert_eq!(
-            super::session_runway(Some(95), None, false),
+            super::session_runway(Some(95 * 60_000), None, false),
             (None, false),
             "an unbounded move stands above a number"
         );
         assert_eq!(
-            super::session_runway(None, Some(380), true),
+            super::session_runway(None, Some(380 * 60_000), true),
             (None, false),
             "an unbounded own runway is cut by nothing"
         );
         assert_eq!(
-            super::session_runway(Some(48), Some(48), true),
+            super::session_runway(Some(48 * 60_000), Some(48 * 60_000), true),
             (Some(48), false),
             "a hold cuts nothing beside a move of the same length"
         );

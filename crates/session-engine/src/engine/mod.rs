@@ -46,7 +46,7 @@ use crate::warming::observation::{
 };
 use crate::warming::plan::Plan;
 use crate::warming::probe::{
-    ceiling, idle_ends_at, run_job, Exchange, ProbeGuard, ProbeJob, ProbeRecord,
+    horizon_lifted_at, run_job, verdict_with_idle_end, Exchange, ProbeGuard, ProbeJob, ProbeRecord,
 };
 use crate::warming::recipe::make_recipe;
 use crate::warming::requests::reported_prompt;
@@ -543,7 +543,7 @@ impl Engine {
                 .collect()
         });
         SessionView {
-            action_sequence: inner.sessions.action_sequence(key),
+            action_sequence: session.action_sequence(),
             actions,
             plan: inner.warming.plan(&inner.sessions, key, now),
         }
@@ -1082,14 +1082,14 @@ impl Engine {
                     let agent = &session.agents[&agent_id];
                     let warming = inner.warming.held(&key, &agent_id);
                     let ceilings = ceilings_for(warming, policy, &view, &rows);
-                    let attended = session.attended_at(now);
-                    let idle_end =
-                        idle_ends_at(agent, attended, session.last_real_at, &ceilings, now);
-                    (
-                        ceiling(agent, attended, idle_end.is_some(), &ceilings, now),
-                        idle_end,
-                        ceilings,
-                    )
+                    let (verdict, idle_end) = verdict_with_idle_end(
+                        agent,
+                        session.attended_at(now),
+                        session.last_real_at,
+                        &ceilings,
+                        now,
+                    );
+                    (verdict, idle_end, ceilings)
                 };
                 // Kept so the session route's plan reads the lengths this tick acted on and asks the router nothing.
                 warming_mut(&mut inner.warming.agents, &key, &agent_id)
@@ -1097,12 +1097,11 @@ impl Engine {
                     .ceilings = Some(ceilings);
                 // The session's line follows the main agent alone, and a pause records no stop, since it can clear and
                 // probe again.
-                let cold_at = {
-                    let warming = inner.warming.held(&key, &agent_id);
-                    warming.expires.filter(|expires| {
-                        agent_id == MAIN_AGENT && !warming.paused && *expires > now
-                    })
-                };
+                let cold_at = inner
+                    .warming
+                    .held(&key, &agent_id)
+                    .armed_expiry(now)
+                    .filter(|_| agent_id == MAIN_AGENT);
                 match verdict {
                     Verdict::IdleLimit => {
                         inner.keepalive_stopped(&key, Reason::IdleLimit, &ceilings, cold_at, now);
@@ -1146,14 +1145,13 @@ impl Engine {
                                 w.settle_unanswered(s, &key, &agent_id, Wasted::Horizon)
                             });
                         }
-                        let wake = inner.sessions.entries[&key].agents[&agent_id]
-                            .park
-                            .and_then(|held| held.park.wake_at())
-                            .expect("a horizon verdict reads the wake of the agent's park");
+                        let lifted = horizon_lifted_at(
+                            &inner.sessions.entries[&key].agents[&agent_id],
+                            &ceilings,
+                        );
                         // A wake that comes inside the horizon while the entry is warm ends the hold, and the probes
                         // go on.
-                        let cold_at = cold_at
-                            .filter(|cold_at| began && wake - ceilings.horizon_ms >= *cold_at);
+                        let cold_at = cold_at.filter(|cold_at| began && lifted >= *cold_at);
                         inner.keepalive_stopped(&key, Reason::Horizon, &ceilings, cold_at, now);
                         if !paused {
                             inner.warm(|w, s| w.hold(s, &key, &agent_id, Reason::Horizon, now));

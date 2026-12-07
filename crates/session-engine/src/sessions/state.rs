@@ -258,6 +258,11 @@ impl Session {
     pub(crate) fn unslotted_agents(&self) -> usize {
         self.agents.len() - self.agent_slots()
     }
+
+    /// The number of the session's newest action, 0 with none.
+    pub(crate) fn action_sequence(&self) -> u64 {
+        self.actions.back().map_or(0, |newest| newest.seq)
+    }
 }
 
 #[derive(Clone)]
@@ -797,14 +802,6 @@ impl SessionsState {
         if actions.len() > ACTIONS_KEPT {
             actions.pop_front();
         }
-    }
-
-    /// The number of the session's newest action, 0 with none.
-    pub(crate) fn action_sequence(&self, key: &SessionKey) -> u64 {
-        self.entries
-            .get(key)
-            .and_then(|session| session.actions.back())
-            .map_or(0, |newest| newest.seq)
     }
 }
 

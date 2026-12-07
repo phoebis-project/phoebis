@@ -268,6 +268,12 @@ impl AgentWarming {
         expires - self.timing.lead_ms(self.ttl_ms) - jitter
     }
 
+    /// The entry's expiry while the recipe is armed: unpaused, with its entry warm at `now`.
+    pub(crate) fn armed_expiry(&self, now: i64) -> Option<i64> {
+        self.expires
+            .filter(|expires| !self.paused && *expires > now)
+    }
+
     /// The due time a reader is shown: none while the recipe sits under one of the two holds placed ahead of the
     /// gate, `horizon` and a disabled pool, which withhold every probe until they end or the entry lapses. The
     /// scheduler reads `due_at`, so a withheld probe is still counted once.
