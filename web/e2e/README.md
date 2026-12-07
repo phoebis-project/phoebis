@@ -642,7 +642,8 @@ npm run e2e:reference
 
 `e2e:reference` serves `dist/` from a static server on a loopback port with a three-operation stub document and a stub
 `GET /admin/session`, opens `/api-reference/` in headless Chromium in both color schemes, and asserts that the page
-loads with no console error and no policy violation, lists the stub's tags and operations, renders none of Scalar's
+loads with no console error and no policy violation, lists the stub's tags and operations, starts at the window's top
+left corner (the mount element's box at `0,0`, read before a click can scroll the page), renders none of Scalar's
 controls that lead to a hosted service (the agent chat, the developer tools, the hosted client, the MCP generator),
 shows an empty Authorization input, sends a typed token as `Authorization: Bearer` and shows the answer, makes every
 request to the server's origin and no other, keeps the token out of `localStorage` and `sessionStorage`, sets no cookie,

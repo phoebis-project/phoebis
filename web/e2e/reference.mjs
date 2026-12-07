@@ -99,6 +99,13 @@ for (const colorScheme of ['light', 'dark']) {
   await sidebar.getByRole('link', { name: 'Session', exact: true }).waitFor();
   check(await sidebar.getByRole('link', { name: 'Accounts', exact: true }).isVisible(), `${colorScheme}: the sidebar lists the tags`);
   check(await sidebar.getByRole('link', { name: 'List the accounts' }).isVisible(), `${colorScheme}: the sidebar lists the operations`);
+  // Scalar resets the body's margin only on a body of the class `scalar-app`. The corner is read ahead of the first
+  // click, which can scroll the page.
+  const corner = await page.evaluate(() => {
+    const box = document.querySelector('#app').getBoundingClientRect();
+    return `${box.left},${box.top}`;
+  });
+  check(corner === '0,0', `${colorScheme}: the page starts at the window's top left corner (${corner})`);
   // Each of these opens a Scalar-hosted service (the agent chat, the developer tools' sharing and deploying, the
   // hosted client, the MCP generator and its editor installs), so the page renders none of them.
   const offOrigin = {
