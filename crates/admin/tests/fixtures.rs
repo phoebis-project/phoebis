@@ -4211,13 +4211,15 @@ async fn every_route_is_captured_and_holds_its_shape() {
         }
         drop(answer);
     }
-    // `s-bound`: a main turn of `claude-sonnet-5` whose body holds account state, so its pin reads account-bound, and
-    // its answer's 12,000 input tokens give the pin a size beside the move cost that no round can price for it.
+    // `s-bound`: a main turn of `claude-sonnet-5` whose third message names a document by its file id, so its pin reads
+    // account-bound with that block as its bind's cause, and its answer's 12,000 input tokens give the pin a size beside
+    // the move cost that no round can price for it.
     let answer = parts
         .router
         .select(phoebis_routing::SelectRequest {
             candidates: on_business("claude-sonnet-5"),
             portability: phoebis_routing::Portability::Hold,
+            bind_cause: Some(document_cause()),
             now: back + 245_000,
             received_at: back + 245_000,
             ..asked(&parts, key_generation, "r-bound", 1, Some("s-bound"))
@@ -5396,6 +5398,16 @@ fn asked(
     }
 }
 
+/// What the relay reads as the cause of a body of the hold class whose third message names a document by its file id. A
+/// block cause fills each member of the pin's bind, which the top-level `container` leaves without a block.
+fn document_cause() -> phoebis_store::BindCause {
+    phoebis_store::BindCause {
+        kind: phoebis_store::BindCauseKind::File,
+        block_type: Some("document".into()),
+        message_index: Some(2),
+    }
+}
+
 /// The answer the request `request_id` would have reported: its static chain and one message boundary written on
 /// `business`, the cache map its decision `seq` then holds.
 fn warmed(
@@ -5501,6 +5513,7 @@ async fn routing_stories(
         .select(SelectRequest {
             static_boundaries: Arc::from([static_hash.to_string()]),
             portability: Portability::Hold,
+            bind_cause: Some(document_cause()),
             marker: true,
             ..asked(parts, key_generation, "r-static", 1, Some("s-static"))
         })

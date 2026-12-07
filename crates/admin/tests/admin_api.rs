@@ -10469,6 +10469,7 @@ fn agent_line(
         "ended": false,
         "fast": false,
         "account_bound": false,
+        "bind": null,
         "move_cost": null,
         "move_size": (last_input_tokens > 0).then_some(last_input_tokens as f64),
         "move_drop_size": null,

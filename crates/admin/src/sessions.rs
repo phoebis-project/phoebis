@@ -139,6 +139,9 @@ pub(crate) struct Session {
     /// conversation, or until a request bound by web search results or advisor results alone leaves it because its
     /// account cannot serve in time. Null on a row with no pin.
     pub account_bound: Option<bool>,
+    /// What keeps the display pin's session on its account, as the line's `bind`. Null where `account_bound` is false
+    /// and on a row with no pin.
+    pub bind: Option<SessionBind>,
     /// The figure a shedding round's pick compares for the display pin: the Pro share its rewrite spends on the week
     /// its model draws, the Fable week for a model that draws it and the 7-day window otherwise, plus the share of the
     /// thinking its move would drop, `move_drop_cost`. A move that the cost model prices at nothing reads 0, as where
@@ -242,6 +245,48 @@ impl From<&phoebis_store::PinMark> for SessionMark {
     }
 }
 
+/// The account state that a pin's session holds, which keeps the pin on its account, and the request that started it.
+/// A bind that a registry before schema 16 stored as a flag answers its class and null for each other member until the
+/// pin's next conversation request that is not portable gives it a start.
+#[derive(serde::Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SessionBind {
+    /// `hold` where the session's next request fails on another account, so the pin stays, and `release` where another
+    /// account refuses that request once and the client then drops what bound it.
+    #[schema(example = "hold")]
+    pub class: String,
+    /// What decided the class at the request that started the bind: `container` for the request's top-level
+    /// `container`, `file` for a block that names a `file_id`, `tool_result` for a server tool's result block and
+    /// `web_search` for a web search result block. An advisor result block decides the class `release` and reads
+    /// `tool_result`, with `advisor_tool_result` as its `block_type`. Null for a bind with no start.
+    #[schema(example = "file")]
+    pub cause: Option<String>,
+    /// The `type` of the deciding block. Null for `container` and with a null `cause`.
+    #[schema(example = "document")]
+    pub block_type: Option<String>,
+    /// The index in `messages` of the message that holds the deciding block. Null for `container` and with a null
+    /// `cause`.
+    pub message_index: Option<u32>,
+    /// When the relay received the request that started the bind, Unix milliseconds. Null with a null `cause`.
+    pub since: Option<i64>,
+    /// The router's id of that request, as the request drawer shows it. Null with a null `cause`.
+    pub request_id: Option<String>,
+}
+
+impl From<&phoebis_store::PinBind> for SessionBind {
+    fn from(bind: &phoebis_store::PinBind) -> Self {
+        let start = bind.start.as_ref();
+        SessionBind {
+            class: bind.class.as_str().into(),
+            cause: start.map(|start| start.cause.kind.as_str().into()),
+            block_type: start.and_then(|start| start.cause.block_type.clone()),
+            message_index: start.and_then(|start| start.cause.message_index),
+            since: start.map(|start| start.since),
+            request_id: start.map(|start| start.request_id.clone()),
+        }
+    }
+}
+
 /// One conversation pin the row lists as a line, read from this pin alone.
 #[derive(serde::Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -290,6 +335,9 @@ pub(crate) struct AgentContext {
     pub fast: bool,
     /// This pin's session holds account state, as the row's `account_bound` reads it for the display pin.
     pub account_bound: bool,
+    /// What keeps this pin's session on its account and the request that started it. Null where `account_bound` is
+    /// false.
+    pub bind: Option<SessionBind>,
     /// The figure a shedding round's pick compares for this pin, as the row's `move_cost`, the dropped thinking's share
     /// included. A move that the cost model prices at nothing reads 0, as where the destination holds the whole rewrite
     /// and the move drops no priced thinking. Null where nothing prices the move, as for a model with no weight, for a
@@ -582,6 +630,7 @@ pub(crate) async fn rows(state: &AdminState) -> Result<Vec<Session>, Response> {
                 ended: Some(line.ended),
                 fast: Some(line.fast),
                 account_bound: Some(line.account_bound),
+                bind: line.bind,
                 move_cost: line.move_cost,
                 move_size: line.move_size,
                 move_drop_size: line.move_drop_size,
@@ -859,6 +908,7 @@ pub(crate) fn agent_line(standing: &PinStanding, pricing: &BurnPricing) -> Agent
         ended: pin.ended,
         fast: standing.fast(),
         account_bound: pin.account_bound(),
+        bind: pin.bind.as_ref().map(SessionBind::from),
         move_cost: standing.move_read.cost,
         move_size: standing.move_read.size,
         move_drop_size: standing.move_read.drop_size,

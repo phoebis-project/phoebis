@@ -2722,6 +2722,7 @@ fn line(agent: &str, model: &str, last_used_at: i64, lifecycle: Option<&str>) ->
         "ended": false,
         "fast": false,
         "account_bound": false,
+        "bind": null,
         "move_cost": null,
         "move_size": 100_000.0,
         "move_drop_size": null,

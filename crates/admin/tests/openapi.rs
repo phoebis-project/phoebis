@@ -1156,6 +1156,7 @@ async fn a_session_row_answers_its_effort_and_its_agent_lines() {
             "account_bound",
             "account_id",
             "agent_id",
+            "bind",
             "burn",
             "burn_at",
             "burn_equivalent",
