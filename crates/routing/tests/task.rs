@@ -22263,3 +22263,639 @@ mod session_standing {
         assert_eq!(standing.display.unwrap().last_request, None);
     }
 }
+
+mod actions {
+    use super::*;
+    use phoebis_routing::{FullState, PinAction, PinActionKind};
+    use tokio::sync::broadcast::Receiver;
+
+    /// The actions the receiver holds. The task sends a selection's actions ahead of its answer, so they stand in the
+    /// channel once `select` returns.
+    fn taken(actions: &mut Receiver<PinAction>) -> Vec<PinAction> {
+        std::iter::from_fn(|| actions.try_recv().ok()).collect()
+    }
+
+    fn kinds(actions: &mut Receiver<PinAction>) -> Vec<PinActionKind> {
+        taken(actions)
+            .into_iter()
+            .map(|action| action.kind)
+            .collect()
+    }
+
+    /// The rule, the account and the two figures of each `pin_moved` among `kinds`.
+    fn moves(kinds: &[PinActionKind]) -> Vec<(&'static str, &str, u64, Option<u64>)> {
+        kinds
+            .iter()
+            .filter_map(|kind| match kind {
+                PinActionKind::PinMoved {
+                    rule,
+                    account_id,
+                    rewrite_tokens,
+                    dropped_thinking_tokens,
+                } => Some((
+                    *rule,
+                    account_id.as_str(),
+                    *rewrite_tokens,
+                    *dropped_thinking_tokens,
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The window, the state and the reset of each `bound_account_full` among `kinds`.
+    fn fulls(kinds: &[PinActionKind]) -> Vec<(&str, FullState, Option<i64>)> {
+        kinds
+            .iter()
+            .filter_map(|kind| match kind {
+                PinActionKind::BoundAccountFull {
+                    window,
+                    state,
+                    reset_at,
+                } => Some((window.as_str(), *state, *reset_at)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn cause(
+        kind: BindCauseKind,
+        block_type: Option<&str>,
+        message_index: Option<u32>,
+    ) -> BindCause {
+        BindCause {
+            kind,
+            block_type: block_type.map(String::from),
+            message_index,
+        }
+    }
+
+    /// Session `session`'s conversation request `request_id` of the main agent at `at` under `portability`, decided by
+    /// `cause`.
+    fn turn(
+        handle: &RouterHandle,
+        session: &str,
+        request_id: &str,
+        at: i64,
+        portability: Portability,
+        cause: Option<BindCause>,
+    ) -> SelectRequest {
+        SelectRequest {
+            request_id: request_id.into(),
+            portability,
+            bind_cause: cause,
+            ..request(handle, Some(session), at)
+        }
+    }
+
+    /// The main agent's record of its pin of `session` on `a`, taken an hour before `AT` with its cache cold since.
+    fn record_on_a(store: &Store, session: &str) -> LapsedAgentRow {
+        LapsedAgentRow {
+            key_id: "k".into(),
+            session_id: session.into(),
+            agent_id: "main".into(),
+            model: SONNET.into(),
+            key_generation: store.api_key("k").unwrap().unwrap().created_at,
+            account_id: "a".into(),
+            incarnation: 1,
+            last_used_at: AT - HOUR,
+            last_input_tokens: 0,
+            burn: PinBurn::default(),
+            burn_banded: PinBurn::default(),
+            burn_fast: PinBurn::default(),
+            burn_unmetered: PinBurn::default(),
+            burn_unmetered_model: None,
+            speed: 1.0,
+            thinking_sums: Default::default(),
+            bind: None,
+            compacted: false,
+            auxiliary_only: false,
+            cold_at: AT - HOUR,
+        }
+    }
+
+    /// Written ahead of the router's start, which loads them.
+    fn write(store: &Store, pins: &[PinRow], records: &[LapsedAgentRow]) {
+        store
+            .write_routing(|tx| {
+                for pin in pins {
+                    tx.upsert_pin(pin)?;
+                }
+                for record in records {
+                    tx.upsert_lapsed_agent(record)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// `a` spent on its 5-hour window and `b` with allowance on both shared windows, read at `at`.
+    async fn a_spent(handle: &RouterHandle, at: i64) {
+        handle.report(windows("a", 1.0, 0.3, at)).await;
+        handle.report(windows("b", 0.1, 0.1, at)).await;
+        handle.samples().await.unwrap();
+    }
+
+    /// `a`'s 5-hour window at `five_hour` under `reset`, and its 7-day window at 0.1, read at `at`.
+    fn five_hour(five_hour: f64, reset: Option<i64>, at: i64) -> Report {
+        observed(
+            "a",
+            sample_with(at, FIVE_HOUR, five_hour, reset).with(
+                SEVEN_DAY,
+                WindowReading {
+                    utilization: 0.1,
+                    reset: None,
+                    observed_at: at,
+                    source: WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_bind_records_its_start_its_change_of_class_and_its_end() {
+        let now = Arc::new(AtomicI64::new(1_000));
+        let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+        let mut actions = handle.subscribe_actions();
+        let container = cause(BindCauseKind::Container, None, None);
+        let file = cause(BindCauseKind::File, Some("document"), Some(2));
+        let search = cause(
+            BindCauseKind::WebSearch,
+            Some("web_search_tool_result"),
+            Some(4),
+        );
+        for (request_id, at, portability, cause) in [
+            ("r-1", 1_000, Portability::Portable, None),
+            ("r-2", 2_000, Portability::Hold, Some(container.clone())),
+            ("r-3", 3_000, Portability::Hold, Some(file)),
+            ("r-4", 4_000, Portability::Release, Some(search.clone())),
+            ("r-5", 5_000, Portability::Portable, None),
+        ] {
+            now.store(at, Ordering::SeqCst);
+            handle
+                .select(turn(&handle, "s1", request_id, at, portability, cause))
+                .await
+                .unwrap();
+        }
+        let action = |at: i64, kind: PinActionKind| PinAction {
+            key_id: "k".into(),
+            session_id: "s1".into(),
+            at,
+            kind,
+        };
+        // An api_key account projects no window, and the pool holds no other account to move to.
+        assert_eq!(
+            taken(&mut actions),
+            [
+                action(
+                    2_000,
+                    PinActionKind::Bound {
+                        bind: PinBind {
+                            class: BindClass::Hold,
+                            start: Some(BindStart {
+                                cause: container,
+                                since: 2_000,
+                                request_id: "r-2".into(),
+                            }),
+                        },
+                        own_ms: None,
+                        best_move_ms: Some(0),
+                    }
+                ),
+                action(
+                    4_000,
+                    PinActionKind::Bound {
+                        bind: PinBind {
+                            class: BindClass::Release,
+                            start: Some(BindStart {
+                                cause: search,
+                                since: 4_000,
+                                request_id: "r-4".into(),
+                            }),
+                        },
+                        own_ms: None,
+                        best_move_ms: Some(0),
+                    }
+                ),
+                action(
+                    5_000,
+                    PinActionKind::BindEnded {
+                        class: BindClass::Release,
+                        cause: Some(BindCauseKind::WebSearch),
+                    }
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_second_selection_of_one_request_records_one_bound() {
+        let now = Arc::new(AtomicI64::new(1_000));
+        let handle = spawn(seeded(&["a"]), clock(&now), RouterConfig::default()).unwrap();
+        let mut actions = handle.subscribe_actions();
+        let held = turn(
+            &handle,
+            "s1",
+            "r-1",
+            1_000,
+            Portability::Hold,
+            Some(cause(BindCauseKind::Container, None, None)),
+        );
+        handle.select(held.clone()).await.unwrap();
+        handle
+            .select(SelectRequest { seq: 2, ..held })
+            .await
+            .unwrap();
+        let kinds = kinds(&mut actions);
+        assert!(
+            matches!(kinds.as_slice(), [PinActionKind::Bound { .. }]),
+            "{kinds:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_request_off_the_conversation_records_nothing() {
+        let store = shedding_store(&["a"]);
+        with_tier(&store, "a");
+        // The main agent's pin holds a bind of the hold class on an account past the pool's ceiling, so each request
+        // that the actions took up would record one.
+        write(
+            &store,
+            &[PinRow {
+                bind: Some(PinBind {
+                    class: BindClass::Hold,
+                    start: Some(BindStart {
+                        cause: cause(BindCauseKind::Container, None, None),
+                        since: AT - HOUR,
+                        request_id: "r-0".into(),
+                    }),
+                }),
+                ..stored_pin(&store, "s1", "a", 1, 0.0)
+            }],
+            &[],
+        );
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        handle.report(windows("a", 0.96, 0.1, AT)).await;
+        handle.samples().await.unwrap();
+        let mut actions = handle.subscribe_actions();
+        handle
+            .select(SelectRequest {
+                agent_id: "sub".into(),
+                ..turn(&handle, "s1", "r-1", AT, Portability::Hold, None)
+            })
+            .await
+            .unwrap();
+        handle
+            .select(SelectRequest {
+                count: true,
+                ..turn(&handle, "s1", "r-2", AT, Portability::Hold, None)
+            })
+            .await
+            .unwrap();
+        assert_eq!(kinds(&mut actions), []);
+    }
+
+    #[tokio::test]
+    async fn a_move_names_the_traces_word_and_a_return_reads_expired() {
+        let store = shedding_store(&["a", "b"]);
+        with_tier(&store, "a");
+        with_tier(&store, "b");
+        write(
+            &store,
+            &[stored_pin(&store, "s1", "a", 1, 0.0)],
+            &[record_on_a(&store, "s2"), record_on_a(&store, "s3")],
+        );
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        let mut actions = handle.subscribe_actions();
+        let main = |session: &str| request(&handle, Some(session), AT);
+        handle.select(main("s3")).await.unwrap();
+        assert_eq!(
+            kinds(&mut actions),
+            [],
+            "the return off s3's record lands on a, the account the record names"
+        );
+        a_spent(&handle, AT).await;
+        handle.select(main("s1")).await.unwrap();
+        let moved = kinds(&mut actions);
+        assert!(
+            matches!(moves(&moved).as_slice(), [("spent", "b", ..)]),
+            "{moved:?}"
+        );
+        handle
+            .report(cooled("a", "account", AT + HOUR, "rate_limit", FIVE_HOUR))
+            .await;
+        handle.select(main("s2")).await.unwrap();
+        let returned = kinds(&mut actions);
+        assert!(
+            matches!(moves(&returned).as_slice(), [("expired", "b", ..)]),
+            "{returned:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_helper_call_that_moves_the_conversation_pin_records_the_move() {
+        let store = shedding_store(&["a", "b"]);
+        with_tier(&store, "a");
+        with_tier(&store, "b");
+        write(&store, &[stored_pin(&store, "s1", "a", 1, 0.0)], &[]);
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        a_spent(&handle, AT).await;
+        let mut actions = handle.subscribe_actions();
+        assert_eq!(
+            landed_on(
+                handle
+                    .select(quota_turn(&handle, Some("s1"), AT))
+                    .await
+                    .unwrap()
+            )
+            .0,
+            "b"
+        );
+        assert_eq!(
+            landed_on(
+                handle
+                    .select(request(&handle, Some("s1"), AT + 1_000))
+                    .await
+                    .unwrap()
+            )
+            .0,
+            "b"
+        );
+        // The pin's cache went cold half an hour before the move, and the pool knows nothing of the pair's thinking.
+        assert_eq!(
+            kinds(&mut actions),
+            [PinActionKind::PinMoved {
+                rule: "spent",
+                account_id: "b".into(),
+                rewrite_tokens: 0,
+                dropped_thinking_tokens: None,
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_first_turn_behind_a_helper_calls_pin_records_no_move() {
+        let store = shedding_store(&["a", "b"]);
+        write(
+            &store,
+            &[],
+            &[LapsedAgentRow {
+                auxiliary_only: true,
+                ..record_on_a(&store, "s2")
+            }],
+        );
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+        let mut actions = handle.subscribe_actions();
+        assert_eq!(
+            landed_on(
+                handle
+                    .select(quota_turn(&handle, Some("s1"), AT))
+                    .await
+                    .unwrap()
+            )
+            .0,
+            "a"
+        );
+        handle
+            .report(cooled("a", "account", AT + HOUR, "rate_limit", FIVE_HOUR))
+            .await;
+        for session in ["s1", "s2"] {
+            assert_eq!(
+                landed_on(
+                    handle
+                        .select(request(&handle, Some(session), AT + 1_000))
+                        .await
+                        .unwrap()
+                )
+                .0,
+                "b"
+            );
+        }
+        assert_eq!(kinds(&mut actions), []);
+    }
+
+    #[tokio::test]
+    async fn a_move_carries_the_figures_that_the_selection_priced() {
+        let store = thinking_store(&["a", "b"], &[("a", "b", true)]);
+        let held = |session: &str, last_refresh_at: i64| PinRow {
+            last_input_tokens: 10_000,
+            last_refresh_at,
+            thinking_sums: [(
+                "a".to_string(),
+                ThinkingSum {
+                    incarnation: 1,
+                    tokens: 1_200,
+                },
+            )]
+            .into(),
+            ..stored_pin(&store, session, "a", 1, 0.0)
+        };
+        write(
+            &store,
+            &[
+                held("warm", AT - 1_000),
+                held("compacted", AT - 1_000),
+                held("cold", AT - HOUR / 2),
+            ],
+            &[record_on_a(&store, "returning")],
+        );
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        a_spent(&handle, AT).await;
+        let mut actions = handle.subscribe_actions();
+        let main = |session: &str| request(&handle, Some(session), AT);
+        handle.select(main("warm")).await.unwrap();
+        let warm = kinds(&mut actions);
+        let warm = moves(&warm);
+        assert!(
+            matches!(warm.as_slice(), [("spent", "b", rewrite, Some(1_200))] if *rewrite > 0),
+            "{warm:?}"
+        );
+        handle
+            .select(SelectRequest {
+                context_compacted: true,
+                ..main("compacted")
+            })
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                moves(&kinds(&mut actions)).as_slice(),
+                [("spent", "b", _, Some(0))]
+            ),
+            "the compaction removed the thinking that the move would drop"
+        );
+        handle.select(main("cold")).await.unwrap();
+        assert!(matches!(
+            moves(&kinds(&mut actions)).as_slice(),
+            [("spent", "b", 0, Some(1_200))]
+        ));
+        // A return prices its whole body.
+        handle
+            .select(SelectRequest {
+                body_tokens: 5_000,
+                ..main("returning")
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            moves(&kinds(&mut actions)).as_slice(),
+            [("expired", "b", 0, _)]
+        ));
+    }
+
+    /// Reads `a`'s 5-hour window at `reading` where it names one, then selects `session`'s conversation request under
+    /// `portability`, all at `at`.
+    async fn read_and_select(
+        handle: &RouterHandle,
+        now: &AtomicI64,
+        at: i64,
+        reading: Option<f64>,
+        session: &str,
+        portability: Portability,
+    ) {
+        now.store(at, Ordering::SeqCst);
+        if let Some(five_hour) = reading {
+            handle.report(windows("a", five_hour, 0.1, at)).await;
+            handle.samples().await.unwrap();
+        }
+        handle
+            .select(turn(handle, session, "r-1", at, portability, None))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bound_account_records_full_once_per_fall_to_zero() {
+        let store = shedding_store(&["a"]);
+        with_tier(&store, "a");
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        let mut actions = handle.subscribe_actions();
+        let full = ("five_hour", FullState::Ceiling, None);
+        // The pool's 5-hour ceiling is 0.95.
+        read_and_select(&handle, &now, AT, Some(0.96), "s1", Portability::Hold).await;
+        assert_eq!(fulls(&kinds(&mut actions)), [full]);
+        read_and_select(&handle, &now, AT + 1_000, None, "s1", Portability::Hold).await;
+        assert_eq!(fulls(&kinds(&mut actions)), []);
+        read_and_select(
+            &handle,
+            &now,
+            AT + 2_000,
+            Some(0.5),
+            "s1",
+            Portability::Hold,
+        )
+        .await;
+        assert_eq!(fulls(&kinds(&mut actions)), []);
+        read_and_select(
+            &handle,
+            &now,
+            AT + 3_000,
+            Some(0.96),
+            "s1",
+            Portability::Hold,
+        )
+        .await;
+        assert_eq!(
+            fulls(&kinds(&mut actions)),
+            [full],
+            "the runway read above 0 at the request before"
+        );
+        read_and_select(&handle, &now, AT + 4_000, None, "s2", Portability::Release).await;
+        read_and_select(&handle, &now, AT + 5_000, None, "s2", Portability::Release).await;
+        assert_eq!(fulls(&kinds(&mut actions)), []);
+    }
+
+    #[tokio::test]
+    async fn a_bound_account_records_full_again_behind_a_reset() {
+        let store = shedding_store(&["a"]);
+        with_tier(&store, "a");
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        let mut actions = handle.subscribe_actions();
+        // Inside the pool's hour-long affinity TTL of the pin's last use, so the pin stands at its next request.
+        let reset = AT + 10 * 60_000;
+        handle.report(five_hour(0.96, Some(reset), AT)).await;
+        handle.samples().await.unwrap();
+        handle
+            .select(turn(&handle, "s1", "r-1", AT, Portability::Hold, None))
+            .await
+            .unwrap();
+        assert_eq!(
+            fulls(&kinds(&mut actions)),
+            [("five_hour", FullState::Ceiling, Some(reset))]
+        );
+        let after = reset + 1_000;
+        now.store(after, Ordering::SeqCst);
+        let next_reset = reset + 5 * HOUR;
+        handle
+            .report(five_hour(0.96, Some(next_reset), after))
+            .await;
+        handle.samples().await.unwrap();
+        handle
+            .select(turn(&handle, "s1", "r-2", after, Portability::Hold, None))
+            .await
+            .unwrap();
+        assert_eq!(
+            fulls(&kinds(&mut actions)),
+            [("five_hour", FullState::Ceiling, Some(next_reset))]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_poll_and_a_head_of_one_reset_record_full_once() {
+        let store = shedding_store(&["a"]);
+        with_tier(&store, "a");
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        let mut actions = handle.subscribe_actions();
+        // A head names the reset in whole seconds, and the poll of the same window 400 ms past it.
+        let reset = AT + 10 * 60_000;
+        handle.report(five_hour(0.96, Some(reset), AT)).await;
+        handle.samples().await.unwrap();
+        handle
+            .select(turn(&handle, "s1", "r-1", AT, Portability::Hold, None))
+            .await
+            .unwrap();
+        assert_eq!(fulls(&kinds(&mut actions)).len(), 1);
+        now.store(AT + 1_000, Ordering::SeqCst);
+        handle
+            .report(observed(
+                "a",
+                as_poll(
+                    sample_with(AT + 1_000, FIVE_HOUR, 0.96, Some(reset + 400)).with(
+                        SEVEN_DAY,
+                        WindowReading {
+                            utilization: 0.1,
+                            reset: None,
+                            observed_at: AT + 1_000,
+                            source: WindowSource::Poll,
+                            plan: None,
+                            tier: None,
+                        },
+                    ),
+                ),
+            ))
+            .await;
+        handle.samples().await.unwrap();
+        handle
+            .select(turn(
+                &handle,
+                "s1",
+                "r-2",
+                AT + 1_000,
+                Portability::Hold,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(fulls(&kinds(&mut actions)), []);
+    }
+}

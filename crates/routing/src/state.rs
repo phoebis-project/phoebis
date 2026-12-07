@@ -1738,6 +1738,9 @@ struct PinMemory {
     /// How many times the pin's refresh stamp was written since its row entered the map, by a selection or by a
     /// probe's renewal, 0 where none stamped it.
     stamp: u64,
+    /// The binding window and the reset of the reading that raised the pin's last `bound_account_full`, `None` since the
+    /// pin's own runway last read above 0.
+    full: Option<(String, Option<i64>)>,
 }
 
 /// The pin a client turn's stream end renewed, with the account and incarnation it ran on then, which a later move
@@ -2093,10 +2096,10 @@ impl RoutingState {
     /// A fresh pin under a key another pin held (a release that lands the session elsewhere) takes the old one off
     /// its account with its mark and starts unrenewed. A renewal keeps the epoch and the renewal. Either way the row
     /// carries the mark and the auxiliary-only flag as the caller stamped them. A fresh pin on another account than the
-    /// row it replaces clears the slow-down deadline standing on the key's pace and keeps the cycle and the last
-    /// dispatch: the hold was sized for the source's window, and the new account's own factor decides the next one. A
-    /// fresh pin with no row to replace counts as such a landing, since a move and a failover take the row off the
-    /// source before they write.
+    /// row it replaces clears the slow-down deadline standing on the key's pace and the mark of the last
+    /// `bound_account_full`, which read the account left, and keeps the cycle and the last dispatch: the hold was sized
+    /// for the source's window, and the new account's own factor decides the next one. A fresh pin with no row to
+    /// replace counts as such a landing, since a move and a failover take the row off the source before they write.
     pub(crate) fn put_pin(&mut self, mut pin: PinRow) {
         pin.model = self.canonical(&pin.model).to_string();
         let key = pin.key();
@@ -2106,11 +2109,15 @@ impl RoutingState {
         let landed = match replaced {
             Some(replaced) if replaced.epoch == epoch => false,
             replaced => {
+                let landed = replaced.is_none_or(|replaced| replaced.account_id != account_id);
                 if let Some(memory) = self.pin_memory.get_mut(&key) {
                     memory.renewed = false;
                     memory.observation = None;
+                    if landed {
+                        memory.full = None;
+                    }
                 }
-                replaced.is_none_or(|replaced| replaced.account_id != account_id)
+                landed
             }
         };
         if landed {
@@ -2266,6 +2273,25 @@ impl RoutingState {
         self.pin_memory
             .get_mut(key)
             .and_then(|memory| memory.observation.take())
+    }
+
+    /// The binding window and the reset that raised the last `bound_account_full` of the pin under `key`.
+    pub(crate) fn full_mark(&self, key: &PinKey) -> Option<&(String, Option<i64>)> {
+        self.pin_memory
+            .get(key)
+            .and_then(|memory| memory.full.as_ref())
+    }
+
+    /// Keeps `mark` as the window and the reset of the pin's last `bound_account_full` under `key`, or clears it.
+    pub(crate) fn set_full_mark(&mut self, key: &PinKey, mark: Option<(String, Option<i64>)>) {
+        match mark {
+            Some(mark) => self.pin_memory.entry(key.clone()).or_default().full = Some(mark),
+            None => {
+                if let Some(memory) = self.pin_memory.get_mut(key) {
+                    memory.full = None;
+                }
+            }
+        }
     }
 
     /// The next index into `cohort` for a pool's tier under round robin. The key carries the cohort because

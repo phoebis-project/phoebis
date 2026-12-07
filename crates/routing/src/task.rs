@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use phoebis_oauth::{Clock, LandedMark, UsageSnapshot};
 use phoebis_store::{
-    AccountState, BindingReason, Cancellation, CooldownRow, CooldownScope, LapsedAgentRow,
-    OveragePolicy, PinBurn, PinKey, PinRow, PoolRow, RegistryLoad, RekeyWrite, RoutingLoad,
-    RoutingTx, ShedRoundRow, StateCause, Store, StoreError, ThinkingSum,
+    AccountState, BindCauseKind, BindClass, BindingReason, Cancellation, CooldownRow,
+    CooldownScope, LapsedAgentRow, OveragePolicy, PinBind, PinBurn, PinKey, PinRow, PoolRow,
+    RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow, StateCause, Store, StoreError,
+    ThinkingSum,
 };
 use tokio::sync::{broadcast, mpsc, oneshot, Notify};
 use tokio::time::Instant;
@@ -26,20 +27,20 @@ use crate::record::{
     MoveCause, PinEventFacts, RefusalFacts, RefusedRequest, ShedRoundFacts,
 };
 use crate::select::{
-    account_end, budget_facts, burn_unit, decide, fresh_fit, fresh_prior, granted_runway, keyed_in,
-    lane_is_fast, lapsed_record, lapsed_request, mark_cleared_of, obstacle_on, pace_of,
-    projection_of, projections_of, runway, slow_down_ramp, spend_spent, spent_plan_windows,
-    standing_eligible, standing_move_read, standing_request, standing_spent_move,
-    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, Figures, FitRead, FitWord,
-    Holder, Judge, Judged, JudgedCharge, MoveRead, Obstacle, Projection, ProjectionMemo,
-    ReadContext, Refusal, SelectRequest, SelectResult, MAIN_AGENT, RATE_LIMIT_REASON,
-    RETRY_AFTER_WINDOW,
+    account_end, budget_facts, burn_unit, carries_conversation, decide, fresh_fit, fresh_prior,
+    granted_runway, keyed_in, lane_is_fast, lapsed_record, lapsed_request, longest_runway,
+    mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of, runway, slow_down_ramp,
+    spend_spent, spent_plan_windows, standing_eligible, standing_move_read, standing_request,
+    standing_spent_move, zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, Figures,
+    FitRead, FitWord, Holder, Judge, Judged, JudgedCharge, LandingFigures, MoveRead, Obstacle,
+    Projection, ProjectionMemo, ReadContext, Refusal, SelectRequest, SelectResult, MAIN_AGENT,
+    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
     all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling,
     default_burn_average_ms, fold_usage, is_plan_window, is_weekly_window, latest_full_reset,
     mark_holds, oldest_kept_hour, plan_windows, round_in_dwell, shed_dwell_ms, slow_down_hold_ms,
-    spend_reset_estimate, standing_mark, trace_stands, wait_until, AccountTicket, BurnUnit,
+    spend_reset_estimate, standing_mark, trace_stands, wait_until, warm, AccountTicket, BurnUnit,
     CreditsState, DroppedBlocks, EvidenceSource, InFlight, MemberSpend, Observation,
     OverageEvidence, PinRef, PinUsage, RateTable, Recorded, RoutingState, SharePricer,
     SlowDownEdge, SpendWindow, StateWrite, UtilizationSample, WindowReading, WindowSource,
@@ -78,6 +79,8 @@ const EVENTS: usize = 1_024;
 /// The quota poll's scheduler takes each restart as it arrives, so the channel holds what lands during one pass over
 /// the slots, and a restart a receiver loses waits for the cadence.
 const RESTARTS: usize = 64;
+
+const ACTIONS: usize = 256;
 
 /// How long after a failover's invalidation the next pin for the same triple counts as a migration rather than a new
 /// session. A failover re-selects within one request, well inside this.
@@ -156,9 +159,41 @@ impl Invalidated {
 
 /// Where a session stood before a landing: the row under its key or a failover's row, or a lapsed agent's record,
 /// which names no epoch since its pin is gone.
+#[derive(Clone, Copy)]
 enum Stood<'a> {
     Row(&'a PinRow),
     Lapsed(&'a LapsedAgentRow),
+}
+
+impl<'a> Stood<'a> {
+    fn account_id(self) -> &'a str {
+        match self {
+            Stood::Row(row) => &row.account_id,
+            Stood::Lapsed(record) => &record.account_id,
+        }
+    }
+
+    fn bind(self) -> Option<&'a PinBind> {
+        match self {
+            Stood::Row(row) => row.bind.as_ref(),
+            Stood::Lapsed(record) => record.bind.as_ref(),
+        }
+    }
+
+    fn auxiliary_only(self) -> bool {
+        match self {
+            Stood::Row(row) => row.auxiliary_only,
+            Stood::Lapsed(record) => record.auxiliary_only,
+        }
+    }
+
+    /// Whether the cache of the row or the record was cold at `now`.
+    fn cold(self, now: i64) -> bool {
+        match self {
+            Stood::Row(row) => !warm(row, now),
+            Stood::Lapsed(record) => record.cold_at <= now,
+        }
+    }
 }
 
 /// The account reason that a dropped-blocks key names, read off the key's suffix: a word of the key can hold a dot, so
@@ -1759,8 +1794,50 @@ pub struct WindowRestart {
     pub incarnation: u64,
 }
 
+/// One change of state of a conversation pin of the main agent, announced where the routing task makes it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PinAction {
+    pub key_id: String,
+    pub session_id: String,
+    /// The instant of the selection or of the edge that made the change, in epoch milliseconds.
+    pub at: i64,
+    pub kind: PinActionKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PinActionKind {
+    BindEnded {
+        class: BindClass,
+        cause: Option<BindCauseKind>,
+    },
+    Bound {
+        bind: PinBind,
+        own_ms: Option<i64>,
+        best_move_ms: Option<i64>,
+    },
+    BoundAccountFull {
+        window: String,
+        state: FullState,
+        reset_at: Option<i64>,
+    },
+    PinMoved {
+        rule: &'static str,
+        account_id: String,
+        rewrite_tokens: u64,
+        dropped_thinking_tokens: Option<u64>,
+    },
+}
+
+/// Why a bound account's runway reads 0: the pool's ceiling, or a window whose share stands at 1 or above.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FullState {
+    Ceiling,
+    Spent,
+}
+
 #[derive(Clone)]
 pub struct RouterHandle {
+    actions: broadcast::Sender<PinAction>,
     affinity: Arc<RwLock<AffinityMap>>,
     /// The reports the closed queue refused, one counter per kind at its position in `Report::KINDS`; the
     /// process's alone, zero at start.
@@ -1816,6 +1893,12 @@ impl RouterHandle {
     /// never waits on a receiver.
     pub fn subscribe_restarts(&self) -> broadcast::Receiver<WindowRestart> {
         self.restarts.subscribe()
+    }
+
+    /// The actions as the task announces them. A receiver that falls behind loses the oldest and is told so, and the
+    /// task never waits on a receiver.
+    pub fn subscribe_actions(&self) -> broadcast::Receiver<PinAction> {
+        self.actions.subscribe()
     }
 
     pub async fn select(&self, request: SelectRequest) -> Result<SelectAnswer, RouterGone> {
@@ -2309,6 +2392,7 @@ impl ConversationLookup for RouterHandle {
 }
 
 struct Task {
+    actions: broadcast::Sender<PinAction>,
     cancel: HashMap<String, CancellationToken>,
     clock: Clock,
     config: RouterConfig,
@@ -2424,10 +2508,12 @@ pub fn spawn(
     let (done_tx, done_rx) = oneshot::channel();
     let (events, _) = broadcast::channel(EVENTS);
     let (restarts, _) = broadcast::channel(RESTARTS);
+    let (actions, _) = broadcast::channel(ACTIONS);
     let reports = Arc::new(ReportSequence::default());
     let pending = Pending::default();
     let writer_status = Arc::new(WriterShared::default());
     let handle = RouterHandle {
+        actions: actions.clone(),
         affinity,
         dropped: Arc::default(),
         dropped_refusals: Arc::default(),
@@ -2493,6 +2579,7 @@ pub fn spawn(
     });
     let purge_held = config.hold_first_purge;
     let mut task = Task {
+        actions,
         cancel: HashMap::new(),
         clock,
         config,
@@ -3903,6 +3990,7 @@ impl Task {
                     mut record,
                     summary,
                     shed_round,
+                    landing,
                 } = decide(&mut self.state, &snapshot, &request, &mut rand::rng());
                 // A round that marked the request's own pin wrote that row ahead of the write that replaced it, so a
                 // release in the same selection reads the mark off the round's write: the row as it stood before the
@@ -4033,15 +4121,15 @@ impl Task {
                     }
                     _ => {}
                 }
+                // A failover's landing finds no row under the key, since the failover took it, and neither does a
+                // lapsed agent's return, whose record stands in for the row that the purge or a release at a client
+                // error took.
+                let stood_on = before
+                    .as_ref()
+                    .or(request.failed_over.as_ref().map(|failed| &failed.row))
+                    .map(Stood::Row)
+                    .or(lapsed.as_ref().map(Stood::Lapsed));
                 if selected {
-                    // A failover's landing finds no row under the key, since the failover took it, and neither does a
-                    // lapsed agent's return, whose record stands in for the row that the purge or a release at a client
-                    // error took.
-                    let stood_on = before
-                        .as_ref()
-                        .or(request.failed_over.as_ref().map(|failed| &failed.row))
-                        .map(Stood::Row)
-                        .or(lapsed.as_ref().map(Stood::Lapsed));
                     self.observe_landing(&pin_key, stood_on, &request);
                 }
                 record.outcome.pin_events = pin_events.iter().filter_map(pin_event_facts).collect();
@@ -4095,6 +4183,9 @@ impl Task {
                 });
                 for event in pin_events.into_iter().chain(mark).chain(round) {
                     self.emit(event);
+                }
+                if request.agent_id == MAIN_AGENT {
+                    self.pin_actions(&snapshot, &pin_key, stood_on, &request, &result, landing);
                 }
                 self.slow_down_edges(request.now);
                 if let Some((account_id, rewrite)) = booked {
@@ -5855,6 +5946,130 @@ impl Task {
         }
     }
 
+    /// Announces the actions of a selection of the main agent's request on the pin under `key`, in their order:
+    /// `pin_moved`, then `bind_ended` or `bound`, then `bound_account_full`. Each compares `stood_on`, the row or the
+    /// record the session stood on before the selection, with the row under the key after it. A row or a record that
+    /// only helper calls used is no landing of the conversation and holds no bind, so it counts as none.
+    fn pin_actions(
+        &mut self,
+        snapshot: &RegistrySnapshot,
+        key: &PinKey,
+        stood_on: Option<Stood<'_>>,
+        request: &SelectRequest,
+        result: &SelectResult,
+        landing: Option<LandingFigures>,
+    ) {
+        let Some(after) = self.state.pin(key) else {
+            return;
+        };
+        let stood = stood_on.filter(|stood| !stood.auxiliary_only());
+        let selection = match result {
+            SelectResult::Selected(selection) => Some(selection),
+            SelectResult::Exhausted(_) | SelectResult::Held(_) | SelectResult::Refused(_) => None,
+        };
+        let conversation = carries_conversation(request);
+        let now = request.now;
+        let mut kinds = Vec::new();
+        if let (Some(selection), Some(stood), Some(landing)) = (selection, stood, landing) {
+            // A helper call can move the conversation's pin, so the move off a row is recorded whichever request of the
+            // main agent made it. Only a conversation request returns from a lapsed agent's record.
+            if stood.account_id() != after.account_id
+                && (matches!(stood, Stood::Row(_)) || conversation)
+            {
+                kinds.push(PinActionKind::PinMoved {
+                    rule: selection.trace.moved.unwrap_or("expired"),
+                    account_id: after.account_id.clone(),
+                    // A cold cache costs the pin's own account the same write, so the move rewrote nothing of its own.
+                    rewrite_tokens: if stood.cold(now) {
+                        0
+                    } else {
+                        landing.rewrite_tokens
+                    },
+                    dropped_thinking_tokens: landing.dropped_thinking_tokens,
+                });
+            }
+        }
+        if conversation {
+            let before = stood.and_then(|stood| stood.bind());
+            match (before, after.bind.as_ref()) {
+                (_, Some(bind)) if before != Some(bind) => {
+                    let row = DisplayRow::Live(after.clone());
+                    let (own, moves) =
+                        session_runways(&self.state, snapshot, &row, now, request.fallback_ms);
+                    kinds.push(PinActionKind::Bound {
+                        bind: bind.clone(),
+                        own_ms: own.and_then(|own| own.runway_ms),
+                        best_move_ms: longest_runway(moves.iter().map(|read| read.runway_ms)),
+                    });
+                }
+                (Some(ended), None) => kinds.push(PinActionKind::BindEnded {
+                    class: ended.class,
+                    cause: ended.start.as_ref().map(|start| start.cause.kind),
+                }),
+                _ => {}
+            }
+        }
+        // The task reads the runway at the pin's own requests alone, so the mark holds the window and the reset of the
+        // reading that raised the action: a window that resets and fills again between two requests is never read
+        // above 0, and only its other reset tells the second fall from the first.
+        let mut mark = None;
+        if selection.is_some() && conversation {
+            let full = after
+                .bind
+                .as_ref()
+                .filter(|bind| bind.class == BindClass::Hold)
+                .and_then(|_| snapshot.key_pool(&after.key_id))
+                .and_then(|pool| {
+                    standing_runway(
+                        &self.state,
+                        snapshot,
+                        pool,
+                        &after.account_id,
+                        &after.model,
+                        now,
+                    )
+                });
+            mark = Some(match full {
+                Some((Some(0), Some(window))) => {
+                    let read = (window.window.clone(), window.reset_at);
+                    // A head and a poll of one window name its reset up to a second apart.
+                    let marked = self.state.full_mark(key).is_some_and(|(marked, reset)| {
+                        *marked == window.window
+                            && match (*reset, window.reset_at) {
+                                (Some(marked), Some(read)) => same_reset(marked, read),
+                                (marked, read) => marked == read,
+                            }
+                    });
+                    if !marked {
+                        kinds.push(PinActionKind::BoundAccountFull {
+                            window: window.window,
+                            state: if window.utilization >= 1.0 {
+                                FullState::Spent
+                            } else {
+                                FullState::Ceiling
+                            },
+                            reset_at: window.reset_at,
+                        });
+                    }
+                    Some(read)
+                }
+                _ => None,
+            });
+        }
+        if let Some(mark) = mark {
+            self.state.set_full_mark(key, mark);
+        }
+        for kind in kinds {
+            // A send with no receiver means nothing, as for `emit`.
+            let _ = self.actions.send(PinAction {
+                key_id: key.key_id.clone(),
+                session_id: key.session_id.clone(),
+                at: now,
+                kind,
+            });
+        }
+    }
+
     fn purge(&mut self) {
         let snapshot = self.snapshot();
         let now = (self.clock)();
@@ -6965,6 +7180,7 @@ mod tests {
     /// A handle over a mailbox whose receiver the test holds, built as `spawn` builds one.
     fn handle_over(tx: tokio::sync::mpsc::Sender<Command>) -> RouterHandle {
         RouterHandle {
+            actions: broadcast::channel(1).0,
             affinity: Arc::default(),
             dropped: Arc::default(),
             dropped_refusals: Arc::default(),

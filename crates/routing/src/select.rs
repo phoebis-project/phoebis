@@ -567,7 +567,7 @@ fn placed_auxiliary_only(request: &SelectRequest) -> bool {
 
 /// Whether the request carries its session's conversation: a class in `REFRESHING_CLASSES`, or no class. A token
 /// count and a probe never do, whatever class they name: both follow the pin.
-fn carries_conversation(request: &SelectRequest) -> bool {
+pub(crate) fn carries_conversation(request: &SelectRequest) -> bool {
     !(request.count || request.probe.is_some() || placed_auxiliary_only(request))
 }
 
@@ -1140,6 +1140,27 @@ fn bound_destination<'a>(
     destination
         .filter(|destination| *destination != pin.account_id)
         .filter(|destination| state.bound(snapshot, &pin.model, &pin.account_id, destination))
+}
+
+/// The thinking that a landing on `destination` drops of a source that stood on `account`, where the pair of `account`
+/// and `destination` reads bound for `model` as `bound_destination` reads it for a row: the sum that `sums` holds for
+/// `account`, or 0 where the selection sets the sums to zero (`zeroed`). `None` where the pair does not read bound.
+fn dropped_thinking(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    model: &str,
+    account: &str,
+    sums: &BTreeMap<String, ThinkingSum>,
+    zeroed: bool,
+    destination: &str,
+) -> Option<u64> {
+    (account != destination && state.bound(snapshot, model, account, destination)).then(|| {
+        if zeroed {
+            0
+        } else {
+            sums.get(account).map_or(0, |sum| sum.tokens)
+        }
+    })
 }
 
 /// Whether `request` can read a compaction mark: a request of the class `main` or `subagent` that is no probe and no
@@ -1843,6 +1864,19 @@ pub struct Decided {
     pub summary: DecisionSummary,
     /// The round this decision ran, for the task's `SheddingRound` event, or `None` when none ran.
     pub shed_round: Option<ShedRoundRecord>,
+    /// `None` where the selection lands no pin: a refusal, a hold and a renewal on the pin's own account.
+    pub landing: Option<LandingFigures>,
+}
+
+/// The figures of a landing as the selection priced them, which the action `pin_moved` carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LandingFigures {
+    /// The tokens of `rewrite_write` for the landing's `Figures` at the selected account.
+    pub rewrite_tokens: u64,
+    /// The thinking sum of the landing's source on its own account where the pair of that account and the selected one
+    /// reads bound, 0 where the selection sets the sums to zero, and `None` where the pair does not read bound and for
+    /// a landing with no source.
+    pub dropped_thinking_tokens: Option<u64>,
 }
 
 /// A shedding round a decision ran: the pin it ran on and that pin's account, which the round's event names, beside
@@ -1934,6 +1968,7 @@ pub fn decide(
             account.map(account_fact).into_iter().collect(),
         );
     }
+    let landing = rec.landing.take();
     let (record, summary, shed_round) = finish(
         rec,
         request,
@@ -1947,6 +1982,7 @@ pub fn decide(
         record,
         summary,
         shed_round,
+        landing,
     }
 }
 
@@ -2017,6 +2053,8 @@ struct Recorder {
     /// The reason of the placement the bind of a lapsed pin, the fallback credit or the judged turn directed ahead of
     /// the strategy, for the summary's pick.
     directed: Option<&'static str>,
+    /// The figures of the landing a placement or a move priced, for `Decided::landing`.
+    landing: Option<LandingFigures>,
 }
 
 /// The pin a renewal kept, as the summary's renewal fact reads it: whether it was cold on this request, the cause
@@ -3034,6 +3072,58 @@ fn run(
         }
     };
     let cohort_hold = cohort_hold(&request.holds);
+    // Read ahead of step 7, which takes the row that the placement replaces off the state.
+    let ctx = ReadContext::new(state, snapshot, &affinity);
+    let write = rewrite_write(ctx, request, figures, Some(&chosen.account_id), request.now);
+    let dropped = |model: &str, account: &str, sums: &BTreeMap<String, ThinkingSum>, zeroed| {
+        dropped_thinking(
+            state,
+            snapshot,
+            model,
+            account,
+            sums,
+            zeroed,
+            &chosen.account_id,
+        )
+    };
+    let dropped_thinking_tokens = match figures {
+        Figures::Pin(row) => dropped(
+            &row.model,
+            &row.account_id,
+            &row.thinking_sums,
+            zeroes_sums(Some(row), request),
+        ),
+        Figures::FailedOver(failed_over) => dropped(
+            &failed_over.row.model,
+            &failed_over.row.account_id,
+            &failed_over.row.thinking_sums,
+            zeroes_sums(Some(&failed_over.row), request),
+        ),
+        Figures::Lapsed(kept, _) => dropped(
+            &kept.model,
+            &kept.account_id,
+            &kept.thinking_sums,
+            zeroes_lapsed_sums(kept, request),
+        ),
+        // The row the placement replaces, as step 7 reads it.
+        Figures::Replaced(_) => pin
+            .as_ref()
+            .map(|(row, _)| row)
+            .or(expired.as_ref().and_then(|key| state.pin(key)))
+            .and_then(|row| {
+                dropped(
+                    &row.model,
+                    &row.account_id,
+                    &row.thinking_sums,
+                    zeroes_sums(Some(row), request),
+                )
+            }),
+        Figures::Fresh(_) => None,
+    };
+    rec.landing = Some(LandingFigures {
+        rewrite_tokens: write.write_5m + write.write_1h,
+        dropped_thinking_tokens,
+    });
 
     // A move or a fresh placement releases the request's previous booking first, so a failover's booking replaces it
     // on a priced destination and the source's leaves even where the destination books nothing, else the source
@@ -9937,6 +10027,7 @@ fn finish(
         hold_plan,
         direction: _,
         directed,
+        landing: _,
     } = rec;
     let settings = pool.map(settings_of);
     let pin = pin.map(|pin| PinFacts { released, ..pin });
