@@ -2134,11 +2134,10 @@ impl RoutingState {
     /// A fresh pin under a key another pin held (a release that lands the session elsewhere) takes the old one off
     /// its account with its mark and starts unrenewed. A renewal keeps the epoch and the renewal. Either way the row
     /// carries the mark and the auxiliary-only flag as the caller stamped them. A fresh pin on another account than the
-    /// row it replaces clears the slow-down deadline standing on the key's pace, the slow-down totals of the pin and the
-    /// mark of the last `bound_account_full`, which read the account left, and keeps the cycle and the last dispatch: the
-    /// hold was sized for the source's window, and the new account's own factor decides the next one. A fresh pin with
-    /// no row to replace counts as such a landing, since a move and a failover take the row off the source before they
-    /// write.
+    /// row it replaces clears the slow-down deadline standing on the key's pace and the slow-down totals of the pin,
+    /// which read the account left, and keeps the cycle and the last dispatch: the hold was sized for the source's
+    /// window, and the new account's own factor decides the next one. A fresh pin with no row to replace counts as such
+    /// a landing, since a move and a failover take the row off the source before they write.
     pub(crate) fn put_pin(&mut self, mut pin: PinRow) {
         pin.model = self.canonical(&pin.model).to_string();
         let key = pin.key();
@@ -2153,7 +2152,6 @@ impl RoutingState {
                     memory.renewed = false;
                     memory.observation = None;
                     if landed {
-                        memory.full = None;
                         memory.slow_down = None;
                     }
                 }
