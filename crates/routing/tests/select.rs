@@ -3442,6 +3442,45 @@ fn a_bind_with_no_start_takes_the_start_of_the_next_request() {
 }
 
 #[test]
+fn a_moved_pin_keeps_the_bind_of_the_row_it_replaces() {
+    let s = snapshot(a_first());
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    let search = |message_index: u32| BindCause {
+        kind: BindCauseKind::WebSearch,
+        block_type: Some("web_search_tool_result".into()),
+        message_index: Some(message_index),
+    };
+    let placing = bound_turn(&s, "r-1", Portability::Release, Some(&search(1)), 1_000);
+    assert_eq!(picked(&select(&mut st, &s, &placing, &mut rng()).0), "a");
+    // a cools until the pin's idle expiry, so the next request of the release class leaves the pin's account.
+    st.record_cooldown(cooled(
+        "a",
+        "account",
+        1_000 + HOUR,
+        "seven_day",
+        "rate_limit",
+    ));
+    let moving = bound_turn(&s, "r-2", Portability::Release, Some(&search(3)), 2_000);
+    assert_ne!(
+        picked(&decide(&mut st, &s, &moving, &mut rng()).result),
+        "a",
+        "the request moves the pin"
+    );
+    assert_eq!(
+        pinned(&st, "s1").bind,
+        Some(PinBind {
+            class: BindClass::Release,
+            start: Some(BindStart {
+                cause: search(1),
+                since: 1_000,
+                request_id: "r-1".into(),
+            }),
+        }),
+        "the moved row keeps the bind that the first request started"
+    );
+}
+
+#[test]
 fn a_portable_auxiliary_request_leaves_a_bound_pin_whose_account_left_the_pool() {
     let s = snapshot(Pool::default());
     let pin = bound_pin("s-left-bound", "a", T);
