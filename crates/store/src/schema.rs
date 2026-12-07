@@ -466,8 +466,9 @@ const V15: &str = "ALTER TABLE accounts ADD COLUMN state_detail TEXT;";
 /// of the class `hold` with no start, since the flag kept no class and `hold` is the stronger of the two, and the pin's
 /// next conversation request that is not portable gives it a start. The record also keeps when the pin's cache went
 /// cold and whether only requests that carry no conversation used the pin. SQLite adds no column that is not null
-/// without a default, so `cold_at` takes the record's last use, the nearest instant an earlier build kept, and a record
-/// of an earlier build reads `auxiliary_only` as clear, since that build kept no such fact of the pin.
+/// without a default, so `cold_at` is added at 0 and the step then sets it to the record's last use, the nearest
+/// instant an earlier build kept. A record of an earlier build reads `auxiliary_only` as clear, since that build kept
+/// no such fact of the pin.
 const V16: &str = r#"
 ALTER TABLE pins ADD COLUMN bind_class TEXT;
 ALTER TABLE pins ADD COLUMN bind_cause TEXT;
