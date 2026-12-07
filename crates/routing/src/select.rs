@@ -7488,7 +7488,7 @@ fn left_out_as(
     // A pin whose session holds account state stays on its account until a portable turn of the conversation, or until
     // a request bound by web search results or advisor results alone leaves it because its account cannot serve in
     // time, so no round plans its move. The request's own pin is free behind this selection: a request that follows a
-    // bound pin runs no round, so its own row carries no flag, or the request is the portable turn that clears it or a
+    // bound pin runs no round, so its own row carries no bind, or the request is the portable turn that clears it or a
     // request that leaves the pin itself.
     (!is_current && pin.account_bound()).then_some(RoundSkip::AccountBound)
 }
@@ -8294,10 +8294,11 @@ fn fast_credits_row<'a>(
 /// Either verdict ends the pin's auxiliary-only state for a request that carries the conversation, and a cold helper
 /// call leaves it. A request that carries no chain has no hashes to stamp, so the pin keeps
 /// the last conversation it was judged against; its lane is stamped all the same, or a chainless body on a new
-/// lane would leave the pin cold for good. A request that carries the conversation stamps whether its body holds
-/// account state, and a count, a probe and an auxiliary call leave the flag. `previous_landing` is the account step 1
-/// read the session's previous request landed on, which the selection names as `left` where it is another account
-/// than the pin's: a return to the pin after a turn elsewhere refers to a message the pin's account cannot find.
+/// lane would leave the pin cold for good. A request that carries the conversation writes the bind through
+/// `stated_bind`, which keeps the start of a bind of the request's own class, and a count, a probe and an auxiliary
+/// call leave the bind. `previous_landing` is the account step 1 read the session's previous request landed on, which
+/// the selection names as `left` where it is another account than the pin's: a return to the pin after a turn
+/// elsewhere refers to a message the pin's account cannot find.
 #[allow(clippy::too_many_arguments)]
 fn renew(
     state: &mut RoutingState,
