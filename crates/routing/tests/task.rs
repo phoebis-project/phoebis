@@ -22266,7 +22266,7 @@ mod session_standing {
 
 mod actions {
     use super::*;
-    use phoebis_routing::{FullState, PinAction, PinActionKind};
+    use phoebis_routing::{DisplayRow, FullState, PinAction, PinActionKind, SLOW_DOWN_WAIT_MS};
     use tokio::sync::broadcast::Receiver;
 
     /// The actions the receiver holds. The task sends a selection's actions ahead of its answer, so they stand in the
@@ -22897,5 +22897,434 @@ mod actions {
             .await
             .unwrap();
         assert_eq!(fulls(&kinds(&mut actions)), []);
+    }
+
+    /// The 5-hour reset of `a` in the reset cases, inside the pool's retry bound of 60 s.
+    const RESET: i64 = AT + 30_000;
+
+    /// The main agent's pins of `s1` and `s2` on `a`, the pool's one account, whose 5-hour window is spent at `AT` and
+    /// resets at `RESET`.
+    async fn spent_until_reset(now: &Arc<AtomicI64>) -> RouterHandle {
+        let store = shedding_store(&["a"]);
+        write(
+            &store,
+            &[
+                stored_pin(&store, "s1", "a", 1, 0.0),
+                stored_pin(&store, "s2", "a", 2, 0.0),
+            ],
+            &[],
+        );
+        let handle = spawn(store, clock(now), RouterConfig::default()).unwrap();
+        handle.report(five_hour(1.0, Some(RESET), AT)).await;
+        handle.samples().await.unwrap();
+        handle
+    }
+
+    /// The `hold_until` of `session`'s display pin at the task's clock, which has to be a live pin.
+    async fn hold_until(handle: &RouterHandle, session: &str) -> Option<i64> {
+        let generation = handle.snapshot().key("k").unwrap().created_at;
+        let display = handle
+            .session_standing("k", generation, session)
+            .await
+            .unwrap()
+            .display
+            .expect("the session's display pin");
+        assert!(matches!(display.row, DisplayRow::Live(_)), "{display:?}");
+        display.hold_until
+    }
+
+    /// The hold that the selection of `request` answers.
+    async fn held(handle: &RouterHandle, request: SelectRequest) -> HoldFacts {
+        match handle.select(request).await.unwrap().result {
+            SelectResult::Held(hold) => hold,
+            other => panic!("the request waits: {other:?}"),
+        }
+    }
+
+    fn reset_started() -> PinActionKind {
+        PinActionKind::HoldStarted {
+            reason: HoldReason::Reset,
+            window: FIVE_HOUR.into(),
+            until: Some(RESET),
+        }
+    }
+
+    /// The end at `to` of a reset hold that stood at `AT`.
+    fn reset_ended(requests: u64, waited_ms: i64, to: i64) -> PinActionKind {
+        PinActionKind::HoldEnded {
+            reason: HoldReason::Reset,
+            window: FIVE_HOUR.into(),
+            requests,
+            waited_ms,
+            from: AT,
+            to,
+        }
+    }
+
+    /// `request` selected again at once, as the relay selects where it skips the reset wait on `a`: no entry for the
+    /// hold, and `a` passed over.
+    fn skipped(request: SelectRequest, at: i64) -> SelectRequest {
+        SelectRequest {
+            seq: request.seq + 1,
+            now: at,
+            attempted: vec!["a".into()],
+            held_out: true,
+            ..request
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reset_wait_records_its_start_and_its_end() {
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spent_until_reset(&now).await;
+        let mut actions = handle.subscribe_actions();
+        let first = turn(&handle, "s1", "r-1", AT, Portability::Portable, None);
+        let hold = held(&handle, first.clone()).await;
+        assert_eq!((hold.reason, hold.until), (HoldReason::Reset, Some(RESET)));
+        assert_eq!(kinds(&mut actions), [reset_started()]);
+        assert_eq!(hold_until(&handle, "s1").await, Some(RESET));
+        // A wait that ended ahead of the reset, which the relay measured at 4.2 s, apart from the 5 s on the task's
+        // clock between the two selections.
+        let after = AT + 5_000;
+        now.store(after, Ordering::SeqCst);
+        handle
+            .select(SelectRequest {
+                seq: 2,
+                now: after,
+                holds: vec![HoldFacts {
+                    held_ms: 4_200,
+                    ..hold
+                }],
+                ..first
+            })
+            .await
+            .unwrap();
+        assert_eq!(kinds(&mut actions), [reset_ended(1, 4_200, after)]);
+        assert_eq!(hold_until(&handle, "s1").await, None);
+    }
+
+    #[tokio::test]
+    async fn a_reset_wait_that_the_relay_skips_ends_with_no_request() {
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spent_until_reset(&now).await;
+        let mut actions = handle.subscribe_actions();
+        let first = turn(&handle, "s1", "r-1", AT, Portability::Portable, None);
+        held(&handle, first.clone()).await;
+        let after = AT + 500;
+        now.store(after, Ordering::SeqCst);
+        handle.select(skipped(first, after)).await.unwrap();
+        assert_eq!(
+            kinds(&mut actions),
+            [reset_started(), reset_ended(0, 0, after)]
+        );
+        assert_eq!(hold_until(&handle, "s1").await, None);
+
+        // A request that waited 2 s for the slow-down before its selection stood the reset hold.
+        let slowed = HoldFacts {
+            account_id: "a".into(),
+            cohort: None,
+            held_ms: 2_000,
+            attempt: 1,
+            seq: 1,
+            ran_out: false,
+            reason: HoldReason::SlowDown,
+            until: Some(AT),
+            waits_for: None,
+            pin_ended: false,
+        };
+        let second = SelectRequest {
+            seq: 2,
+            holds: vec![slowed],
+            ..turn(&handle, "s2", "r-2", AT, Portability::Portable, None)
+        };
+        held(&handle, second.clone()).await;
+        handle.select(skipped(second, after)).await.unwrap();
+        assert_eq!(
+            kinds(&mut actions),
+            [reset_started(), reset_ended(0, 0, after)]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_reset_wait_ends_at_its_instant() {
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spent_until_reset(&now).await;
+        held(
+            &handle,
+            turn(&handle, "s1", "r-1", AT, Portability::Portable, None),
+        )
+        .await;
+        now.store(RESET + 1, Ordering::SeqCst);
+        assert_eq!(hold_until(&handle, "s1").await, None);
+    }
+
+    /// Pool `p` over the tiered `accounts`, slowing its pins with a stretch threshold of half an hour, a burn average of
+    /// `SLOWED_AVERAGE_MS` and holds capped at `cap_seconds`, with no purge tick. Each of `pins`, a session and an agent,
+    /// holds a pin on `a` burning ten input tokens a second, and `a`'s 5-hour window reads `five_hour` at `AT` with its
+    /// reset at `SLOWED_RESET`.
+    async fn slowing(
+        now: &Arc<AtomicI64>,
+        accounts: &[&str],
+        cap_seconds: u32,
+        pins: &[(&str, &str)],
+        five_hour: f64,
+    ) -> RouterHandle {
+        let store = shedding_store(accounts);
+        let mut pool = store.pool("p").unwrap().unwrap();
+        pool.slow_down.slow_down = true;
+        pool.slow_down.slow_down_stretch_seconds = 1800;
+        pool.slow_down.slow_down_hold_seconds = cap_seconds;
+        pool.shedding.burn_average_seconds = (SLOWED_AVERAGE_MS / 1_000) as u64;
+        store.update_pool(&pool, pool.updated_at, "test").unwrap();
+        for account in accounts {
+            with_tier(&store, account);
+        }
+        let rows: Vec<PinRow> = pins
+            .iter()
+            .zip(1..)
+            .map(|((session, agent), epoch)| PinRow {
+                agent_id: agent.to_string(),
+                ..stored_pin(&store, session, "a", epoch, 10.0)
+            })
+            .collect();
+        write(&store, &rows, &[]);
+        let handle = spawn(
+            store,
+            clock(now),
+            RouterConfig {
+                hold_first_purge: true,
+                ..priced_config()
+            },
+        )
+        .unwrap();
+        handle
+            .report(observed(
+                "a",
+                sample_with(AT, FIVE_HOUR, five_hour, Some(SLOWED_RESET)),
+            ))
+            .await;
+        handle.samples().await.unwrap();
+        handle
+    }
+
+    /// Selects `session`'s request `request_id` of the main agent at `at`, the task's clock set there, and answers the
+    /// result.
+    async fn select_at(
+        handle: &RouterHandle,
+        now: &AtomicI64,
+        session: &str,
+        request_id: &str,
+        at: i64,
+    ) -> SelectResult {
+        now.store(at, Ordering::SeqCst);
+        handle
+            .select(turn(
+                handle,
+                session,
+                request_id,
+                at,
+                Portability::Portable,
+                None,
+            ))
+            .await
+            .unwrap()
+            .result
+    }
+
+    /// Reads `a`'s 5-hour window at 0.1 at `at`, where its factor returns to 1, selects `session` there and again once
+    /// the factor has read 1 for the wait, so the second selection drains the span's end.
+    async fn end_span(handle: &RouterHandle, now: &AtomicI64, session: &str, at: i64) {
+        now.store(at, Ordering::SeqCst);
+        handle
+            .report(observed(
+                "a",
+                sample_with(at, FIVE_HOUR, 0.1, Some(SLOWED_RESET)),
+            ))
+            .await;
+        handle.samples().await.unwrap();
+        select_at(handle, now, session, "r-clear", at).await;
+        select_at(handle, now, session, "r-drain", at + SLOW_DOWN_WAIT_MS).await;
+    }
+
+    /// The session and the kind of each action that the receiver holds.
+    fn by_session(actions: &mut Receiver<PinAction>) -> Vec<(String, PinActionKind)> {
+        taken(actions)
+            .into_iter()
+            .map(|action| (action.session_id, action.kind))
+            .collect()
+    }
+
+    fn slow_down_started(session: &str) -> (String, PinActionKind) {
+        (
+            session.into(),
+            PinActionKind::HoldStarted {
+                reason: HoldReason::SlowDown,
+                window: FIVE_HOUR.into(),
+                until: None,
+            },
+        )
+    }
+
+    fn slow_down_ended(
+        session: &str,
+        requests: u64,
+        waited_ms: i64,
+        from: i64,
+        to: i64,
+    ) -> (String, PinActionKind) {
+        (
+            session.into(),
+            PinActionKind::HoldEnded {
+                reason: HoldReason::SlowDown,
+                window: FIVE_HOUR.into(),
+                requests,
+                waited_ms,
+                from,
+                to,
+            },
+        )
+    }
+
+    /// The helper call of `session` one burn average before `AT`, whose read opens the span on `a` and puts the ramp at 1
+    /// for the turns at `AT` and after.
+    async fn open_span(handle: &RouterHandle, now: &AtomicI64, session: &str) {
+        let stamped = AT - SLOWED_AVERAGE_MS;
+        now.store(stamped, Ordering::SeqCst);
+        handle
+            .select(SelectRequest {
+                request_class: Some("quota".into()),
+                ..turn(handle, session, "r-0", stamped, Portability::Portable, None)
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_slow_down_span_counts_the_pins_own_holds() {
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = slowing(
+            &now,
+            &["a"],
+            2,
+            &[("s1", "main"), ("s1", "sub"), ("s2", "main")],
+            0.9,
+        )
+        .await;
+        let mut actions = handle.subscribe_actions();
+        open_span(&handle, &now, "s1").await;
+        assert_eq!(
+            by_session(&mut actions),
+            [slow_down_started("s1"), slow_down_started("s2")]
+        );
+        // Each session's first turn starts its pace, and its second, 30 s on, gives it a cycle that wants more than the
+        // cap of 2 s. s1's third turn arrives a second before its deadline and rejoins it.
+        for session in ["s1", "s2"] {
+            select_at(&handle, &now, session, "r-1", AT).await;
+        }
+        let t2 = AT + 30_000;
+        for session in ["s1", "s2"] {
+            let held = select_at(&handle, &now, session, "r-2", t2).await;
+            assert!(
+                matches!(&held, SelectResult::Held(hold) if hold.until == Some(t2 + 2_000)),
+                "{held:?}"
+            );
+        }
+        let rejoined = select_at(&handle, &now, "s1", "r-3", t2 + 1_000).await;
+        assert!(
+            matches!(&rejoined, SelectResult::Held(hold) if hold.until == Some(t2 + 2_000)),
+            "{rejoined:?}"
+        );
+        let cleared = t2 + 60_000;
+        end_span(&handle, &now, "s1", cleared).await;
+        let stamped = AT - SLOWED_AVERAGE_MS;
+        assert_eq!(
+            by_session(&mut actions),
+            [
+                slow_down_ended("s1", 2, 3_000, stamped, cleared),
+                slow_down_ended("s2", 1, 2_000, stamped, cleared),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_selection_that_opens_the_span_keeps_its_own_hold() {
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = slowing(&now, &["a"], 1, &[("s1", "main")], 0.1).await;
+        let mut actions = handle.subscribe_actions();
+        select_at(&handle, &now, "s1", "r-1", AT).await;
+        select_at(&handle, &now, "s1", "r-2", AT + 30_000).await;
+        // Past the pool's 5-hour ceiling of 0.95 the factor reads 0 and the ramp 1 at once, so the read that opens the
+        // span holds the pin, which has its cycle, for the cap of 1 s.
+        let opened = AT + 60_000;
+        now.store(opened, Ordering::SeqCst);
+        handle
+            .report(observed(
+                "a",
+                sample_with(opened, FIVE_HOUR, 0.96, Some(SLOWED_RESET)),
+            ))
+            .await;
+        handle.samples().await.unwrap();
+        let held = select_at(&handle, &now, "s1", "r-3", opened).await;
+        assert!(
+            matches!(&held, SelectResult::Held(hold) if hold.until == Some(opened + 1_000)),
+            "{held:?}"
+        );
+        let cleared = opened + 60_000;
+        end_span(&handle, &now, "s1", cleared).await;
+        assert_eq!(
+            by_session(&mut actions),
+            [
+                slow_down_started("s1"),
+                slow_down_ended("s1", 1, 1_000, opened, cleared),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pin_that_leaves_a_slowed_account_ends_its_period() {
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = slowing(&now, &["a", "b"], 1, &[("s1", "main")], 0.9).await;
+        handle.report(windows("b", 0.1, 0.1, AT)).await;
+        handle.samples().await.unwrap();
+        let mut actions = handle.subscribe_actions();
+        let mut events = handle.subscribe_events();
+        open_span(&handle, &now, "s1").await;
+        select_at(&handle, &now, "s1", "r-1", AT).await;
+        let t2 = AT + 30_000;
+        let held = select_at(&handle, &now, "s1", "r-2", t2).await;
+        assert!(
+            matches!(&held, SelectResult::Held(hold) if hold.until == Some(t2 + 1_000)),
+            "{held:?}"
+        );
+        assert_eq!(by_session(&mut actions), [slow_down_started("s1")]);
+        // `a` spends its 5-hour window with no reset to wait for, and `b` holds allowance.
+        let moved = t2 + 10_000;
+        now.store(moved, Ordering::SeqCst);
+        a_spent(&handle, moved).await;
+        select_at(&handle, &now, "s1", "r-3", moved).await;
+        let kinds = kinds(&mut actions);
+        assert!(
+            matches!(moves(&kinds).as_slice(), [("spent", "b", ..)]),
+            "{kinds:?}"
+        );
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|kind| matches!(kind, PinActionKind::HoldEnded { .. }))
+                .collect::<Vec<_>>(),
+            [&slow_down_ended("s1", 1, 1_000, AT - SLOWED_AVERAGE_MS, moved).1]
+        );
+        // A clean poll that names no 5-hour window ends `a`'s span, on which s1 holds no pin now.
+        drained(&mut events).await;
+        handle.report(polled(moved + 1_000, &[SEVEN_DAY])).await;
+        handle.samples().await.unwrap();
+        assert!(
+            drained(&mut events).await.iter().any(|event| matches!(
+                event,
+                phoebis_routing::RouterEvent::SlowDownEnded { account_id, .. } if account_id == "a"
+            )),
+            "the span on a ended"
+        );
+        assert_eq!(by_session(&mut actions), []);
     }
 }

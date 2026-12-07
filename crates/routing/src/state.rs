@@ -1741,6 +1741,44 @@ struct PinMemory {
     /// The binding window and the reset of the reading that raised the pin's last `bound_account_full`, `None` since the
     /// pin's own runway last read above 0.
     full: Option<(String, Option<i64>)>,
+    /// The reset hold that a request of the pin's conversation waits through, until that request's next selection or
+    /// another reset hold of the pin.
+    reset_hold: Option<ResetHold>,
+    /// The pin's slow-down holds in one span of its account.
+    slow_down: Option<SlowDownTotals>,
+}
+
+/// A reset hold that stands on a pin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResetHold {
+    pub request_id: String,
+    /// The instant of the selection that answered the hold.
+    pub since: i64,
+    pub until: i64,
+    /// The spent window whose reset the request waits for.
+    pub window: String,
+    /// The count of the holds that the request carried at that selection. The relay appends the wait that it measured
+    /// for this hold at that index, so the entry there is the hold's own and the newest entry need not be.
+    pub holds: usize,
+}
+
+/// The slow-down holds answered for a pin in one span of its account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SlowDownTotals {
+    /// The `slowed_since` of the span that the totals count.
+    pub since: i64,
+    pub requests: u64,
+    pub held_ms: i64,
+}
+
+impl SlowDownTotals {
+    fn none(since: i64) -> Self {
+        SlowDownTotals {
+            since,
+            requests: 0,
+            held_ms: 0,
+        }
+    }
 }
 
 /// The pin a client turn's stream end renewed, with the account and incarnation it ran on then, which a later move
@@ -2096,10 +2134,11 @@ impl RoutingState {
     /// A fresh pin under a key another pin held (a release that lands the session elsewhere) takes the old one off
     /// its account with its mark and starts unrenewed. A renewal keeps the epoch and the renewal. Either way the row
     /// carries the mark and the auxiliary-only flag as the caller stamped them. A fresh pin on another account than the
-    /// row it replaces clears the slow-down deadline standing on the key's pace and the mark of the last
-    /// `bound_account_full`, which read the account left, and keeps the cycle and the last dispatch: the hold was sized
-    /// for the source's window, and the new account's own factor decides the next one. A fresh pin with no row to
-    /// replace counts as such a landing, since a move and a failover take the row off the source before they write.
+    /// row it replaces clears the slow-down deadline standing on the key's pace, the slow-down totals of the pin and the
+    /// mark of the last `bound_account_full`, which read the account left, and keeps the cycle and the last dispatch: the
+    /// hold was sized for the source's window, and the new account's own factor decides the next one. A fresh pin with
+    /// no row to replace counts as such a landing, since a move and a failover take the row off the source before they
+    /// write.
     pub(crate) fn put_pin(&mut self, mut pin: PinRow) {
         pin.model = self.canonical(&pin.model).to_string();
         let key = pin.key();
@@ -2115,6 +2154,7 @@ impl RoutingState {
                     memory.observation = None;
                     if landed {
                         memory.full = None;
+                        memory.slow_down = None;
                     }
                 }
                 landed
@@ -2292,6 +2332,60 @@ impl RoutingState {
                 }
             }
         }
+    }
+
+    /// The reset hold that stands on the pin under `key`.
+    pub(crate) fn reset_hold(&self, key: &PinKey) -> Option<&ResetHold> {
+        self.pin_memory
+            .get(key)
+            .and_then(|memory| memory.reset_hold.as_ref())
+    }
+
+    /// Stands `hold` on the pin under `key` in place of the one that stood.
+    pub(crate) fn stand_reset_hold(&mut self, key: &PinKey, hold: ResetHold) {
+        self.pin_memory.entry(key.clone()).or_default().reset_hold = Some(hold);
+    }
+
+    /// Takes the reset hold off the pin under `key` where it stands for `request_id`.
+    pub(crate) fn take_reset_hold(&mut self, key: &PinKey, request_id: &str) -> Option<ResetHold> {
+        self.pin_memory
+            .get_mut(key)?
+            .reset_hold
+            .take_if(|hold| hold.request_id == request_id)
+    }
+
+    /// Counts a slow-down hold of `held_ms` on the pin under `key` into the totals of the span that opened at `since`.
+    /// Totals of another span leave.
+    pub(crate) fn count_slow_down_hold(&mut self, key: &PinKey, since: i64, held_ms: i64) {
+        let memory = self.pin_memory.entry(key.clone()).or_default();
+        let totals = memory
+            .slow_down
+            .filter(|totals| totals.since == since)
+            .unwrap_or(SlowDownTotals::none(since));
+        memory.slow_down = Some(SlowDownTotals {
+            requests: totals.requests + 1,
+            held_ms: totals.held_ms.saturating_add(held_ms),
+            ..totals
+        });
+    }
+
+    /// The slow-down totals of the pin under `key` in the span that opened at `since`, with no request where the totals
+    /// count another span.
+    pub(crate) fn slow_down_totals(&self, key: &PinKey, since: i64) -> SlowDownTotals {
+        self.pin_memory
+            .get(key)
+            .and_then(|memory| memory.slow_down)
+            .filter(|totals| totals.since == since)
+            .unwrap_or(SlowDownTotals::none(since))
+    }
+
+    /// Takes the slow-down totals of the span that opened at `since` off the pin under `key`, as `slow_down_totals`
+    /// reads them. Totals of another span stay.
+    pub(crate) fn take_slow_down_totals(&mut self, key: &PinKey, since: i64) -> SlowDownTotals {
+        self.pin_memory
+            .get_mut(key)
+            .and_then(|memory| memory.slow_down.take_if(|totals| totals.since == since))
+            .unwrap_or(SlowDownTotals::none(since))
     }
 
     /// The next index into `cohort` for a pool's tier under round robin. The key carries the cohort because

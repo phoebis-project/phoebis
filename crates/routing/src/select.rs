@@ -32,9 +32,9 @@ use crate::state::{
     keeps_off, load_shedding, mark_holds, plan_windows, reservation_shedding,
     return_to_plan_dwell_ms, round_in_dwell, shed_cap, shed_dwell_ms, slow_down, slow_down_hold_ms,
     slow_down_stretch_ms, standing_mark, warm, within_ttl, BandSegment, BurnUnit, MemberSpend,
-    PinPace, PinRef, PinUsage, Reservation, RoutingState, StateWrite, Tier, WindowReading,
-    FAST_INPUT, FAST_OUTPUT, FIVE_HOUR, HOUR_MS, IN_FLIGHT_RECLAIM_MS, LAPSED_AGENT_MS, SEVEN_DAY,
-    SEVEN_DAY_FABLE, WEEK_MS,
+    PinPace, PinRef, PinUsage, Reservation, ResetHold, RoutingState, StateWrite, Tier,
+    WindowReading, FAST_INPUT, FAST_OUTPUT, FIVE_HOUR, HOUR_MS, IN_FLIGHT_RECLAIM_MS,
+    LAPSED_AGENT_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WEEK_MS,
 };
 use crate::windows::{model_week, window_for, window_length_ms, MODEL_WINDOWS};
 use crate::{paid_source, term, Candidate, KeyRefusal, RegistrySnapshot, ResolveError};
@@ -2601,8 +2601,24 @@ fn run(
             // A spent window about to reset holds the request on its own account: the hold books and writes
             // nothing, the relay waits to the later of the reset and the cooldown's end and selects again, and the
             // pin renews in place then.
-            if let MoveVerdict::Wait { until } = moved {
+            if let MoveVerdict::Wait {
+                until,
+                window: spent,
+            } = moved
+            {
                 state.pace_held_until(&current_key, until);
+                if carries_conversation(request) {
+                    state.stand_reset_hold(
+                        &current_key,
+                        ResetHold {
+                            request_id: request.request_id.clone(),
+                            since: request.now,
+                            until,
+                            window: spent.to_string(),
+                            holds: request.holds.len(),
+                        },
+                    );
+                }
                 let hold = hold_facts(
                     request,
                     &current.account_id,
@@ -5096,12 +5112,12 @@ fn allowance_known(
 }
 
 /// What step 4's rules answered: the pin stays, moves to one of a set under a reason with the fit reads the strategy's
-/// tie is broken by, or waits in place until its spent window has reset and its account's cooldown has ended. The
+/// tie is broken by, or waits in place until its spent `window` has reset and its account's cooldown has ended. The
 /// reset, the window and the wait are the spent line's facts, written where the rule reads them.
 enum MoveVerdict<'a> {
     Stay,
     Move(MigrateReason, Vec<&'a Candidate>, Vec<(String, FitRead)>),
-    Wait { until: i64 },
+    Wait { until: i64, window: &'a str },
 }
 
 /// What a rule's gate answered: the destination set of the first non-empty order, the fit reads whose runway breaks
@@ -5307,7 +5323,7 @@ fn move_of<'a>(
     current: &PinRow,
     key: &PinKey,
     eligible: &[&'a Candidate],
-    window: &str,
+    window: &'a str,
     cold: bool,
     fast: bool,
     slowed: Option<&SlowDownRead>,
@@ -5420,7 +5436,10 @@ fn move_of<'a>(
                 ],
             );
             not_run_after(rec, MigrateReason::Spent, &slow_down_facts);
-            return MoveVerdict::Wait { until };
+            return MoveVerdict::Wait {
+                until,
+                window: spent_window,
+            };
         }
         let gate = spent_gate(ctx, pool, request, current, eligible, window, rec);
         let facts = vec![Fact::bool("holds_allowance", false)];
@@ -6085,7 +6104,8 @@ fn rewrite_answer(
 /// span counts the wait once. The exception is a 5-hour reset passed since the deadline stood: the read of step 3 or
 /// step 4 that replaces the old window's entry, or the purge tick that removed it first, has dropped the deadline, so
 /// the request is read afresh. Otherwise the pin waits its part of the read's plan while the read slows the account,
-/// the deadline standing on the pin for the requests that follow.
+/// the deadline standing on the pin for the requests that follow. Each hold answered while the entry in force on the
+/// account holds an open span counts into the pin's totals of that span.
 fn slow_down_answer(
     state: &mut RoutingState,
     snapshot: &RegistrySnapshot,
@@ -6115,6 +6135,14 @@ fn slow_down_answer(
             plan
         }
     };
+    // A request that rejoins the deadline waits on its own, so the pin's totals count it as a request, while the
+    // account's span counts it with the hold it rejoined.
+    if let Some(since) = state
+        .slow_down_in_force(pool, &current.account_id, request.now)
+        .and_then(|entry| entry.slowed_since)
+    {
+        state.count_slow_down_hold(key, since, plan.hold_ms);
+    }
     if let Some(pin) = rec.pin.as_mut() {
         pin.slow_down_until = Some(plan.until);
     }

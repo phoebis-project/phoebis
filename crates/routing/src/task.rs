@@ -32,9 +32,9 @@ use crate::select::{
     mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of, runway, slow_down_ramp,
     spend_spent, spent_plan_windows, standing_eligible, standing_move_read, standing_request,
     standing_spent_move, zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, Figures,
-    FitRead, FitWord, Holder, Judge, Judged, JudgedCharge, LandingFigures, MoveRead, Obstacle,
-    Projection, ProjectionMemo, ReadContext, Refusal, SelectRequest, SelectResult, MAIN_AGENT,
-    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
+    FitRead, FitWord, HoldReason, Holder, Judge, Judged, JudgedCharge, LandingFigures, MoveRead,
+    Obstacle, Projection, ProjectionMemo, ReadContext, Refusal, SelectRequest, SelectResult,
+    MAIN_AGENT, RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
     all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling,
@@ -42,9 +42,9 @@ use crate::state::{
     mark_holds, oldest_kept_hour, plan_windows, round_in_dwell, shed_dwell_ms, slow_down_hold_ms,
     spend_reset_estimate, standing_mark, trace_stands, wait_until, warm, AccountTicket, BurnUnit,
     CreditsState, DroppedBlocks, EvidenceSource, InFlight, MemberSpend, Observation,
-    OverageEvidence, PinRef, PinUsage, RateTable, Recorded, RoutingState, SharePricer,
-    SlowDownEdge, SpendWindow, StateWrite, UtilizationSample, WindowReading, WindowSource,
-    FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
+    OverageEvidence, PinRef, PinUsage, RateTable, Recorded, ResetHold, RoutingState, SharePricer,
+    SlowDownEdge, SlowDownTotals, SpendWindow, StateWrite, UtilizationSample, WindowReading,
+    WindowSource, FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use crate::windows::MODEL_WINDOWS;
 use crate::{model_week, resolve, term, window_length_ms, Candidate, Presented, RegistrySnapshot};
@@ -1701,6 +1701,8 @@ pub struct DisplayPin {
     pub row: DisplayRow,
     /// The slow-down entry in force on the pin's account, `None` without one and for a record.
     pub slow_down: Option<PinSlowDown>,
+    /// The end of the reset hold that stands on the pin, `None` with none and for a record.
+    pub hold_until: Option<i64>,
     /// `None` for a record whose account left the eligible set. A live pin holds a value.
     pub own: Option<OwnRunway>,
     /// One entry per other eligible account, in the order of the account ids.
@@ -1819,6 +1821,22 @@ pub enum PinActionKind {
         window: String,
         state: FullState,
         reset_at: Option<i64>,
+    },
+    HoldEnded {
+        /// `Reset` or `SlowDown`.
+        reason: HoldReason,
+        window: String,
+        requests: u64,
+        waited_ms: i64,
+        from: i64,
+        to: i64,
+    },
+    HoldStarted {
+        /// `Reset` or `SlowDown`.
+        reason: HoldReason,
+        window: String,
+        /// The instant that a reset hold waits for, `None` for a slow-down period.
+        until: Option<i64>,
     },
     PinMoved {
         rule: &'static str,
@@ -3661,18 +3679,24 @@ fn session_standing(
     });
     let display = row.map(|row| {
         let (own, moves) = session_runways(state, snapshot, &row, now, fallback_ms);
-        let (slow_down, last_request) = match &row {
+        let (slow_down, hold_until, last_request) = match &row {
             DisplayRow::Live(pin) => (
                 snapshot
                     .key_pool(&pin.key_id)
                     .and_then(|pool| pin_slow_down(state, pool, &pin.account_id, now)),
+                // A wait that the client abandoned gets no next selection to take the hold off, so its end bounds it.
+                state
+                    .reset_hold(&pin.key())
+                    .map(|hold| hold.until)
+                    .filter(|until| *until > now),
                 state.last_request(&pin.key()),
             ),
-            DisplayRow::Lapsed(_) => (None, None),
+            DisplayRow::Lapsed(_) => (None, None, None),
         };
         DisplayPin {
             row,
             slow_down,
+            hold_until,
             own,
             moves,
             last_request,
@@ -3798,6 +3822,36 @@ fn session_runways(
     (own, moves)
 }
 
+/// The end of the reset hold `hold` at the selection of `request`, the request that waited. The relay appends the wait
+/// that it measured at the count of holds that the request carried when the hold stood, and it selects again with no
+/// entry for a wait that it skipped, so the period held one request where the entry at that count is a reset's.
+fn reset_ended(hold: ResetHold, request: &SelectRequest) -> PinActionKind {
+    let waited = request
+        .holds
+        .get(hold.holds)
+        .filter(|entry| entry.reason == HoldReason::Reset);
+    PinActionKind::HoldEnded {
+        reason: HoldReason::Reset,
+        window: hold.window,
+        requests: u64::from(waited.is_some()),
+        waited_ms: waited.map_or(0, |entry| i64::try_from(entry.held_ms).unwrap_or(i64::MAX)),
+        from: hold.since,
+        to: request.now,
+    }
+}
+
+/// The end at `to` of a pin's slow-down period, the span that `totals` count.
+fn slow_down_ended(totals: SlowDownTotals, to: i64) -> PinActionKind {
+    PinActionKind::HoldEnded {
+        reason: HoldReason::SlowDown,
+        window: FIVE_HOUR.to_string(),
+        requests: totals.requests,
+        waited_ms: totals.held_ms,
+        from: totals.since,
+        to,
+    }
+}
+
 impl Task {
     fn snapshot(&self) -> Arc<RegistrySnapshot> {
         current(&self.snapshot)
@@ -3809,9 +3863,40 @@ impl Task {
     }
 
     /// The slow-down span edges the state recorded, one event each, and the spans whose factor has read 1 for the
-    /// wait by `now`.
+    /// wait by `now`. Each edge starts or ends the slow-down period of each conversation pin of a main agent that stands
+    /// on the account under a key of the edge's pool. A start leaves the pins' totals as they stand, since the selection
+    /// that opened the span can hold its own request ahead of this drain, and an end takes the totals of its own span.
     fn slow_down_edges(&mut self, now: i64) {
         for (pool_id, account_id, edge) in self.state.take_slow_down_edges(now) {
+            let snapshot = self.snapshot();
+            let keys: Vec<PinKey> = self
+                .state
+                .pins_on(&account_id, &|pin| {
+                    pin.agent_id == MAIN_AGENT
+                        && !pin.auxiliary_only
+                        && snapshot
+                            .key(&pin.key_id)
+                            .is_some_and(|key| key.pool_id == pool_id)
+                })
+                .into_iter()
+                .map(PinRow::key)
+                .collect();
+            for key in keys {
+                let kind = match &edge {
+                    SlowDownEdge::Started { .. } => PinActionKind::HoldStarted {
+                        reason: HoldReason::SlowDown,
+                        window: FIVE_HOUR.to_string(),
+                        until: None,
+                    },
+                    SlowDownEdge::Ended {
+                        since, duration_ms, ..
+                    } => slow_down_ended(
+                        self.state.take_slow_down_totals(&key, *since),
+                        since + duration_ms,
+                    ),
+                };
+                self.announce(&key, now, vec![kind]);
+            }
             self.emit(match edge {
                 SlowDownEdge::Started {
                     factor,
@@ -3983,6 +4068,20 @@ impl Task {
                         reason: entry.reason(),
                         row: entry.row.clone(),
                         cause: entry.cause(),
+                    });
+                // Both read ahead of the selection, which takes the row that it moves off the account with the row's
+                // memory, and which can stand a reset hold of its own for this request.
+                let reset_end = self.state.take_reset_hold(&pin_key, &request.request_id);
+                let span_left = before
+                    .as_ref()
+                    .filter(|_| request.agent_id == MAIN_AGENT)
+                    .and_then(|row| {
+                        let pool = snapshot.key_pool(&row.key_id)?;
+                        let since = self
+                            .state
+                            .slow_down_in_force(pool, &row.account_id, request.now)?
+                            .slowed_since?;
+                        Some(self.state.slow_down_totals(&pin_key, since))
                     });
                 let Decided {
                     result,
@@ -4185,7 +4284,16 @@ impl Task {
                     self.emit(event);
                 }
                 if request.agent_id == MAIN_AGENT {
-                    self.pin_actions(&snapshot, &pin_key, stood_on, &request, &result, landing);
+                    // The wait ends at this selection, whatever the selection does with the pin.
+                    let mut kinds: Vec<PinActionKind> = reset_end
+                        .map(|hold| reset_ended(hold, &request))
+                        .into_iter()
+                        .collect();
+                    kinds.extend(self.pin_actions(
+                        &snapshot, &pin_key, stood_on, &request, &result, landing, span_left,
+                    ));
+                    kinds.extend(self.reset_started(&pin_key, &request));
+                    self.announce(&pin_key, request.now, kinds);
                 }
                 self.slow_down_edges(request.now);
                 if let Some((account_id, rewrite)) = booked {
@@ -5946,10 +6054,13 @@ impl Task {
         }
     }
 
-    /// Announces the actions of a selection of the main agent's request on the pin under `key`, in their order:
-    /// `pin_moved`, then `bind_ended` or `bound`, then `bound_account_full`. Each compares `stood_on`, the row or the
-    /// record the session stood on before the selection, with the row under the key after it. A row or a record that
-    /// only helper calls used is no landing of the conversation and holds no bind, so it counts as none.
+    /// The actions of a selection of the main agent's request on the pin under `key`, in their order: `pin_moved` with
+    /// the end of the slow-down period that the move leaves, then `bind_ended` or `bound`, then `bound_account_full`.
+    /// Each compares `stood_on`, the row or the record the session stood on before the selection, with the row under
+    /// the key after it. A row or a record that only helper calls used is no landing of the conversation and holds no
+    /// bind, so it counts as none. `left` is the open span on the account of the row under the key ahead of the
+    /// selection, with the pin's totals in it.
+    #[allow(clippy::too_many_arguments)]
     fn pin_actions(
         &mut self,
         snapshot: &RegistrySnapshot,
@@ -5958,9 +6069,10 @@ impl Task {
         request: &SelectRequest,
         result: &SelectResult,
         landing: Option<LandingFigures>,
-    ) {
+        left: Option<SlowDownTotals>,
+    ) -> Vec<PinActionKind> {
         let Some(after) = self.state.pin(key) else {
-            return;
+            return Vec::new();
         };
         let stood = stood_on.filter(|stood| !stood.auxiliary_only());
         let selection = match result {
@@ -5987,6 +6099,8 @@ impl Task {
                     },
                     dropped_thinking_tokens: landing.dropped_thinking_tokens,
                 });
+                // `left` reads the row under the key, which a failover's landing and a return off a record lack.
+                kinds.extend(left.map(|totals| slow_down_ended(totals, now)));
             }
         }
         if conversation {
@@ -6059,12 +6173,30 @@ impl Task {
         if let Some(mark) = mark {
             self.state.set_full_mark(key, mark);
         }
+        kinds
+    }
+
+    /// The start of the reset hold that the selection of `request` stood on the pin under `key`. The task took each
+    /// hold of the request off the pin ahead of the selection, so one that stands under its id is the selection's own.
+    fn reset_started(&self, key: &PinKey, request: &SelectRequest) -> Option<PinActionKind> {
+        let hold = self
+            .state
+            .reset_hold(key)
+            .filter(|hold| hold.request_id == request.request_id)?;
+        Some(PinActionKind::HoldStarted {
+            reason: HoldReason::Reset,
+            window: hold.window.clone(),
+            until: Some(hold.until),
+        })
+    }
+
+    fn announce(&self, key: &PinKey, at: i64, kinds: Vec<PinActionKind>) {
         for kind in kinds {
             // A send with no receiver means nothing, as for `emit`.
             let _ = self.actions.send(PinAction {
                 key_id: key.key_id.clone(),
                 session_id: key.session_id.clone(),
-                at: now,
+                at,
                 kind,
             });
         }
