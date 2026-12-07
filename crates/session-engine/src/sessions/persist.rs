@@ -1,7 +1,7 @@
 //! The session engine's saved rows: a session's row, and a row of each of its agents beside the warming's row of that
 //! agent. Each payload carries a record version of its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use phoebis_store::{CompanionAgentRow, CompanionSessionRow, SessionRowKey};
 use serde::{Deserialize, Serialize};
@@ -19,8 +19,8 @@ pub(crate) const SESSION_RECORD_VERSION: u32 = 3;
 pub(crate) const AGENT_RECORD_VERSION: u32 = 3;
 
 /// Every field of `Session` but its agents, which have rows of their own, its lease and its instance warning, which the
-/// restore resets, and the restored standing, which the load derives from `attended`. The row's own columns key the
-/// session.
+/// restore resets, the restored standing, which the load derives from `attended`, and its actions, which live in memory
+/// alone. The row's own columns key the session.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct PersistedSession {
     pub key_generation: i64,
@@ -97,6 +97,7 @@ impl PersistedSession {
             instance_mismatch_warned: false,
             agents: BTreeMap::new(),
             cache_warming: self.cache_warming,
+            actions: VecDeque::new(),
         }
     }
 }

@@ -405,6 +405,7 @@ async fn the_acknowledgment_and_the_refusals_follow_the_json_contract() {
             .cloned()
             .collect::<Vec<_>>(),
         [
+            "action_sequence",
             "instance_id",
             "lease_expires_ms",
             "request_generation",

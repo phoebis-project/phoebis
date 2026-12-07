@@ -22,8 +22,8 @@ use phoebis_relay::{
     REFRESH_TICK,
 };
 use phoebis_session_engine::{
-    companion_router, events_router, spawn_observer, Engine, EngineParts, KeepaliveTiming,
-    SessionCaps, PERSIST_INTERVAL,
+    companion_router, events_router, spawn_actions, spawn_observer, Engine, EngineParts,
+    KeepaliveTiming, SessionCaps, PERSIST_INTERVAL,
 };
 use phoebis_store::permissions::data_dir_of;
 use phoebis_store::{StorageKey, Store};
@@ -470,6 +470,7 @@ pub async fn run_until(
             usage: Some(usage.clone()),
         });
     let observer = spawn_observer(keepalive.clone());
+    let actions = spawn_actions(keepalive.clone());
     // Captured here so the metrics listener reads the engine's agent counts on every scrape without depending
     // on the session engine's crate.
     let keepalive_gauge_source = keepalive.gauge_source();
@@ -821,6 +822,9 @@ pub async fn run_until(
     attention_handles.abort();
     // The bus closes further down, so the observer is still subscribed on both paths and this ends it.
     observer.abort();
+    // The engine's own router handle holds the broadcast of the actions open, so only this ends the task, which holds
+    // the engine that the drop below releases.
+    actions.abort();
     scheduler_tick.abort();
     sweeper.abort();
     if let Some(renewal) = renewal {

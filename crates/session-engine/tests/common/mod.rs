@@ -71,6 +71,7 @@ pub fn real_answer() -> Respond {
 /// writes for one agent of a registration's answer.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct Acked {
+    pub action_sequence: u64,
     pub agent_id: Option<String>,
     pub agents: Option<Vec<AckedAgent>>,
     pub instance_id: String,

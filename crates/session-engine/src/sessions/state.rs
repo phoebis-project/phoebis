@@ -1,9 +1,9 @@
 //! The session engine's part of the engine's locked state: each session's record with its agents' records, and the
 //! calls that check and write them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
-use phoebis_routing::RegistrySnapshot;
+use phoebis_routing::{PinActionKind, RegistrySnapshot};
 
 use crate::sessions::config::LEASE_MS;
 use crate::sessions::view::CompanionState;
@@ -159,6 +159,23 @@ impl HeldPark {
     }
 }
 
+/// The actions that a session keeps for its mod.
+pub(crate) const ACTIONS_KEPT: usize = 64;
+
+/// One change of state that the router made for the session's main agent.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Action {
+    /// Rises strictly within the session.
+    pub seq: u64,
+    pub at: i64,
+    pub kind: ActionKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ActionKind {
+    Pin(PinActionKind),
+}
+
 /// One companion registration, or one session the load of a save restored.
 pub(crate) struct Session {
     /// The generation of the key that registered the session, so a key id created again reaches none of the
@@ -191,6 +208,9 @@ pub(crate) struct Session {
     pub agents: BTreeMap<String, Agent>,
     /// What the session's last registration said of its own cache warming option.
     pub cache_warming: bool,
+    /// The newest `ACTIONS_KEPT` actions, oldest first. No save holds them, so a restored session starts with none, and
+    /// a lost action costs the mod one transcript line.
+    pub actions: VecDeque<Action>,
 }
 
 impl Session {
@@ -744,5 +764,101 @@ impl SessionsState {
     pub(crate) fn incarnation(&mut self) -> u64 {
         self.next_incarnation += 1;
         self.next_incarnation
+    }
+
+    /// Numbers the action and keeps it, `None` where the engine holds no session under `key`.
+    pub(crate) fn record_action(
+        &mut self,
+        key: &SessionKey,
+        at: i64,
+        kind: ActionKind,
+    ) -> Option<u64> {
+        let actions = &mut self.entries.get_mut(key)?.actions;
+        // The instant rather than a count, so a router that starts again gives no number below one that a mod read
+        // before. The mod reads the actions above the newest number that it saw, so an action of the newest one's
+        // millisecond, or of an instant behind it, takes one above the newest.
+        let seq = actions
+            .back()
+            .map_or(at as u64, |newest| (newest.seq + 1).max(at as u64));
+        actions.push_back(Action { seq, at, kind });
+        if actions.len() > ACTIONS_KEPT {
+            actions.pop_front();
+        }
+        Some(seq)
+    }
+
+    /// The number of the session's newest action, 0 with none.
+    pub(crate) fn action_sequence(&self, key: &SessionKey) -> u64 {
+        self.entries
+            .get(key)
+            .and_then(|session| session.actions.back())
+            .map_or(0, |newest| newest.seq)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phoebis_routing::HoldReason;
+
+    use super::*;
+    use crate::sessions::events::{EventReport, Reported};
+
+    /// An instant of the router's clock in epoch milliseconds.
+    const T: i64 = 1_796_047_560_000;
+
+    /// The state with one session that a registration made, and the session's key.
+    fn one_session() -> (SessionsState, SessionKey) {
+        let key: SessionKey = ("key-tides".into(), "session-harbor".into());
+        let mut sessions = SessionsState::new(8, 8, 86_400_000);
+        let report = EventReport {
+            session_id: key.1.clone(),
+            instance_id: "instance".into(),
+            sequence: 1,
+            event: Reported::Heartbeat,
+        };
+        sessions.register(&key, 1, &report, true, T);
+        (sessions, key)
+    }
+
+    fn slow_down_started() -> ActionKind {
+        ActionKind::Pin(PinActionKind::HoldStarted {
+            reason: HoldReason::SlowDown,
+            window: "five_hour".into(),
+            until: None,
+        })
+    }
+
+    #[test]
+    fn an_actions_number_rises_within_its_session() {
+        let (mut sessions, key) = one_session();
+        for at in [T, T, T - 5] {
+            sessions.record_action(&key, at, slow_down_started());
+        }
+        let numbers: Vec<u64> = sessions.entries[&key]
+            .actions
+            .iter()
+            .map(|action| action.seq)
+            .collect();
+        assert_eq!(
+            numbers,
+            [1_796_047_560_000, 1_796_047_560_001, 1_796_047_560_002]
+        );
+    }
+
+    #[test]
+    fn a_session_keeps_its_newest_actions() {
+        let (mut sessions, key) = one_session();
+        for at in T..T + 65 {
+            sessions.record_action(&key, at, slow_down_started());
+        }
+        let actions = &sessions.entries[&key].actions;
+        assert_eq!(
+            (
+                actions.len(),
+                actions.front().map(|action| action.seq),
+                actions.back().map(|action| action.seq)
+            ),
+            (64, Some(1_796_047_560_001), Some(1_796_047_560_064))
+        );
     }
 }

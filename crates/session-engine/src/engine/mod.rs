@@ -19,15 +19,17 @@ use phoebis_bus::{
 use phoebis_ledger::{Ledger, Metrics, PlanTables, Pricing};
 use phoebis_oauth::Clock;
 use phoebis_relay::Relay;
-use phoebis_routing::{listing, saturating_ms, Holder, RegistrySnapshot, RouterHandle};
+use phoebis_routing::{listing, saturating_ms, Holder, PinAction, RegistrySnapshot, RouterHandle};
 use phoebis_store::{AccountKind, PinKey, Store};
+use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::engine::persist::Dirty;
 use crate::sessions::config::SessionCaps;
 use crate::sessions::state::{
-    agent_ref, Arrived, ParkPassed, SessionKey, SessionsState, Slot, AGENT_HELD, MAIN_AGENT,
+    agent_ref, ActionKind, Arrived, ParkPassed, SessionKey, SessionsState, Slot, AGENT_HELD,
+    MAIN_AGENT,
 };
 use crate::sessions::view::SessionCounts;
 use crate::warming::agent::warming_mut;
@@ -456,7 +458,34 @@ pub fn spawn_observer(engine: Arc<Engine>) -> tokio::task::JoinHandle<()> {
     })
 }
 
+/// The engine's task for the actions of the routing task.
+pub fn spawn_actions(engine: Arc<Engine>) -> tokio::task::JoinHandle<()> {
+    let mut actions = engine.parts.router.subscribe_actions();
+    tokio::spawn(async move {
+        loop {
+            match actions.recv().await {
+                Ok(action) => engine.on_action(action),
+                // A lost action costs its session one transcript line in the mod, and the line's facts come from the
+                // session route, so the task reads on.
+                Err(RecvError::Lagged(lost)) => tracing::warn!(
+                    lost,
+                    "the session engine fell behind the router's actions, so the sessions miss the lost ones"
+                ),
+                Err(RecvError::Closed) => return,
+            }
+        }
+    })
+}
+
 impl Engine {
+    /// One action of the routing task, kept for its session where the engine holds the session.
+    pub fn on_action(&self, action: PinAction) {
+        let key: SessionKey = (action.key_id, action.session_id);
+        self.lock()
+            .sessions
+            .record_action(&key, action.at, ActionKind::Pin(action.kind));
+    }
+
     pub fn observe(&self, event: BusEvent) {
         // Each arm takes the lock and gives it back before returning. The drain belongs here rather than in the arms:
         // the flush sends the settlements of a probe's landing and the settlements, the skips and the kept-warm credits

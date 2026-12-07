@@ -3,7 +3,7 @@
 //! reconciles from the answer. The contract is the Go engine's, plus the park fields of a `parked` state, the
 //! `presence` activity, the key scope on every session and the two facts events.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use phoebis_relay::{is_valid_agent_id, is_valid_id as valid_id};
 use phoebis_store::FactsKind;
@@ -63,6 +63,8 @@ pub(crate) struct AckAgent {
 
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct Ack {
+    /// The number of the session's newest action, 0 with none.
+    pub action_sequence: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -823,6 +825,7 @@ impl SessionsState {
                 instance_mismatch_warned: false,
                 agents: BTreeMap::new(),
                 cache_warming,
+                actions: VecDeque::new(),
             },
         );
         self.add_agent(key, MAIN_AGENT, now);
@@ -875,6 +878,7 @@ impl SessionsState {
         let session = &self.entries[key];
         let agent = session.agents.get(named.unwrap_or(MAIN_AGENT));
         Ack {
+            action_sequence: self.action_sequence(key),
             agent_id: named.and(agent).map(|a| a.id.clone()),
             agents: None,
             instance_id: session.instance.clone(),

@@ -1034,6 +1034,7 @@ mod tests {
                 instance_mismatch_warned: false,
                 agents,
                 cache_warming: true,
+                actions: Default::default(),
             },
         );
         inner.warming.agents.insert(

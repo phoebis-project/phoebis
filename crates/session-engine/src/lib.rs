@@ -12,7 +12,7 @@ mod warming;
 pub use companion::companion_router;
 pub use engine::config::PERSIST_INTERVAL;
 pub use engine::view::{Lifecycle, RecipeView, SessionView};
-pub use engine::{spawn_observer, Engine, EngineParts, EngineStats};
+pub use engine::{spawn_actions, spawn_observer, Engine, EngineParts, EngineStats};
 pub use routes::{events_router, EVENTS_PATH};
 pub use sessions::config::{SessionCaps, LEASE_MS, LEASE_SECONDS};
 pub use sessions::facts::{AgentFacts, SessionFacts, StoredSessionFacts};

@@ -3,6 +3,7 @@ mod common;
 use axum::http::{HeaderMap, Request, StatusCode};
 use common::*;
 use phoebis_ledger::{list_routing_log, Direction, LogKinds, RoutingLogFilter, RoutingLogRow};
+use phoebis_routing::{HoldReason, PinAction, PinActionKind};
 use phoebis_session_engine::{
     events_router, AgentState, CompanionState, Lifecycle, Reason, RecipeState, RecipeView,
     SessionCaps, SessionFacts, EVENTS_PATH,
@@ -850,6 +851,69 @@ async fn a_revival_that_registers_main_anew_writes_mains_registration_event_agai
             }
         ]),
         "the revival writes main's registration as the first start did"
+    );
+}
+
+/// A slow-down period that starts at `at` on the main agent's pin of `session` under the harness key.
+fn slow_down_started(session: &str, at: i64) -> PinAction {
+    PinAction {
+        key_id: "desktop".into(),
+        session_id: session.into(),
+        at,
+        kind: PinActionKind::HoldStarted {
+            reason: HoldReason::SlowDown,
+            window: "five_hour".into(),
+            until: None,
+        },
+    }
+}
+
+/// The action lies a minute behind the engine's clock, so a number taken from that clock reads wrong.
+#[tokio::test]
+async fn each_acknowledgment_carries_the_action_sequence() {
+    let mut r = rig(RigSpec::default()).await;
+    let started = r.event(session_start_as("s", "i1", None)).await.unwrap();
+    let beat = r
+        .event(json!({"event": "heartbeat", "session_id": "s"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (started.action_sequence, beat.action_sequence),
+        (0, 0),
+        "a session starts with no action"
+    );
+    let t = NOW - MINUTE;
+    r.engine.on_action(slow_down_started("s", t));
+    let beat = r
+        .event(json!({"event": "heartbeat", "session_id": "s"}))
+        .await
+        .unwrap();
+    let readopted = r.event(session_start_as("s", "i1", None)).await.unwrap();
+    assert_eq!(
+        (beat.action_sequence, readopted.action_sequence),
+        (t as u64, t as u64),
+        "the instance's own session keeps its actions across its second start"
+    );
+    let replaced = r
+        .event(session_start_as("s", "i2", Some("i1")))
+        .await
+        .unwrap();
+    assert_eq!(
+        replaced.action_sequence, 0,
+        "a replacement ends the replaced instance's session and its actions with it"
+    );
+}
+
+/// Each session with no companion produces actions, which reach the engine under a session id that no report
+/// registered.
+#[tokio::test]
+async fn an_action_of_a_session_the_engine_does_not_hold_is_dropped() {
+    let mut r = rig(RigSpec::default()).await;
+    r.engine.on_action(slow_down_started("unregistered", NOW));
+    let beat = r.event(json!({"event": "heartbeat"})).await.unwrap();
+    assert_eq!(
+        beat.action_sequence, 0,
+        "the key's registered session keeps no action of another session"
     );
 }
 
