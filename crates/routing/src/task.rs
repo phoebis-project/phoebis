@@ -27,14 +27,14 @@ use crate::record::{
     MoveCause, PinEventFacts, RefusalFacts, RefusedRequest, ShedRoundFacts,
 };
 use crate::select::{
-    account_end, budget_facts, burn_unit, carries_conversation, decide, fresh_fit, fresh_prior,
-    granted_runway, keyed_in, lane_is_fast, lapsed_record, lapsed_request, longest_runway,
-    mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of, runway, slow_down_ramp,
-    spend_spent, spent_plan_windows, standing_eligible, standing_move_read, standing_request,
-    standing_spent_move, zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, Figures,
-    FitRead, FitWord, HoldReason, Holder, Judge, Judged, JudgedCharge, LandingFigures, MoveRead,
-    Obstacle, Projection, ProjectionMemo, ReadContext, Refusal, SelectRequest, SelectResult,
-    MAIN_AGENT, RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
+    account_end, admits_lapsed, budget_facts, burn_unit, carries_conversation, decide, fresh_fit,
+    fresh_prior, granted_runway, keyed_in, lane_is_fast, lapsed_record, lapsed_request,
+    longest_runway, mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of,
+    reads_spent, runway, slow_down_ramp, spend_spent, spent_plan_windows, standing_eligible,
+    standing_move_read, standing_request, standing_spent_move, zeroes_lapsed_sums, zeroes_sums,
+    BurnRead, Decided, FailedOver, Figures, FitRead, FitWord, HoldReason, Holder, Judge, Judged,
+    JudgedCharge, LandingFigures, MoveRead, Obstacle, Projection, ProjectionMemo, ReadContext,
+    Refusal, SelectRequest, SelectResult, MAIN_AGENT, RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
     all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling,
@@ -157,8 +157,9 @@ impl Invalidated {
     }
 }
 
-/// Where a session stood before a landing: the row under its key or a failover's row, or a lapsed agent's record,
-/// which names no epoch since its pin is gone.
+/// A row or a lapsed agent's record that a session stands on, which `session_runways` reads the runways of, and where a
+/// session stood before a landing: the row under its key or a failover's row, or a lapsed agent's record, which names
+/// no epoch since its pin is gone.
 #[derive(Clone, Copy)]
 enum Stood<'a> {
     Row(&'a PinRow),
@@ -3570,17 +3571,18 @@ fn standing_runway(
     let end = account_end(snapshot, account_id, now);
     let mut projected = false;
     let mut bounded: Vec<(i64, BindingWindow)> = Vec::new();
+    let mut projections = projections_of(
+        state,
+        snapshot,
+        pool,
+        account_id,
+        tier,
+        now,
+        BurnRead::Achieved,
+        None,
+    );
     for window in plan_windows(model) {
-        let Some(projection) = projection_of(
-            state,
-            snapshot,
-            pool,
-            account_id,
-            tier,
-            window,
-            now,
-            BurnRead::Achieved,
-        ) else {
+        let Some(projection) = projections.remove(window) else {
             continue;
         };
         projected = true;
@@ -3623,7 +3625,7 @@ fn pin_slow_down(
 
 /// What `RouterHandle::session_standing` answers for the session under `key_id`, its generation and `session_id` at
 /// `now`. The display pin is the main agent's pin that is not `auxiliary_only` and was used last, else the main agent's
-/// record that `lapsed_record` admits and was used last over the models. A record of a helper call is no display pin,
+/// record that `admits_lapsed` admits and was used last over the models. A record of a helper call is no display pin,
 /// since the pin of the client's title and summary calls is used after the conversation's last turn and would put the
 /// helper's model, cache and runway on the line of an idle session for the week the record lives. Nor is a record
 /// whose account the snapshot no longer holds under its incarnation, whose funding and tier would be those of a deleted
@@ -3658,7 +3660,7 @@ fn session_standing(
                         && record.session_id == session_id
                         && record.agent_id == MAIN_AGENT
                 })
-                .filter_map(|record| lapsed_record(state, &record.key(), key_generation, now))
+                .filter(|record| admits_lapsed(record, key_generation, now))
                 .filter(|record| {
                     !record.auxiliary_only
                         && snapshot
@@ -3670,7 +3672,7 @@ fn session_standing(
         });
     let agents: HashSet<&str> = pins.iter().map(|pin| pin.agent_id.as_str()).collect();
     let agents_elsewhere = row.as_ref().map_or(0, |row| {
-        let account_id = row.account_id();
+        let account_id = row.stood().account_id();
         pins.iter()
             .filter(|pin| pin.account_id != account_id)
             .map(|pin| pin.agent_id.as_str())
@@ -3678,7 +3680,7 @@ fn session_standing(
             .len()
     });
     let display = row.map(|row| {
-        let (own, moves) = session_runways(state, snapshot, &row, now, fallback_ms);
+        let (own, moves) = session_runways(state, snapshot, row.stood(), now, fallback_ms);
         let (slow_down, hold_until, last_request) = match &row {
             DisplayRow::Live(pin) => (
                 snapshot
@@ -3710,10 +3712,10 @@ fn session_standing(
 }
 
 impl DisplayRow {
-    fn account_id(&self) -> &str {
+    fn stood(&self) -> Stood<'_> {
         match self {
-            DisplayRow::Live(pin) => &pin.account_id,
-            DisplayRow::Lapsed(record) => &record.account_id,
+            DisplayRow::Live(pin) => Stood::Row(pin),
+            DisplayRow::Lapsed(record) => Stood::Lapsed(record),
         }
     }
 }
@@ -3730,7 +3732,7 @@ impl DisplayRow {
 fn session_runways(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
-    row: &DisplayRow,
+    row: Stood<'_>,
     now: i64,
     fallback_ms: i64,
 ) -> (Option<OwnRunway>, Vec<MoveRunway>) {
@@ -3739,13 +3741,13 @@ fn session_runways(
         window: None,
     };
     let (key_id, account_id, model, fast) = match row {
-        DisplayRow::Live(pin) => (
+        Stood::Row(pin) => (
             pin.key_id.as_str(),
             pin.account_id.as_str(),
             pin.model.as_str(),
             lane_is_fast(&pin.lane),
         ),
-        DisplayRow::Lapsed(record) => (
+        Stood::Lapsed(record) => (
             record.key_id.as_str(),
             record.account_id.as_str(),
             record.model.as_str(),
@@ -3753,18 +3755,18 @@ fn session_runways(
         ),
     };
     let Some(pool) = snapshot.key_pool(key_id) else {
-        let own = matches!(row, DisplayRow::Live(_)).then_some(unbounded);
+        let own = matches!(row, Stood::Row(_)).then_some(unbounded);
         return (own, Vec::new());
     };
     let mut eligible = standing_eligible(state, snapshot, pool, model, fast, now, fallback_ms);
     eligible.sort_by(|a, b| a.account_id.cmp(&b.account_id));
     let prior = match row {
-        DisplayRow::Live(_) => Vec::new(),
-        DisplayRow::Lapsed(_) => fresh_prior(state, snapshot, pool, now),
+        Stood::Row(_) => Vec::new(),
+        Stood::Lapsed(_) => fresh_prior(state, snapshot, pool, now),
     };
     let (request, figures, judge) = match row {
-        DisplayRow::Live(pin) => (standing_request(pin, now), Figures::Pin(pin), Judge::Move),
-        DisplayRow::Lapsed(record) => (
+        Stood::Row(pin) => (standing_request(pin, now), Figures::Pin(pin), Judge::Move),
+        Stood::Lapsed(record) => (
             lapsed_request(record, now),
             Figures::Lapsed(record, &prior),
             Judge::Placement,
@@ -3782,13 +3784,13 @@ fn session_runways(
     let read =
         |candidate: &str| granted_runway(ctx, pool, &request, figures, candidate, now, judge);
     let own = match row {
-        DisplayRow::Live(_) => Some(
+        Stood::Row(_) => Some(
             standing_runway(state, snapshot, pool, account_id, model, now).map_or(
                 unbounded,
                 |(runway_ms, window)| OwnRunway { runway_ms, window },
             ),
         ),
-        DisplayRow::Lapsed(_) => eligible
+        Stood::Lapsed(_) => eligible
             .iter()
             .any(|candidate| candidate.account_id == account_id)
             .then(|| {
@@ -5271,8 +5273,6 @@ impl Task {
                         let turn_ended =
                             matches!(turn_end, RenewalEnd::Turn | RenewalEnd::AgentEnded)
                                 && usage.is_some();
-                        // Written to the state once the row's borrow ends.
-                        let mut last_request = None;
                         if keepalive {
                             // A probe's selection judged nothing, since it replays another request's facts; the
                             // renewal is the refresh it wrote. Its usage is the keepalive's cost, never the
@@ -5321,15 +5321,6 @@ impl Task {
                                 {
                                     renewed.last_input_tokens = usage.prompt_tokens();
                                 }
-                                // The relay forwards a usage of output tokens alone with its prompt counts at 0, whose
-                                // share would read 0 over 0.
-                                let prompt = usage.prompt_tokens();
-                                if turn_ended && prompt > 0 {
-                                    last_request = Some(LastRequest {
-                                        at: now,
-                                        cache_read_share: usage.cache_read as f64 / prompt as f64,
-                                    });
-                                }
                                 if let Some(tokens) = thinking_tokens.filter(|tokens| *tokens > 0) {
                                     // A sum of the id's previous holder holds none of this holder's blocks, so
                                     // the holder's own entry starts again.
@@ -5369,8 +5360,23 @@ impl Task {
                             self.state
                                 .note_turn_end(&key, &row.account_id, row.incarnation);
                         }
-                        if let Some(reading) = last_request {
-                            self.state.note_last_request(&key, reading);
+                        // The session route reads the last request of the main agent's display pin alone. The relay
+                        // forwards a usage of output tokens alone with its prompt counts at 0, whose share would read 0
+                        // over 0.
+                        if let Some(usage) = usage.filter(|usage| {
+                            turn_ended
+                                && !keepalive
+                                && key.agent_id == MAIN_AGENT
+                                && usage.prompt_tokens() > 0
+                        }) {
+                            self.state.note_last_request(
+                                &key,
+                                LastRequest {
+                                    at: now,
+                                    cache_read_share: usage.cache_read as f64
+                                        / usage.prompt_tokens() as f64,
+                                },
+                            );
                         }
                         self.write(vec![StateWrite::UpsertPin(row)]);
                         if let Some((
@@ -6107,9 +6113,13 @@ impl Task {
             let before = stood.and_then(|stood| stood.bind());
             match (before, after.bind.as_ref()) {
                 (_, Some(bind)) if before != Some(bind) => {
-                    let row = DisplayRow::Live(after.clone());
-                    let (own, moves) =
-                        session_runways(&self.state, snapshot, &row, now, request.fallback_ms);
+                    let (own, moves) = session_runways(
+                        &self.state,
+                        snapshot,
+                        Stood::Row(after),
+                        now,
+                        request.fallback_ms,
+                    );
                     kinds.push(PinActionKind::Bound {
                         bind: bind.clone(),
                         own_ms: own.and_then(|own| own.runway_ms),
@@ -6126,7 +6136,6 @@ impl Task {
         // The task reads the runway at the pin's own requests alone, so the mark holds the window and the reset of the
         // reading that raised the action: a window that resets and fills again between two requests is never read
         // above 0, and only its other reset tells the second fall from the first.
-        let mut mark = None;
         if selection.is_some() && conversation {
             let full = after
                 .bind
@@ -6143,7 +6152,7 @@ impl Task {
                         now,
                     )
                 });
-            mark = Some(match full {
+            let mark = match full {
                 Some((Some(0), Some(window))) => {
                     let read = (window.window.clone(), window.reset_at);
                     // A head and a poll of one window name its reset up to a second apart.
@@ -6157,7 +6166,7 @@ impl Task {
                     if !marked {
                         kinds.push(PinActionKind::BoundAccountFull {
                             window: window.window,
-                            state: if window.utilization >= 1.0 {
+                            state: if reads_spent(window.utilization) {
                                 FullState::Spent
                             } else {
                                 FullState::Ceiling
@@ -6168,9 +6177,7 @@ impl Task {
                     Some(read)
                 }
                 _ => None,
-            });
-        }
-        if let Some(mark) = mark {
+            };
             self.state.set_full_mark(key, mark);
         }
         kinds

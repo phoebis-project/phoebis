@@ -2357,12 +2357,8 @@ impl RoutingState {
     /// Counts a slow-down hold of `held_ms` on the pin under `key` into the totals of the span that opened at `since`.
     /// Totals of another span leave.
     pub(crate) fn count_slow_down_hold(&mut self, key: &PinKey, since: i64, held_ms: i64) {
-        let memory = self.pin_memory.entry(key.clone()).or_default();
-        let totals = memory
-            .slow_down
-            .filter(|totals| totals.since == since)
-            .unwrap_or(SlowDownTotals::none(since));
-        memory.slow_down = Some(SlowDownTotals {
+        let totals = self.slow_down_totals(key, since);
+        self.pin_memory.entry(key.clone()).or_default().slow_down = Some(SlowDownTotals {
             requests: totals.requests + 1,
             held_ms: totals.held_ms.saturating_add(held_ms),
             ..totals

@@ -1218,9 +1218,7 @@ fn zero_written_sums(row: &mut PinRow, request: &SelectRequest) {
     }
 }
 
-/// The lapsed agent's record under the request's pin key, where the record names the key's generation the request
-/// carries and its pin's last use lies inside `LAPSED_AGENT_MS` at `now`, the age at which the purge drops it. A key
-/// deleted and created again under its id is another key, whose sessions the record never ran.
+/// The lapsed agent's record under the request's pin key, where `admits_lapsed` admits it.
 pub(crate) fn lapsed_record<'s>(
     state: &'s RoutingState,
     key: &PinKey,
@@ -1229,8 +1227,14 @@ pub(crate) fn lapsed_record<'s>(
 ) -> Option<&'s LapsedAgentRow> {
     state
         .lapsed_agent(key)
-        .filter(|record| record.key_generation == key_generation)
-        .filter(|record| within_ttl(LAPSED_AGENT_MS, record.last_used_at, now))
+        .filter(|record| admits_lapsed(record, key_generation, now))
+}
+
+/// Whether a lapsed agent's record serves a request of the key's generation `key_generation` at `now`: the record names
+/// that generation and its pin's last use lies inside `LAPSED_AGENT_MS` at `now`, the age at which the purge drops it.
+/// A key deleted and created again under its id is another key, whose sessions the record never ran.
+pub(crate) fn admits_lapsed(record: &LapsedAgentRow, key_generation: i64, now: i64) -> bool {
+    record.key_generation == key_generation && within_ttl(LAPSED_AGENT_MS, record.last_used_at, now)
 }
 
 /// The thinking sums a selection writes on the session's row from `sums`, those of the row the session stood on or of
@@ -1865,7 +1869,8 @@ pub struct Decided {
     /// The round this decision ran, for the task's `SheddingRound` event, or `None` when none ran.
     pub shed_round: Option<ShedRoundRecord>,
     /// `None` where the selection lands no pin: a refusal, a hold, a renewal on the pin's own account, and a token
-    /// count or a request that follows a bound pin, which step 7 writes no pin for.
+    /// count or a request that follows a bound pin, which step 7 writes no pin for. `None` as well for a request of an
+    /// agent other than the main one, since the task reads a landing for the main agent's actions alone.
     pub landing: Option<LandingFigures>,
 }
 
@@ -3089,61 +3094,6 @@ fn run(
         }
     };
     let cohort_hold = cohort_hold(&request.holds);
-    // The landing of the pin that step 7 writes, read ahead of step 7, which takes the row that the placement replaces
-    // off the state.
-    if creates && session.is_some() {
-        let ctx = ReadContext::new(state, snapshot, &affinity);
-        let write = rewrite_write(ctx, request, figures, Some(&chosen.account_id), request.now);
-        let dropped = |model: &str, account: &str, sums: &BTreeMap<String, ThinkingSum>, zeroed| {
-            dropped_thinking(
-                state,
-                snapshot,
-                model,
-                account,
-                sums,
-                zeroed,
-                &chosen.account_id,
-            )
-        };
-        let dropped_thinking_tokens = match figures {
-            Figures::Pin(row) => dropped(
-                &row.model,
-                &row.account_id,
-                &row.thinking_sums,
-                zeroes_sums(Some(row), request),
-            ),
-            Figures::FailedOver(failed_over) => dropped(
-                &failed_over.row.model,
-                &failed_over.row.account_id,
-                &failed_over.row.thinking_sums,
-                zeroes_sums(Some(&failed_over.row), request),
-            ),
-            Figures::Lapsed(kept, _) => dropped(
-                &kept.model,
-                &kept.account_id,
-                &kept.thinking_sums,
-                zeroes_lapsed_sums(kept, request),
-            ),
-            // The row the placement replaces, as step 7 reads it.
-            Figures::Replaced(_) => pin
-                .as_ref()
-                .map(|(row, _)| row)
-                .or(expired.as_ref().and_then(|key| state.pin(key)))
-                .and_then(|row| {
-                    dropped(
-                        &row.model,
-                        &row.account_id,
-                        &row.thinking_sums,
-                        zeroes_sums(Some(row), request),
-                    )
-                }),
-            Figures::Fresh(_) => None,
-        };
-        rec.landing = Some(LandingFigures {
-            rewrite_tokens: write.write_5m + write.write_1h,
-            dropped_thinking_tokens,
-        });
-    }
 
     // A move or a fresh placement releases the request's previous booking first, so a failover's booking replaces it
     // on a priced destination and the source's leaves even where the destination books nothing, else the source
@@ -3209,6 +3159,42 @@ fn run(
         let replaced = moving
             .or(live)
             .or(expired.as_ref().and_then(|key| state.pin(key)));
+        if request.agent_id == MAIN_AGENT {
+            let ctx = ReadContext::new(state, snapshot, &affinity);
+            let write = rewrite_write(ctx, request, figures, Some(&chosen.account_id), request.now);
+            let dropped =
+                |model: &str, account: &str, sums: &BTreeMap<String, ThinkingSum>, zeroed| {
+                    dropped_thinking(
+                        state,
+                        snapshot,
+                        model,
+                        account,
+                        sums,
+                        zeroed,
+                        &chosen.account_id,
+                    )
+                };
+            let dropped_thinking_tokens = match (&lapsed, moving) {
+                (Some((kept, _)), None) => dropped(
+                    &kept.model,
+                    &kept.account_id,
+                    &kept.thinking_sums,
+                    zeroes_lapsed_sums(kept, request),
+                ),
+                _ => replaced.and_then(|row| {
+                    dropped(
+                        &row.model,
+                        &row.account_id,
+                        &row.thinking_sums,
+                        zeroes_sums(Some(row), request),
+                    )
+                }),
+            };
+            rec.landing = Some(LandingFigures {
+                rewrite_tokens: write.write_5m + write.write_1h,
+                dropped_thinking_tokens,
+            });
+        }
         // A placement no rule made still moves the session where it lands a failover on the row its source lost, under
         // the failover's word, or where it replaces a live pin on another account, under the first word of
         // `MOVE_CAUSE_ORDER` the pin's list holds. A pin idle past the TTL expired, and so did one replaced on its own
@@ -3693,7 +3679,7 @@ fn fresh_pin(
     // The mark comes off the source the sums come off, and the request that reads it writes none. A source with no
     // `moving` row hands on its last prompt beside the mark alone, since the turn behind the request compares its body
     // with that prompt.
-    let (thinking_sums, compacted, marked_last) = match (replaced, lapsed) {
+    let (thinking_sums, compacted, marked_last, bind_before) = match (replaced, lapsed) {
         (Some(row), _) => (
             handed_sums(
                 &row.thinking_sums,
@@ -3702,6 +3688,7 @@ fn fresh_pin(
             ),
             row.compacted && !confirms_compaction(row, request),
             row.last_input_tokens,
+            row.bind.as_ref(),
         ),
         (None, Some(kept)) => (
             handed_sums(
@@ -3711,8 +3698,9 @@ fn fresh_pin(
             ),
             kept.compacted && !reads_mark(request),
             kept.last_input_tokens,
+            kept.bind.as_ref(),
         ),
-        (None, None) => (BTreeMap::new(), false, 0),
+        (None, None) => (BTreeMap::new(), false, 0, None),
     };
     let last_input_tokens = moving.map_or(if compacted { marked_last } else { 0 }, |m| {
         m.last_input_tokens
@@ -3762,12 +3750,7 @@ fn fresh_pin(
         // that holds the state is gone, so its pin starts free. A request that carries the conversation states the
         // class of its own body, and the start of a bind of that class carries over.
         bind: if carries_conversation(request) {
-            let before = match (replaced, lapsed) {
-                (Some(row), _) => row.bind.as_ref(),
-                (None, Some(kept)) => kept.bind.as_ref(),
-                (None, None) => None,
-            };
-            stated_bind(request, before)
+            stated_bind(request, bind_before)
         } else {
             None
         },
@@ -6108,8 +6091,8 @@ fn rewrite_answer(
 /// span counts the wait once. The exception is a 5-hour reset passed since the deadline stood: the read of step 3 or
 /// step 4 that replaces the old window's entry, or the purge tick that removed it first, has dropped the deadline, so
 /// the request is read afresh. Otherwise the pin waits its part of the read's plan while the read slows the account,
-/// the deadline standing on the pin for the requests that follow. Each hold answered while the entry in force on the
-/// account holds an open span counts into the pin's totals of that span.
+/// the deadline standing on the pin for the requests that follow. Each hold answered for a main agent's pin while the
+/// entry in force on the account holds an open span counts into the pin's totals of that span.
 fn slow_down_answer(
     state: &mut RoutingState,
     snapshot: &RegistrySnapshot,
@@ -6140,12 +6123,14 @@ fn slow_down_answer(
         }
     };
     // A request that rejoins the deadline waits on its own, so the pin's totals count it as a request, while the
-    // account's span counts it with the hold it rejoined.
-    if let Some(since) = state
-        .slow_down_in_force(pool, &current.account_id, request.now)
-        .and_then(|entry| entry.slowed_since)
-    {
-        state.count_slow_down_hold(key, since, plan.hold_ms);
+    // account's span counts it with the hold it rejoined. The task reads the totals of the main agent's pins alone.
+    if key.agent_id == MAIN_AGENT {
+        if let Some(since) = state
+            .slow_down_in_force(pool, &current.account_id, request.now)
+            .and_then(|entry| entry.slowed_since)
+        {
+            state.count_slow_down_hold(key, since, plan.hold_ms);
+        }
     }
     if let Some(pin) = rec.pin.as_mut() {
         pin.slow_down_until = Some(plan.until);
@@ -7116,12 +7101,17 @@ pub(crate) fn move_read(
             now,
         )
     };
-    let dropped_thinking_tokens =
-        bound_destination(ctx.state, ctx.snapshot, pin, destination).map(|_| {
-            pin.thinking_sums
-                .get(&pin.account_id)
-                .map_or(0, |sum| sum.tokens)
-        });
+    let dropped_thinking_tokens = destination.and_then(|destination| {
+        dropped_thinking(
+            ctx.state,
+            ctx.snapshot,
+            &pin.model,
+            &pin.account_id,
+            &pin.thinking_sums,
+            false,
+            destination,
+        )
+    });
     // An output share of zero weighs the drop at nothing, so the read answers none there: the pin stays in the first
     // part of the cold group, and no zero reaches `move_drop_size` or the order's division.
     let priced_as_output = dropped_thinking_tokens
