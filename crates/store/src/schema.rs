@@ -9,7 +9,9 @@
 //! `five_hour_ceiling` and drops `session_first_seen`. Version 10 adds `lapsed_agents`. Version 11 adds
 //! `companion_agents`, `companion_facts` and `companion_sessions`, drops `keepalive_sessions` and empties
 //! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`. Version 13 adds `affinity.static_hash`. Version 14
-//! adds `pins.parent_agent_id` and `pins.marker`. Version 15 adds `accounts.state_detail`.
+//! adds `pins.parent_agent_id` and `pins.marker`. Version 15 adds `accounts.state_detail`. Version 16 adds the six
+//! `bind_*` columns to `pins` and to `lapsed_agents`, adds `lapsed_agents.auxiliary_only` and `lapsed_agents.cold_at`
+//! and drops `account_bound` from both tables.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -458,6 +460,36 @@ ALTER TABLE pins ADD COLUMN marker INTEGER;";
 /// read that move.
 const V15: &str = "ALTER TABLE accounts ADD COLUMN state_detail TEXT;";
 
+/// Step 16 keeps, on a pin and on a lapsed agent's record, the bind in place of the flag: its class, and the request
+/// that started it with the member or block that decided the class. A row with no bind holds null in each of the six
+/// columns, and the cause `container` names no block type and no message index. A row whose flag was set reads a bind
+/// of the class `hold` with no start, since the flag kept no class and `hold` is the stronger of the two, and the pin's
+/// next conversation request that is not portable gives it a start. The record also keeps when the pin's cache went
+/// cold and whether only requests that carry no conversation used the pin. SQLite adds no column that is not null
+/// without a default, so `cold_at` takes the record's last use, the nearest instant an earlier build kept, and a record
+/// of an earlier build reads `auxiliary_only` as clear, since that build kept no such fact of the pin.
+const V16: &str = r#"
+ALTER TABLE pins ADD COLUMN bind_class TEXT;
+ALTER TABLE pins ADD COLUMN bind_cause TEXT;
+ALTER TABLE pins ADD COLUMN bind_block_type TEXT;
+ALTER TABLE pins ADD COLUMN bind_message_index INTEGER;
+ALTER TABLE pins ADD COLUMN bind_since INTEGER;
+ALTER TABLE pins ADD COLUMN bind_request_id TEXT;
+ALTER TABLE lapsed_agents ADD COLUMN bind_class TEXT;
+ALTER TABLE lapsed_agents ADD COLUMN bind_cause TEXT;
+ALTER TABLE lapsed_agents ADD COLUMN bind_block_type TEXT;
+ALTER TABLE lapsed_agents ADD COLUMN bind_message_index INTEGER;
+ALTER TABLE lapsed_agents ADD COLUMN bind_since INTEGER;
+ALTER TABLE lapsed_agents ADD COLUMN bind_request_id TEXT;
+ALTER TABLE lapsed_agents ADD COLUMN cold_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE lapsed_agents ADD COLUMN auxiliary_only INTEGER NOT NULL DEFAULT 0;
+UPDATE pins SET bind_class = 'hold' WHERE account_bound;
+UPDATE lapsed_agents SET bind_class = 'hold' WHERE account_bound;
+UPDATE lapsed_agents SET cold_at = last_used_at;
+ALTER TABLE pins DROP COLUMN account_bound;
+ALTER TABLE lapsed_agents DROP COLUMN account_bound;
+"#;
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or
 /// rebuild a table, so an older build refuses a newer registry rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -475,6 +507,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (13, V13),
     (14, V14),
     (15, V15),
+    (16, V16),
 ];
 
 /// The newest schema version this build knows how to read. `prepare` refuses a registry stamped past it

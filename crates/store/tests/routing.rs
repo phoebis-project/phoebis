@@ -1,10 +1,11 @@
 use phoebis_routing::lane_key;
 use phoebis_store::{
-    AccountKind, AccountRow, AffinityChain, AffinityRow, ApiKeyRow, BindingReason,
-    CompanionPermissions, CooldownRow, CooldownScope, CreditsRow, EvidenceSource, Identity,
-    KeyFeatureAccounts, LapsedAgentRow, OverageRow, PinBurn, PinKey, PinMark, PinRow, PoolRow,
-    RekeyWrite, ResolutionRow, RulesMode, ShedRoundRow, ShedStamp, StorageKey, Store, StoreError,
-    ThinkingBindingRow, ThinkingSum, WindowRow, WindowSetRow,
+    AccountKind, AccountRow, AffinityChain, AffinityRow, ApiKeyRow, BindCause, BindCauseKind,
+    BindClass, BindStart, BindingReason, CompanionPermissions, CooldownRow, CooldownScope,
+    CreditsRow, EvidenceSource, Identity, KeyFeatureAccounts, LapsedAgentRow, OverageRow, PinBind,
+    PinBurn, PinKey, PinMark, PinRow, PoolRow, RekeyWrite, ResolutionRow, RulesMode, ShedRoundRow,
+    ShedStamp, StorageKey, Store, StoreError, ThinkingBindingRow, ThinkingSum, WindowRow,
+    WindowSetRow,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -48,7 +49,7 @@ fn pin(key_id: &str, session_id: &str, model: &str, account_id: &str) -> PinRow 
         effort: None,
         ended: false,
         thinking_sums: Default::default(),
-        account_bound: false,
+        bind: None,
         compacted: false,
         parent_agent_id: None,
         marker: None,
@@ -390,8 +391,21 @@ fn a_lapsed_agents_record_is_stored_with_its_pins_delete_and_leaves_at_its_place
                 tokens: 9_000,
             },
         )]),
-        account_bound: false,
+        bind: Some(PinBind {
+            class: BindClass::Hold,
+            start: Some(BindStart {
+                cause: BindCause {
+                    kind: BindCauseKind::File,
+                    block_type: Some("document".into()),
+                    message_index: Some(2),
+                },
+                since: 1_150,
+                request_id: "r-7".into(),
+            }),
+        }),
         compacted: true,
+        auxiliary_only: true,
+        cold_at: 1_250,
     };
     store
         .write_routing(|tx| {
@@ -506,6 +520,52 @@ fn a_pins_auxiliary_mark_and_effort_survive_a_reopen() {
         marks()[0],
         ("s".to_string(), false, Some("low".to_string())),
         "the renewal's mark and effort replace the stored ones"
+    );
+}
+
+#[test]
+fn a_pins_bind_survives_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let storage_key = StorageKey::generate();
+    // The upsert binds its values by position, so the integers and the texts of the bind each hold a value of their
+    // own: two of them that changed places would read back unseen where they held one value.
+    let started = PinRow {
+        bind: Some(PinBind {
+            class: BindClass::Release,
+            start: Some(BindStart {
+                cause: BindCause {
+                    kind: BindCauseKind::WebSearch,
+                    block_type: Some("web_search_tool_result".into()),
+                    message_index: Some(4),
+                },
+                since: 1_400,
+                request_id: "r-9".into(),
+            }),
+        }),
+        ..pin("k", "s1", "claude-opus-5-5", "a")
+    };
+    let unstarted = PinRow {
+        bind: Some(PinBind {
+            class: BindClass::Hold,
+            start: None,
+        }),
+        ..pin("k", "s2", "claude-opus-5-5", "a")
+    };
+    {
+        let store = Store::open(&path, &storage_key, wall()).unwrap();
+        seed_accounts(&store, &["a"]);
+        store.upsert_pin(&started).unwrap();
+        store.upsert_pin(&unstarted).unwrap();
+    }
+    assert_eq!(
+        Store::open(&path, &storage_key, wall())
+            .unwrap()
+            .load_routing()
+            .unwrap()
+            .pins,
+        vec![started, unstarted],
+        "each bind reads back as written, the one with no start among them"
     );
 }
 
@@ -953,7 +1013,12 @@ fn a_registry_at_version_two_gains_the_window_set_table_on_open() {
            PRIMARY KEY (key_id, key_generation, session_id)
          );
          DROP TABLE companion_facts;
-         ALTER TABLE pins DROP COLUMN account_bound;
+         ALTER TABLE pins DROP COLUMN bind_class;
+         ALTER TABLE pins DROP COLUMN bind_cause;
+         ALTER TABLE pins DROP COLUMN bind_block_type;
+         ALTER TABLE pins DROP COLUMN bind_message_index;
+         ALTER TABLE pins DROP COLUMN bind_since;
+         ALTER TABLE pins DROP COLUMN bind_request_id;
          ALTER TABLE pins DROP COLUMN marked_source;
          ALTER TABLE cooldowns DROP COLUMN spend_share;
          DROP TABLE lapsed_agents;
@@ -1344,8 +1409,13 @@ fn a_rekeys_facts_and_lapsed_record_read_back_under_the_dated_id_alone() {
         burn_unmetered_model: None,
         speed: 1.0,
         thinking_sums: Default::default(),
-        account_bound: true,
+        bind: Some(PinBind {
+            class: BindClass::Hold,
+            start: None,
+        }),
         compacted: false,
+        auxiliary_only: false,
+        cold_at: 1_200,
     };
     store
         .write_routing(|tx| {

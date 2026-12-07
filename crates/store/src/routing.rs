@@ -103,6 +103,33 @@ pub struct BindCause {
     pub message_index: Option<u32>,
 }
 
+text_enum! {
+    /// The class of a bind: `hold` where a move fails the request, `release` where the other account refuses the
+    /// request once and the client then drops what bound it.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum BindClass {
+        Hold => "hold",
+        Release => "release",
+    }
+}
+
+/// The request that started a bind and what in its body decided the class.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BindStart {
+    pub cause: BindCause,
+    /// When the relay received the request that started the bind, in epoch milliseconds.
+    pub since: i64,
+    pub request_id: String,
+}
+
+/// The account state that a pin's session holds, which keeps the pin on its account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinBind {
+    pub class: BindClass,
+    /// `None` for a bind that a registry before schema 16 stored, which kept the flag alone.
+    pub start: Option<BindStart>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PinRow {
     pub key_id: String,
@@ -164,9 +191,9 @@ pub struct PinRow {
     pub ended: bool,
     /// The thinking tokens each account produced for the session on the pin's model, by account id.
     pub thinking_sums: BTreeMap<String, ThinkingSum>,
-    /// The pin's session holds account state: its newest request that carried the conversation read non-portable. A
-    /// request that carries no conversation follows such a pin, and no round plans its move.
-    pub account_bound: bool,
+    /// The account state the pin's session holds, `None` where its newest request that carried the conversation read
+    /// portable. A request that carries no conversation follows a bound pin, and no round plans its move.
+    pub bind: Option<PinBind>,
     /// The pin's compaction call answered whole, and no conversation request of the agent has read the mark yet.
     pub compacted: bool,
     /// The parent agent that the pin's last refreshing request named, `None` for a request that named none and on a row
@@ -196,6 +223,11 @@ impl PinRow {
     pub fn key_parts(&self) -> (&str, &str, &str, &str) {
         (&self.key_id, &self.session_id, &self.agent_id, &self.model)
     }
+
+    /// Whether the pin's session holds account state.
+    pub fn account_bound(&self) -> bool {
+        self.bind.is_some()
+    }
 }
 
 /// What the router keeps of an agent whose pin left, for a placement of that agent to read in place of a fresh
@@ -222,15 +254,24 @@ pub struct LapsedAgentRow {
     /// The slow-down speed in force on the account when the pin was taken, 1 where none was.
     pub speed: f64,
     pub thinking_sums: BTreeMap<String, ThinkingSum>,
-    /// The pin's session held account state when the pin was taken, as the pin's own flag read.
-    pub account_bound: bool,
+    /// The pin's bind when the pin was taken.
+    pub bind: Option<PinBind>,
     /// The pin carried its compaction mark when the pin was taken.
     pub compacted: bool,
+    /// The pin's `auxiliary_only` at the take: only requests that carry no conversation used the pin.
+    pub auxiliary_only: bool,
+    /// When the cache entry of the pin went cold, or the instant of the take where the entry was still warm then.
+    pub cold_at: i64,
 }
 
 impl LapsedAgentRow {
     pub fn key(&self) -> PinKey {
         PinKey::new(&self.key_id, &self.session_id, &self.agent_id, &self.model)
+    }
+
+    /// Whether the session held account state when the pin was taken.
+    pub fn account_bound(&self) -> bool {
+        self.bind.is_some()
     }
 }
 
@@ -593,8 +634,10 @@ impl Store {
                     burn_unmetered_model: r.get("burn_unmetered_model")?,
                     speed: r.get("speed")?,
                     thinking_sums: json_column(r, r.as_ref().column_index("thinking_sums")?)?,
-                    account_bound: r.get("account_bound")?,
+                    bind: bind_from(r)?,
                     compacted: r.get("compacted")?,
+                    auxiliary_only: r.get("auxiliary_only")?,
+                    cold_at: r.get("cold_at")?,
                 }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             // As with the windows, a previous holder's hours are never loaded.
@@ -625,7 +668,7 @@ impl Store {
                     auxiliary_only: r.get("auxiliary_only")?, effort: none_if_empty(r.get("effort")?),
                     ended: r.get("ended")?,
                     thinking_sums: json_column(r, r.as_ref().column_index("thinking_sums")?)?,
-                    account_bound: r.get("account_bound")?,
+                    bind: bind_from(r)?,
                     compacted: r.get("compacted")?,
                     parent_agent_id: r.get("parent_agent_id")?,
                     marker: r.get("marker")?,
@@ -1067,6 +1110,13 @@ macro_rules! burn_params {
     };
 }
 
+/// The bind columns a pin and a lapsed agent share, in the order of `bind_params`.
+macro_rules! bind_columns {
+    () => {
+        "bind_class, bind_cause, bind_block_type, bind_message_index, bind_since, bind_request_id"
+    };
+}
+
 // The upsert binds the pin's columns in this one order, so `upsert_pin_on` lists its values in it. The load reads each
 // column by its name.
 const PIN_COLUMNS: &str = concat!(
@@ -1075,16 +1125,19 @@ const PIN_COLUMNS: &str = concat!(
      static_hash, tail_hash, lane, ",
     burn_columns!(),
     ", marked_at, marked_on, marked_window, entrypoint, shed_reason, auxiliary_only, effort, ended, thinking_sums, \
-     account_bound, marked_source, compacted, parent_agent_id, marker"
+     marked_source, compacted, parent_agent_id, marker, ",
+    bind_columns!()
 );
 
 // The upsert binds a lapsed agent's columns in this one order, so `upsert_lapsed_agent_on` lists its values in it. The
-// burn columns carry the pins' names, so the load reads both tables through the lists below.
+// burn and bind columns carry the pins' names, so the load reads both tables through the lists below.
 const LAPSED_AGENT_COLUMNS: &str = concat!(
     "key_id, session_id, agent_id, model, key_generation, account_id, incarnation, \
      last_used_at, last_input_tokens, ",
     burn_columns!(),
-    ", speed, thinking_sums, account_bound, compacted"
+    ", speed, thinking_sums, compacted, ",
+    bind_columns!(),
+    ", cold_at, auxiliary_only"
 );
 
 // Each burn copy's columns, in `PinBurn`'s field order: `burn_from` takes them by position.
@@ -1165,6 +1218,50 @@ fn mark_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<PinMark>> {
     )
 }
 
+/// The bind of a row whose `bind_class` column is set. A bind that a registry before schema 16 stored holds its class
+/// alone, and each write of a start sets its cause, instant and request id together.
+fn bind_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<PinBind>> {
+    let Some(class) = r.get("bind_class")? else {
+        return Ok(None);
+    };
+    let start = match r.get("bind_cause")? {
+        Some(kind) => Some(BindStart {
+            cause: BindCause {
+                kind,
+                block_type: r.get("bind_block_type")?,
+                message_index: r.get("bind_message_index")?,
+            },
+            since: r.get("bind_since")?,
+            request_id: r.get("bind_request_id")?,
+        }),
+        None => None,
+    };
+    Ok(Some(PinBind { class, start }))
+}
+
+/// The values of `bind_columns!`, in its order.
+type BindParams<'a> = (
+    Option<BindClass>,
+    Option<BindCauseKind>,
+    Option<&'a str>,
+    Option<u32>,
+    Option<i64>,
+    Option<&'a str>,
+);
+
+/// The values of `bind_columns!` for `bind`.
+fn bind_params(bind: Option<&PinBind>) -> BindParams<'_> {
+    let start = bind.and_then(|bind| bind.start.as_ref());
+    (
+        bind.map(|bind| bind.class),
+        start.map(|start| start.cause.kind),
+        start.and_then(|start| start.cause.block_type.as_deref()),
+        start.and_then(|start| start.cause.message_index),
+        start.map(|start| start.since),
+        start.map(|start| start.request_id.as_str()),
+    )
+}
+
 /// The upsert of `columns` into `table`, bound `?1` to `?N` in the columns' order. On a conflict over `key`, every
 /// other column takes the inserted value, so a column added to the list is renewed with the rest.
 fn upsert_sql(table: &str, columns: &str, key: &[&str]) -> String {
@@ -1199,6 +1296,8 @@ static DELETE_LAPSED_AGENT: LazyLock<String> =
 static UPSERT_PIN: LazyLock<String> = LazyLock::new(|| upsert_sql("pins", PIN_COLUMNS, PIN_KEY));
 
 fn upsert_pin_on(conn: &Connection, pin: &PinRow) -> Result<(), StoreError> {
+    let (class, cause, block_type, message_index, since, request_id) =
+        bind_params(pin.bind.as_ref());
     conn.prepare_cached(&UPSERT_PIN)?.execute(burn_params!(
         pin,
         [
@@ -1232,7 +1331,6 @@ fn upsert_pin_on(conn: &Connection, pin: &PinRow) -> Result<(), StoreError> {
             pin.effort.as_deref().unwrap_or_default(),
             pin.ended,
             serde_json::to_string(&pin.thinking_sums)?,
-            pin.account_bound,
             pin.mark
                 .as_ref()
                 .and_then(|mark| mark.source)
@@ -1240,6 +1338,12 @@ fn upsert_pin_on(conn: &Connection, pin: &PinRow) -> Result<(), StoreError> {
             pin.compacted,
             pin.parent_agent_id,
             pin.marker,
+            class,
+            cause,
+            block_type,
+            message_index,
+            since,
+            request_id,
         ]
     ))?;
     Ok(())
@@ -1269,6 +1373,8 @@ static UPSERT_LAPSED_AGENT: LazyLock<String> =
     LazyLock::new(|| upsert_sql("lapsed_agents", LAPSED_AGENT_COLUMNS, PIN_KEY));
 
 fn upsert_lapsed_agent_on(conn: &Connection, row: &LapsedAgentRow) -> Result<(), StoreError> {
+    let (class, cause, block_type, message_index, since, request_id) =
+        bind_params(row.bind.as_ref());
     conn.prepare_cached(&UPSERT_LAPSED_AGENT)?
         .execute(burn_params!(
             row,
@@ -1286,8 +1392,15 @@ fn upsert_lapsed_agent_on(conn: &Connection, row: &LapsedAgentRow) -> Result<(),
             [
                 row.speed,
                 serde_json::to_string(&row.thinking_sums)?,
-                row.account_bound,
                 row.compacted,
+                class,
+                cause,
+                block_type,
+                message_index,
+                since,
+                request_id,
+                row.cold_at,
+                row.auxiliary_only,
             ]
         ))?;
     Ok(())

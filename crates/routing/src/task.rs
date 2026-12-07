@@ -4081,7 +4081,7 @@ impl Task {
                                 && plan_windows(&pin.model).any(|name| {
                                     spent_windows.iter().any(|(_, window)| *window == name)
                                 })
-                                && !pin.account_bound
+                                && !pin.account_bound()
                         };
                         for pin in self.state.pins_on(&account.id, &keep) {
                             let Some(pool) = snapshot.key_pool(&pin.key_id).filter(|pool| {
@@ -6674,7 +6674,7 @@ mod tests {
             effort: None,
             ended: false,
             thinking_sums: Default::default(),
-            account_bound: false,
+            bind: None,
             compacted: false,
             parent_agent_id: None,
             marker: None,

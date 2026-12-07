@@ -17,12 +17,13 @@ use phoebis_routing::{
     SEVEN_DAY_FABLE, SLOW_DOWN_MIN_HOLD_MS, SLOW_DOWN_WAIT_MS, WEEK_MS,
 };
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, Affinity, AffinityMode, ApiKeyRow, BindingReason,
-    BudgetPeriod, Cancellation, CompanionPermissions, CooldownRow, CooldownScope, Failover,
-    Identity, KeyFeatureAccounts, MarkSource, ModelWeekHourRow, OveragePolicy, PinBurn, PinKey,
-    PinMark, PinRow, PoolMember, PoolRow, RegistryLoad, ReturnToPlan, RoutingLoad, RulesMode,
-    SessionPlacement, ShedRoundRow, Shedding, SlowDown, Strategy, SubagentPlacement,
-    SubscriptionTerm, ThinkingBindingRow, ThinkingSum, WarmSessions,
+    AccountKind, AccountRow, AccountState, Affinity, AffinityMode, ApiKeyRow, BindCause,
+    BindCauseKind, BindClass, BindStart, BindingReason, BudgetPeriod, Cancellation,
+    CompanionPermissions, CooldownRow, CooldownScope, Failover, Identity, KeyFeatureAccounts,
+    MarkSource, ModelWeekHourRow, OveragePolicy, PinBind, PinBurn, PinKey, PinMark, PinRow,
+    PoolMember, PoolRow, RegistryLoad, ReturnToPlan, RoutingLoad, RulesMode, SessionPlacement,
+    ShedRoundRow, Shedding, SlowDown, Strategy, SubagentPlacement, SubscriptionTerm,
+    ThinkingBindingRow, ThinkingSum, WarmSessions,
 };
 use rand::rngs::StdRng;
 use rand::SeedableRng;
@@ -3087,10 +3088,18 @@ fn a_credit_token_naming_the_live_pins_account_renews_the_pin_with_the_moves_not
     assert_eq!(fact_of(pin, "credit", "b"), &FactValue::Text("b".into()));
 }
 
-/// `seeded_pin` of a session whose newest conversation turn read non-portable, so the row carries the flag.
+/// The bind of the class `hold` with no start, as a registry before schema 16 loads a pin whose flag was set.
+fn stored_hold() -> Option<PinBind> {
+    Some(PinBind {
+        class: BindClass::Hold,
+        start: None,
+    })
+}
+
+/// `seeded_pin` of a session whose newest conversation turn read non-portable, so the row carries a bind.
 fn bound_pin(session: &str, account: &str, now: i64) -> PinRow {
     PinRow {
-        account_bound: true,
+        bind: stored_hold(),
         ..seeded_pin(session, account, now)
     }
 }
@@ -3168,7 +3177,7 @@ fn a_portable_main_turn_clears_the_flag_and_takes_the_move() {
     );
     let row = pinned(&st, "s-cleared");
     assert_eq!(
-        (row.account_id.as_str(), row.account_bound),
+        (row.account_id.as_str(), row.account_bound()),
         ("c", false),
         "the row the move writes carries the portable turn's flag"
     );
@@ -3181,7 +3190,7 @@ fn a_round_marks_a_free_pin_and_lists_the_bound_one_as_account_bound() {
     // walks s1 and s2 alone, so the last-pin guard lets one of them take the mark.
     let mut st = rounding(vec![
         PinRow {
-            account_bound: true,
+            bind: stored_hold(),
             ..burning("s0", "a", 4.0, true, T)
         },
         burning("s1", "a", 4.0, true, T),
@@ -3221,7 +3230,7 @@ fn a_round_walks_the_pin_of_the_portable_turn_that_clears_its_flag() {
     // The request's own pin s1 carries the flag that its portable main turn clears, beside two free pins of equal burn.
     let mut st = rounding(vec![
         PinRow {
-            account_bound: true,
+            bind: stored_hold(),
             ..burning("s1", "a", 4.0, true, T)
         },
         burning("s2", "a", 4.0, true, T),
@@ -3252,7 +3261,7 @@ fn a_round_that_marks_nothing_names_account_bound_ahead_of_no_burn() {
     // The request's own pin s1 burns nothing, so the round walks no pin and reads its reason off the left-out pins.
     let mut st = rounding(vec![
         PinRow {
-            account_bound: true,
+            bind: stored_hold(),
             ..burning("s0", "a", 10.0, false, T)
         },
         burning("s1", "a", 0.0, false, T),
@@ -3288,7 +3297,7 @@ fn a_portable_count_with_no_class_leaves_a_bound_pins_flag() {
         .writes
         .iter()
         .filter_map(|w| match w {
-            StateWrite::UpsertPin(p) => Some((p.account_id.as_str(), p.account_bound)),
+            StateWrite::UpsertPin(p) => Some((p.account_id.as_str(), p.account_bound())),
             _ => None,
         })
         .collect();
@@ -3296,6 +3305,139 @@ fn a_portable_count_with_no_class_leaves_a_bound_pins_flag() {
         written,
         [("a", true)],
         "a count carries no conversation, so its renewal keeps the flag"
+    );
+}
+
+/// The main agent's request `request_id` of session `s1` at `now`, whose body the relay's walk read as `portability`
+/// decided by `cause`.
+fn bound_turn(
+    s: &RegistrySnapshot,
+    request_id: &str,
+    portability: Portability,
+    cause: Option<&BindCause>,
+    now: i64,
+) -> SelectRequest {
+    SelectRequest {
+        request_id: request_id.into(),
+        portability,
+        bind_cause: cause.cloned(),
+        ..request(s, Some("s1"), "claude-sonnet-5", true, &[], now)
+    }
+}
+
+#[test]
+fn a_bind_keeps_its_start_while_its_class_stands() {
+    let s = snapshot(Pool::default());
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    let file = BindCause {
+        kind: BindCauseKind::File,
+        block_type: Some("document".into()),
+        message_index: Some(1),
+    };
+    let container = BindCause {
+        kind: BindCauseKind::Container,
+        block_type: None,
+        message_index: None,
+    };
+    let search = BindCause {
+        kind: BindCauseKind::WebSearch,
+        block_type: Some("web_search_tool_result".into()),
+        message_index: Some(3),
+    };
+    let mut bind_after = |request: SelectRequest| {
+        decide(&mut st, &s, &request, &mut rng());
+        pinned(&st, "s1").bind
+    };
+    let held = Some(PinBind {
+        class: BindClass::Hold,
+        start: Some(BindStart {
+            cause: file.clone(),
+            since: T,
+            request_id: "r-1".into(),
+        }),
+    });
+    assert_eq!(
+        bind_after(bound_turn(&s, "r-1", Portability::Hold, Some(&file), T)),
+        held,
+        "the first request of the hold class starts the bind"
+    );
+    assert_eq!(
+        bind_after(bound_turn(
+            &s,
+            "r-2",
+            Portability::Hold,
+            Some(&container),
+            T + 1_000
+        )),
+        held,
+        "a request of the same class with another cause keeps the start and its cause"
+    );
+    let released = Some(PinBind {
+        class: BindClass::Release,
+        start: Some(BindStart {
+            cause: search.clone(),
+            since: T + 2_000,
+            request_id: "r-3".into(),
+        }),
+    });
+    assert_eq!(
+        bind_after(bound_turn(
+            &s,
+            "r-3",
+            Portability::Release,
+            Some(&search),
+            T + 2_000
+        )),
+        released,
+        "a request of the other class starts a bind of its own"
+    );
+    assert_eq!(
+        bind_after(SelectRequest {
+            count: true,
+            ..bound_turn(&s, "r-4", Portability::Portable, None, T + 3_000)
+        }),
+        released,
+        "a count carries no conversation, so the bind stands"
+    );
+    assert_eq!(
+        bind_after(bound_turn(
+            &s,
+            "r-5",
+            Portability::Portable,
+            None,
+            T + 4_000
+        )),
+        None,
+        "a portable conversation request ends the bind"
+    );
+}
+
+#[test]
+fn a_bind_with_no_start_takes_the_start_of_the_next_request() {
+    let s = snapshot(Pool::default());
+    let mut st = loaded(vec![bound_pin("s1", "a", T)]);
+    let container = BindCause {
+        kind: BindCauseKind::Container,
+        block_type: None,
+        message_index: None,
+    };
+    decide(
+        &mut st,
+        &s,
+        &bound_turn(&s, "r-1", Portability::Hold, Some(&container), T + 1_000),
+        &mut rng(),
+    );
+    assert_eq!(
+        pinned(&st, "s1").bind,
+        Some(PinBind {
+            class: BindClass::Hold,
+            start: Some(BindStart {
+                cause: container,
+                since: T + 1_000,
+                request_id: "r-1".into(),
+            }),
+        }),
+        "the stored bind takes the cause and the start of the request"
     );
 }
 
@@ -10448,7 +10590,7 @@ fn an_overage_whose_named_reset_has_passed_no_longer_counts_for_the_release_reas
         effort: None,
         ended: false,
         thinking_sums: BTreeMap::new(),
-        account_bound: false,
+        bind: None,
         compacted: false,
         parent_agent_id: None,
         marker: None,
@@ -14080,7 +14222,7 @@ fn seeded_pin(session: &str, account: &str, now: i64) -> PinRow {
         effort: None,
         ended: false,
         thinking_sums: BTreeMap::new(),
-        account_bound: false,
+        bind: None,
         compacted: false,
         parent_agent_id: None,
         marker: None,
@@ -23196,7 +23338,7 @@ fn a_helper_call_beside_its_sessions_bound_pin_books_its_whole_body_where_the_de
     let idle = PinRow {
         last_used_at: T - 2 * HOUR,
         last_refresh_at: T - 2 * HOUR,
-        account_bound: true,
+        bind: stored_hold(),
         ..burning("s1", "a", 100.0, true, T)
     };
     let mut st = priced(vec![idle]);
@@ -28733,7 +28875,7 @@ fn a_non_portable_auxiliary_request_on_a_bound_pin_of_a_slowed_account_writes_no
     let (_, on) = held_pools(120);
     // `slowed_s1` with the pin's session holding account state.
     let mut st = rounding(vec![PinRow {
-        account_bound: true,
+        bind: stored_hold(),
         ..burning("s1", "a", 15.0, true, T)
     }]);
     reading(&mut st, "a", 0.80, 2 * HOUR, T);
@@ -35233,7 +35375,7 @@ fn a_hold_class_request_is_placed_freely_once_its_records_account_left_the_regis
 fn a_portable_auxiliary_request_leaves_a_flagged_record_for_the_next_hold_class_turn() {
     let s = bind_pool();
     let mut st = loaded(vec![PinRow {
-        account_bound: true,
+        bind: stored_hold(),
         ..idle_on_b()
     }]);
     st.purge(&s, T);
@@ -35256,7 +35398,7 @@ fn a_portable_auxiliary_request_leaves_a_flagged_record_for_the_next_hold_class_
 fn a_portable_auxiliary_request_leaves_a_flagged_idle_row_for_the_next_hold_class_turn() {
     let s = bind_pool();
     let row = PinRow {
-        account_bound: true,
+        bind: stored_hold(),
         ..idle_on_b()
     };
     let mut st = loaded(vec![row.clone()]);

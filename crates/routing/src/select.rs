@@ -8,10 +8,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, AffinityMode, BindCause, BudgetPeriod, CooldownRow,
-    CooldownScope, LapsedAgentRow, MarkSource, OveragePolicy, PinBurn, PinKey, PinMark, PinRow,
-    PoolMember, PoolRow, ReturnToPlan, SessionPlacement, ShedStamp, Strategy, SubagentPlacement,
-    ThinkingSum, WarmSessions,
+    AccountKind, AccountRow, AccountState, AffinityMode, BindCause, BindClass, BindStart,
+    BudgetPeriod, CooldownRow, CooldownScope, LapsedAgentRow, MarkSource, OveragePolicy, PinBind,
+    PinBurn, PinKey, PinMark, PinRow, PoolMember, PoolRow, ReturnToPlan, SessionPlacement,
+    ShedStamp, Strategy, SubagentPlacement, ThinkingSum, WarmSessions,
 };
 use rand::{Rng, RngExt};
 
@@ -569,6 +569,29 @@ fn placed_auxiliary_only(request: &SelectRequest) -> bool {
 /// count and a probe never do, whatever class they name: both follow the pin.
 fn carries_conversation(request: &SelectRequest) -> bool {
     !(request.count || request.probe.is_some() || placed_auxiliary_only(request))
+}
+
+/// The bind that a request which carries the conversation leaves on its pin. `before` is the bind of the row or of the
+/// record that the session stood on. A bind of the request's class keeps its start, so the start names the request
+/// that bound the session whichever member or block decides the class in a later turn, and a second selection of one
+/// request finds its own bind. A bind with no start, as a registry before schema 16 stored it, takes this request's.
+fn stated_bind(request: &SelectRequest, before: Option<&PinBind>) -> Option<PinBind> {
+    let class = match request.portability {
+        Portability::Portable => return None,
+        Portability::Hold => BindClass::Hold,
+        Portability::Release => BindClass::Release,
+    };
+    if let Some(before) = before.filter(|before| before.class == class && before.start.is_some()) {
+        return Some(before.clone());
+    }
+    Some(PinBind {
+        class,
+        start: request.bind_cause.clone().map(|cause| BindStart {
+            cause,
+            since: request.received_at,
+            request_id: request.request_id.clone(),
+        }),
+    })
 }
 
 /// The request's four facts, for a pin it refreshed, colded or created: the static prefix and the last message
@@ -3311,7 +3334,7 @@ fn read_pin(
                     .holder(&current.account_id, current.incarnation)
                     .is_some();
             follows_bound =
-                current.account_bound && !carries_conversation(request) && (!idle || held);
+                current.account_bound() && !carries_conversation(request) && (!idle || held);
             let found = if idle {
                 "expired_idle"
             } else if !serves && request.portability.is_portable() {
@@ -3412,7 +3435,7 @@ fn read_pin(
                 let held = snapshot
                     .holder(&kept.account_id, kept.incarnation)
                     .is_some();
-                follows_bound = kept.account_bound && !carries_conversation(request) && held;
+                follows_bound = kept.account_bound() && !carries_conversation(request) && held;
                 if held {
                     lapsed_holder = Some(Holder {
                         account_id: kept.account_id.clone(),
@@ -3625,10 +3648,19 @@ fn fresh_pin(
         effort: request.effort.clone(),
         ended: false,
         thinking_sums,
-        // No row's or record's flag carries over: a request that carries no conversation replaces a flagged row or
-        // takes a flagged record only once the account that holds the state is gone, and a request that carries the
-        // conversation states the class of its own body.
-        account_bound: carries_conversation(request) && !request.portability.is_portable(),
+        // A request that carries no conversation replaces a bound row or takes a bound record only once the account
+        // that holds the state is gone, so its pin starts free. A request that carries the conversation states the
+        // class of its own body, and the start of a bind of that class carries over.
+        bind: if carries_conversation(request) {
+            let before = match (replaced, lapsed) {
+                (Some(row), _) => row.bind.as_ref(),
+                (None, Some(kept)) => kept.bind.as_ref(),
+                (None, None) => None,
+            };
+            stated_bind(request, before)
+        } else {
+            None
+        },
         compacted,
         parent_agent_id: None,
         marker: None,
@@ -7125,7 +7157,7 @@ pub(crate) fn standing_move_read(
         // A pin whose pool left the registry has no siblings to plan a move among.
         None => (None, move_read(ctx, &request, pin, now, None)),
     };
-    let movable = destination.is_some() && !pin.account_bound;
+    let movable = destination.is_some() && !pin.account_bound();
     MoveRead {
         cost: read.cost.filter(|_| movable),
         ..read
@@ -7250,7 +7282,7 @@ fn left_out_as(
     // time, so no round plans its move. The request's own pin is free behind this selection: a request that follows a
     // bound pin runs no round, so its own row carries no flag, or the request is the portable turn that clears it or a
     // request that leaves the pin itself.
-    (!is_current && pin.account_bound).then_some(RoundSkip::AccountBound)
+    (!is_current && pin.account_bound()).then_some(RoundSkip::AccountBound)
 }
 
 /// `pin`'s burn on the trigger's window in share per second, as a round's walk prices it: `None` for a pin whose
@@ -8082,7 +8114,7 @@ fn renew(
         .expect("a renewed pin is the row its selection read from the state");
     renewed.last_used_at = now;
     if carries_conversation(request) {
-        renewed.account_bound = !request.portability.is_portable();
+        renewed.bind = stated_bind(request, renewed.bind.as_ref());
     }
     if refresh_stamped {
         // The cold turn rewrites the prefix, so the entry is alive from it on. The request's own record reads the row

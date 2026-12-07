@@ -17,11 +17,12 @@ use phoebis_routing::{
     IN_FLIGHT_RECLAIM_MS, RESET_SLACK_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WRITER_DEPTH,
 };
 use phoebis_store::{
-    key_prefix, AccountKind, AccountRow, AccountState, ApiKeyRow, BindingReason, Cancellation,
-    CompanionPermissions, CooldownRow, CooldownScope, KeyFeatureAccounts, LapsedAgentRow,
-    MemberWrite, ModelRule, OveragePolicy, OverageRow, PinBurn, PinKey, PinMark, PinRow, PoolRow,
-    RoutingLoad, RulesMode, SessionPlacement, Shedding, StateCause, StorageKey, Store, Strategy,
-    SubagentPlacement, SubscriptionRow, ThinkingSum, WindowRow, WindowSetRow,
+    key_prefix, AccountKind, AccountRow, AccountState, ApiKeyRow, BindCause, BindCauseKind,
+    BindClass, BindStart, BindingReason, Cancellation, CompanionPermissions, CooldownRow,
+    CooldownScope, KeyFeatureAccounts, LapsedAgentRow, MemberWrite, ModelRule, OveragePolicy,
+    OverageRow, PinBind, PinBurn, PinKey, PinMark, PinRow, PoolRow, RoutingLoad, RulesMode,
+    SessionPlacement, Shedding, StateCause, StorageKey, Store, Strategy, SubagentPlacement,
+    SubscriptionRow, ThinkingSum, WindowRow, WindowSetRow,
 };
 
 const HOUR: i64 = 3_600_000;
@@ -9285,7 +9286,7 @@ async fn a_cooldown_reported_with_a_bound_pins_ref_leaves_the_pin() {
     );
     let before = handle.pins().await.unwrap();
     assert_eq!(
-        before.iter().map(|p| p.account_bound).collect::<Vec<_>>(),
+        before.iter().map(|p| p.account_bound()).collect::<Vec<_>>(),
         [true],
         "the non-portable turn's row carries the flag"
     );
@@ -11522,7 +11523,7 @@ fn stored_pin(store: &Store, session: &str, account: &str, epoch: u64, burn: f64
         effort: None,
         ended: false,
         thinking_sums: Default::default(),
-        account_bound: false,
+        bind: None,
         compacted: false,
         parent_agent_id: None,
         marker: None,
@@ -21449,8 +21450,10 @@ async fn a_move_behind_a_return(attempted: &[&str]) -> (String, Option<f64>) {
                 tokens: 40_000,
             },
         )]),
-        account_bound: false,
+        bind: None,
         compacted: false,
+        auxiliary_only: false,
+        cold_at: AT - HOUR,
     };
     store
         .write_routing(|tx| tx.upsert_lapsed_agent(&record))
@@ -21518,8 +21521,10 @@ async fn a_lapsed_agents_record_reaches_the_store_at_the_purge_and_leaves_it_at_
         burn_unmetered_model: None,
         speed: 1.0,
         thinking_sums: Default::default(),
-        account_bound: false,
+        bind: None,
         compacted: false,
+        auxiliary_only: false,
+        cold_at: last_used_at,
     };
     // Ahead of the start: a record last used a minute more than 7 days back, one last used an hour back, and a pin
     // under a key the registry does not hold. The start's purge deletes that pin as unserved, which writes no record,
@@ -21592,6 +21597,55 @@ async fn a_lapsed_agents_record_reaches_the_store_at_the_purge_and_leaves_it_at_
         records(),
         ["kept"],
         "the return takes s1's record off the store, and the record inside its 7 days stands"
+    );
+}
+
+#[tokio::test]
+async fn a_returning_agent_keeps_the_bind_of_its_record() {
+    let store = seeded(&["a"]);
+    let start = 10 * HOUR;
+    let now = Arc::new(AtomicI64::new(start));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    let container = BindCause {
+        kind: BindCauseKind::Container,
+        block_type: None,
+        message_index: None,
+    };
+    let held = |request_id: &str, at: i64| SelectRequest {
+        request_id: request_id.into(),
+        portability: Portability::Hold,
+        bind_cause: Some(container.clone()),
+        ..request(&handle, Some("s1"), at)
+    };
+    handle.select(held("r-1", start)).await.unwrap();
+    // One millisecond past the pool's hour-long affinity TTL, so the reload's purge takes s1's pin as idle and keeps
+    // its record.
+    let back = start + HOUR + 1;
+    now.store(back, Ordering::SeqCst);
+    handle.reload().await.unwrap();
+    assert_eq!(
+        handle.pins().await.unwrap(),
+        Vec::new(),
+        "the purge took s1's pin, so the return reads the record and no replaced row"
+    );
+    handle.select(held("r-2", back)).await.unwrap();
+    assert_eq!(
+        handle
+            .pins()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|pin| pin.bind)
+            .collect::<Vec<_>>(),
+        [Some(PinBind {
+            class: BindClass::Hold,
+            start: Some(BindStart {
+                cause: container,
+                since: start,
+                request_id: "r-1".into(),
+            }),
+        })],
+        "the returning agent's pin keeps the bind that the first request started"
     );
 }
 

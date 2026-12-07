@@ -858,7 +858,7 @@ pub(crate) fn agent_line(standing: &PinStanding, pricing: &BurnPricing) -> Agent
         pinned_at: pin.created_at,
         ended: pin.ended,
         fast: standing.fast(),
-        account_bound: pin.account_bound,
+        account_bound: pin.account_bound(),
         move_cost: standing.move_read.cost,
         move_size: standing.move_read.size,
         move_drop_size: standing.move_read.drop_size,

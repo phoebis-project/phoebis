@@ -1546,8 +1546,10 @@ pub(crate) fn standing_mark(pin: &PinRow) -> Option<&PinMark> {
 /// projects into.
 pub(crate) const LAPSED_AGENT_MS: i64 = WEEK_MS;
 
-/// The record `pin` leaves as its agent's, with `speed` the slow-down speed in force on its account.
-fn lapsed_of(pin: &PinRow, speed: f64) -> LapsedAgentRow {
+/// The record `pin` leaves as its agent's when the router takes it at `taken_at`, with `speed` the slow-down speed in
+/// force on its account. A cache still warm at the take is lost to the router there, since the router prices the
+/// agent's next request as a placement.
+fn lapsed_of(pin: &PinRow, speed: f64, taken_at: i64) -> LapsedAgentRow {
     LapsedAgentRow {
         key_id: pin.key_id.clone(),
         session_id: pin.session_id.clone(),
@@ -1565,8 +1567,10 @@ fn lapsed_of(pin: &PinRow, speed: f64) -> LapsedAgentRow {
         burn_unmetered_model: pin.burn_unmetered_model.clone(),
         speed,
         thinking_sums: pin.thinking_sums.clone(),
-        account_bound: pin.account_bound,
+        bind: pin.bind.clone(),
         compacted: pin.compacted,
+        auxiliary_only: pin.auxiliary_only,
+        cold_at: warm_until(pin).min(taken_at),
     }
 }
 
@@ -2060,15 +2064,15 @@ impl RoutingState {
         self.lapsed_agents.insert(record.key(), record);
     }
 
-    /// The record `pin` leaves as its agent's under its key's `pool`, with the slow-down speed in force on its account
-    /// at `now`.
+    /// The record `pin` leaves as its agent's under its key's `pool` when the router takes it at `now`, with the
+    /// slow-down speed in force on its account then.
     pub(crate) fn lapsed_record_of(
         &self,
         pool: &PoolRow,
         pin: &PinRow,
         now: i64,
     ) -> LapsedAgentRow {
-        lapsed_of(pin, self.slow_down_speed(pool, &pin.account_id, now))
+        lapsed_of(pin, self.slow_down_speed(pool, &pin.account_id, now), now)
     }
 
     /// The held pin to change in place, found as `pin` finds it: a change that keeps the epoch, as a renewal's.
@@ -4220,7 +4224,7 @@ impl RoutingState {
         // A session that holds account state keeps its pin through the failover: the retry's selection reads the row
         // and places a request that carries no conversation for itself.
         let matches = self.pins.get(&*key).is_some_and(|p| {
-            p.epoch == pin.epoch && p.account_id == account_id && !p.account_bound
+            p.epoch == pin.epoch && p.account_id == account_id && !p.account_bound()
         });
         if matches {
             self.take_pin(&key)
@@ -5000,7 +5004,7 @@ mod tests {
             effort: None,
             ended: false,
             thinking_sums: Default::default(),
-            account_bound: false,
+            bind: None,
             compacted: false,
             parent_agent_id: None,
             marker: None,
@@ -5606,6 +5610,7 @@ mod tests {
                 ..burning("s", 1.0).0
             },
             1.0,
+            last_used_at,
         )
     }
 
@@ -5668,7 +5673,7 @@ mod tests {
             model: model.into(),
             ..burning(session, 1.0).0
         };
-        let record = |session: &str, model: &str| lapsed_of(&pin(session, model), 1.0);
+        let record = |session: &str, model: &str| lapsed_of(&pin(session, model), 1.0, 0);
         // s1's record stands under the spelling and its pin under the dated id, s2's the other way round.
         let mut state = RoutingState::from_load(RoutingLoad {
             pins: vec![pin("s1", "m-20260101"), pin("s2", "m")],

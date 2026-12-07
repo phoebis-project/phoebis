@@ -7130,7 +7130,7 @@ fn burning_opus_pin(
         effort: None,
         ended: false,
         thinking_sums: Default::default(),
-        account_bound: false,
+        bind: None,
         compacted: false,
         parent_agent_id: None,
         marker: None,
@@ -7504,7 +7504,10 @@ async fn a_bound_pin_reads_account_bound_and_no_move_cost_beside_its_move_size()
         vec![phoebis_store::PinRow {
             model: "claude-fable-5-1".into(),
             lane: phoebis_routing::lane_key("claude-fable-5-1", "standard", "none", "-"),
-            account_bound: true,
+            bind: Some(phoebis_store::PinBind {
+                class: phoebis_store::BindClass::Hold,
+                start: None,
+            }),
             ..burning_opus_pin("s1", "business", generation, now, 100.0, 145.0)
         }]
     })
@@ -9948,7 +9951,7 @@ async fn every_session_row_answers_its_fork_members_and_a_forked_session_names_i
             effort: None,
             ended: false,
             thinking_sums: Default::default(),
-            account_bound: false,
+            bind: None,
             compacted: false,
             parent_agent_id: None,
             marker: None,
@@ -9994,7 +9997,7 @@ async fn every_session_row_answers_its_fork_members_and_a_forked_session_names_i
             effort: None,
             ended: false,
             thinking_sums: Default::default(),
-            account_bound: false,
+            bind: None,
             compacted: false,
             parent_agent_id: None,
             marker: None,
@@ -10203,7 +10206,7 @@ async fn a_request_groups_under_its_own_session_with_that_sessions_pin() {
             effort: None,
             ended: false,
             thinking_sums: Default::default(),
-            account_bound: false,
+            bind: None,
             compacted: false,
             parent_agent_id: None,
             marker: None,

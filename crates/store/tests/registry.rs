@@ -2,14 +2,15 @@ use phoebis_guardrails::{Condition, GuardrailAction, GuardrailMode, Operator, Se
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
     answers_stamp_token, stamp_token, AccountKind, AccountRow, AccountState, AccountUpdate,
-    Affinity, AffinityChain, AffinityMode, ApiKeyRow, AttachmentSubject, BudgetPeriod, CanaryRead,
-    Cancellation, CompanionPermissions, EngineBatch, FactsKey, FactsKind, FactsRow, Failover,
-    FeatureOverride, GuardrailAttachment, GuardrailRow, Identity, KeepaliveAgentRow,
-    KeyFeatureAccounts, MarkSource, MemberWrite, MemoryKey, MemoryRecord, MemoryStore, ModelRule,
-    NewBundle, OveragePolicy, PinBurn, PinMark, PinRow, PoolFeatureAccounts, PoolRow, PresetStamp,
-    RefreshAttempt, ReturnToPlan, RulesMode, Secret, SessionPlacement, SessionRowKey, ShedStamp,
-    SlowDown, StateCause, StorageKey, Store, StoreError, Strategy, SubagentPlacement,
-    SubscriptionRow, ThinkingBindingRow, WarmSessions, WindowRow,
+    Affinity, AffinityChain, AffinityMode, ApiKeyRow, AttachmentSubject, BindClass, BudgetPeriod,
+    CanaryRead, Cancellation, CompanionPermissions, EngineBatch, FactsKey, FactsKind, FactsRow,
+    Failover, FeatureOverride, GuardrailAttachment, GuardrailRow, Identity, KeepaliveAgentRow,
+    KeyFeatureAccounts, LapsedAgentRow, MarkSource, MemberWrite, MemoryKey, MemoryRecord,
+    MemoryStore, ModelRule, NewBundle, OveragePolicy, PinBind, PinBurn, PinMark, PinRow,
+    PoolFeatureAccounts, PoolRow, PresetStamp, RefreshAttempt, ReturnToPlan, RulesMode, Secret,
+    SessionPlacement, SessionRowKey, ShedStamp, SlowDown, StateCause, StorageKey, Store,
+    StoreError, Strategy, SubagentPlacement, SubscriptionRow, ThinkingBindingRow, WarmSessions,
+    WindowRow,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -105,6 +106,31 @@ fn rename(
         enabled: None,
         cancellation: None,
     })
+}
+
+/// The sixteenth step taken back on a file this build wrote, which every case that takes a file back past version 16
+/// runs first, since on reopen the step refuses its columns as duplicates and finds no `account_bound` to carry over
+/// and drop. The flag comes back clear on each row.
+fn sixteenth_step_taken_back(conn: &rusqlite::Connection) {
+    conn.execute_batch(
+        "ALTER TABLE pins DROP COLUMN bind_class;
+         ALTER TABLE pins DROP COLUMN bind_cause;
+         ALTER TABLE pins DROP COLUMN bind_block_type;
+         ALTER TABLE pins DROP COLUMN bind_message_index;
+         ALTER TABLE pins DROP COLUMN bind_since;
+         ALTER TABLE pins DROP COLUMN bind_request_id;
+         ALTER TABLE lapsed_agents DROP COLUMN bind_class;
+         ALTER TABLE lapsed_agents DROP COLUMN bind_cause;
+         ALTER TABLE lapsed_agents DROP COLUMN bind_block_type;
+         ALTER TABLE lapsed_agents DROP COLUMN bind_message_index;
+         ALTER TABLE lapsed_agents DROP COLUMN bind_since;
+         ALTER TABLE lapsed_agents DROP COLUMN bind_request_id;
+         ALTER TABLE lapsed_agents DROP COLUMN cold_at;
+         ALTER TABLE lapsed_agents DROP COLUMN auxiliary_only;
+         ALTER TABLE pins ADD COLUMN account_bound INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE lapsed_agents ADD COLUMN account_bound INTEGER NOT NULL DEFAULT 0;",
+    )
+    .unwrap();
 }
 
 /// The fifteenth step taken back on a file this build wrote, which every case that takes a file back past version 15
@@ -224,13 +250,14 @@ fn sixth_step_taken_back(conn: &rusqlite::Connection) {
 }
 
 /// A registry as a version-5 build left it: the build's own file with the steps past version 5 taken back through
-/// `fifteenth_step_taken_back`, `fourteenth_step_taken_back`, `thirteenth_step_taken_back`, `eleventh_step_taken_back`,
-/// `tenth_step_taken_back`, `ninth_step_taken_back`, `eighth_step_taken_back`, `seventh_step_taken_back` and
-/// `sixth_step_taken_back`, the version row set to 5, then `seed`, the rows a case stands at version 5 before its
-/// reopen. Each of the sixth step's column changes keeps its take-back. Its delete needs none, since a row it removed
-/// is seeded here, after the take-back.
+/// `sixteenth_step_taken_back`, `fifteenth_step_taken_back`, `fourteenth_step_taken_back`,
+/// `thirteenth_step_taken_back`, `eleventh_step_taken_back`, `tenth_step_taken_back`, `ninth_step_taken_back`,
+/// `eighth_step_taken_back`, `seventh_step_taken_back` and `sixth_step_taken_back`, the version row set to 5, then
+/// `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's column changes keeps its
+/// take-back. Its delete needs none, since a row it removed is seeded here, after the take-back.
 fn at_version_five(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
@@ -250,6 +277,7 @@ fn at_version_five(path: &std::path::Path, seed: &str) {
 /// left them, which a reopen that ran through to the eleventh step would empty.
 fn at_version_five_keeping_the_seventh_steps_columns(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
@@ -271,6 +299,7 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_with_neithe
     drop(Store::open(&path, &key, wall()).unwrap());
     // The file as a version-10 build left it, holding a session and its main agent as that build saved them.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
@@ -326,6 +355,7 @@ fn a_registry_stored_before_the_reason_loads_its_bound_facts_with_none() {
     drop(store);
     // The file as a version-11 build left it, holding one bound fact as that build stored it.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
@@ -351,6 +381,119 @@ fn a_registry_stored_before_the_reason_loads_its_bound_facts_with_none() {
             reason: None,
         }],
         "the step keeps the stored fact, which names no reason"
+    );
+}
+
+#[test]
+fn a_registry_before_the_sixteenth_step_keeps_its_bound_pins_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = StorageKey::generate();
+    let path = dir.path().join("router.sqlite");
+    let pin = |session: &str| PinRow {
+        key_id: "k".into(),
+        session_id: session.into(),
+        agent_id: "main".into(),
+        model: "claude-opus-5".into(),
+        account_id: "a".into(),
+        epoch: 1,
+        created_at: 1,
+        last_used_at: 1,
+        key_generation: 1,
+        incarnation: 1,
+        burn: PinBurn::default(),
+        burn_at: None,
+        burn_banded: PinBurn::default(),
+        burn_fast: PinBurn::default(),
+        burn_unmetered: PinBurn::default(),
+        burn_unmetered_model: None,
+        last_input_tokens: 0,
+        last_refresh_at: 1,
+        cache_ttl_ms: 300_000,
+        shed: None,
+        static_hash: None,
+        tail_hash: None,
+        lane: String::new(),
+        entrypoint: None,
+        mark: None,
+        auxiliary_only: false,
+        effort: None,
+        ended: false,
+        thinking_sums: Default::default(),
+        bind: None,
+        compacted: false,
+        parent_agent_id: None,
+        marker: None,
+    };
+    let record = LapsedAgentRow {
+        key_id: "k".into(),
+        session_id: "s3".into(),
+        agent_id: "main".into(),
+        model: "claude-opus-5".into(),
+        key_generation: 1,
+        account_id: "a".into(),
+        incarnation: 1,
+        last_used_at: 1_300,
+        last_input_tokens: 0,
+        burn: PinBurn::default(),
+        burn_banded: PinBurn::default(),
+        burn_fast: PinBurn::default(),
+        burn_unmetered: PinBurn::default(),
+        burn_unmetered_model: None,
+        speed: 1.0,
+        thinking_sums: Default::default(),
+        bind: None,
+        compacted: false,
+        auxiliary_only: false,
+        cold_at: 0,
+    };
+    {
+        let store = Store::open(&path, &key, wall()).unwrap();
+        store
+            .insert_account(&account("a", AccountKind::Oauth))
+            .unwrap();
+        store.upsert_pin(&pin("s1")).unwrap();
+        store.upsert_pin(&pin("s2")).unwrap();
+        store
+            .write_routing(|tx| tx.upsert_lapsed_agent(&record))
+            .unwrap();
+    }
+    // The file as a version-15 build left it, with s1's pin and the record bound and s2's pin free.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    sixteenth_step_taken_back(&conn);
+    conn.execute_batch(
+        "UPDATE pins SET account_bound = 1 WHERE session_id = 's1';
+         UPDATE lapsed_agents SET account_bound = 1;
+         UPDATE meta SET value = '15' WHERE key = 'schema_version';",
+    )
+    .unwrap();
+    drop(conn);
+    let load = Store::open(&path, &key, wall())
+        .unwrap()
+        .load_routing()
+        .unwrap();
+    let stored_hold = Some(PinBind {
+        class: BindClass::Hold,
+        start: None,
+    });
+    assert_eq!(
+        load.pins,
+        vec![
+            PinRow {
+                bind: stored_hold.clone(),
+                ..pin("s1")
+            },
+            pin("s2")
+        ],
+        "the bound pin reads a bind of the class hold with no start, and the free one reads none"
+    );
+    assert_eq!(
+        load.lapsed_agents,
+        vec![LapsedAgentRow {
+            bind: stored_hold,
+            cold_at: 1_300,
+            ..record
+        }],
+        "the bound record reads the same bind and dates its cold cache at its last use"
     );
 }
 
@@ -396,7 +539,7 @@ fn a_version_one_registry_opens_at_the_build_s_version_with_the_new_columns_at_t
                 effort: Some("high".into()),
                 ended: false,
                 thinking_sums: Default::default(),
-                account_bound: false,
+                bind: None,
                 compacted: false,
                 parent_agent_id: None,
                 marker: None,
@@ -419,6 +562,7 @@ fn a_version_one_registry_opens_at_the_build_s_version_with_the_new_columns_at_t
     // The file as a version-1 build left it: the steps' columns and tables taken back, the counters' table in the
     // baseline's shape with an all-time row, and the marker at 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
@@ -495,6 +639,7 @@ fn a_key_with_the_old_opt_out_migrates_to_a_set_without_keepalive_and_every_key_
     // reset columns and the feature account columns gone and the marker at 4, as the file's other migration test takes
     // a file back to version 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
@@ -562,7 +707,7 @@ fn a_registry_before_the_sixth_step_keeps_its_pins_unended_zeroes_a_classifier_c
         effort: None,
         ended: false,
         thinking_sums: Default::default(),
-        account_bound: false,
+        bind: None,
         compacted: false,
         parent_agent_id: None,
         marker: None,
@@ -720,10 +865,11 @@ fn a_registry_before_the_eighth_step_reads_its_pools_with_the_thinking_switch_of
             })
             .unwrap();
     }
-    // The file as a version-7 build left it: the pools and the account stored, the fifteenth, the fourteenth, the
-    // thirteenth, the eleventh, the tenth, the ninth and the eighth steps taken back, which leaves each pool's one
-    // ceiling in `window_ceiling`, and the marker at 7.
+    // The file as a version-7 build left it: the pools and the account stored, the sixteenth, the fifteenth, the
+    // fourteenth, the thirteenth, the eleventh, the tenth, the ninth and the eighth steps taken back, which leaves each
+    // pool's one ceiling in `window_ceiling`, and the marker at 7.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
     thirteenth_step_taken_back(&conn);
@@ -911,7 +1057,7 @@ fn a_pin_with_a_distinct_value_in_every_integer_field_and_every_optional_group_s
         effort: None,
         ended: false,
         thinking_sums: Default::default(),
-        account_bound: false,
+        bind: None,
         compacted: false,
         parent_agent_id: None,
         marker: None,
@@ -958,7 +1104,10 @@ fn a_pin_with_a_distinct_value_in_every_integer_field_and_every_optional_group_s
         }),
         entrypoint: Some("cli".into()),
         effort: Some("high".into()),
-        account_bound: true,
+        bind: Some(PinBind {
+            class: BindClass::Hold,
+            start: None,
+        }),
         ..before
     };
     store.upsert_pin(&pin).unwrap();

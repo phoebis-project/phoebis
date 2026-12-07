@@ -12,8 +12,8 @@ use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_relay::CLASSIFIER_BETA;
 use phoebis_routing::RefusalFacts;
 use phoebis_store::{
-    AccountKind, ApiKeyRow, CompanionPermissions, KeyFeatureAccounts, MemoryKey, MemoryStore,
-    RulesMode, StorageKey, Store,
+    AccountKind, ApiKeyRow, BindCause, BindCauseKind, BindClass, CompanionPermissions,
+    KeyFeatureAccounts, MemoryKey, MemoryStore, RulesMode, StorageKey, Store,
 };
 use tower::ServiceExt;
 
@@ -1479,6 +1479,70 @@ async fn a_stamped_body_with_a_lone_surrogate_keeps_its_restoration_its_session_
         credentials_seen(&up),
         [A, A, A],
         "no request reached the second account"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_container_leaves_its_cause_on_the_pin() {
+    let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
+    let bus = phoebis_bus::Bus::new();
+    let mut sub = bus.subscribe("test", phoebis_bus::Delivery::Durable);
+    let h = harness_with_bus(
+        &up,
+        &[TestAccount {
+            uuid: Some(ACCOUNT_UUID),
+            ..oauth("a", "sk-ant-oat01-CONTAINERA", 0)
+        }],
+        PoolSpec::default(),
+        bus,
+    )
+    .await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(cut_request(&cut_first_party_body(true)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let _ = resp.into_body().collect().await;
+    let request_id = drain_until_complete(&mut sub)
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            phoebis_bus::Event::RequestComplete(complete) => Some(complete.request_id),
+            _ => None,
+        })
+        .expect("the request completed");
+    let binds: Vec<_> = h
+        .router
+        .pins()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|pin| {
+            pin.bind.map(|bind| {
+                (
+                    bind.class,
+                    bind.start.map(|start| (start.cause, start.request_id)),
+                )
+            })
+        })
+        .collect();
+    assert_eq!(
+        binds,
+        [Some((
+            BindClass::Hold,
+            Some((
+                BindCause {
+                    kind: BindCauseKind::Container,
+                    block_type: None,
+                    message_index: None,
+                },
+                request_id
+            ))
+        ))],
+        "the pin names the container and the request that sent it"
     );
     up.shutdown().await;
 }
