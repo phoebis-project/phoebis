@@ -8660,6 +8660,7 @@ async fn agent_turn(
             folded_model: model.into(),
             candidates,
             portability: phoebis_routing::Portability::Portable,
+            bind_cause: None,
             credit_account: None,
             attempted: Vec::new(),
             now: at,

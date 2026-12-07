@@ -88,6 +88,7 @@ fn request(s: &RegistrySnapshot, model: &str, now: i64) -> SelectRequest {
         folded_model: model.into(),
         candidates: resolve(s, key, model, model).unwrap(),
         portability: Portability::Portable,
+        bind_cause: None,
         credit_account: None,
         attempted: Vec::new(),
         now,

@@ -5,6 +5,7 @@ use axum::http::HeaderMap;
 use phoebis_bus::RequestShape;
 use phoebis_cch::TopLevelMembers;
 use phoebis_routing::Portability;
+use phoebis_store::BindCause;
 use serde_json::Value;
 
 use crate::body::RepeatedMember;
@@ -44,6 +45,8 @@ pub struct BodyFacts {
     /// How the body binds the request to an account: the portable class where it references no account-scoped state,
     /// else the class of its references (`Portability`).
     pub portability: Portability,
+    /// What decided `portability`, from the same walk, `None` for the portable class.
+    pub bind_cause: Option<BindCause>,
     /// The digest of a top-level `fallback_credit_token` string, `None` without one.
     pub credit_digest: Option<CreditDigest>,
 }
@@ -147,6 +150,7 @@ impl BodyFacts {
                 // The facts of a body no reader parses serve the refusal's row alone, since the admission refuses
                 // such a body.
                 portability: Portability::Portable,
+                bind_cause: None,
                 credit_digest: None,
             };
             return (facts, None);
@@ -232,6 +236,7 @@ impl BodyFacts {
         };
         let chains = Chains::read(&root);
         let markers_ttl_ms = markers_ttl_ms(&root);
+        let (portability, bind_cause) = crate::portability::portable_of(&root);
         let facts = BodyFacts {
             prompt_units,
             resumed,
@@ -243,7 +248,8 @@ impl BodyFacts {
             top_level_effort,
             chains,
             markers_ttl_ms,
-            portability: crate::portability::portable_of(&root),
+            portability,
+            bind_cause,
             credit_digest: root
                 .get(RepeatedMember::CreditToken.path())
                 .and_then(Value::as_str)

@@ -86,6 +86,7 @@ async fn next_trace(h: &Harness, session: &str) -> SelectionTrace {
             folded_model: MODEL.into(),
             candidates,
             portability: Portability::Portable,
+            bind_cause: None,
             credit_account: None,
             attempted: Vec::new(),
             now: h.clock.load(std::sync::atomic::Ordering::SeqCst),

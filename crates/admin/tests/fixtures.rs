@@ -1616,6 +1616,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             folded_model: "claude-sonnet-5".into(),
             candidates,
             portability: phoebis_routing::Portability::Portable,
+            bind_cause: None,
             credit_account: None,
             attempted: Vec::new(),
             now,
@@ -1740,6 +1741,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             )
             .expect("the pool's model rules allow claude-sonnet-5-5"),
             portability: phoebis_routing::Portability::Portable,
+            bind_cause: None,
             credit_account: None,
             attempted: Vec::new(),
             now,
@@ -2699,6 +2701,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
                 folded_model: model.into(),
                 candidates,
                 portability: phoebis_routing::Portability::Portable,
+                bind_cause: None,
                 credit_account: None,
                 attempted: Vec::new(),
                 now: placed_at,
@@ -5363,6 +5366,7 @@ fn asked(
         )
         .expect("the pool's model rules allow claude-sonnet-5"),
         portability: phoebis_routing::Portability::Portable,
+        bind_cause: None,
         credit_account: None,
         attempted: Vec::new(),
         now: common::NOW,

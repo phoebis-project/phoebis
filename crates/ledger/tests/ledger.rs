@@ -5434,6 +5434,7 @@ async fn selected(h: &Harness, ask: Ask<'_>) -> DecisionRow {
             candidates: phoebis_routing::resolve(&snapshot, &key, model, model)
                 .expect("the pool's model rules allow the model"),
             portability: phoebis_routing::Portability::Portable,
+            bind_cause: None,
             credit_account: None,
             attempted: strings(ask.attempted),
             now: ask.at,

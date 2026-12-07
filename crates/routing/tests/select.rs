@@ -429,6 +429,7 @@ fn select_request(
         } else {
             Portability::Hold
         },
+        bind_cause: None,
         credit_account: None,
         attempted: attempted.iter().map(|a| a.to_string()).collect(),
         now,

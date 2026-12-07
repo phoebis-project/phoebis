@@ -2,38 +2,70 @@
 //! account that holds that state.
 
 use phoebis_routing::Portability;
+use phoebis_store::{BindCause, BindCauseKind};
 use serde_json::Value;
 
-/// The class of the parsed body's references to account state: the hold class for a top-level `container`, else the
-/// strongest class that a block of `messages` gives. The relay's `BodyFacts::portability` reads it off the parse it
-/// already ran.
-pub fn portable_of(root: &Value) -> Portability {
+/// The class of the parsed body's references to account state, with what decided it: the hold class for a top-level
+/// `container`, else the strongest class that a block of `messages` gives, decided by the first block in the walk's
+/// order that gives it. The cause is `None` for the portable class. The relay's `BodyFacts::portability` and
+/// `BodyFacts::bind_cause` read it off the parse it already ran.
+pub fn portable_of(root: &Value) -> (Portability, Option<BindCause>) {
     let Some(object) = root.as_object() else {
-        return Portability::Portable;
+        return (Portability::Portable, None);
     };
     if object.contains_key("container") {
-        return Portability::Hold;
+        let cause = BindCause {
+            kind: BindCauseKind::Container,
+            block_type: None,
+            message_index: None,
+        };
+        return (Portability::Hold, Some(cause));
     }
     let blocks = object
         .get("messages")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|message| message.get("content").and_then(Value::as_array))
-        .flatten();
-    strongest(Portability::Portable, blocks)
+        .zip(0u32..)
+        .filter_map(|(message, index)| Some((index, message.get("content")?.as_array()?)))
+        .flat_map(|(index, blocks)| blocks.iter().map(move |block| (index, block)));
+    let (class, decider) = strongest((Portability::Portable, None), blocks);
+    let cause = decider.map(|decider| BindCause {
+        kind: decider.kind,
+        block_type: decider.block_type.map(String::from),
+        message_index: Some(decider.message_index),
+    });
+    (class, cause)
 }
 
-/// The strongest of `class` and the classes that `blocks` give. `Hold` tops the order, so the walk stops at the
-/// first block that gives it.
-fn strongest<'a>(mut class: Portability, blocks: impl Iterator<Item = &'a Value>) -> Portability {
-    for block in blocks {
-        class = class.max(block_class(block));
-        if class == Portability::Hold {
+/// The block that gave a class, borrowed from the body, so the walk builds a `BindCause` for the deciding block alone.
+#[derive(Clone, Copy)]
+struct Decider<'a> {
+    kind: BindCauseKind,
+    block_type: Option<&'a str>,
+    message_index: u32,
+}
+
+/// A class with the block that gave it, `None` for the portable class.
+type Reading<'a> = (Portability, Option<Decider<'a>>);
+
+/// The strongest of `reading` and the classes that `blocks` give, each block beside the index of the message that
+/// holds it. A block takes the cause over only with a strictly stronger class, so the first block of the strongest
+/// class decides. `Hold` tops the order, so the walk stops at the first block that gives it.
+fn strongest<'a>(
+    mut reading: Reading<'a>,
+    blocks: impl Iterator<Item = (u32, &'a Value)>,
+) -> Reading<'a> {
+    for (message_index, block) in blocks {
+        let read = block_class(message_index, block);
+        if read.0 > reading.0 {
+            reading = read;
+        }
+        if reading.0 == Portability::Hold {
             break;
         }
     }
-    class
+    reading
 }
 
 /// The class a block gives the request, with the blocks below it: the release class for a `web_search_tool_result` or
@@ -43,44 +75,73 @@ fn strongest<'a>(mut class: Portability, blocks: impl Iterator<Item = &'a Value>
 /// document's content source: the positions the Messages API places blocks at, and nothing else, so no `input` of a
 /// tool call, no tool definition, no string and no `content` that is an object. The strongest class stands, so a web
 /// search or an advisor result beside a hold reference never lowers it.
-fn block_class(block: &Value) -> Portability {
-    let by_type = match block.get("type").and_then(Value::as_str) {
+///
+/// The cause names the block and the test that gave its class, the type's kind where the type and a `file_id` both
+/// give the hold class. A block below decides where it gives a stronger class than the block above it, as an image
+/// that names a file does inside a client tool's result.
+fn block_class<'a>(message_index: u32, block: &'a Value) -> Reading<'a> {
+    let block_type = block.get("type").and_then(Value::as_str);
+    let by_type = match block_type {
         // A second account can refuse an advisor result, and Claude Code (2.1.332 to 2.1.336 measured) answers that
         // refusal by dropping each advisor call and each advisor result and sending the request once more. So a move
         // costs one refused request, where a hold leaves the conversation waiting for an account that cannot serve.
-        Some("web_search_tool_result" | "advisor_tool_result") => Portability::Release,
+        // The cause has no word of its own for it, and a reader tells it from a web search by the block type.
+        Some("advisor_tool_result") => (Portability::Release, Some(BindCauseKind::ToolResult)),
+        Some("web_search_tool_result") => (Portability::Release, Some(BindCauseKind::WebSearch)),
         // A web fetch result holds no encrypted member, and a second account took one as it was sent.
-        Some("web_fetch_tool_result") => Portability::Portable,
-        Some(kind) if kind.ends_with("_tool_result") => Portability::Hold,
-        _ => Portability::Portable,
+        Some("web_fetch_tool_result") => (Portability::Portable, None),
+        Some(kind) if kind.ends_with("_tool_result") => {
+            (Portability::Hold, Some(BindCauseKind::ToolResult))
+        }
+        _ => (Portability::Portable, None),
     };
     let source = block.get("source");
-    let by_file = if block.get("file_id").is_some()
-        || source.and_then(|source| source.get("file_id")).is_some()
-    {
-        Portability::Hold
+    let names_file =
+        block.get("file_id").is_some() || source.and_then(|source| source.get("file_id")).is_some();
+    let (class, kind) = if names_file && by_type.0 != Portability::Hold {
+        (Portability::Hold, Some(BindCauseKind::File))
     } else {
-        Portability::Portable
+        by_type
     };
-    let own = by_type.max(by_file);
-    if own == Portability::Hold {
+    let own = (
+        class,
+        kind.map(|kind| Decider {
+            kind,
+            block_type,
+            message_index,
+        }),
+    );
+    if class == Portability::Hold {
         return own;
     }
     let own_blocks = block.get("content").and_then(Value::as_array);
     let source_blocks = source
         .and_then(|source| source.get("content"))
         .and_then(Value::as_array);
-    strongest(own, own_blocks.into_iter().chain(source_blocks).flatten())
+    let below = own_blocks.into_iter().chain(source_blocks).flatten();
+    strongest(own, below.map(|block| (message_index, block)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{portable_of, Portability};
+    use super::{portable_of, BindCause, BindCauseKind, Portability};
 
     /// The body as the relay's facts read it: through the lenient parse, a body no reader parses read as portable.
-    fn class_of(body: &[u8]) -> Portability {
+    fn read(body: &[u8]) -> (Portability, Option<BindCause>) {
         phoebis_guardrails::parse_body(body)
-            .map_or(Portability::Portable, |root| portable_of(&root))
+            .map_or((Portability::Portable, None), |root| portable_of(&root))
+    }
+
+    fn class_of(body: &[u8]) -> Portability {
+        read(body).0
+    }
+
+    fn block_cause(kind: BindCauseKind, block_type: &str, message_index: u32) -> Option<BindCause> {
+        Some(BindCause {
+            kind,
+            block_type: Some(block_type.to_string()),
+            message_index: Some(message_index),
+        })
     }
 
     #[test]
@@ -167,5 +228,51 @@ mod tests {
     fn a_web_fetch_result_binds_no_request() {
         let body = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"web_fetch_result","url":"https://example.com","content":{"type":"document","source":{"type":"text","media_type":"text/plain","data":"hi"}}}}]}]}"#;
         assert_eq!(class_of(body), Portability::Portable);
+    }
+
+    #[test]
+    fn the_cause_is_the_first_block_of_the_strongest_class() {
+        // Two blocks of each class that binds, so a walk that keeps the first cause it met names the web search result,
+        // and a walk that takes the last block of a class names the advisor result or the container upload.
+        let hold = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]}]},{"role":"assistant","content":[{"type":"advisor_tool_result","tool_use_id":"srvtoolu_2","content":{"type":"advisor_redacted_result","encrypted_content":"e"}}]},{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]},{"role":"user","content":[{"type":"container_upload","file_id":"file_2"}]}]}"#;
+        assert_eq!(
+            read(hold),
+            (
+                Portability::Hold,
+                block_cause(BindCauseKind::File, "document", 2)
+            )
+        );
+        let release = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]}]},{"role":"assistant","content":[{"type":"advisor_tool_result","tool_use_id":"srvtoolu_2","content":{"type":"advisor_redacted_result","encrypted_content":"e"}}]}]}"#;
+        assert_eq!(
+            read(release),
+            (
+                Portability::Release,
+                block_cause(BindCauseKind::WebSearch, "web_search_tool_result", 0)
+            )
+        );
+    }
+
+    #[test]
+    fn a_nested_block_that_names_a_file_is_the_cause() {
+        let body = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"read","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"image","source":{"type":"file","file_id":"file_1"}}]}]}]}"#;
+        assert_eq!(
+            read(body),
+            (
+                Portability::Hold,
+                block_cause(BindCauseKind::File, "image", 1)
+            )
+        );
+    }
+
+    #[test]
+    fn an_advisor_result_gives_the_tool_result_cause() {
+        let body = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"advisor_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"advisor_redacted_result","encrypted_content":"e"}}]}]}"#;
+        assert_eq!(
+            read(body),
+            (
+                Portability::Release,
+                block_cause(BindCauseKind::ToolResult, "advisor_tool_result", 0)
+            )
+        );
     }
 }

@@ -1697,6 +1697,7 @@ pub async fn pin_session(h: &Harness, session: &str, agent: &str, model: &str) -
             canonical_model: canonical.clone(),
             folded_model: folded,
             portability: Portability::Portable,
+            bind_cause: None,
             credit_account: None,
             attempted: Vec::new(),
             now,

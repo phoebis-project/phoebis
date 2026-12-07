@@ -8,10 +8,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, AffinityMode, BudgetPeriod, CooldownRow, CooldownScope,
-    LapsedAgentRow, MarkSource, OveragePolicy, PinBurn, PinKey, PinMark, PinRow, PoolMember,
-    PoolRow, ReturnToPlan, SessionPlacement, ShedStamp, Strategy, SubagentPlacement, ThinkingSum,
-    WarmSessions,
+    AccountKind, AccountRow, AccountState, AffinityMode, BindCause, BudgetPeriod, CooldownRow,
+    CooldownScope, LapsedAgentRow, MarkSource, OveragePolicy, PinBurn, PinKey, PinMark, PinRow,
+    PoolMember, PoolRow, ReturnToPlan, SessionPlacement, ShedStamp, Strategy, SubagentPlacement,
+    ThinkingSum, WarmSessions,
 };
 use rand::{Rng, RngExt};
 
@@ -106,6 +106,8 @@ pub struct SelectRequest {
     pub candidates: Vec<Candidate>,
     /// The class of the body's account-state references, as the relay's walk reads it.
     pub portability: Portability,
+    /// What decided `portability`, as the relay's walk reads it: `None` for a portable body.
+    pub bind_cause: Option<BindCause>,
     /// The account that issued the fallback credit token the body carries, as the relay's store remembers it, `None`
     /// for a body without a token or a token the store does not hold.
     pub credit_account: Option<CreditAccount>,
@@ -4743,6 +4745,7 @@ pub(crate) fn fresh_fit(
         folded_model: model.to_string(),
         candidates: Vec::new(),
         portability: Portability::Hold,
+        bind_cause: None,
         credit_account: None,
         attempted: Vec::new(),
         now,
@@ -6789,6 +6792,7 @@ fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
         folded_model: pin.model.clone(),
         candidates: Vec::new(),
         portability: Portability::Portable,
+        bind_cause: None,
         credit_account: None,
         attempted: Vec::new(),
         now,
@@ -10711,6 +10715,7 @@ mod banded_tests {
             folded_model: model.into(),
             candidates: Vec::new(),
             portability: Portability::Portable,
+            bind_cause: None,
             credit_account: None,
             attempted: Vec::new(),
             now: T,
