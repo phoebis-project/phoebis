@@ -822,6 +822,7 @@ test('a session row decodes each member that the capture holds with a value of i
   const rows = fixture('sessions').sessions;
   const row = (id) => d.decodeSession(rows.find((r) => r.session_id === id));
   const s1 = row('s1');
+  const bound = row('s-bound');
   const dropped = row('s-dropped');
   const fast = row('s-fast');
   const laptop = row('s-laptop');
@@ -834,11 +835,11 @@ test('a session row decodes each member that the capture holds with a value of i
   const s3 = row('s3');
   assert.deepEqual(
     {
-      accountId: s1.accountId, cacheTtlMs: s1.cacheTtlMs, cycleMs: dropped.cycleMs, effort: s1.effort, factor: slowed.factor, fast: fixtureRow.fast, firstRequestAt: s1.firstRequestAt, keyGeneration: s3.keyGeneration, keyId: s1.keyId,
+      accountId: s1.accountId, bind: bound.bind, cacheTtlMs: s1.cacheTtlMs, cycleMs: dropped.cycleMs, effort: s1.effort, factor: slowed.factor, fast: fixtureRow.fast, firstRequestAt: s1.firstRequestAt, keyGeneration: s3.keyGeneration, keyId: s1.keyId,
       lastInputTokens: dropped.lastInputTokens, lastRefreshAt: dropped.lastRefreshAt, lastUsedAt: fast.lastUsedAt, lifecycle: s1.lifecycle, model: s1.model, pinned: s1.pinned, shed: moved.shed, userAgent: s1.userAgent,
     },
     {
-      accountId: 'business', cacheTtlMs: 300_000, cycleMs: 180_000, effort: 'high', factor: 0.4430979057915315, fast: false, firstRequestAt: '2026-10-11T11:16:40.000Z', keyGeneration: 1_791_721_000_000, keyId: 'desktop',
+      accountId: 'business', bind: { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 2, requestId: 'r-bound', since: '2026-10-10T10:20:45.000Z' }, cacheTtlMs: 300_000, cycleMs: 180_000, effort: 'high', factor: 0.4430979057915315, fast: false, firstRequestAt: '2026-10-11T11:16:40.000Z', keyGeneration: 1_791_721_000_000, keyId: 'desktop',
       lastInputTokens: 46_000, lastRefreshAt: '2026-10-10T10:20:40.000Z', lastUsedAt: '2026-10-11T12:15:40.000Z', lifecycle: 'busy', model: 'claude-sonnet-5-5', pinned: true,
       shed: { at: '2026-10-10T11:16:41.000Z', from: 'direct', reason: 'cooldown' }, userAgent: 'claude-cli/2.1.310 (external, cli)',
     },
@@ -855,16 +856,17 @@ test('an agent line decodes each member that the capture holds with a value of i
   const lines = (id) => d.decodeSession(rows.find((r) => r.session_id === id)).agentContexts;
   const s1Main = lines('s1').find((c) => c.agentId === 'main');
   const s1Worker2 = lines('s1').find((c) => c.agentId === 'worker-2');
+  const [boundMain] = lines('s-bound');
   const [droppedMain] = lines('s-dropped');
   const [fastMain] = lines('s-fast');
   const [fixtureMain] = lines('s-fixture');
   assert.deepEqual(
     {
-      accountId: s1Main.accountId, burnAt: fastMain.burnAt, burnUnit: s1Main.burnUnit, burnWindow: s1Main.burnWindow, cacheTtlMs: s1Main.cacheTtlMs, effort: s1Main.effort, ended: s1Worker2.ended,
+      accountId: s1Main.accountId, bind: boundMain.bind, burnAt: fastMain.burnAt, burnUnit: s1Main.burnUnit, burnWindow: s1Main.burnWindow, cacheTtlMs: s1Main.cacheTtlMs, effort: s1Main.effort, ended: s1Worker2.ended,
       lastInputTokens: droppedMain.lastInputTokens, lastUsedAt: fastMain.lastUsedAt, lifecycle: s1Main.lifecycle, model: s1Main.model, pinnedAt: s1Main.pinnedAt, warm: fixtureMain.warm, warmUntil: s1Main.warmUntil,
     },
     {
-      accountId: 'business', burnAt: '2026-10-11T12:16:40.000Z', burnUnit: 'window_share', burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'high', ended: true,
+      accountId: 'business', bind: { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 2, requestId: 'r-bound', since: '2026-10-10T10:20:45.000Z' }, burnAt: '2026-10-11T12:16:40.000Z', burnUnit: 'window_share', burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'high', ended: true,
       lastInputTokens: 46_000, lastUsedAt: '2026-10-11T12:15:40.000Z', lifecycle: 'busy', model: 'claude-sonnet-5-5', pinnedAt: '2026-10-11T11:15:40.000Z', warm: true, warmUntil: '2026-10-11T11:20:40.000Z',
     },
   );
@@ -2567,8 +2569,8 @@ test("a session row reads main's effort and every agent line with all its member
   const pinnedAt = new Date(1_791_719_000_000).toISOString();
   const warmUntil = new Date(1_791_721_300_000).toISOString();
   assert.deepEqual(s.agentContexts, [
-    { accountBound: false, accountId: 'business', agentId: '7b2e', burn: 0.00104, burnAt: used, burnEquivalent: 0.0017333333333333335, burnUnit: 'window_share', burnUsd: 0.0215, burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'low', ended: true, fast: false, lastInputTokens: 12_000, lastUsedAt: used, lifecycle: 'idle', model: 'claude-haiku-4-5', moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null, pinnedAt, warm: false, warmUntil },
-    { accountBound: false, accountId: 'direct', agentId: '4f0c', burn: 0.074, burnAt: readAt, burnEquivalent: null, burnUnit: 'usd', burnUsd: null, burnWindow: null, cacheTtlMs: 300_000, effort: 'high', ended: true, fast: false, lastInputTokens: 31_000, lastUsedAt: used, lifecycle: 'busy', model: 'claude-sonnet-5', moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null, pinnedAt, warm: true, warmUntil },
+    { accountBound: false, accountId: 'business', agentId: '7b2e', bind: null, burn: 0.00104, burnAt: used, burnEquivalent: 0.0017333333333333335, burnUnit: 'window_share', burnUsd: 0.0215, burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'low', ended: true, fast: false, lastInputTokens: 12_000, lastUsedAt: used, lifecycle: 'idle', model: 'claude-haiku-4-5', moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null, pinnedAt, warm: false, warmUntil },
+    { accountBound: false, accountId: 'direct', agentId: '4f0c', bind: null, burn: 0.074, burnAt: readAt, burnEquivalent: null, burnUnit: 'usd', burnUsd: null, burnWindow: null, cacheTtlMs: 300_000, effort: 'high', ended: true, fast: false, lastInputTokens: 31_000, lastUsedAt: used, lifecycle: 'busy', model: 'claude-sonnet-5', moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null, pinnedAt, warm: true, warmUntil },
   ]);
 });
 

@@ -2180,6 +2180,31 @@ export const LIFECYCLE_VALUES = ['busy', 'idle', 'parked', 'registered', 'releas
  *  no real request yet. */
 export type Lifecycle = (typeof LIFECYCLE_VALUES)[number];
 
+export const BIND_CAUSE_VALUES = ['container', 'file', 'tool_result', 'web_search'] as const;
+export const BIND_CLASS_VALUES = ['hold', 'release'] as const;
+/**
+ * What keeps a pin's session on its account and the request that started it. A bind that a registry before schema 16
+ * stored as a flag reads its class and null in each other member until the pin's next conversation request that is not
+ * portable gives it a start.
+ */
+export interface SessionBind {
+  /** The `type` of the deciding block, null for the `container` cause and with no cause. */
+  blockType: string | null;
+  /** What decided the class at the request that started the bind: the request's top-level `container`, a block that
+   *  names a `file_id`, a server tool's result block or a web search result block. An advisor result block reads
+   *  `tool_result` under the class `release`. */
+  cause: (typeof BIND_CAUSE_VALUES)[number] | null;
+  /** `hold` where the session's next request fails on another account, so the pin stays, and `release` where another
+   *  account refuses that request once and the client then drops what bound it. */
+  class: (typeof BIND_CLASS_VALUES)[number];
+  /** The index in `messages` of the message that holds the deciding block, null where `blockType` is. */
+  messageIndex: number | null;
+  /** The router's id of the request that started the bind. */
+  requestId: string | null;
+  /** When the relay received that request. */
+  since: string | null;
+}
+
 /** A pin's burn members: a row's for its display pin, a line's for its own. */
 export interface BurnFigures {
   /** The pin's typed burn per hour in `burnUnit`, priced when read, on plan quota the share of the account's own window
@@ -2231,6 +2256,8 @@ export interface AgentContext extends BurnFigures, MoveFigures {
   /** The pin's account. */
   accountId: string;
   agentId: string;
+  /** What keeps the pin on its account, null where `accountBound` is false. */
+  bind: SessionBind | null;
   /** The cache TTL in force at the pin's last refresh. */
   cacheTtlMs: number | null;
   /** The effective effort of the pin's last turn, the word as the client sent it. */
@@ -2345,6 +2372,8 @@ export interface Session extends BurnFigures, MoveFigures {
   /** The session's requests per agent, main's among them, each with its type, its newest request's account and
    *  instant and its spend. */
   agentRequests: AgentRequests[];
+  /** What keeps the display pin on its account, as its line's `bind`. Null where `accountBound` is false or null. */
+  bind: SessionBind | null;
   /** The cache TTL in force at the pin's last refresh, and `null` for a session with no pin. */
   cacheTtlMs: number | null;
   companion: CompanionState;
