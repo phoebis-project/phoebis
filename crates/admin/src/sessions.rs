@@ -261,7 +261,8 @@ pub(crate) struct SessionBind {
     /// `tool_result`, with `advisor_tool_result` as its `block_type`. Null for a bind with no start.
     #[schema(example = "file")]
     pub cause: Option<String>,
-    /// The `type` of the deciding block. Null for `container` and with a null `cause`.
+    /// The `type` of the deciding block. Null for `container`, for a block that names a `file_id` and holds no `type`,
+    /// and with a null `cause`.
     #[schema(example = "document")]
     pub block_type: Option<String>,
     /// The index in `messages` of the message that holds the deciding block. Null for `container` and with a null

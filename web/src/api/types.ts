@@ -2188,7 +2188,8 @@ export const BIND_CLASS_VALUES = ['hold', 'release'] as const;
  * portable gives it a start.
  */
 export interface SessionBind {
-  /** The `type` of the deciding block, null for the `container` cause and with no cause. */
+  /** The `type` of the deciding block, null for the `container` cause, for a block that names a `file_id` and holds no
+   *  `type`, and with no cause. */
   blockType: string | null;
   /** What decided the class at the request that started the bind: the request's top-level `container`, a block that
    *  names a `file_id`, a server tool's result block or a web search result block. An advisor result block reads
@@ -2197,7 +2198,8 @@ export interface SessionBind {
   /** `hold` where the session's next request fails on another account, so the pin stays, and `release` where another
    *  account refuses that request once and the client then drops what bound it. */
   class: (typeof BIND_CLASS_VALUES)[number];
-  /** The index in `messages` of the message that holds the deciding block, null where `blockType` is. */
+  /** The index in `messages` of the message that holds the deciding block, null for the `container` cause and with no
+   *  cause. */
   messageIndex: number | null;
   /** The router's id of the request that started the bind. */
   requestId: string | null;
