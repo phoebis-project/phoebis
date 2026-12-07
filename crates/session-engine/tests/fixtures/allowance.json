@@ -64,7 +64,8 @@
       "warm_until": "1970-01-01T00:21:40Z",
       "runway_minutes": null,
       "binding_window": null,
-      "slow_down": null
+      "slow_down": null,
+      "bind": null
     }
   ]
 }

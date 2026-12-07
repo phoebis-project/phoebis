@@ -18,7 +18,7 @@ use phoebis_relay::{authenticated_key, new_request_id, no_store_answer};
 use phoebis_routing::{
     warm, warm_until, AccountProjection, Obstacle, PinStanding, RegistrySnapshot,
 };
-use phoebis_store::{AccountRow, AccountState, CompanionKey};
+use phoebis_store::{AccountRow, AccountState, CompanionKey, PinBind};
 use serde::Serialize;
 
 use crate::engine::Engine;
@@ -113,12 +113,40 @@ struct PinView {
     runway_minutes: Option<u64>,
     binding_window: Option<String>,
     slow_down: Option<PinSlowDownView>,
+    bind: Option<BindView>,
 }
 
 #[derive(Serialize)]
 struct PinSlowDownView {
     factor: f64,
     speed: f64,
+}
+
+/// What keeps a pin's session on its account and the request that started it. A bind that a registry before schema 16
+/// stored as a flag holds no start, so it answers its class and five nulls until the pin's next conversation request
+/// that is not portable gives it one.
+#[derive(Serialize)]
+pub(crate) struct BindView {
+    class: &'static str,
+    cause: Option<&'static str>,
+    block_type: Option<String>,
+    message_index: Option<u32>,
+    since: Option<String>,
+    request_id: Option<String>,
+}
+
+impl BindView {
+    pub(crate) fn of(bind: &PinBind) -> BindView {
+        let start = bind.start.as_ref();
+        BindView {
+            class: bind.class.as_str(),
+            cause: start.map(|start| start.cause.kind.as_str()),
+            block_type: start.and_then(|start| start.cause.block_type.clone()),
+            message_index: start.and_then(|start| start.cause.message_index),
+            since: start.map(|start| stamp(start.since)),
+            request_id: start.map(|start| start.request_id.clone()),
+        }
+    }
 }
 
 async fn allowance(
@@ -310,6 +338,7 @@ fn session_pins(companion_key: &CompanionKey, pins: Vec<PinStanding>, now: i64) 
                     factor: entry.factor,
                     speed: entry.speed,
                 }),
+                bind: pin.bind.as_ref().map(BindView::of),
             }
         })
         .collect();

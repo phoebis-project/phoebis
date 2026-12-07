@@ -4,19 +4,24 @@ mod common;
 use axum::body::Body;
 use axum::http::Request;
 use common::*;
-use phoebis_ledger::{AttemptRecord, PriceRevisions, Record, RequestRecord};
+use phoebis_bus::Bus;
+use phoebis_ledger::{AttemptRecord, Metrics, PriceRevisions, Pricing, Record, RequestRecord};
+use phoebis_oauth::Clock;
 use phoebis_routing::{
     Report, RouterConfig, SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR,
     HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
-use phoebis_session_engine::{companion_router, KeepalivePolicy};
+use phoebis_session_engine::{companion_router, Engine, EngineParts, KeepalivePolicy};
 use phoebis_store::{
-    AccountKind, AccountState, AccountUpdate, AffinityMode, ApiKeyRow, Cancellation,
-    CompanionPermissions, CooldownRow, CooldownScope, Identity, KeyFeatureAccounts, MemberWrite,
-    RulesMode, StateCause,
+    AccountKind, AccountState, AccountUpdate, AffinityMode, ApiKeyRow, BindCause, BindCauseKind,
+    BindClass, BindStart, Cancellation, CompanionPermissions, CooldownRow, CooldownScope, Identity,
+    KeyFeatureAccounts, MemberWrite, PinBind, PinRow, RulesMode, StateCause,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
 
 const ALLOWANCE_PATH: &str = "/v0/companion/allowance";
 const C: &str = "sk-ant-api03-CCCC";
@@ -229,6 +234,38 @@ async fn set_affinity(r: &Rig, ttl_seconds: u64, mode: AffinityMode) {
         .update_pool_with_members_and_guardrails(&pool, pool.updated_at, None, None, "test")
         .unwrap();
     r.h.router.reload().await.unwrap();
+}
+
+/// An engine over a fresh router that loaded `pins` from the rig's registry, behind the rig's own router, which stops
+/// first so that no write of its own lands over them. A bind with no start is one that a registry before schema 16
+/// stored, so a load is the one path that gives a pin such a bind.
+async fn engine_over_stored(r: &Rig, pins: &[PinRow]) -> Arc<Engine> {
+    r.h.router.shutdown().await.unwrap();
+    for pin in pins {
+        r.h.store.upsert_pin(pin).unwrap();
+    }
+    let clock: Clock = {
+        let c = r.clock.clone();
+        Arc::new(move || c.load(Ordering::SeqCst))
+    };
+    let router =
+        phoebis_routing::spawn(r.h.store.clone(), clock.clone(), RouterConfig::default()).unwrap();
+    Engine::new(EngineParts {
+        bus: Bus::new(),
+        clock,
+        ledger: r.ledger.clone(),
+        limits: r.limits.clone(),
+        max_request_bytes: 32 << 20,
+        metrics: Arc::new(Metrics::new()),
+        pricing: Arc::new(Pricing::new(r.pricing.clone())),
+        relay: r.h.relay.clone(),
+        router,
+        session_caps: r.session_caps.clone(),
+        session_expiry: Duration::from_secs(86_400),
+        store: r.h.store.clone(),
+        tables: r.tables.clone(),
+        timing: r.timing,
+    })
 }
 
 /// One line per value, depth first in key order: the path and the JSON kind (`null`, `boolean`, `integer`, `float`,
@@ -891,6 +928,74 @@ async fn a_read_after_the_routers_shutdown_answers_503_router_unavailable() {
         (503, json!({"code": "router_unavailable"})),
         "{}",
         after.text
+    );
+}
+
+#[tokio::test]
+async fn a_bound_pin_answers_the_bind_object() {
+    let mut r = rig(RigSpec::default()).await;
+    r.observe("main").await;
+    let placed = r.h.router.pins().await.unwrap().remove(0);
+    // An advisor result decides a bind of the release class, which names the tool's result block as its cause.
+    let advised = PinRow {
+        bind: Some(PinBind {
+            class: BindClass::Release,
+            start: Some(BindStart {
+                cause: BindCause {
+                    kind: BindCauseKind::ToolResult,
+                    block_type: Some("advisor_tool_result".into()),
+                    message_index: Some(4),
+                },
+                since: NOW - 2 * MINUTE,
+                request_id: "req_phoebis_5c1f0a9e37d24b6c8e1a2f3b4c5d6e7f".into(),
+            }),
+        }),
+        ..placed.clone()
+    };
+    let carried_over = PinRow {
+        agent_id: "sub".into(),
+        bind: Some(PinBind {
+            class: BindClass::Hold,
+            start: None,
+        }),
+        ..placed
+    };
+    let engine = engine_over_stored(&r, &[advised, carried_over]).await;
+    let answer = get(&companion_router(engine), Some(SESSION), Some(KEY)).await;
+    let binds: Vec<(&Value, &Value)> = answer.body["pins"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no pin list: {}", answer.text))
+        .iter()
+        .map(|pin| (&pin["agent"], &pin["bind"]))
+        .collect();
+    assert_eq!(
+        binds,
+        [
+            (
+                &json!("main"),
+                &json!({
+                    "class": "release",
+                    "cause": "tool_result",
+                    "block_type": "advisor_tool_result",
+                    "message_index": 4,
+                    "since": "1970-01-01T00:14:40Z",
+                    "request_id": "req_phoebis_5c1f0a9e37d24b6c8e1a2f3b4c5d6e7f"
+                })
+            ),
+            (
+                &json!("sub"),
+                &json!({
+                    "class": "hold",
+                    "cause": null,
+                    "block_type": null,
+                    "message_index": null,
+                    "since": null,
+                    "request_id": null
+                })
+            ),
+        ],
+        "{}",
+        answer.text
     );
 }
 
