@@ -1667,8 +1667,9 @@ pub struct RoutingState {
     pins: HashMap<PinKey, PinRow>,
     /// The keys of the pins on each account. Each writer of `pins` keeps it: the load, `insert_pin` and `take_pin`.
     pins_by_account: HashMap<String, HashSet<PinKey>>,
-    /// Each pin's open observation, renewal flag, stamp count and mark of its last `bound_account_full`, by the pin's
-    /// key. Memory only, so a restart holds none, and an entry leaves with its row in `take_pin`.
+    /// Each pin's open observation, renewal flag, stamp count, mark of its last `bound_account_full`, reset hold and
+    /// slow-down totals, by the pin's key. Memory only, so a restart holds none, and an entry leaves with its row in
+    /// `take_pin`.
     pin_memory: HashMap<PinKey, PinMemory>,
     /// Each pin's pace by its key, which outlives `take_pin`: a move and a failover's landing write their fresh row
     /// under the same key, and the session's pace does not change with its account. Memory only, so the first request
@@ -1724,8 +1725,8 @@ pub struct RoutingState {
     turn_ends: HashMap<(String, String), TurnEnd>,
 }
 
-/// One pin's open observation, renewal flag, stamp count and mark of its last `bound_account_full`, for as long as its
-/// row stands.
+/// One pin's open observation, renewal flag, stamp count, mark of its last `bound_account_full`, reset hold and
+/// slow-down totals, for as long as its row stands.
 #[derive(Default)]
 struct PinMemory {
     /// The move whose first answer has yet to say whether the account moved to dropped the thinking of the account
