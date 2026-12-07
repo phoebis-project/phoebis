@@ -781,14 +781,12 @@ impl SessionsState {
         self.next_incarnation
     }
 
-    /// Numbers the action and keeps it, `None` where the engine holds no session under `key`.
-    pub(crate) fn record_action(
-        &mut self,
-        key: &SessionKey,
-        at: i64,
-        kind: ActionKind,
-    ) -> Option<u64> {
-        let actions = &mut self.entries.get_mut(key)?.actions;
+    /// Numbers the action and keeps it where the engine holds a session under `key`.
+    pub(crate) fn record_action(&mut self, key: &SessionKey, at: i64, kind: ActionKind) {
+        let Some(session) = self.entries.get_mut(key) else {
+            return;
+        };
+        let actions = &mut session.actions;
         // The instant rather than a count, so a router that starts again gives no number below one that a mod read
         // before. The mod reads the actions above the newest number that it saw, so an action of the newest one's
         // millisecond, or of an instant behind it, takes one above the newest.
@@ -799,7 +797,6 @@ impl SessionsState {
         if actions.len() > ACTIONS_KEPT {
             actions.pop_front();
         }
-        Some(seq)
     }
 
     /// The number of the session's newest action, 0 with none.
