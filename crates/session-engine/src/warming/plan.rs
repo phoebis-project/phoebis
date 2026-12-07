@@ -11,7 +11,7 @@ use crate::warming::state::WarmingState;
 use crate::warming::view::RecipeState;
 
 /// What the keepalive does for one agent when no new turn comes.
-#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct Plan {
     /// The canonical model of the record's recipe, `None` where the record holds no recipe.
     pub model: Option<String>,
@@ -25,7 +25,8 @@ pub(crate) struct Plan {
 }
 
 /// What ends the probes: the verdict that ended the walk, or the reason in force on a record that sends none.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct Stop {
     pub reason: Reason,
     /// The length of the ceiling, `None` for a reason that is no ceiling and on a record with no ceilings.
