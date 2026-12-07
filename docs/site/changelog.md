@@ -391,6 +391,9 @@ the first release, 0.1.0.
 - The pool dialog's shedding preview reads `A round there would mark no session: none burns.` for a round whose
   sessions are each served in dollars at a burn of zero, as the router leaves such a session out of its round, where it
   read `none is priced.`
+- The router and the console build on the patched releases of the dependencies that `cargo audit` and `npm audit` named
+  on 2026-12-06, React Router, the TLS crate `rustls`, the bundled SQLite, Vite and the `zstd` crates among them. An
+  operator has nothing to change.
 
 ## 0.2.0
 
