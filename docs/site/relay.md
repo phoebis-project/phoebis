@@ -579,6 +579,10 @@ mod does not send that release again, and the agent's next report starts it with
 acknowledgment names while the mod's release of it still waits in the queue stays unannounced, so the agent's next run
 starts it again with `agent_start`.
 
+Each acknowledgment also carries `action_sequence`, the number of the newest action that the router keeps for the
+session, which is that action's `seq` on [the session route](#the-session-route), and `0` for a session that holds no
+action. Each answer to a report thus tells the mod whether the route holds an action that it has not read.
+
 A refusal takes one of two shapes. A missing, malformed, ambiguous or refused key is answered the relay's way, the same
 `401` in Anthropic's error shape that `/v1/messages` answers, with `x-phoebis-error-code` naming an `auth_*` code
 ([refusal codes](client.md#refusal-codes)), so a mod pointed at the wrong port sees the answer the client would, and
@@ -652,16 +656,27 @@ At the end of a session the mod sends one `session_end` at once, ahead of the qu
 drops what is still queued. Every `session.end` hook shares one short budget, so the end is a single request that is
 never retried. The router's lease covers whatever it misses, a crash or a killed process included.
 
+The protocol grows without a new number. A reader of an acknowledgment, or of the body of one of [the companion
+routes](#the-companion-routes), passes over a member that it does not know, so the router can add a member to either
+under `protocol` `1`. The router keeps refusing a report that carries a member it does not know, with `invalid_event`.
+The number rises only when a member leaves or changes its meaning.
+
 ## The companion routes
 
-The companion mod reads one route beside the events route, `GET /v0/companion/allowance?session_id=<id>` on the proxy
-listener, with `Authorization: Bearer <router key>`. The key is resolved exactly as `/v1/messages` and the events route
-resolve it, with the generation it was created under. `session_id` is the route's one query parameter, the session's id
-as the client's session header carries it, taken as sent and never percent-decoded, and it has to be a valid id. The
-answer is the key's pool as the router reads it at that instant, each active account under a pseudonym and the asking
-session's pins, as JSON under `Cache-Control: no-store`, which every answer of the route carries. The route writes no
-ledger row and counts in no request figure, so a read shows in no statistic and no view. The mod reads it once at
-session start and then at the model's call, from a cache of ten seconds ([The allowance
+The companion mod reads two routes beside the events route, each with `GET` on the proxy listener and with
+`Authorization: Bearer <router key>`. The allowance route answers the key's pool and the asking session's pins, and the
+session route answers one pin of the asking session with its cache, its runways and the router's actions on it. Both
+resolve the key exactly as `/v1/messages` and the events route resolve it, with the generation it was created under, and
+both take the key's `allowance` permission ([The key's permissions](companion-mod.md#the-keys-permissions)).
+
+### The allowance route
+
+The allowance route is `GET /v0/companion/allowance?session_id=<id>`. `session_id` is the route's one query parameter,
+the session's id as the client's session header carries it, taken as sent and never percent-decoded, and it has to be a
+valid id. The answer is the key's pool as the router reads it at that instant, each active account under a pseudonym and
+the asking session's pins, as JSON under `Cache-Control: no-store`, which every answer of the route carries. The route
+writes no ledger row and counts in no request figure, so a read shows in no statistic and no view. The mod reads it once
+at session start and then at the model's call, from a cache of ten seconds ([The allowance
 tool](../companion/allowance-tool.md)), and the router holds no limiter of its own on the route.
 
 A refusal takes the two shapes of the events route. A missing, malformed, ambiguous or refused key is answered the
@@ -742,6 +757,7 @@ Each spend row:
 | `runway_minutes` | The whole minutes until the account's projection reaches the ceiling of the window that binds among those the pin's model draws, each window's runway read by the rule of a window's `runway_minutes` with the account's subscription end counted only while it lies ahead, and `null` where no window bounds it |
 | `binding_window` | The window the runway reads, `null` unless the runway is bounded |
 | `slow_down` | `null` without an entry in force on the account, else `factor` and `speed` |
+| `bind` | What keeps the pin's session on its account and the request that started it, as [the bind object](#the-bind-object), and `null` for a pin that nothing binds |
 
 A pin's own burn is inside its account's `burn_per_hour`, so the pin carries none.
 
@@ -782,8 +798,248 @@ session's main agent is pinned to:
       "agent": "main", "model": "claude-sonnet-4-5", "account": "bbbbbbbb",
       "placed_at": "1970-01-01T00:16:40Z", "last_used_at": "1970-01-01T00:16:40Z",
       "warm": true, "warm_until": "1970-01-01T00:21:40Z",
-      "runway_minutes": null, "binding_window": null, "slow_down": null
+      "runway_minutes": null, "binding_window": null, "slow_down": null, "bind": null
     }
+  ]
+}
+```
+
+### The bind object
+
+A pin's `bind` on the allowance route and the `bind` of the session route are one object. It says what keeps the pin's
+session on its account and which request started that ([Selection](routing.md#selection)). A bind starts at a
+conversation request of the pin whose body is not portable, where a conversation request is each request but a token
+count, a keepalive probe and an auxiliary request.
+
+| Field | Value |
+| --- | --- |
+| `class` | `hold` or `release`. `release` where the request's references to account state are all web search results or advisor results: another account refuses that request once, and the client then drops what bound it. `hold` where the request holds any other reference: it fails on another account, so the pin stays |
+| `cause` | What decided the class in the request that started the bind: `container` for the request's top-level `container`, `file` for a block that names a `file_id`, `tool_result` for a server tool's result block and `web_search` for a web search result block. `null` for a bind that the release 0.1.0 or 0.2.0 stored |
+| `block_type` | The `type` of the deciding block. `null` for `container` and with a null `cause` |
+| `message_index` | The index in `messages` of the message that holds the deciding block. `null` for `container` and with a null `cause` |
+| `since` | When the relay received the request that started the bind. `null` with a null `cause` |
+| `request_id` | The router's id of that request, as the console's request drawer shows it. `null` with a null `cause` |
+
+A top-level `container` decides ahead of each block. Among the blocks the first one of the stronger class decides, in
+the order of the messages and of their blocks, and `hold` is the stronger. An advisor result block
+(`advisor_tool_result`) gives the class `release` as a web search result block does, and the cause has no word of its
+own for it: a bind that such a block decides answers the class `release`, the cause `tool_result` and the block type
+`advisor_tool_result`.
+
+The members name what started the bind. While each next conversation request of the pin states the same class, the bind
+keeps them, whichever member or block decides the class in those requests. A conversation request of the other class
+starts a bind of its own, and a portable one ends the bind.
+
+The releases 0.1.0 and 0.2.0 stored the fact of a bind and no cause. A bind that one of them stored answers the class
+`hold` and `null` for the five other members, until the pin's next conversation request that is not portable gives it a
+start.
+
+The admin API's `GET /admin/sessions` answers the same object on a session's row and on each of its pin lines, with
+`since` in Unix milliseconds, as the admin API answers each instant ([API reference](api-reference.md)).
+
+### The session route
+
+The session route is `GET /v0/companion/session?session_id=<id>&after=<seq>`. It answers the asking session's display
+pin, the one pin that the companion mod's session line follows, with its cache, its runways and its bind, and the
+actions that the router recorded for the session. It follows the allowance route's rules: the same resolution of the
+key, the same `allowance` permission, JSON under `Cache-Control: no-store` on every answer, no ledger row, no count in a
+request figure and no limiter of the router's own. `session_id` leads the query and is read as the allowance route reads
+it. `after` is optional and stands behind it: the cursor, a non-negative integer, which is the `seq` of the newest
+action that the reader holds. The answer lists the actions whose `seq` is above `after`, oldest first, and no action
+without `after`, so a reader that just started takes the pin's facts and none of the session's earlier actions.
+
+A refusal takes the allowance route's two shapes, with one code more. The checks run in the table's order:
+
+| Code | Status | When |
+| --- | --- | --- |
+| `invalid_identity` | 400 | `session_id` is missing, does not lead the query or is not a valid id |
+| `invalid_cursor` | 400 | `after` is not a non-negative integer, or the query holds anything else behind `session_id` |
+| `companion_not_permitted` | 403 | The key's permission set lacks `allowance` ([Keys](routing.md#keys)) |
+| `router_unavailable` | 503 | The router is not ready, as the allowance route reads it: it holds no pool for the key yet, its loop has stopped answering, or the registry changed under the read three times in a row |
+
+The route refuses no session id for being unknown. A session whose main agent holds no display pin answers `200` with
+`pin`, `cache`, `runway`, `bind` and `last_request` `null`, and so does a session id that the router holds nothing of,
+with `action_sequence` `0` and no action.
+
+The body carries `protocol` and `now` as the allowance route's body does, and its instants, its shares and its
+pseudonyms have the forms of that body. A runway is a count of whole minutes, floored, where `0` means none and `null`
+means unbounded, as `runway_minutes` reads on the allowance route.
+
+| Field | Value |
+| --- | --- |
+| `protocol` | The integer `1` |
+| `now` | The instant of the read |
+| `action_sequence` | The `seq` of the session's newest action, the number that an acknowledgment of the events route carries at that instant, and `0` where the session holds no action |
+| `pin` | The display pin, `null` where the session has none |
+| `cache` | The pin's cache entry and the keepalive's plan for it, `null` with a null `pin` |
+| `runway` | The pin's runway on its own account and after a move to each other account, `null` with a null `pin` |
+| `bind` | [The bind object](#the-bind-object) of the pin, `null` for a pin that nothing binds and with a null `pin` |
+| `last_request` | The newest turn that ended on the pin with its usage: `at`, when it ended, and `cache_read_share`, the share of its prompt that the cache served. `null` until a turn of the pin has ended since the router started, for a lapsed pin and with a null `pin` |
+| `actions` | The actions above `after`, oldest first, and empty without `after` |
+
+**The display pin.** The display pin is the conversation pin of main, the session's main agent: the newest by last use
+where main holds two, as after a change of its model, with a pin that only auxiliary requests have used left out. Where
+main holds no such pin, it is the record that the router keeps of main's conversation pin once that pin expired for
+idleness, for 7 days after the pin's last use ([Selection](routing.md#selection)), and the body calls it a lapsed pin.
+`pin` is `null` where main holds neither, as before its first conversation request and after those 7 days. It is `null`
+too where the record names an account that the registry no longer holds, and from a move of main's conversation pin that
+the selection of an auxiliary request made until main's next conversation turn, since the pin of such a landing counts
+as one that only auxiliary requests have used until a turn uses it.
+
+`pin` describes the display pin:
+
+| Field | Value |
+| --- | --- |
+| `state` | `live` for a pin and `lapsed` for the record of a pin that expired |
+| `agent` | `main` |
+| `model` | The model the pin is for |
+| `account` | The pseudonym of the account the pin stands on, and for a lapsed pin of the one it stood on |
+| `funding` | The account's `funding` as the allowance route answers it: `plan`, `usage_based` or `api_key` |
+| `tier` | The rate-limit tier the router prices the account under, `null` where it has none |
+| `placed_at` | When the pin was placed, `null` for a lapsed pin |
+| `last_used_at` | When a request last used the pin |
+| `slow_down` | `factor` and `speed` of the slow-down entry on the pin's account while that entry holds an open slow-down span ([Slow-down](routing.md#slow-down)). `null` outside a span, where the allowance route's pin still answers the entry, and for a lapsed pin |
+| `hold` | `{"reason": "reset", "until": "<instant>"}` while the router holds a request of the pin for the reset of a window, which `until` names. `null` otherwise and for a lapsed pin |
+| `agents` | The count of the session's agents that hold a pin, main among them |
+| `agents_elsewhere` | The count of those agents that hold a pin on another account than the display pin's |
+
+`cache` holds the pin's cache entry and the keepalive's plan for it:
+
+| Field | Value |
+| --- | --- |
+| `state` | `warm` while the pin's cache entry is alive at `now`, as `warm` reads on the allowance route, else `cold`. `cold` for a lapsed pin |
+| `warm_until` | The pin's `warm_until` as the allowance route answers it. For a lapsed pin, the instant of `cold_at` |
+| `cold_at` | When the entry goes cold where no new turn comes: the expiry that the plan's final probe gives it, for a warm cache whose plan sends a probe, and `warm_until` otherwise. For a lapsed pin, the earlier of the pin's `warm_until` and the instant at which the router took the pin away. It lies in the past for a cold cache |
+| `next_probe_at` | The plan's first probe after `now`. `null` where the plan sends none after `now`, for a cold cache and for a lapsed pin |
+| `last_probe_at` | When the router last sent a probe for main, `null` where it sent none |
+| `final_probe_at` | The last probe that the plan's ceilings let through. `null` where the plan sends no probe, for a cold cache and for a lapsed pin |
+| `stop` | What ends the probes, `null` where the keepalive holds no state of main |
+
+The plan is what the keepalive does for main where no new turn comes and the client keeps its session's lease: the
+probes that the ceilings still let through, read from the schedule and the ceilings that the scheduler itself reads
+([The ceilings](keepalive.md#the-ceilings)). The scheduler draws the jitter of each probe anew, so the instants of the
+later probes are an estimate, and their count can differ by one where the end of the idle window falls inside that
+drift. The route takes the plan for the display pin's own model alone. Where the keepalive's recipe of main is for
+another model, it answers the pin's `warm_until` as `cold_at` and `null` for `next_probe_at`, `last_probe_at`,
+`final_probe_at` and `stop`. For a lapsed pin `last_probe_at` and `stop` come from the keepalive's state of main where
+the router still holds one.
+
+`stop` names what ends the probes:
+
+| Field | Value |
+| --- | --- |
+| `reason` | `horizon`, `idle_limit` or `parked_limit` for a plan that a ceiling ends, else the cause in force on the keepalive's state of main, such as `session_opted_out` ([The five states](keepalive.md#the-five-states)) |
+| `limit_seconds` | The length of the ceiling for `horizon`, `idle_limit` and `parked_limit`. `null` for each other reason, and for these three from a start of the router until the router has resolved a ceiling of main's recipe |
+| `break_even` | Whether that length is the recipe's break-even, `false` with a null `limit_seconds` |
+
+`runway` holds the pin's runway on its own account and after a move:
+
+| Field | Value |
+| --- | --- |
+| `session_minutes` | The session's runway: the own runway under a bind of the class `hold`, which keeps the pin on its account, else the longer of the own runway and `best_move_minutes`, where an unbounded runway is longer than each bounded one. A null `own` counts as `0` |
+| `cut_by_bind` | `true` where the bind's class is `hold` and the own runway is shorter than `best_move_minutes` |
+| `own` | The pin's runway on its own account: `minutes`, and `window`, `utilization`, `ceiling` and `reset_at` of the window that binds it. `null` for a lapsed pin whose account is no longer eligible for the pin's model in the key's pool |
+| `best_move_minutes` | The longest `minutes` of `moves`, and `0` where the list is empty |
+| `moves` | One entry per account that the selector could move the pin to, which are the eligible accounts of the key's pool for the pin's model and lane without the pin's own, ordered by pseudonym and listed under a bind too: `account`, the pseudonym, and `minutes`, the pin's runway after a move there |
+
+Of `own`, `window` is `null` where no window binds the runway, and then `utilization`, `ceiling` and `reset_at` are
+`null` too. `utilization` is the share of the window used at `now`, as the allowance route's `utilization` reads,
+`ceiling` the pool's ceiling on it, and `reset_at` the window's reset, `null` where its reading names none. For a pin,
+`own` is the runway that the allowance route answers as the pin's `runway_minutes` and `binding_window`, and a move's
+runway is the one the destination gate reads for the moving session on that account, with the move's cache write counted
+([Moves](routing.md#moves)). For a lapsed pin each runway is the read of a placement of main's next request with the
+record's figures, as the selector reads the record for that request: `own` on the account that the pin stood on and
+`moves` on each other eligible account. A read that grants a request nothing on an account answers `0` for it, as inside
+the account's wind-down ([Subscription end](routing.md#subscription-end)), so a lapsed pin can answer `minutes` `0`
+beside a null `window`.
+
+Each entry of `actions` is one action that the router recorded for a conversation pin of main. It carries `seq`, its
+number, `at`, its instant, and `kind` with the members of its kind:
+
+| Kind | When | Members |
+| --- | --- | --- |
+| `bind_ended` | A conversation request of the pin is portable while the pin holds a bind | `class` and `cause` of the bind that ended. `cause` is `null` where that bind held no start |
+| `bound` | A bind of the pin starts | `class`, `cause`, `block_type` and `message_index` of the bind, and `own_minutes` and `best_move_minutes`, the pin's own runway and its longest runway after a move at that request, read as in `runway` |
+| `bound_account_full` | A conversation request of a pin under a bind of the class `hold` is selected while the pin's own runway is `0`: the first such request since that runway stood above `0`, and each one whose window or reset differs from the ones of the last such action | `window`, the window that binds the runway, `state`, `spent` where that window's share stands at 1 or above and `ceiling` below it, and `reset_at`, the window's reset, `null` where its reading names none |
+| `hold_ended` | A hold period of the pin ends | `reason`, `reset` or `slow_down`, `window`, `requests`, the count of the pin's requests that the router held in the period, `waited_ms`, the sum of their waits in milliseconds, and `from` and `to`, the period's start and its end |
+| `hold_started` | A hold period of the pin starts | `reason`, `window`, and for the reason `reset` alone `until`, the reset that the hold waits for. A period of the reason `slow_down` carries no `until` |
+| `keepalive_stopped` | A ceiling ends or holds the keepalive's probes for main while its cache entry is warm | `reason`, `horizon`, `idle_limit` or `parked_limit`, `break_even`, whether the ceiling's length is the recipe's break-even, and `cold_at`, when the entry goes cold with no new turn |
+| `pin_moved` | A selection moves main's conversation pin to another account, whichever request of main it serves, or a conversation request of main lands on another account than the record of its lapsed pin names | `rule`, `account`, `rewrite_tokens` and `dropped_thinking_tokens`, below |
+
+**The hold periods.** A period of the reason `slow_down` is an open slow-down span on the pin's account, the condition
+under which `pin.slow_down` holds a value, and its `window` is `five_hour`. A period of the reason `reset` is one wait
+of a request of the pin for the reset of a spent window, which its `window` names. A retry in place and the wait for a
+moved pin's first head are no hold period. A period ends with no `hold_ended` where the client abandons the request in a
+reset wait, where a failover takes the pin off a slowed account and where the router drops the pin. A reset hold then
+ends at its `until`, and `pin.hold` and `pin.slow_down` of the next read state the end of each.
+
+**A move.** `rule` of `pin_moved` is the word that the request's `moved` carries in the routing log
+([Moves](routing.md#moves)): the rule that moved the pin (`drain`, `overage`, `return_to_plan`, `shed` or `spent`), a
+failover's reason, or the reason for which a replaced pin left its account. It reads `expired` where the selection names
+no such word, as where main returns from a lapsed pin's record onto another account. `account` is the pseudonym of the
+account that the pin landed on. `rewrite_tokens` is the cache write that the selection priced for the landing, in
+tokens, and `0` where the cache that the request moved away from was cold at the selection. `dropped_thinking_tokens` is
+the thinking that the move drops, in tokens, where the router reads the pair of the two accounts as bound, and `null`
+where it does not ([What a move drops](routing.md#what-a-move-drops)).
+
+**The keepalive's stop.** `cold_at` of `keepalive_stopped` is the expiry that the router holds for the entry at the tick
+of the stop. A probe in flight at that tick can renew the entry after the action, and the cache then stays warm for up
+to one probe interval past that instant.
+
+**The number and the list.** `seq` rises strictly within a session. It is the action's instant in epoch milliseconds, or
+one more than the session's newest `seq` where that is higher, as a report's `sequence` is built, so a router that
+starts again answers no number below one that it gave before while its clock does not step back. The router keeps the
+newest 64 actions of a session, in memory alone, and the list ends with the session. A router that stops loses the
+actions that no reader took. Each other member of the body is read from the router's state at the read, so a lost action
+changes none of them. An action compares two states of one pin, so a change of the display pin from one pin to another,
+as after a change of main's model, records none. A reader passes over a kind of action that it does not know, as it does
+a member.
+
+On the test rig the route answers a read with `after=0` as below, for a pool of two plan accounts whose 5-hour windows
+stand at 0.8 under a ceiling of 0.95 and a main agent whose first request named a file in a document. The rig writes one
+action of each kind but `keepalive_stopped` into the session, so the six show the members of their kinds and tell no
+story of the pin above them:
+
+```json
+{
+  "protocol": 1,
+  "now": "1970-01-01T00:21:10Z",
+  "action_sequence": 1270005,
+  "pin": {
+    "state": "live", "agent": "main", "model": "claude-sonnet-4-5", "account": "aaaaaaaa", "funding": "plan",
+    "tier": "default_claude_max_20x", "placed_at": "1970-01-01T00:16:40Z", "last_used_at": "1970-01-01T00:21:10Z",
+    "slow_down": null, "hold": null, "agents": 1, "agents_elsewhere": 0
+  },
+  "cache": {
+    "state": "warm", "warm_until": "1970-01-01T00:26:10Z", "cold_at": "1970-01-01T01:20:10Z",
+    "next_probe_at": "1970-01-01T00:25:40Z", "last_probe_at": "1970-01-01T00:21:10Z",
+    "final_probe_at": "1970-01-01T01:15:10Z",
+    "stop": { "reason": "idle_limit", "limit_seconds": 3600, "break_even": false }
+  },
+  "runway": {
+    "session_minutes": 104, "cut_by_bind": false,
+    "own": { "minutes": 104, "window": "five_hour", "utilization": 0.8, "ceiling": 0.95,
+             "reset_at": "1970-01-01T02:16:40Z" },
+    "best_move_minutes": 46,
+    "moves": [{ "account": "bbbbbbbb", "minutes": 46 }]
+  },
+  "bind": {
+    "class": "hold", "cause": "file", "block_type": "document", "message_index": 0,
+    "since": "1970-01-01T00:16:40Z", "request_id": "req_phoebis_3ecd99cecfbc50ce497acfda21d054a1"
+  },
+  "last_request": { "at": "1970-01-01T00:16:40Z", "cache_read_share": 1.0 },
+  "actions": [
+    { "seq": 1270000, "at": "1970-01-01T00:21:10Z", "kind": "bind_ended", "class": "release", "cause": "web_search" },
+    { "seq": 1270001, "at": "1970-01-01T00:21:10Z", "kind": "bound", "class": "hold", "cause": "file",
+      "block_type": "document", "message_index": 2, "own_minutes": 48, "best_move_minutes": 330 },
+    { "seq": 1270002, "at": "1970-01-01T00:21:10Z", "kind": "bound_account_full", "window": "five_hour",
+      "state": "ceiling", "reset_at": "1970-01-01T02:16:40Z" },
+    { "seq": 1270003, "at": "1970-01-01T00:21:10Z", "kind": "hold_started", "reason": "reset", "window": "five_hour",
+      "until": "1970-01-01T00:22:10Z" },
+    { "seq": 1270004, "at": "1970-01-01T00:21:10Z", "kind": "hold_ended", "reason": "reset", "window": "five_hour",
+      "requests": 1, "waited_ms": 30000, "from": "1970-01-01T00:21:10Z", "to": "1970-01-01T00:21:40Z" },
+    { "seq": 1270005, "at": "1970-01-01T00:21:10Z", "kind": "pin_moved", "rule": "drain", "account": "bbbbbbbb",
+      "rewrite_tokens": 2000, "dropped_thinking_tokens": 0 }
   ]
 }
 ```
