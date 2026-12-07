@@ -7,6 +7,7 @@ use phoebis_routing::{PinActionKind, RegistrySnapshot};
 
 use crate::sessions::config::LEASE_MS;
 use crate::sessions::view::CompanionState;
+use crate::warming::causes::Reason;
 
 /// The main conversation's agent, which the idle limits apply to.
 pub use phoebis_routing::MAIN_AGENT;
@@ -173,6 +174,15 @@ pub(crate) struct Action {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ActionKind {
+    /// A ceiling ended or held the probes of the main agent while its cache entry was warm.
+    KeepaliveStopped {
+        /// `Horizon`, `IdleLimit` or `ParkedLimit`.
+        reason: Reason,
+        /// Whether the ceiling's length is the recipe's break-even.
+        break_even: bool,
+        /// When the entry goes cold with no new turn.
+        cold_at: i64,
+    },
     Pin(PinActionKind),
 }
 

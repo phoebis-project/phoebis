@@ -12,6 +12,7 @@ use phoebis_routing::rules::{allows, process, RulesMode};
 use phoebis_routing::{listing::row_for, seconds_ms, LongContextRates, Rates};
 use phoebis_store::{canonical_id, AccountKind, ModelRule};
 
+use crate::warming::causes::Reason;
 use crate::warming::config::{KeepalivePolicy, KeepaliveTiming, FIVE_MINUTES_MS, ONE_HOUR_MS};
 
 /// How the attempt that served a probe was paid for, the ledger's own reading of an attempt's funding, so the
@@ -280,6 +281,20 @@ pub struct Ceilings {
     pub horizon_ms: i64,
     pub break_even_ms: i64,
     pub idle_share: f64,
+}
+
+impl Ceilings {
+    /// The length of the ceiling that `reason` names and whether it is the break-even, `None` for another reason.
+    /// `resolve` gives the idle ceiling the break-even where `max_idle_seconds` is 0 and caps the other two at it.
+    pub(crate) fn limit_of(&self, reason: Reason) -> Option<(i64, bool)> {
+        let limit = match reason {
+            Reason::Horizon => self.horizon_ms,
+            Reason::IdleLimit => self.idle_ms,
+            Reason::ParkedLimit => self.parked_ms,
+            _ => return None,
+        };
+        Some((limit, limit == self.break_even_ms))
+    }
 }
 
 /// `max_idle_seconds` taken as set, above the break-even too, and the parked and horizon fields capped at the

@@ -33,7 +33,7 @@ use crate::sessions::state::{
 };
 use crate::sessions::view::SessionCounts;
 use crate::warming::agent::warming_mut;
-use crate::warming::breakeven::{CeilingInputs, FactorRows};
+use crate::warming::breakeven::{CeilingInputs, Ceilings, FactorRows};
 use crate::warming::causes::{Reason, Wasted};
 use crate::warming::config::{KeepaliveLimits, KeepalivePolicy, KeepaliveTiming, MAX_WORKERS};
 use crate::warming::gate::{
@@ -423,6 +423,33 @@ impl Inner {
             self.sessions.end_passed_park(&key, &agent_id, now);
             self.touch_agent(&key, &agent_id);
         }
+    }
+
+    /// Records for the session `key` that the ceiling `reason` stopped its main agent's probes at `now`, where the entry
+    /// stays warm until `cold_at`.
+    fn keepalive_stopped(
+        &mut self,
+        key: &SessionKey,
+        reason: Reason,
+        ceilings: &Ceilings,
+        cold_at: Option<i64>,
+        now: i64,
+    ) {
+        let Some(cold_at) = cold_at else {
+            return;
+        };
+        let (_, break_even) = ceilings
+            .limit_of(reason)
+            .expect("a keepalive stop names one of the three ceilings");
+        self.sessions.record_action(
+            key,
+            now,
+            ActionKind::KeepaliveStopped {
+                reason,
+                break_even,
+                cold_at,
+            },
+        );
     }
 }
 
@@ -1006,7 +1033,7 @@ impl Engine {
                     };
                     inner.warm(|w, s| w.set_reason(s, &key, &agent_id, resumed));
                 }
-                let (verdict, idle_end) = {
+                let (verdict, idle_end, ceilings) = {
                     let session = &inner.sessions.entries[&key];
                     let agent = &session.agents[&agent_id];
                     let warming = inner.warming.held(&key, &agent_id);
@@ -1017,10 +1044,20 @@ impl Engine {
                     (
                         ceiling(agent, attended, idle_end.is_some(), &ceilings, now),
                         idle_end,
+                        ceilings,
                     )
+                };
+                // When the entry goes cold where a ceiling stops the probes at this tick. The session's line follows
+                // the main agent alone, and a pause records no stop, since it can clear and probe again.
+                let cold_at = {
+                    let warming = inner.warming.held(&key, &agent_id);
+                    warming.expires.filter(|expires| {
+                        agent_id == MAIN_AGENT && !warming.paused && *expires > now
+                    })
                 };
                 match verdict {
                     Verdict::IdleLimit => {
+                        inner.keepalive_stopped(&key, Reason::IdleLimit, &ceilings, cold_at, now);
                         inner.warm(|w, s| {
                             w.end_observation(
                                 s,
@@ -1034,6 +1071,7 @@ impl Engine {
                         continue;
                     }
                     Verdict::ParkedLimit => {
+                        inner.keepalive_stopped(&key, Reason::ParkedLimit, &ceilings, cold_at, now);
                         inner.warm(|w, s| {
                             w.discard(
                                 s,
@@ -1060,6 +1098,15 @@ impl Engine {
                                 w.settle_unanswered(s, &key, &agent_id, Wasted::Horizon)
                             });
                         }
+                        let wake = inner.sessions.entries[&key].agents[&agent_id]
+                            .park
+                            .and_then(|held| held.park.wake_at())
+                            .expect("a horizon verdict reads the wake of the agent's park");
+                        // A wake that comes inside the horizon while the entry is warm ends the hold, and the probes
+                        // go on.
+                        let cold_at = cold_at
+                            .filter(|cold_at| began && wake - ceilings.horizon_ms >= *cold_at);
+                        inner.keepalive_stopped(&key, Reason::Horizon, &ceilings, cold_at, now);
                         if !paused {
                             inner.warm(|w, s| w.hold(s, &key, &agent_id, Reason::Horizon, now));
                         }

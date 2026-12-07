@@ -1124,3 +1124,151 @@ async fn a_fast_recipes_ceilings_read_the_fast_cells() {
     )
     .await;
 }
+
+/// The number of the session's newest action, off the acknowledgment of a heartbeat as the mod reads it. The rig starts
+/// no task for the routing task's actions, so each action that a case reads is the engine's own.
+async fn action_sequence(r: &mut Rig) -> u64 {
+    r.event(json!({"event": "heartbeat"}))
+        .await
+        .unwrap()
+        .action_sequence
+}
+
+/// A first action takes its instant as its number, so the number names the tick that recorded it.
+#[tokio::test]
+async fn a_ceiling_records_the_main_agents_stop_once() {
+    let mut r = rig(dollars(policy(|p| p.max_idle_seconds = 1_800))).await;
+    r.event(json!({"event": "agent_start", "agent_id": "worker"}))
+        .await
+        .unwrap();
+    r.observe("worker").await;
+    r.observe("main").await;
+    let start = r.now();
+    r.state("main", "idle").await;
+    park(
+        &mut r,
+        "worker",
+        "background",
+        Some(start + 20 * MINUTE),
+        None,
+    )
+    .await;
+    tick_to(&mut r, start + 20 * MINUTE).await;
+    assert_eq!(
+        (r.view("worker").cause, action_sequence(&mut r).await),
+        (Reason::ParkedLimit, 0),
+        "a subagent's stop is no action of the session"
+    );
+    let end = start + 1_800_000;
+    tick_to(&mut r, end).await;
+    assert_eq!(
+        (r.view("main").cause, action_sequence(&mut r).await),
+        (Reason::IdleLimit, end as u64),
+        "the end of the window records the stop at its tick"
+    );
+    for at in [end + 1_000, end + 2_000, end + 3_000] {
+        tick_to(&mut r, at).await;
+    }
+    assert_eq!(
+        action_sequence(&mut r).await,
+        end as u64,
+        "the ticks after the stop raise nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_horizon_hold_records_one_stop_and_a_paused_recipe_none() {
+    // Without the jitter a five-minute entry is probed every 240 s from the request, so the probe due at the end of the
+    // window's hour is the one the hold withholds, and the entry the probe before it kept stays warm a minute longer.
+    let horizon = || policy(|p| p.scheduled_horizon_seconds = Some(3_600));
+    let mut r = rig(RigSpec {
+        timing: exact(),
+        ..plan(horizon())
+    })
+    .await;
+    r.observe("main").await;
+    let start = r.now();
+    park(&mut r, "main", "scheduled", None, Some(start + 3 * HOUR)).await;
+    tick_to(&mut r, start + HOUR).await;
+    assert_eq!(
+        (r.view("main").cause, action_sequence(&mut r).await),
+        (Reason::Horizon, (start + HOUR) as u64),
+        "the hold begins with the wake two horizons away"
+    );
+    for at in [10_000, 20_000, 30_000] {
+        tick_to(&mut r, start + HOUR + at).await;
+    }
+    assert_eq!(
+        (r.view("main").cause, action_sequence(&mut r).await),
+        (Reason::Horizon, (start + HOUR) as u64),
+        "the held ticks raise nothing"
+    );
+    // The probe at 3,600 s pauses the recipe, the entry the 3,360 s probe kept stays warm until 3,660 s, and the window
+    // ends inside that minute with the wake two horizons away.
+    let mut r = rig(RigSpec {
+        timing: exact(),
+        ..plan(policy(|p| {
+            p.max_idle_seconds = 3_630;
+            p.scheduled_horizon_seconds = Some(3_600);
+        }))
+    })
+    .await;
+    r.observe("main").await;
+    let start = r.now();
+    park(
+        &mut r,
+        "main",
+        "scheduled",
+        None,
+        Some(start + 3_630_000 + 2 * HOUR),
+    )
+    .await;
+    tick_to(&mut r, start + 3_500_000).await;
+    r.up.push_credential_rule(
+        OAUTH,
+        "/v1/messages",
+        fake_upstream::Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"id":"m","type":"message","content":[]}"#.to_vec(),
+        },
+    );
+    tick_to(&mut r, start + 3_600_000).await;
+    assert_eq!(r.view("main").cause, Reason::InvalidProbeUsage);
+    for at in [3_630_000, 3_640_000, 3_650_000] {
+        tick_to(&mut r, start + at).await;
+    }
+    assert_eq!(
+        action_sequence(&mut r).await,
+        0,
+        "a pause holds the probes until the next request, so the hold over it records nothing"
+    );
+    // At the hold's start the wake lies 30 s past the horizon, and the entry stays warm for 60 s.
+    let mut r = rig(RigSpec {
+        timing: exact(),
+        ..plan(horizon())
+    })
+    .await;
+    r.observe("main").await;
+    let start = r.now();
+    park(
+        &mut r,
+        "main",
+        "scheduled",
+        None,
+        Some(start + 2 * HOUR + 30_000),
+    )
+    .await;
+    tick_to(&mut r, start + HOUR).await;
+    assert_eq!(
+        (r.view("main").cause, action_sequence(&mut r).await),
+        (Reason::Horizon, 0),
+        "the wake comes inside the horizon before the entry goes cold"
+    );
+    tick_to(&mut r, start + HOUR + 30_000).await;
+    assert_eq!(
+        (r.view("main").cause, action_sequence(&mut r).await),
+        (Reason::Scheduled, 0),
+        "the probes go on"
+    );
+}
