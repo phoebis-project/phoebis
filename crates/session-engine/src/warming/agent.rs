@@ -246,17 +246,22 @@ impl AgentWarming {
         models
     }
 
-    /// When the next probe is due: the entry's expiry less the timing's lead and this schedule's share of the
-    /// jitter, or the outstanding backoff, whichever is later. `None` while nothing is armed.
+    /// When the next probe is due: `due_from` the entry's expiry, or the outstanding backoff, whichever is later.
+    /// `None` while nothing is armed.
     pub(crate) fn due_at(&self) -> Option<i64> {
         if self.paused {
             return None;
         }
-        let from_expiry = self.expires.map(|expires| {
-            let jitter = (self.timing.jitter_ms(self.ttl_ms) as f64 * self.jitter_frac) as i64;
-            expires - self.timing.lead_ms(self.ttl_ms) - jitter
-        });
-        from_expiry.max(self.retry_at)
+        self.expires
+            .map(|expires| self.due_from(expires))
+            .max(self.retry_at)
+    }
+
+    /// When a probe is due for an entry that expires at `expires`: the lead and this schedule's share of the
+    /// jitter ahead of it.
+    pub(crate) fn due_from(&self, expires: i64) -> i64 {
+        let jitter = (self.timing.jitter_ms(self.ttl_ms) as f64 * self.jitter_frac) as i64;
+        expires - self.timing.lead_ms(self.ttl_ms) - jitter
     }
 
     /// The due time a reader is shown: none while the recipe sits under one of the two holds placed ahead of the

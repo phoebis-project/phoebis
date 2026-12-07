@@ -327,6 +327,31 @@ impl Agent {
     pub(crate) fn leave_passed(&self, now: i64) -> bool {
         self.state == AgentState::Released && self.leaves_at.is_some_and(|at| now >= at)
     }
+
+    /// Ends each part of the agent's park whose deadline or wake passed at `now`, and a park with nothing left ended
+    /// without a request: the idle window restarts here and main reads idle. The mod reports the same end with `idle`
+    /// when its heartbeat sees it first, and whichever comes first records it. Main's end is the engine's own move out
+    /// of parked, which no report repeats.
+    pub(crate) fn end_passed_park(&mut self, now: i64) {
+        let Some(held) = self.park else {
+            return;
+        };
+        let (passed, left) = held.passed_at(now);
+        if passed == ParkPassed::No {
+            return;
+        }
+        self.park = left.map(|park| HeldPark {
+            began: held.began,
+            park,
+        });
+        if passed == ParkPassed::Part {
+            return;
+        }
+        self.park_ended_at = Some(now);
+        if self.id == MAIN_AGENT {
+            self.set_state(AgentState::Idle);
+        }
+    }
 }
 
 /// What a walk whose caller just read the agent under the same lock expects of it.
@@ -651,31 +676,10 @@ impl SessionsState {
             .map_or(ParkPassed::No, |held| held.passed_at(now).0)
     }
 
-    /// A deadline or a wake that passed ends that part of the park, and a park with nothing left ended without a
-    /// request: the idle window restarts here and main reads idle. The mod reports the same end with `idle` when its
-    /// heartbeat sees it first, and whichever comes first records it. Main's end is the engine's own move out of
-    /// parked, which no report repeats.
+    /// `Agent::end_passed_park` on the agent `agent_id` of the session `key`, where the engine holds it.
     pub(crate) fn end_passed_park(&mut self, key: &SessionKey, agent_id: &str, now: i64) {
-        let Some(agent) = agent_mut(&mut self.entries, key, agent_id) else {
-            return;
-        };
-        let Some(held) = agent.park else {
-            return;
-        };
-        let (passed, left) = held.passed_at(now);
-        if passed == ParkPassed::No {
-            return;
-        }
-        agent.park = left.map(|park| HeldPark {
-            began: held.began,
-            park,
-        });
-        if passed == ParkPassed::Part {
-            return;
-        }
-        agent.park_ended_at = Some(now);
-        if agent.id == MAIN_AGENT {
-            agent.set_state(AgentState::Idle);
+        if let Some(agent) = agent_mut(&mut self.entries, key, agent_id) {
+            agent.end_passed_park(now);
         }
     }
 
