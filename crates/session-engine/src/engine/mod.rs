@@ -545,7 +545,7 @@ impl Engine {
         SessionView {
             action_sequence: inner.sessions.action_sequence(key),
             actions,
-            plan: inner.warming.plan(&inner.sessions, key, MAIN_AGENT, now),
+            plan: inner.warming.plan(&inner.sessions, key, now),
         }
     }
 

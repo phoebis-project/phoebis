@@ -1,7 +1,7 @@
 //! The keepalive's plan for one agent: the probes that its ceilings still let through when no new turn comes, and what
 //! ends them. The walk reads the functions that `Engine::step` reads, so the session route and the scheduler agree.
 
-use crate::sessions::state::{Agent, Session, SessionKey, SessionsState};
+use crate::sessions::state::{Agent, Session, SessionKey, SessionsState, MAIN_AGENT};
 use crate::warming::agent::{warming_if_held_ref, AgentWarming};
 use crate::warming::breakeven::Ceilings;
 use crate::warming::causes::Reason;
@@ -57,16 +57,16 @@ const RETRY_REASONS: [Reason; 7] = [
 ];
 
 impl WarmingState {
-    /// The plan of the agent `agent_id` of the session `key` at `now`, `None` where the engine holds no warming record
-    /// for the agent.
+    /// The plan of the main agent of the session `key` at `now`, `None` where the engine holds no warming record for
+    /// it. The main agent alone, since no ceiling ends the walk for a busy subagent of an attended session, and that
+    /// walk would hold the engine's lock for good.
     pub(crate) fn plan(
         &self,
         sessions: &SessionsState,
         key: &SessionKey,
-        agent_id: &str,
         now: i64,
     ) -> Option<Plan> {
-        let warming = warming_if_held_ref(&self.agents, sessions, key, agent_id)?;
+        let warming = warming_if_held_ref(&self.agents, sessions, key, MAIN_AGENT)?;
         let session = &sessions.entries[key];
         let walk = warming
             .ceilings
@@ -77,7 +77,7 @@ impl WarmingState {
                 walk(
                     warming,
                     session,
-                    &session.agents[agent_id],
+                    &session.agents[MAIN_AGENT],
                     ceilings,
                     first,
                     now,
@@ -327,7 +327,7 @@ mod tests {
         key: &SessionKey,
         now: i64,
     ) -> Plan {
-        warming.plan(sessions, key, MAIN_AGENT, now).unwrap()
+        warming.plan(sessions, key, now).unwrap()
     }
 
     #[test]
