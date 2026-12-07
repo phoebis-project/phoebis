@@ -880,7 +880,8 @@ means unbounded, as `runway_minutes` reads on the allowance route.
 **The display pin.** The display pin is the conversation pin of main, the session's main agent: the newest by last use
 where main holds two, as after a change of its model, with a pin that only auxiliary requests have used left out. Where
 main holds no such pin, it is the record that the router keeps of main's conversation pin once that pin expired for
-idleness, for 7 days after the pin's last use ([Selection](routing.md#selection)), and the body calls it a lapsed pin.
+idleness or was released because the request that created it ended in a client error ([Moves](routing.md#moves)), for 7
+days after the pin's last use ([Selection](routing.md#selection)), and the body calls it a lapsed pin.
 `pin` is `null` where main holds neither, as before its first conversation request and after those 7 days. It is `null`
 too where the record names an account that the registry no longer holds, and from a move of main's conversation pin that
 the selection of an auxiliary request made until main's next conversation turn, since the pin of such a landing counts
@@ -890,7 +891,7 @@ as one that only auxiliary requests have used until a turn uses it.
 
 | Field | Value |
 | --- | --- |
-| `state` | `live` for a pin and `lapsed` for the record of a pin that expired |
+| `state` | `live` for a pin and `lapsed` for the record of a pin that the router took away |
 | `agent` | `main` |
 | `model` | The model the pin is for |
 | `account` | The pseudonym of the account the pin stands on, and for a lapsed pin of the one it stood on |

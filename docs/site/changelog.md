@@ -284,8 +284,8 @@ the first release, 0.1.0.
   there. The registry moves to schema 16 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it
   afterwards, so the backup taken ahead of the upgrade is the way back.
 - The proxy listener serves `GET /v0/companion/session`, the read behind the companion mod's session line. It answers
-  the display pin of the asking session, which is the main agent's conversation pin or the record of that pin once it
-  expired for idleness, with the pin's cache and the keepalive's plan for it, its runway on its own account and after a
+  the display pin of the asking session, which is the main agent's conversation pin or the record of that pin once the
+  router took it away, with the pin's cache and the keepalive's plan for it, its runway on its own account and after a
   move, and its bind. A read that names a cursor in `after` also takes the actions that the router recorded for the
   session above it, such as a bind's start, a move of the pin or a stop of the keepalive's probes ([The session
   route](relay.md#the-session-route)). The route takes the key's `allowance` permission, as the allowance route does, so
