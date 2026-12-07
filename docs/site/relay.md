@@ -977,11 +977,13 @@ ends at its `until`, and `pin.hold` and `pin.slow_down` of the next read state t
 **A move.** `rule` of `pin_moved` is the word that the request's `moved` carries in the routing log
 ([Moves](routing.md#moves)): the rule that moved the pin (`drain`, `overage`, `return_to_plan`, `shed` or `spent`), a
 failover's reason, or the reason for which a replaced pin left its account. It reads `expired` where the selection names
-no such word, as where main returns from a lapsed pin's record onto another account. `account` is the pseudonym of the
-account that the pin landed on. `rewrite_tokens` is the cache write that the selection priced for the landing, in
-tokens, and `0` where the cache that the request moved away from was cold at the selection. `dropped_thinking_tokens` is
-the thinking that the move drops, in tokens, where the router reads the pair of the two accounts as bound, and `null`
-where it does not ([What a move drops](routing.md#what-a-move-drops)).
+no such word, as where main returns from a lapsed pin's record onto another account. Where an auxiliary request is
+main's first request after its pin lapsed, it takes the record, and neither it nor the conversation turn behind it
+records `pin_moved`, so the pin can stand on another account than the record named with no action. `account` is the
+pseudonym of the account that the pin landed on. `rewrite_tokens` is the cache write that the selection priced for the
+landing, in tokens, and `0` where the cache that the request moved away from was cold at the selection.
+`dropped_thinking_tokens` is the thinking that the move drops, in tokens, where the router reads the pair of the two
+accounts as bound, and `null` where it does not ([What a move drops](routing.md#what-a-move-drops)).
 
 **The keepalive's stop.** `cold_at` of `keepalive_stopped` is the expiry that the router holds for the entry at the tick
 of the stop. A probe in flight at that tick can renew the entry after the action, and the cache then stays warm for up
