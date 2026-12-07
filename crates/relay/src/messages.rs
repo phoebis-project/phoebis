@@ -38,8 +38,8 @@ use phoebis_routing::{
     Selection, BUDGET_WINDOW, MAIN_AGENT,
 };
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, ApiKeyRow, BindCause, CooldownRow, CooldownScope,
-    MemoryStore, Secret, StateCause, Store,
+    AccountKind, AccountRow, AccountState, ApiKeyRow, CooldownRow, CooldownScope, MemoryStore,
+    Secret, StateCause, Store,
 };
 use phoebis_transport::decode::{decoder, encoding, request_encoding, Decoder, Encoding};
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
@@ -2173,7 +2173,6 @@ impl Relay {
         let admitted = Admitted {
             auto_mode_server,
             auxiliary,
-            bind_cause: facts.bind_cause.as_ref(),
             cache_ttl_policy,
             caller: &parts.headers,
             chains: facts.chains.as_ref(),
@@ -2293,7 +2292,7 @@ impl Relay {
                     folded_model: identity.folded_model.clone(),
                     candidates: candidates.clone(),
                     portability,
-                    bind_cause: admitted.bind_cause.cloned(),
+                    bind_cause: facts.bind_cause.clone(),
                     credit_account: credit.clone(),
                     attempted: attempted.clone(),
                     now,
@@ -5258,8 +5257,6 @@ struct Admitted<'a> {
     auto_mode_server: bool,
     /// The request's class is auxiliary (a class header outside the refreshing classes).
     auxiliary: bool,
-    /// What decided `portability`, `None` for a portable body. Each selection of the request carries it.
-    bind_cause: Option<&'a BindCause>,
     /// The pool's own policy, off by default; read once at admission since a migrated attempt still prices the
     /// same request against the same policy, only the account's overage state changes per destination.
     cache_ttl_policy: CacheTtlPolicy,
