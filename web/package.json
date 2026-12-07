@@ -25,7 +25,7 @@
     "test": "tsc --noEmit -p tsconfig.test.json && vite build -c test/vite.config.ts && node --test --localstorage-file test/dist/localstorage.json test/*.test.mjs"
   },
   "dependencies": {
-    "@scalar/api-reference": "1.72.1",
+    "@scalar/api-reference": "1.87.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "7.18.7",
