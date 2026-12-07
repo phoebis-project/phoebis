@@ -24,7 +24,7 @@ use phoebis_routing::{
 use phoebis_store::{AccountRow, AccountState, ApiKeyRow, BindClass, CompanionKey, PinBind};
 use serde::Serialize;
 
-use crate::engine::{Engine, SessionView};
+use crate::engine::{Engine, SessionRead};
 use crate::routes::json;
 use crate::sessions::state::{Action, ActionKind, MAIN_AGENT};
 use crate::warming::plan::Stop;
@@ -602,7 +602,7 @@ fn session_pins(companion_key: &CompanionKey, pins: Vec<PinStanding>, now: i64) 
 fn session_body(
     companion_key: &CompanionKey,
     snapshot: &RegistrySnapshot,
-    view: SessionView,
+    view: SessionRead,
     standing: SessionStanding,
     now: i64,
 ) -> Session {

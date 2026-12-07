@@ -509,7 +509,7 @@ pub fn spawn_actions(
 }
 
 /// What the session route reads of the engine for one session.
-pub(crate) struct SessionView {
+pub(crate) struct SessionRead {
     pub action_sequence: u64,
     /// The actions above the cursor, oldest first, and none with no cursor.
     pub actions: Vec<Action>,
@@ -527,10 +527,10 @@ impl Engine {
         key_generation: i64,
         after: Option<u64>,
         now: i64,
-    ) -> SessionView {
+    ) -> SessionRead {
         let inner = self.lock();
         let Some(session) = inner.sessions.held_by(key, key_generation) else {
-            return SessionView {
+            return SessionRead {
                 action_sequence: 0,
                 actions: Vec::new(),
                 plan: None,
@@ -545,7 +545,7 @@ impl Engine {
                 .cloned()
                 .collect()
         });
-        SessionView {
+        SessionRead {
             action_sequence: session.action_sequence(),
             actions,
             plan: inner.warming.plan(&inner.sessions, key, now),
