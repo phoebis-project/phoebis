@@ -1157,7 +1157,8 @@ fn the_receipt_of_a_registry_below_version_11_names_its_recipe_bodies() {
     seed(&registry(dir.path()), &key(OLD_KEY));
     std::fs::write(key_file(dir.path()), NEW_KEY).unwrap();
     // Step 12 adds the column, step 13 the affinity's, step 14 the pins' two and step 15 the account's, so a registry
-    // that version 10 wrote holds none of them.
+    // that version 10 wrote holds none of them. Step 16 puts the bind's columns in place of the flag on the pins and on
+    // the lapsed agents' records, so such a registry holds the flag and none of the bind's columns.
     rusqlite::Connection::open(registry(dir.path()))
         .unwrap()
         .execute_batch(
@@ -1165,7 +1166,23 @@ fn the_receipt_of_a_registry_below_version_11_names_its_recipe_bodies() {
              ALTER TABLE affinity DROP COLUMN static_hash;
              ALTER TABLE pins DROP COLUMN parent_agent_id;
              ALTER TABLE pins DROP COLUMN marker;
-             ALTER TABLE accounts DROP COLUMN state_detail;",
+             ALTER TABLE accounts DROP COLUMN state_detail;
+             ALTER TABLE pins DROP COLUMN bind_class;
+             ALTER TABLE pins DROP COLUMN bind_cause;
+             ALTER TABLE pins DROP COLUMN bind_block_type;
+             ALTER TABLE pins DROP COLUMN bind_message_index;
+             ALTER TABLE pins DROP COLUMN bind_since;
+             ALTER TABLE pins DROP COLUMN bind_request_id;
+             ALTER TABLE lapsed_agents DROP COLUMN bind_class;
+             ALTER TABLE lapsed_agents DROP COLUMN bind_cause;
+             ALTER TABLE lapsed_agents DROP COLUMN bind_block_type;
+             ALTER TABLE lapsed_agents DROP COLUMN bind_message_index;
+             ALTER TABLE lapsed_agents DROP COLUMN bind_since;
+             ALTER TABLE lapsed_agents DROP COLUMN bind_request_id;
+             ALTER TABLE lapsed_agents DROP COLUMN cold_at;
+             ALTER TABLE lapsed_agents DROP COLUMN auxiliary_only;
+             ALTER TABLE pins ADD COLUMN account_bound INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE lapsed_agents ADD COLUMN account_bound INTEGER NOT NULL DEFAULT 0;",
         )
         .unwrap();
     mark_below_step_11(&registry(dir.path()));
