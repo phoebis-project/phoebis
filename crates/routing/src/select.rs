@@ -7010,11 +7010,11 @@ pub(crate) fn lapsed_request(record: &LapsedAgentRow, now: i64) -> SelectRequest
 }
 
 /// The runway that `fit_of` reads for `request` with `figures` on `candidate` under `judge`, with no booking planned
-/// and no own key, and the window that binds it. Where the read holds no runway, the runway is unbounded under `Fits`
-/// and `RewriteOnly` alone and 0 under each other verdict. `fit_of` leaves the runway out under `Ending` inside the
-/// wind-down, and under `LeastBad` for an api_key account with a full bucket and, under `Judge::Move`, for an account
-/// with an unread window or no tier. The selector grants a request nothing on such an account, so an unbounded read
-/// there would promise a runway that no selection grants.
+/// and no own key, and the window that binds it. The runway is the read's under `Fits` and `RewriteOnly`, unbounded
+/// where the read holds none, and 0 under each other verdict, also where the read holds one. Such a verdict marks an
+/// account whose read vouches for no runway: inside the wind-down, behind an api_key account's full bucket, where the
+/// rewrite does not land under the ceiling, and under `Judge::Move` with no tier or with a window that the model draws
+/// and the account holds no reading of, where the read's runway leaves that window out.
 pub(crate) fn granted_runway(
     ctx: ReadContext<'_>,
     pool: &PoolRow,
@@ -7035,10 +7035,9 @@ pub(crate) fn granted_runway(
         judge,
         None,
     );
-    let runway_ms = match (read.runway_ms, read.verdict) {
-        (Some(runway_ms), _) => Some(runway_ms),
-        (None, FitWord::Fits | FitWord::RewriteOnly) => None,
-        (None, _) => Some(0),
+    let runway_ms = match read.verdict {
+        FitWord::Fits | FitWord::RewriteOnly => read.runway_ms,
+        _ => Some(0),
     };
     (runway_ms, read.binding)
 }

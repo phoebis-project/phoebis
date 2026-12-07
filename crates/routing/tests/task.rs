@@ -22084,6 +22084,51 @@ mod session_standing {
     }
 
     #[tokio::test]
+    async fn a_move_onto_an_account_with_no_reading_of_the_models_week_reads_no_runway() {
+        const FABLE: &str = "claude-fable-5-1";
+        let store = shedding_store(&["a", "b"]);
+        with_tier(&store, "a");
+        with_tier(&store, "b");
+        write(
+            &store,
+            &[PinRow {
+                model: FABLE.into(),
+                lane: lane_key(FABLE, "standard", "none", "-"),
+                last_input_tokens: 0,
+                ..stored_pin(&store, "s1", "a", 1, 10.0)
+            }],
+            &[],
+        );
+        let now = Arc::new(AtomicI64::new(AT));
+        let handle = spawn(store, clock(&now), priced_config()).unwrap();
+        handle.report(windows("b", 0.5, 0.1, AT)).await;
+        handle.samples().await.unwrap();
+        let moves = || async { standing(&handle, "s1").await.display.unwrap().moves };
+        assert_eq!(
+            moves().await,
+            [MoveRunway {
+                account_id: "b".into(),
+                runway_ms: Some(0),
+            }],
+            "b's 5-hour window bounds a runway, but its Fable week is unread"
+        );
+        handle
+            .report(observed("b", sample_with(AT, SEVEN_DAY_FABLE, 0.1, None)))
+            .await;
+        handle.samples().await.unwrap();
+        // The pin's 0.1 of the 5-hour window an hour reads to the move's line half its five hours' burn under the
+        // ceiling, 0.95 - 0.25, and fills the 0.2 above the 0.5 that b reads in two hours.
+        assert_eq!(
+            moves().await,
+            [MoveRunway {
+                account_id: "b".into(),
+                runway_ms: Some(2 * HOUR),
+            }],
+            "a reading of the Fable week lets the 5-hour window's runway stand"
+        );
+    }
+
+    #[tokio::test]
     async fn a_live_pin_with_no_projected_window_reads_an_unbounded_own_runway() {
         let store = seeded(&["a"]);
         write(&store, &[stored_pin(&store, "s1", "a", 1, 10.0)], &[]);

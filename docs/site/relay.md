@@ -948,11 +948,12 @@ Of `own`, `window` is `null` where no window binds the runway, and then `utiliza
 `ceiling` the pool's ceiling on it, and `reset_at` the window's reset, `null` where its reading names none. For a pin,
 `own` is the runway that the allowance route answers as the pin's `runway_minutes` and `binding_window`, and a move's
 runway is the one the destination gate reads for the moving session on that account, with the move's cache write counted
-([Moves](routing.md#moves)). For a lapsed pin each runway is the read of a placement of main's next request with the
-record's figures, as the selector reads the record for that request: `own` on the account that the pin stood on and
-`moves` on each other eligible account. A read that grants a request nothing on an account answers `0` for it, as inside
-the account's wind-down ([Subscription end](routing.md#subscription-end)), so a lapsed pin can answer `minutes` `0`
-beside a null `window`.
+([Moves](routing.md#moves)). A move's `minutes` is `0` on an account on which the selector reads another fit than `fits`
+or `rewrite_only`, as on an account that holds no reading of a window that the pin's model draws. For a lapsed pin each
+runway is the read of a placement of main's next request with the record's figures, as the selector reads the record for
+that request: `own` on the account that the pin stood on and `moves` on each other eligible account. A read that grants
+a request nothing on an account answers `0` for it, as inside the account's wind-down ([Subscription
+end](routing.md#subscription-end)), so a lapsed pin can answer `minutes` `0` beside a null `window`.
 
 Each entry of `actions` is one action that the router recorded for a conversation pin of main. It carries `seq`, its
 number, `at`, its instant, and `kind` with the members of its kind:
