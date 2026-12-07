@@ -1864,7 +1864,8 @@ pub struct Decided {
     pub summary: DecisionSummary,
     /// The round this decision ran, for the task's `SheddingRound` event, or `None` when none ran.
     pub shed_round: Option<ShedRoundRecord>,
-    /// `None` where the selection lands no pin: a refusal, a hold and a renewal on the pin's own account.
+    /// `None` where the selection lands no pin: a refusal, a hold, a renewal on the pin's own account, and a token
+    /// count or a request that follows a bound pin, which step 7 writes no pin for.
     pub landing: Option<LandingFigures>,
 }
 
@@ -3088,58 +3089,61 @@ fn run(
         }
     };
     let cohort_hold = cohort_hold(&request.holds);
-    // Read ahead of step 7, which takes the row that the placement replaces off the state.
-    let ctx = ReadContext::new(state, snapshot, &affinity);
-    let write = rewrite_write(ctx, request, figures, Some(&chosen.account_id), request.now);
-    let dropped = |model: &str, account: &str, sums: &BTreeMap<String, ThinkingSum>, zeroed| {
-        dropped_thinking(
-            state,
-            snapshot,
-            model,
-            account,
-            sums,
-            zeroed,
-            &chosen.account_id,
-        )
-    };
-    let dropped_thinking_tokens = match figures {
-        Figures::Pin(row) => dropped(
-            &row.model,
-            &row.account_id,
-            &row.thinking_sums,
-            zeroes_sums(Some(row), request),
-        ),
-        Figures::FailedOver(failed_over) => dropped(
-            &failed_over.row.model,
-            &failed_over.row.account_id,
-            &failed_over.row.thinking_sums,
-            zeroes_sums(Some(&failed_over.row), request),
-        ),
-        Figures::Lapsed(kept, _) => dropped(
-            &kept.model,
-            &kept.account_id,
-            &kept.thinking_sums,
-            zeroes_lapsed_sums(kept, request),
-        ),
-        // The row the placement replaces, as step 7 reads it.
-        Figures::Replaced(_) => pin
-            .as_ref()
-            .map(|(row, _)| row)
-            .or(expired.as_ref().and_then(|key| state.pin(key)))
-            .and_then(|row| {
-                dropped(
-                    &row.model,
-                    &row.account_id,
-                    &row.thinking_sums,
-                    zeroes_sums(Some(row), request),
-                )
-            }),
-        Figures::Fresh(_) => None,
-    };
-    rec.landing = Some(LandingFigures {
-        rewrite_tokens: write.write_5m + write.write_1h,
-        dropped_thinking_tokens,
-    });
+    // The landing of the pin that step 7 writes, read ahead of step 7, which takes the row that the placement replaces
+    // off the state.
+    if creates && session.is_some() {
+        let ctx = ReadContext::new(state, snapshot, &affinity);
+        let write = rewrite_write(ctx, request, figures, Some(&chosen.account_id), request.now);
+        let dropped = |model: &str, account: &str, sums: &BTreeMap<String, ThinkingSum>, zeroed| {
+            dropped_thinking(
+                state,
+                snapshot,
+                model,
+                account,
+                sums,
+                zeroed,
+                &chosen.account_id,
+            )
+        };
+        let dropped_thinking_tokens = match figures {
+            Figures::Pin(row) => dropped(
+                &row.model,
+                &row.account_id,
+                &row.thinking_sums,
+                zeroes_sums(Some(row), request),
+            ),
+            Figures::FailedOver(failed_over) => dropped(
+                &failed_over.row.model,
+                &failed_over.row.account_id,
+                &failed_over.row.thinking_sums,
+                zeroes_sums(Some(&failed_over.row), request),
+            ),
+            Figures::Lapsed(kept, _) => dropped(
+                &kept.model,
+                &kept.account_id,
+                &kept.thinking_sums,
+                zeroes_lapsed_sums(kept, request),
+            ),
+            // The row the placement replaces, as step 7 reads it.
+            Figures::Replaced(_) => pin
+                .as_ref()
+                .map(|(row, _)| row)
+                .or(expired.as_ref().and_then(|key| state.pin(key)))
+                .and_then(|row| {
+                    dropped(
+                        &row.model,
+                        &row.account_id,
+                        &row.thinking_sums,
+                        zeroes_sums(Some(row), request),
+                    )
+                }),
+            Figures::Fresh(_) => None,
+        };
+        rec.landing = Some(LandingFigures {
+            rewrite_tokens: write.write_5m + write.write_1h,
+            dropped_thinking_tokens,
+        });
+    }
 
     // A move or a fresh placement releases the request's previous booking first, so a failover's booking replaces it
     // on a priced destination and the source's leaves even where the destination books nothing, else the source
