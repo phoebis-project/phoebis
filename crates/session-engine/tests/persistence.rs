@@ -4859,6 +4859,53 @@ async fn a_paused_recipes_write_off_under_the_horizon_leaves_no_probe_for_a_rest
     );
 }
 
+/// Main parked on a wake 40.5 minutes out, held under a horizon of 20 minutes once its idle window of 20 minutes ends,
+/// with the stop sent. A restart keeps the saved `horizon` reason and the router's stopped pin but not the engine's
+/// mark of the sent stop, so the reason alone lifts the stop where the wake comes inside the horizon.
+#[tokio::test]
+async fn a_horizon_stop_sent_ahead_of_a_restart_lifts_where_the_wake_comes_inside_the_horizon() {
+    let mut r = rig(RigSpec {
+        policy: KeepalivePolicy {
+            max_idle_seconds: 1_200,
+            scheduled_horizon_seconds: Some(1_200),
+            ..RigSpec::default().policy
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.observe("main").await;
+    let start = r.now();
+    r.report(json!({
+        "event": "state",
+        "agent_id": "main",
+        "state": "parked",
+        "park_kind": "scheduled",
+        "wake_at": start + 40 * MINUTE + 30_000
+    }))
+    .await
+    .unwrap();
+    tick_to(&mut r, start + 20 * MINUTE).await;
+    assert_eq!(r.view("main").cause, Reason::Horizon);
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.reregister().await;
+    tick_to(&mut r, start + 20 * MINUTE + 30_000).await;
+    let pin =
+        r.h.router
+            .pins()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|pin| pin.agent_id == "main")
+            .expect("main's pin");
+    assert_eq!(
+        (r.view("main").cause, pin.keepalive_stopped),
+        (Reason::Scheduled, false),
+        "the wake inside the horizon lifts the hold and its stop"
+    );
+}
+
 /// The registry refuses the shutdown's save, so main's row still holds the released probe and the next start settles
 /// it. A flush behind the close sends nothing to the ledger, so the probe counts once.
 #[tokio::test]
