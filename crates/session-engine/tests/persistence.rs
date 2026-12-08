@@ -2671,11 +2671,12 @@ async fn a_flush_saves_the_class_of_a_seats_records_and_a_payload_from_before_th
 }
 
 /// A probe saved with a null speed, as a payload an earlier build saved holds one whose answer named no speed, comes
-/// back from a restart and settles at the standard speed.
+/// back from a restart and settles at the standard speed. Main's request asks fast, so the saved row's `fast` beside
+/// the null speed reads true, and a restore that took the speed from the recipe would settle the probe fast.
 #[tokio::test]
 async fn a_saved_probe_whose_speed_reads_null_restores_and_settles_at_standard() {
     let mut r = rig(on_disk()).await;
-    r.observe("main").await;
+    r.observe_with("main", &fast_body()).await;
     r.advance_attended(270_000).await;
     r.step().await;
     r.engine.flush_persisted().await;
@@ -2698,12 +2699,9 @@ async fn a_saved_probe_whose_speed_reads_null_restores_and_settles_at_standard()
     r.reregister().await;
     r.state("main", "released").await;
     r.engine.flush_persisted().await;
-    let wasted_probe =
-        |row: &phoebis_ledger::RollupRow| row.kind == "probe" && row.wasted_probes > 0;
-    let speeds: Vec<String> = rollups(&r, |rows| rows.iter().any(wasted_probe))
+    let speeds: Vec<String> = wasted_rows(&r)
         .await
         .into_iter()
-        .filter(wasted_probe)
         .map(|row| row.speed)
         .collect();
     assert_eq!(
@@ -4423,13 +4421,15 @@ async fn the_idle_window_after_a_restart_runs_from_the_saved_end_of_mains_park()
 }
 
 /// The ticks inside the restored lease read main's idle window as an attended session's, from main's own last
-/// activity.
+/// activity: the first tick behind the load, 100 s after main's request, reads the window open, and the tick at the
+/// request's instant plus the window reads the idle limit. The window of 120 s ends inside the cache entry's five
+/// minutes, so the entry is still live at that tick with no probe ahead of the restart.
 #[tokio::test]
 async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
     let mut r = rig(RigSpec {
         policy: KeepalivePolicy {
             enabled: true,
-            max_idle_seconds: 600,
+            max_idle_seconds: 120,
             ..KeepalivePolicy::default()
         },
         ..on_disk()
@@ -4439,6 +4439,7 @@ async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
     // instant the rig's clock starts at.
     r.advance_attended(600_000).await;
     r.observe("main").await;
+    r.advance_attended(100_000).await;
     r.engine.flush_persisted().await;
     r.engine = r.restart().await;
     r.engine.load_persisted().await;
@@ -4446,7 +4447,14 @@ async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
     assert_eq!(
         r.view("main").cause,
         Reason::Scheduled,
-        "the request came at the restart's instant, inside the window of 600 s"
+        "the restart came 100 s after the request, inside the window of 120 s"
+    );
+    r.advance(20_000);
+    r.step().await;
+    assert_eq!(
+        r.view("main").cause,
+        Reason::IdleLimit,
+        "the tick came 120 s after the request, where the window of 120 s ends"
     );
 }
 
