@@ -1015,8 +1015,9 @@ pub(crate) fn probes_until(
         .filter(|held| held.park.kind().background() && now - held.began < ceilings.parked_ms)
         .map(|held| {
             let parked_end = held.began + ceilings.parked_ms;
-            // `Park::passed` ends the background half at its commands' deadline, so no probe past it keeps a cache
-            // that a request reads.
+            // `Park::passed` ends the background half at its commands' deadline. A subagent's probes end there, since
+            // no idle window follows a subagent's park, and for main the instant counts no idle window that opens when
+            // a park ends, as for the wake.
             held.park
                 .deadline()
                 .map_or(parked_end, |deadline| deadline.min(parked_end))
