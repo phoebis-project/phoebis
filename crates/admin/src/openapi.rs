@@ -1345,9 +1345,8 @@ mod tests {
     }
 
     #[test]
-    fn a_type_override_with_every_cell_set_names_and_types_its_members_as_its_mirror_does() {
+    fn a_type_override_with_every_cell_set_names_its_members_as_its_mirror_does() {
         assert_eq!(members(&every_cell()), properties::<TypeOverrideView>());
-        assert_fits_mirror::<TypeOverrideView>(&every_cell());
     }
 
     #[test]

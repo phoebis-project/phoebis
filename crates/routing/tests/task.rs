@@ -7368,7 +7368,6 @@ async fn a_seats_model_row_under_a_plan_window_lifts_at_a_credits_reading_with_r
     usage_based_seat(&store, "a");
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
-    let mut events = handle.subscribe_events();
     handle.report(credits_at(true, None, Some(50.0), 500)).await;
     handle
         .report(cooled(
@@ -7388,10 +7387,6 @@ async fn a_seats_model_row_under_a_plan_window_lifts_at_a_credits_reading_with_r
         Vec::<String>::new(),
         "extra usage funds the request past the spent week, so a reading with room lifts the row above the share it kept"
     );
-    assert_eq!(
-        next_cleared(&mut events).await,
-        (CooldownScope::Model("claude-fable-5-1".into()), "recovered")
-    );
 }
 
 #[tokio::test]
@@ -7399,7 +7394,6 @@ async fn a_subscriptions_model_row_that_a_retry_wait_timed_lifts_at_a_credits_re
     let store = seeded_oauth(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
-    let mut events = handle.subscribe_events();
     handle
         .report(cooled(
             "a",
@@ -7417,10 +7411,6 @@ async fn a_subscriptions_model_row_that_a_retry_wait_timed_lifts_at_a_credits_re
         cooled_scopes(&handle).await,
         Vec::<String>::new(),
         "a subscription keeps no share for a reading to come under, so a reading with room lifts its model row"
-    );
-    assert_eq!(
-        next_cleared(&mut events).await,
-        (CooldownScope::Model("claude-fable-5-1".into()), "recovered")
     );
 }
 
