@@ -89,6 +89,10 @@ pub enum RelayError {
     BodyIncomplete,
     #[error("the request body is not valid gzip")]
     BodyNotGzip,
+    /// A body in which an object holds `$serde_json::private::RawValue` as its first key, which the parser reads as
+    /// the JSON of the key's string value, refused before it is parsed.
+    #[error("the request body holds an object whose first key is $serde_json::private::RawValue")]
+    BodyReservedKey,
     #[error("{}", .0.shape_message())]
     BodyShape(BodyMember),
     #[error("the request body did not arrive in time")]

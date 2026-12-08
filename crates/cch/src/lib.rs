@@ -1123,6 +1123,55 @@ fn each_string_token(
     })
 }
 
+/// Whether some object of the value that `body` holds, at any depth, has `key` as its first key once that key's
+/// escapes are decoded. The walk answers at the first such object in byte order and reads nothing behind it.
+pub fn opens_an_object_with_key(body: &[u8], key: &str) -> Result<bool, CchError> {
+    opens_with_key(&mut Scanner::new(body), key)
+}
+
+/// `opens_an_object_with_key` for the value at `s`, walking containers as `each_string_token` walks them.
+fn opens_with_key(s: &mut Scanner<'_>, key: &str) -> Result<bool, CchError> {
+    s.ws();
+    let close = match s.body.get(s.pos) {
+        Some(b'{') => b'}',
+        Some(b'[') => b']',
+        _ => return s.value(false).map(|()| false),
+    };
+    s.inside(|s| {
+        s.pos += 1;
+        s.ws();
+        if s.eat(close) {
+            return Ok(false);
+        }
+        let mut first = true;
+        loop {
+            if close == b'}' {
+                s.ws();
+                let (start, end) = s.string()?;
+                if first && decoded_key(s.body, start, end).as_deref() == Some(key) {
+                    return Ok(true);
+                }
+                first = false;
+                s.ws();
+                if !s.eat(b':') {
+                    return Err(CchError::Json(s.pos));
+                }
+            }
+            if opens_with_key(s, key)? {
+                return Ok(true);
+            }
+            s.ws();
+            if s.eat(b',') {
+                continue;
+            }
+            if !s.eat(close) {
+                return Err(CchError::Json(s.pos));
+            }
+            return Ok(false);
+        }
+    })
+}
+
 /// Pushes the offset, `offset` plus its place in `token`, of each `\u` escape in the string token that names a
 /// surrogate half without its other half beside it.
 fn lone_surrogate_escapes(token: &[u8], offset: usize, out: &mut Vec<usize>) {
@@ -2378,5 +2427,12 @@ mod tests {
             TopLevelMembers::read(body).first_repeated_top_level_member(),
             Err(CchError::Json(0))
         ));
+    }
+
+    /// A parser reads the matched object before it reaches the error behind it, so the match stands over that error.
+    #[test]
+    fn the_key_first_in_a_nested_object_matches_ahead_of_an_unclosed_array_behind_it() {
+        let body = br#"{"messages":[{"input":{"k":"1"}}],"tail":[1,2"#;
+        assert!(matches!(opens_an_object_with_key(body, "k"), Ok(true)));
     }
 }

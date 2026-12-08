@@ -123,6 +123,16 @@ pub(crate) fn element_count(body: &[u8], limit: usize) -> usize {
     count
 }
 
+/// The first key under which serde_json's `raw_value` reads an object as the JSON of its string value. serde_json
+/// keeps its own constant private.
+const RESERVED_FIRST_KEY: &str = "$serde_json::private::RawValue";
+
+/// Whether some object of `raw` holds the reserved key first. A walk that cannot finish and found none answers
+/// false, since each parse behind it stops at or ahead of the same byte.
+pub(crate) fn reserved_first_key(raw: &[u8]) -> bool {
+    phoebis_cch::opens_an_object_with_key(raw, RESERVED_FIRST_KEY).unwrap_or(false)
+}
+
 impl BodyFacts {
     /// The facts and the parsed root they were read from, for a caller that reads the tree once more and drops it.
     pub fn read_with_tree(members: &TopLevelMembers<'_>) -> (BodyFacts, Option<Value>) {
@@ -1001,5 +1011,16 @@ mod tests {
     fn the_element_count_stops_once_it_passes_the_limit() {
         // Seven elements, the bracket and six commas, read under a limit of two.
         assert_eq!(element_count(b"[1,1,1,1,1,1,1]", 2), 3);
+    }
+
+    /// serde_json keeps the key private, so a release that renames it leaves the admission's scan looking for a key
+    /// that the parser no longer reads, while the admission's own cases stay green.
+    #[test]
+    fn the_parser_reads_an_object_under_the_reserved_first_key_as_the_json_of_its_string() {
+        let body = format!(r#"{{"{RESERVED_FIRST_KEY}":"1"}}"#);
+        assert_eq!(
+            phoebis_guardrails::parse_body(body.as_bytes()),
+            Some(Value::from(1))
+        );
     }
 }

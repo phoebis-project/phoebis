@@ -419,6 +419,17 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
             no_retry: false,
             class: FailureClass::Refused,
         },
+        RelayError::BodyReservedKey => Failure {
+            status: StatusCode::BAD_REQUEST,
+            error_type: "invalid_request_error",
+            code: "body_reserved_key",
+            message: Cow::Borrowed(
+                "the request body holds an object whose first key is $serde_json::private::RawValue",
+            ),
+            retry_after: None,
+            no_retry: false,
+            class: FailureClass::Refused,
+        },
         // Naming the member is what lets a client author see which part of its body the relay has to find;
         // no value of the body is echoed back.
         RelayError::BodyShape(member) => body_shape(match member {
@@ -939,6 +950,7 @@ mod tests {
             RelayError::AccountUuid,
             RelayError::BodyIncomplete,
             RelayError::BodyNotGzip,
+            RelayError::BodyReservedKey,
             RelayError::BodyShape(BodyMember::Model),
             RelayError::BodyTimeout,
             RelayError::BodyTooDeep,

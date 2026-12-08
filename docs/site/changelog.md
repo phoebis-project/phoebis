@@ -186,6 +186,10 @@ the first release, 0.1.0.
   carried no billing hash. Of the repeats, both releases refused `metadata`, `model`, `stream` and `system`, and
   `safeguards` where a leg cut the member, and 0.2.0 also refused a repeated credit token where a leg cut the member.
   Claude Code sends neither, so an operator has nothing to do.
+- The relay refuses a request body in which an object at any depth holds `$serde_json::private::RawValue` as its first
+  key, raw or spelled with an escape, with `400 body_reserved_key` ahead of each parse. The relay's parser reads such an
+  object as the JSON of the key's string value, so the relay's checks would read another tree than the bytes that go
+  upstream. Claude Code writes no such key, so an operator has nothing to do.
 - The relay reads the `cch=` field of the billing line as a JSON decoder reads the line, so a run of bytes that begins
   inside an escape no longer counts as the field. A line whose first `cch=` field, as a decoder reads it, is spelled
   with an escape is refused `400 body_shape`, whatever else the line holds. Each other line that holds such a run ahead

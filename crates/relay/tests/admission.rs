@@ -1,9 +1,10 @@
 //! What the relay refuses before any dial: the ledger behind its writer at admission, a body holding more elements
-//! than the relay reads, refused `400` `body_shape` before its parse, and a key moved to another pool between its
-//! admission and its selection, which answers the exhaustion `503` with `Retry-After: 1` under the outcome's obstacle
-//! `pool_moved` and files the request `rejected` with `accounts_unavailable`, as an account whose stored uuid the body
-//! cannot carry does. A call that presents a rotated key's retired secret stamps that secret's last use, which the
-//! store reads back.
+//! than the relay reads, refused `400` `body_shape` before its parse, a body in which an object holds serde_json's
+//! private `RawValue` key first, refused `400` `body_reserved_key` before its parse, and a key moved to another pool
+//! between its admission and its selection, which answers the exhaustion `503` with `Retry-After: 1` under the
+//! outcome's obstacle `pool_moved` and files the request `rejected` with `accounts_unavailable`, as an account whose
+//! stored uuid the body cannot carry does. A call that presents a rotated key's retired secret stamps that secret's
+//! last use, which the store reads back.
 
 mod common;
 
@@ -520,6 +521,74 @@ async fn a_body_one_element_past_the_bound_is_refused_for_its_shape_and_one_at_t
         .await
         .unwrap();
     assert_eq!(at.status(), 200, "{}", text_of(at).await);
+    up.shutdown().await;
+}
+
+/// A JSON `POST` of `BODY`'s members with an assistant turn whose `tool_use` input is `input` and the `tool_result`
+/// that answers it, under the headers of `request_to`.
+fn with_tool_input(input: &str) -> Request<Body> {
+    let body = format!(
+        r#"{{"model":"claude-sonnet-4-5","messages":[{{"role":"user","content":"hi"}},{{"role":"assistant","content":[{{"type":"tool_use","id":"toolu_1","name":"Read","input":{input}}}]}},{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}}]}}],"max_tokens":8,"metadata":{{"user_id":"{{\"account_uuid\":\"\",\"session_id\":\"s-1\"}}"}}}}"#
+    );
+    Request::post("/v1/messages")
+        .header("authorization", format!("Bearer {KEY}"))
+        .header("content-type", "application/json")
+        .header("content-length", body.len())
+        .header("user-agent", CLAUDE_CLI_USER_AGENT)
+        .header("x-claude-code-session-id", "s-1")
+        .header("x-claude-code-request-class", "main")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+/// The parser reads an object under serde_json's private key as the JSON of the key's string, so the input would
+/// leave with another tree than the one that the relay's checks read.
+#[tokio::test]
+async fn a_tool_input_that_holds_the_private_raw_value_key_first_escaped_is_refused_before_the_upstream(
+) {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
+    let response = h
+        .app
+        .clone()
+        .oneshot(with_tool_input(
+            r#"{"\u0024serde_json::private::RawValue":"1"}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            response.status().as_u16(),
+            response
+                .headers()
+                .get("x-phoebis-error-code")
+                .map(|code| code.to_str().unwrap())
+        ),
+        (400, Some("body_reserved_key"))
+    );
+    assert!(up.requests().is_empty(), "nothing reached the upstream");
+    up.shutdown().await;
+}
+
+/// The parser reads the private form for an object's first key alone, so the key in another place, or its text as a
+/// value, leaves the tree as the bytes have it.
+#[tokio::test]
+async fn a_tool_input_that_holds_the_private_raw_value_key_second_or_as_a_string_goes_upstream() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
+    for input in [
+        r#"{"path":"a","$serde_json::private::RawValue":"1"}"#,
+        r#"{"path":"$serde_json::private::RawValue"}"#,
+    ] {
+        let response = h.app.clone().oneshot(with_tool_input(input)).await.unwrap();
+        assert_eq!(
+            response.status(),
+            200,
+            "{input}: {}",
+            text_of(response).await
+        );
+    }
+    assert_eq!(up.requests().len(), 2, "both reached the upstream");
     up.shutdown().await;
 }
 

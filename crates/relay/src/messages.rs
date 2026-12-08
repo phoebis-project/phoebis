@@ -72,7 +72,7 @@ use crate::errors::{
 };
 use crate::exhaustion::{exhaustion_failure, exhaustion_response, pool_moved_failure};
 use crate::facts::{
-    element_count, AttributionLine, BodyFacts, ClientHints, MAX_BODY_ELEMENTS,
+    element_count, reserved_first_key, AttributionLine, BodyFacts, ClientHints, MAX_BODY_ELEMENTS,
     TREE_BYTES_PER_ELEMENT,
 };
 use crate::headers::{
@@ -1657,6 +1657,11 @@ impl Relay {
             let elements = element_count(&raw, MAX_BODY_ELEMENTS);
             if elements > MAX_BODY_ELEMENTS {
                 return Err(relay_failure(&RelayError::BodyTooManyElements));
+            }
+            // The parser reads an object whose first key is serde_json's private `RawValue` key as the JSON of that
+            // key's string, so the tree that the checks below read would differ from the bytes that leave.
+            if reserved_first_key(&raw) {
+                return Err(relay_failure(&RelayError::BodyReservedKey));
             }
             // The parsed tree is held from here to the guardrail step, across the catalog's lookup, so the budget
             // counts it before it is built and a budget that cannot grant it refuses here.
