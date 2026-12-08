@@ -76,6 +76,10 @@ pub(crate) struct AgentWarming {
     /// that names none.
     pub entrypoint: Option<String>,
     pub reason: Reason,
+    /// Whether a `horizon` hold sent the router its stop and no lift followed yet. Held beside `reason`, which a
+    /// disabled pool or a probe that lands under the hold writes over. Never saved: the saved `horizon` reason lifts
+    /// the stop after a restart.
+    pub horizon_stop: bool,
     /// The guard's verdict on the last request the agent observed, `None` before the first one. Never `reason`
     /// itself: an auxiliary or a foreign request never reaches `reason`, which stays the recipe's own gating
     /// state, so a hold's `began` check, the completion's gate-reason match, and the view's armed-or-held state
@@ -140,6 +144,7 @@ impl AgentWarming {
             canonical_model: String::new(),
             entrypoint: None,
             reason: Reason::AwaitingRequest,
+            horizon_stop: false,
             last_guard: None,
             hold_counted: false,
             paused: false,

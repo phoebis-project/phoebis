@@ -2071,6 +2071,35 @@ async fn a_horizon_hold_leaves_the_pin_stopped_until_the_wake_comes_inside_the_h
     );
 }
 
+/// The pool disabled under the hold writes its own reason over `horizon`, and it is enabled again behind the instant at
+/// which the wake comes inside the horizon, with the entry warm. The disabled pool's key reports nothing, so the tick
+/// under it falls inside the lease of the last heartbeat.
+#[tokio::test]
+async fn a_horizon_stop_lifts_where_the_probes_go_on_behind_a_disabled_pool() {
+    let (mut r, start, _) = held_under_a_twenty_minute_horizon().await;
+    let mut pool = r.h.store.pool("main").unwrap().unwrap();
+    pool.enabled = false;
+    r.h.store
+        .update_pool(&pool, pool.updated_at, "test")
+        .unwrap();
+    r.h.router.reload().await.unwrap();
+    r.advance(10_000);
+    r.step().await;
+    assert_eq!(r.view("main").cause, Reason::PoolDisabled);
+    let mut pool = r.h.store.pool("main").unwrap().unwrap();
+    pool.enabled = true;
+    r.h.store
+        .update_pool(&pool, pool.updated_at, "test")
+        .unwrap();
+    r.h.router.reload().await.unwrap();
+    tick_to(&mut r, start + 20 * MINUTE + 30_000).await;
+    assert_eq!(
+        (r.view("main").cause, stopped(&r, "main").await),
+        (Reason::Scheduled, false),
+        "the probes go on, and the stop ends with the hold"
+    );
+}
+
 /// No tick runs between the hold's start and an instant past both the entry's expiry and the wake's return inside the
 /// horizon, as behind a stall of the process.
 #[tokio::test]

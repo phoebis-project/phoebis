@@ -1104,8 +1104,7 @@ impl Engine {
                     agent_id: agent_id.clone(),
                     stopped,
                 };
-                let mut lift = false;
-                match verdict {
+                let lift = match verdict {
                     Verdict::IdleLimit => {
                         if armed.is_some() {
                             stops.push(stop(true));
@@ -1148,6 +1147,9 @@ impl Engine {
                         let (paused, began) = (warming.paused, warming.reason != Reason::Horizon);
                         if began && armed.is_some() {
                             stops.push(stop(true));
+                            warming_mut(&mut inner.warming.agents, &key, &agent_id)
+                                .expect(AGENT_HELD)
+                                .horizon_stop = true;
                         }
                         // The probes paid so far kept nothing the wake will read, so they are written off as the
                         // hold begins. A paused recipe keeps its own reason and is written off on every held tick,
@@ -1171,12 +1173,16 @@ impl Engine {
                         continue;
                     }
                     Verdict::Probe => {
-                        if inner.warming.held(&key, &agent_id).reason == Reason::Horizon {
+                        let warming = warming_mut(&mut inner.warming.agents, &key, &agent_id)
+                            .expect(AGENT_HELD);
+                        let stopped = std::mem::take(&mut warming.horizon_stop);
+                        let held = warming.reason == Reason::Horizon;
+                        if held {
                             inner.warm(|w, s| w.set_reason(s, &key, &agent_id, Reason::Scheduled));
-                            lift = true;
                         }
+                        stopped || held
                     }
-                }
+                };
                 if inner.warm_with(|w, s| w.lapse(s, &key, &agent_id, now, &mut lapsed)) {
                     continue;
                 }

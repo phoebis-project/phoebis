@@ -640,6 +640,7 @@ impl WarmingState {
                     canonical_model,
                     entrypoint,
                     reason: _,
+                    horizon_stop: _,
                     last_guard: _,
                     hold_counted: _,
                     paused: _,
