@@ -31,8 +31,8 @@ STATE=/tmp/cc-capture
 enter_capture_namespace() { # $1 the script's name for its messages, $2 the script's path, then its arguments
   local name=$1 self=$2
   shift 2
-  # The re-executed script calls this again inside, and a caller that cannot build a namespace, such as a CI runner,
-  # exports PHOEBIS_CAPTURE_NETNS=1 to skip it.
+  # The re-executed script calls this again inside. The capture tooling's harness exports PHOEBIS_CAPTURE_NETNS=1 to
+  # skip it, so its cases keep the ports that they hold and the state root that they read back.
   [[ "${PHOEBIS_CAPTURE_NETNS:-}" != "1" ]] || return 0
   if ! command -v unshare >/dev/null || ! command -v ip >/dev/null; then
     echo "$name: unshare and ip are needed to build the loopback-only namespace" >&2
