@@ -1071,6 +1071,42 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_that_lapses_on_the_tick_of_its_removal_answers_both() {
+        let mut map = AffinityMap::default();
+        map.record(&AffinityReport {
+            message_boundaries: Arc::from(["b1".to_string()]),
+            message_ttl_ms: Some(300_000),
+            cache_touched: true,
+            prefix_tokens: 200,
+            cache_write_5m_tokens: Some(200),
+            cache_write_1h_tokens: Some(0),
+            ..report("k", "a", 0)
+        });
+        assert!(
+            map.entry("m", "b1").unwrap().live(300_000),
+            "the report left a warm entry"
+        );
+        // One millisecond past the entry's five-minute lifetime. The idle TTL runs far past the entry's age, so the
+        // account's new incarnation alone removes it and the two lists cannot be confused.
+        let (gone, lapses) = map.purge(300_001, |_| Some(3_600_000), |_| Some(2));
+        assert_eq!(
+            gone.iter()
+                .map(|purged| (purged.hash.as_str(), purged.cause))
+                .collect::<Vec<_>>(),
+            [("b1", "incarnation")],
+            "the account's new incarnation removes the entry"
+        );
+        assert_eq!(
+            lapses
+                .iter()
+                .map(|purged| (purged.hash.as_str(), purged.cause))
+                .collect::<Vec<_>>(),
+            [("b1", "ttl")],
+            "the lifetime that ended on the tick of the removal still answers its lapse"
+        );
+    }
+
+    #[test]
     fn live_reads_the_entrys_own_ttl_and_is_false_at_ttl_ms_0() {
         let entry = AffinityEntry {
             chain: AffinityChain::Message,
