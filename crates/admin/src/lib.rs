@@ -50,7 +50,6 @@ pub use keepalive::EngineFacts;
 pub use lifetime::OldTotals;
 pub use pricing::table_envelopes;
 pub use readiness::Readiness;
-pub use routes::path_count;
 pub use routes::router;
 pub use session::{LoginError, Sessions};
 pub use tls::{Reloaded, TlsReload};
