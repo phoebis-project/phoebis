@@ -197,11 +197,11 @@ stop_receiver() {
   return "$status"
 }
 
-# The control capture starts this receiver per phase, and the feature capture once, while the inference receiver of
-# start_receiver serves the whole variant or run, so each keeps a pid of its own. The receiver writes its empty
-# recording once its port is bound, so the file's appearance is its readiness, and a receiver that exits first, as on a
-# port already held, fails the start.
-start_control_receiver() { # $1=output $2=seconds $3=certs dir $4=responses dir [$5=hellos file]
+# The control capture starts this receiver per phase, and the feature capture once per client run, while the inference
+# receiver of start_receiver serves the whole variant or run, so each keeps a pid of its own. The receiver writes its
+# empty recording once its port is bound, so the file's appearance is its readiness, and a receiver that exits first, as
+# on a port already held, fails the start.
+start_control_receiver() { # $1=output $2=seconds $3=certs dir $4=responses dir [$5=hellos file [$6=artifacts-session]]
   local status=0 step
   # A recording an earlier run left would read as a receiver already listening.
   rm -f "$1"
