@@ -30043,6 +30043,33 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     });
   }
   {
+    // A subagent's line reads its own pin's bind: the story's first session answered with its row and main's pin on
+    // primary bound by one bind, and the pin of its subagent c21e on nightly by another, of the class `release` with
+    // the cause `web_search`, the pair the relay writes for a web search result.
+    const rowBind = { blockType: null, cause: 'container', class: 'hold', messageIndex: null, requestId: 'req_5d0c7a19-e42', since: '2026-09-16T13:05:09.000Z' };
+    const ownBind = { blockType: 'web_search_tool_result', cause: 'web_search', class: 'release', messageIndex: 4, requestId: 'req_8e41b6f3-c07', since: '2026-09-16T13:05:09.000Z' };
+    const { story } = subjects;
+    const { listSessions } = api;
+    const at = (s) => (s === undefined ? () => false : (x) => x.keyId === s.keyId && x.sessionId === s.sessionId && !x.historical);
+    const staged = (c) => (c.agentId === 'main' ? { ...c, accountBound: true, bind: rowBind } : c.agentId === 'c21e' ? { ...c, accountBound: true, bind: ownBind } : c);
+    api.listSessions = async () => (await listSessions.call(api)).map((s) => (at(story)(s) ? { ...s, accountBound: true, agentContexts: s.agentContexts.map(staged), bind: rowBind } : s));
+    const page = await mount('/sessions', { now: CLOCK_ORIGIN });
+    const tr = story === undefined ? null : page.container.querySelector(`[id="${sessionRowId(story)}"]`);
+    tr?.click();
+    await page.settle(150);
+    const detail = tr?.nextElementSibling?.classList.contains('srow__detail') ? tr.nextElementSibling : null;
+    const line = [...(detail?.querySelectorAll('table.agents-table > tbody > tr') ?? [])].find((l) => l.firstElementChild?.querySelector('.sub')?.textContent?.trim() === 'c21e');
+    const badge = [...(line?.querySelectorAll('.agents__account .badge') ?? [])].find((b) => b.textContent?.trim() === 'bound');
+    const title = badge?.getAttribute('title') ?? null;
+    page.unmount();
+    api.listSessions = listSessions;
+    results.push({
+      name: "/sessions a subagent's line reads its own pin's bind in the hover of its badge bound",
+      ok: title !== null && title.includes('req_8e41b6f3-c07') && !title.includes('req_5d0c7a19-e42'),
+      missing: [`line ${line !== undefined}`, String(title)],
+    });
+  }
+  {
     // An Agents filter narrows the rows and the lines an open row draws, and a "+N" still counts every line on another
     // model or account. Under the story's first session's main model (`claude-fable-5-1`, `sessionSpec[0]`) the row
     // matches through main's line alone, and its Model and Account cells read +2 as on the bare page: its subagents
