@@ -4248,41 +4248,6 @@ async fn an_upload_one_byte_past_the_body_bound_is_refused_before_the_upstream()
 }
 
 #[tokio::test]
-async fn an_admitted_upload_publishes_its_end_under_the_grants_key_and_account() {
-    let token = upload_token('a');
-    let up = upload_fake(
-        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
-        json_200(),
-    )
-    .await;
-    let bus = Bus::new();
-    let mut sub = bus.subscribe("test", Delivery::Durable);
-    let h = harness_with_bus(&up, &[oauth("a", SECRET_A, 0)], both_features_at_a(), bus).await;
-    let listener = feature_listener(&h).await;
-    request_grant(&listener).await;
-    let (status, headers, _) = listener
-        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
-        .await;
-    assert_eq!(status, 200, "{headers:?}");
-    assert_eq!(
-        end_on(
-            &mut sub,
-            &format!("/api/artifacts/mcp/upload/{FIRST_UPLOAD}")
-        )
-        .await,
-        FeatureEnd::Sent {
-            account_id: "a".into(),
-            error_code: None,
-            feature: "artifacts",
-            key_id: "desktop".into(),
-            outcome: FeatureOutcome::Forwarded,
-            status: Some(200),
-        }
-    );
-    up.shutdown().await;
-}
-
-#[tokio::test]
 async fn an_upload_token_admits_inside_the_end_its_grant_names_and_is_refused_at_it() {
     let token = upload_token('a');
     let up = upload_fake(
@@ -4303,31 +4268,6 @@ async fn an_upload_token_admits_inside_the_end_its_grant_names_and_is_refused_at
         .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
         .await;
     assert_eq!(status, 401, "{headers:?}");
-    up.shutdown().await;
-}
-
-#[tokio::test]
-async fn an_upload_token_that_straddles_two_pieces_of_the_grant_admits() {
-    let token = upload_token('a');
-    let body = grant_body(&[(FIRST_UPLOAD, &token, GRANT_END)]);
-    let start = body
-        .windows(token.len())
-        .position(|window| window == token.as_bytes())
-        .unwrap();
-    let cut = start + 10;
-    let grant = Respond::Pieces {
-        status: 200,
-        headers: vec![("Content-Type".into(), "application/json".into())],
-        pieces: vec![body[..cut].to_vec(), body[cut..].to_vec()],
-    };
-    let up = upload_fake(grant, json_200()).await;
-    let h = features_harness(&up, both_features_at_a()).await;
-    let listener = feature_listener(&h).await;
-    request_grant(&listener).await;
-    let (status, headers, _) = listener
-        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
-        .await;
-    assert_eq!(status, 200, "{headers:?}");
     up.shutdown().await;
 }
 

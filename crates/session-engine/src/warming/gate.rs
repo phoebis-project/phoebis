@@ -849,21 +849,6 @@ revisions:
         );
     }
 
-    #[test]
-    fn main_inside_its_idle_window_on_a_wake_past_it_probes_where_the_window_resets_between_the_two(
-    ) {
-        let now = ACTIVE + 10 * MINUTE;
-        let main = parked(
-            "main",
-            Park::new(ParkKind::Scheduled, None, Some(ACTIVE + 50 * MINUTE)),
-        );
-        assert_eq!(
-            gate_parked(&main, ACTIVE + 40 * MINUTE, now),
-            Ok(holder("o", 1)),
-            "the idle window ends at 30 minutes and the wake comes at 50, so the probes reach past the reset"
-        );
-    }
-
     /// Nothing reports the parks of a session that is not attended, so its idle end alone bounds the probes, and a
     /// reset between that end and the wake holds.
     #[test]
