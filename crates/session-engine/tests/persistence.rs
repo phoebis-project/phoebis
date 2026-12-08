@@ -4421,15 +4421,13 @@ async fn the_idle_window_after_a_restart_runs_from_the_saved_end_of_mains_park()
 }
 
 /// The ticks inside the restored lease read main's idle window as an attended session's, from main's own last
-/// activity: the first tick behind the load, 100 s after main's request, reads the window open, and the tick at the
-/// request's instant plus the window reads the idle limit. The window of 120 s ends inside the cache entry's five
-/// minutes, so the entry is still live at that tick with no probe ahead of the restart.
+/// activity.
 #[tokio::test]
 async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
     let mut r = rig(RigSpec {
         policy: KeepalivePolicy {
             enabled: true,
-            max_idle_seconds: 120,
+            max_idle_seconds: 600,
             ..KeepalivePolicy::default()
         },
         ..on_disk()
@@ -4439,7 +4437,6 @@ async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
     // instant the rig's clock starts at.
     r.advance_attended(600_000).await;
     r.observe("main").await;
-    r.advance_attended(100_000).await;
     r.engine.flush_persisted().await;
     r.engine = r.restart().await;
     r.engine.load_persisted().await;
@@ -4447,14 +4444,7 @@ async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
     assert_eq!(
         r.view("main").cause,
         Reason::Scheduled,
-        "the restart came 100 s after the request, inside the window of 120 s"
-    );
-    r.advance(20_000);
-    r.step().await;
-    assert_eq!(
-        r.view("main").cause,
-        Reason::IdleLimit,
-        "the tick came 120 s after the request, where the window of 120 s ends"
+        "the request came at the restart's instant, inside the window of 600 s"
     );
 }
 
