@@ -1269,10 +1269,10 @@ mod tests {
     fn every_cell() -> TypeOverride {
         TypeOverride {
             cache_read: Some(0.1),
-            cache_write_1h: Some(2.0),
+            cache_write_1h: Some(2.25),
             cache_write_5m: Some(1.25),
             input: Some(1.5),
-            output: Some(5.0),
+            output: Some(5.5),
         }
     }
 
@@ -1299,16 +1299,16 @@ mod tests {
             .collect()
     }
 
-    /// Fails unless `source`, as serde writes it, is valid under the schema of the mirror `T` inside the served
-    /// document's components.
-    fn assert_fits_mirror<T: PartialSchema>(source: &impl serde::Serialize) {
+    /// Fails unless `source`, as serde writes it, is valid under the served document's schema at the reference `field`,
+    /// the schema of the field that serves the mirror, so a field retyped away from its mirror fails as a retyped
+    /// mirror does.
+    fn assert_fits_mirror(field: &str, source: &impl serde::Serialize) {
         let document = serde_json::to_value(crate::routes::parts().1).unwrap();
         let root = serde_json::json!({
             "components": document["components"],
-            "$defs": { "mirror": T::schema() },
-            "$ref": "#/$defs/mirror",
+            "$ref": field,
         });
-        let validator = jsonschema::validator_for(&root).expect("the mirror's schema compiles");
+        let validator = jsonschema::validator_for(&root).expect("the field's schema compiles");
         let value = serde_json::to_value(source).unwrap();
         let errors: Vec<String> = validator
             .iter_errors(&value)
@@ -1328,11 +1328,19 @@ mod tests {
             subagent: CacheTtl::FiveMinutes,
         };
         assert_eq!(members(&source), properties::<ModelTtlView>());
-        assert_fits_mirror::<ModelTtlView>(&source);
+        assert_fits_mirror(
+            "#/components/schemas/TtlRulesView/properties/models/items",
+            &source,
+        );
     }
 
+    /// The ledger leaves each unset member of an override out of its answer, so the override with no member and the one
+    /// whose type multiplier holds no cell fail where the mirror requires a member.
     #[test]
-    fn an_override_with_both_members_set_names_and_types_its_members_as_its_mirror_does() {
+    fn an_override_with_both_members_set_or_left_out_names_and_types_its_members_as_its_mirror_does(
+    ) {
+        const OVERRIDES: &str =
+            "#/components/schemas/SubscriptionCostsView/properties/overrides/additionalProperties";
         let source = Override {
             type_multiplier: Some(every_cell()),
             weight_by_window: Some(IndexMap::from([
@@ -1341,7 +1349,27 @@ mod tests {
             ])),
         };
         assert_eq!(members(&source), properties::<OverrideView>());
-        assert_fits_mirror::<OverrideView>(&source);
+        assert_fits_mirror(OVERRIDES, &source);
+        assert_fits_mirror(
+            OVERRIDES,
+            &Override {
+                type_multiplier: None,
+                weight_by_window: None,
+            },
+        );
+        assert_fits_mirror(
+            OVERRIDES,
+            &Override {
+                type_multiplier: Some(TypeOverride {
+                    cache_read: None,
+                    cache_write_1h: None,
+                    cache_write_5m: None,
+                    input: None,
+                    output: None,
+                }),
+                weight_by_window: None,
+            },
+        );
     }
 
     #[test]
