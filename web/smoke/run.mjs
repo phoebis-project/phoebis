@@ -29955,8 +29955,8 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     });
   }
   {
-    // An agent's line reads its own pin's flag: the account-bound notebook session answered with its session bound and
-    // each of its pins unbound keeps the badge in its row's Account cell and draws none on its main line.
+    // An agent's line reads its own pin's bind: the account-bound notebook session answered with its row's bind and no
+    // bind on each of its pins keeps the badge in its row's Account cell and draws none on its main line.
     const BOUND_ID = '2c7e9a41-5b83-4f16-a0d4-8e1b3f6c9d52';
     const boundRow = live(BOUND_ID);
     const { listSessions } = api;
@@ -29972,7 +29972,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     page.unmount();
     api.listSessions = listSessions;
     results.push({
-      name: "/sessions an agent's line reads its own pin's account-bound flag",
+      name: "/sessions an agent's line whose own pin holds no bind draws no badge bound under a bound row",
       ok: boundRow !== undefined && rowBadge !== undefined && lines > 0 && lineBadges.length === 0,
       missing: [`row badge ${rowBadge !== undefined}`, `${lines} lines`, `${lineBadges.length} line badges`],
     });
