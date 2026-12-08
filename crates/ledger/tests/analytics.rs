@@ -6864,6 +6864,72 @@ fn a_session_series_prices_an_advisor_turn_under_its_own_model_and_band() {
     );
 }
 
+/// A session's bucket holds the fee of its attempt's web searches beside the tokens' dollars: an api_key attempt of
+/// 100,000 Opus 5.5 input tokens at the shipped table's $4 a million, $0.40, and its 2 searches at $10 per 1,000, $0.02.
+#[test]
+fn a_session_series_adds_the_fee_of_an_attempts_web_searches() {
+    let (db, _dir) = common::temp_ledger();
+    db.insert_request(
+        &RequestRecord {
+            id: "r-search".into(),
+            received_at: WEEKDAY_OFF_PEAK,
+            finished_at: Some(WEEKDAY_OFF_PEAK + 500),
+            key_id: Some("k".into()),
+            pool_id: Some("p".into()),
+            session_id: Some("s-search".into()),
+            canonical_model: "claude-opus-5-5".into(),
+            model: "claude-opus-5-5".into(),
+            kind: "inference".into(),
+            origin: "client".into(),
+            outcome: "succeeded".into(),
+            attempts: 1,
+            ..Default::default()
+        },
+        &[AttemptRecord {
+            request_id: "r-search".into(),
+            attempt: 1,
+            account_id: "a".into(),
+            account_kind: AccountKind::ApiKey,
+            started_at: WEEKDAY_OFF_PEAK,
+            finished_at: Some(WEEKDAY_OFF_PEAK + 500),
+            outcome: "succeeded".into(),
+            input_tokens: Some(100_000),
+            web_search_requests: Some(2),
+            ..Default::default()
+        }],
+        None,
+    )
+    .unwrap();
+    let hour = hour_of(WEEKDAY_OFF_PEAK);
+    let filter = SeriesFilter {
+        from: hour * 1_000,
+        to: (hour + 3_600) * 1_000,
+        bucket_seconds: 3_600,
+        ..SeriesFilter::default()
+    };
+    let sessions = db
+        .read_blocking(|c| {
+            phoebis_ledger::session_burn_series(
+                c,
+                &COSTS,
+                &PRICES,
+                &filter,
+                &LiveKeys::default(),
+                NOW,
+            )
+        })
+        .unwrap();
+    let (_, _, points) = sessions
+        .iter()
+        .find(|(id, _, _)| id == "s-search")
+        .unwrap_or_else(|| panic!("the session is answered: {sessions:?}"));
+    let point = point_at(points, hour);
+    assert!(
+        (point.usd - 0.42).abs() < 1e-12,
+        "the tokens' and the searches' dollars in the session's bucket: {point:?}"
+    );
+}
+
 /// Twenty sessions of 101,000 attempt tokens each stand beside a session whose attempt holds 100,000 tokens and whose
 /// advisor turn holds 18,000, so that session's 118,000 tokens rank it among the twenty. A ranking by the attempts' own
 /// tokens places it twenty-first.

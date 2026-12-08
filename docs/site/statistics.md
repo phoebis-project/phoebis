@@ -290,7 +290,7 @@ than a bill, since tier and batch modifiers are not known here and subscription 
 this number. The shipped price table (`crates/ledger/api_prices.yaml`) is embedded in the binary. An entry of the table
 can hold `web_search`, the price of the web search tool in dollars per 1,000 searches. A request's cost then adds its
 count of web searches at that price, each cost split answers the fee as `web_search`, and an entry without the cell
-prices none. A web fetch has no price. A session's spend and its burn price its tokens alone and leave the fee out.
+prices none. A web fetch has no price. A session's spend and its burn count the fee of the session's web searches too.
 `stats.api_prices_path` replaces its whole list with a file of the operator's own, Settings names each table's source
 and date on its About card, the file the router read or the shipped table, and the cost reference dialog the Sessions
 view opens draws the table ([The cost reference](console.md#the-cost-reference)). A request with usage on a model the

@@ -1,5 +1,5 @@
-//! The sessions route's totals kept per session in the ledger. `session_sums` holds a session's request and token
-//! counts under every part a price reads, so a reader adds the counts of one key and prices them once, and
+//! The sessions route's totals kept per session in the ledger. `session_sums` holds a session's request, token and web
+//! search counts under every part a price reads, so a reader adds the counts of one key and prices them once, and
 //! `session_facts` holds the picks no sum carries. Nothing in either table is a price: every reader prices the counts
 //! at its own instant.
 //!
@@ -27,10 +27,10 @@ use crate::plan::{funding_of, Funding, PlanTables};
 use crate::price::RowKey;
 use crate::pricing::{PriceRevisions, Speed};
 use crate::query::{
-    add_figures, boundary_instants, clamped_count, price_request, session_facts_statement,
-    session_hour_statement, session_requests_of, session_spend_of_statement,
-    session_sums_statement, usage_sum, RequestPrice, SessionSpendKey, SERVING_ATTEMPT_JOIN,
-    SESSION_IDENTITY_CHUNK,
+    add_figures, boundary_instants, clamped_count, price_request, search_fee,
+    session_facts_statement, session_hour_statement, session_requests_of,
+    session_spend_of_statement, session_sums_statement, usage_sum, RequestPrice, SessionSpendKey,
+    SERVING_ATTEMPT_JOIN, SESSION_IDENTITY_CHUNK,
 };
 use crate::record::{AttemptRecord, IterationRecord, RequestRecord};
 use crate::refold::{
@@ -100,6 +100,8 @@ pub(crate) struct Serving {
     pub(crate) answered: bool,
     /// The five counts, a missing one read as 0.
     pub(crate) usage: PinUsage,
+    /// The attempt's web searches, a missing count read as 0.
+    pub(crate) web_search_requests: u64,
     /// The advisor turns of the attempt's answer.
     pub(crate) iterations: Vec<IterationRecord>,
 }
@@ -145,6 +147,7 @@ impl SessionRequest {
                     .unwrap_or(a.started_at),
                 answered: a.has_usage(),
                 usage: a.usage(),
+                web_search_requests: a.web_search_requests.unwrap_or(0),
                 iterations: a.iterations.clone(),
             }),
         }
@@ -186,16 +189,19 @@ pub(crate) struct SumsKey {
 pub(crate) struct Counts {
     pub(crate) requests: u64,
     pub(crate) usage: PinUsage,
+    /// The web searches of the row's requests, which a reader prices at the table's `web_search` cell.
+    pub(crate) web_search_requests: u64,
 }
 
 impl Counts {
     pub(crate) fn add(&mut self, other: Counts) {
         self.requests += other.requests;
         self.usage = usage_sum(self.usage, other.usage);
+        self.web_search_requests += other.web_search_requests;
     }
 
-    /// The six counts in `SUMS_COLUMNS`' order, as a sums row stores them.
-    fn columns(&self) -> [i64; 6] {
+    /// The seven counts in `SUMS_COLUMNS`' order, as a sums row stores them.
+    fn columns(&self) -> [i64; 7] {
         [
             self.requests,
             self.usage.input,
@@ -203,6 +209,7 @@ impl Counts {
             self.usage.write_5m,
             self.usage.write_1h,
             self.usage.output,
+            self.web_search_requests,
         ]
         .map(|n| n as i64)
     }
@@ -212,10 +219,11 @@ impl Counts {
 /// no key or no session, which add to no sums row. The landing, the unfold of a request landed again, the fill and the
 /// purge's split hour each read a request through this one function. The request's own key holds the words
 /// `deltas_of` folds for the hourly key, the funding's rollup word and the band of the serving attempt's own prompt at
-/// the thresholds of `prices` in force at the receipt, and its counts the serving attempt's five token counts, a
-/// missing count read as 0. A request no account served keys the reserved account and its receipt's hour as its
-/// completion's. Each advisor turn of the serving attempt adds a row keyed as the request's, with the turn's model,
-/// the band of the turn's own prompt and the attempt's own speed, holding the turn's five counts and no request.
+/// the thresholds of `prices` in force at the receipt, and its counts the serving attempt's five token counts and its
+/// web searches, a missing count read as 0. A request no account served keys the reserved account and its receipt's
+/// hour as its completion's. Each advisor turn of the serving attempt adds a row keyed as the request's, with the
+/// turn's model, the band of the turn's own prompt and the attempt's own speed, holding the turn's five counts, no
+/// request and no search, since the attempt reports its searches once.
 pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<(SumsKey, Counts)> {
     if request.key.is_none() || request.refused {
         return Vec::new();
@@ -265,6 +273,7 @@ pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<
         Counts {
             requests: 1,
             usage: serving.map(|s| s.usage).unwrap_or_default(),
+            web_search_requests: serving.map_or(0, |s| s.web_search_requests),
         },
     )];
     if let Some(s) = serving {
@@ -276,7 +285,14 @@ pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<
                 band: band(&iteration.canonical_model, usage).to_string(),
                 ..rows[0].0.clone()
             };
-            rows.push((sums, Counts { requests: 0, usage }));
+            rows.push((
+                sums,
+                Counts {
+                    requests: 0,
+                    usage,
+                    web_search_requests: 0,
+                },
+            ));
         }
     }
     rows
@@ -889,13 +905,14 @@ pub(crate) const SUMS_KEY_COLUMNS: [&str; 16] = [
 ];
 
 /// The sums table's counts in `Counts::columns`' order, which `TAKE_SUMS` binds behind the key's terms.
-const SUMS_COUNT_COLUMNS: [&str; 6] = [
+const SUMS_COUNT_COLUMNS: [&str; 7] = [
     "requests",
     "input_tokens",
     "cache_read_tokens",
     "cache_write_5m_tokens",
     "cache_write_1h_tokens",
     "output_tokens",
+    "web_search_requests",
 ];
 
 /// A sums row's key bound as `sums_params` binds it.
@@ -911,7 +928,7 @@ static SUMS_ROW_KEY: LazyLock<String> = LazyLock::new(|| {
 /// The sums columns past the session's three, in `SumsKey`'s order and then the counts'.
 pub(crate) const SUMS_COLUMNS: &str = "agent_id, probe, account_id, canonical_model, speed, funding, band, tier, client, \
     classifier, request_class, received_hour, completed_hour, requests, input_tokens, cache_read_tokens, \
-    cache_write_5m_tokens, cache_write_1h_tokens, output_tokens";
+    cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, web_search_requests";
 
 /// The facts columns past the key's four, in `Facts`' order, with the six of `last_request` past its instant at the
 /// end.
@@ -1091,12 +1108,12 @@ fn sums_params<'a>(key: &'a SessionSpendKey, sums: &'a SumsKey) -> [&'a dyn ToSq
     ]
 }
 
-/// `sums_params` with the six counts of `Counts::columns` after them, as the writes of a sums row bind them.
+/// `sums_params` with the seven counts of `Counts::columns` after them, as the writes of a sums row bind them.
 fn counted_params<'a>(
     key: &'a SessionSpendKey,
     sums: &'a SumsKey,
-    counts: &'a [i64; 6],
-) -> [&'a dyn ToSql; 22] {
+    counts: &'a [i64; 7],
+) -> [&'a dyn ToSql; 23] {
     let row = sums_params(key, sums);
     std::array::from_fn(|i| match row.get(i) {
         Some(bind) => *bind,
@@ -1181,6 +1198,7 @@ fn sums_row(row: &rusqlite::Row, first: usize) -> rusqlite::Result<(SumsKey, Cou
                 write_1h: count(17)?,
                 output: count(18)?,
             },
+            web_search_requests: count(19)?,
         },
     ))
 }
@@ -1704,11 +1722,28 @@ fn band_edge_inside(tables: &PlanTables, received_hour: i64, completed_hour: i64
     peak.covers(completed_hour * 1_000) != peak.covers(last_millisecond(completed_hour))
 }
 
+/// The price of `counts` at `key`: `price_request` of their tokens, with `search_fee` of their web searches on its
+/// dollars, which the price then files under the row's funding as it files the tokens' dollars. Counts with no token
+/// price nothing, their searches included, as `price_usage` prices them.
+fn price_counts(
+    prices: &PriceRevisions,
+    tables: &PlanTables,
+    key: RowKey<'_>,
+    counts: &Counts,
+) -> Option<RequestPrice> {
+    let price = price_request(prices, tables, key, counts.usage)?;
+    Some(RequestPrice {
+        usd: price.usd + search_fee(prices, &key, counts.web_search_requests),
+        ..price
+    })
+}
+
 /// The figures of one session's totals. A row that is no boundary row adds its counts to its targets by account and
 /// price parts, and each sum prices once at the row's receipt hour and completion hour. A receipt hour that holds a
 /// boundary row reads the session's request rows of that hour once, however many boundary rows it holds, and prices
 /// each request whose own two hours make a boundary row by its own receipt and completion. A request of that hour
-/// whose own two hours make no boundary row is passed over, since its row prices from its sums.
+/// whose own two hours make no boundary row is passed over, since its row prices from its sums. Each price holds the
+/// fee of its row's web searches beside the tokens' dollars.
 fn priced(
     conn: &Connection,
     key: &SessionSpendKey,
@@ -1743,7 +1778,7 @@ fn priced(
             parts.completed_hour * 1_000,
             now,
         );
-        let price = price_request(prices, tables, key, counts.usage);
+        let price = price_counts(prices, tables, key, counts);
         accrued.add(target, counts.requests, price.as_ref());
     }
     for hour in &split {
@@ -1754,11 +1789,11 @@ fn priced(
                     continue;
                 }
                 let parts = PriceParts::of(&sums);
-                let price = price_request(
+                let price = price_counts(
                     prices,
                     tables,
                     parts.key(request.received_at, request.completed_at(), now),
-                    counts.usage,
+                    &counts,
                 );
                 for target in targets(&sums, in_day(sums.received_hour)) {
                     if target == Target::Day {
@@ -1911,6 +1946,77 @@ mod tests {
             db.read_blocking(|c| marked(c, &new)).unwrap(),
             "the fill marks the session the step cleared"
         );
+    }
+
+    /// A ledger stored at step 11 holds session `s` with its mark, an ended cursor and the sums row of its one request,
+    /// whose attempt reports 2 web searches. Behind step 12 and the fill, the row holds the count, and the spend reads
+    /// the shipped table's $2 for a million Sonnet 5 input tokens and $0.02 for the two searches at $10 per 1,000.
+    #[test]
+    fn a_stored_session_whose_attempt_reports_searches_reads_the_fee_behind_the_twelfth_step_and_the_fill(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite");
+        let mut conn = Connection::open(&path).unwrap();
+        phoebis_store::migrations::apply(
+            &mut conn,
+            crate::schema::SCHEMA,
+            0,
+            &crate::schema::MIGRATIONS[..10],
+        )
+        .unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO requests (id, received_at, model, canonical_model, stream, kind, origin, outcome, attempts, \
+             key_id, session_id) VALUES ('r-1', {at}, 'claude-sonnet-5', 'claude-sonnet-5', 0, 'inference', \
+             'client', 'succeeded', 1, 'desktop', 's'); \
+             INSERT INTO attempts (request_id, attempt, account_id, account_kind, started_at, outcome, input_tokens, \
+             web_search_requests) VALUES ('r-1', 1, 'a', 'oauth', {at}, 'succeeded', 1000000, 2); \
+             INSERT INTO session_sums (key_id, key_generation, session_id, agent_id, probe, account_id, \
+             canonical_model, speed, funding, band, tier, client, classifier, request_class, received_hour, \
+             completed_hour, requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, \
+             output_tokens) VALUES ('desktop', 0, 's', '', 0, 'a', 'claude-sonnet-5', 'standard', 'plan', \
+             'standard', '-', '-', '-', '-', {hour}, {hour}, 1, 1000000, 0, 0, 0, 0); \
+             INSERT INTO session_facts (key_id, key_generation, session_id, agent_id, last_request_at) VALUES \
+             ('desktop', 0, 's', '', {at}); \
+             INSERT INTO meta (key, value) VALUES \
+             ('session_totals_fill', '{{\"received_at\": 0, \"rowid\": 0, \"ended\": true}}');",
+            at = JANUARY_2026,
+            hour = hour_of(JANUARY_2026),
+        ))
+        .unwrap();
+        drop(conn);
+        let db = LedgerDb::open(&path).unwrap();
+        let prices = PriceRevisions::shipped();
+        while fill_step(&db, &prices).unwrap() {}
+        let stored: Vec<i64> = db
+            .read_blocking(|c| {
+                let mut stmt = c.prepare(
+                    "SELECT web_search_requests FROM session_sums WHERE session_id = 's'",
+                )?;
+                let rows = stmt.query_map([], |row| row.get(0))?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
+            .unwrap();
+        assert_eq!(stored, [2], "the fill sums the cleared session's searches");
+        let s = SessionSpendKey {
+            key_id: "desktop".into(),
+            key_generation: 0,
+            session_id: "s".into(),
+        };
+        let usd = db
+            .read_blocking(|c| {
+                session_figures(
+                    c,
+                    std::slice::from_ref(&s),
+                    &prices,
+                    &PlanTables::shipped(),
+                    JANUARY_2026 + HOUR_MS,
+                )
+            })
+            .unwrap()[&s]
+            .spend
+            .money
+            .usd;
+        assert!((usd - 2.02).abs() < 1e-12, "the spend reads {usd}");
     }
 
     /// Writes request `id` of session `session`, received at `at`, with its one served attempt straight into the

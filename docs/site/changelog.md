@@ -24,17 +24,16 @@ the first release, 0.1.0.
   under a cost model whose cache writes weigh nothing, as 0.1.0 did, where 0.2.0 answers 0.
 - The analytics routes answer the `thinking` part of a group's `equivalent_split` as the thinking tokens' share of the
   group's output figure, as `cost` and `billed` show it, so the figure can move in its last digits.
-- A request with web searches costs more in each dollar figure except a session's spend and its burn, which price the
-  session's tokens alone. A price table's entry can hold `web_search`, the price per 1,000 searches, the shipped table
-  holds it, and each cost split answers the fee as `web_search`. A spend budget counts the fee. An operator's own table
-  without the cell prices no search. The members of a cost split sum to its total with `web_search` among them, so a
-  script that adds up the token parts that 0.1.0 or 0.2.0 answers adds the member too. A price file that holds the cell
-  loads from this build on, and 0.1.0 and 0.2.0 refuse it, so an operator who goes back to either release takes the cell
-  out first.
+- A request with web searches costs more in each dollar figure, a session's spend and its burn included. A price table's
+  entry can hold `web_search`, the price per 1,000 searches, the shipped table holds it, and each cost split answers the
+  fee as `web_search`. A spend budget counts the fee. An operator's own table without the cell prices no search. The
+  members of a cost split sum to its total with `web_search` among them, so a script that adds up the token parts that
+  0.1.0 or 0.2.0 answers adds the member too. A price file that holds the cell loads from this build on, and 0.1.0 and
+  0.2.0 refuse it, so an operator who goes back to either release takes the cell out first.
 - The cache writes of an answer of several turns are counted per tier, and an advisor's tokens are recorded and priced
   under the advisor's model. The advisor model's analytics row can then hold tokens and dollars beside 0 requests. A
   request's own cost, its session's figures and the burn grouped by session include its advisor's turns, and a spend
-  budget counts them. The ledger moves to schema 11 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse
+  budget counts them. The ledger moves to schema 12 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse
   it afterwards, so the backup taken ahead of the upgrade is the way back.
 - A session's placements count the conversation's own placements, for sessions placed since this build: a pin that a
   helper call placed or moved is left out, so most rows lose their count of 2 or more. Events stored by an earlier build

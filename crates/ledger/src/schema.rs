@@ -1,7 +1,7 @@
 //! The ledger schema at version 1: `account_rollups_hourly`, `attempts`, `bodies`, `cooldown_segments`,
 //! `cooldown_spans`, `decisions`, `events`, `extra_usage_samples`, `kept_warm_marks`, `parked_records`,
 //! `quota_samples`, `request_guardrails`, `requests`, `rollups_hourly`, `routing_conditions` and
-//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 11.
+//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 12.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -598,6 +598,21 @@ const STEP_11: &str = "\
       output_tokens INTEGER NOT NULL, \
       PRIMARY KEY (request_id, attempt, place))";
 
+/// Step 12 adds a session's web searches to its sums, which a reader prices at the `web_search` cell of the table in
+/// force. A stored session that holds a request with an attempt that reports a search loses its rows of both tables,
+/// its mark among them, as a moved threshold clears a session, and the fill's cursor leaves, so the fill sums those
+/// sessions again with their searches. The key parts of a sums row come from the fold in Rust, which a statement here
+/// cannot restate. Each other stored row reads 0, the count its requests hold.
+const STEP_12: &str = "\
+    ALTER TABLE session_sums ADD COLUMN web_search_requests INTEGER NOT NULL DEFAULT 0; \
+    DELETE FROM session_sums WHERE (key_id, key_generation, session_id) IN \
+        (SELECT r.key_id, r.key_generation, r.session_id FROM attempts a JOIN requests r ON r.id = a.request_id \
+         WHERE a.web_search_requests > 0); \
+    DELETE FROM session_facts WHERE (key_id, key_generation, session_id) IN \
+        (SELECT r.key_id, r.key_generation, r.session_id FROM attempts a JOIN requests r ON r.id = a.request_id \
+         WHERE a.web_search_requests > 0); \
+    DELETE FROM meta WHERE key = 'session_totals_fill'";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or rebuild a
 /// table, so an older build refuses a newer ledger rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -614,4 +629,5 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (9, STEP_9),
     (10, STEP_10),
     (11, STEP_11),
+    (12, STEP_12),
 ];

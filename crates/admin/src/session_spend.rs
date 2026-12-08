@@ -13,8 +13,8 @@ use utoipa::ToSchema;
 pub(crate) struct SessionSpend {
     /// The client requests priced, probes and refused requests out.
     pub requests: u64,
-    /// Their token dollars at the list price, where a client classifier call the plan paid adds zero. The request log's
-    /// `cost_usd` adds the fee of a request's web searches, which this figure leaves out.
+    /// Their token dollars at the list price, where a client classifier call the plan paid adds zero, and the fee of
+    /// their web searches at the price table's `web_search` cell.
     pub usd: f64,
     /// The dollars billed by funding, `api_key`, `fast`, `overage` or `usage_based`, a zero entry left out.
     pub billed_usd: BTreeMap<String, f64>,

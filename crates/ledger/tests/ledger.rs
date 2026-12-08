@@ -2644,6 +2644,30 @@ fn a_session_the_fill_has_not_reached_reads_the_spend_of_its_request_rows() {
     assert_eq!((figures.spend.requests, figures.spend.money.usd), (1, 3.0));
 }
 
+/// A session whose one landed request reports 2 web searches spends the shipped table's $2 for a million Sonnet 5
+/// input tokens and $0.02 for the two searches at $10 per 1,000.
+#[test]
+fn a_sessions_spend_adds_the_fee_of_its_requests_web_searches() {
+    let (db, _dir) = common::temp_ledger();
+    let prices = PriceRevisions::shipped();
+    let at = phoebis_ledger::test_tables::JANUARY_2026;
+    db.insert_request_at(
+        &session_request("r1", "s", at),
+        &[AttemptRecord {
+            web_search_requests: Some(2),
+            ..answered("r1", 1, "a", at, 1_000_000)
+        }],
+        None,
+        &prices,
+    )
+    .unwrap();
+    let usd = figures_of(&db, &prices, &PlanTables::shipped(), at + 3_600_000)
+        .spend
+        .money
+        .usd;
+    assert!((usd - 2.02).abs() < 1e-12, "the spend reads {usd}");
+}
+
 /// Two requests of one sums row on the two sides of a cost entry that takes force at 12:30: the one received at 12:10
 /// spends 100 / 1,000 = 0.1 of the 5-hour window under the first entry, the one received at 12:40 100 / 500 = 0.2 under
 /// the second.

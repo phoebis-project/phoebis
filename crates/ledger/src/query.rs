@@ -5748,9 +5748,8 @@ impl BurnSums {
 /// bucket reads `None` on every one. A bucket holding a row the table cannot price answers `None` on that window and
 /// in each entry that row latched, whichever row came first, and a row with no token has nothing to price and leaves
 /// every figure as the other rows set it. The shares are `price_request`'s, and the dollars are `price_request`'s and
-/// the fee of `searches` at the revision in force at the key's instant, where that revision lists the row's model. A
-/// session's totals price through `price_request` too and its burn passes no search, so a session's spend and its burn
-/// series price one way.
+/// `search_fee` of `searches`. A session's totals price through `price_request` and `search_fee` too, and its burn
+/// passes each attempt's searches, so a session's spend and its burn series both count the fee and price one way.
 pub(crate) fn price_usage(
     point: &mut BurnSums,
     prices: &PriceRevisions,
@@ -5767,15 +5766,7 @@ pub(crate) fn price_usage(
     let Some(price) = price_request(prices, tables, key, usage) else {
         return;
     };
-    // Each other reader leaves a row of a model that the revision lacks unpriced, so its searches add no fee to the
-    // burn either.
-    let table = prices.in_force(key.at);
-    let fee = if table.price(key.model).is_some() {
-        table.web_search_fee(searches)
-    } else {
-        0.0
-    };
-    let usd = price.usd + fee;
+    let usd = price.usd + search_fee(prices, &key, searches);
     // A window the price leaves out keeps what the bucket's other rows set.
     let shares = price.shares.unwrap_or_default();
     let windows = [
@@ -5795,6 +5786,18 @@ pub(crate) fn price_usage(
     point.cached_tokens += usage.cache_read;
     point.tokens += tokens_of(usage);
     point.uncached_tokens += usage.input;
+}
+
+/// The fee of `searches` web searches on a row priced at `key`: the `web_search` cell of the revision in force at the
+/// key's instant. Each other reader leaves a row of a model that the revision lacks unpriced, so such a row's searches
+/// add no fee either.
+pub(crate) fn search_fee(prices: &PriceRevisions, key: &RowKey<'_>, searches: u64) -> f64 {
+    let table = prices.in_force(key.at);
+    if table.price(key.model).is_some() {
+        table.web_search_fee(searches)
+    } else {
+        0.0
+    }
 }
 
 /// What one request's serving attempt costs: the `price_row` call that `price_usage` prices a usage row through, under
@@ -6347,6 +6350,8 @@ struct SessionAttempt {
     /// Milliseconds, `attempts.started_at`: the bucket the attempt lands in.
     at: i64,
     priced: PricedAttempt,
+    /// `attempts.web_search_requests`, a missing count read as 0.
+    web_search_requests: u64,
     /// The advisor turns of the attempt's answer, whose counts stand beside the attempt's own.
     iterations: Vec<IterationRecord>,
 }
@@ -6377,7 +6382,7 @@ fn session_attempts_statement(
     session_scope(keys, pools, &mut bind, &mut clauses);
     let scoped: String = clauses.iter().map(|c| format!(" AND {c}")).collect();
     let sql = format!(
-        "SELECT r.session_id, a.account_id, a.started_at, a.request_id, a.attempt, \
+        "SELECT r.session_id, a.account_id, a.started_at, a.request_id, a.attempt, a.web_search_requests, \
          {PRICED_ATTEMPT_COLUMNS} \
          FROM attempts a JOIN requests r INDEXED BY requests_session ON r.id = a.request_id \
          WHERE r.session_id IN ({placeholders}) AND a.started_at >= ? AND a.started_at < ? \
@@ -6406,7 +6411,10 @@ fn read_session_attempts(
                     session_id: row.get(0)?,
                     account_id: row.get(1)?,
                     at: row.get(2)?,
-                    priced: PricedAttempt::read(row, 5)?,
+                    priced: PricedAttempt::read(row, 6)?,
+                    web_search_requests: row
+                        .get::<_, Option<i64>>(5)?
+                        .map_or(0, |n| n.max(0) as u64),
                     iterations: Vec::new(),
                 },
                 (row.get::<_, String>(3)?, row.get::<_, u32>(4)?),
@@ -6438,7 +6446,7 @@ pub use phoebis_store::SessionRowKey as SessionSpendKey;
 const SESSION_SPEND_COLUMNS: &str =
     "r.session_id, r.key_id, r.key_generation, r.id, r.agent_id, r.agent_type, \
      r.user_agent, r.request_class, a.account_id, r.kind, r.refused, r.requested_speed, \
-     r.presented_retired, r.rotation_at, a.attempt";
+     r.presented_retired, r.rotation_at, a.attempt, a.web_search_requests";
 
 /// The column `PRICED_ATTEMPT_COLUMNS` starts at in the session reads.
 const SESSION_SPEND_PRICED_FROM: usize = column_count(SESSION_SPEND_COLUMNS);
@@ -6604,6 +6612,9 @@ fn session_request_of(row: &Row) -> rusqlite::Result<(SessionRequest, Option<u32
                     write_1h: counts[3].unwrap_or(0),
                     output: counts[4].unwrap_or(0),
                 },
+                web_search_requests: row
+                    .get::<_, Option<i64>>(15)?
+                    .map_or(0, |n| n.max(0) as u64),
                 // The turns stand in `attempt_iterations`, which `session_requests_of` reads behind the row.
                 iterations: Vec::new(),
             })
@@ -6716,8 +6727,17 @@ pub fn session_burn_series(
             let (key, usage) = a.priced.usage(prices, now);
             group.held |= bucket_at >= from_hour;
             group.plan_funded |= key.funding == Funding::Plan;
-            // A session's spend reads `session_sums`, which keeps no search count, so its burn prices no fee either.
-            price_usage(point, prices, tables, key, usage, 0, shares);
+            // A session's spend counts the fee of the searches its sums keep, so its burn counts it too: the attempt's
+            // own row takes the attempt's searches and each advisor turn none, since the attempt reports them once.
+            price_usage(
+                point,
+                prices,
+                tables,
+                key,
+                usage,
+                a.web_search_requests,
+                shares,
+            );
             for turn in &a.iterations {
                 let usage = turn.usage();
                 let turn_key = RowKey {
