@@ -271,7 +271,7 @@ pub(crate) fn gate(
     // turn in overage unless the spent rule moves the pin, so there the window holds a pin that `spent_moves` names or
     // one on an account whose extra usage reads as blocked. A window that names no reset holds under each ceiling, and
     // a dated one only where such an instant stands. Read live like the holds above, and the pin stays.
-    let spent_past_idle = !fast
+    let spent_past_probes = !fast
         && pool.shedding.migrate_when_spent
         && (pool.overage_policy != OveragePolicy::Allow
             || view.credits.contains(&account.id)
@@ -282,7 +282,7 @@ pub(crate) fn gate(
                     .any(|name| name == window)
                 && reset.is_none_or(|reset| probes_until.is_some_and(|end| reset > end))
         });
-    if spent_past_idle {
+    if spent_past_probes {
         return Err(Reason::Spent);
     }
     Ok(holder.clone())
