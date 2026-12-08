@@ -97,7 +97,9 @@ const SYNC = {
   // them through raw), the same class of value OPAQUE covers for `.detail`. A stream's capture is the text of its
   // events, which only a response is, so the string is admitted on `.response` alone.
   request_bodies: { decode: (b) => d.decodeBodies(b), mock: async (api) => { const page = await api.listRequests(); return api.getCapturedBodies(page.requests.find((r) => r.capturedBodies).id); }, opaque: (path) => (path === '.request' ? ['object', 'null'] : path === '.response' ? ['object', 'null', 'string'] : false) },
-  requests: { decode: (b) => d.decodeRequestPage(b), mock: (api) => api.listRequests() },
+  // The whole list: the newest 50 rows that a page answers by default hold no move for a cause word, which the closed
+  // set of `selection.moved` reads.
+  requests: { decode: (b) => d.decodeRequestPage(b), mock: (api) => api.listRequests({ limit: 100_000 }) },
   routing_log: { decode: (b) => byType(d.decodeRoutingLogPage(b)), mock: async (api) => byType(await api.listRoutingLog()) },
   session: { expect: (b) => Object.fromEntries(Object.keys(b).map((k) => [camel(k), 'any'])), mock: async (api) => { await api.login('admin'); return api.getSession(); } },
   // A session's billed dollars are keyed by funding, its day's requests by class and its shares by account and then by
@@ -159,7 +161,7 @@ const CLOSED = {
   },
   requests: {
     '.requests[].attempts[].outcome': d.ATTEMPT_OUTCOME_VALUES,
-    '.requests[].attempts[].selection.moved': [...d.PIN_MIGRATION_REASON_VALUES, ...d.CAUSE_MOVE_REASONS, null],
+    '.requests[].attempts[].selection.moved': [...d.RULE_MOVE_REASONS, ...d.FAILOVER_MOVE_REASONS, ...d.CAUSE_MOVE_REASONS, null],
     '.requests[].attempts[].selection.skipped[].obstacle': d.SKIP_OBSTACLE_VALUES,
     '.requests[].kind': d.REQUEST_KIND_VALUES,
     '.requests[].outcome': d.REQUEST_OUTCOME_VALUES,

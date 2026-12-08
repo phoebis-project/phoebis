@@ -1102,12 +1102,13 @@ export interface CapturedBodies {
   responseTruncated: boolean;
 }
 
-/** The move reasons a rule or a failover writes on a `pin_migrated` event and a trace's `moved`. A move an account's
- *  state forced carries a cause word in their place, one of `PIN_RELEASE_REASON_VALUES`, beside the event's
- *  `reasons`. */
-export const PIN_MIGRATION_REASON_VALUES = ['cooldown', 'drain', 'fast_lane', 'mark', 'overage', 'return_to_plan', 'shed', 'spent'] as const;
-/** Why the router moved a session's pin: the reason string of a `pin_migrated` event. */
-export type PinMigrationReason = (typeof PIN_MIGRATION_REASON_VALUES)[number];
+/**
+ * Why the router moved a session's pin: the reason string that a rule or a failover writes on a `pin_migrated` event
+ * and a trace's `moved`. A move an account's state forced carries a cause word in its place, one of
+ * `PIN_RELEASE_REASON_VALUES`, beside the event's `reasons`.
+ */
+export type PinMigrationReason =
+  'cooldown' | 'drain' | 'fast_lane' | 'mark' | 'overage' | 'return_to_plan' | 'shed' | 'spent';
 
 /**
  * The reasons a `pin_expired` event carries, which are also the `reasons` of a move an account's state forced and the
