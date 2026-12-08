@@ -884,8 +884,8 @@ fn all_resolutions(conn: &Connection) -> Result<Vec<ResolutionRow>, StoreError> 
 /// The routing writes on one open transaction. Each is the inner form of `Store`'s method of the same name, where one
 /// exists.
 pub struct RoutingTx<'a> {
-    pub(crate) clock: &'a Clock,
-    pub(crate) tx: &'a Transaction<'a>,
+    clock: &'a Clock,
+    tx: &'a Transaction<'a>,
 }
 
 impl RoutingTx<'_> {
@@ -1640,4 +1640,34 @@ fn rekey_resolution_on(conn: &Connection, rekey: &RekeyWrite) -> Result<(), Stor
         upsert_lapsed_agent_on(conn, row)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::StorageKey;
+
+    use super::*;
+
+    /// On disk, since `synchronous` on an in-memory registry syncs nothing. The level is read from the transaction that
+    /// the closure gets, since a read through the store's connection would wait on the lock that the commit holds.
+    #[test]
+    fn a_wakes_transaction_runs_at_normal() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(
+            &dir.path().join("router.sqlite"),
+            &StorageKey::generate(),
+            Arc::new(|| 0),
+        )
+        .unwrap();
+        let level: i64 = store
+            .write_routing(|tx| {
+                Ok(tx
+                    .tx
+                    .pragma_query_value(None, "synchronous", |row| row.get(0))?)
+            })
+            .unwrap();
+        assert_eq!(level, 1, "NORMAL under a wake's transaction");
+    }
 }

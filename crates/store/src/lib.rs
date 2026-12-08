@@ -2010,14 +2010,14 @@ mod tests {
             "a per-write method commits through the routing commit"
         );
         assert_eq!(pragma(&store, "synchronous"), 2, "FULL after it");
-        let level = store
-            .write_routing(|tx| {
-                tx.upsert_cooldown(&cooldown("a", "model:claude-opus-5"))?;
-                synchronous_on(tx.tx)
-            })
+        store
+            .write_routing(|tx| tx.upsert_cooldown(&cooldown("a", "model:claude-opus-5")))
             .unwrap();
-        assert_eq!(level, 1, "NORMAL under a wake's transaction");
-        assert_eq!(pragma(&store, "synchronous"), 2, "FULL after it");
+        assert_eq!(
+            pragma(&store, "synchronous"),
+            2,
+            "FULL after a wake's transaction"
+        );
         assert!(store
             .upsert_cooldown(&cooldown("ghost", "account"))
             .is_err());
