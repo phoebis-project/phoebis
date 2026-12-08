@@ -801,13 +801,7 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_the_session_
     );
     // The fixture body asks for fixed-budget thinking, which no probe may replay. An adaptive block is the
     // probe-capable shape, so the engine keeps the body as the agent's recipe.
-    let adaptive = String::from_utf8(body(BodyFixture::ApiKey).to_vec())
-        .unwrap()
-        .replacen(
-            r#""thinking":{"budget_tokens":31999,"type":"enabled","display":"omitted"}"#,
-            r#""thinking":{"type":"adaptive"}"#,
-            1,
-        );
+    let adaptive = adaptive_body();
     let held = fixture_request(&client, proxy_port, &secret, "e2e-stalled-body")
         .body(adaptive)
         .send()
@@ -1726,6 +1720,22 @@ fn opus_5_5_body(fast: bool) -> Vec<u8> {
         );
     assert!(spliced.contains(r#""model":"claude-opus-5-5""#));
     spliced.into_bytes()
+}
+
+/// The API-key fixture body with its fixed-budget thinking member turned adaptive, the shape that a probe may
+/// replay.
+fn adaptive_body() -> String {
+    let fixture = String::from_utf8(body(BodyFixture::ApiKey).to_vec()).unwrap();
+    let spliced = fixture.replacen(
+        r#""thinking":{"budget_tokens":31999,"type":"enabled","display":"omitted"}"#,
+        r#""thinking":{"type":"adaptive"}"#,
+        1,
+    );
+    assert!(
+        spliced != fixture,
+        "the API-key fixture holds no fixed-budget thinking member to turn adaptive"
+    );
+    spliced
 }
 
 /// A 200 served fast under the upstream id `request_id`: the six `anthropic-fast-*` headers, both buckets with
@@ -4453,13 +4463,7 @@ async fn the_binary_retains_a_session_probes_it_and_serves_the_keepalive_views()
     let secret = key["secret"].as_str().unwrap().to_string();
     // The fixture body asks for fixed-budget thinking, which no probe may replay; an adaptive block is the
     // probe-capable shape.
-    let adaptive = String::from_utf8(body(BodyFixture::ApiKey).to_vec())
-        .unwrap()
-        .replacen(
-            r#""thinking":{"budget_tokens":31999,"type":"enabled","display":"omitted"}"#,
-            r#""thinking":{"type":"adaptive"}"#,
-            1,
-        );
+    let adaptive = adaptive_body();
     let mut req = fixture_request(&client, proxy_port, &secret, "e2e-warm");
     req = req.body(adaptive.clone());
     let resp = req.send().await.unwrap();
@@ -4829,13 +4833,7 @@ async fn the_ui_passes_the_browser_pass_over_every_view_in_both_themes() {
     let secret = key["secret"].as_str().unwrap().to_string();
     // The fixture body asks for fixed-budget thinking, which no probe may replay; an adaptive block is the
     // probe-capable shape.
-    let adaptive = String::from_utf8(body(BodyFixture::ApiKey).to_vec())
-        .unwrap()
-        .replacen(
-            r#""thinking":{"budget_tokens":31999,"type":"enabled","display":"omitted"}"#,
-            r#""thinking":{"type":"adaptive"}"#,
-            1,
-        );
+    let adaptive = adaptive_body();
     let relayed = fixture_request(&client, proxy_port, &secret, "e2e-ui")
         .body(adaptive.clone())
         .send()
