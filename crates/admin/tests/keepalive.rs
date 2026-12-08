@@ -1790,14 +1790,15 @@ async fn a_full_session_cap_of_the_running_engine_raises_a_session_cap_item_and_
     );
 }
 
-/// An agent that fills the running engine's agents cap raises an item of the session caps' kind under the agents cap's
+/// Two agents that fill the running engine's agents cap raise an item of the session caps' kind under the agents cap's
 /// config key and none of the byte cap's, which breaks when the admin hands the reader the agents cap as the byte cap.
 /// The full session cap's case passes that swap, since its agents cap of 8 with one agent raises nothing in either
-/// place.
+/// place. The two agents share one session, so an agents cap that counts the live sessions reads one of 2 and raises
+/// nothing.
 #[tokio::test]
 async fn a_full_agents_cap_reads_as_a_session_caps_item_and_no_keepalive_cap() {
     let parts = common::admin_parts_full_with_session_caps(phoebis_session_engine::SessionCaps {
-        max_agents: 1,
+        max_agents: 2,
         max_sessions: 8,
     })
     .await;
@@ -1822,8 +1823,22 @@ async fn a_full_agents_cap_reads_as_a_session_caps_item_and_no_keepalive_cap() {
         }),
     )
     .await;
-    // Main's first request takes the one agent slot, which the registration alone does not.
+    // Main's first request takes the session's slots, which the session's registration alone does not, so the subagent
+    // registered behind it takes the second agent slot at its registration.
     parts.keepalive.observe(phoebis_bus::Event::RequestObserved(phoebis_bus::RequestObserved { request_id: "r-agents".into(), origin: phoebis_bus::Origin::Client, kind: phoebis_bus::Kind::Inference, key_id: Some("desktop".into()), key_generation: generation, pool_id: Some("main".into()), session_id: Some("s-agents".into()), agent_id: Some("main".into()), parent_agent_id: None, instance_id: None, model: "claude-sonnet-5".into(), canonical_model: "claude-sonnet-5".into(), wire_model: "claude-sonnet-5".into(), stream: false, headers: vec![], body: bytes::Bytes::from(r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}"#), body_len: 87, body_capture_hours: 0, shape: phoebis_bus::RequestShape::default(), static_hash: None, boundaries: Vec::new().into(), marked: Vec::new().into(), client: phoebis_bus::ClientFacts::default(), auto_mode: None, fork: phoebis_bus::Fork::default(), presented_retired: false, rotation_at: None, guardrail_id: None, guardrails: Vec::new(), received_at: common::NOW, fallback_digest: None, cache_marker: false }));
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &secret,
+        serde_json::json!({
+            "protocol": 1,
+            "event": "agent_start",
+            "session_id": "s-agents",
+            "instance_id": "i-agents",
+            "sequence": 2,
+            "agent_id": "helper"
+        }),
+    )
+    .await;
     let body = json(get(&parts.app, "/admin/attention", Some(&cookie)).await).await;
     let items = body["items"].as_array().unwrap();
     assert_eq!(
@@ -1832,7 +1847,8 @@ async fn a_full_agents_cap_reads_as_a_session_caps_item_and_no_keepalive_cap() {
             .map(|item| item["kind"].as_str().unwrap())
             .collect::<Vec<_>>(),
         ["session_cap"],
-        "the full agents cap raises the session caps' kind, and the byte cap under its max raises nothing: {body}"
+        "the two agents fill the agents cap and raise the session caps' kind, and the byte cap under its max raises \
+         nothing: {body}"
     );
     assert_eq!(
         (
@@ -1843,9 +1859,9 @@ async fn a_full_agents_cap_reads_as_a_session_caps_item_and_no_keepalive_cap() {
         (
             &serde_json::json!("sessions.max_agents"),
             &serde_json::json!("Sessions"),
-            &serde_json::json!({ "cap": "agents", "count": 1, "max": 1, "pct": 1.0 })
+            &serde_json::json!({ "cap": "agents", "count": 2, "max": 2, "pct": 1.0 })
         ),
-        "the item names the config key that sets the cap, and its detail reads the one agent against the max of 1"
+        "the item names the config key that sets the cap, and its detail reads the two agents against the max of 2"
     );
 }
 
