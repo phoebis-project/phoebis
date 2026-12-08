@@ -32,7 +32,8 @@ use crate::serve::{stopped, Accepted, RecordedIo};
 /// The most one read of either leg hands over: the payload of one TLS record.
 const COPY_BUFFER: usize = 16 * 1024;
 
-/// The identity a socket was admitted with. The admission and each later check read it against one snapshot.
+/// The identity a socket or an upload was admitted with. The admission and each later check read it against one
+/// snapshot.
 #[derive(Clone, Debug)]
 pub(crate) struct Admitted {
     pub(crate) account_id: String,

@@ -186,7 +186,8 @@ async fn feature_call(State(listener): State<Listener>, request: Request) -> Res
         feature.as_str(),
         key.id.clone(),
     );
-    // As `authenticate_id` reads the key and as `signed_in` takes the account's sign-in, for a page read's token.
+    // As `authenticate_id` reads the key and as `signed_in` takes the account's sign-in, for a page read's or a grant's
+    // tokens.
     let admitted = Admitted {
         account_id: account.id.clone(),
         feature,
