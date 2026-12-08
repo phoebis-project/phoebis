@@ -49,9 +49,9 @@ python3 -I scripts/build-fixtures.py --self-test
 `PHOEBIS_UI_EXPECT=bundle` makes the UI crate's test assert that the build embedded the bundle rather than the
 placeholder. Without the variable the test accepts either and checks only that the embedded shell and its assets agree.
 The last three lines run the harnesses of the capture tooling, of the release workflow and of the fixture builder. On a
-developer's host the capture harness needs `curl`, `openssl` and Python's `yaml` module and binds the loopback ports
-48442 to 48444, which the workflow reserves in a step of its own, and the release harness needs `jq` and that module or
-`yq`.
+developer's host the capture harness needs `curl`, `openssl`, Python's `yaml` module and a user namespace that the host
+grants to a user without privileges, and it fails where the host grants none. It binds the loopback ports 48442 to
+48444, which the workflow reserves in a step of its own. The release harness needs `jq` and that module or `yq`.
 
 The `Tests` workflow does not run the next line, which a developer runs beside the commands above. It builds the admin
 crate's keepalive suite alone. In the workspace's run the router's and the session engine's dev-dependencies turn the

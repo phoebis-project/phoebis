@@ -21,9 +21,28 @@
 # ahead of any client, its namespace hides from the client a file that stood in the state root before the run, and it
 # refuses a state root that is a symlink. capture-through-router.sh removes the capture CA's keys by the end of a run
 # that reaches its last line, and where the rewrite refuses its configuration.
-# capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own stands. Every case runs
-# against a throwaway tree, never /tmp/cc-capture or ~/.claude, and reaches no host off loopback.
+# capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own stands. Each case runs
+# against the throwaway tree of the harness's own namespace, never the host's /tmp/cc-capture or ~/.claude, and reaches
+# no host off loopback.
 set -euo pipefail
+
+# The capture scripts keep the client's directories under the fixed /tmp/cc-capture, which on a developer's host holds
+# the capture client's home and its login seeds, and the cases fill and empty that root. The harness starts itself again
+# in a user and mount namespace of its own and mounts a tmpfs over /tmp there, so the host never sees the root that the
+# cases use. CAPTURE_TOOLING_NAMESPACE tells the second start from the first. The mount comes ahead of each case, so the
+# marker brought along outside such a namespace ends the run at the mount's refusal.
+if [[ "${CAPTURE_TOOLING_NAMESPACE:-}" != 1 ]]; then
+  if ! unshare -rm true 2>/dev/null; then
+    echo "capture-tooling: unshare -rm does not work here, and each case needs the harness's own user namespace" >&2
+    exit 1
+  fi
+  CAPTURE_TOOLING_NAMESPACE=1 exec unshare -rm "$BASH" "$0"
+fi
+if ! mount -t tmpfs tmpfs /tmp 2>/dev/null; then
+  echo "capture-tooling: no tmpfs mounts over /tmp here, refusing to run the cases against the host's state root" >&2
+  exit 1
+fi
+state_root=/tmp/cc-capture
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 capture="$here/scripts/capture"
@@ -388,10 +407,10 @@ stop_receiver
 # The control capture logs the stub in through the driver, then runs it in print mode on a copy of the login's config
 # directory, once with runcli's environment and once without CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC. The phase files
 # are what the builder's --check --control reads, so a phase file holding another phase's calls would grade the wrong
-# request. PHOEBIS_CAPTURE_NETNS=1 skips the namespace, which a CI runner may not allow, and PHOEBIS_CAPTURE_STATE
-# keeps the client's directories in the throwaway tree. The run takes lib.sh's own ports, and the host's credentials
-# and CAPTURE_BASELINE stay out of it.
-export PHOEBIS_CAPTURE_NETNS=1 PHOEBIS_CAPTURE_STATE="$tmp/state"
+# request. PHOEBIS_CAPTURE_NETNS=1 skips the capture's own namespace, whose network and tmpfs would hide from the cases
+# below the ports that they hold and the state root that they read back. The run takes lib.sh's own ports, and the
+# host's credentials and CAPTURE_BASELINE stay out of it.
+export PHOEBIS_CAPTURE_NETNS=1
 capture_control() {
   env -u ANTHROPIC_API_KEY -u CAPTURE_BASELINE -u CLAUDE_CODE_OAUTH_TOKEN "$here/scripts/capture-control.sh" "$@"
 }
@@ -485,10 +504,9 @@ for variant in control control-unflagged; do
   want="  python3 -I scripts/build-fixtures.py --check --control $out_dir/$variant <baseline-dir>"
   grep -qxF -- "$want" <<<"$out" || fail "capture-control.sh did not print the check of $variant/: $out"
 done
-got=$(check_variant "$out_dir/control" 1 "$PHOEBIS_CAPTURE_STATE/home" 2>&1) || fail "in control/, $got"
-got=$(check_variant "$out_dir/control-unflagged" unset "$PHOEBIS_CAPTURE_STATE/home" 2>&1) \
-  || fail "in control-unflagged/, $got"
-got=$(check_seed "$PHOEBIS_CAPTURE_STATE" 2>&1) || fail "after capture-control.sh, $got"
+got=$(check_variant "$out_dir/control" 1 "$state_root/home" 2>&1) || fail "in control/, $got"
+got=$(check_variant "$out_dir/control-unflagged" unset "$state_root/home" 2>&1) || fail "in control-unflagged/, $got"
+got=$(check_seed "$state_root" 2>&1) || fail "after capture-control.sh, $got"
 # The capture stops both receivers before it exits, so the next capture finds lib.sh's ports free.
 python3 -I - <<'PY' || fail "capture-control.sh left a receiver listening on port 48442 or 48444"
 import socket
@@ -700,9 +718,8 @@ done
 # --- capture-through-router.sh ---
 
 # The capture through the router finds a phoebis that answers its readiness probe in place of the router, and a client
-# that exits at once, since no case here reads what the router hands its upstream. The exports ahead of
-# capture_control skip the namespace and keep the client's directories in the throwaway tree, and the three secrets
-# are invented.
+# that exits at once, since no case here reads what the router hands its upstream. The export ahead of capture_control
+# skips the capture's namespace, and the three secrets are invented.
 router_stubs="$tmp/router-stubs"
 mkdir -p "$router_stubs"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$router_stubs/client"
@@ -730,7 +747,7 @@ printf 'admin:\n  listen: 0.0.0.0:8081\n  secret_env: PHOEBIS_ADMIN_SECRET\nprox
   >"$router_config"
 
 # Runs capture-through-router.sh against the harness's stubs: a client, a phoebis that answers the readiness probe
-# and the configuration that the caller names, with the namespace skipped and the state root in the throwaway tree.
+# and the configuration that the caller names, with the namespace skipped.
 # The stubs' directory goes in front of the PATH that the call inherits, so a caller with a stand-in of its own sets
 # PATH as a prefix of the call and hands no PATH assignment.
 capture_through_router() { # $1=output dir $2=configuration, then VAR=value assignments for the script's environment
@@ -753,7 +770,7 @@ grep -qxE "capture-through-router.sh: inference receiver exited [1-9][0-9]*" <<<
   || fail "capture-through-router.sh with its receiver's port held named no failed receiver: $out"
 # The stop reads the same receiver and prints the same line behind the client runs, so whether the start stopped the
 # capture shows in the first run's config directory, which runcli makes and no case ahead of this one does.
-[[ ! -e "$PHOEBIS_CAPTURE_STATE/cfg-co" ]] \
+[[ ! -e "$state_root/cfg-co" ]] \
   || fail "capture-through-router.sh with its receiver's port held started its first client run: $out"
 
 # The script changes to the repository's root ahead of the check, so a relative PHOEBIS_CAPTURE_BASELINE has to reach
@@ -843,61 +860,58 @@ prefixed: config kept
 receiver isolated 1'
 status=0
 out=$(env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN KEEP_CONFIG=1 ALLOW_NONESSENTIAL_TRAFFIC=1 \
-  PHOEBIS_CAPTURE_STATE="$tmp/harness-state" bash "$harness/lib-check.sh" "$harness/client" "$tmp/harness-out" 2>&1) \
-  || status=$?
+  bash "$harness/lib-check.sh" "$harness/client" "$tmp/harness-out" 2>&1) || status=$?
 [[ "$status" -eq 0 ]] || fail "the lib.sh harness exited $status, want 0: $out"
 [[ "$out" == "$want" ]] || fail "the lib.sh harness with both switches exported printed: $out"
 
 # The namespace mounts a tmpfs over the state root, so an output directory at or below that root would be gone once the
 # namespace exits. The refusal stands ahead of the namespace, so it holds where PHOEBIS_CAPTURE_NETNS=1 skips it, and
 # the harness's client, which prints a line of its own, never starts.
-harness_root=$(realpath -m "$tmp/harness-state")
 status=0
-out=$(env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN PHOEBIS_CAPTURE_STATE="$tmp/harness-state" \
-  bash "$harness/lib-check.sh" "$harness/client" "$tmp/harness-state/out" 2>&1) || status=$?
+out=$(env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN \
+  bash "$harness/lib-check.sh" "$harness/client" "$state_root/out" 2>&1) || status=$?
 [[ "$status" -eq 1 ]] || fail "the lib.sh harness with its output in the state root exited $status, want 1: $out"
-want="lib-check.sh: the output directory $harness_root/out is at or below the state root $harness_root,"
+want="lib-check.sh: the output directory $state_root/out is at or below the state root $state_root,"
 want+=" refusing to write the capture onto its tmpfs"
 [[ "$out" == "$want" ]] || fail "the lib.sh harness with its output in the state root printed: $out"
 
 # The capture's namespace mounts a tmpfs of its own over the state root, so its client sees no file that stood there
 # before the run, such as one that another user planted at the shared path. A root that is a symlink is refused ahead of
-# the mount, since the owner of that entry could repoint it behind the mount. Both cases build the namespace itself, so
-# they run where its probe holds. The client prints a line of its own beside its listing, so a capture that stopped
-# ahead of the client fails the first case too.
-if unshare -rnm true 2>/dev/null; then
-  cat >"$harness/root-check.sh" <<'EOF'
+# the mount, since the owner of that entry could repoint it behind the mount. The client prints a line of its own beside
+# its listing, so a capture that stopped ahead of the client fails the first case too.
+cat >"$harness/root-check.sh" <<'EOF'
 source "$(dirname "$0")/capture/lib.sh"
 runcli root root hi
 EOF
-  cat >"$harness/root-client" <<'EOF'
+cat >"$harness/root-client" <<'EOF'
 #!/usr/bin/env bash
 echo "the root client ran"
 ls -A
 EOF
-  chmod +x "$harness/root-client"
-  capture_in_namespace() { # $1=state root $2=output dir
-    env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u PHOEBIS_CAPTURE_NETNS PHOEBIS_CAPTURE_STATE="$1" \
-      bash "$harness/root-check.sh" "$harness/root-client" "$2"
-  }
-  mkdir -p "$tmp/root/cwd"
-  touch "$tmp/root/cwd/planted-before-the-run"
-  status=0
-  out=$(capture_in_namespace "$tmp/root" "$tmp/root-out" 2>&1) || status=$?
-  [[ "$out" == *"the root client ran"* ]] \
-    || fail "the capture over a planted state root exited $status ahead of its client: $out"
-  [[ "$out" != *planted-before-the-run* ]] \
-    || fail "the capture's client listed a file that stood in its state root before the run: $out"
+chmod +x "$harness/root-client"
+capture_in_namespace() { # $1=output dir
+  env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u PHOEBIS_CAPTURE_NETNS \
+    bash "$harness/root-check.sh" "$harness/root-client" "$1"
+}
+mkdir -p "$state_root/cwd"
+touch "$state_root/cwd/planted-before-the-run"
+status=0
+out=$(capture_in_namespace "$tmp/root-out" 2>&1) || status=$?
+[[ "$out" == *"the root client ran"* ]] \
+  || fail "the capture over a planted state root exited $status ahead of its client: $out"
+[[ "$out" != *planted-before-the-run* ]] \
+  || fail "the capture's client listed a file that stood in its state root before the run: $out"
 
-  mkdir -p "$tmp/root-target"
-  ln -s "$tmp/root-target" "$tmp/root-link"
-  status=0
-  out=$(capture_in_namespace "$tmp/root-link" "$tmp/root-link-out" 2>&1) || status=$?
-  [[ "$status" -ne 0 ]] || fail "the capture over a state root that is a symlink exited 0: $out"
-  [[ "$out" != *"the root client ran"* ]] || fail "the capture over a state root that is a symlink ran its client: $out"
-else
-  echo "capture-tooling: unshare -rnm does not work here, the cases of the state root did not run"
-fi
+# The link takes the root's place, so the root goes first. The link goes behind the case, so the cases below run
+# against a root of the form that a capture makes.
+rm -rf "$state_root"
+mkdir -p "$tmp/root-target"
+ln -s "$tmp/root-target" "$state_root"
+status=0
+out=$(capture_in_namespace "$tmp/root-link-out" 2>&1) || status=$?
+[[ "$status" -ne 0 ]] || fail "the capture over a state root that is a symlink exited 0: $out"
+[[ "$out" != *"the root client ran"* ]] || fail "the capture over a state root that is a symlink ran its client: $out"
+rm "$state_root"
 
 # --- capture-through-router.sh's keys ---
 
@@ -928,26 +942,21 @@ done
 # --- capture-feature-hellos.sh ---
 
 # A caller's PHOEBIS_CAPTURE_NETNS=1 skips the namespace, and a bind made then would lie over the machine's own
-# /etc/hosts under root. A process under a map of one id already stands in such a namespace and cannot show the stop.
-mapfile -t id_map </proc/self/uid_map
-read -r inside _ count <<<"${id_map[0]:-}"
-if [[ "${#id_map[@]}" -eq 1 && "$inside" == 0 && "$count" == 1 ]]; then
-  echo "capture-tooling: this process stands in a namespace of one id, the case of the bind did not run"
-else
-  bound="$tmp/no-namespace"
-  mkdir -p "$bound/bin"
-  printf '#!/usr/bin/env bash\necho "$*" >"%s"\nexit 1\n' "$bound/mount-args" >"$bound/bin/mount"
-  printf '#!/usr/bin/env bash\nexit 0\n' >"$bound/client"
-  chmod +x "$bound/bin/mount" "$bound/client"
-  status=0
-  out=$(env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN PATH="$bound/bin:$PATH" PHOEBIS_CAPTURE_NETNS=1 \
-    PHOEBIS_CAPTURE_STATE="$bound/state" \
-    bash "$here/scripts/capture-feature-hellos.sh" "$bound/client" "$bound/out" 2>&1 >/dev/null) || status=$?
-  [[ "$status" -eq 1 ]] || fail "capture-feature-hellos.sh without its namespace exited $status, want 1: $out"
-  [[ ! -e "$bound/mount-args" ]] \
-    || fail "capture-feature-hellos.sh without its namespace still bound: $(cat "$bound/mount-args")"
-  [[ "$out" == *"capture-feature-hellos.sh: no namespace of this capture stands, so no hosts file is bound"* ]] \
-    || fail "capture-feature-hellos.sh without its namespace printed: $out"
-fi
+# /etc/hosts under root. The harness's own namespace maps one id to 0, the map that the script reads as its capture's
+# namespace, so the case runs under a nested user namespace that maps the caller to 1, an id other than 0.
+bound="$tmp/no-namespace"
+mkdir -p "$bound/bin"
+printf '#!/usr/bin/env bash\necho "$*" >"%s"\nexit 1\n' "$bound/mount-args" >"$bound/bin/mount"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$bound/client"
+chmod +x "$bound/bin/mount" "$bound/client"
+status=0
+out=$(env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN PATH="$bound/bin:$PATH" PHOEBIS_CAPTURE_NETNS=1 \
+  unshare --map-user=1 \
+  bash "$here/scripts/capture-feature-hellos.sh" "$bound/client" "$bound/out" 2>&1 >/dev/null) || status=$?
+[[ "$status" -eq 1 ]] || fail "capture-feature-hellos.sh without its namespace exited $status, want 1: $out"
+[[ ! -e "$bound/mount-args" ]] \
+  || fail "capture-feature-hellos.sh without its namespace still bound: $(cat "$bound/mount-args")"
+[[ "$out" == *"capture-feature-hellos.sh: no namespace of this capture stands, so no hosts file is bound"* ]] \
+  || fail "capture-feature-hellos.sh without its namespace printed: $out"
 
 echo "capture-tooling: ok"

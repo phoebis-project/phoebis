@@ -70,6 +70,25 @@ jobs:
       # Runs after a red build too, since the next fix needs the disk figure.
       - run: df -h
         if: always()
+      # The capture tooling's harness runs its cases inside a user and mount namespace of its own, under a tmpfs over
+      # /tmp. The runner restricts unprivileged user namespaces, so without the sysctl step the harness could not start
+      # here. The steps on either side of it print the exit of such a namespace's start and of its tmpfs mount, and fail
+      # on neither, so the log shows what the runner grants ahead of the step and behind it.
+      - run: |
+          status=0
+          unshare -rm true || status=$?
+          echo "unshare -rm true exited $status"
+          status=0
+          unshare -rm mount -t tmpfs tmpfs /tmp || status=$?
+          echo "a tmpfs mount over /tmp inside unshare -rm exited $status"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: |
+          status=0
+          unshare -rm true || status=$?
+          echo "unshare -rm true exited $status"
+          status=0
+          unshare -rm mount -t tmpfs tmpfs /tmp || status=$?
+          echo "a tmpfs mount over /tmp inside unshare -rm exited $status"
       - run: scripts/tests/capture-tooling.sh
       - run: scripts/tests/release-workflow.sh
       - run: python3 -I scripts/build-fixtures.py --self-test

@@ -2,12 +2,13 @@
 # scripts/capture-feature-hellos.sh share, so one loopback-only namespace, one credential refusal, one set of client
 # state directories, and one runcli serve every capture and a change to any of them cannot land in one script and not
 # the others.
-# scripts/capture-through-router.sh shares the namespace and the refusal of an output below the state root alone: it
-# keeps its own other checks and state.
+# scripts/capture-through-router.sh shares the state root, the namespace and the refusal of an output below that root
+# alone: it keeps its own other checks and state.
 #
 # Sourced, never run on its own: it reads the sourcing script's own arguments and re-executes that script
-# inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets
-# enter_capture_namespace and refuse_output_under_state_root alone, the file returning before its checks and state.
+# inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets STATE,
+# enter_capture_namespace and refuse_output_under_state_root alone, the file returning before its checks and the rest of
+# its state.
 #
 # What a sourcing script may read from here, since a shell file declares no interface of its own: BINARY,
 # CAPTURE_DIR, CLEAN_DURATION, CLIENT_CWD, CLIENT_ENV, CONNECT_PORT, CONTROL_RECEIVER_PID, CONTROL_RECEIVER_PORT,
@@ -18,6 +19,10 @@
 # shellcheck shell=bash
 # The sourcing scripts read the values defined here, as the header lists, so a lint of this file alone flags them.
 # shellcheck disable=SC2034
+
+# The state root holds the client's working and config directories. Its path is fixed, since the system prompt embeds
+# the paths of those directories and the committed fixtures were captured under /tmp/cc-capture.
+STATE=/tmp/cc-capture
 
 # Re-executes the calling script inside a user, network and mount namespace with the loopback up and name lookups
 # kept to the hosts file. A network namespace alone stops every connection off the host but no lookup: glibc's
@@ -39,13 +44,13 @@ enter_capture_namespace() { # $1 the script's name for its messages, $2 the scri
   fi
   # The tmpfs that the namespace mounts over the state root stands on this entry, and the entry's owner can rename it
   # and put another tree at the path behind the mount. Under sudo the root of the invoking user's own capture passes.
-  local root=${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture} owner=
-  if [[ ! -L "$root" ]]; then
-    mkdir -p "$root"
-    owner=$(stat -c %u "$root")
+  local owner=
+  if [[ ! -L "$STATE" ]]; then
+    mkdir -p "$STATE"
+    owner=$(stat -c %u "$STATE")
   fi
-  if [[ -L "$root" || ("$owner" != "$(id -u)" && "$owner" != "${SUDO_UID:-}") ]]; then
-    echo "$name: the state root $root is a symlink or another user's, refusing to mount over it" >&2
+  if [[ -L "$STATE" || ("$owner" != "$(id -u)" && "$owner" != "${SUDO_UID:-}") ]]; then
+    echo "$name: the state root $STATE is a symlink or another user's, refusing to mount over it" >&2
     exit 1
   fi
   export PHOEBIS_CAPTURE_NETNS=1
@@ -58,8 +63,8 @@ enter_capture_namespace() { # $1 the script's name for its messages, $2 the scri
   # shellcheck disable=SC2016 # the inner shell expands its own variables
   exec unshare -rnm bash -c '
     set -eu
-    self=$1
-    shift
+    state=$1 self=$2
+    shift 2
     ip link set lo up
     conf=$(mktemp -d)
     printf "hosts: files\n" >"$conf/nsswitch.conf"
@@ -87,16 +92,16 @@ enter_capture_namespace() { # $1 the script's name for its messages, $2 the scri
       exit 1
     fi
     echo "capture namespace: name lookups kept to the hosts file through $PHOEBIS_CAPTURE_RESOLVER" >&2
-    mount -t tmpfs tmpfs "${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture}"
+    mount -t tmpfs tmpfs "$state"
     exec bash "$self" "$@"
-  ' "$name" "$self" "$@"
+  ' "$name" "$STATE" "$self" "$@"
 }
 
 # The namespace mounts a tmpfs over the state root, so a capture written at or below it would be gone once the
 # namespace exits. The root is resolved as the scripts resolve their output, so the two compare as paths.
 refuse_output_under_state_root() { # $1 the script's name for its messages, $2 the resolved output directory
   local root
-  root=$(realpath -m "${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture}")
+  root=$(realpath -m "$STATE")
   if [[ "$2" == "$root" || "$2" == "$root"/* ]]; then
     echo "$1: the output directory $2 is at or below the state root $root," \
       "refusing to write the capture onto its tmpfs" >&2
@@ -149,9 +154,6 @@ enter_capture_namespace "$SCRIPT_NAME" "$SELF" "$@"
 # otherwise reach every run of the baseline and count scripts too.
 unset KEEP_CONFIG ALLOW_NONESSENTIAL_TRAFFIC
 
-# A test points PHOEBIS_CAPTURE_STATE at a throwaway tree. A real capture leaves it unset: the system prompt embeds
-# the paths of the working and config directories, and the committed fixtures were captured under /tmp/cc-capture.
-STATE=${PHOEBIS_CAPTURE_STATE:-/tmp/cc-capture}
 CLIENT_CWD="$STATE/cwd"
 HTTP_PORT=48442
 CONNECT_PORT=48443
