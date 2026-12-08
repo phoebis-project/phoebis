@@ -189,10 +189,10 @@ class, so a request that lacks one of these items is refused rather than guessed
 | `x-claude-code-agent-id`, under the class `subagent` or `workflow` | On a subagent's turns and its forks | `agent_id_header` | inference |
 | `x-claude-code-compaction`, under the class `compaction` | Under `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` or the first-party assumption, on the summarization request | `compaction_header` | inference |
 
-Each of ten headers goes on one line with a value of visible ASCII: `User-Agent`, `x-claude-code-agent-id`,
+Each of nine headers goes on one line with a value of visible ASCII: `User-Agent`, `x-claude-code-agent-id`,
 `x-claude-code-agent-type`, `x-claude-code-compaction`, `x-claude-code-context-compacted`,
-`x-claude-code-parent-agent-id`, `x-claude-code-prompt-id`, `x-claude-code-request-class`, `x-claude-code-session-id`
-and `x-phoebis-instance-id`.
+`x-claude-code-parent-agent-id`, `x-claude-code-prompt-id`, `x-claude-code-request-class` and
+`x-claude-code-session-id`.
 
 A request that lacks an item is refused `403` `permission_error` with the code `client_contract` before any account is
 chosen. The message names the missing item and the fix, the answer carries `x-should-retry: false`, and the Requests

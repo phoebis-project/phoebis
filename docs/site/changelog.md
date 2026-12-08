@@ -213,14 +213,14 @@ the first release, 0.1.0.
 - A caller's repeated `Connection` line on an inference request goes upstream as one `connection: keep-alive` line. The
   relay reuses no upstream connection whose answer holds the token `close` on any `Connection` line, whose
   `Content-Length` lines do not name one number, or behind whose body the relay had read more bytes.
-- A request that the releases 0.1.0 and 0.2.0 relayed is refused with `403 client_contract` where it carries one of ten
-  headers on more than one line, or with a value that is not visible ASCII: the agent id, the agent type, the two
-  compaction hints, the instance id, the parent agent id, the prompt id, the request class, the session id and the user
-  agent. The releases read the first line of a repeated header and relayed each line, and they read a value outside
-  visible ASCII as absent. Such a request that the releases refused at a later step, for a client drift, a body's shape
-  or the selection, answers `403 client_contract` in place of that step's code, and so does one that an enforcing
-  guardrail on `absent` for one of the ten blocked, where the request carries a line under that header which the relay
-  reads as text. Claude Code sends each of the ten once, so the refusal asks nothing of an operator. A guardrail's
+- A request that the releases 0.1.0 and 0.2.0 relayed is refused with `403 client_contract` where it carries one of
+  nine headers on more than one line, or with a value that is not visible ASCII: the agent id, the agent type, the two
+  compaction hints, the parent agent id, the prompt id, the request class, the session id and the user agent. The
+  releases read the first line of a repeated header and relayed each line, and they read a value outside visible ASCII
+  as absent. Such a request that the releases refused at a later step, for a client drift, a body's shape or the
+  selection, answers `403 client_contract` in place of that step's code, and so does one that an enforcing guardrail on
+  `absent` for one of the nine blocked, where the request carries a line under that header which the relay reads as
+  text. Claude Code sends each of the nine once, so the refusal asks nothing of an operator. A guardrail's
   `header` condition on another header reads each UTF-8 line that the request carries under its name, and a value
   outside visible ASCII as its text where the relay forwards the line. The releases read the first line alone and such a
   value as absent. A guardrail on `absent` for such a header therefore no longer blocks a request that carries a line

@@ -782,6 +782,24 @@ async fn a_request_that_carries_the_request_class_header_twice_is_refused_by_the
     up.shutdown().await;
 }
 
+/// The relay reads the instance id from its first line and copies it upstream on no request, so no reader takes
+/// another line than the one the relay reads, and a request that repeats it travels.
+#[tokio::test]
+async fn a_request_that_carries_the_instance_id_header_twice_passes_the_contract() {
+    let up = upstream().await;
+    let (h, mut sub) = observing(&up, &[oauth("a", A, 0)]).await;
+    let mut req = marked(FixtureKind::OauthFirstParty, Some("main"), false);
+    set_header(&mut req, "x-phoebis-instance-id", "instance-1");
+    append_line(&mut req, "x-phoebis-instance-id", "instance-2");
+    let answer = send(&h, &mut sub, req).await;
+    assert_eq!(
+        (answer.status, answer.complete().client_contract.as_deref()),
+        (200, None)
+    );
+    assert_eq!(up.requests().len(), 1);
+    up.shutdown().await;
+}
+
 /// One agent-type line whose value no reader of the router takes: a check that counts the lines alone admits it.
 #[tokio::test]
 async fn a_request_whose_agent_type_is_not_visible_ascii_is_refused_by_the_contract() {

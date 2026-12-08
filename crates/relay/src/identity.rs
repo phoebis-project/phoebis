@@ -289,9 +289,10 @@ pub(crate) const PARENT_AGENT_ID_HEADER: &str = "x-claude-code-parent-agent-id";
 pub(crate) const PROMPT_ID_HEADER: &str = "x-claude-code-prompt-id";
 pub(crate) const SESSION_ID_HEADER: &str = "x-claude-code-session-id";
 
-/// The headers that take one value. The contract refuses a request that carries one of them more than once, or with
-/// a value that is not visible ASCII, so a request that travels carries one readable line of each that it sends.
-pub(crate) const SINGLE_VALUE_HEADERS: [&str; 10] = [
+/// The headers that take one value and travel upstream. The contract refuses a request that carries one of them more
+/// than once, or with a value that is not visible ASCII, so a request that travels carries one readable line of each
+/// that it sends.
+pub(crate) const SINGLE_VALUE_HEADERS: [&str; 9] = [
     "user-agent",
     AGENT_ID_HEADER,
     phoebis_guardrails::AGENT_TYPE_HEADER,
@@ -301,7 +302,6 @@ pub(crate) const SINGLE_VALUE_HEADERS: [&str; 10] = [
     PROMPT_ID_HEADER,
     phoebis_guardrails::REQUEST_CLASS_HEADER,
     SESSION_ID_HEADER,
-    phoebis_bus::INSTANCE_ID_HEADER,
 ];
 
 /// The form in which a request carries a header of `SINGLE_VALUE_HEADERS` that the contract refuses.
@@ -436,9 +436,9 @@ fn agent_header_id(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 /// A malformed identifier is treated as absent: it is a label, never an authorization decision, so a caller
-/// cannot gain anything by sending one the relay would otherwise have to reject the whole request over. The contract
-/// refuses a request that repeats the line, or whose value is not visible ASCII, behind this read, so no such request
-/// travels.
+/// cannot gain anything by sending one the relay would otherwise have to reject the whole request over. For a header
+/// that travels upstream, the contract refuses a request that repeats the line, or whose value is not visible ASCII,
+/// behind this read, so no such request travels.
 fn header_id_under(headers: &HeaderMap, name: &str, valid: fn(&str) -> bool) -> Option<String> {
     headers
         .get(name)
