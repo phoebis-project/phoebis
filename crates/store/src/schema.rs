@@ -491,9 +491,9 @@ ALTER TABLE pins DROP COLUMN account_bound;
 ALTER TABLE lapsed_agents DROP COLUMN account_bound;
 "#;
 
-/// Step 17 keeps, on a pin, whether the keepalive stopped the agent's probes at a ceiling of its pool's policy since the
-/// agent's last request that stamped a refresh, so a restart between the stop and that agent's next request keeps the
-/// fact. Clear on each row stored before the step.
+/// Step 17 keeps, on a pin, whether the keepalive stopped the agent's probes at a ceiling of its pool's policy since
+/// the agent's last request that stamped a refresh, so a restart between the stop and that agent's next request keeps
+/// the fact. Clear on each row stored before the step.
 const V17: &str = "ALTER TABLE pins ADD COLUMN keepalive_stopped INTEGER NOT NULL DEFAULT 0;";
 
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or

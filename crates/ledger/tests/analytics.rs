@@ -6865,7 +6865,8 @@ fn a_session_series_prices_an_advisor_turn_under_its_own_model_and_band() {
 }
 
 /// A session's bucket holds the fee of its attempt's web searches beside the tokens' dollars: an api_key attempt of
-/// 100,000 Opus 5.5 input tokens at the shipped table's $4 a million, $0.40, and its 2 searches at $10 per 1,000, $0.02.
+/// 100,000 Opus 5.5 input tokens at the shipped table's $4 a million, $0.40, and its 2 searches at $10 per 1,000,
+/// $0.02.
 #[test]
 fn a_session_series_adds_the_fee_of_an_attempts_web_searches() {
     let (db, _dir) = common::temp_ledger();

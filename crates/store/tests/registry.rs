@@ -259,9 +259,10 @@ fn sixth_step_taken_back(conn: &rusqlite::Connection) {
 /// A registry as a version-5 build left it: the build's own file with the steps past version 5 taken back through
 /// `seventeenth_step_taken_back`, `sixteenth_step_taken_back`, `fifteenth_step_taken_back`,
 /// `fourteenth_step_taken_back`, `thirteenth_step_taken_back`, `eleventh_step_taken_back`, `tenth_step_taken_back`,
-/// `ninth_step_taken_back`, `eighth_step_taken_back`, `seventh_step_taken_back` and `sixth_step_taken_back`, the version
-/// row set to 5, then `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's column
-/// changes keeps its take-back. Its delete needs none, since a row it removed is seeded here, after the take-back.
+/// `ninth_step_taken_back`, `eighth_step_taken_back`, `seventh_step_taken_back` and `sixth_step_taken_back`, the
+/// version row set to 5, then `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's
+/// column changes keeps its take-back. Its delete needs none, since a row it removed is seeded here, after the
+/// take-back.
 fn at_version_five(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
     seventeenth_step_taken_back(&conn);
