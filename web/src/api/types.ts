@@ -2255,8 +2255,7 @@ export interface MoveFigures {
 }
 
 export interface AgentContext extends BurnFigures, MoveFigures {
-  /** Whether the pin holds state on its account, such as a file, a container or a skill, so that the router keeps it
-   *  there. */
+  /** Whether the pin holds state on its account, such as a file, a container or a skill. */
   accountBound: boolean;
   /** The pin's account. */
   accountId: string;
@@ -2364,8 +2363,7 @@ export interface SessionAgentFacts {
  * destination plus the dropped thinking at the output's weight.
  */
 export interface Session extends BurnFigures, MoveFigures {
-  /** Whether the pin holds state on its account, such as a file, a container or a skill, so that the router keeps it
-   *  there. Null on a row with no pin. */
+  /** Whether the pin holds state on its account, such as a file, a container or a skill. Null on a row with no pin. */
   accountBound: boolean | null;
   accountId: string | null;
   /** One entry per conversation pin that draws a line, main's among them, and empty where none does. */
