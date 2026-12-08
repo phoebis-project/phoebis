@@ -9,7 +9,7 @@ import { SessionProvider } from '@/app/session';
 import { AppSettingsProvider } from '@/app/settings';
 import { installClock } from '@/lib/clock';
 import { planLabel } from '@/lib/quota';
-import { inFlight, installMockClock } from '@/mock';
+import { installMockClock } from '@/mock';
 import { SETTINGS_WIRE } from '@/mock/operations';
 import { ALL_ROLLUPS, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, REQUEST_EVENTS, REQUESTS } from '@/mock/requests';
 import { SETTINGS_SAMPLE } from '@/mock/samples';
@@ -242,12 +242,37 @@ export interface Mounted {
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+// The api's calls still waiting for their answer, the count that `settled` reads. The wrappers stand on the mock's
+// prototype, since a check stubs a method as an own property and puts it back with `delete`: a wrapper on the instance
+// would leave at the first `delete`, and a stub that saves the method saves the wrapper. A helper of the mock that
+// answers a value at once has nothing to wait for and counts nothing. The count falls in `finally`, whose promise
+// rejects as the mock's does, so a rejection that a page drops still raises `unhandledRejection`.
+let callsInFlight = 0;
+const landed = () => {
+  callsInFlight -= 1;
+};
+const methods = Object.getPrototypeOf(api) as object;
+for (const name of Object.getOwnPropertyNames(methods)) {
+  const method: unknown = Object.getOwnPropertyDescriptor(methods, name)?.value;
+  if (name === 'constructor' || typeof method !== 'function') continue;
+  Object.defineProperty(methods, name, {
+    configurable: true,
+    writable: true,
+    value(this: unknown, ...args: unknown[]): unknown {
+      const answer: unknown = method.apply(this, args);
+      if (!(answer instanceof Promise)) return answer;
+      callsInFlight += 1;
+      return answer.finally(landed);
+    },
+  });
+}
+
 /**
  * A mounted view draws its headings and skeletons at once while the mock answers through `latency` on a real timer, so
- * the signal is the mock's own: two reads of the container's text 50 ms apart that agree, are non-empty and each find
- * the in-flight counter at zero. One zero read is not enough, since a read can fall between an answer's timer and the
- * call the next render makes, while the text still shows the frame before it, such as the session check's splash. The
- * wait is bounded at 5 s, so a mount that draws nothing waits the whole bound and goes on.
+ * the signal is the count of the api's calls in flight: two reads of the container's text 50 ms apart that agree, are
+ * non-empty and each find that count at zero. One zero read is not enough, since a read can fall between a call's
+ * answer and the call the next render makes, while the text still shows the frame before it, such as the session
+ * check's splash. The wait is bounded at 5 s, so a mount that draws nothing waits the whole bound and goes on.
  */
 async function settled(container: HTMLElement): Promise<void> {
   const started = Date.now();
@@ -255,7 +280,7 @@ async function settled(container: HTMLElement): Promise<void> {
   while (Date.now() - started < 5_000) {
     await wait(50);
     const text = container.textContent ?? '';
-    const idle = inFlight() === 0;
+    const idle = callsInFlight === 0;
     if (idle && text !== '' && text === last) return;
     last = idle ? text : null;
   }

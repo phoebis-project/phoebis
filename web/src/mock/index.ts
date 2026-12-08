@@ -56,22 +56,15 @@ export function installMockClock(next: MockClock | null): void {
   mockClock = next ?? wallClock;
 }
 
-let pending = 0;
-// A short delay keeps loading states honest without making the mock feel slow. The answers in flight are counted so
-// a harness settles on the mock's own signal rather than on a fixed wait.
-const latency = <T,>(value: T, ms = 120): Promise<T> => {
-  pending += 1;
-  return new Promise((resolve) =>
+// A short delay keeps loading states honest without making the mock feel slow.
+const latency = <T,>(value: T, ms = 120): Promise<T> =>
+  new Promise((resolve) =>
     mockClock.setTimeout(() => {
-      pending -= 1;
       // On each answer, as the transport reads each one's header, since the shell's hook may register after the first.
       if (buildMismatch()) noteBuild(OTHER_BUILD);
       resolve(value);
     }, ms),
   );
-};
-/** How many mock answers are still on their timer. */
-export const inFlight = (): number => pending;
 
 /** How long a confirm's first usage poll takes to land, on the mock's clock: the few seconds its answer names. */
 const FIRST_POLL_MS = 2_000;
