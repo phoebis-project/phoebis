@@ -517,12 +517,14 @@ fn pick(kind: Kind) -> &'static str {
 RS
 out=$(python3 "$tmp/codes-two-files/scripts/check-docs.py" codes 2>&1) && fail "a code bound to an arm the check cannot read in another source passed"
 echo "$out" | grep -qF 'models.rs:9:' || fail "the arm the check cannot read did not report the function's file and line: $out"
+# Taken ahead of the unresolved code below, so the expression's run fails for the expression alone.
+cp -R "$tmp/codes" "$tmp/codes-expression"
 echo 'Failure { code: NOWHERE, message: "q" }' >> "$tmp/codes/crates/relay/src/errors.rs"
 out=$(python3 "$tmp/codes/scripts/check-docs.py" codes 2>&1) && fail "a code that resolves to no const passed"
 echo "$out" | grep -q "errors.rs:9: code NOWHERE resolves to no const in the files read" || fail "the unresolved code did not report: $out"
-echo 'Failure { code: format!("{kind}_refused"), message: "u" }' >> "$tmp/codes/crates/relay/src/errors.rs"
-out=$(python3 "$tmp/codes/scripts/check-docs.py" codes 2>&1) && fail "a code expression the check cannot read passed"
-echo "$out" | grep -F 'errors.rs:10:' | grep -qF 'format!("{kind}_refused")' || fail "the unreadable code did not report: $out"
+echo 'Failure { code: format!("{kind}_refused"), message: "u" }' >> "$tmp/codes-expression/crates/relay/src/errors.rs"
+out=$(python3 "$tmp/codes-expression/scripts/check-docs.py" codes 2>&1) && fail "a code expression the check cannot read passed"
+echo "$out" | grep -F 'errors.rs:9:' | grep -qF 'format!("{kind}_refused")' || fail "the unreadable code did not report: $out"
 # The codes check reads the same client page, so a moved one is named the same way.
 cp -R "$tmp/codes" "$tmp/codes-moved-client"
 rm "$tmp/codes-moved-client/docs/site/client.md"
