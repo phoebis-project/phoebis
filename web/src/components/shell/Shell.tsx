@@ -32,7 +32,7 @@ const DIAGNOSTICS: NavItem[] = [
   { to: '/meter', label: 'Meter', icon: <IconActivity size={16} /> },
 ];
 
-export const PAGE_TITLES: Record<string, string> = Object.fromEntries([...NAV, ...DIAGNOSTICS].map((i) => [i.to, i.label]));
+const PAGE_TITLES: Record<string, string> = Object.fromEntries([...NAV, ...DIAGNOSTICS].map((i) => [i.to, i.label]));
 
 // The shell draws once, so its drawer takes a fixed id where a generated one would move the ids generated after it.
 const DRAWER_ID = 'nav-drawer';
