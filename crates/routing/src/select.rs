@@ -1284,7 +1284,7 @@ pub(crate) fn rewrite_write(
         // A failover's landing is a move, and so is a placement that replaces a live pin released off its account or
         // left behind by its pool, so each rewrites only what its destination does not hold. A fresh session's and a
         // returning agent's placement keep their whole body, since a discount there would move where new sessions land.
-        Figures::FailedOver(_) | Figures::Replaced(_) => (
+        Figures::FailedOver(_) | Figures::Replaced(..) => (
             body.saturating_sub(held_prefix(
                 ctx,
                 request,
@@ -1315,13 +1315,13 @@ fn cache_write(tokens: u64, ttl_ms: i64) -> PinUsage {
 }
 
 /// The rewrite per plan window (`rewrite_write`'s write on `tier` at the band of `now`) and the burn per plan window
-/// (the pin's own decayed burn over its account's speed, or for a fresh session the decayed burn of the row a failover
-/// took off its source over that source's speed, else a lapsed agent's kept burn over its record's speed, else the
-/// median of the pool's priced warm pins, each over its account's speed, absent with none, which reads as zero), on the
-/// windows the request's model draws that the destination `account_id` has. A window nothing prices is absent from
-/// both. The destination gate's fit and the shedding round read it. The third member is the entrypoint the burn is
-/// priced under (the pin's, the failed-over row's, or the request's for a lapsed agent and the median), whose band a
-/// reader that weighs the burn over a span reads it under.
+/// (the pin's own decayed burn over its account's speed, a replaced live pin's among them, or for a fresh session the
+/// decayed burn of the row a failover took off its source over that source's speed, else a lapsed agent's kept burn
+/// over its record's speed, else the median of the pool's priced warm pins, each over its account's speed, absent with
+/// none, which reads as zero), on the windows the request's model draws that the destination `account_id` has. A window
+/// nothing prices is absent from both. The destination gate's fit and the shedding round read it. The third member is
+/// the entrypoint the burn is priced under (the pin's, the failed-over row's, or the request's for a lapsed agent and
+/// the median), whose band a reader that weighs the burn over a span reads it under.
 pub(crate) fn pin_figures<'a>(
     ctx: ReadContext<'_>,
     pool: &PoolRow,
@@ -1345,9 +1345,9 @@ pub(crate) fn pin_figures<'a>(
             .map(|rate| burn_decayed(rate, p.burn_at, now, average_ms))
     };
     let regime = match figures {
-        Figures::Pin(pin) => pin.entrypoint.as_deref(),
+        Figures::Pin(pin) | Figures::Replaced(Some(pin), _) => pin.entrypoint.as_deref(),
         Figures::FailedOver(failed_over) => failed_over.row.entrypoint.as_deref(),
-        Figures::Fresh(_) | Figures::Replaced(_) | Figures::Lapsed(..) => {
+        Figures::Fresh(_) | Figures::Replaced(None, _) | Figures::Lapsed(..) => {
             request.entrypoint.as_deref()
         }
     };
@@ -1369,9 +1369,10 @@ pub(crate) fn pin_figures<'a>(
             rewrite.insert(window.to_string(), share);
         }
         // A slowed pin's burn is what its source's holds let through, so a destination reads the demand: the burn over
-        // the source's speed, which the pin runs at there until the destination's own factor says otherwise.
+        // the source's speed, which the pin runs at there until the destination's own factor says otherwise. A live pin
+        // that a placement replaces is the session's own, so it brings that burn with it as a moving pin does.
         let rate = match figures {
-            Figures::Pin(pin) => priced(window, regime, pin)
+            Figures::Pin(pin) | Figures::Replaced(Some(pin), _) => priced(window, regime, pin)
                 .map(|rate| rate / ctx.state.slow_down_speed(pool, &pin.account_id, now)),
             // A failover's landing knows the session's own burn, and its rewrite above is the body less the static
             // prefix that the destination holds live.
@@ -1393,7 +1394,7 @@ pub(crate) fn pin_figures<'a>(
             // the new session under the request's regime, which its pin carries and its booking names, so every warm
             // pin's tokens price under that regime and not their own.
             Figures::Fresh(warm_pins)
-            | Figures::Replaced(warm_pins)
+            | Figures::Replaced(None, warm_pins)
             | Figures::Lapsed(_, warm_pins) => median(
                 warm_pins
                     .iter()
@@ -1424,9 +1425,10 @@ pub(crate) enum Figures<'a> {
     /// walk since every candidate of the walk reads the same set.
     Fresh(&'a [PinRow]),
     /// A placement that replaces a live pin released off its account or left behind by its pool: the body less the
-    /// static prefix that the destination holds warm, as a failover's landing, and the median burn of the pool's warm
-    /// pins that it holds, as a fresh session's.
-    Replaced(&'a [PinRow]),
+    /// static prefix that the destination holds warm, as a failover's landing. The burn is the live pin's own where the
+    /// pool still lists its account, the first member, priced as `Pin` prices it, and the median burn of the pool's warm
+    /// pins for a row that its pool left behind.
+    Replaced(Option<&'a PinRow>, &'a [PinRow]),
     /// A lapsed agent's return: the body as its rewrite, and the burn its record kept, with no decay, over the record's
     /// speed. A record whose burn members are all zero kept none, and the median of the pool's warm pins, the second
     /// member, stands in for it.
@@ -2825,8 +2827,9 @@ fn run(
     // request.
     let mut ladder = None;
     // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a pin.
-    // A move and a failover's landing price their own row, so only a returning agent, a fresh session and a placement
-    // that replaces a live row read it.
+    // A move and a failover's landing price their own row, and so does a placement over a live pin on an account that
+    // the pool still lists, so only a returning agent, a fresh session and a placement over a row that its pool left
+    // behind read it.
     let prior = match (&moving, &request.failed_over) {
         (None, None) => fresh_prior(state, snapshot, pool, request.now),
         _ => Vec::new(),
@@ -2838,16 +2841,19 @@ fn run(
     let creates = !request.count && !follows_bound;
     // The request's own figures, which the fit, rung 4's gate and the booking read alike. A failover's landing keeps
     // the row its source lost, whatever record the agent left. A placement that writes the session's pin over a row
-    // that was released off its account or left behind by its pool moves the session as a failover's landing does. A
-    // row idle past the TTL expired, so its placement reads the agent's record in the arm ahead, or a fresh session's
-    // figures once its last use lies past `LAPSED_AGENT_MS`, and a request that creates no pin replaces no row and
-    // keeps a fresh session's figures.
+    // that was released off its account or left behind by its pool moves the session as a failover's landing does. The
+    // first of the two is the live pin of an account that the pool still lists, whose burn is the session's own, and a
+    // row whose account left the pool was handed on to `expired` above. A row idle past the TTL expired, so its
+    // placement reads the agent's record in the arm ahead, or a fresh session's figures once its last use lies past
+    // `LAPSED_AGENT_MS`, and a request that creates no pin replaces no row and keeps a fresh session's figures.
     let replaces_row = creates && (pin.is_some() || expired.is_some());
     let figures = match (&moving, &request.failed_over, &lapsed) {
         (Some(row), ..) => Figures::Pin(row),
         (None, Some(failed_over), _) => Figures::FailedOver(failed_over),
         (None, None, Some((kept, _))) => Figures::Lapsed(kept, &prior),
-        (None, None, None) if replaces_row => Figures::Replaced(&prior),
+        (None, None, None) if replaces_row => {
+            Figures::Replaced(pin.as_ref().map(|(row, _)| row), &prior)
+        }
         (None, None, None) => Figures::Fresh(&prior),
     };
     let ctx = ReadContext::new(state, snapshot, &affinity);

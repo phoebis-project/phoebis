@@ -23391,6 +23391,85 @@ fn a_placement_over_a_pin_left_behind_by_its_pool_starts_with_no_burn() {
     );
 }
 
+/// The pool over `a`, `b` and `c` in that priority with the slow-down on and every member on `TIER`, where an operator
+/// paused `a`.
+fn paused_a_ahead_of_b_and_c() -> RegistrySnapshot {
+    let mut load = load_of(slowing(gate_pool()), &[("a", false, AccountState::Ready)]);
+    load.terms = tier_terms(&["a", "b", "c"]);
+    RegistrySnapshot::from_load(load, [0; 32], 0, 1)
+}
+
+/// `s1`'s live pin on `a` burning 300 input tokens a second beside a warm pin of 100 on each of `b` and `c`, so the
+/// pool's warm pins give a median of 100 and `s1` burns three times it. Each burn was folded one burn average before
+/// `T`, so each reads a factor of 1/e at `T`. `a` runs at half speed, and `b` and `c` read 0.81 and 0.3 of their 5-hour
+/// windows three hours from the reset.
+fn beside_a_triple_burn_on_a() -> RoutingState {
+    let folded = |session: &str, account: &str, input: f64| PinRow {
+        burn_at: Some(T - AVERAGE_MS),
+        ..burning(session, account, input, true, T)
+    };
+    let mut st = priced(vec![
+        folded("s1", "a", 300.0),
+        folded("w1", "b", 100.0),
+        folded("w2", "c", 100.0),
+    ]);
+    reading(&mut st, "b", 0.81, 3 * HOUR, T);
+    reading(&mut st, "c", 0.3, 3 * HOUR, T);
+    st.write_slow_down("p", "a", &seeded_read(1.0, T), 0.5, T, AVERAGE_MS);
+    st
+}
+
+#[test]
+fn a_placement_over_a_live_pin_on_a_paused_account_lands_where_the_sessions_own_burn_fits() {
+    let s = paused_a_ahead_of_b_and_c();
+    let mut st = beside_a_triple_burn_on_a();
+    let d = decide(&mut st, &s, &placing(&s, "r-1", "s1", T), &mut rng());
+    // After the rewrite of 0.02, b's room of 0.12 holds its own pin and the median for 16 310 s, past the reset, but
+    // holds its pin and s1's burn over a's speed for only 4 660 s. c's room of 0.63 holds the latter for 24 465 s.
+    assert_eq!(
+        (landed(d.result.clone()), candidate(&d.record, "b").fit),
+        (("c".into(), None), Some("rewrite_only")),
+        "b has no room for the session's own burn, so the placement passes it over"
+    );
+}
+
+#[test]
+fn a_placement_over_a_live_pin_on_a_paused_account_books_the_pins_decayed_burn_over_its_accounts_speed(
+) {
+    let s = paused_a_ahead_of_b_and_c();
+    let mut st = beside_a_triple_burn_on_a();
+    let d = decide(&mut st, &s, &placing(&s, "r-1", "s1", T), &mut rng());
+    assert_eq!(
+        fact(line(&d.record, "reserve"), "account_id"),
+        &FactValue::Text("c".into())
+    );
+    // 300 input tokens a second, 0.108 of the 5-hour window an hour, by 1/e and over a's speed of 0.5.
+    let booked = booked_burn(&d);
+    assert!(
+        close(booked, 0.079_461_959_293_031_54),
+        "the booking holds s1's own burn, where the median would book 0.013: {booked}"
+    );
+}
+
+#[test]
+fn a_placement_over_a_pin_left_behind_by_its_pool_fits_the_median_burn() {
+    // a left the pool after s1's pin landed there, so the warm pins on b and c give the median of 100.
+    let s = tiered(slowing(Pool {
+        members: vec![("b", 1), ("c", 2)],
+        ..Pool::default()
+    }));
+    let mut st = beside_a_triple_burn_on_a();
+    let d = decide(&mut st, &s, &placing(&s, "r-1", "s1", T), &mut rng());
+    assert_eq!(
+        (
+            d.record.pin.as_ref().map(|pin| pin.found),
+            landed(d.result.clone())
+        ),
+        (Some("left_pool"), ("b".into(), None)),
+        "b's room holds the median past its reset"
+    );
+}
+
 #[test]
 fn a_move_that_a_helper_call_fires_reads_the_held_prefix_by_the_pins_own_boundary() {
     let s = spent_pool();
