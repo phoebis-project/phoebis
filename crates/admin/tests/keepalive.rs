@@ -1214,8 +1214,8 @@ async fn a_registration_that_names_no_agents_drops_each_agents_stored_set() {
 }
 
 /// No agent of a session whose own option holds the cache warming off holds a recipe that its row could stand on, so
-/// the row reads the cause and the state from the session's word, while a session with the option on that sent nothing
-/// reads neither.
+/// the row reads the cause and the state from the session's word and names no agent, while a session with the option
+/// on that sent nothing reads none of the three.
 #[tokio::test]
 async fn a_session_registered_with_the_warming_off_reads_session_opted_out_and_ended_on_its_row() {
     let (parts, cookie, secret) = stored_facts_harness().await;
@@ -1732,8 +1732,8 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
 }
 
 /// A session that fills the running engine's session cap raises an item of the session caps' kind under the cap's
-/// config key and none of the byte cap's, which breaks when the admin hands the reader the session caps as the byte
-/// cap's list and the byte cap as the session caps'.
+/// config key and none of the byte cap's. The case reads the two session caps that the admin hands the reader beside
+/// the byte cap, and breaks when the full sessions cap takes the byte cap's place.
 #[tokio::test]
 async fn a_full_session_cap_of_the_running_engine_raises_a_session_cap_item_and_no_keepalive_cap_item(
 ) {
@@ -1787,6 +1787,65 @@ async fn a_full_session_cap_of_the_running_engine_raises_a_session_cap_item_and_
             &serde_json::json!({ "cap": "sessions", "count": 1, "max": 1, "pct": 1.0 })
         ),
         "the item names the config key that sets the cap, and its detail reads the one session against the max of 1"
+    );
+}
+
+/// An agent that fills the running engine's agents cap raises an item of the session caps' kind under the agents cap's
+/// config key and none of the byte cap's, which breaks when the admin hands the reader the agents cap as the byte cap.
+/// The full session cap's case passes that swap, since its agents cap of 8 with one agent raises nothing in either
+/// place.
+#[tokio::test]
+async fn a_full_agents_cap_reads_as_a_session_caps_item_and_no_keepalive_cap() {
+    let parts = common::admin_parts_full_with_session_caps(phoebis_session_engine::SessionCaps {
+        max_agents: 1,
+        max_sessions: 8,
+    })
+    .await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    post(&parts.app, "/admin/pools", r#"{"id":"main","label":"Main","strategy":"priority","members":[{"account_id":"direct","priority":0}],"keepalive":{"enabled":true}}"#, Some(&cookie)).await;
+    let secret = common::created_key_secret(
+        &parts.app,
+        &cookie,
+        r#"{"id":"desktop","label":"Desktop","pool_id":"main"}"#,
+    )
+    .await;
+    let generation = common::generation(&parts.store, "desktop");
+    common::report_as_the_mod(
+        &parts.keepalive,
+        &secret,
+        serde_json::json!({
+            "protocol": 1,
+            "event": "session_start",
+            "session_id": "s-agents",
+            "instance_id": "i-agents",
+            "sequence": 1
+        }),
+    )
+    .await;
+    // Main's first request takes the one agent slot, which the registration alone does not.
+    parts.keepalive.observe(phoebis_bus::Event::RequestObserved(phoebis_bus::RequestObserved { request_id: "r-agents".into(), origin: phoebis_bus::Origin::Client, kind: phoebis_bus::Kind::Inference, key_id: Some("desktop".into()), key_generation: generation, pool_id: Some("main".into()), session_id: Some("s-agents".into()), agent_id: Some("main".into()), parent_agent_id: None, instance_id: None, model: "claude-sonnet-5".into(), canonical_model: "claude-sonnet-5".into(), wire_model: "claude-sonnet-5".into(), stream: false, headers: vec![], body: bytes::Bytes::from(r#"{"model":"claude-sonnet-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}"#), body_len: 87, body_capture_hours: 0, shape: phoebis_bus::RequestShape::default(), static_hash: None, boundaries: Vec::new().into(), marked: Vec::new().into(), client: phoebis_bus::ClientFacts::default(), auto_mode: None, fork: phoebis_bus::Fork::default(), presented_retired: false, rotation_at: None, guardrail_id: None, guardrails: Vec::new(), received_at: common::NOW, fallback_digest: None, cache_marker: false }));
+    let body = json(get(&parts.app, "/admin/attention", Some(&cookie)).await).await;
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(
+        items
+            .iter()
+            .map(|item| item["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["session_cap"],
+        "the full agents cap raises the session caps' kind, and the byte cap under its max raises nothing: {body}"
+    );
+    assert_eq!(
+        (
+            &items[0]["subject"]["id"],
+            &items[0]["subject"]["label"],
+            &items[0]["detail"]
+        ),
+        (
+            &serde_json::json!("sessions.max_agents"),
+            &serde_json::json!("Sessions"),
+            &serde_json::json!({ "cap": "agents", "count": 1, "max": 1, "pct": 1.0 })
+        ),
+        "the item names the config key that sets the cap, and its detail reads the one agent against the max of 1"
     );
 }
 
