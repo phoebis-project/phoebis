@@ -325,6 +325,9 @@ the first release, 0.1.0.
   route](relay.md#the-session-route)). The route takes the key's `allowance` permission, as the allowance route does, so
   both routes answer a key with `allowance` off with `403 companion_not_permitted`. The session route writes no ledger
   row and counts in no request figure.
+- The hint under Allowance tool in the key dialog names the companion's session line: "The model may read the pool's
+  allowance through the companion, and the companion draws its session line." A key with the toggle off loses the
+  session line of its sessions with the allowance tool, as it did before.
 - Each acknowledgment of `POST /v0/companion/events` carries `action_sequence`, the number of the newest action that the
   router keeps for the session, and 0 for a session that holds none. A reader of an acknowledgment passes over a member
   that it does not know, and the protocol number stays 1 ([The companion protocol](relay.md#the-companion-protocol)).

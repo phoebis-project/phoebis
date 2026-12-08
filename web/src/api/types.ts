@@ -721,7 +721,11 @@ export interface Pool {
 export type KeyStatus = 'active' | 'disabled' | 'expired' | 'revoked';
 
 export const COMPANION_PERMISSION_VALUES = ['allowance', 'keepalive'] as const;
-/** A companion route a key may use: the allowance tool's read, or the router warming its sessions' caches. */
+/**
+ * `allowance` admits both reads of the companion, the allowance tool's (`GET /v0/companion/allowance`) and the one
+ * behind the companion's session line (`GET /v0/companion/session`). `keepalive` lets the router warm the key's
+ * sessions' caches.
+ */
 export type CompanionPermission = (typeof COMPANION_PERMISSION_VALUES)[number];
 
 /** `equivalent` is 0 with no plan-funded request. */

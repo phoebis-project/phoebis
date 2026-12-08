@@ -417,7 +417,11 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
     ),
     sessions: (
       <div className="cells">
-        <Field label="Allowance tool" beside hint="The model may read the pool's allowance through the companion.">
+        <Field
+          label="Allowance tool"
+          beside
+          hint="The model may read the pool's allowance through the companion, and the companion draws its session line."
+        >
           <Toggle checked={allowance} onChange={(v) => set('allowance', v)} label="Allowance tool" />
         </Field>
         <Field label="Cache warming" beside hint="The router warms this key's sessions' caches.">

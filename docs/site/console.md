@@ -927,10 +927,11 @@ disabled with "No other guardrail is left to attach" on hover while the registry
 the hint "The pool's guardrails run first and cannot be dropped here. This key's own run after them." and the link
 "Manage guardrails", reading "Guardrails can be attached once the key is saved." on create), claude.ai features
 (Artifacts and Connectors, below), Sessions (the key's two companion permissions as toggles, Allowance tool with the
-hint "The model may read the pool's allowance through the companion." and Cache warming with "The router warms this
-key's sessions' caches.", both on for a new key) and Capture (Capture request and response bodies as Inherit from pool,
-an override in hours or off for this key). Server-side auto mode, Pool rules and List [1m] twins show in the expert
-view. While the key captures, the Capture group warns what the bodies hold, the warning [Keys](routing.md#keys) quotes.
+hint "The model may read the pool's allowance through the companion, and the companion draws its session line." and
+Cache warming with "The router warms this key's sessions' caches.", both on for a new key) and Capture (Capture request
+and response bodies as Inherit from pool, an override in hours or off for this key). Server-side auto mode, Pool rules
+and List [1m] twins show in the expert view. While the key captures, the Capture group warns what the bodies hold, the
+warning [Keys](routing.md#keys) quotes.
 
 claude.ai features holds two selects, Artifacts and Connectors, the key's side of the selection that [Whose claude.ai a
 key acts under](claude-ai-features.md#whose-claudeai-a-key-acts-under) explains. Each lists `Inherit ({label})`, a new
