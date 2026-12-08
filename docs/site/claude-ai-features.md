@@ -1169,7 +1169,7 @@ and also where the forward failed. The rows stand in the ledger's table `feature
 | `received_at` | the call's arrival |
 | `key_id` | the key |
 | `feature` | `artifacts` or `connectors` |
-| `account_id` | the account whose sign-in the call carried |
+| `account_id` | the account whose sign-in the call carried, or the account of an upload's grant |
 | `method` | the client's method |
 | `path` | the path without its query |
 | `status` | the status that went back, and none where no upstream head arrived or its `Content-Length` lines framed no body |

@@ -583,7 +583,7 @@ enum Kind {
 }
 
 impl Ending {
-    /// A call of `feature` under the key `key_id` and `account_id`'s token.
+    /// A call of `feature` under the key `key_id` and the account `account_id`.
     pub(crate) fn sent(
         relay: &Relay,
         call: Call,
