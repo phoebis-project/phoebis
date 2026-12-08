@@ -42,6 +42,8 @@ if ! mount -t tmpfs tmpfs /tmp 2>/dev/null; then
   echo "capture-tooling: no tmpfs mounts over /tmp here, refusing to run the cases against the host's state root" >&2
   exit 1
 fi
+# The tmpfs hides a directory below /tmp that the caller's TMPDIR names, as libpam-tmpdir sets it, so mktemp -d fails.
+export TMPDIR=/tmp
 state_root=/tmp/cc-capture
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
