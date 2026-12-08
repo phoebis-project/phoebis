@@ -47,7 +47,6 @@ use phoebis_transport::control::ControlClient;
 
 pub use keepalive::EngineFacts;
 pub use lifetime::OldTotals;
-pub use pricing::table_envelopes;
 pub use readiness::Readiness;
 pub use routes::router;
 pub use session::{LoginError, Sessions};

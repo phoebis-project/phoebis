@@ -103,7 +103,7 @@ pub struct SubscriptionCostsContent(pub SubscriptionCosts);
 
 /// The two tables' envelopes, each the revision in force at `now` beside every revision of its file, as the price
 /// route answers them and the settings echo carries them.
-pub fn table_envelopes(prices: &PriceRevisions, tables: &PlanTables, now: i64) -> Envelopes {
+pub(crate) fn table_envelopes(prices: &PriceRevisions, tables: &PlanTables, now: i64) -> Envelopes {
     let price_content = |table: &PriceTable| PriceTableContent {
         effective: table.effective.clone(),
         models: table.models.clone(),

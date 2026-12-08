@@ -732,6 +732,24 @@ async fn every_route_is_captured_and_holds_its_shape() {
             })
         })
         .unwrap();
+    // The web's arithmetic tests work their figures out by hand from the round numbers of the test tables' first
+    // entry, so they read the price route over those tables at an instant inside it. Its harness is built and logged in
+    // ahead of the seed below, since both draw from the seeded source.
+    let test_tables = {
+        let clock_cell = Arc::new(AtomicI64::new(phoebis_ledger::test_tables::JANUARY_2026));
+        let store = Arc::new(
+            Store::open_in_memory(&StorageKey::generate(), common::clock_of(&clock_cell)).unwrap(),
+        );
+        let tables = common::admin_parts_full_test_tables(Some((store, clock_cell))).await;
+        let cookie = login(&tables.app, "admin-secret").await;
+        let response = get(&tables.app, "/admin/pricing", Some(&cookie)).await;
+        assert_eq!(
+            response.status(),
+            200,
+            "the price route over the test tables"
+        );
+        json(response).await
+    };
     let parts = common::admin_parts_full_on_polled_rated(
         store,
         clock_cell,
@@ -5002,19 +5020,12 @@ async fn every_route_is_captured_and_holds_its_shape() {
         "GET /admin/keepalive/overview",
         json(response).await,
     );
-    // The web's arithmetic tests work their figures out by hand from the round numbers of the test tables' first
-    // entry, so they read the two envelopes in force inside it, as the settings echo carries them, rendered from the
-    // same loader the Rust tests use.
+    // Held under the tables' name, which sets it apart from `pricing.json`, the same route over the shipped files.
     hold(
         &planted,
         "test_tables",
         "phoebis_ledger::test_tables",
-        serde_json::to_value(phoebis_admin::table_envelopes(
-            &phoebis_ledger::test_tables::api_prices(),
-            &phoebis_ledger::test_tables::subscription_costs(),
-            phoebis_ledger::test_tables::JANUARY_2026,
-        ))
-        .unwrap(),
+        test_tables,
     );
     let probes = bound_probes(app, &cookie).await;
     hold(
