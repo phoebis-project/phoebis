@@ -1,5 +1,5 @@
-//! The admission of an artifact's watch and of an upload: the tokens that keyed page reads and grants handed out, by the
-//! key that read each one, and the read of an answer that finds them.
+//! The admission of an artifact's watch and of an upload: the tokens that keyed page reads and grants handed out, by
+//! the key that read each one, and the read of an answer that finds them.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Write};
