@@ -30023,6 +30023,26 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     });
   }
   {
+    // The relay writes a null block type for a bind of the cause `file` whose block names a `file_id` and holds no
+    // `type` of its own: the account-bound notebook session answered with such a bind on its row and on its pin.
+    const BOUND_ID = '2c7e9a41-5b83-4f16-a0d4-8e1b3f6c9d52';
+    const boundRow = live(BOUND_ID);
+    const bind = { blockType: null, cause: 'file', class: 'hold', messageIndex: 0, requestId: 'req_7b2e4d90-a35', since: '2026-09-16T13:05:09.000Z' };
+    const { listSessions } = api;
+    api.listSessions = async () => (await listSessions.call(api)).map((s) => (s.sessionId === BOUND_ID ? { ...s, agentContexts: s.agentContexts.map((c) => ({ ...c, bind })), bind } : s));
+    const page = await mount('/sessions', { now: CLOCK_ORIGIN });
+    const tr = boundRow === undefined ? null : page.container.querySelector(`[id="${sessionRowId(boundRow)}"]`);
+    const rowBadge = [...(sessionCell(page, tr, 'Account')?.querySelectorAll('.badge') ?? [])].find((b) => b.textContent?.trim() === 'bound');
+    const title = rowBadge?.getAttribute('title') ?? null;
+    page.unmount();
+    api.listSessions = listSessions;
+    results.push({
+      name: '/sessions a bound row whose file bind names no block type reads its request on hover and no null',
+      ok: boundRow !== undefined && title !== null && title.includes('req_7b2e4d90-a35') && !title.includes('null'),
+      missing: [`badge ${rowBadge !== undefined}`, String(title)],
+    });
+  }
+  {
     // A subagent's line reads its own pin's bind: the story's first session answered with its row and main's pin on
     // primary bound by one bind, and the pin of its subagent c21e on nightly by another, of the class `release` with
     // the cause `web_search`, the pair the relay writes for a web search result.
