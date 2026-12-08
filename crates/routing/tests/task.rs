@@ -18754,6 +18754,65 @@ async fn a_release_rides_a_hold_to_the_landing_behind_it() {
     }
 }
 
+/// `slowed_router`'s session takes its two turns, then the keepalive stops its agent's probes, and the turn after the
+/// stop waits its part of the slow-down. A lift arrives during the wait and clears the stop on the row, so the landing
+/// hands on the stop that the held pass read only where the hold carries it.
+#[tokio::test]
+async fn a_keepalive_stop_rides_a_hold_to_the_landing_behind_it_past_a_lift() {
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = slowed_router(&now).await;
+    handle
+        .select(SelectRequest {
+            request_class: Some("quota".into()),
+            ..slowed_turn(&handle, "r-0", AT - SLOWED_AVERAGE_MS)
+        })
+        .await
+        .unwrap();
+    handle
+        .select(slowed_turn(&handle, "r-1", AT))
+        .await
+        .unwrap();
+    let stop = |stopped: bool| Report::KeepaliveStop {
+        key_id: "k".into(),
+        session_id: "s1".into(),
+        agent_id: "main".into(),
+        stopped,
+    };
+    handle.report(stop(true)).await;
+    let t2 = AT + 30_000;
+    now.store(t2, Ordering::SeqCst);
+    let req = slowed_turn(&handle, "r-2", t2);
+    let hold = match handle.select(req.clone()).await.unwrap().result {
+        SelectResult::Held(hold) => hold,
+        other => panic!("the pin with a cycle waits: {other:?}"),
+    };
+    assert_eq!(hold.reason, HoldReason::SlowDown);
+    let until = hold
+        .until
+        .expect("a slow-down hold names the pin's deadline");
+    handle.report(stop(false)).await;
+    now.store(until, Ordering::SeqCst);
+    let carried = SelectRequest {
+        seq: 2,
+        now: until,
+        holds: vec![HoldFacts {
+            held_ms: (until - t2) as u64,
+            ..hold
+        }],
+        ..req
+    };
+    match handle.select(carried).await.unwrap().result {
+        SelectResult::Selected(sel) => assert_eq!(
+            (
+                sel.account.id.as_str(),
+                sel.previous_row.map(|row| row.keepalive_stopped)
+            ),
+            ("a", Some(true))
+        ),
+        other => panic!("the request that waited renews: {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn a_purge_that_drops_a_slowed_entry_ends_its_span() {
     use phoebis_routing::RouterEvent;
