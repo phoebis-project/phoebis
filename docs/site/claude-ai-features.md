@@ -1148,10 +1148,11 @@ answers behind it showed none. A key's own figures are on [Your key's usage](cli
 By the client's code the tool fails a call with "Unable to verify if domain {host} is safe to fetch" where the check
 gets no `200`, and the client's setting `skipWebFetchPreflight` skips the check.
 
-The upstream answers the call of the client's `claude-artifacts` MCP server, `POST /api/artifacts/mcp`, with `404`. The
-interactive sessions got that answer twice at each start, each call a row of the feature call list with the outcome
-`forwarded`, and their MCP view listed no `claude-artifacts` entry. A headless run got it too and reports a failed
-connection of that server. The Artifact tool publishes, lists and reads through `/api/frame/`, so it works in both.
+The router forwards the calls of the client's `claude-artifacts` MCP server, `POST /api/artifacts/mcp`, and the upstream
+answers them. Measured on Claude Code 2.1.339, the client opens no MCP session with a state: it sends `server/discover`
+and then `tools/list`, each as a `POST /api/artifacts/mcp`, the upstream answers each with `200`, and the list names
+the server's tools. A `tools/call` gets the `200` too, as the grant of an upload does ([What the router
+forwards](#what-the-router-forwards)). The Artifact tool publishes, lists and reads through `/api/frame/`.
 
 ## The records
 
