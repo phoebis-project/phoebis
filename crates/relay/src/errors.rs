@@ -956,6 +956,7 @@ mod tests {
             RelayError::BodyTimeout,
             RelayError::BodyTooDeep,
             RelayError::BodyTooLarge,
+            RelayError::BodyTooManyElements,
             RelayError::Cch(phoebis_cch::CchError::Json(0)),
             RelayError::InvalidModel,
             RelayError::LedgerBehind,
