@@ -4391,7 +4391,7 @@ impl Relay {
     /// The relay's own 502 for an upstream response it could not read after the head: `upstream_stalled` when the
     /// upstream went silent past the idle bound, filed `stream_stalled`, `upstream_undecodable` for a coding the
     /// relay cannot read or a payload that does not decode, filed `stream_undecodable`, and `upstream_cut` for a cut
-    /// connection or a body past its bound, filed `stream_cut`.
+    /// connection, a body past its bound or a head whose length lines frame no body, filed `stream_cut`.
     async fn unreadable(
         &self,
         trace: &Trace,
