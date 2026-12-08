@@ -556,9 +556,9 @@ impl Call {
 }
 
 /// The end of a call that went upstream, published once on the bus: with the outcome its answer's stream decides, as
-/// unanswered where no upstream head came, or as `canceled` where it is dropped while armed, as when the caller left.
-/// It arms at the call's send, so a caller that leaves ahead of it leaves no end. A domain check's place rides in it to
-/// the end, and the check's DEBUG line reads the outcome it decides.
+/// unanswered where no upstream head came or the head's length lines frame no body, or as `canceled` where it is
+/// dropped while armed, as when the caller left. It arms at the call's send, so a caller that leaves ahead of it leaves
+/// no end. A domain check's place rides in it to the end, and the check's DEBUG line reads the outcome it decides.
 pub(crate) struct Ending(Option<Open>);
 
 struct Open {
@@ -631,8 +631,8 @@ impl Ending {
         }
     }
 
-    /// The end of a call no upstream head answered, which the 502 answers. It counts armed or not, since the token
-    /// manager's own failure answers that 502 too.
+    /// The end of a call that no upstream head answered or whose head's length lines frame no body, which the 502
+    /// answers. It counts armed or not, since the token manager's own failure answers that 502 too.
     pub(super) fn unanswered(&mut self) {
         if let Some(open) = self.0.take() {
             open.publish(FeatureOutcome::Failed, Some(UPSTREAM_UNREACHABLE.code));

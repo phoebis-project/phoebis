@@ -1085,7 +1085,9 @@ meets none of the four bounds.
 
 The `502` answers each failure ahead of the upstream's answer head: no connection within 10 seconds, no answer head
 within 600 seconds, a head the router cannot read, a connection cut before the head, and a token refresh that failed on
-the way. A failure behind the head ends the client's connection, as it ends a model stream.
+the way. It also answers an upstream head with no chunked coding whose `Content-Length` lines disagree or hold a value
+that is no number, since those lines frame no body. A failure behind the head ends the client's connection, as it ends a
+model stream.
 
 A client in a feature setup sends more calls to the two hosts than the table holds, and each of them ends at the router.
 The next five paragraphs say what sessions of Claude Code 2.1.327 on Linux showed, interactive unless a sentence says
@@ -1170,7 +1172,7 @@ and also where the forward failed. The rows stand in the ledger's table `feature
 | `account_id` | the account whose sign-in the call carried |
 | `method` | the client's method |
 | `path` | the path without its query |
-| `status` | the status that went back, and none where no upstream head arrived |
+| `status` | the status that went back, and none where no upstream head arrived or its `Content-Length` lines framed no body |
 | `outcome` | `canceled`, `failed` or `forwarded` |
 | `error_code` | `upstream_unreachable` where the `502` answered, and none otherwise |
 | `duration_ms` | the time from the call's arrival to the answer's end |
