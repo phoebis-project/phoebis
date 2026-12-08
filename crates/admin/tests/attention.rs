@@ -660,8 +660,8 @@ async fn hold_every_reader(db: &Arc<LedgerDb>) -> (Vec<std::sync::mpsc::Sender<(
         tokio::time::timeout(Duration::from_secs(1), takes.recv())
             .await
             .expect(
-                "a hold took no reader within a second, likely on the in-memory harness, whose one connection \
-                 serves one read at a time",
+                "a hold took no reader within a second, so another read holds one of the pooled readers of the \
+                 ledger that the harness opens on a file",
             )
             .unwrap();
     }
