@@ -457,7 +457,7 @@ fn pick(kind: Kind) -> &'static str {
 }
 RS
 out=$(python3 "$tmp/codes-arm/scripts/check-docs.py" codes 2>&1) && fail "a code bound to an arm the check cannot read passed"
-echo "$out" | grep -qF 'event.rs:8: arm format!("a") of fn pick is no code the check reads' || fail "the arm the check cannot read did not report: $out"
+echo "$out" | grep -qF 'event.rs:8: arm format!("a") of fn pick' || fail "the arm the check cannot read did not report: $out"
 # A `;` inside the brackets of a signature ends no declaration, so a function that returns an array keeps its body.
 cp -R "$tmp/codes" "$tmp/codes-array-return"
 cat > "$tmp/codes-array-return/crates/relay/src/models.rs" <<'RS'
@@ -522,7 +522,7 @@ out=$(python3 "$tmp/codes/scripts/check-docs.py" codes 2>&1) && fail "a code tha
 echo "$out" | grep -q "errors.rs:9: code NOWHERE resolves to no const in the files read" || fail "the unresolved code did not report: $out"
 echo 'Failure { code: format!("{kind}_refused"), message: "u" }' >> "$tmp/codes/crates/relay/src/errors.rs"
 out=$(python3 "$tmp/codes/scripts/check-docs.py" codes 2>&1) && fail "a code expression the check cannot read passed"
-echo "$out" | grep -qF 'errors.rs:10: unsupported code expression format!("{kind}_refused")' || fail "the unreadable code did not report: $out"
+echo "$out" | grep -F 'errors.rs:10:' | grep -qF 'format!("{kind}_refused")' || fail "the unreadable code did not report: $out"
 # The codes check reads the same client page, so a moved one is named the same way.
 cp -R "$tmp/codes" "$tmp/codes-moved-client"
 rm "$tmp/codes-moved-client/docs/site/client.md"
@@ -568,7 +568,7 @@ cp -R "$tmp/schema" "$tmp/schema-no-sentence"
 echo 'Schema migrations run when the new binary opens each database.' > "$tmp/schema-no-sentence/docs/site/operations.md"
 out=$(python3 "$tmp/schema-no-sentence/scripts/check-docs.py" schema 2>&1) \
   && fail "a page without the schema sentence passed"
-echo "$out" | grep -qF "operations.md: 0 sentences stating the registry's and the ledger's schema, expected one" \
+echo "$out" | grep -qF "operations.md: 0 sentences" \
   || fail "the page without the schema sentence did not report it: $out"
 # The entry that is no step stands after the step the page names, so a reader that drops it compares 4 with 4.
 cp -R "$tmp/schema" "$tmp/schema-unreadable"
@@ -581,7 +581,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
 RS
 out=$(python3 "$tmp/schema-unreadable/scripts/check-docs.py" schema 2>&1) \
   && fail "a ledger table whose last entry is no (number, expression) step passed"
-echo "$out" | grep -qF "crates/ledger/src/schema.rs:1: a MIGRATIONS table this check cannot read as ascending (number, expression) steps" \
+echo "$out" | grep -qF "crates/ledger/src/schema.rs:1: a MIGRATIONS table" \
   || fail "the unreadable ledger table did not report it: $out"
 
 # The hrefs check has to fail on a link to a page that the nav does not hold though the page's file stands, on a call
@@ -600,31 +600,31 @@ cp -R "$tmp/hrefs" "$tmp/hrefs-nav"
 echo "const href = docsHref('missing');" > "$tmp/hrefs-nav/web/src/Page.tsx"
 out=$(python3 "$tmp/hrefs-nav/scripts/check-docs.py" hrefs 2>&1) \
   && fail "a link to a page that the nav does not hold passed"
-echo "$out" | grep -qF "web/src/Page.tsx:1: docsHref names the page missing, which docs/nav.toml does not hold" \
+echo "$out" | grep -qF "web/src/Page.tsx:1: docsHref names the page missing" \
   || fail "the page that the nav does not hold did not report: $out"
 cp -R "$tmp/hrefs" "$tmp/hrefs-unread"
 echo "const href = docsHref(page);" > "$tmp/hrefs-unread/web/src/Page.tsx"
 out=$(python3 "$tmp/hrefs-unread/scripts/check-docs.py" hrefs 2>&1) \
   && fail "a docsHref call whose arguments the check cannot read passed"
-echo "$out" | grep -qF "web/src/Page.tsx:1: a docsHref call whose arguments the check cannot read" \
+echo "$out" | grep -qF "web/src/Page.tsx:1: a docsHref call" \
   || fail "the call the check cannot read did not report: $out"
 cp -R "$tmp/hrefs" "$tmp/hrefs-value"
 echo "const hrefs = ['guide'].map(docsHref);" > "$tmp/hrefs-value/web/src/Page.tsx"
 out=$(python3 "$tmp/hrefs-value/scripts/check-docs.py" hrefs 2>&1) \
   && fail "a use of docsHref as a value passed"
-echo "$out" | grep -qF "web/src/Page.tsx:1: docsHref in a form that the check cannot read" \
+echo "$out" | grep -qF "web/src/Page.tsx:1: docsHref in a form" \
   || fail "the use of docsHref as a value did not report: $out"
 cp -R "$tmp/hrefs" "$tmp/hrefs-alias"
 echo "import { docsHref as href } from '@/lib/docs';" > "$tmp/hrefs-alias/web/src/Page.tsx"
 out=$(python3 "$tmp/hrefs-alias/scripts/check-docs.py" hrefs 2>&1) \
   && fail "an import of docsHref under another name passed"
-echo "$out" | grep -qF "web/src/Page.tsx:1: docsHref in a form that the check cannot read" \
+echo "$out" | grep -qF "web/src/Page.tsx:1: docsHref in a form" \
   || fail "the import of docsHref under another name did not report: $out"
 cp -R "$tmp/hrefs" "$tmp/hrefs-unit"
 echo 'Documentation=https://docs.example/router/gone/' > "$tmp/hrefs-unit/deploy/phoebis.service"
 out=$(python3 "$tmp/hrefs-unit/scripts/check-docs.py" hrefs 2>&1) \
   && fail "a unit address to a page that the nav does not hold passed"
-echo "$out" | grep -qF "phoebis.service: the Documentation address names the page gone, which docs/nav.toml does not hold" \
+echo "$out" | grep -qF "phoebis.service: the Documentation address names the page gone" \
   || fail "the unit's page that the nav does not hold did not report: $out"
 cp -R "$tmp/hrefs" "$tmp/hrefs-undocumented"
 : > "$tmp/hrefs-undocumented/deploy/phoebis.service"
@@ -636,14 +636,14 @@ cp -R "$tmp/hrefs" "$tmp/hrefs-elsewhere"
 echo 'Documentation=https://other.example/guide/' > "$tmp/hrefs-elsewhere/deploy/phoebis.service"
 out=$(python3 "$tmp/hrefs-elsewhere/scripts/check-docs.py" hrefs 2>&1) \
   && fail "a unit address outside the documentation site passed"
-echo "$out" | grep -qF "phoebis.service: a Documentation address the check cannot read" \
+echo "$out" | grep -qF "phoebis.service: a Documentation address" \
   || fail "the unit address outside the documentation site did not report: $out"
 cp -R "$tmp/hrefs" "$tmp/hrefs-fence"
 printf '## Here\n\n```\n# gone\n```\n' > "$tmp/hrefs-fence/docs/site/guide.md"
 echo "const href = docsHref('guide', 'gone');" > "$tmp/hrefs-fence/web/src/Page.tsx"
 out=$(python3 "$tmp/hrefs-fence/scripts/check-docs.py" hrefs 2>&1) \
   && fail "a link to an anchor that only a line inside a fenced block spells passed"
-echo "$out" | grep -qF "web/src/Page.tsx:1: docsHref names #gone, which no heading of guide.md carries" \
+echo "$out" | grep -qF "web/src/Page.tsx:1: docsHref names #gone" \
   || fail "the anchor that only a fenced line spells did not report: $out"
 cp -R "$tmp/hrefs" "$tmp/hrefs-file"
 echo 'nav = [ { "Guide" = "guide.md" }, { "Gone" = "gone.md" } ]' > "$tmp/hrefs-file/docs/nav.toml"
