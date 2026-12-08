@@ -374,8 +374,8 @@ impl Held {
     /// back to the pool where the body ended with no byte behind it and the head lets it be kept. A pooled head whose
     /// length lines frame no body hands `ending` back with the error and drops its connection. The control client
     /// refused such a head ahead of its answer.
-    // The error goes once per call to `forward`, which moves the guard on to publish the end, so boxing it would buy an
-    // allocation and nothing else.
+    // The error goes once per call to `forward` or `upload`, each of which moves the guard on to publish the end, so
+    // boxing it would buy an allocation and nothing else.
     #[allow(clippy::result_large_err)]
     fn streamed(
         self,
