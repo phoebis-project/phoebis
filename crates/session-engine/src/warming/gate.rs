@@ -801,10 +801,16 @@ revisions:
         agent
     }
 
-    /// The gate's answer at `now` for `agent` of an attended session holding a standard recipe on `o`, handed the
-    /// instant that `probes_until` reads for it under an idle window of 30 minutes, a parked limit of 2 hours and a
-    /// horizon of 1 hour, in a pool under `never` whose `o` reads its 7-day window spent until `reset`.
+    /// `gate_parked_in` for `agent` of an attended session.
     fn gate_parked(agent: &Agent, reset: i64, now: i64) -> Result<Holder, Gate> {
+        gate_parked_in(agent, true, reset, now)
+    }
+
+    /// The gate's answer at `now` for `agent` of a session that `attended` says is attended or not, holding a standard
+    /// recipe on `o`, handed the instant that `probes_until` reads for it under an idle window of 30 minutes, a parked
+    /// limit of 2 hours and a horizon of 1 hour, in a pool under `never` whose `o` reads its 7-day window spent until
+    /// `reset`.
+    fn gate_parked_in(agent: &Agent, attended: bool, reset: i64, now: i64) -> Result<Holder, Gate> {
         let ceilings = Ceilings {
             idle_ms: 30 * MINUTE,
             parked_ms: 2 * HOUR,
@@ -812,7 +818,7 @@ revisions:
             break_even_ms: 2 * HOUR,
             idle_share: 0.0,
         };
-        let idle_end = idle_ends_at(agent, true, None, &ceilings, now);
+        let idle_end = idle_ends_at(agent, attended, None, &ceilings, now);
         let view = spent_on(
             pool_view_under(false, OveragePolicy::Never),
             "o",
@@ -823,7 +829,7 @@ revisions:
             &view,
             agent,
             &mut holding(Some(holder("o", 1))),
-            probes_until(agent, true, idle_end, &ceilings, now),
+            probes_until(agent, attended, idle_end, &ceilings, now),
             now,
         )
     }
@@ -855,6 +861,22 @@ revisions:
             gate_parked(&main, ACTIVE + 40 * MINUTE, now),
             Ok(holder("o", 1)),
             "the idle window ends at 30 minutes and the wake comes at 50, so the probes reach past the reset"
+        );
+    }
+
+    /// Nothing reports the parks of a session that is not attended, so its idle end alone bounds the probes, and a
+    /// reset between that end and the wake holds.
+    #[test]
+    fn main_of_a_session_that_is_not_attended_is_held_by_a_spent_window_that_resets_between_its_idle_end_and_its_wake(
+    ) {
+        let now = ACTIVE + 10 * MINUTE;
+        let main = parked(
+            "main",
+            Park::new(ParkKind::Scheduled, None, Some(ACTIVE + 50 * MINUTE)),
+        );
+        assert_eq!(
+            gate_parked_in(&main, false, ACTIVE + 40 * MINUTE, now),
+            Err(Gate::Hold(Reason::Spent))
         );
     }
 
