@@ -1299,18 +1299,40 @@ mod tests {
             .collect()
     }
 
+    /// Fails unless `source`, as serde writes it, is valid under the schema of the mirror `T` inside the served
+    /// document's components.
+    fn assert_fits_mirror<T: PartialSchema>(source: &impl serde::Serialize) {
+        let document = serde_json::to_value(crate::routes::parts().1).unwrap();
+        let root = serde_json::json!({
+            "components": document["components"],
+            "$defs": { "mirror": T::schema() },
+            "$ref": "#/$defs/mirror",
+        });
+        let validator = jsonschema::validator_for(&root).expect("the mirror's schema compiles");
+        let value = serde_json::to_value(source).unwrap();
+        let errors: Vec<String> = validator
+            .iter_errors(&value)
+            .map(|e| format!("at {:?}: {e}", e.instance_path().as_str()))
+            .collect();
+        assert!(
+            errors.is_empty(),
+            "{value} does not fit its mirror: {errors:?}"
+        );
+    }
+
     #[test]
-    fn a_model_ttl_with_every_field_set_round_trips_through_its_mirror() {
+    fn a_model_ttl_with_every_field_set_names_and_types_its_members_as_its_mirror_does() {
         let source = ModelTtl {
             main: CacheTtl::OneHour,
             model: "claude-opus-4-6".to_string(),
             subagent: CacheTtl::FiveMinutes,
         };
         assert_eq!(members(&source), properties::<ModelTtlView>());
+        assert_fits_mirror::<ModelTtlView>(&source);
     }
 
     #[test]
-    fn an_override_with_both_members_set_round_trips_through_its_mirror() {
+    fn an_override_with_both_members_set_names_and_types_its_members_as_its_mirror_does() {
         let source = Override {
             type_multiplier: Some(every_cell()),
             weight_by_window: Some(IndexMap::from([
@@ -1319,11 +1341,13 @@ mod tests {
             ])),
         };
         assert_eq!(members(&source), properties::<OverrideView>());
+        assert_fits_mirror::<OverrideView>(&source);
     }
 
     #[test]
-    fn a_type_override_with_every_cell_set_round_trips_through_its_mirror() {
+    fn a_type_override_with_every_cell_set_names_and_types_its_members_as_its_mirror_does() {
         assert_eq!(members(&every_cell()), properties::<TypeOverrideView>());
+        assert_fits_mirror::<TypeOverrideView>(&every_cell());
     }
 
     #[test]
