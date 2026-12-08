@@ -782,8 +782,8 @@ async fn a_request_that_carries_the_request_class_header_twice_is_refused_by_the
     up.shutdown().await;
 }
 
-/// The relay reads the instance id from its first line and copies it upstream on no request, so no reader takes
-/// another line than the one the relay reads, and a request that repeats it travels.
+/// The relay reads the instance id from its first line and copies it upstream on no request, so the upstream reads no
+/// line of it, and a request that repeats it travels.
 #[tokio::test]
 async fn a_request_that_carries_the_instance_id_header_twice_passes_the_contract() {
     let up = upstream().await;
