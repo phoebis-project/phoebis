@@ -881,6 +881,21 @@ revisions:
     }
 
     #[test]
+    fn main_inside_its_idle_window_on_a_wake_beyond_the_horizon_is_held_by_a_spent_window_that_resets_past_the_idle_end(
+    ) {
+        let now = ACTIVE + 10 * MINUTE;
+        let main = parked(
+            "main",
+            Park::new(ParkKind::Scheduled, None, Some(ACTIVE + 80 * MINUTE)),
+        );
+        assert_eq!(
+            gate_parked(&main, ACTIVE + 40 * MINUTE, now),
+            Err(Gate::Hold(Reason::Spent)),
+            "the wake 70 minutes ahead lies past the horizon of 1 hour, so the idle end at 30 minutes bounds the probes"
+        );
+    }
+
+    #[test]
     fn a_subagent_on_a_background_park_is_held_by_a_spent_window_that_resets_past_its_parked_limit()
     {
         let now = ACTIVE + 30 * MINUTE;
