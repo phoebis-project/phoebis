@@ -1950,7 +1950,7 @@ mod tests {
     }
 
     /// On disk: `synchronous` on an in-memory registry syncs nothing, so only a file proves the setting.
-    fn on_disk(dir: &tempfile::TempDir) -> Store {
+    pub(crate) fn on_disk(dir: &tempfile::TempDir) -> Store {
         Store::open(
             &dir.path().join("router.sqlite"),
             &StorageKey::generate(),
@@ -1970,7 +1970,7 @@ mod tests {
 
     /// The level inside a commit, read from the connection that the commit hands its closure: `pragma` takes the
     /// connection's lock, which the commit holds.
-    fn synchronous_on(conn: &Connection) -> Result<i64, StoreError> {
+    pub(crate) fn synchronous_on(conn: &Connection) -> Result<i64, StoreError> {
         Ok(conn.pragma_query_value(None, "synchronous", |row| row.get(0))?)
     }
 

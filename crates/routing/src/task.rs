@@ -4050,12 +4050,10 @@ impl Task {
                 let pin_key = request.pin_key();
                 // Read ahead of the clear below, which leaves the row unmarked for the selection. A request held once
                 // finds the row cleared by its first pass, so the fact rides on the hold.
-                request.pin_ended = self.state.pin(&pin_key).is_some_and(|row| row.ended)
+                let row = self.state.pin(&pin_key);
+                request.pin_ended = row.is_some_and(|row| row.ended)
                     || request.holds.iter().any(|hold| hold.pin_ended);
-                request.keepalive_stopped = self
-                    .state
-                    .pin(&pin_key)
-                    .is_some_and(|row| row.keepalive_stopped)
+                request.keepalive_stopped = row.is_some_and(|row| row.keepalive_stopped)
                     || request.holds.iter().any(|hold| hold.keepalive_stopped);
                 // The agent's own request is its return, cleared ahead of the round it may run so that round walks the
                 // pin. A probe replays a request and a classifier call judges a turn, the ended one among them, so

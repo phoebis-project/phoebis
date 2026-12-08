@@ -24,7 +24,7 @@ pub(crate) struct Applied {
     pub ack: Ack,
     pub asks_save: bool,
     pub registered: bool,
-    /// The agents that the report released beside the one a `state` report names: each agent of an ended session, and
+    /// The agents that the report released: the one a `state` report releases, each agent of an ended session, and
     /// each agent of a record that a start replaced. The handler tells the router of each once the lock is released.
     pub released: Vec<String>,
 }
@@ -42,14 +42,6 @@ impl Engine {
         // The pool an idle window a report opens counts under, read as the tick reads it.
         let snapshot = self.parts.router.snapshot();
         let session_id = report.session_id.clone();
-        let released = match &report.event {
-            Reported::State {
-                agent_id,
-                state: AgentState::Released,
-                ..
-            } => Some(agent_id.clone()),
-            _ => None,
-        };
         let acked = {
             let mut inner = self.lock();
             if inner.closed {
@@ -61,10 +53,7 @@ impl Engine {
         };
         // Told after the lock, which the router's mailbox must never hold up. A full mailbox drops the end, and the
         // pin reads live until its next request or its idle expiry.
-        let ends = acked
-            .iter()
-            .flat_map(|applied| released.iter().chain(&applied.released));
-        for agent_id in ends {
+        for agent_id in acked.iter().flat_map(|applied| &applied.released) {
             let ended = Report::AgentEnded {
                 key_id: key_id.to_string(),
                 session_id: session_id.clone(),
@@ -120,6 +109,7 @@ impl Inner {
         let renews_lease = report.event == Reported::Heartbeat;
         let mut filed_facts = false;
         let mut registered = false;
+        let mut released = Vec::new();
         match &report.event {
             Reported::SessionStart {
                 cache_warming,
@@ -278,6 +268,7 @@ impl Inner {
                             )
                         });
                         self.release_record(&key, &agent_id, now, snapshot);
+                        released.push(agent_id.clone());
                     }
                     AgentState::Unknown => {
                         self.warm(|w, s| w.discard(s, &key, &agent_id, Reason::AgentUnknown, None));
@@ -308,7 +299,7 @@ impl Inner {
             ack: self.sessions.acknowledge(&key, report.event.agent_id()),
             asks_save: filed_facts,
             registered,
-            released: Vec::new(),
+            released,
         })
     }
 

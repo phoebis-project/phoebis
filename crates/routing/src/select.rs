@@ -1295,7 +1295,7 @@ pub(crate) fn rewrite_write(
         // A failover's landing is a move, and so is a placement that replaces a live pin released off its account or
         // left behind by its pool, so each rewrites only what its destination does not hold. A fresh session's and a
         // returning agent's placement keep their whole body, since a discount there would move where new sessions land.
-        Figures::FailedOver(_) | Figures::Replaced(..) => (
+        Figures::FailedOver(_) | Figures::Replaced(_) | Figures::LeftBehind(_) => (
             body.saturating_sub(held_prefix(
                 ctx,
                 request,
@@ -1356,9 +1356,9 @@ pub(crate) fn pin_figures<'a>(
             .map(|rate| burn_decayed(rate, p.burn_at, now, average_ms))
     };
     let regime = match figures {
-        Figures::Pin(pin) | Figures::Replaced(Some(pin), _) => pin.entrypoint.as_deref(),
+        Figures::Pin(pin) | Figures::Replaced(pin) => pin.entrypoint.as_deref(),
         Figures::FailedOver(failed_over) => failed_over.row.entrypoint.as_deref(),
-        Figures::Fresh(_) | Figures::Replaced(None, _) | Figures::Lapsed(..) => {
+        Figures::Fresh(_) | Figures::LeftBehind(_) | Figures::Lapsed(..) => {
             request.entrypoint.as_deref()
         }
     };
@@ -1383,7 +1383,7 @@ pub(crate) fn pin_figures<'a>(
         // the source's speed, which the pin runs at there until the destination's own factor says otherwise. A live pin
         // that a placement replaces is the session's own, so it brings that burn with it as a moving pin does.
         let rate = match figures {
-            Figures::Pin(pin) | Figures::Replaced(Some(pin), _) => priced(window, regime, pin)
+            Figures::Pin(pin) | Figures::Replaced(pin) => priced(window, regime, pin)
                 .map(|rate| rate / ctx.state.slow_down_speed(pool, &pin.account_id, now)),
             // A failover's landing knows the session's own burn, and its rewrite above is the body less the static
             // prefix that the destination holds live.
@@ -1405,7 +1405,7 @@ pub(crate) fn pin_figures<'a>(
             // the new session under the request's regime, which its pin carries and its booking names, so every warm
             // pin's tokens price under that regime and not their own.
             Figures::Fresh(warm_pins)
-            | Figures::Replaced(None, warm_pins)
+            | Figures::LeftBehind(warm_pins)
             | Figures::Lapsed(_, warm_pins) => median(
                 warm_pins
                     .iter()
@@ -1435,11 +1435,13 @@ pub(crate) enum Figures<'a> {
     /// A fresh session's: the body and the median burn of the pool's warm pins, which `fresh_prior` collects once per
     /// walk since every candidate of the walk reads the same set.
     Fresh(&'a [PinRow]),
-    /// A placement that replaces a live pin released off its account or left behind by its pool: the body less the
-    /// static prefix that the destination holds warm, as a failover's landing. The burn is the live pin's own where the
-    /// pool still lists its account, the first member, priced as `Pin` prices it, and the median burn of the pool's warm
-    /// pins for a row that its pool left behind.
-    Replaced(Option<&'a PinRow>, &'a [PinRow]),
+    /// A placement that replaces a live pin released off an account that the pool still lists: the body less the
+    /// static prefix that the destination holds warm, as a failover's landing, and the live pin's own burn, priced as
+    /// `Pin` prices it.
+    Replaced(&'a PinRow),
+    /// A placement that replaces a row that its pool left behind: the body less the static prefix that the destination
+    /// holds warm, as a failover's landing, and the median burn of the pool's warm pins.
+    LeftBehind(&'a [PinRow]),
     /// A lapsed agent's return: the body as its rewrite, and the burn its record kept, with no decay, over the record's
     /// speed. A record whose burn members are all zero kept none, and the median of the pool's warm pins, the second
     /// member, stands in for it.
@@ -2837,34 +2839,37 @@ fn run(
     // The partition keeps the read of each candidate that fits, which breaks the strategy's tie for a failed-over
     // request.
     let mut ladder = None;
-    // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a pin.
-    // A move and a failover's landing price their own row, and so does a placement over a live pin on an account that
-    // the pool still lists, so only a returning agent, a fresh session and a placement over a row that its pool left
-    // behind read it.
-    let prior = match (&moving, &request.failed_over) {
-        (None, None) => fresh_prior(state, snapshot, pool, request.now),
-        _ => Vec::new(),
-    };
     // A token count touches no cache, so it creates no pin: a pin it left on an account at its cap would carry the
     // agent's next message past the cap, since a renewal never reads it. A request that follows a bound row, live or
     // idle past the TTL, or a bound record creates none either, so the row or the record stays for the session's next
     // turn that references the state.
     let creates = !request.count && !follows_bound;
-    // The request's own figures, which the fit, rung 4's gate and the booking read alike. A failover's landing keeps
-    // the row its source lost, whatever record the agent left. A placement that writes the session's pin over a row
-    // that was released off its account or left behind by its pool moves the session as a failover's landing does. The
-    // first of the two is the live pin of an account that the pool still lists, whose burn is the session's own, and a
-    // row whose account left the pool was handed on to `expired` above. A row idle past the TTL expired, so its
-    // placement reads the agent's record in the arm ahead, or a fresh session's figures once its last use lies past
-    // `LAPSED_AGENT_MS`, and a request that creates no pin replaces no row and keeps a fresh session's figures.
+    // A placement that writes the session's pin over a row that was released off its account or left behind by its
+    // pool moves the session as a failover's landing does. The first of the two is the live pin of an account that the
+    // pool still lists, whose burn is the session's own, and a row whose account left the pool was handed on to
+    // `expired` above. A row idle past the TTL expired, so its placement reads the agent's record in the arm ahead, or
+    // a fresh session's figures once its last use lies past `LAPSED_AGENT_MS`, and a request that creates no pin
+    // replaces no row and keeps a fresh session's figures.
     let replaces_row = creates && (pin.is_some() || expired.is_some());
+    // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a pin.
+    // A move and a failover's landing price their own row, and so does a placement over a live pin on an account that
+    // the pool still lists, so only a returning agent, a fresh session and a placement over a row that its pool left
+    // behind read it.
+    let prior = match (&moving, &request.failed_over, &lapsed) {
+        (None, None, None) if replaces_row && pin.is_some() => Vec::new(),
+        (None, None, _) => fresh_prior(state, snapshot, pool, request.now),
+        _ => Vec::new(),
+    };
+    // The request's own figures, which the fit, rung 4's gate and the booking read alike. A failover's landing keeps
+    // the row its source lost, whatever record the agent left.
     let figures = match (&moving, &request.failed_over, &lapsed) {
         (Some(row), ..) => Figures::Pin(row),
         (None, Some(failed_over), _) => Figures::FailedOver(failed_over),
         (None, None, Some((kept, _))) => Figures::Lapsed(kept, &prior),
-        (None, None, None) if replaces_row => {
-            Figures::Replaced(pin.as_ref().map(|(row, _)| row), &prior)
-        }
+        (None, None, None) if replaces_row => match &pin {
+            Some((row, _)) => Figures::Replaced(row),
+            None => Figures::LeftBehind(&prior),
+        },
         (None, None, None) => Figures::Fresh(&prior),
     };
     let ctx = ReadContext::new(state, snapshot, &affinity);
@@ -8492,19 +8497,25 @@ fn narrow<'a>(
 }
 
 /// Whether `account_id` may take a fresh placement: it is among the candidates placement chooses among
-/// (`allowed`, the selection set before step 6's own partitions) and `draws_allowance` passes it for a request
-/// judged in `window` and sent `fast` or not.
+/// (`allowed`, the selection set before step 6's own partitions) and `draws_allowance` passes it for `request`
+/// judged in `window`.
 fn admits(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     allowed: &[&Candidate],
     window: &str,
     account_id: &str,
-    fast: bool,
-    now: i64,
+    request: &SelectRequest,
 ) -> bool {
     candidate_in(allowed, account_id).is_some()
-        && draws_allowance(state, snapshot, account_id, window, fast, now)
+        && draws_allowance(
+            state,
+            snapshot,
+            account_id,
+            window,
+            request.fast,
+            request.now,
+        )
 }
 
 /// The candidate of `set` for `account_id`, `None` for an account the set does not hold.
@@ -8818,8 +8829,7 @@ fn placement_of<'a>(
             allowed,
             window,
             &pin.account_id,
-            request.fast,
-            now,
+            request,
         ) {
             Some("not_admitted")
         } else {
@@ -8980,15 +8990,7 @@ fn any_agent_pin<'a>(
         .session_pins(&request.key_id, session_id, &request.canonical_model)
         .find(|p| {
             request.now - p.last_used_at <= idle_ms
-                && admits(
-                    state,
-                    snapshot,
-                    allowed,
-                    window,
-                    &p.account_id,
-                    request.fast,
-                    request.now,
-                )
+                && admits(state, snapshot, allowed, window, &p.account_id, request)
         })?
         .account_id
         .clone();
@@ -9022,15 +9024,7 @@ fn subagent_cohort<'a>(
             .deepest(&request.canonical_model, &request.static_boundaries, |e| {
                 e.prefix_tokens > 0
                     && entry_refusal(ctx.snapshot, request, e, &|id| {
-                        admits(
-                            ctx.state,
-                            ctx.snapshot,
-                            allowed,
-                            window,
-                            id,
-                            request.fast,
-                            request.now,
-                        )
+                        admits(ctx.state, ctx.snapshot, allowed, window, id, request)
                     })
                     .is_none()
             })?;

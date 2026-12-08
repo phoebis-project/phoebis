@@ -5747,9 +5747,9 @@ impl BurnSums {
 /// `BurnSums::add_tiers` reads them, so a bucket with tokens and no plan row reads 0 on every tier and only an idle
 /// bucket reads `None` on every one. A bucket holding a row the table cannot price answers `None` on that window and
 /// in each entry that row latched, whichever row came first, and a row with no token has nothing to price and leaves
-/// every figure as the other rows set it. The shares are `price_request`'s, and the dollars are `price_request`'s and
-/// `search_fee` of `searches`. A session's totals price through `price_request` and `search_fee` too, and its burn
-/// passes each attempt's searches, so a session's spend and its burn series both count the fee and price one way.
+/// every figure as the other rows set it. The shares and the dollars are `price_request`'s, its dollars with the fee
+/// of `searches`. A session's totals price through `price_request` too, and its burn passes each attempt's searches,
+/// so a session's spend and its burn series both count the fee and price one way.
 pub(crate) fn price_usage(
     point: &mut BurnSums,
     prices: &PriceRevisions,
@@ -5763,10 +5763,9 @@ pub(crate) fn price_usage(
         tier: key.tier.filter(|_| shares),
         ..key
     };
-    let Some(price) = price_request(prices, tables, key, usage) else {
+    let Some(price) = price_request(prices, tables, key, usage, searches) else {
         return;
     };
-    let usd = price.usd + search_fee(prices, &key, searches);
     // A window the price leaves out keeps what the bucket's other rows set.
     let shares = price.shares.unwrap_or_default();
     let windows = [
@@ -5777,9 +5776,9 @@ pub(crate) fn price_usage(
     .into_iter()
     .filter_map(|(window, latch)| Some((*shares.get(window?)?, latch)));
     if price.funding == Funding::Plan {
-        point.plan_usd += usd;
+        point.plan_usd += price.usd;
     } else {
-        point.usd += usd;
+        point.usd += price.usd;
     }
     windows.for_each(|(share, latch)| latch.add(share));
     point.add_tiers(tables, &key, usage);
@@ -5791,7 +5790,10 @@ pub(crate) fn price_usage(
 /// The fee of `searches` web searches on a row priced at `key`: the `web_search` cell of the revision in force at the
 /// key's instant. Each other reader leaves a row of a model that the revision lacks unpriced, so such a row's searches
 /// add no fee either.
-pub(crate) fn search_fee(prices: &PriceRevisions, key: &RowKey<'_>, searches: u64) -> f64 {
+fn search_fee(prices: &PriceRevisions, key: &RowKey<'_>, searches: u64) -> f64 {
+    if searches == 0 {
+        return 0.0;
+    }
     let table = prices.in_force(key.at);
     if table.price(key.model).is_some() {
         table.web_search_fee(searches)
@@ -5805,9 +5807,8 @@ pub(crate) fn search_fee(prices: &PriceRevisions, key: &RowKey<'_>, searches: u6
 #[derive(Debug)]
 pub struct RequestPrice {
     pub funding: Funding,
-    /// The serving attempt's list dollars through `price_usd`, zero for a client classifier call the plan paid. The
-    /// price that `price_counts` builds for a session's sums row also holds the fee of the row's web searches, which
-    /// the readers in `session_totals` file with the token dollars.
+    /// The serving attempt's list dollars through `price_usd`, zero for a client classifier call the plan paid, with
+    /// `search_fee` of its web searches on them.
     pub usd: f64,
     /// A plan row's Pro-week figure, `None` where the cost model prices nothing for it, and `Some(0.0)` on a billed
     /// row.
@@ -5819,12 +5820,14 @@ pub struct RequestPrice {
     pub shares: Option<WindowShares>,
 }
 
-/// `None` for a usage with no token, which prices nothing, as `price_usage` returns early for it.
+/// `None` for a usage with no token, which prices nothing, its web searches included, as `price_usage` returns early
+/// for it.
 pub(crate) fn price_request(
     prices: &PriceRevisions,
     tables: &PlanTables,
     key: RowKey<'_>,
     usage: PinUsage,
+    searches: u64,
 ) -> Option<RequestPrice> {
     // A failed request books a row with no token, and the cost model refuses a model it has no weight for before it
     // reads the usage: such a row would null a priced hour for a charge of nothing.
@@ -5847,7 +5850,7 @@ pub(crate) fn price_request(
     };
     Some(RequestPrice {
         funding: key.funding,
-        usd: priced.usd.as_ref().map_or(0.0, CostSplit::total),
+        usd: priced.usd.as_ref().map_or(0.0, CostSplit::total) + search_fee(prices, &key, searches),
         equivalent,
         shares,
     })
@@ -6244,7 +6247,8 @@ fn top_sessions_by_tokens(
 pub(crate) const PRICED_ATTEMPT_COLUMNS: &str =
     "COALESCE(a.finished_at, r.finished_at, a.started_at) AS completed, r.canonical_model, \
      a.input_tokens, a.cache_read_tokens, a.cache_write_5m_tokens, a.cache_write_1h_tokens, a.output_tokens, \
-     r.received_at, a.speed, a.account_kind, a.overage_in_use, a.tier, r.client, r.classifier, a.usage_based";
+     r.received_at, a.speed, a.account_kind, a.overage_in_use, a.tier, r.client, r.classifier, a.usage_based, \
+     a.web_search_requests";
 
 /// One attempt's facts toward the share and the dollars it is priced at, read off its attempt and request rows.
 #[derive(Debug)]
@@ -6270,6 +6274,8 @@ pub(crate) struct PricedAttempt {
     client: Option<String>,
     /// `requests.classifier`, `None` for a request the marker did not hold and on a row from before the column.
     classifier: Option<String>,
+    /// `attempts.web_search_requests`.
+    searches: u64,
 }
 
 impl PricedAttempt {
@@ -6286,25 +6292,23 @@ impl PricedAttempt {
     const CLIENT: usize = 12;
     const CLASSIFIER: usize = 13;
     const USAGE_BASED: usize = 14;
+    const SEARCHES: usize = 15;
 
-    /// The attempt from `PRICED_ATTEMPT_COLUMNS` read from column `first` on, a missing or negative token count read
-    /// as zero.
+    /// The attempt from `PRICED_ATTEMPT_COLUMNS` read from column `first` on, a missing or negative count read as
+    /// zero.
     pub(crate) fn read(row: &Row, first: usize) -> rusqlite::Result<PricedAttempt> {
-        let tokens = |i: usize| -> rusqlite::Result<u64> {
-            Ok(row
-                .get::<_, Option<i64>>(first + Self::TOKENS + i)?
-                .unwrap_or(0)
-                .max(0) as u64)
+        let count = |at: usize| -> rusqlite::Result<u64> {
+            Ok(row.get::<_, Option<i64>>(first + at)?.unwrap_or(0).max(0) as u64)
         };
         Ok(PricedAttempt {
             completed_at: row.get(first + Self::COMPLETED)?,
             canonical_model: row.get(first + Self::MODEL)?,
             usage: PinUsage {
-                input: tokens(0)?,
-                cache_read: tokens(1)?,
-                write_5m: tokens(2)?,
-                write_1h: tokens(3)?,
-                output: tokens(4)?,
+                input: count(Self::TOKENS)?,
+                cache_read: count(Self::TOKENS + 1)?,
+                write_5m: count(Self::TOKENS + 2)?,
+                write_1h: count(Self::TOKENS + 3)?,
+                output: count(Self::TOKENS + 4)?,
             },
             received_at: row.get(first + Self::RECEIVED_AT)?,
             speed: row.get(first + Self::SPEED)?,
@@ -6314,6 +6318,7 @@ impl PricedAttempt {
             client: row.get(first + Self::CLIENT)?,
             classifier: row.get(first + Self::CLASSIFIER)?,
             usage_based: row.get(first + Self::USAGE_BASED)?,
+            searches: count(Self::SEARCHES)?,
         })
     }
 
@@ -6352,8 +6357,6 @@ struct SessionAttempt {
     /// Milliseconds, `attempts.started_at`: the bucket the attempt lands in.
     at: i64,
     priced: PricedAttempt,
-    /// `attempts.web_search_requests`, a missing count read as 0.
-    web_search_requests: u64,
     /// The advisor turns of the attempt's answer, whose counts stand beside the attempt's own.
     iterations: Vec<IterationRecord>,
 }
@@ -6384,8 +6387,7 @@ fn session_attempts_statement(
     session_scope(keys, pools, &mut bind, &mut clauses);
     let scoped: String = clauses.iter().map(|c| format!(" AND {c}")).collect();
     let sql = format!(
-        "SELECT r.session_id, a.account_id, a.started_at, a.request_id, a.attempt, a.web_search_requests, \
-         {PRICED_ATTEMPT_COLUMNS} \
+        "SELECT r.session_id, a.account_id, a.started_at, a.request_id, a.attempt, {PRICED_ATTEMPT_COLUMNS} \
          FROM attempts a JOIN requests r INDEXED BY requests_session ON r.id = a.request_id \
          WHERE r.session_id IN ({placeholders}) AND a.started_at >= ? AND a.started_at < ? \
          AND r.received_at >= ? AND r.received_at < ?{scoped}"
@@ -6413,10 +6415,7 @@ fn read_session_attempts(
                     session_id: row.get(0)?,
                     account_id: row.get(1)?,
                     at: row.get(2)?,
-                    priced: PricedAttempt::read(row, 6)?,
-                    web_search_requests: row
-                        .get::<_, Option<i64>>(5)?
-                        .map_or(0, |n| n.max(0) as u64),
+                    priced: PricedAttempt::read(row, 5)?,
                     iterations: Vec::new(),
                 },
                 (row.get::<_, String>(3)?, row.get::<_, u32>(4)?),
@@ -6448,7 +6447,7 @@ pub use phoebis_store::SessionRowKey as SessionSpendKey;
 const SESSION_SPEND_COLUMNS: &str =
     "r.session_id, r.key_id, r.key_generation, r.id, r.agent_id, r.agent_type, \
      r.user_agent, r.request_class, a.account_id, r.kind, r.refused, r.requested_speed, \
-     r.presented_retired, r.rotation_at, a.attempt, a.web_search_requests";
+     r.presented_retired, r.rotation_at, a.attempt";
 
 /// The column `PRICED_ATTEMPT_COLUMNS` starts at in the session reads.
 const SESSION_SPEND_PRICED_FROM: usize = column_count(SESSION_SPEND_COLUMNS);
@@ -6615,7 +6614,7 @@ fn session_request_of(row: &Row) -> rusqlite::Result<(SessionRequest, Option<u32
                     output: counts[4].unwrap_or(0),
                 },
                 web_search_requests: row
-                    .get::<_, Option<i64>>(15)?
+                    .get::<_, Option<i64>>(first + PricedAttempt::SEARCHES)?
                     .map_or(0, |n| n.max(0) as u64),
                 // The turns stand in `attempt_iterations`, which `session_requests_of` reads behind the row.
                 iterations: Vec::new(),
@@ -6731,15 +6730,7 @@ pub fn session_burn_series(
             group.plan_funded |= key.funding == Funding::Plan;
             // A session's spend counts the fee of the searches its sums keep, so its burn counts it too: the attempt's
             // own row takes the attempt's searches and each advisor turn none, since the attempt reports them once.
-            price_usage(
-                point,
-                prices,
-                tables,
-                key,
-                usage,
-                a.web_search_requests,
-                shares,
-            );
+            price_usage(point, prices, tables, key, usage, a.priced.searches, shares);
             for turn in &a.iterations {
                 let usage = turn.usage();
                 let turn_key = RowKey {

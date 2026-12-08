@@ -27,10 +27,10 @@ use crate::plan::{funding_of, Funding, PlanTables};
 use crate::price::RowKey;
 use crate::pricing::{PriceRevisions, Speed};
 use crate::query::{
-    add_figures, boundary_instants, clamped_count, price_request, search_fee,
-    session_facts_statement, session_hour_statement, session_requests_of,
-    session_spend_of_statement, session_sums_statement, usage_sum, RequestPrice, SessionSpendKey,
-    SERVING_ATTEMPT_JOIN, SESSION_IDENTITY_CHUNK,
+    add_figures, boundary_instants, clamped_count, price_request, session_facts_statement,
+    session_hour_statement, session_requests_of, session_spend_of_statement,
+    session_sums_statement, usage_sum, RequestPrice, SessionSpendKey, SERVING_ATTEMPT_JOIN,
+    SESSION_IDENTITY_CHUNK,
 };
 use crate::record::{AttemptRecord, IterationRecord, RequestRecord};
 use crate::refold::{
@@ -1722,22 +1722,6 @@ fn band_edge_inside(tables: &PlanTables, received_hour: i64, completed_hour: i64
     peak.covers(completed_hour * 1_000) != peak.covers(last_millisecond(completed_hour))
 }
 
-/// The price of `counts` at `key`: `price_request` of their tokens, with `search_fee` of their web searches on its
-/// dollars, which the price then files under the row's funding as it files the tokens' dollars. Counts with no token
-/// price nothing, their searches included, as `price_usage` prices them.
-fn price_counts(
-    prices: &PriceRevisions,
-    tables: &PlanTables,
-    key: RowKey<'_>,
-    counts: &Counts,
-) -> Option<RequestPrice> {
-    let price = price_request(prices, tables, key, counts.usage)?;
-    Some(RequestPrice {
-        usd: price.usd + search_fee(prices, &key, counts.web_search_requests),
-        ..price
-    })
-}
-
 /// The figures of one session's totals. A row that is no boundary row adds its counts to its targets by account and
 /// price parts, and each sum prices once at the row's receipt hour and completion hour. A receipt hour that holds a
 /// boundary row reads the session's request rows of that hour once, however many boundary rows it holds, and prices
@@ -1778,7 +1762,13 @@ fn priced(
             parts.completed_hour * 1_000,
             now,
         );
-        let price = price_counts(prices, tables, key, counts);
+        let price = price_request(
+            prices,
+            tables,
+            key,
+            counts.usage,
+            counts.web_search_requests,
+        );
         accrued.add(target, counts.requests, price.as_ref());
     }
     for hour in &split {
@@ -1789,11 +1779,12 @@ fn priced(
                     continue;
                 }
                 let parts = PriceParts::of(&sums);
-                let price = price_counts(
+                let price = price_request(
                     prices,
                     tables,
                     parts.key(request.received_at, request.completed_at(), now),
-                    &counts,
+                    counts.usage,
+                    counts.web_search_requests,
                 );
                 for target in targets(&sums, in_day(sums.received_hour)) {
                     if target == Target::Day {

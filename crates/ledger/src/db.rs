@@ -926,6 +926,15 @@ macro_rules! attempt_columns {
     };
 }
 
+/// The landing's insert of one attempt, a mark for each column of `attempt_columns!`.
+static INSERT_ATTEMPT: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "INSERT INTO attempts ({}) VALUES ({})",
+        attempt_columns!(),
+        crate::rollup::numbered_marks(attempt_columns!().split(", ").count())
+    )
+});
+
 /// The `attempt_iterations` columns behind its key's first two, in the order `row_to_iteration` reads them and the
 /// landing's insert binds them, a literal so a constant statement can `concat!` it.
 macro_rules! iteration_columns {
@@ -1033,24 +1042,61 @@ pub(crate) fn insert_request_in(
     tx.prepare_cached("DELETE FROM attempts WHERE request_id = ?1")?
         .execute(params![request.id])?;
     for a in attempts {
-        tx.prepare_cached(concat!(
-            "INSERT INTO attempts (",
-            attempt_columns!(),
-            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52)"
-        ))?
-        .execute(params![
-            a.request_id, a.attempt, a.account_id, a.account_kind, a.pin_epoch.map(|n| n as i64), a.started_at, a.finished_at,
-            a.ttfb_ms, a.ttfc_ms, a.upstream_status.map(i64::from), a.upstream_request_id, a.outcome, a.cooldown_scope, a.cooldown_until,
-            a.input_tokens.map(|n| n as i64), a.output_tokens.map(|n| n as i64), a.cache_read_tokens.map(|n| n as i64),
-            a.cache_write_5m_tokens.map(|n| n as i64), a.cache_write_1h_tokens.map(|n| n as i64), a.service_tier, a.cache_miss_reason,
-            a.client_drift, a.ratelimit_5h_utilization, a.ratelimit_5h_reset, a.ratelimit_7d_utilization, a.ratelimit_7d_reset,
-            a.ratelimit_7d_oi_utilization, a.ratelimit_7d_oi_reset, a.overage_in_use, a.overage_utilization,
-            a.thinking_tokens.map(|n| n as i64), a.web_search_requests.map(|n| n as i64), a.web_fetch_requests.map(|n| n as i64),
-            a.stop_reason, a.stop_sequence, a.served_model, a.speed, a.inference_geo,
-            a.cleared_input_tokens.map(|n| n as i64), a.refusal_category, a.refusal_recommended_model, a.selection,
-            a.upstream_message_id, a.written_at, a.tier, a.usage_based, a.issued_digest,
-            a.input_transformations.as_ref().map(crate::rollup::map_json), a.previous_input_tokens.map(|n| n as i64),
-            a.entry_expired, a.agent_released, a.keepalive_stopped,
+        tx.prepare_cached(&INSERT_ATTEMPT)?.execute(params![
+            a.request_id,
+            a.attempt,
+            a.account_id,
+            a.account_kind,
+            a.pin_epoch.map(|n| n as i64),
+            a.started_at,
+            a.finished_at,
+            a.ttfb_ms,
+            a.ttfc_ms,
+            a.upstream_status.map(i64::from),
+            a.upstream_request_id,
+            a.outcome,
+            a.cooldown_scope,
+            a.cooldown_until,
+            a.input_tokens.map(|n| n as i64),
+            a.output_tokens.map(|n| n as i64),
+            a.cache_read_tokens.map(|n| n as i64),
+            a.cache_write_5m_tokens.map(|n| n as i64),
+            a.cache_write_1h_tokens.map(|n| n as i64),
+            a.service_tier,
+            a.cache_miss_reason,
+            a.client_drift,
+            a.ratelimit_5h_utilization,
+            a.ratelimit_5h_reset,
+            a.ratelimit_7d_utilization,
+            a.ratelimit_7d_reset,
+            a.ratelimit_7d_oi_utilization,
+            a.ratelimit_7d_oi_reset,
+            a.overage_in_use,
+            a.overage_utilization,
+            a.thinking_tokens.map(|n| n as i64),
+            a.web_search_requests.map(|n| n as i64),
+            a.web_fetch_requests.map(|n| n as i64),
+            a.stop_reason,
+            a.stop_sequence,
+            a.served_model,
+            a.speed,
+            a.inference_geo,
+            a.cleared_input_tokens.map(|n| n as i64),
+            a.refusal_category,
+            a.refusal_recommended_model,
+            a.selection,
+            a.upstream_message_id,
+            a.written_at,
+            a.tier,
+            a.usage_based,
+            a.issued_digest,
+            a.input_transformations
+                .as_ref()
+                .map(crate::rollup::map_json),
+            a.previous_input_tokens.map(|n| n as i64),
+            a.entry_expired,
+            a.agent_released,
+            a.keepalive_stopped,
         ])?;
     }
     // A first landing finds no advisor turn to clear, so it pays no statement. The replaced attempts that `previous`
