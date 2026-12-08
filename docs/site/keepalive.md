@@ -513,9 +513,10 @@ each beside its cap, and `expired_between_turns_24h`, the requests of the 24 who
 current hour so far that missed the cache because their entry expired between two turns, the misses probing exists to
 prevent: each carried a cache marker, arrived after its entry's lifetime and read back under half the prompt of the
 session's previous request on the same account, under no miss reason or one that names no change, and the count leaves
-out the agents that had ended or been released ([`expired_between_turns`](statistics.md#conditions-and-gauges) names
-the turns left out). Its `bus_gaps` counts the times the engine found it had missed bus events. Each gap discarded every
-observation still open, so those agents wait for their next request while an armed recipe keeps its schedule.
+out the agents that had ended or been released and the agents whose probes the keepalive stopped at the pool's idle
+limit, at its parked limit or under its horizon hold ([`expired_between_turns`](statistics.md#conditions-and-gauges)
+names the turns left out). Its `bus_gaps` counts the times the engine found it had missed bus events. Each gap discarded
+every observation still open, so those agents wait for their next request while an armed recipe keeps its schedule.
 
 Prometheus carries `phoebis_keepalive_agents`, the agents holding a recipe by the mod's lifecycle word,
 `phoebis_keepalive_chain_contradictions_total`, the [chain contradictions](#the-return-rate-by-idle-age) by client
