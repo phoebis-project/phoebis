@@ -19,7 +19,7 @@ use phoebis_store::{AccountRow, ApiKeyRow, Secret};
 use phoebis_transport::control::{ControlAnswer, ControlClient, StreamFailure};
 use phoebis_transport::pool::{Conn, PoolKey};
 use phoebis_transport::request::RawRequest;
-use phoebis_transport::response::{framing, keep_alive, BodyReader, Framing, ResponseHead};
+use phoebis_transport::response::{framing, keep_alive, BodyReader, ResponseHead};
 use phoebis_transport::TransportError;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -47,8 +47,9 @@ pub(crate) enum Unanswered {
     /// The manager refused the account's token for a state only the operator cures, or the account under the id no
     /// longer stands in the sign-in the call was admitted under.
     Refused(Failure),
-    /// A failure ahead of the upstream's answer head, by the word the DEBUG line names its case with, and the text a
-    /// pooled connection's loss carries, since that one word takes in a cut, a late head and an unreadable one.
+    /// A failure ahead of the upstream's answer head, or at a pooled head whose length lines frame no body, by the word
+    /// the DEBUG line names its case with, and the text a pooled connection's loss or such a head carries, since the
+    /// word of a loss takes in a cut, a late head and an unreadable one.
     Failed(&'static str, Option<String>),
 }
 
@@ -97,8 +98,9 @@ pub(crate) async fn read_body(
 /// token the listener's holds keep for the account goes back as it came too, and a resend's own such 401 holds the new
 /// token there. The call leaves under the sign-in it was admitted under alone: one that moved by the first send
 /// refuses the call, and one that moved by its 401 sends that 401 back as it came. `ending` arms at the first send and
-/// ends with the answer that goes back, or as unanswered where the forward fails ahead of a head. A page read's answer
-/// passes the map of the listener's tokens on its way, under the read's identity `admitted` and its key's label `key`.
+/// ends with the answer that goes back, or as unanswered where the forward fails ahead of a head or at a head whose
+/// length lines frame no body. A page read's answer passes the map of the listener's tokens on its way, under the
+/// read's identity `admitted` and its key's label `key`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn forward(
     listener: &Listener,
@@ -123,7 +125,10 @@ pub(crate) async fn forward(
                 key,
                 (listener.relay.clock)(),
             );
-            Ok(held.streamed(ending, tee))
+            held.streamed(ending, tee).map_err(|(mut ending, error)| {
+                ending.unanswered();
+                Unanswered::Failed("undecodable", Some(error.to_string()))
+            })
         }
         Err(unanswered) => {
             if let Unanswered::Failed(..) = unanswered {
@@ -327,8 +332,17 @@ impl Held {
     }
 
     /// The answer handed back under `ending` and through `tee`, whichever plane it came on. A pooled connection goes
-    /// back to the pool where the body ended with no byte behind it and the head lets it be kept.
-    fn streamed(self, ending: Ending, tee: Option<Tee>) -> Response {
+    /// back to the pool where the body ended with no byte behind it and the head lets it be kept. A pooled head whose
+    /// length lines frame no body hands `ending` back with the error and drops its connection. The control client
+    /// refused such a head ahead of its answer.
+    // The error goes once per call to `forward`, which moves the guard on to publish the end, so boxing it would buy an
+    // allocation and nothing else.
+    #[allow(clippy::result_large_err)]
+    fn streamed(
+        self,
+        ending: Ending,
+        tee: Option<Tee>,
+    ) -> Result<Response, (Ending, TransportError)> {
         let (head, body, kept) = match self {
             Held::Control(ControlAnswer { head, body }) => (head, body, None),
             Held::Pooled(
@@ -340,12 +354,15 @@ impl Held {
                 },
                 checkin,
             ) => {
-                let framing = framing(&head);
+                let framing = match framing(&head) {
+                    Ok(framing) => framing,
+                    Err(error) => return Err((ending, error)),
+                };
                 let kept = keep_alive(&head, &framing).then_some(checkin);
                 (head, BodyReader::new(conn, leftover, framing), kept)
             }
         };
-        answered(head, body, kept, None, ending, tee)
+        Ok(answered(head, body, kept, None, ending, tee))
     }
 }
 
@@ -421,7 +438,7 @@ async fn pooled(
 /// connection that the head lets be kept, takes the connection back where the body ended with no byte behind it. It
 /// goes with the stream where the caller left or a read failed, since a half-read connection would hand the account's
 /// next call the rest of this one. `ending` takes the head's status and ends with the stream: `forwarded` at the body's
-/// end, `failed` at a failed read, and `canceled` where the caller left first. An answer whose framing holds no body
+/// end, `failed` at a failed read, and `canceled` where the caller left first. An answer whose body ended at its head
 /// ends `forwarded` here, since the server drops such a body unpolled. `tee` sees each piece beside the caller and the
 /// body's clean end ahead of the call's, so the token it found stands before the caller can read the last chunk. A
 /// failed read and a caller that left drop it.
@@ -434,7 +451,7 @@ pub(super) fn answered(
     tee: Option<Tee>,
 ) -> Response {
     ending.went_back(head.status);
-    let (reader, kept) = if let Framing::ContentLength(0) = framing(&head) {
+    let (reader, kept) = if body.ended() {
         ending.end(FeatureOutcome::Forwarded);
         // The connection goes back at once, since the server drops the body of a 204 or a 304 unpolled.
         if let Some(checkin) = kept {

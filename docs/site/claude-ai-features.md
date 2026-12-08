@@ -954,13 +954,14 @@ generates no request id. The method, the path and the query travel as sent, and 
 client gave it, after the router read it whole.
 
 The answer goes back as the upstream gave it: the status, the head and the body, piece by piece as the pieces arrive,
-since an MCP session answers with an event stream that can idle between two events. The router frames the answer itself
-and keeps these head lines of the upstream to itself: `anthropic-organization-id`, `connection`, `content-length`,
-`keep-alive`, `proxy-authenticate`, `proxy-authorization`, `set-cookie`, `te`, `trailer`, `transfer-encoding` and
-`upgrade`. Each other line passes, a rate-limit line of the upstream among them, which a model answer hides. Measured,
-the head of a keyed page read's answer and of a socket request's `101` and `403` holds none: no `anthropic-ratelimit-*`
-line, no `ratelimit-*` line and no `retry-after`. The head of a connector's answer is unmeasured, and a rate-limit line
-there would show a key holder the feature account's plan standing.
+since an MCP session answers with an event stream that can idle between two events. The router frames the answer itself,
+gives its own `502` `upstream_unreachable` for an answer with no chunked coding whose `Content-Length` lines disagree or
+hold a value that is no number, and keeps these head lines of the upstream to itself: `anthropic-organization-id`,
+`connection`, `content-length`, `keep-alive`, `proxy-authenticate`, `proxy-authorization`, `set-cookie`, `te`,
+`trailer`, `transfer-encoding` and `upgrade`. Each other line passes, a rate-limit line of the upstream among them,
+which a model answer hides. Measured, the head of a keyed page read's answer and of a socket request's `101` and `403`
+holds none: no `anthropic-ratelimit-*` line, no `ratelimit-*` line and no `retry-after`. The head of a connector's
+answer is unmeasured, and a rate-limit line there would show a key holder the feature account's plan standing.
 
 A socket request's head goes upstream as the client sent it, with the client's `Connection` and `Upgrade` lines and no
 credential line: the router drops each `Authorization` and `x-api-key` line and adds none, since the token in the

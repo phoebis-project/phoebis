@@ -1231,7 +1231,7 @@ alone (an auxiliary class, or a request foreign to the conversation) moves that 
 | Transport failure before fully written | None | Yes, once, same account, after about a second when no connection could be opened and at once when a reused connection died |
 | Transport failure after fully written, no head at all | None | No, 502 `upstream_unreachable`, the client retries |
 | Transport failure before fully written, on the retry as well | None | No, 502 `upstream_unreachable`, the client retries |
-| Transport failure after the head, before any byte reached the client | None | No, 502 `upstream_cut` |
+| Transport failure after the head, before any byte reached the client, or an answer with no chunked coding whose `Content-Length` lines disagree or hold a value that is no number | None | No, 502 `upstream_cut` |
 | A coding or a payload the router cannot decode, before any byte reached the client | None | No, 502 `upstream_undecodable` |
 | Idle bound after the head, before any byte reached the client | None | No, 502 `upstream_stalled` |
 | 200 head, body ends before its end | None | No, the request reads `incomplete` |
@@ -1243,9 +1243,9 @@ the verdict forwards reaches the client whole, the prefix first.
 The router answers a failure after the head with its own `502` while nothing of the upstream's answer has reached the
 client: `upstream_stalled` when a rejection body went silent past the idle bound, `upstream_undecodable` when the answer
 names a content coding the router cannot read or carries a payload that does not decode, and `upstream_cut` for a
-connection cut while a rejection body or a held stream was being read, or a body past its bound. The request reads
-`failed` with `stream_stalled`, `stream_undecodable` or `stream_cut`. `upstream_unreachable` names a request that got no
-head at all.
+connection cut while a rejection body or a held stream was being read, a body past its bound, or an answer with no
+chunked coding whose `Content-Length` lines disagree or hold a value that is no number. The request reads `failed` with
+`stream_stalled`, `stream_undecodable` or `stream_cut`. `upstream_unreachable` names a request that got no head at all.
 
 An `incomplete` request's error code says how its body ended: `stream_cut` for a connection cut mid-body or a body past
 its bound, `stream_incomplete` when an event stream closed without its `message_stop`, `stream_stalled` when the

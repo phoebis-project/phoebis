@@ -35,8 +35,9 @@ pub enum StreamFailure {
     /// The answer's head did not arrive inside its bound.
     #[error("no answer head in time")]
     Stalled,
-    /// Bytes arrived that yield no answer head: a head that does not parse or passes the reader's size bound, or more
-    /// interim heads than the reader allows.
+    /// Bytes arrived that yield no answer head that can be read: a head that does not parse or passes the reader's size
+    /// bound, more interim heads than the reader allows, or a head with no chunked coding whose `content-length` lines
+    /// disagree or hold a value that is no number.
     #[error("unreadable answer head: {0}")]
     Undecodable(String),
     /// No address, no connection or no handshake in time, or a write that failed before the request's last byte,
@@ -132,7 +133,7 @@ impl ControlClient {
             })?;
         let mut buf = BytesMut::new();
         let head = read_head(&mut conn, &mut buf).await?;
-        let f = framing(&head);
+        let f = framing(&head)?;
         let mut body_reader = BodyReader::new(conn, buf, f);
         let mut body = BytesMut::new();
         while let Some(chunk) = body_reader.next_chunk().await? {
@@ -169,7 +170,7 @@ impl ControlClient {
             false,
         )
         .await?;
-        Ok(answer(conn, head, buf))
+        answer(conn, head, buf)
     }
 
     /// `send_upgrade` over this client's connector and resolver.
@@ -220,15 +221,15 @@ pub(crate) async fn send_upgrade(
             leftover,
         });
     }
-    Ok(UpgradeAnswer::Answered(answer(conn, head, leftover)))
+    answer(conn, head, leftover).map(UpgradeAnswer::Answered)
 }
 
-fn answer(conn: Conn, head: ResponseHead, buf: BytesMut) -> ControlAnswer {
-    let f = framing(&head);
-    ControlAnswer {
+fn answer(conn: Conn, head: ResponseHead, buf: BytesMut) -> Result<ControlAnswer, StreamFailure> {
+    let f = framing(&head).map_err(|error| StreamFailure::Undecodable(error.to_string()))?;
+    Ok(ControlAnswer {
         head,
         body: BodyReader::new(conn, buf, f),
-    }
+    })
 }
 
 /// The connect, the write and the head read that both streaming sends share, with `upgrade` for whether the request

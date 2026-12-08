@@ -3210,9 +3210,6 @@ impl Relay {
         let reading = HeadReading::parse(&head);
         let observed_at = reading.date.unwrap_or(head_at);
         let framing = framing(&head);
-        let reusable = keep_alive(&head, &framing);
-        let kept = reusable.then_some(checkin);
-        let mut reader = BodyReader::new(conn, leftover, framing);
         let mut outcome = ctx.outcome(head.status);
         outcome.head_at = Some(head_at);
         outcome.upstream_request_id = head.get("request-id").map(str::to_string);
@@ -3229,6 +3226,19 @@ impl Relay {
         )
         .await;
         self.report_organization(ctx.account, &head).await;
+        // An answer that frames no body pools nothing: the return drops its connection with the unread bytes.
+        let framing = match framing {
+            Ok(framing) => framing,
+            Err(error) => {
+                tracing::warn!(account = %ctx.account.id, %error, "the answer's length lines frame no body");
+                ctx.ending(TRANSPORT_ERROR);
+                ctx.answers();
+                return Next::Respond(self.unreadable(ctx.admitted.trace, &error, outcome).await);
+            }
+        };
+        let reusable = keep_alive(&head, &framing);
+        let kept = reusable.then_some(checkin);
+        let mut reader = BodyReader::new(conn, leftover, framing);
 
         // Heads the table reads a body for are drained within the bound. A body past the bound is classified from
         // the prefix the drain read as if it were the whole body, and keeps its reader for the rest should the

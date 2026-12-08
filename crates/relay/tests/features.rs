@@ -1829,6 +1829,41 @@ async fn a_feature_call_answers_502_for_a_lookup_that_fails_at_a_pool_miss() {
     up.shutdown().await;
 }
 
+#[tokio::test]
+async fn a_pooled_answer_whose_length_lines_disagree_answers_502_with_no_line_of_the_upstreams() {
+    let up = fake(vec![]).await;
+    let connectors = connector_host_fake(vec![Rule {
+        path_prefix: "/v1/mcp/".into(),
+        respond: Respond::Json {
+            status: 200,
+            headers: vec![
+                ("Content-Length".into(), "5".into()),
+                ("Content-Length".into(), "10".into()),
+                ("x-upstream-marker".into(), "1".into()),
+            ],
+            body: b"0123456789".to_vec(),
+        },
+    }])
+    .await;
+    let h = connectors_harness(&up, &connectors).await;
+    let (status, headers, _) = feature_listener(&h)
+        .await
+        .send(CONNECTOR_HOST, &keyed_post("/v1/mcp/x", CONNECTOR_HOST))
+        .await;
+    assert_eq!(
+        refusal_of(status, &headers),
+        (502, "upstream_unreachable", "")
+    );
+    assert!(
+        !headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("x-upstream-marker")),
+        "{headers:?}"
+    );
+    up.shutdown().await;
+    connectors.shutdown().await;
+}
+
 /// A body of nineteen bytes, which a resend carries whole.
 const TITLE: &[u8] = br#"{"title":"example"}"#;
 

@@ -874,7 +874,7 @@ async fn exchange<C: AsyncRead + AsyncWrite + Unpin>(
     let head = read_head(conn, &mut leftover)
         .await
         .map_err(|e| DiscoveryError::Unreachable(e.to_string()))?;
-    let framing = framing(&head);
+    let framing = framing(&head).map_err(|e| DiscoveryError::Malformed(e.to_string()))?;
     let reusable = phoebis_transport::response::keep_alive(&head, &framing);
     let mut decoder =
         decoder(encoding(&head).map_err(|e| DiscoveryError::Malformed(e.to_string()))?);

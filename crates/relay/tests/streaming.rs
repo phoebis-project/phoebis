@@ -1932,6 +1932,55 @@ async fn a_connection_cut_after_the_head_answers_502_upstream_cut_and_files_stre
     up.shutdown().await;
 }
 
+/// Holds that a `200` of ten `~` bytes under the `Content-Length` lines `lengths` gives the client `502 upstream_cut`
+/// with none of those bytes, and files `stream_cut`. The status comes first, since a relay that reads such a body to
+/// the close holds the client's body for the idle bound.
+async fn answers_upstream_cut(lengths: &[&str]) {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Json {
+            status: 200,
+            headers: lengths
+                .iter()
+                .map(|length| ("Content-Length".to_string(), (*length).to_string()))
+                .collect(),
+            body: b"~~~~~~~~~~".to_vec(),
+        },
+    }])
+    .await;
+    let (h, mut sub) = bus_harness(&up, common::default_limits()).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(common::stream_request(common::KEY))
+        .await
+        .unwrap();
+    let code = resp
+        .headers()
+        .get("x-phoebis-error-code")
+        .map(|value| value.to_str().unwrap().to_string());
+    assert_eq!(
+        (resp.status().as_u16(), code.as_deref()),
+        (502, Some("upstream_cut")),
+        "{lengths:?}"
+    );
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(!body.contains(&b'~'), "{lengths:?}: {body:?}");
+    let complete = completion(&mut sub).await;
+    assert_eq!(
+        (complete.outcome, complete.error_code.as_deref()),
+        (phoebis_bus::Outcome::Failed, Some("stream_cut")),
+        "{lengths:?}"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn length_lines_that_frame_no_body_answer_502_upstream_cut_and_file_stream_cut() {
+    answers_upstream_cut(&["5", "10"]).await;
+    answers_upstream_cut(&["ten"]).await;
+}
+
 /// `payload` gzipped with its first deflate byte replaced, so the head reads as gzip and the body does not inflate:
 /// the byte opens a final block of the reserved type 3.
 fn corrupt_gzip(payload: &[u8]) -> Vec<u8> {

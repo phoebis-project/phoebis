@@ -126,32 +126,42 @@ pub enum Framing {
     UntilClose,
 }
 
-pub fn framing(head: &ResponseHead) -> Framing {
+/// How the body of `head` is framed. An answer with no chunked coding whose `content-length` lines disagree, or hold
+/// a value that is no number, frames no body that a reader could trust and answers `TransportError::Response`.
+pub fn framing(head: &ResponseHead) -> Result<Framing, TransportError> {
     // 204 and 304 never carry a body, regardless of any Content-Length or Transfer-Encoding claimed; otherwise the
     // body reader would wait on bytes the peer is never going to send.
     if matches!(head.status, 204 | 304) {
-        return Framing::ContentLength(0);
+        return Ok(Framing::ContentLength(0));
     }
     if lists(&head.headers, "transfer-encoding", |t| {
         t.eq_ignore_ascii_case("chunked")
     }) {
-        return Framing::Chunked;
+        return Ok(Framing::Chunked);
     }
-    if let Some(n) = head
-        .get("content-length")
-        .and_then(|v| v.trim().parse().ok())
-    {
-        return Framing::ContentLength(n);
+    let mut length = None;
+    for value in head.all("content-length") {
+        let Ok(parsed) = value.trim().parse::<u64>() else {
+            return Err(TransportError::Response(
+                "a content-length line is no number".into(),
+            ));
+        };
+        if length.is_some_and(|first| first != parsed) {
+            return Err(TransportError::Response(
+                "the content-length lines disagree".into(),
+            ));
+        }
+        length = Some(parsed);
     }
-    Framing::UntilClose
+    Ok(length.map_or(Framing::UntilClose, Framing::ContentLength))
 }
 
 /// Whether the connection can carry a further request: the answer is framed, its `content-length` lines name one
 /// number, and no `connection` line holds the token `close`.
 pub fn keep_alive(head: &ResponseHead, framing: &Framing) -> bool {
-    // `framing` takes the first length line. Where the lines do not name one number, a body framed by the first can
-    // end with an empty buffer while the bytes of a longer length are still on their way, and the check-in behind the
-    // body would pool the socket with those bytes ahead of its next answer.
+    // `framing` refuses length lines that do not name one number, except beside a chunked coding, which frames the body
+    // whatever the lines say. For such a chunked answer this check still decides: a peer whose length lines disagree
+    // can end its message elsewhere than its chunks do, so the bytes behind the body need not open the next answer.
     let mut lengths = head
         .all("content-length")
         .map(|v| v.trim().parse::<u64>().ok());
@@ -205,6 +215,11 @@ impl<R: AsyncRead + Unpin> BodyReader<R> {
     /// and dropping it closes the connection.
     pub fn into_inner(self) -> Option<R> {
         (self.done && self.buf.is_empty()).then_some(self.r)
+    }
+
+    /// Whether the body has ended, which a body of length 0 has at its head.
+    pub fn ended(&self) -> bool {
+        self.done
     }
 
     pub async fn next_chunk(&mut self) -> Result<Option<Bytes>, TransportError> {
@@ -333,7 +348,7 @@ mod tests {
         let mut buf = BytesMut::new();
         let head = read_head(&mut rx, &mut buf).await.unwrap();
         assert_eq!(head.status, 200);
-        let mut body = BodyReader::new(rx, buf, framing(&head));
+        let mut body = BodyReader::new(rx, buf, framing(&head).unwrap());
         let mut all = Vec::new();
         while let Some(c) = body.next_chunk().await.unwrap() {
             all.extend_from_slice(&c);
@@ -382,7 +397,7 @@ mod tests {
         let mut buf = BytesMut::new();
         let head = read_head(&mut rx, &mut buf).await.unwrap();
         assert_eq!(head.status, 204);
-        let f = framing(&head);
+        let f = framing(&head).unwrap();
         assert!(matches!(f, Framing::ContentLength(0)));
         let mut body = BodyReader::new(rx, buf, f);
         assert!(body.next_chunk().await.unwrap().is_none());

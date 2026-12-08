@@ -211,8 +211,9 @@ the first release, 0.1.0.
   find, or in a spelling that their search missed, one with a space ahead of its colon for one. Claude Code writes the
   key once, so an operator has nothing to do.
 - A caller's repeated `Connection` line on an inference request goes upstream as one `connection: keep-alive` line. The
-  relay reuses no upstream connection whose answer holds the token `close` on any `Connection` line, whose
-  `Content-Length` lines do not name one number, or behind whose body the relay had read more bytes.
+  relay reuses no upstream connection whose answer holds the token `close` on any `Connection` line, whose chunked
+  answer also carries `Content-Length` lines that do not name one number, or behind whose body the relay had read more
+  bytes.
 - A request that the releases 0.1.0 and 0.2.0 relayed is refused with `403 client_contract` where it carries one of
   nine headers on more than one line, or with a value that is not visible ASCII: the agent id, the agent type, the two
   compaction hints, the parent agent id, the prompt id, the request class, the session id and the user agent. The
@@ -230,6 +231,12 @@ the first release, 0.1.0.
   where the releases 0.1.0 and 0.2.0 filed `stream_incomplete` or the head's own outcome. For such an error answer it
   answers `502 upstream_undecodable`, where the releases forwarded what had decoded of the part that arrived, under the
   upstream's status.
+- The router no longer passes on an upstream answer with no chunked coding whose `Content-Length` lines disagree or
+  hold a value that is no number, a single such line included. A request to the model gets `502 upstream_cut` and
+  reads `failed` with `stream_cut`, a claude.ai feature call gets `502 upstream_unreachable`, and a fetch of the model
+  catalog or a call of the router's own on the control plane fails. The releases 0.1.0 and 0.2.0 framed such an answer
+  by its first `Content-Length` line: they forwarded the bytes that the line named, or read the answer to the close of
+  its connection where the line held no number.
 - A model id of more than 256 characters in an upstream's listing leaves the router's listing, and the model rules of a
   key and a pool refuse a model name that long. The releases 0.1.0 and 0.2.0 listed such an id and allowed such a name
   under each list of model rules. The upstream lists no id that long, so an operator has nothing to do.

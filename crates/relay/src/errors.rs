@@ -740,7 +740,8 @@ pub(crate) const ROUTER_UNAVAILABLE: Failure = Failure {
     class: FailureClass::Refused,
 };
 
-/// The upstream sent a head and then the connection was cut before the body ended, or the body ran past its bound.
+/// The upstream sent a head and then the connection was cut before the body ended, or the body ran past its bound, or
+/// the head has no chunked coding and its `content-length` lines disagree or hold a value that is no number.
 pub(crate) const UPSTREAM_CUT: Failure = Failure {
     status: StatusCode::BAD_GATEWAY,
     error_type: "api_error",

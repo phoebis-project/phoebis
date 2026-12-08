@@ -116,6 +116,50 @@ async fn a_head_from_each_account_kind_lands_a_sample_the_router_answers() {
     up_oauth.shutdown().await;
 }
 
+#[tokio::test]
+async fn a_head_whose_length_lines_disagree_lands_its_sample_while_the_client_gets_the_502() {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Json {
+            status: 200,
+            headers: [
+                ("anthropic-ratelimit-unified-5h-status", "allowed"),
+                ("anthropic-ratelimit-unified-5h-utilization", "0.42"),
+                ("anthropic-ratelimit-unified-7d-status", "allowed"),
+                ("anthropic-ratelimit-unified-7d-utilization", "0.13"),
+                ("Content-Length", "5"),
+                ("Content-Length", "10"),
+            ]
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .to_vec(),
+            body: b"0123456789".to_vec(),
+        },
+    }])
+    .await;
+    let h = harness(
+        &up,
+        &[oauth("o", "sk-ant-oat01-OOOO", 0)],
+        PoolSpec::default(),
+    )
+    .await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 502);
+    let samples = h.router.samples().await.unwrap();
+    let (_, sample) = samples
+        .iter()
+        .find(|(id, _)| id == "o")
+        .expect("the account carries a sample");
+    assert!(sample
+        .reading(FIVE_HOUR)
+        .is_some_and(|r| (r.utilization - 0.42).abs() < CLOSE));
+    up.shutdown().await;
+}
+
 /// The six `anthropic-fast-*` headers of an answer: the input bucket a quarter used, the output bucket half used.
 const FAST_HEADERS: [(&str, &str); 6] = [
     ("anthropic-fast-input-tokens-limit", "400000"),
