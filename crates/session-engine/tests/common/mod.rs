@@ -1139,6 +1139,46 @@ pub async fn no_probe_running(engine: &Engine) {
     .await;
 }
 
+/// The policy that the rig's pool runs, enabled, with `edit` applied.
+pub fn policy(edit: impl FnOnce(&mut KeepalivePolicy)) -> KeepalivePolicy {
+    let mut policy = KeepalivePolicy {
+        enabled: true,
+        ..KeepalivePolicy::default()
+    };
+    edit(&mut policy);
+    policy
+}
+
+/// Ticks at every due probe and at `at` itself, the clock moved in steps an attending mod's heartbeat renews the lease
+/// inside, so each probe lands when due and the last tick lands on `at` to the millisecond.
+pub async fn tick_to(r: &mut Rig, at: i64) {
+    tick(r, at, true).await;
+}
+
+/// The loop of `tick_to`, which moves the clock with no heartbeat where `attended` is false.
+pub async fn tick(r: &mut Rig, at: i64, attended: bool) {
+    loop {
+        let now = r.now();
+        let due = r
+            .engine
+            .sessions()
+            .iter()
+            .filter_map(|s| s.keepalive.next_probe_at)
+            .filter(|due| *due > now)
+            .min();
+        let next = due.map_or(at, |due| due.min(at)).max(now);
+        if attended {
+            r.advance_attended(next - now).await;
+        } else {
+            r.advance(next - now);
+        }
+        r.step().await;
+        if next >= at {
+            return;
+        }
+    }
+}
+
 /// The session view's lifecycle word for `agent` on `session_id` under the harness key, from any engine of the rig.
 pub fn lifecycle_of(engine: &Engine, session_id: &str, agent: &str) -> Option<Lifecycle> {
     lifecycle_under(engine, "desktop", session_id, agent)

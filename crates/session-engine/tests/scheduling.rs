@@ -1948,41 +1948,10 @@ async fn stopped(r: &Rig, agent: &str) -> bool {
         .keepalive_stopped
 }
 
-/// Ticks at every due probe and at `at` itself, the clock moved in steps an attending mod's heartbeat renews the lease
-/// inside, so each probe lands when due and the last tick lands on `at`.
-async fn tick_to(r: &mut Rig, at: i64) {
-    loop {
-        let now = r.now();
-        let due = r
-            .engine
-            .sessions()
-            .iter()
-            .filter_map(|s| s.keepalive.next_probe_at)
-            .filter(|due| *due > now)
-            .min();
-        let next = due.map_or(at, |due| due.min(at)).max(now);
-        r.advance_attended(next - now).await;
-        r.step().await;
-        if next >= at {
-            return;
-        }
-    }
-}
-
 /// When the entry that the agent's last probe kept expires: a lead past the next probe's due time, the rig's timing
 /// holding no jitter.
 fn entry_expiry(r: &Rig, agent: &str) -> i64 {
     r.view(agent).next_probe_at.expect("a probe is due") + 30_000
-}
-
-/// The policy that the rig's pool runs, enabled, with `edit` applied.
-fn policy(edit: impl FnOnce(&mut KeepalivePolicy)) -> KeepalivePolicy {
-    let mut policy = KeepalivePolicy {
-        enabled: true,
-        ..KeepalivePolicy::default()
-    };
-    edit(&mut policy);
-    policy
 }
 
 #[tokio::test]

@@ -85,15 +85,6 @@ fn exact() -> KeepaliveTiming {
     }
 }
 
-fn policy(edit: impl FnOnce(&mut KeepalivePolicy)) -> KeepalivePolicy {
-    let mut policy = KeepalivePolicy {
-        enabled: true,
-        ..KeepalivePolicy::default()
-    };
-    edit(&mut policy);
-    policy
-}
-
 fn tables() -> PlanTables {
     PlanTables {
         revisions: CostRevisions::from_yaml(COSTS).unwrap(),
@@ -135,38 +126,9 @@ fn hour_body() -> String {
     )
 }
 
-/// Ticks at every due probe and at `at` itself, the clock moved in steps an attending mod's heartbeat renews the
-/// lease inside, so each probe lands when due and the last tick lands on `at` to the millisecond.
-async fn tick_to(r: &mut Rig, at: i64) {
-    tick(r, at, true).await;
-}
-
 /// `tick_to` with no heartbeat: the lease lapses after its 90 seconds and the session goes silent.
 async fn tick_silent_to(r: &mut Rig, at: i64) {
     tick(r, at, false).await;
-}
-
-async fn tick(r: &mut Rig, at: i64, attended: bool) {
-    loop {
-        let now = r.now();
-        let due = r
-            .engine
-            .sessions()
-            .iter()
-            .filter_map(|s| s.keepalive.next_probe_at)
-            .filter(|due| *due > now)
-            .min();
-        let next = due.map_or(at, |due| due.min(at)).max(now);
-        if attended {
-            r.advance_attended(next - now).await;
-        } else {
-            r.advance(next - now);
-        }
-        r.step().await;
-        if next >= at {
-            return;
-        }
-    }
 }
 
 /// Whether the agent's recipe line reads held, paused or retained. A paused or an ended line takes its word from the
