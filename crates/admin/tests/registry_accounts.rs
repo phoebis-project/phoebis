@@ -2563,6 +2563,97 @@ async fn the_accounts_list_answers_each_account_with_no_profile_and_no_subscript
     );
 }
 
+/// A state word the build does not spell fails the decode of its row, in the joined read and in the plain read of the
+/// rows alike, so the list has no row to answer and answers the storage failure.
+#[tokio::test]
+async fn an_account_row_that_both_reads_refuse_answers_the_storage_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let clock_cell = Arc::new(std::sync::atomic::AtomicI64::new(common::NOW));
+    let store = Arc::new(
+        phoebis_store::Store::open(
+            &path,
+            &phoebis_store::StorageKey::generate(),
+            common::clock_of(&clock_cell),
+        )
+        .unwrap(),
+    );
+    let parts = common::admin_parts_full_on(store, clock_cell).await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("UPDATE accounts SET state = 'archived' WHERE id = 'direct';")
+        .unwrap();
+    drop(conn);
+    let listed = get(&parts.app, "/admin/accounts", Some(&cookie)).await;
+    assert_eq!(listed.status(), 500);
+}
+
+/// An extras column that does not decode fails the joined read on its row, so the list reads each row's own extras:
+/// the account whose own read passes answers its stored profile and tier, and the other answers neither.
+#[tokio::test]
+async fn a_row_whose_own_read_passes_answers_its_stored_profile_behind_a_failed_joined_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("router.sqlite");
+    let clock_cell = Arc::new(std::sync::atomic::AtomicI64::new(common::NOW));
+    let store = Arc::new(
+        phoebis_store::Store::open(
+            &path,
+            &phoebis_store::StorageKey::generate(),
+            common::clock_of(&clock_cell),
+        )
+        .unwrap(),
+    );
+    let parts = common::admin_parts_full_on(store, clock_cell).await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    parts
+        .store
+        .set_profile(
+            "business",
+            r#"{"account":{"uuid":"u","email":"business@example.invalid","display_name":"Biz"}}"#,
+            &phoebis_store::SubscriptionRow {
+                tier: Some("default_claude_max_5x".into()),
+                since: None,
+                trial_ends_at: None,
+            },
+        )
+        .unwrap();
+    // The column's integer affinity keeps a text that reads as no number, and the extras decode refuses a text there.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("UPDATE accounts SET limit_resets_read_at = 'unread' WHERE id = 'direct';")
+        .unwrap();
+    drop(conn);
+    assert!(
+        parts.store.accounts_with_extras().is_err(),
+        "the joined read fails on direct's row"
+    );
+    assert!(
+        parts.store.account_extras_of("business").unwrap().is_some(),
+        "business's own read passes"
+    );
+    let listed = get(&parts.app, "/admin/accounts", Some(&cookie)).await;
+    assert_eq!(listed.status(), 200);
+    let listed = json(listed).await;
+    let accounts = listed["accounts"].as_array().unwrap();
+    let ids: Vec<&str> = accounts
+        .iter()
+        .map(|account| account["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["business", "direct"]);
+    assert_eq!(
+        (
+            accounts[0]["profile"]["display_name"].as_str(),
+            accounts[0]["subscription"]["tier"].as_str()
+        ),
+        (Some("Biz"), Some("default_claude_max_5x")),
+        "business's own read passes, so it answers the profile and the tier it stored"
+    );
+    assert_eq!(
+        (&accounts[1]["profile"], &accounts[1]["subscription"]),
+        (&serde_json::Value::Null, &serde_json::Value::Null),
+        "direct's own read fails too, so it answers no profile and no subscription"
+    );
+}
+
 #[tokio::test]
 async fn listing_one_more_account_takes_the_store_no_more_often() {
     let (app, _up, store, _router) = common::admin_parts().await;
