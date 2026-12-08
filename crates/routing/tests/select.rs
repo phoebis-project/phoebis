@@ -3552,6 +3552,35 @@ fn a_portable_probe_on_its_pin_reads_no_credit_of_another_account() {
 }
 
 #[test]
+fn a_web_search_turn_with_another_accounts_credit_reads_the_credit_unread() {
+    let (s, _) = credit_pool();
+    let mut st = loaded(vec![seeded_pin("s-search-credit", "a", T)]);
+    st.record_sample("a", sample(0.1, 0.1, T - 500), 0);
+    st.record_sample("b", sample(0.5, 0.5, T - 500), 0);
+    let req = credited(
+        of_class(&s, "s-search-credit", Portability::Release, T + 1_000),
+        "b",
+        1,
+    );
+    let d = decide(&mut st, &s, &req, &mut rng());
+    let SelectResult::Selected(sel) = &d.result else {
+        panic!("expected a selection, got {:?}", d.result)
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.trace.renewed),
+        ("a", true),
+        "the turn renews the pin it is bound to"
+    );
+    // Step 3 renews the pin whatever the credit directed, so the landing passes a credit read for this class: the
+    // `pin` line is where such a read shows.
+    assert!(
+        no_fact(line(&d.record, "pin"), "credit"),
+        "the record names no account the turn never reached: {:?}",
+        line(&d.record, "pin").facts
+    );
+}
+
+#[test]
 fn a_round_with_no_fitting_destination_marks_nothing_and_records_no_runway() {
     let s = tiered(Pool {
         members: vec![("a", 0), ("b", 1)],
@@ -12134,6 +12163,24 @@ fn a_main_or_subagent_or_compaction_class_refreshes_a_pin_and_any_other_class_le
             "a {class} request uses the pin and leaves its warmth alone"
         );
     }
+}
+
+#[test]
+fn the_pin_line_of_a_live_pin_carries_the_warmth_verdict() {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 0)],
+        ..Pool::default()
+    });
+    let mut st = loaded(vec![seeded_pin("s1", "a", T)]);
+    let d = decide(&mut st, &s, &main_turn(&s, "s1", T + 1_000), &mut rng());
+    let pin = line(&d.record, "pin");
+    assert_eq!(
+        (fact(pin, "warmth"), fact(pin, "cause")),
+        (
+            &FactValue::Text("refresh".into()),
+            &FactValue::Text("class_refreshes".into())
+        )
+    );
 }
 
 #[test]
@@ -28739,6 +28786,44 @@ fn a_slowed_pins_main_turn_is_held_for_its_cycle_over_the_factor_before_the_rene
     );
 }
 
+#[test]
+fn a_marked_pin_whose_pool_turned_the_shedding_off_is_written_with_no_mark() {
+    let (_, on) = held_pools(120);
+    let mut st = rounding(vec![PinRow {
+        mark: Some(PinMark {
+            at: T - 300_000,
+            on: "a".into(),
+            window: FIVE_HOUR.into(),
+            source: None,
+        }),
+        ..burning("s1", "a", 15.0, true, T)
+    }]);
+    reading(&mut st, "a", 0.80, 2 * HOUR, T);
+    reading(&mut st, "b", 0.1, 2 * HOUR, T);
+    // Each selection of the pin on this pool releases the mark, so the cycle and the stamp come from the state's own
+    // writes and no turn of the pin runs ahead of the held one.
+    st.fold_pace(&pin_key("s1"), T, AVERAGE_MS);
+    st.fold_pace(&pin_key("s1"), T + 10 * SECOND, AVERAGE_MS);
+    let stamp = T + 20 * SECOND - AVERAGE_MS;
+    st.write_slow_down("p", "a", &seeded_read(0.5, stamp), 0.5, stamp, AVERAGE_MS);
+    assert!(marked(&st, "s1"), "the pin carries its mark into the turn");
+    let d = decide(
+        &mut st,
+        &on,
+        &main_turn(&on, "s1", T + 20 * SECOND),
+        &mut rng(),
+    );
+    assert_eq!(held_on(&d).0, "a");
+    assert!(
+        matches!(
+            d.writes.as_slice(),
+            [StateWrite::UpsertPin(row)] if row.session_id == "s1" && row.mark.is_none()
+        ),
+        "the hold writes nothing of its own, so the released row is the one write: {:?}",
+        d.writes
+    );
+}
+
 /// `held_pools` with the burn average at `average_ms`, so a case's pause is a gap of its own span.
 fn paced_pools(hold_seconds: u32, average_ms: i64) -> (RegistrySnapshot, RegistrySnapshot) {
     let pool = |on: bool| Pool {
@@ -35728,6 +35813,32 @@ fn a_release_class_request_under_a_lapsed_agents_record_is_placed_freely() {
         picked(&d.result),
         "a",
         "a move costs a web search result no more than its content, so nothing binds it past the idle expiry"
+    );
+}
+
+#[test]
+fn a_web_search_turn_under_a_flagged_record_pins_the_landings_account() {
+    let s = bind_pool();
+    let mut st = loaded(vec![PinRow {
+        bind: stored_hold(),
+        ..idle_on_b()
+    }]);
+    st.purge(&s, T);
+    let d = decide(
+        &mut st,
+        &s,
+        &of_class(&s, "s1", Portability::Release, T),
+        &mut rng(),
+    );
+    assert_eq!(
+        picked(&d.result),
+        "a",
+        "nothing binds a web search turn past the idle expiry"
+    );
+    assert_eq!(
+        st.pin(&pin_key("s1")).map(|pin| pin.account_id.as_str()),
+        Some("a"),
+        "the turn carries the conversation, so it pins the account it landed on"
     );
 }
 
