@@ -23467,6 +23467,37 @@ fn a_placement_over_a_live_pin_on_a_paused_account_books_the_pins_decayed_burn_o
     );
 }
 
+/// `beside_a_triple_burn_on_a` under the round pricer, whose regime `desk` prices the 5-hour burn at half the base
+/// figure, with each pin's tokens scaled so that it burns the share of the window that it burns under the ratio
+/// pricer. `s1`'s pin was stored under no entrypoint, and the placement comes on a turn under `desk`.
+#[test]
+fn a_placement_over_a_live_pin_books_its_burn_under_the_pins_own_regime() {
+    let s = paused_a_ahead_of_b_and_c();
+    let folded = |session: &str, account: &str, input: f64| PinRow {
+        burn_at: Some(T - AVERAGE_MS),
+        ..burning(session, account, input, true, T)
+    };
+    let mut st = rounding(vec![
+        folded("s1", "a", 10.8),
+        folded("w1", "b", 3.6),
+        folded("w2", "c", 3.6),
+    ]);
+    reading(&mut st, "b", 0.81, 3 * HOUR, T);
+    reading(&mut st, "c", 0.3, 3 * HOUR, T);
+    st.write_slow_down("p", "a", &seeded_read(1.0, T), 0.5, T, AVERAGE_MS);
+    let desk_turn = SelectRequest {
+        entrypoint: Some("desk".into()),
+        ..placing(&s, "r-1", "s1", T)
+    };
+    let d = decide(&mut st, &s, &desk_turn, &mut rng());
+    // 10.8 input tokens a second, 0.108 of the 5-hour window an hour at the base, by 1/e and over a's speed of 0.5.
+    let booked = booked_burn(&d);
+    assert!(
+        close(booked, 0.079_461_959_293_031_54),
+        "the booking prices s1's burn at the base, where the regime `desk` would book half of it: {booked}"
+    );
+}
+
 #[test]
 fn a_placement_over_a_pin_left_behind_by_its_pool_fits_the_median_burn() {
     // a left the pool after s1's pin landed there, so the warm pins on b and c give the median of 100.
