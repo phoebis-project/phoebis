@@ -570,7 +570,7 @@ test("a key move sends the stored key's settings with the new pool, the name tri
   api.listKeys = async () => [stored];
   const container = await mountPage();
   await openDialog(container, pool);
-  const row =[...container.querySelectorAll('dialog[open] .keys-table tbody tr')].find((tr) => tr.children[0]?.textContent === stored.name);
+  const row = [...container.querySelectorAll('dialog[open] .keys-table tbody tr')].find((tr) => tr.children[0]?.textContent === stored.name);
   act(() => row?.querySelector('.menu__trigger')?.click());
   act(() => [...(row?.querySelectorAll('[role="menuitem"]') ?? [])].find((b) => b.textContent?.trim() === 'Move to…')?.click());
   const move = [...document.querySelectorAll('dialog[open]')].pop();
