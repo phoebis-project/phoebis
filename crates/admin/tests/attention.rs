@@ -635,7 +635,8 @@ async fn a_held_model_unpriced_condition_lists_on_the_route_after_every_degraded
 type Hold = JoinHandle<Result<(), LedgerError>>;
 
 /// Holds every pooled reader at once, each read signalling its take and then waiting on its own release. Each hold
-/// must take its reader within a second, so a harness without the pool fails here instead of hanging.
+/// must take its reader within a second, so a read elsewhere that holds a pooled reader fails the case here instead of
+/// hanging it.
 async fn hold_every_reader(db: &Arc<LedgerDb>) -> (Vec<std::sync::mpsc::Sender<()>>, Vec<Hold>) {
     let (taken, mut takes) = tokio::sync::mpsc::channel::<()>(READERS);
     let mut releases = Vec::new();
