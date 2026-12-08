@@ -47,15 +47,14 @@ end discards and the pin turns cold at the end ([Subscription end](routing.md#su
 usage-based seat at its spend cap is held before it is sent as `spent`, and a fast recipe whose pinned member's usage
 credits are blocked as `credits`, each read at every tick, so neither writes a rejected request row while the state
 stands. A standard recipe is held as `spent` too while a plan window of its pinned account that its model draws reads
-spent and resets only after the recipe's idle limit, or names no reset, in a pool whose `migrate_when_spent` is on: no
-probe in that time keeps a cache that a turn could read there. Under the overage policies `never` and `prefer_plan` the
-hold reads the window alone, and in a pool whose overage policy is `allow`, such a recipe is held only while the spent
-rule would move its session to a sibling, or while the account's [extra usage](routing.md#overage) reads as blocked:
-where neither holds, the account can serve the next turn in overage, so the probe keeps its cache. The reset is set
-against the last instant up to which the recipe is still probed, the latest of these that stand: the idle limit's end,
-the end of a background park's parked limit or its command's deadline where that comes first, and the wakeup of a
-scheduled park inside the horizon. A busy subagent of an attended session has none of them, so only a window that names
-no reset holds it.
+spent and resets only after the last instant up to which the recipe is still probed, or names no reset, in a pool whose
+`migrate_when_spent` is on: no probe in that time keeps a cache that a turn could read there. Under the overage policies
+`never` and `prefer_plan` the hold reads the window alone, and in a pool whose overage policy is `allow`, such a recipe
+is held only while the spent rule would move its session to a sibling, or while the account's [extra
+usage](routing.md#overage) reads as blocked: where neither holds, the account can serve the next turn in overage, so the
+probe keeps its cache. That instant is the latest of these that stand: the idle limit's end, the end of a background
+park's parked limit or its command's deadline where that comes first, and the wakeup of a scheduled park inside the
+horizon. A busy subagent of an attended session has none of them, so only a window that names no reset holds it.
 
 A usage-based Enterprise seat's probes hold under its member budget as an API-key member's do, and never for overage:
 the router reads no overage on such a seat ([Overage](routing.md#overage)).
