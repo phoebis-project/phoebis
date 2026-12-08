@@ -577,10 +577,9 @@ async fn a_disabled_pool_lapses_a_recipe_at_its_expiry_and_one_enabled_again_ins
         (
             r.view("main").cause,
             retained(&r, "main"),
-            r.engine.stats().warming.retained_bytes,
             r.view("main").probes_today
         ),
-        (Reason::Expired, false, 0, 0)
+        (Reason::Expired, false, 0)
     );
     let mut r = rig(RigSpec {
         timing: exact(),

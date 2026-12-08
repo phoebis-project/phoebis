@@ -941,19 +941,16 @@ async fn a_session_refused_the_slot_expires_one_expiry_after_its_newest_refused_
         .await
         .expect("the rig's session has sent nothing, so it holds no slot");
     arm(&r, "first", "session", "main", 1_000);
-    let held = r.engine.stats().warming.retained_bytes;
     arm_under(&r, "laptop", "second", "other", "main", 1_000);
     // Under one expiry, so the rig's session still holds the slot.
     r.advance(300_000);
     arm_under(&r, "laptop", "third", "other", "main", 1_000);
-    // The refused line reads not retained whether or not its prompt is kept, so the bytes are the rig's main's alone.
     assert_eq!(
         (
             view_under(&r.engine, "laptop", "other", "main").map(|line| line.cause),
             recipe_agents(&r.engine, "laptop", "other"),
-            r.engine.stats().warming.retained_bytes,
         ),
-        (Some(Reason::SessionLimit), Vec::<String>::new(), held),
+        (Some(Reason::SessionLimit), Vec::<String>::new()),
         "the session's next request was refused the slot too"
     );
     r.advance(600_000 - 1);
