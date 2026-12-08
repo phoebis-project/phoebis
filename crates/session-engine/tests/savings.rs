@@ -1048,6 +1048,31 @@ async fn a_failed_turn_on_another_model_and_account_leaves_the_first_turns_recip
     );
 }
 
+/// A turn selected on another account reads none of the first account's cache, so the recipe shows no TTL until that
+/// turn's answer proves one on the account it went to.
+#[tokio::test]
+async fn a_selection_on_another_account_reads_the_recipes_ttl_as_zero_until_that_turns_answer() {
+    let mut r = rig(RigSpec::default()).await;
+    let hour = priced_body().replace(
+        r#""cache_control":{"type":"ephemeral"}"#,
+        r#""cache_control":{"type":"ephemeral","ttl":"1h"}"#,
+    );
+    r.up.push_credential_rule(A, "/v1/messages", Respond::Json { status: 200, headers: vec![], body: br#"{"id":"m","type":"message","content":[],"usage":{"input_tokens":10,"cache_creation_input_tokens":2000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":2000},"output_tokens":10}}"#.to_vec() });
+    r.observe_with("main", &hour).await;
+    assert_eq!(
+        r.view("main").ttl_seconds,
+        3_600,
+        "the first turn's one-hour write arms the recipe on a"
+    );
+    r.engine.observe(r.observed("second", "main", &hour));
+    r.engine.observe(r.selected("second", "b"));
+    assert_eq!(
+        r.view("main").ttl_seconds,
+        0,
+        "the selection on b holds no lifetime of a's cache ahead of its answer"
+    );
+}
+
 /// The recipe a failed request leaves armed is swept as any armed recipe is: its request ended before the failed one
 /// arrived, so no open request holds it. Past its entry's expiry with no probe answered it lapses under `expired`,
 /// and at the memory bound a new body evicts it from an idle agent under `evicted`.
