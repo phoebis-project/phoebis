@@ -5805,7 +5805,9 @@ pub(crate) fn search_fee(prices: &PriceRevisions, key: &RowKey<'_>, searches: u6
 #[derive(Debug)]
 pub struct RequestPrice {
     pub funding: Funding,
-    /// The serving attempt's list dollars through `price_usd`, zero for a client classifier call the plan paid.
+    /// The serving attempt's list dollars through `price_usd`, zero for a client classifier call the plan paid. The
+    /// price that `price_counts` builds for a session's sums row also holds the fee of the row's web searches, which
+    /// the readers in `session_totals` file with the token dollars.
     pub usd: f64,
     /// A plan row's Pro-week figure, `None` where the cost model prices nothing for it, and `Some(0.0)` on a billed
     /// row.
