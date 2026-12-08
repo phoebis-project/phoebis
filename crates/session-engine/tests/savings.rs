@@ -17,20 +17,6 @@ fn tokens(usage: PinUsage) -> u64 {
     usage.input + usage.cache_read + usage.write_5m + usage.write_1h + usage.output
 }
 
-/// Every rollup row the rig wrote, once the writer has landed what the test waits for. The whole table
-/// rather than the rig's own hour: a test that crosses into the next hour writes past it.
-async fn rollups(r: &Rig, want: impl Fn(&[RollupRow]) -> bool) -> Vec<RollupRow> {
-    wait_for(Duration::from_secs(5), || {
-        let rows =
-            r.db.read_blocking(|c| {
-                read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
-            })
-            .unwrap();
-        want(&rows).then_some(rows)
-    })
-    .await
-}
-
 fn probe_rows(rows: &[RollupRow]) -> RollupRow {
     let mut sum = RollupRow::key(
         0, "", 0, "", "", "", "probe", "", "", "", "", "", "", "", "", "",
@@ -2034,23 +2020,10 @@ async fn probe_row_funding(in_overage: bool, head_flag: &str) -> String {
     r.up.push_credential_rule(OAUTH_SECRET, "/v1/messages", cold_answer());
     r.observe_with("main", &body).await;
     // The probe's answer carries the unified overage header the ledger reads the request row's funding from.
-    let Respond::Json {
-        body: read_back, ..
-    } = probe_answer(2_000, 0)
-    else {
-        unreachable!("the standing probe answer is a JSON body")
-    };
     r.up.push_credential_rule(
         OAUTH_SECRET,
         "/v1/messages",
-        Respond::Json {
-            status: 200,
-            headers: vec![(
-                "anthropic-ratelimit-unified-overage-in-use".into(),
-                head_flag.into(),
-            )],
-            body: read_back,
-        },
+        overage_in_use_answer(head_flag),
     );
     r.advance(270_000);
     r.step().await;
@@ -2144,23 +2117,10 @@ async fn a_plan_probe_and_an_overage_probe_both_wasted_file_one_row_per_funding_
     r.observe_with("main", &body).await;
     // The first probe's answer reports the plan paying and the second's overage in use, each reading the prefix back.
     for head_flag in ["false", "true"] {
-        let Respond::Json {
-            body: read_back, ..
-        } = probe_answer(2_000, 0)
-        else {
-            unreachable!("the standing probe answer is a JSON body")
-        };
         r.up.push_credential_rule(
             OAUTH_SECRET,
             "/v1/messages",
-            Respond::Json {
-                status: 200,
-                headers: vec![(
-                    "anthropic-ratelimit-unified-overage-in-use".into(),
-                    head_flag.into(),
-                )],
-                body: read_back,
-            },
+            overage_in_use_answer(head_flag),
         );
         r.advance_attended(270_000).await;
         r.step().await;

@@ -1511,13 +1511,6 @@ async fn a_probe_on_a_pin_whose_subscription_ended_holds_the_agent_and_keeps_the
     );
 }
 
-fn server_error() -> Respond {
-    json(
-        503,
-        r#"{"type":"error","error":{"type":"api_error","message":"x"}}"#,
-    )
-}
-
 /// The rig's body under a one-hour marker, so its entry expires an hour after its request.
 fn hour_body() -> String {
     BODY.replace(

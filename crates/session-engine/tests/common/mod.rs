@@ -20,8 +20,8 @@ use phoebis_bus::{
     RequestObserved, RequestShape, ResponseChunk, ResponseFacts, Subscriber, Usage,
 };
 use phoebis_ledger::{
-    spawn as spawn_ledger, AttemptRecord, Ledger, LedgerConfig, LedgerDb, Metrics, PlanTables,
-    PriceRevisions, Pricing, Record, RequestRecord,
+    hour_of, read_rollups, spawn as spawn_ledger, AttemptRecord, Ledger, LedgerConfig, LedgerDb,
+    Metrics, PlanTables, PriceRevisions, Pricing, Record, RequestRecord, RollupRow, RollupSelect,
 };
 use phoebis_oauth::Clock;
 use phoebis_relay::AccountingSource;
@@ -67,6 +67,45 @@ pub fn real_answer() -> Respond {
         headers: vec![],
         body: br#"{"id":"msg_r","type":"message","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"cache_creation_input_tokens":2000,"cache_creation":{"ephemeral_5m_input_tokens":2000,"ephemeral_1h_input_tokens":0},"output_tokens":10}}"#.to_vec(),
     }
+}
+
+pub fn server_error() -> Respond {
+    Respond::Json {
+        status: 503,
+        headers: vec![],
+        body: br#"{"type":"error","error":{"type":"api_error","message":"x"}}"#.to_vec(),
+    }
+}
+
+/// The standing probe answer, reading the 2,000-token prefix back, under the unified overage head with `in_use` as its
+/// value, which the ledger reads the probe row's funding from.
+pub fn overage_in_use_answer(in_use: &str) -> Respond {
+    let Respond::Json { body, .. } = probe_answer(2_000, 0) else {
+        unreachable!("the standing probe answer is a JSON body")
+    };
+    Respond::Json {
+        status: 200,
+        headers: vec![(
+            "anthropic-ratelimit-unified-overage-in-use".into(),
+            in_use.into(),
+        )],
+        body,
+    }
+}
+
+/// Every rollup row the rig wrote, once the writer has landed what the test waits for. The whole table rather than the
+/// rig's own hour: a test that crosses into the next hour writes past it. It waits up to 30 s, since a case of the
+/// persistence suite waits across a restart, and it answers as soon as `want` holds.
+pub async fn rollups(r: &Rig, want: impl Fn(&[RollupRow]) -> bool) -> Vec<RollupRow> {
+    wait_for(Duration::from_secs(30), || {
+        let rows =
+            r.db.read_blocking(|c| {
+                read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
+            })
+            .unwrap();
+        want(&rows).then_some(rows)
+    })
+    .await
 }
 
 /// The events route's acknowledgment, read from the answer's body. `AckedAgent` holds the members that the route

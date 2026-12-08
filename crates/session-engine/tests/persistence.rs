@@ -2526,24 +2526,7 @@ async fn a_flush_saves_a_pending_probe_with_its_label_its_band_its_exchange_inst
     .await;
     r.observe("main").await;
     // The probe reads the prefix back and its answer reports overage in use.
-    let Respond::Json {
-        body: read_back, ..
-    } = probe_answer(2_000, 0)
-    else {
-        unreachable!("the standing probe answer is a JSON body")
-    };
-    r.up.push_credential_rule(
-        OAUTH,
-        "/v1/messages",
-        Respond::Json {
-            status: 200,
-            headers: vec![(
-                "anthropic-ratelimit-unified-overage-in-use".into(),
-                "true".into(),
-            )],
-            body: read_back,
-        },
-    );
+    r.up.push_credential_rule(OAUTH, "/v1/messages", overage_in_use_answer("true"));
     r.advance(270_000);
     r.step().await;
     r.advance(270_000);
@@ -2715,20 +2698,14 @@ async fn a_saved_probe_whose_speed_reads_null_restores_and_settles_at_standard()
     r.reregister().await;
     r.state("main", "released").await;
     r.engine.flush_persisted().await;
-    let speeds = wait_for(Duration::from_secs(30), || {
-        let rows =
-            r.db.read_blocking(|c| {
-                read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
-            })
-            .unwrap();
-        let speeds: Vec<String> = rows
-            .iter()
-            .filter(|row| row.kind == "probe" && row.wasted_probes > 0)
-            .map(|row| row.speed.clone())
-            .collect();
-        (!speeds.is_empty()).then_some(speeds)
-    })
-    .await;
+    let wasted_probe =
+        |row: &phoebis_ledger::RollupRow| row.kind == "probe" && row.wasted_probes > 0;
+    let speeds: Vec<String> = rollups(&r, |rows| rows.iter().any(wasted_probe))
+        .await
+        .into_iter()
+        .filter(wasted_probe)
+        .map(|row| row.speed)
+        .collect();
     assert_eq!(
         speeds,
         vec!["standard".to_string()],
@@ -3084,22 +3061,8 @@ async fn a_skip_after_a_restart_files_under_overage_where_the_recipes_request_ra
         ..on_disk()
     })
     .await;
-    let Respond::Json {
-        body: read_back, ..
-    } = probe_answer(2_000, 0)
-    else {
-        unreachable!("the standing probe answer is a JSON body")
-    };
-    let in_overage = Respond::Json {
-        status: 200,
-        headers: vec![(
-            "anthropic-ratelimit-unified-overage-in-use".into(),
-            "true".into(),
-        )],
-        body: read_back,
-    };
     assert_eq!(
-        restored_skip_rows(r, OAUTH, BODY, in_overage).await,
+        restored_skip_rows(r, OAUTH, BODY, overage_in_use_answer("true")).await,
         vec![("overage".to_string(), "standard".to_string())],
         "the recipe's request was answered with overage in use"
     );
@@ -3173,18 +3136,13 @@ async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_idle_l
 
 /// The ledger's wasted rows, once one has landed.
 async fn wasted_rows(r: &Rig) -> Vec<phoebis_ledger::RollupRow> {
-    wait_for(Duration::from_secs(30), || {
-        let rows: Vec<phoebis_ledger::RollupRow> =
-            r.db.read_blocking(|c| {
-                read_rollups(c, hour_of(NOW) - 3_600, i64::MAX, &RollupSelect::default())
-            })
-            .unwrap()
-            .into_iter()
-            .filter(|row| row.kind == "probe" && row.wasted_probes > 0)
-            .collect();
-        (!rows.is_empty()).then_some(rows)
-    })
-    .await
+    let wasted_probe =
+        |row: &phoebis_ledger::RollupRow| row.kind == "probe" && row.wasted_probes > 0;
+    rollups(r, |rows| rows.iter().any(wasted_probe))
+        .await
+        .into_iter()
+        .filter(wasted_probe)
+        .collect()
 }
 
 /// The wasted rows of main's probe at 270 s, which `probe` answers and the save carries unanswered, once the
@@ -3307,25 +3265,12 @@ async fn a_settlement_after_a_restart_files_a_probe_answered_in_overage_under_ov
         ..on_disk()
     })
     .await;
-    let Respond::Json {
-        body: read_back, ..
-    } = probe_answer(2_000, 0)
-    else {
-        unreachable!("the standing probe answer is a JSON body")
-    };
-    let in_overage = Respond::Json {
-        status: 200,
-        headers: vec![(
-            "anthropic-ratelimit-unified-overage-in-use".into(),
-            "true".into(),
-        )],
-        body: read_back,
-    };
-    let fundings: Vec<String> = restored_settlement_rows(r, OAUTH, BODY, in_overage)
-        .await
-        .into_iter()
-        .map(|row| row.funding)
-        .collect();
+    let fundings: Vec<String> =
+        restored_settlement_rows(r, OAUTH, BODY, overage_in_use_answer("true"))
+            .await
+            .into_iter()
+            .map(|row| row.funding)
+            .collect();
     assert_eq!(
         fundings,
         vec!["overage".to_string()],
@@ -3504,14 +3449,6 @@ async fn a_restart_behind_a_failed_probe() -> Rig {
     r.engine = r.restart().await;
     r.engine.load_persisted().await;
     r
-}
-
-fn server_error() -> Respond {
-    Respond::Json {
-        status: 503,
-        headers: vec![],
-        body: br#"{"type":"error","error":{"type":"api_error","message":"x"}}"#.to_vec(),
-    }
 }
 
 #[tokio::test]
