@@ -3981,6 +3981,41 @@ fn a_drop_joins_a_used_claim_whose_answer_came_between_its_fall_and_its_own_inst
 }
 
 #[test]
+fn a_drop_whose_used_claim_came_a_minute_behind_its_own_instant_lists_no_row() {
+    let (db, _dir) = common::temp_ledger();
+    let now = 100 * DAY;
+    let reset = now + 2 * DAY;
+    let fell_at = now - DAY;
+    let dropped_at = fell_at + 10 * 60_000;
+    // The claim's answer came a minute behind the poll that wrote the drop, so it cannot name what cleared it. Eleven
+    // points left: only a joined claim's list would read the window cleared.
+    for row in [
+        used_claim("a", &["seven_day_fable"], dropped_at + 60_000),
+        event_of(&RouterEvent::WindowDropped {
+            account_id: "a".into(),
+            window: "seven_day_fable".into(),
+            utilization_before: 0.70,
+            utilization: 0.11,
+            reset,
+            plan: None,
+            tier: None,
+            pair_changed: false,
+            fell_at,
+            at: dropped_at,
+        })
+        .expect("a dropped row"),
+    ] {
+        db.insert_event(&row).unwrap();
+    }
+    let rows = db
+        .read_blocking(|c| {
+            unused_allowance(c, &["a".into()], now - 30 * DAY, now, &BTreeMap::new())
+        })
+        .unwrap();
+    assert_eq!(rows, Vec::<AllowanceReset>::new());
+}
+
+#[test]
 fn an_earlier_drop_of_a_range_keeps_its_claim_where_a_later_drop_follows() {
     let (db, _dir) = common::temp_ledger();
     let now = 100 * DAY;
@@ -4264,6 +4299,49 @@ fn two_weekly_windows_that_reset_at_one_instant_keep_their_weeks_apart_each_newe
             ("seven_day_fable", 800_000_000),
         ],
         "each window's week by its observation, the Fable week behind the account's whole week"
+    );
+}
+
+#[test]
+fn two_accounts_whose_weekly_resets_meet_answer_in_the_order_by_account() {
+    let (db, _dir) = common::temp_ledger();
+    let reset = 1_209_600_000;
+    let clock = |account_id: &str, at: i64| {
+        event_of(&RouterEvent::WindowReset {
+            account_id: account_id.into(),
+            window: "seven_day".into(),
+            utilization_before: 0.4,
+            reset_at: reset,
+            next_reset: None,
+            observed: "clock",
+            restored: false,
+            at,
+            plan: None,
+            tier: None,
+        })
+        .expect("a reset row")
+    };
+    // Both weeks reset at one instant and `b`'s was observed later, so a week that took in both would list `b` first.
+    for row in [clock("a", 1_209_700_000), clock("b", 1_209_800_000)] {
+        db.insert_event(&row).unwrap();
+    }
+    let rows = db
+        .read_blocking(|c| {
+            unused_allowance(
+                c,
+                &["a".into(), "b".into()],
+                0,
+                2_000_000_000,
+                &BTreeMap::new(),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            reset_row("a", "seven_day", reset, 1.0 - 0.4, 1_209_700_000, "clock"),
+            reset_row("b", "seven_day", reset, 1.0 - 0.4, 1_209_800_000, "clock"),
+        ]
     );
 }
 
