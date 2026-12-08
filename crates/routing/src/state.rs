@@ -2216,9 +2216,11 @@ impl RoutingState {
         self.pin_memory.get(key).map_or(0, |memory| memory.stamp)
     }
 
-    /// Marks the pin whose agent ended (a subagent's `end_turn`, the companion's release) and answers whether it marked
-    /// one, so the caller writes the marked row: false where no pin stands under the key or its mark stood already. The
-    /// pool's keep reads the mark, the pin and its cache stay, and the pin's next request clears it.
+    /// Marks the pin whose agent ended (a subagent's `end_turn`, the companion's release, the end of its session that
+    /// the companion reported, a new instance of the companion that took its session over from a silent one) and
+    /// answers whether it marked one, so the caller writes the marked row: false where no pin stands under the key or
+    /// its mark stood already. The pool's keep reads the mark, the pin and its cache stay, and the pin's next request
+    /// clears it.
     pub(crate) fn mark_ended(&mut self, key: &PinKey) -> bool {
         match self.pin_mut(key) {
             Some(pin) if !pin.ended => {

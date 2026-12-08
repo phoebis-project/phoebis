@@ -188,8 +188,10 @@ pub struct PinRow {
     /// it, the word as the client sent it, `None` for none and on a row written before the column, which spells none as
     /// the empty text. A token count, an auxiliary call and a probe keep it.
     pub effort: Option<String>,
-    /// The pin's agent ended and its next request has not arrived: a subagent's turn answered with `end_turn`, or an
-    /// agent the companion released. The pool's keep leaves such a pin out of every figure until that request.
+    /// The pin's agent ended and its next request has not arrived: a subagent's turn answered with `end_turn`, an agent
+    /// the companion released, or each agent of a session whose end the companion reported or that a new instance of
+    /// the companion took over from a silent one. The pool's keep leaves such a pin out of every figure until that
+    /// request.
     pub ended: bool,
     /// The thinking tokens each account produced for the session on the pin's model, by account id.
     pub thinking_sums: BTreeMap<String, ThinkingSum>,

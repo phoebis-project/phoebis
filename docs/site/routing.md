@@ -829,12 +829,14 @@ a pin whose last refreshing request was sent in fast mode is out of the round: f
 window, so the pin has no share to shed. In dollars, on an API-key account or one in overage, it stays in the round. A
 session that returns to standard requests brings its pin back with the plan burn it still carries. A pin whose model
 does not draw the window that fired is out of the round too (`off_window`), so a 7-day Fable round walks the account's
-Fable sessions alone and an Opus session on the account is neither counted nor moved by it. A pin whose agent ended, a
-subagent whose last answer stopped with `end_turn` or an agent the companion mod released, is out of the round as well
-and out of every figure the router reads an account's pins for (the burn, a fresh session's prior, the model weeks a
-round tests, a move's fit, the projection and the slow-down's shares), and the round's record keeps its row under
-`ended`. Its pin, its account and its cache stay, since the main session can respawn the agent with its whole context,
-and the agent's next request brings the pin back into the walk and into every figure, the projection that fires a round
+Fable sessions alone and an Opus session on the account is neither counted nor moved by it. A pin whose agent ended is
+out of the round as well and out of every figure the router reads an account's pins for (the burn, a fresh session's
+prior, the model weeks a round tests, a move's fit, the projection and the slow-down's shares), and the round's record
+keeps its row under `ended`. A subagent ends where its last answer stopped with `end_turn`, and each agent ends where
+the companion mod released it, where the mod reported the end of its session, or where a new instance of the mod took
+its session over from a silent one. Its pin, its account and its cache stay, since the agent can come back with its
+whole context, a subagent when its main session respawns it and a main agent when its session goes on or is resumed, and
+the agent's next request brings the pin back into the walk and into every figure, the projection that fires a round
 among them (see **The projection**, above). The mark is stored with the pin, so a restart keeps such a pin out of every
 figure until the agent's next request. A pin whose session holds account state is out of the round as well
 (`account_bound`), since no round plans its move. A pin with no priced burn on the fired window is out of the round too
