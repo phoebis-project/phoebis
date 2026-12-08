@@ -10,36 +10,44 @@
 # credential in the environment, and gives the client lib.sh's dummy OAuth token. One print-mode run of the client
 # carries the variables of a feature setup: HTTPS_PROXY at scripts/capture/control_receiver.py on port 48444, which
 # presents the leaf scripts/capture/mkcerts.sh makes for the feature hosts, NODE_EXTRA_CA_CERTS at that run's CA, and
-# ANTHROPIC_BASE_URL at scripts/capture/count_receiver.py on port 48442, which answers the first model request with a
-# call of the Artifact tool that publishes an invented page, and each later one with its canned 400.
-# CLAUDE_CODE_ARTIFACT=1 opens the artifacts MCP session in print mode, and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC,
-# which closes that session, stays unset, so the session's POST /api/artifacts/mcp carries the fetch path's hello
-# toward api.anthropic.com. The receiver answers the connector list with one invented connector, whose session then
-# opens toward mcp-proxy.anthropic.com.
+# ANTHROPIC_BASE_URL at scripts/capture/count_receiver.py on port 48442, which answers the first model request with two
+# tool calls that publish an invented page, one of the Artifact tool and one of the artifacts session's publish_files,
+# and each later one with its canned 400. CLAUDE_CODE_ARTIFACT=1 opens the artifacts MCP session in print mode, and
+# CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, which closes that session, stays unset, so the session's
+# POST /api/artifacts/mcp carries the fetch path's hello toward api.anthropic.com. The control receiver answers three
+# calls of that session with invented bodies: server/discover, tools/list with the hidden authorize_upload and
+# publish_files, and the tools/call of authorize_upload with a grant per named file toward api.anthropic.com. The call
+# of publish_files then sends the page's bytes as PUT /api/artifacts/mcp/upload/<id>, which the receiver records and
+# answers with its 404, as it answers a tools/call of publish_files. The receiver answers the connector list with one
+# invented connector, whose session then opens toward mcp-proxy.anthropic.com.
 #
 # The run sets CLAUDE_CODE_ENTRYPOINT=sdk-ts, the entry point of an Agent SDK session, since a plain print-mode run of
 # 2.1.327 arms no artifact watch. The receiver answers the publish and the page read with invented bodies, and the
 # watch then resolves api.anthropic.com itself ahead of its socket's dial, so the script binds a private hosts file
 # over /etc/hosts that adds a 127.0.0.1 line for that name. The bind lands only in the capture's own mount namespace,
-# and a run that stands in none, as under a caller's PHOEBIS_CAPTURE_NETNS=1, stops with one line ahead of it.
+# and a run that stands in none, as under a caller's PHOEBIS_CAPTURE_NETNS=1, stops with one line ahead of it. On
+# 2.1.339 the session's answered tool list replaces the Artifact tool with the session's tools, so the Artifact call
+# fails as a tool the client does not know, no watch is armed and the socket verdict reads that it was not recorded.
 #
 # Into <output-dir> it writes recording.json, the receiver's entry per request, hellos.json, the receiver's hello per
 # connection, and feature_hellos.json, which joins the two: one entry per connection with the CONNECT authority, the
-# hello as hex, and the first request's line and User-Agent. The four hellos the compares read go beside them as
-# fetch.hex, axios.hex, connector.hex and sync.hex, the last from the connection whose first request is the artifact
-# watch's socket, GET /api/frame/sync.
+# hello as hex, and the first request's line and User-Agent. The five hellos the compares read go beside them as
+# fetch.hex, axios.hex, connector.hex, sync.hex and upload.hex: sync.hex from the connection whose first request is the
+# artifact watch's socket, GET /api/frame/sync, and upload.hex from the first one whose request is the upload's PUT.
 #
 # The compares run through `python3 -I scripts/capture/hello_lib.py <first.hex> <second.hex>`, which masks the random,
 # the session id, the server name and the key shares. The fetch path's hello against
 # crates/profile/fixtures/hello_inference.hex and the axios path's against hello_control.hex are reported and decide
 # nothing. The socket's hello is set against both pinned files, and the socket verdict line ahead of the last compare
 # names the one it equals, and with it the connector the router's upstream leg of the socket takes, or says that it
-# equals neither or was not recorded. It decides nothing for the exit either, so a build that dials no socket fails no
-# caller. The last compare, the fetch path's hello against the one toward mcp-proxy.anthropic.com, gives the exit
-# status: 0 where the two are equal under the masks, 3 where they differ, after the two masked hellos and the first part
-# that differs, and 4 where one of the two was not recorded. Exit 1 is lib.sh's refusal, a run outside the capture's
-# namespace or a step that failed. The capture stops where its inference receiver is gone behind its start, and ends
-# non-zero where that receiver exits with a failure. The log ends with one verdict line.
+# equals neither or was not recorded. The upload's hello is set against both in the same way, and the upload verdict
+# line behind the socket's names the connector that sends the upload's PUT. Neither line decides the exit, so a build
+# that dials no socket or sends no PUT fails no caller. The last compare, the fetch path's hello against the one toward
+# mcp-proxy.anthropic.com, gives the exit status: 0 where the two are equal under the masks, 3 where they differ, after
+# the two masked hellos and the first part that differs, and 4 where one of the two was not recorded. Exit 1 is lib.sh's
+# refusal, a run outside the capture's namespace or a step that failed. The capture stops where its inference receiver
+# is gone behind its start, and ends non-zero where that receiver exits with a failure. The log ends with one verdict
+# line.
 #
 # Nothing here talks to Anthropic. The recordings hold each header the client sent, its dummy token among them, and
 # stay out of the repository.
@@ -80,16 +88,19 @@ trap 'stop_receiver || true; stop_control_receiver || true; rm -f "$OUT"/certs/*
 # run's files in the same directory would read as this run's.
 rm -rf "${STATE:?}/home"
 mkdir -p "$STATE/home"
-rm -f "$OUT"/{recording,hellos,feature_hellos}.json "$OUT"/{fetch,axios,connector,sync}.hex
+rm -f "$OUT"/{recording,hellos,feature_hellos}.json "$OUT"/{fetch,axios,connector,sync,upload}.hex
 # A print-mode run sends no Bash command, so the env file of a feature setup stays empty.
 : >"$STATE/feature-env"
-# The model receiver's canned tool call publishes this invented page. A print-mode run has no one to approve the
-# publish, so --allowedTools lets the Artifact tool run.
+# The model receiver's two canned tool calls publish this invented page. A print-mode run has no one to approve a
+# publish, so --allowedTools lets both tools run.
 printf '%s\n' '<!doctype html><title>Capture page</title><p>An invented page of the feature capture.</p>' >"$PAGE"
-CLI_ARGS=(--allowedTools Artifact)
+# The name under which the client lists the artifacts session's publish_files in its model request's tools.
+PUBLISH_FILES=mcp__claude-artifacts__publish_files
+CLI_ARGS=(--allowedTools Artifact "$PUBLISH_FILES")
 
 start_receiver count_receiver.py "$HTTP_PORT" "$OUT/inference" "$CLEAN_DURATION" "$PAGE" \
-  Artifact "{\"file_path\": \"$PAGE\", \"icon\": \"page\"}"
+  Artifact "{\"file_path\": \"$PAGE\", \"icon\": \"page\"}" \
+  "$PUBLISH_FILES" "{\"files\": [{\"as\": \"index.html\", \"path\": \"$PAGE\"}], \"title\": \"Capture page\"}"
 start_control_receiver "$OUT/recording.json" "$CLEAN_DURATION" "$OUT/certs" "$FIXTURES/responses" "$OUT/hellos.json" \
   || { echo "$SCRIPT_NAME: the control receiver did not start" >&2; exit 1; }
 ALLOW_NONESSENTIAL_TRAFFIC=1 runcli feature-hellos feature-hellos hi \
@@ -103,7 +114,7 @@ ALLOW_NONESSENTIAL_TRAFFIC=1 runcli feature-hellos feature-hellos hi \
 stop_control_receiver || { echo "$SCRIPT_NAME: the control receiver failed" >&2; exit 1; }
 stop_receiver
 
-# Each connection's entry, in the order the client opened them, and the four hellos the compares read: the first
+# Each connection's entry, in the order the client opened them, and the five hellos the compares read: the first
 # connection of each kind, since the receiver sends no ticket a later one could resume.
 python3 -I - "$OUT" <<'PY'
 import json, pathlib, sys
@@ -142,6 +153,7 @@ picks = {
     "connector": first("mcp-proxy.anthropic.com:443", ""),
     "fetch": first("api.anthropic.com:443", "POST /api/artifacts/mcp "),
     "sync": first("api.anthropic.com:443", ("GET /api/frame/sync ", "GET /api/frame/sync?")),
+    "upload": first("api.anthropic.com:443", "PUT /api/artifacts/mcp/upload/"),
 }
 for name, entry in picks.items():
     if entry is not None:
@@ -174,17 +186,21 @@ against_pinned() {
   fi
 }
 
+# $1 names the verdict, $2 the hello and $3 is its hex file. Sets the hello against both pinned files and prints the
+# verdict line. The pinned file the hello equals names the connector of the router that sends the hello's connection.
+# The two pinned hellos differ at the cipher list, so at most one of them can be equal.
+pinned_verdict() {
+  local found="equals neither pinned hello"
+  [[ -e "$3" ]] || found="was not recorded"
+  against_pinned "$2" "$3" hello_control.hex && found="equals hello_control.hex under the masks"
+  against_pinned "$2" "$3" hello_inference.hex && found="equals hello_inference.hex under the masks"
+  echo "$1 verdict: $2 $found"
+}
+
 against_pinned "the fetch path's hello" "$OUT/fetch.hex" hello_inference.hex || true
 against_pinned "the axios path's hello" "$OUT/axios.hex" hello_control.hex || true
-# The pinned file the socket's hello equals names the connector its upstream leg takes. The two pinned hellos differ
-# at the cipher list, so at most one of them can be equal.
-socket="equals neither pinned hello"
-[[ -e "$OUT/sync.hex" ]] || socket="was not recorded"
-against_pinned "the socket's hello" "$OUT/sync.hex" hello_control.hex \
-  && socket="equals hello_control.hex under the masks"
-against_pinned "the socket's hello" "$OUT/sync.hex" hello_inference.hex \
-  && socket="equals hello_inference.hex under the masks"
-echo "socket verdict: the socket's hello $socket"
+pinned_verdict socket "the socket's hello" "$OUT/sync.hex"
+pinned_verdict upload "the upload's hello" "$OUT/upload.hex"
 
 if [[ ! -e "$OUT/fetch.hex" || ! -e "$OUT/connector.hex" ]]; then
   [[ -e "$OUT/fetch.hex" ]] || echo "not recorded: the fetch path's hello toward api.anthropic.com"

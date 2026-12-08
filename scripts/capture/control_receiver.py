@@ -12,7 +12,8 @@
 # With <hellos-json>, as scripts/capture-feature-hellos.sh starts it, the receiver also writes each connection's
 # ClientHello there under the connection's seq, and answers the connector list and a connector's MCP initialize with
 # the invented bodies below, so the client goes on to open a connector session. It answers an artifact's publish and
-# its page read the same way, so the client goes on to arm the artifact's watch. The control capture leaves out
+# its page read the same way, so the client goes on to arm the artifact's watch, and the artifacts MCP session's
+# discover, tool list and upload grant, so the client goes on to send the upload's PUT. The control capture leaves out
 # <hellos-json>, and with it the hellos and each of these answers, so its client meets the receiver its fixtures were
 # captured against.
 #
@@ -94,6 +95,113 @@ ARTIFACT_ANSWERS = {} if HELLOS is None else {
     ("POST", "/api/frame/deploy/prepare"): json.dumps({"slug": ARTIFACT_SLUG}).encode(),
 }
 
+# Invented too, in the form the artifacts MCP server answers in: a session with no state, whose discover and tool list
+# the client sends with no initialize, and the two tools of an upload. authorize_upload is the hidden tool the client
+# calls ahead of a tool with file inputs, and publish_files names its file input, so the model's call of publish_files
+# brings the grant's call and the upload's PUT.
+SESSION_RESULT = {
+    "resultType": "complete",
+    "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "artifacts", "version": "0.2.0"}},
+    "ttlMs": 0,
+    "cacheScope": "private",
+}
+ARTIFACT_TOOLS = [
+    {
+        "_meta": {"anthropic/grantsUploadsFor": "for_tool", "ui": {"visibility": ["app"]}},
+        "annotations": {"destructiveHint": False, "openWorldHint": True, "readOnlyHint": False},
+        "description": "Grants the upload of each file that a later call of the named tool takes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "sha256": {"type": "string"},
+                            "size": {"type": "integer"},
+                        },
+                        "required": ["name", "size", "sha256"],
+                    },
+                },
+                "for_tool": {"type": "string"},
+                "slug": {"type": "string"},
+            },
+            "required": ["for_tool", "files"],
+        },
+        "name": "authorize_upload",
+    },
+    {
+        "_meta": {
+            "anthropic/alwaysLoad": True,
+            "anthropic/fileInputs": [{"arg": "files", "local": "path", "ref": "uri"}],
+        },
+        "annotations": {"destructiveHint": True, "openWorldHint": True, "readOnlyHint": False},
+        "description": "Publishes an invented artifact of the feature capture from files on disk.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"as": {"type": "string"}, "path": {"type": "string"}, "uri": {"type": "string"}},
+                        "required": ["as"],
+                    },
+                },
+                "slug": {"type": "string"},
+                "title": {"type": "string"},
+            },
+            "required": ["files"],
+        },
+        "name": "publish_files",
+    },
+]
+# The length and the alphabet of a measured upload token: 399 characters of base64url with no dot.
+UPLOAD_TOKEN = "CaptureUploadToken_" * 21
+# A measured grant's expiresAt lies 600 seconds behind its answer.
+UPLOAD_LIFE = 600
+
+
+def artifacts_answer(body):
+    """The invented answer of the artifacts MCP session to one call, None for a method the capture does not serve."""
+    message = json.loads(body)
+    method = message.get("method")
+    if method == "server/discover":
+        result = {
+            **SESSION_RESULT,
+            "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18"],
+            "capabilities": {"experimental": {"anthropic/toolsPlacement": {"place": "first"}}, "tools": {}},
+            "instructions": "An invented artifacts server of the feature capture.",
+        }
+    elif method == "tools/list":
+        result = {**SESSION_RESULT, "tools": ARTIFACT_TOOLS}
+    elif method == "tools/call" and message["params"]["name"] == "authorize_upload":
+        expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + UPLOAD_LIFE))
+        files = [
+            {
+                "sha256": named["sha256"],
+                "upload": {
+                    "expiresAt": expires,
+                    "headers": {"X-Upload-Token": UPLOAD_TOKEN},
+                    "method": "PUT",
+                    "url": f"https://api.anthropic.com/api/artifacts/mcp/upload/capture-upload-{index:011d}",
+                },
+                "uri": f"artifact-file://{ARTIFACT_SLUG}/{named['sha256']}",
+            }
+            for index, named in enumerate(message["params"]["arguments"]["files"])
+        ]
+        result = {
+            "_meta": SESSION_RESULT["_meta"],
+            "content": [{"type": "text", "text": "The capture grants the upload of each named file."}],
+            "structuredContent": {"arguments": {"slug": ARTIFACT_SLUG}, "files": files},
+            "resultType": "complete",
+        }
+    else:
+        return None
+    return json.dumps({"id": message.get("id"), "jsonrpc": "2.0", "result": result}).encode()
+
 # The receiver's clients sit on loopback and send their requests at once, so a connection idle this long has
 # stalled and is recorded as an error instead of holding its thread.
 IDLE_TIMEOUT = 15
@@ -171,12 +279,14 @@ def peek_hello(sock):
 
 
 def feature_answer(method, path, body):
-    """The invented body of a feature call the capture serves, None for any other call. An initialize answer carries
-    the request's own id, which the client matches it by."""
+    """The invented body of a feature call the capture serves, None for any other call. An MCP answer carries the
+    request's own id, which the client matches it by."""
     if (method, path) == ("GET", "/v1/mcp_servers"):
         return CONNECTOR_LIST
     if (method, path) in ARTIFACT_ANSWERS:
         return ARTIFACT_ANSWERS[(method, path)]
+    if (method, path) == ("POST", "/api/artifacts/mcp"):
+        return artifacts_answer(body)
     if method != "POST" or not path.startswith("/v1/mcp/"):
         return None
     try:

@@ -1,12 +1,12 @@
 # Records every HTTP/1.1 request sent to it like http_raw.py and answers the first POST /v1/messages with a canned
 # streamed tool_use answer for Read on the file named on the command line, so the client runs the tool and its
 # pre-turn token count reaches the wire; every other request is answered a canned 400. Never connects anywhere.
-# Usage: count_receiver.py <port> <output-dir> <seconds> <file-path> [<tool-name> <tool-input-json>]
-# With the pair, as scripts/capture-feature-hellos.sh starts it, the tool_use calls that tool with that input in place
-# of Read.
+# Usage: count_receiver.py <port> <output-dir> <seconds> <file-path> [<tool-name> <tool-input-json>]...
+# With pairs, as scripts/capture-feature-hellos.sh starts it, the answer holds one tool_use per pair, which calls that
+# tool with that input, in place of Read.
 import json, os, signal, socket, sys, tempfile, threading, time
 PORT=int(sys.argv[1]); OUT=sys.argv[2]; DUR=int(sys.argv[3]); FILE=sys.argv[4]; reqs=[]; lock=threading.RLock(); answered=[False]
-TOOL,INPUT=(sys.argv[5],sys.argv[6]) if len(sys.argv)>=7 else ('Read',json.dumps({"file_path":FILE}))
+CALLS=list(zip(sys.argv[5::2],sys.argv[6::2])) or [('Read',json.dumps({"file_path":FILE}))]
 UMASK=os.umask(0); os.umask(UMASK)
 os.makedirs(OUT,exist_ok=True)
 # A write that a stop cuts short keeps .tmp, a name that no reader of a capture takes.
@@ -20,11 +20,14 @@ signal.signal(signal.SIGTERM, lambda *a:(dump(),sys.exit(0)))
 def sse(events):
     return ''.join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()
 def tool_use_answer():
-    return sse([
-        {"type":"message_start","message":{"id":"msg_capture_0001","type":"message","role":"assistant","model":"claude-sonnet-4-5","content":[],"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":10,"output_tokens":1}}},
-        {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_capture_0001","name":TOOL,"input":{}}},
-        {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":INPUT}},
-        {"type":"content_block_stop","index":0},
+    events=[{"type":"message_start","message":{"id":"msg_capture_0001","type":"message","role":"assistant","model":"claude-sonnet-4-5","content":[],"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":10,"output_tokens":1}}}]
+    for i,(tool,given) in enumerate(CALLS):
+        events+=[
+            {"type":"content_block_start","index":i,"content_block":{"type":"tool_use","id":"toolu_capture_%04d"%(i+1),"name":tool,"input":{}}},
+            {"type":"content_block_delta","index":i,"delta":{"type":"input_json_delta","partial_json":given}},
+            {"type":"content_block_stop","index":i},
+        ]
+    return sse(events+[
         {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":None},"usage":{"output_tokens":20}},
         {"type":"message_stop"},
     ])
