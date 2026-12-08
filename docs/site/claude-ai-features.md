@@ -881,18 +881,19 @@ The feature listener forwards the calls of this table and refuses each other one
 | The client's first-start check | `GET`, `HEAD` | `api.anthropic.com` | `/api/hello` | answers `200` itself, without a key |
 | The WebFetch tool's domain check | `GET` | `api.anthropic.com` | `/api/web/domain_info`, with the query `domain=<host>` | forwards it without a credential, without a key |
 | An artifact's live updates, as a WebSocket | `GET` | `api.anthropic.com` | `/api/frame/sync` | admits it by the token a keyed page read handed out, without a key, and carries the socket as a tunnel of bytes |
+| A file's upload to the Artifacts MCP server | `PUT` | `api.anthropic.com` | under `/api/artifacts/mcp/upload/` | admits it by the token a keyed grant handed out, without a key, and forwards it without a credential |
 | The Artifacts MCP server | `DELETE`, `GET`, `POST` | `api.anthropic.com` | `/api/artifacts/mcp` | forwards it under the account selected for Artifacts |
 | An artifact's publish, list, read, deletion and sharing | `DELETE`, `GET`, `PATCH`, `POST` | `api.anthropic.com` | under `/api/frame/`, except `POST /api/frame/track` | forwards it under the account selected for Artifacts |
 | The connector list | `GET` | `api.anthropic.com` | `/v1/mcp_servers` | forwards it under the account selected for the connectors |
 | A connector's MCP session | `DELETE`, `GET`, `POST` | `mcp-proxy.anthropic.com` | under `/v1/mcp/` | forwards it under the account selected for the connectors |
 | each other method, host and path | | | | refuses it |
 
-For each call the router runs its checks in one order: three shapes that take no key, each by its exact form, the two
-calls without a key and the socket request, then the key, the table, the feature's selection, the account's state, the
-ledger's standing, and then the forward. The key stands ahead of the table, so a caller without a key learns nothing of
-what the router forwards. The host of a call is its `Host` line, and no model request is served here: one that arrives
-on the feature listener is refused, as it belongs on `ANTHROPIC_BASE_URL`. A feature call passes none of a model
-request's other checks: no client class, no drift check, no guardrail, no model rule, no budget and no slow-down.
+For each call the router runs its checks in one order: four shapes that take no key, each by its exact form, the two
+calls without a key, the socket request and the upload, then the key, the table, the feature's selection, the account's
+state, the ledger's standing, and then the forward. The key stands ahead of the table, so a caller without a key learns
+nothing of what the router forwards. The host of a call is its `Host` line, and no model request is served here: one
+that arrives on the feature listener is refused, as it belongs on `ANTHROPIC_BASE_URL`. A feature call passes none of a
+model request's other checks: no client class, no drift check, no guardrail, no model rule, no budget and no slow-down.
 
 The router compares a row's path with the path as the client sent it, without the query, and forwards that path as it
 came. A row with a whole path matches that path alone, and a row with a prefix matches a path that goes on behind the
@@ -946,6 +947,30 @@ Artifacts still names the account, the account still holds the sign-in the read 
 it serve, and the ledger is not behind. A socket request stamps no key's last use, since it presents no key and the page
 read ahead of it stamped one. The router checks the key, the selection, the sign-in and the account's state once more
 when the upstream's `101` arrives, so a key deleted while the upstream held the upgrade opens no socket.
+
+An upload matches by its whole form too: a `PUT` on `api.anthropic.com` whose path is `/api/artifacts/mcp/upload/` and
+one segment of letters, digits, `_` and `-` behind it. A `PUT` of another path under that prefix meets the key check.
+The client's `publish_files` tool sends each local file this way. It first calls the server's hidden tool
+`authorize_upload` with a keyed `POST /api/artifacts/mcp`, and the upstream's `200`, the grant, names an address for
+each file with an `X-Upload-Token` and the token's end `expiresAt`. The `PUT` to that address carries the token in its
+`x-upload-token` line and no credential, and the router admits it by that one line. The router reads each
+`X-Upload-Token` member of each keyed grant's `200` with the `expiresAt` ahead of it, in each content coding it decodes.
+It keeps the token's SHA-256 in memory with the key that called the grant and the account the grant went out under from
+the piece of the answer that completes the token, ahead of passing that piece on, since the client sends its `PUT`
+about 15 milliseconds behind the grant's end. The entry lasts until the token's `expiresAt`, held between 300 and 900
+seconds behind the grant, and admits each `PUT` in that time. A key's upload tokens and page read tokens share its bound
+of 1,024 entries, a grant whose body fails behind a token keeps that token, and a restart forgets each token, so a
+`publish_files` call whose grant went out before a restart fails once with `put_failed` and works at the next call.
+
+Behind its token an upload meets the checks of a socket request: the key that called the grant still stands, its
+selection for Artifacts still names the account, the account still holds the sign-in the grant went out under, the
+account's state lets it serve, and the ledger is not behind. Its body is then read under the `proxy` block's bounds, in
+a body read slot of that key ([proxy](installation.md#proxy)). An upload stamps no key's last use, since it presents no
+key and the grant ahead of it stamped one. It goes upstream once, on a fresh connection of the control connector, with
+the client's lines in the client's order and no credential line: the router drops each `Authorization` and `x-api-key`
+line and adds none, writes its own `Host`, `Content-Length` and `Connection`, and passes `x-upload-token` as the client
+sent it. No refresh and no resend follow, so an upstream `401` goes back as it came. The upload's row in
+`feature_calls` names the key and the account of its grant.
 
 A forwarded call's head goes upstream as the client sent it, in the client's order and spelling. The router puts the
 account's credential in the place of the router key, writes its own `Host`, `Content-Length` and `Connection` and leaves
@@ -1021,7 +1046,7 @@ on this listener:
 
 | Answer | When |
 | --- | --- |
-| `401` `auth_ambiguous`, `auth_malformed`, `auth_missing` or `auth_unknown` | The call carries no valid router key, on each call apart from the two that take none and a socket request, as on the proxy listener. A socket request that no token admits gets `auth_missing` too, and the refusal family counts it under `socket_token_unknown`. |
+| `401` `auth_ambiguous`, `auth_malformed`, `auth_missing` or `auth_unknown` | The call carries no valid router key, on each call apart from the two that take none, a socket request and an upload, as on the proxy listener. A socket request or an upload that no token admits gets `auth_missing` too, and the refusal family counts it under `socket_token_unknown` or `upload_token_unknown`. |
 | `403` `feature_not_allowed` | The table holds no row for the keyed call. |
 | `403` `feature_account_unset` | No account is selected for the call's feature, which the message names. |
 | `403` `feature_account_unavailable` | The selected account's state refuses ([What the account's state does](#what-the-accounts-state-does)). |
@@ -1043,6 +1068,13 @@ a `401` and dials again behind a new page read. A token that two keys read stays
 then dials with the token of its own next read. Behind its token a socket request meets the `403`
 `feature_account_unavailable` and the `503` `ledger_behind` as a keyed call does, and the `403` and the `401` hold at
 the upstream's `101` too.
+
+No token admits an upload where no grant handed its token out, where it carries no `x-upload-token` line or two, where
+its token has ended, where the key that called the grant, that key's selection or the account's sign-in moved since the
+grant, or where two keys of one feature account were handed the same token. Each such upload gets the same `401`
+`auth_missing`, which the client reports as `put_failed`, and the refusal family counts it under
+`upload_token_unknown`. Behind its token an upload meets the `403` `feature_account_unavailable`, the `503`
+`ledger_behind` and the bounds of its body as a keyed call does.
 
 A call's body is read under the `proxy` block's bounds, as a model request's body is ([proxy](installation.md#proxy)). A
 publish over a slow line can therefore meet the `408` `request_timeout`, and the operator moves that bound with
@@ -1163,7 +1195,7 @@ The metrics listener counts the calls in two families ([Metrics](statistics.md#m
 | Family | Labels | Counts |
 | --- | --- | --- |
 | `phoebis_feature_calls_total` | `feature`, `key`, `outcome` | each call the router sent upstream, the domain check among them under the feature `domain_check` |
-| `phoebis_feature_refusals_total` | `code`, `feature`, `key` | each call the router refused with a `401`, a `403`, the `429` `domain_checks_at_cap` of a domain check, the `429` `key_sockets` or `sockets_at_cap` of a socket request or the `503` `ledger_behind`, under the feature `none` for a call that matched no row, for each `401` and for a refused domain check, and the `401` of a socket request that no token admits under the code `socket_token_unknown` |
+| `phoebis_feature_refusals_total` | `code`, `feature`, `key` | each call the router refused with a `401`, a `403`, the `429` `domain_checks_at_cap` of a domain check, the `429` `key_sockets` or `sockets_at_cap` of a socket request or the `503` `ledger_behind`, under the feature `none` for a call that matched no row, for each `401` and for a refused domain check, the `401` of a socket request that no token admits under the code `socket_token_unknown`, and the `401` of an upload that no token admits under the code `upload_token_unknown` |
 
 Neither family carries a path, a status or an account. A refused call writes one line with its code, the method, the
 path without its query and the key's label: at `info` where its key resolved, so the default log names the path, and at
@@ -1174,11 +1206,11 @@ read of a start, the event report `POST /api/frame/track` and the DesignSync too
 check writes one at `debug` with its outcome in place of the code. A socket's tunnel writes one at its end, with the
 cause (`check_failed`, `client_ended`, `client_failed`, `idle`, `stopped`, `upstream_ended` or `upstream_failed`), under
 `check` the failed check (`account`, `key`, `selection` or `sign_in`) where the cause is `check_failed`, the method, the
-path, the key's label and the socket's life in milliseconds. The router writes one where a page read under one key
-returns a token that another key read, with the path and the two keys' labels, and one where it cannot scan a page
-read's answer, with the cause and the path. None of these lines holds a token or a byte of a body. Under
-`RUST_LOG=info,phoebis_relay::features=debug` the router writes the feature module's `debug` lines, these among them,
-and keeps each other module at `info` ([Environment variables](installation.md#environment-variables)).
+path, the key's label and the socket's life in milliseconds. The router writes one where a page read or a grant under
+one key returns a token that another key read, with the path and the two keys' labels, and one where it cannot scan a
+page read's or a grant's answer, with the cause and the path. None of these lines holds a token or a byte of a body.
+Under `RUST_LOG=info,phoebis_relay::features=debug` the router writes the feature module's `debug` lines, these among
+them, and keeps each other module at `info` ([Environment variables](installation.md#environment-variables)).
 
 ## The CA over time
 

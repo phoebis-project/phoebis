@@ -273,8 +273,8 @@ fn epoch_millis(value: &str) -> Option<i64> {
         .map(|s| s.saturating_mul(1_000))
 }
 
-/// A reset in RFC 3339, as the per-bucket family writes it, in milliseconds.
-fn rfc3339_millis(value: &str) -> Option<i64> {
+/// A time in RFC 3339 in milliseconds, as the per-bucket family writes a reset and an upload's grant its end.
+pub(crate) fn rfc3339_millis(value: &str) -> Option<i64> {
     jiff::Timestamp::from_str(value.trim())
         .ok()
         .map(|t| t.as_millisecond())

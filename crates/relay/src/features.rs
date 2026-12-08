@@ -17,7 +17,7 @@ use axum::http::{header, HeaderMap, Uri};
 use axum::response::Response;
 use axum::Router;
 use phoebis_bus::FeatureEnd;
-use phoebis_profile::{FeatureRow, FeatureTable, KeylessRow, PathRule};
+use phoebis_profile::{FeatureRow, FeatureTable, KeylessRow, PathRule, UploadRow};
 use phoebis_routing::{feature_ready, UNATTRIBUTED_POOL};
 use phoebis_store::Feature;
 use phoebis_transport::control::ControlClient;
@@ -31,18 +31,18 @@ use crate::errors::{
 use crate::messages::{new_request_id, publish_as, Relay};
 
 use self::cap::DomainCheckCap;
-use self::forward::{forward, keyless, read_body, Call, Ending, Unanswered};
+use self::forward::{forward, keyless, read_body, upload, Call, Ending, Unanswered};
 use self::refresh_hold::Holds;
 pub(crate) use self::socket::Handover;
 use self::socket::{held, open, row_of, Admitted, Full, Sockets, Unheld};
-use self::watch::{Entry, TokenMap, SOCKET_TOKEN_UNKNOWN};
+use self::watch::{Entry, TokenMap, SOCKET_TOKEN_UNKNOWN, UPLOAD_TOKEN_UNKNOWN};
 
 /// The longest value of the domain check's one query parameter.
 const DOMAIN_MAX_BYTES: usize = 512;
 
 /// What the handler reads: the one cap of this listener's domain checks, the client its control-plane calls leave
 /// through, the tokens its feature hosts rejected behind a forced refresh, the relay, the counts of its open sockets,
-/// the feature table of the router's profile, and the tokens its page reads handed out.
+/// the feature table of the router's profile, and the tokens its page reads and grants handed out.
 #[derive(Clone)]
 struct Listener {
     cap: Arc<DomainCheckCap>,
@@ -76,10 +76,10 @@ pub(crate) fn router(
     })
 }
 
-/// The checks run in their one order: the two keyless shapes and the shape of a socket request, each compared whole,
-/// then the key, so a caller without one learns nothing of what the router forwards, and the account's token is taken
-/// only for a call that passed each of them. A request that misses a shape by anything meets the key check as each
-/// other request does.
+/// The checks run in their one order: the two keyless shapes, the shape of a socket request and the shape of an
+/// upload, each compared whole, then the key, so a caller without one learns nothing of what the router forwards, and
+/// the account's token is taken only for a call that passed each of them. A request that misses a shape by anything
+/// meets the key check as each other request does.
 async fn feature_call(State(listener): State<Listener>, request: Request) -> Response {
     // The domain check's one deadline runs from here, over its wait for a place too.
     let arrived = Instant::now();
@@ -127,6 +127,10 @@ async fn feature_call(State(listener): State<Listener>, request: Request) -> Res
         &parts.headers,
     ) {
         return socket_request(&listener, row, parts, call).await;
+    }
+    // Ahead of the key too, which an upload does not present: the token of its grant admits it.
+    if let Some(row) = upload_row(table, method, host.as_deref(), parts.uri.path()) {
+        return upload_request(&listener, row, parts, body, call).await;
     }
     let snapshot = relay.router().snapshot();
     let now = (relay.clock)();
@@ -196,13 +200,21 @@ async fn feature_call(State(listener): State<Listener>, request: Request) -> Res
     .await
     {
         Ok(answer) => answer,
-        Err(Unanswered::Refused(failure)) => refusal(relay, call, &failure, &key.label).await,
-        Err(Unanswered::Failed(case, detail)) => {
+        Err(unanswered) => unforwarded(relay, call, unanswered, &key.label).await,
+    }
+}
+
+/// The answer of a keyed call or an upload that the forward handed no upstream answer for: the refusal it names, or
+/// the `502` behind the DEBUG line of the failure's case. `key` is the key's label.
+async fn unforwarded(relay: &Relay, call: Call, unanswered: Unanswered, key: &str) -> Response {
+    match unanswered {
+        Unanswered::Refused(failure) => refusal(relay, call, &failure, key).await,
+        Unanswered::Failed(case, detail) => {
             tracing::debug!(
                 outcome = "failed",
-                method = %parts.method,
-                path = parts.uri.path(),
-                key = %key.label,
+                method = %call.method,
+                path = call.path.as_str(),
+                key = %key,
                 case,
                 detail = detail.as_deref(),
                 "a feature call failed ahead of the upstream's answer"
@@ -224,7 +236,7 @@ async fn socket_request(
     let relay = &listener.relay;
     let now = (relay.clock)();
     let Some(entry) = listener.tokens.entry(&parts.headers, now) else {
-        return token_unknown(relay, call).await;
+        return token_unknown(relay, call, SOCKET_TOKEN_UNKNOWN).await;
     };
     // The `403` and the `503` behind the entry carry its key and the feature.
     call.key_id = Some(entry.admitted.key_id.clone());
@@ -232,7 +244,7 @@ async fn socket_request(
     let snapshot = relay.router().snapshot();
     let (key, account) = match held(&snapshot, &entry.admitted, now) {
         Ok(rows) => rows,
-        Err(unheld) => return lapsed(listener, call, &entry, unheld).await,
+        Err(unheld) => return lapsed(listener, call, &entry, unheld, SOCKET_TOKEN_UNKNOWN).await,
     };
     // As for a keyed call, behind each other check so those keep their own answers. No key's last use is stamped,
     // since the request presents no secret and the page read ahead of it stamped the key.
@@ -263,19 +275,76 @@ async fn socket_request(
     .await
     {
         Ok(answer) => answer,
-        Err((call, check)) => lapsed(listener, call, &entry, check).await,
+        Err((call, check)) => lapsed(listener, call, &entry, check, SOCKET_TOKEN_UNKNOWN).await,
     }
 }
 
-/// The refusal of a socket request whose identity no longer holds, at the admission or at the upstream's `101`. The
-/// key, the selection and the sign-in are one cause to the caller, so each gets the `401` of a request without a key,
-/// with the entry the lookup read removed, and the account gets the `403` of a keyed call.
-async fn lapsed(listener: &Listener, call: Call, entry: &Entry, unheld: Unheld) -> Response {
+/// An upload of `row`, admitted by the token that a keyed grant handed out. One without an admitting entry gets the
+/// `401` of a request without a key, as a socket request does, and counts under the upload's own code. Behind the
+/// entry the upload meets the checks of a keyed call and the body's bounds of the entry's key, and it leaves once with
+/// no credential line.
+async fn upload_request(
+    listener: &Listener,
+    row: &'static UploadRow,
+    parts: Parts,
+    body: Body,
+    mut call: Call,
+) -> Response {
+    let relay = &listener.relay;
+    let now = (relay.clock)();
+    let Some(entry) = listener.tokens.upload_entry(&parts.headers, now) else {
+        return token_unknown(relay, call, UPLOAD_TOKEN_UNKNOWN).await;
+    };
+    // The `403` and the `503` behind the entry carry its key and the feature, and a refused body's line is the keyed
+    // call's.
+    call.key_id = Some(entry.admitted.key_id.clone());
+    call.feature = Some(row.feature);
+    let snapshot = relay.router().snapshot();
+    let (key, account) = match held(&snapshot, &entry.admitted, now) {
+        Ok(rows) => rows,
+        Err(unheld) => return lapsed(listener, call, &entry, unheld, UPLOAD_TOKEN_UNKNOWN).await,
+    };
+    // As for a keyed call, ahead of the body's read. No key's last use is stamped, since the request presents no
+    // secret and the grant ahead of it stamped the key.
+    if relay.ledger_behind(true) {
+        return refusal(relay, call, &ledger_behind(), &key.label).await;
+    }
+    let (body, _reservation) = match read_body(relay, key, &parts.headers, body).await {
+        Ok(read) => read.unzip(),
+        Err(failure) => {
+            refused_line(failure.code, &call, &key.label);
+            return failure.response(&call.id);
+        }
+    };
+    let ending = Ending::sent(
+        relay,
+        call.clone(),
+        account.id.clone(),
+        row.feature,
+        key.id.clone(),
+    );
+    match upload(listener, account, row, &parts, body, ending).await {
+        Ok(answer) => answer,
+        Err(unanswered) => unforwarded(relay, call, unanswered, &key.label).await,
+    }
+}
+
+/// The refusal of a request admitted by a token whose identity no longer holds: a socket request at the admission or
+/// at the upstream's `101`, or an upload at the admission. The key, the selection and the sign-in are one cause to the
+/// caller, so each gets the `401` of a request without a key under `code`, with the entry the lookup read removed, and
+/// the account gets the `403` of a keyed call.
+async fn lapsed(
+    listener: &Listener,
+    call: Call,
+    entry: &Entry,
+    unheld: Unheld,
+    code: &'static str,
+) -> Response {
     let relay = &listener.relay;
     match unheld {
         Unheld::Key | Unheld::Selection | Unheld::SignIn => {
             listener.tokens.forget(entry);
-            token_unknown(relay, call).await
+            token_unknown(relay, call, code).await
         }
         Unheld::Account(key, obstacle) => {
             refusal(relay, call, &feature_account_unavailable(&obstacle), &key).await
@@ -293,9 +362,9 @@ async fn refusal(relay: &Relay, call: Call, failure: &Failure, key: &str) -> Res
     refusal_under(relay, call, failure, failure.code, key).await
 }
 
-/// `refusal` with `code` in its line and its end while the answer is `failure`'s, for the one refusal whose count
-/// tells apart what its answer must not: a socket request without an admitting entry answers as a request without a
-/// key does.
+/// `refusal` with `code` in its line and its end while the answer is `failure`'s, for the refusals whose count tells
+/// apart what their answer must not: a socket request or an upload without an admitting entry answers as a request
+/// without a key does.
 async fn refusal_under(
     relay: &Relay,
     mut call: Call,
@@ -319,8 +388,9 @@ async fn refusal_under(
     answer
 }
 
-/// The socket's `401`: the answer of a request without a key, under the watch's own code.
-async fn token_unknown(relay: &Relay, mut call: Call) -> Response {
+/// The `401` of a request that no token admits: the answer of a request without a key, under `code`, the road's own
+/// count code.
+async fn token_unknown(relay: &Relay, mut call: Call, code: &'static str) -> Response {
     // Each `401` of the listener counts under no feature and no key.
     call.feature = None;
     call.key_id = None;
@@ -328,7 +398,7 @@ async fn token_unknown(relay: &Relay, mut call: Call) -> Response {
         relay,
         call,
         &auth_failure(&AuthError::Missing),
-        SOCKET_TOKEN_UNKNOWN,
+        code,
         UNATTRIBUTED_POOL,
     )
     .await
@@ -453,6 +523,30 @@ fn keyless_method(
 ) -> Option<&'static str> {
     let held = row.methods.iter().copied().find(|held| *held == method)?;
     (host == Some(row.host) && path == row.path).then_some(held)
+}
+
+/// The upload row a request falls under: a `PUT` whose host is a row's and whose path is the row's prefix and one
+/// segment behind it of `[A-Za-z0-9_-]` alone, the measured form of an upload's id. Such a path holds no escape, no
+/// dot and no second slash, so no reading of it differs from its bytes.
+fn upload_row(
+    table: &'static FeatureTable,
+    method: &str,
+    host: Option<&str>,
+    path: &str,
+) -> Option<&'static UploadRow> {
+    if method != "PUT" {
+        return None;
+    }
+    let host = host?;
+    table.uploads.iter().find(|row| {
+        row.host == host
+            && path.strip_prefix(row.prefix).is_some_and(|id| {
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            })
+    })
 }
 
 /// The host a request names: its one `Host` line in lowercase, without a port and without a trailing dot.

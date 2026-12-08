@@ -100,9 +100,21 @@ pub struct SocketRow {
     pub plane: Plane,
 }
 
+/// One upload of a claude.ai feature: a `PUT` of one segment under a prefix, admitted by the token that the
+/// feature's keyed grant handed out and sent with no credential.
+#[derive(Clone, Copy, Debug)]
+pub struct UploadRow {
+    /// The feature's word, as `Feature::as_str` spells it.
+    pub feature: &'static str,
+    pub host: &'static str,
+    pub plane: Plane,
+    /// The path up to the upload's id, with its closing slash.
+    pub prefix: &'static str,
+}
+
 /// The calls of each claude.ai feature the router forwards, as this client build sends them, the two it serves without
-/// a key, the sockets, which carry no key either, and the calls the client sends as a matter of routine that the router
-/// refuses by design.
+/// a key, the sockets and the uploads, which carry no key either, and the calls the client sends as a matter of routine
+/// that the router refuses by design.
 pub struct FeatureTable {
     pub artifacts: &'static [FeatureRow],
     pub connectors: &'static [FeatureRow],
@@ -115,6 +127,8 @@ pub struct FeatureTable {
     pub routine_refusals: &'static [RoutineRefusal],
     /// The sockets the router carries, each admitted by its feature's own rule rather than a router key.
     pub sockets: &'static [SocketRow],
+    /// The uploads the router forwards, each admitted by the token of its feature's grant rather than a router key.
+    pub uploads: &'static [UploadRow],
 }
 
 pub struct TlsProfiles {
@@ -269,6 +283,15 @@ static PROFILE_2_1_310: Profile = Profile {
             host: "api.anthropic.com",
             path: "/api/frame/sync",
             plane: Plane::Inference,
+        }],
+        // The upload of a file input to the artifacts server, a call measured on 2.1.337. A capture on 2.1.339 found
+        // the upload's hello equal to `hello_control.hex`, so the upload leaves on the control plane, whatever the
+        // plane of the server's own calls.
+        uploads: &[UploadRow {
+            feature: "artifacts",
+            host: "api.anthropic.com",
+            plane: Plane::Control,
+            prefix: "/api/artifacts/mcp/upload/",
         }],
     },
     tls: TlsProfiles {

@@ -3902,3 +3902,471 @@ async fn a_socket_whose_account_no_longer_serves_is_cut_at_its_next_check_and_on
     .expect("x never reached the upstream");
     up.shutdown().await;
 }
+
+/// The ids of a grant's two uploads, 26 characters of the base64url alphabet as the measured ids.
+const FIRST_UPLOAD: &str = "invented-upload-id-0000001";
+const SECOND_UPLOAD: &str = "invented-upload-id-0000002";
+
+/// The end a grant names, 600 s behind the harness's clock, as the measured grant's end lies behind its answer.
+const GRANT_END: &str = "1970-01-01T00:26:40Z";
+
+/// The bytes of the file that an upload sends.
+const FILE: &[u8] = b"<p>an invented page</p>";
+
+/// An upload token in the measured form, 399 characters of the base64url alphabet with no dot, each one `mark`.
+fn upload_token(mark: char) -> String {
+    mark.to_string().repeat(399)
+}
+
+/// A grant's answer body in the measured form, with one file entry for each `(id, token, expiresAt)`.
+fn grant_body(files: &[(&str, &str, &str)]) -> Vec<u8> {
+    let slug = "00000000-0000-4000-8000-000000000003";
+    let sha256 = "0".repeat(64);
+    let entries: Vec<String> = files
+        .iter()
+        .map(|(id, token, end)| {
+            format!(
+                concat!(
+                    r#"{{"sha256":"{sha256}","upload":{{"expiresAt":"{end}","#,
+                    r#""headers":{{"X-Upload-Token":"{token}"}},"method":"PUT","#,
+                    r#""url":"https://api.anthropic.com/api/artifacts/mcp/upload/{id}"}},"#,
+                    r#""uri":"artifact-file://{slug}/{sha256}"}}"#
+                ),
+                sha256 = sha256,
+                end = end,
+                token = token,
+                id = id,
+                slug = slug,
+            )
+        })
+        .collect();
+    format!(
+        concat!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":{{"content":[{{"type":"text","#,
+            r#""text":"{count} files named, {count} to send"}}],"structuredContent":{{"#,
+            r#""arguments":{{"slug":"{slug}"}},"files":[{files}]}},"resultType":"complete"}}}}"#
+        ),
+        count = files.len(),
+        slug = slug,
+        files = entries.join(","),
+    )
+    .into_bytes()
+}
+
+/// The upstream's `200` to a grant's call, holding `grant_body` of `files`.
+fn grant_answer(files: &[(&str, &str, &str)]) -> Respond {
+    Respond::Json {
+        status: 200,
+        headers: vec![("Content-Type".into(), "application/json".into())],
+        body: grant_body(files),
+    }
+}
+
+/// The fake of `api.anthropic.com` for an upload: each upload under `/api/artifacts/mcp/upload/` answered as `upload`
+/// and the grant's call as `grant`.
+async fn upload_fake(grant: Respond, upload: Respond) -> FakeUpstream {
+    fake(vec![
+        ("/api/artifacts/mcp/upload/", upload),
+        ("/api/artifacts/mcp", grant),
+    ])
+    .await
+}
+
+/// A keyed grant's call, `POST /api/artifacts/mcp`, answered `200` and read whole.
+async fn request_grant(listener: &FeatureListener) {
+    let (status, headers, _) = listener
+        .send(API, &keyed_post("/api/artifacts/mcp", API))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+}
+
+/// An upload of `body` to `id` in the client's form, with `token` and no credential line, and `lines`, each ending in
+/// CRLF, ahead of its `Host` line.
+fn upload_put(id: &str, token: &str, lines: &str, body: &[u8]) -> Vec<u8> {
+    let mut request = format!(
+        "PUT /api/artifacts/mcp/upload/{id} HTTP/1.1\r\nAccept: application/json, text/plain, */*\r\n\
+         Content-Type: application/octet-stream\r\nx-upload-token: {token}\r\nContent-Length: {}\r\n\
+         {lines}Host: {API}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    request.extend_from_slice(body);
+    request
+}
+
+/// The uploads the fake holds.
+fn uploads(up: &FakeUpstream) -> Vec<RecordedRequest> {
+    up.requests()
+        .into_iter()
+        .filter(|request| request.line.starts_with("PUT /api/artifacts/mcp/upload/"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_token_a_grant_brought_admits_its_upload_and_one_no_grant_brought_counts_under_its_own_code(
+) {
+    let token = upload_token('a');
+    let up = upload_fake(
+        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        json_200(),
+    )
+    .await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("a", SECRET_A, 0)], both_features_at_a(), bus).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    let (status, headers, _) = listener
+        .send(
+            API,
+            &upload_put(SECOND_UPLOAD, &upload_token('z'), "", FILE),
+        )
+        .await;
+    assert_eq!(
+        (status, error_code(&headers)),
+        (401, Some("auth_missing")),
+        "{headers:?}"
+    );
+    assert_eq!(
+        end_on(
+            &mut sub,
+            &format!("/api/artifacts/mcp/upload/{SECOND_UPLOAD}")
+        )
+        .await,
+        FeatureEnd::Refused {
+            code: "upload_token_unknown",
+            feature: None,
+            key_id: None,
+        }
+    );
+    let lines: Vec<String> = uploads(&up).into_iter().map(|put| put.line).collect();
+    assert_eq!(
+        lines,
+        [format!(
+            "PUT /api/artifacts/mcp/upload/{FIRST_UPLOAD} HTTP/1.1"
+        )]
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn each_token_of_a_grant_of_two_files_admits_its_upload() {
+    let (first, second) = (upload_token('a'), upload_token('b'));
+    let up = upload_fake(
+        grant_answer(&[
+            (FIRST_UPLOAD, &first, GRANT_END),
+            (SECOND_UPLOAD, &second, GRANT_END),
+        ]),
+        json_200(),
+    )
+    .await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &first, "", FILE))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    let (status, headers, _) = listener
+        .send(API, &upload_put(SECOND_UPLOAD, &second, "", FILE))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_upload_token_admits_while_its_grant_still_streams() {
+    let token = upload_token('a');
+    let grant = Respond::SseGated {
+        status: 200,
+        headers: vec![],
+        events: vec![SseEvent {
+            event: "message".into(),
+            data: String::from_utf8(grant_body(&[(FIRST_UPLOAD, &token, GRANT_END)])).unwrap(),
+        }],
+    };
+    let up = upload_fake(grant, json_200()).await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    let (status, headers, mut grant_read) = listener
+        .open(API, &keyed_post("/api/artifacts/mcp", API))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    let mut read = Vec::new();
+    while !read
+        .windows(token.len())
+        .any(|window| window == token.as_bytes())
+    {
+        let piece = grant_read
+            .next()
+            .await
+            .expect("the grant ended before its token");
+        read.extend_from_slice(&piece);
+    }
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    up.release_one().await;
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_upload_leaves_with_its_body_and_its_token_and_no_credential_line() {
+    let token = upload_token('a');
+    let up = upload_fake(
+        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        json_200(),
+    )
+    .await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    let request = upload_put(
+        FIRST_UPLOAD,
+        &token,
+        &format!("Authorization: Bearer {KEY}\r\n"),
+        FILE,
+    );
+    let (status, headers, _) = listener.send(API, &request).await;
+    assert_eq!(status, 200, "{headers:?}");
+    let puts = uploads(&up);
+    let [arrived] = puts.as_slice() else {
+        panic!("{} uploads arrived", puts.len())
+    };
+    let named = |name: &str| -> Vec<&str> {
+        arrived
+            .headers
+            .iter()
+            .filter(|(held, _)| held.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+            .collect()
+    };
+    assert_eq!(arrived.body, FILE);
+    assert_eq!(
+        (
+            named("x-upload-token"),
+            named("authorization"),
+            named("x-api-key")
+        ),
+        (vec![token.as_str()], Vec::new(), Vec::new())
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_upstream_401_to_an_upload_goes_back_with_no_refresh_and_no_resend() {
+    let token = upload_token('a');
+    let up = fake(vec![
+        ("/api/artifacts/mcp/upload/", expired()),
+        (
+            "/api/artifacts/mcp",
+            grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        ),
+        ("/v1/oauth/token", token_answer()),
+    ])
+    .await;
+    let h = harness(&up, &[paired("a", SECRET_A)], both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    let (status, headers, body) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(status, 401, "{headers:?}");
+    assert!(
+        String::from_utf8_lossy(&body).contains(EXPIRED_BODY),
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!((uploads(&up).len(), token_posts(&up)), (1, 0));
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_upload_token_of_a_revoked_key_is_refused() {
+    let token = upload_token('a');
+    let up = upload_fake(
+        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        json_200(),
+    )
+    .await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    h.store.revoke_api_key("desktop", NOW, "test").unwrap();
+    h.router.reload().await.unwrap();
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(
+        (status, error_code(&headers)),
+        (401, Some("auth_missing")),
+        "{headers:?}"
+    );
+    assert_eq!(uploads(&up).len(), 0, "an upload went upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_upload_one_byte_past_the_body_bound_is_refused_before_the_upstream() {
+    let token = upload_token('a');
+    let up = upload_fake(
+        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        json_200(),
+    )
+    .await;
+    let h = harness_with(
+        &up,
+        &[oauth("a", SECRET_A, 0)],
+        both_features_at_a(),
+        Limits {
+            max_request_bytes: 1_024,
+            ..default_limits()
+        },
+    )
+    .await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", &[b'x'; 1_025]))
+        .await;
+    assert_eq!(status, 413, "{headers:?}");
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", &[b'x'; 1_024]))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    let puts = uploads(&up);
+    let [arrived] = puts.as_slice() else {
+        panic!("{} uploads arrived", puts.len())
+    };
+    assert_eq!(arrived.body.len(), 1_024);
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_admitted_upload_publishes_its_end_under_the_grants_key_and_account() {
+    let token = upload_token('a');
+    let up = upload_fake(
+        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        json_200(),
+    )
+    .await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("a", SECRET_A, 0)], both_features_at_a(), bus).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    assert_eq!(
+        end_on(
+            &mut sub,
+            &format!("/api/artifacts/mcp/upload/{FIRST_UPLOAD}")
+        )
+        .await,
+        FeatureEnd::Sent {
+            account_id: "a".into(),
+            error_code: None,
+            feature: "artifacts",
+            key_id: "desktop".into(),
+            outcome: FeatureOutcome::Forwarded,
+            status: Some(200),
+        }
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_upload_token_admits_inside_the_end_its_grant_names_and_is_refused_at_it() {
+    let token = upload_token('a');
+    let up = upload_fake(
+        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        json_200(),
+    )
+    .await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    h.clock.store(1_599_999, Ordering::SeqCst);
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    h.clock.store(1_600_000, Ordering::SeqCst);
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(status, 401, "{headers:?}");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_upload_token_that_straddles_two_pieces_of_the_grant_admits() {
+    let token = upload_token('a');
+    let body = grant_body(&[(FIRST_UPLOAD, &token, GRANT_END)]);
+    let start = body
+        .windows(token.len())
+        .position(|window| window == token.as_bytes())
+        .unwrap();
+    let cut = start + 10;
+    let grant = Respond::Pieces {
+        status: 200,
+        headers: vec![("Content-Type".into(), "application/json".into())],
+        pieces: vec![body[..cut].to_vec(), body[cut..].to_vec()],
+    };
+    let up = upload_fake(grant, json_200()).await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_upload_whose_caller_leaves_while_the_upstream_holds_its_answer_ends_canceled() {
+    let token = upload_token('a');
+    let up = upload_fake(
+        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        Respond::Gated(Box::new(json_200())),
+    )
+    .await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("a", SECRET_A, 0)], both_features_at_a(), bus).await;
+    let listener = feature_listener(&h).await;
+    request_grant(&listener).await;
+    let held = listener
+        .hold(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    wait_for(Duration::from_secs(5), || {
+        (uploads(&up).len() == 1).then_some(())
+    })
+    .await;
+    drop(held);
+    assert_eq!(
+        end_on(
+            &mut sub,
+            &format!("/api/artifacts/mcp/upload/{FIRST_UPLOAD}")
+        )
+        .await,
+        FeatureEnd::Sent {
+            account_id: "a".into(),
+            error_code: None,
+            feature: "artifacts",
+            key_id: "desktop".into(),
+            outcome: FeatureOutcome::Canceled,
+            status: None,
+        }
+    );
+    up.release();
+    up.shutdown().await;
+}

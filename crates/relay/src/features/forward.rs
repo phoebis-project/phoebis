@@ -1,8 +1,8 @@
 //! The forward of a feature call the checks admitted: the body read whole under the model route's bounds, the head as
 //! the caller sent it with the feature account's bearer in the caller's slot, and the answer handed back piece by piece
 //! under the relay's filter. No answer reaches the account's routing state. The domain check leaves here too, with no
-//! credential and under its one deadline. Each call that went upstream publishes its end through one guard, whichever
-//! plane carried it.
+//! credential and under its one deadline, and so does an admitted upload, with no credential. Each call that went
+//! upstream publishes its end through one guard, whichever plane carried it.
 
 use std::io;
 
@@ -13,7 +13,7 @@ use axum::response::Response;
 use bytes::Bytes;
 use phoebis_bus::{Bus, Event, FeatureCall, FeatureEnd, FeatureOutcome};
 use phoebis_oauth::{AcquireError, Clock};
-use phoebis_profile::{FeatureRow, Plane};
+use phoebis_profile::{FeatureRow, Plane, UploadRow};
 use phoebis_routing::{Obstacle, UNATTRIBUTED_POOL};
 use phoebis_store::{AccountRow, ApiKeyRow, Secret};
 use phoebis_transport::control::{ControlAnswer, ControlClient, StreamFailure};
@@ -99,8 +99,8 @@ pub(crate) async fn read_body(
 /// token there. The call leaves under the sign-in it was admitted under alone: one that moved by the first send
 /// refuses the call, and one that moved by its 401 sends that 401 back as it came. `ending` arms at the first send and
 /// ends with the answer that goes back, or as unanswered where the forward fails ahead of a head or at a head whose
-/// length lines frame no body. A page read's answer passes the map of the listener's tokens on its way, under the
-/// read's identity `admitted` and its key's label `key`.
+/// length lines frame no body. A page read's answer and a grant's pass the map of the listener's tokens on their way,
+/// under the call's identity `admitted` and its key's label `key`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn forward(
     listener: &Listener,
@@ -242,6 +242,45 @@ async fn answer_of(
             Ok(first)
         }
     }
+}
+
+/// Sends an admitted upload once on the row's plane with no credential line and hands back the upstream's answer,
+/// whatever its status. Arms `ending` right ahead of the send. No token is acquired, so no refresh and no resend
+/// follow, and an upstream `401` goes back as it came.
+pub(crate) async fn upload(
+    listener: &Listener,
+    account: &AccountRow,
+    row: &UploadRow,
+    parts: &Parts,
+    body: Option<Bytes>,
+    mut ending: Ending,
+) -> Result<Response, Unanswered> {
+    let Listener { control, relay, .. } = listener;
+    let request = RawRequest {
+        method: "PUT",
+        target: target_of(parts),
+        headers: feature_headers(
+            &parts.headers,
+            parts.extensions.get::<OriginalHead>(),
+            None,
+            row.host,
+            Hop::from(row.plane),
+            body.as_ref().map(Bytes::len),
+        ),
+        body: body.unwrap_or_default(),
+    };
+    ending.arm();
+    let held = match send(relay, control, row.plane, account, row.host, request).await {
+        Ok(held) => held,
+        Err(unanswered) => {
+            ending.unanswered();
+            return Err(unanswered);
+        }
+    };
+    held.streamed(ending, None).map_err(|(mut ending, error)| {
+        ending.unanswered();
+        Unanswered::Failed("undecodable", Some(error.to_string()))
+    })
 }
 
 /// Sends a call the listener serves without a key on the control plane, with no credential line, and outside the
@@ -439,9 +478,10 @@ async fn pooled(
 /// goes with the stream where the caller left or a read failed, since a half-read connection would hand the account's
 /// next call the rest of this one. `ending` takes the head's status and ends with the stream: `forwarded` at the body's
 /// end, `failed` at a failed read, and `canceled` where the caller left first. An answer whose body ended at its head
-/// ends `forwarded` here, since the server drops such a body unpolled. `tee` sees each piece beside the caller and the
-/// body's clean end ahead of the call's, so the token it found stands before the caller can read the last chunk. A
-/// failed read and a caller that left drop it.
+/// ends `forwarded` here, since the server drops such a body unpolled. `tee` sees each piece ahead of its hand-over to
+/// the caller, so a grant's token stands before the caller can read its last byte, and the body's clean end ahead of
+/// the call's, so a page's token stands before the caller can read the last chunk. A failed read and a caller that
+/// left drop it.
 pub(super) fn answered(
     head: ResponseHead,
     body: BodyReader<Conn>,

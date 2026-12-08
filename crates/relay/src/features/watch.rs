@@ -1,5 +1,5 @@
-//! The admission of an artifact's watch: the tokens that keyed page reads handed out, by the key that read each one,
-//! and the read of a page's answer that finds them.
+//! The admission of an artifact's watch and of an upload: the tokens that keyed page reads and grants handed out, by the
+//! key that read each one, and the read of an answer that finds them.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Write};
@@ -12,9 +12,13 @@ use phoebis_transport::response::ResponseHead;
 
 use super::plain_path;
 use super::socket::Admitted;
+use crate::ratelimit::rfc3339_millis;
 
 /// The code a socket's `401` carries in its DEBUG line and its published end. No `Failure` holds it.
 pub(crate) const SOCKET_TOKEN_UNKNOWN: &str = "socket_token_unknown";
+
+/// The code an upload's `401` carries in its DEBUG line and its published end. No `Failure` holds it.
+pub(crate) const UPLOAD_TOKEN_UNKNOWN: &str = "upload_token_unknown";
 
 /// The entries the map holds for each key. A read past it drops the key's oldest.
 const KEY_BOUND: usize = 1_024;
@@ -30,7 +34,13 @@ const WINDOW: usize = 1_100;
 const LIFE_MIN_MS: i64 = 300_000;
 const LIFE_MAX_MS: i64 = 900_000;
 
-const MEMBER: &[u8] = b"\"syncToken\"";
+/// The names of the members that the scans hand on, each with its quotes: a page's token, and a grant's end and token.
+const SYNC_TOKEN: &[u8] = b"\"syncToken\"";
+const EXPIRES_AT: &[u8] = b"\"expiresAt\"";
+const UPLOAD_TOKEN: &[u8] = b"\"X-Upload-Token\"";
+
+/// The plain path of the keyed call whose answer grants uploads.
+const GRANT_PATH: &[u8] = b"/api/artifacts/mcp";
 
 /// The SHA-256 of a token, under which the map stores it, so the router's memory holds no token.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,7 +150,7 @@ fn drop_ended(entries: &mut HashMap<TokenHash, Stored>, order: &mut VecDeque<Tok
     });
 }
 
-/// The tokens the keyed page reads handed out, by the SHA-256 of each, in memory alone.
+/// The tokens the keyed page reads and grants handed out, by the SHA-256 of each, in memory alone.
 #[derive(Default)]
 pub(crate) struct TokenMap(Mutex<Tokens>);
 
@@ -149,13 +159,42 @@ impl TokenMap {
         self.0.lock().expect("token map poisoned")
     }
 
-    /// Stores the read's entry under a stamp no earlier entry of the map carries. A token that stands under another
-    /// key turns to `Readers::Two` in place, under a new stamp, with one DEBUG line. `key` is the label of the read's
-    /// key and `path` the read's path without its query, both for that line.
+    /// Stores a page read's token of the client's shape until the end that its part 5 names, under the rules of
+    /// `insert`.
     pub(crate) fn store(&self, token: &str, admitted: Admitted, key: &str, path: &str, now: i64) {
-        if !token_shaped(token) {
-            return;
+        if token_shaped(token) {
+            self.insert(token, end_of(token, now), admitted, key, path, now);
         }
+    }
+
+    /// Stores an upload token of a grant until `ends_at`, the grant's `expiresAt` in milliseconds, held between
+    /// `LIFE_MIN_MS` and `LIFE_MAX_MS` behind `now`. `None` takes the longest life.
+    pub(crate) fn store_upload(
+        &self,
+        token: &str,
+        ends_at: Option<i64>,
+        admitted: Admitted,
+        key: &str,
+        path: &str,
+        now: i64,
+    ) {
+        if (1..=TOKEN_MAX).contains(&token.len()) {
+            self.insert(token, held_end(ends_at, now), admitted, key, path, now);
+        }
+    }
+
+    /// Stores the read's entry until `ends_at` under a stamp no earlier entry of the map carries. A token that stands
+    /// under another key turns to `Readers::Two` in place, under a new stamp, with one DEBUG line. `key` is the label
+    /// of the read's key and `path` the read's path without its query, both for that line.
+    fn insert(
+        &self,
+        token: &str,
+        ends_at: i64,
+        admitted: Admitted,
+        key: &str,
+        path: &str,
+        now: i64,
+    ) {
         let hash = TokenHash::of(token);
         let reader = key_of(&admitted);
         let mut guard = self.tokens();
@@ -182,7 +221,7 @@ impl TokenMap {
                     admitted,
                     key: key.to_owned(),
                 };
-                stored.ends_at = end_of(token, now);
+                stored.ends_at = ends_at;
                 stored.stamp = stamp;
                 if let Some(order) = tokens.orders.get_mut(&reader) {
                     order.retain(|held| *held != hash);
@@ -193,7 +232,7 @@ impl TokenMap {
                     path,
                     first_key = %first,
                     second_key = %key,
-                    "a token that two keys read admits no socket"
+                    "a token that two keys read admits nothing"
                 );
                 // The end and the place in the first key's order stay, so the entry leaves as that key's would.
                 stored.readers = Readers::Two;
@@ -204,7 +243,7 @@ impl TokenMap {
         tokens.entries.insert(
             hash,
             Stored {
-                ends_at: end_of(token, now),
+                ends_at,
                 owner: reader.clone(),
                 readers: Readers::One {
                     admitted,
@@ -223,10 +262,20 @@ impl TokenMap {
         }
     }
 
-    /// The entry of the request's token: `None` where the list holds no entry of the token's shape or more than one,
-    /// where no entry stands for it, where it has ended, or where two keys read it.
+    /// The entry of a socket request's token: `None` where the list holds no entry of the token's shape or more than
+    /// one, and under the rules of `lookup`.
     pub(crate) fn entry(&self, headers: &HeaderMap, now: i64) -> Option<Entry> {
-        let hash = TokenHash::of(offered(headers)?);
+        self.lookup(offered(headers)?, now)
+    }
+
+    /// The entry of the request's one `x-upload-token` line, under the rules of `entry`.
+    pub(crate) fn upload_entry(&self, headers: &HeaderMap, now: i64) -> Option<Entry> {
+        self.lookup(upload_token(headers)?, now)
+    }
+
+    /// The entry of `token`: `None` where no entry stands for it, where it has ended, or where two keys read it.
+    fn lookup(&self, token: &str, now: i64) -> Option<Entry> {
+        let hash = TokenHash::of(token);
         let mut tokens = self.tokens();
         let stored = tokens.entries.get(&hash)?;
         if stored.ends_at <= now {
@@ -274,6 +323,17 @@ fn offered(headers: &HeaderMap) -> Option<&str> {
     found
 }
 
+/// The request's one `x-upload-token` line, of 1 to `TOKEN_MAX` bytes. The router forwards each line as sent, so a
+/// second line admits nothing it did not check.
+fn upload_token(headers: &HeaderMap) -> Option<&str> {
+    let mut lines = headers.get_all("x-upload-token").iter();
+    let (Some(line), None) = (lines.next(), lines.next()) else {
+        return None;
+    };
+    let token = line.to_str().ok()?;
+    (1..=TOKEN_MAX).contains(&token.len()).then_some(token)
+}
+
 /// The client's shape of a token: six dot-joined parts over `[A-Za-z0-9_-]`, at most 1,024 characters.
 fn token_shaped(value: &str) -> bool {
     (1..=TOKEN_MAX).contains(&value.len())
@@ -286,30 +346,72 @@ fn token_shaped(value: &str) -> bool {
         })
 }
 
-/// An entry's end, on the relay's clock: the token's part 5 as Unix seconds, held between 300 s and 900 s behind the
-/// read, and 900 s where part 5 is no number.
+/// A page token's end, on the relay's clock: the token's part 5 as Unix seconds, under the rules of `held_end`.
 fn end_of(token: &str, now: i64) -> i64 {
-    token
+    let named = token
         .split('.')
         .nth(4)
         .and_then(|part| part.parse::<i64>().ok())
-        .map_or(now + LIFE_MAX_MS, |seconds| {
-            seconds
-                .saturating_mul(1_000)
-                .clamp(now + LIFE_MIN_MS, now + LIFE_MAX_MS)
-        })
+        .map(|seconds| seconds.saturating_mul(1_000));
+    held_end(named, now)
 }
 
-/// The decoded bytes of a page read's answer, searched for the first member `syncToken` with a string value. It
-/// keeps the last `WINDOW` bytes across its writes, so a member that straddles two of them is found.
-#[derive(Default)]
+/// An entry's end, on the relay's clock: the end that the answer named, in milliseconds, held between 300 s and 900 s
+/// behind the read, and 900 s where the answer named none.
+fn held_end(named: Option<i64>, now: i64) -> i64 {
+    named.map_or(now + LIFE_MAX_MS, |end| {
+        end.clamp(now + LIFE_MIN_MS, now + LIFE_MAX_MS)
+    })
+}
+
+/// Which answer a tee reads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Read {
+    /// A grant of uploads: each `X-Upload-Token` with the `expiresAt` ahead of it, stored at the piece that completes
+    /// the token.
+    Grant,
+    /// A page read: its first `syncToken`, stored at the body's clean end.
+    Page,
+}
+
+impl Read {
+    /// The names of the members that the scan of such an answer hands on.
+    fn names(self) -> &'static [&'static [u8]] {
+        match self {
+            Read::Grant => &[EXPIRES_AT, UPLOAD_TOKEN],
+            Read::Page => &[SYNC_TOKEN],
+        }
+    }
+}
+
+/// The decoded bytes of an answer, searched for the members with a string value whose names `read` lists. It hands
+/// each one on in the order of the bytes, and a page's scan ends at its first. It keeps the last `WINDOW` bytes across
+/// its writes, so a member that straddles two of them is found.
 struct Scan {
-    window: Vec<u8>,
-    /// The value of the member, a candidate until the body ended clean.
-    found: Option<String>,
-    /// The place in `window` the next search starts at. A place ahead of it holds no name or another member, and
-    /// another member stays one whatever bytes come behind it.
+    /// The members found and not yet taken: the name with its quotes, and the value, a page's a candidate until the
+    /// body ended clean.
+    hits: Vec<(&'static [u8], String)>,
+    read: Read,
+    /// The place in `window` the next search starts at. A place ahead of it holds no name, another member or a member
+    /// handed on, and another member stays one whatever bytes come behind it.
     searched: usize,
+    window: Vec<u8>,
+}
+
+impl Scan {
+    fn new(read: Read) -> Scan {
+        Scan {
+            hits: Vec::new(),
+            read,
+            searched: 0,
+            window: Vec::new(),
+        }
+    }
+
+    /// Whether the scan found what it reads and looks no further.
+    fn ended(&self) -> bool {
+        self.read == Read::Page && !self.hits.is_empty()
+    }
 }
 
 /// What the window holds of a member at one place.
@@ -324,25 +426,33 @@ enum Member {
 
 impl Write for Scan {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if self.found.is_some() {
+        if self.ended() {
             return Ok(data.len());
         }
         self.window.extend_from_slice(data);
+        let names = self.read.names();
+        // A name that the window's end cuts starts in its last bytes, fewer than the longest name holds.
+        let cut = names.iter().map(|name| name.len() - 1).max().unwrap_or(0);
         let mut from = self.searched;
         let resume = loop {
-            let Some(at) = self.window[from..]
-                .windows(MEMBER.len())
-                .position(|bytes| bytes == MEMBER)
-                .map(|at| from + at)
-            else {
-                // A name the window's end cuts starts in its last `MEMBER.len() - 1` bytes.
-                break from.max(self.window.len().saturating_sub(MEMBER.len() - 1));
+            let next = (from..self.window.len()).find_map(|at| {
+                let rest = &self.window[at..];
+                names
+                    .iter()
+                    .find(|name| rest.starts_with(name))
+                    .map(|name| (at, *name))
+            });
+            let Some((at, name)) = next else {
+                break from.max(self.window.len().saturating_sub(cut));
             };
-            match member_at(&self.window[at + MEMBER.len()..]) {
+            match member_at(&self.window[at + name.len()..]) {
                 Member::Value(value) => {
-                    self.found = Some(value);
-                    self.window = Vec::new();
-                    return Ok(data.len());
+                    self.hits.push((name, value));
+                    if self.ended() {
+                        self.window = Vec::new();
+                        return Ok(data.len());
+                    }
+                    from = at + 1;
                 }
                 Member::Pending => break at,
                 Member::Not => from = at + 1,
@@ -385,21 +495,24 @@ fn member_at(rest: &[u8]) -> Member {
     }
 }
 
-/// The tee of one page read's answer, `None` for a call that hands out no token.
+/// The tee of one answer that hands out tokens, a page read's or a grant's, `None` for a call that hands out none.
 pub(crate) struct Tee {
     admitted: Admitted,
-    /// `None` once a decode failed, which ends the tee with nothing stored.
+    /// `None` once a decode failed, which ends the tee with nothing more stored.
     decoder: Option<SinkDecoder<Scan>>,
     key: String,
     map: Arc<TokenMap>,
     now: i64,
     path: String,
+    /// The end that a grant's last `expiresAt` named and that no token took yet.
+    pending_end: Option<i64>,
+    read: Read,
 }
 
 impl Tee {
-    /// The tee of a keyed `GET` of `/api/frame/` and one segment other than a socket row's path that the upstream
-    /// answered `200`, whatever its query. `key` is the label of the read's key and `path` the read's path without its
-    /// query.
+    /// The tee of a keyed `GET` of `/api/frame/` and one segment other than a socket row's path, or of a keyed `POST`
+    /// of `/api/artifacts/mcp`, that the upstream answered `200`, whatever its query. `key` is the label of the call's
+    /// key and `path` the call's path without its query.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn of(
         map: &Arc<TokenMap>,
@@ -411,75 +524,114 @@ impl Tee {
         key: &str,
         now: i64,
     ) -> Option<Tee> {
-        if method != "GET" || head.status != 200 {
+        if head.status != 200 {
             return None;
         }
-        let page = plain_path(path).is_some_and(|plain| {
+        let plain = plain_path(path)?;
+        let page = || {
             plain
                 .strip_prefix(b"/api/frame/")
                 .is_some_and(|slug| !slug.is_empty() && !slug.contains(&b'/'))
                 && !sockets
                     .iter()
                     .any(|row| row.path.as_bytes() == plain.as_slice())
-        });
-        if !page {
-            return None;
-        }
+        };
+        let read = match method {
+            "GET" if page() => Read::Page,
+            "POST" if plain == GRANT_PATH => Read::Grant,
+            _ => return None,
+        };
         let Ok(coding) = encoding(head) else {
             unscanned("unknown_coding", path);
             return None;
         };
         Some(Tee {
             admitted: admitted.clone(),
-            decoder: Some(decoder_into(coding, Scan::default())),
+            decoder: Some(decoder_into(coding, Scan::new(read))),
             key: key.to_owned(),
             map: Arc::clone(map),
             now,
             path: path.to_owned(),
+            pending_end: None,
+            read,
         })
     }
 
-    /// One piece of the body. Stores nothing.
+    /// One piece of the body, ahead of its hand-over to the caller. A grant's tee stores each token that the piece
+    /// completed, so its entry stands before the caller can read the token's last byte. A page's tee stores nothing
+    /// here.
     pub(crate) fn feed(&mut self, piece: &[u8]) {
         let Some(decoder) = &mut self.decoder else {
             return;
         };
-        if decoder.sink().found.is_some() {
+        if decoder.sink().ended() {
             return;
         }
         if decoder.feed(piece).is_err() {
             unscanned("undecodable", &self.path);
             self.decoder = None;
+            return;
+        }
+        if self.read == Read::Grant {
+            let hits = std::mem::take(&mut decoder.sink().hits);
+            self.grant(hits);
         }
     }
 
-    /// The body's clean end: scans what the decoder kept back and stores a found token. A tee that is dropped without
-    /// this call stores nothing.
-    pub(crate) fn end(self) {
-        let Some(mut decoder) = self.decoder else {
+    /// The body's clean end: scans what the decoder kept back, and stores a page's token or each token of a grant
+    /// that this scan brought. A tee that is dropped without this call stores nothing more.
+    pub(crate) fn end(mut self) {
+        let Some(mut decoder) = self.decoder.take() else {
             return;
         };
-        let found = match decoder.sink().found.take() {
-            Some(found) => found,
-            None => match decoder.finish() {
-                Ok(Scan {
-                    found: Some(found), ..
-                }) => found,
-                Ok(_) => return,
+        let hits = if decoder.sink().ended() {
+            std::mem::take(&mut decoder.sink().hits)
+        } else {
+            match decoder.finish() {
+                Ok(scan) => scan.hits,
                 Err(_) => {
                     unscanned("undecodable", &self.path);
                     return;
                 }
-            },
+            }
         };
-        self.map
-            .store(&found, self.admitted, &self.key, &self.path, self.now);
+        match self.read {
+            Read::Grant => self.grant(hits),
+            Read::Page => {
+                if let Some((_, token)) = hits.into_iter().next() {
+                    self.map
+                        .store(&token, self.admitted, &self.key, &self.path, self.now);
+                }
+            }
+        }
+    }
+
+    /// Stores each upload token of a grant's `hits` with the end of the `expiresAt` that stood ahead of it.
+    fn grant(&mut self, hits: Vec<(&'static [u8], String)>) {
+        for (name, value) in hits {
+            if name == EXPIRES_AT {
+                self.pending_end = rfc3339_millis(&value);
+            } else {
+                self.map.store_upload(
+                    &value,
+                    self.pending_end.take(),
+                    self.admitted.clone(),
+                    &self.key,
+                    &self.path,
+                    self.now,
+                );
+            }
+        }
     }
 }
 
-/// The tee's one line where it ends with nothing scanned: the cause and the path, and no byte of the body.
+/// The tee's one line where it ends with nothing more scanned: the cause and the path, and no byte of the body.
 fn unscanned(cause: &'static str, path: &str) {
-    tracing::debug!(cause, path, "a page read's answer was not scanned");
+    tracing::debug!(
+        cause,
+        path,
+        "an answer that hands out tokens was not scanned"
+    );
 }
 
 #[cfg(test)]
@@ -518,13 +670,13 @@ mod tests {
     fn a_name_cut_at_the_end_of_a_write_past_the_window_is_found_by_the_next() {
         let mut first = vec![b'x'; 2_000];
         first.extend_from_slice(b"\"syncToken");
-        let mut scan = Scan::default();
+        let mut scan = Scan::new(Read::Page);
         scan.write_all(&first).unwrap();
         scan.write_all(b"\": \"aaa.bbb.owner_agent.1000.1600.sig\"")
             .unwrap();
         assert_eq!(
-            scan.found.as_deref(),
-            Some("aaa.bbb.owner_agent.1000.1600.sig")
+            scan.hits,
+            [(SYNC_TOKEN, "aaa.bbb.owner_agent.1000.1600.sig".to_owned())]
         );
     }
 }
