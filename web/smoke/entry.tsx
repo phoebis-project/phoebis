@@ -29,7 +29,7 @@ export { AttentionRows } from '@/components/AttentionRows';
 export { SESSIONS_CODEC } from '@/lib/address';
 export { MAX_BURN_LINES, NATIVE_SUBSET, shareHint } from '@/lib/analytics';
 // The model item's sentence, so the attention line's check reads its title against the story's own detail.
-export { ATTENTION_REFRESH_MS, attentionDetail } from '@/lib/attention';
+export { attentionDetail } from '@/lib/attention';
 export { default as React } from 'react';
 export { AttemptCount, AttemptTrail } from '@/components/ui/AttemptTrail';
 // The cost panels a check mounts alone, on a cost model the mock does not answer.

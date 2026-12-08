@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ATTENTION_LABEL, ATTENTION_REFRESH_MS, ATTENTION_TONE, attentionDetail, attentionHref, attentionLogLine, attentionTitle, attentionWords, createAttentionPoll, decodeAttention, fmtAbsolute, fmtShortTime } from './dist/api.js';
+import { ATTENTION_LABEL, ATTENTION_TONE, attentionDetail, attentionHref, attentionLogLine, attentionTitle, attentionWords, createAttentionPoll, decodeAttention, fmtAbsolute, fmtShortTime } from './dist/api.js';
 
 const NOW = Date.parse('2026-09-18T12:00:00.000Z');
+/** The poll's interval, as the Console page states it: "The Dashboard reads its figures again every 30 seconds." */
+const REFRESH_MS = 30_000;
 const item = (kind, over = {}) => ({ detail: {}, kind, link: null, pools: [], since: '2026-09-18T10:00:00.000Z', subject: { id: kind, label: kind, type: 'account' }, ...over });
 /** Lets every settled promise run its handlers, which the mocked interval leaves to the real event loop. */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -299,7 +301,7 @@ test('one poll serves every reader, reads again on its schedule, and keeps the l
   assert.ok(heard > 0, 'a reader hears the answer');
 
   answer = () => Promise.reject(new Error('the store is unavailable'));
-  t.mock.timers.tick(ATTENTION_REFRESH_MS - 1);
+  t.mock.timers.tick(REFRESH_MS - 1);
   assert.equal(reads, 1, 'the schedule waits its whole interval');
   t.mock.timers.tick(1);
   assert.equal(reads, 2);
@@ -307,15 +309,15 @@ test('one poll serves every reader, reads again on its schedule, and keeps the l
   assert.deepEqual(poll.snapshot(), { error: 'the store is unavailable', items: loaded.items, loadedAt: loaded.loadedAt }, 'a failed read keeps the last list and when it was read');
 
   answer = () => Promise.resolve([]);
-  t.mock.timers.tick(ATTENTION_REFRESH_MS);
+  t.mock.timers.tick(REFRESH_MS);
   await flush();
   assert.deepEqual([reads, poll.snapshot().error, poll.snapshot().items], [3, null, []], 'the next answer clears the failure');
 
   first();
-  t.mock.timers.tick(ATTENTION_REFRESH_MS);
+  t.mock.timers.tick(REFRESH_MS);
   assert.equal(reads, 4, 'the schedule runs while any reader is left');
   second();
-  t.mock.timers.tick(ATTENTION_REFRESH_MS * 3);
+  t.mock.timers.tick(REFRESH_MS * 3);
   assert.equal(reads, 4, 'the schedule stops with its last reader');
 });
 
@@ -325,12 +327,12 @@ test('a read held across a tick lands, and the tick after it reads again', async
   const pending = [];
   const poll = createAttentionPoll(() => new Promise((resolve) => pending.push(resolve)));
   const off = poll.subscribe(() => {});
-  t.mock.timers.tick(ATTENTION_REFRESH_MS);
+  t.mock.timers.tick(REFRESH_MS);
   assert.equal(pending.length, 1, 'the tick finds the first read still out and reads nothing');
   pending[0]([item('pool_exhausted')]);
   await flush();
   assert.deepEqual(poll.snapshot().items.map((i) => i.kind), ['pool_exhausted'], 'the held read lands');
-  t.mock.timers.tick(ATTENTION_REFRESH_MS);
+  t.mock.timers.tick(REFRESH_MS);
   assert.equal(pending.length, 2, 'the tick after it reads again');
   off();
 });
@@ -347,7 +349,7 @@ test('a tick in a hidden document reads nothing, and the return to view reads on
   await flush();
   page.hidden = true;
   page.dispatchEvent(new Event('visibilitychange'));
-  t.mock.timers.tick(ATTENTION_REFRESH_MS * 2);
+  t.mock.timers.tick(REFRESH_MS * 2);
   assert.equal(reads, 1, 'no tick reads while the document is hidden');
   page.hidden = false;
   page.dispatchEvent(new Event('visibilitychange'));

@@ -63,7 +63,7 @@ export const ATTENTION_TONE: Record<AttentionKind, 'critical' | 'info' | 'seriou
 };
 
 /** How often a page with a reader open asks the route again, so an exhaustion or a cleared failure shows unprompted. */
-export const ATTENTION_REFRESH_MS = 30_000;
+const ATTENTION_REFRESH_MS = 30_000;
 
 type LinkedItem = Pick<AttentionItem, 'detail' | 'kind' | 'link' | 'since'>;
 
