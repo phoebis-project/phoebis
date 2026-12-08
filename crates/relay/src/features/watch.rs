@@ -265,9 +265,14 @@ impl TokenMap {
         self.lookup(offered(headers)?, now)
     }
 
-    /// The entry of the request's one `x-upload-token` line, under the rules of `entry`.
+    /// The entry of the request's one `x-upload-token` line, under the rules of `lookup`. A token of a page token's
+    /// shape finds none, so the token of a page read admits no upload. A grant's upload token holds no dot, so none
+    /// has that shape.
     pub(crate) fn upload_entry(&self, headers: &HeaderMap, now: i64) -> Option<Entry> {
-        self.lookup(upload_token(headers)?, now)
+        self.lookup(
+            upload_token(headers).filter(|token| !token_shaped(token))?,
+            now,
+        )
     }
 
     /// The entry of `token`: `None` where no entry stands for it, where it has ended, or where two keys read it.

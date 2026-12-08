@@ -4054,6 +4054,29 @@ async fn a_token_a_grant_brought_admits_its_upload_and_one_no_grant_brought_coun
 }
 
 #[tokio::test]
+async fn a_token_a_page_read_brought_admits_no_upload() {
+    let token = sync_token(1_600);
+    let up = fake(vec![
+        ("/api/artifacts/mcp/upload/", json_200()),
+        ("/api/frame/", page_answer(&token)),
+    ])
+    .await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    read_page(&listener).await;
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(
+        (status, error_code(&headers)),
+        (401, Some("auth_missing")),
+        "{headers:?}"
+    );
+    assert_eq!(uploads(&up).len(), 0, "an upload went upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn each_token_of_a_grant_of_two_files_admits_its_upload() {
     let (first, second) = (upload_token('a'), upload_token('b'));
     let up = upload_fake(
