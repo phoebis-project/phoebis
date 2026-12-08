@@ -33,7 +33,6 @@ export { installClock } from '@/lib/clock';
 export { getTimeFormat, setTimeFormat, spanText } from '@/lib/format';
 export { useAsync, useCommittedText, useNow, useQueryFilters, useRangeTakenAt } from '@/lib/hooks';
 export { AccountsPage } from '@/pages/AccountsPage';
-export { GuardrailsPage } from '@/pages/GuardrailsPage';
 export { MeterPage } from '@/pages/MeterPage';
 export { PoolsPage } from '@/pages/PoolsPage';
 export { fakeClock } from '../smoke/clock';
