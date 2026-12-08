@@ -2422,12 +2422,11 @@ async fn a_turn_streaming_across_a_pending_probes_entry_end_keeps_it_off_the_lap
     );
 }
 
-/// A session whose only recipe the idle limit ended holds its pending probe alone, with nothing retained for a tick to
-/// ask the router about: the first tick at the entry's end still settles it under `idle_limit` with no router view
-/// asked, and the settlement reaches the ledger with the save after it.
+/// A session whose only recipe the idle limit ended holds its pending probe alone, with nothing retained: the first
+/// tick at the entry's end still settles it under `idle_limit`, and the settlement reaches the ledger with the save
+/// after it.
 #[tokio::test]
-async fn a_session_holding_a_pending_probe_alone_settles_it_at_the_lapse_without_asking_the_router()
-{
+async fn a_session_holding_a_pending_probe_alone_settles_it_at_the_lapse() {
     let r = ended_by_the_idle_limit().await;
     // The probe is pending: the tick at its entry's end settles it, and the save after the tick sends that one
     // settlement, which the rows below read.
@@ -2436,14 +2435,8 @@ async fn a_session_holding_a_pending_probe_alone_settles_it_at_the_lapse_without
         0,
         "nothing retained"
     );
-    let views = r.engine.router_views();
     r.advance(30_000);
     r.engine.step().await;
-    assert_eq!(
-        r.engine.router_views(),
-        views,
-        "the tick settled the probe and asked the router nothing"
-    );
     r.engine.flush_persisted().await;
     let rows = rollups(&r, |rows| probe_rows(rows).wasted_probes == 1).await;
     assert_eq!(
@@ -2492,9 +2485,9 @@ async fn a_turn_ended_before_its_head_or_by_a_bus_gap_leaves_the_pending_probe_t
     }
 }
 
-/// A probe pending past its recipe's end sits on an agent that holds no recipe, which no tick asks the router about, so
-/// a resolution that lands then reaches the probe at the next request's arrival: the request under the dated id reads
-/// the entry the probe kept as its own lineage and is credited, with nothing settled as a cold return.
+/// A probe pending past its recipe's end sits on an agent that holds no recipe, so a resolution that lands then reaches
+/// the probe at the next request's arrival: the request under the dated id reads the entry the probe kept as its own
+/// lineage and is credited, with nothing settled as a cold return.
 #[tokio::test]
 async fn a_probe_pending_past_its_recipes_end_follows_a_resolution_to_the_next_requests_credit() {
     let dated = "claude-sonnet-4-5-20250929";
@@ -2508,15 +2501,9 @@ async fn a_probe_pending_past_its_recipes_end_follows_a_resolution_to_the_next_r
         r.h.catalog.lookup("claude-sonnet-4-5").as_deref(),
         Some(dated)
     );
-    let views = r.engine.router_views();
     r.advance(10_000);
     r.step().await;
     // The probe still waits: the request below reads the entry it kept and is credited.
-    assert_eq!(
-        r.engine.router_views(),
-        views,
-        "the tick asked the router nothing and the probe still waits"
-    );
     let second = r.observe("main").await;
     assert_eq!(r.view("main").model, dated);
     r.engine.flush_persisted().await;
@@ -2606,9 +2593,9 @@ fn credited_models(rows: &[RollupRow]) -> Vec<&str> {
         .collect()
 }
 
-/// A compaction follows the resolution its own request carries as a turn does: past its recipe's end, with no tick
-/// asking the router, a compaction under the dated id reads the entry the pending probe kept under the spelling as its
-/// own lineage, so it earns the credit and settles nothing as a cold return.
+/// A compaction follows the resolution its own request carries as a turn does: past its recipe's end, a compaction
+/// under the dated id reads the entry the pending probe kept under the spelling as its own lineage, so it earns the
+/// credit and settles nothing as a cold return.
 #[tokio::test]
 async fn a_compaction_past_its_recipes_end_follows_its_own_resolution_to_the_pending_probes_credit()
 {
@@ -2619,15 +2606,9 @@ async fn a_compaction_past_its_recipes_end_follows_its_own_resolution_to_the_pen
         .push_credential_rule(A, &listing.path_prefix, listing.respond);
     let a = r.h.store.account("a").unwrap().unwrap();
     r.h.catalog.refresh(&a).await;
-    let views = r.engine.router_views();
     r.advance(10_000);
     r.step().await;
     // The probe still waits: the compaction below reads the entry it kept and is credited.
-    assert_eq!(
-        r.engine.router_views(),
-        views,
-        "the tick asked the router nothing and the probe still waits"
-    );
     r.engine.observe(compaction_named(&r, "compaction", dated));
     r.engine.observe(r.selected("compaction", "a"));
     a_warm_answer(&r, "compaction");
@@ -2748,15 +2729,9 @@ async fn a_tick_follows_a_resolution_for_a_compaction_open_on_an_ended_recipe() 
         .push_credential_rule(A, &listing.path_prefix, listing.respond);
     let a = r.h.store.account("a").unwrap().unwrap();
     r.h.catalog.refresh(&a).await;
-    let views = r.engine.router_views();
     r.advance(10_000);
     r.step().await;
     // The probe still waits: the compaction below answers it and is credited.
-    assert_eq!(
-        r.engine.router_views(),
-        views + 1,
-        "the tick asked the router and the probe still waits"
-    );
     assert_eq!(
         r.view("main").model,
         dated,

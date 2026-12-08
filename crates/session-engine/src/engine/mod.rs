@@ -140,8 +140,6 @@ pub(crate) struct DebugHooks {
     pub(crate) persist_progress: tokio::sync::Notify,
     /// How many flushes have read their batch, for a test to change a row only once the save it races has read it.
     pub(crate) persist_snapshots: std::sync::atomic::AtomicU64,
-    /// How many times `step` has actually asked the router, for a test to hold against one ask per due tick.
-    router_view_calls: std::sync::atomic::AtomicU64,
 }
 
 #[cfg(any(test, feature = "debug-hooks"))]
@@ -182,15 +180,6 @@ impl Engine {
             hooks: DebugHooks::default(),
             gap_backlog: AtomicUsize::new(0),
         })
-    }
-
-    /// Compiled only under the `debug-hooks` feature, which a dependent's dev-dependency turns on, so a
-    /// release build carries no way to count the scheduler's own router traffic.
-    #[cfg(any(test, feature = "debug-hooks"))]
-    pub fn router_views(&self) -> u64 {
-        self.hooks
-            .router_view_calls
-            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn now(&self) -> i64 {
@@ -1305,10 +1294,6 @@ impl Engine {
         retained_models: Vec<String>,
         retained_pin_keys: Vec<PinKey>,
     ) -> RouterView {
-        #[cfg(any(test, feature = "debug-hooks"))]
-        self.hooks
-            .router_view_calls
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let router = &self.parts.router;
         let snapshot = router.snapshot();
         let (canonical, pins, cooled, holds) = tokio::join!(

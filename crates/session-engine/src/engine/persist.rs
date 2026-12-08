@@ -942,7 +942,7 @@ impl Engine {
         self.lock().closed = true;
     }
 
-    /// How many flushes have read their batch. Compiled only under `debug-hooks`, as `router_views` is.
+    /// How many flushes have read their batch. Compiled only under `debug-hooks`.
     #[cfg(any(test, feature = "debug-hooks"))]
     pub fn persist_snapshots(&self) -> u64 {
         self.hooks.persist_snapshots.load(Ordering::SeqCst)
