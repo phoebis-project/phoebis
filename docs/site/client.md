@@ -247,10 +247,12 @@ health check read `/api/ready` instead: the two differ when the router loop, the
 while the listener stays up, and `dead` names each one that died as `ledger`, `router` or `store`. Every refusal on
 the listener, the wrong-method and unknown-path answers included, carries an Anthropic-shaped error body
 ([Refusal codes](#refusal-codes)), with two exceptions. The not-ready `503` of `/api/ready` carries the readiness body
-instead, and the events route answers a report it refuses with a JSON body whose `code` the mod reads, under the codes
-[The companion protocol](relay.md#the-companion-protocol) lists, while a key it refuses gets the answer `/v1/messages`
-gives. Every answer of `/v0/companion/events`, `/v1/models`, `/v1/models/{*id}` and `/v1/usage` carries
-`Cache-Control: no-store`, a refusal of a malformed path among them.
+instead, and each of the companion's routes `/v0/companion/allowance`, `/v0/companion/events` and
+`/v0/companion/session` answers a refusal of its own as a JSON body with a `code`, under the codes that [The companion
+protocol](relay.md#the-companion-protocol) and [The companion routes](relay.md#the-companion-routes) list, while a key
+that the router refuses gets the answer that `/v1/messages` gives on each of them. Every answer of
+`/v0/companion/allowance`, `/v0/companion/events`, `/v0/companion/session`, `/v1/models`, `/v1/models/{*id}` and
+`/v1/usage` carries `Cache-Control: no-store`, a refusal of a malformed path among them.
 
 The key is presented as exactly one of `Authorization: Bearer <secret>` or `x-api-key: <secret>`. No credential
 header, two of them, one twice, or a malformed one is refused `401` under its own code, and so is a well-formed key
