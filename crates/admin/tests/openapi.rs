@@ -948,6 +948,50 @@ async fn every_fixture_validates_against_the_answer_schema_its_table_row_names()
     assert!(error.starts_with("at \"/rules/1\""), "{error}");
 }
 
+/// No capture leaves a nullable member out under an `allOf`, so the corpus case alone passes a walk that skips the
+/// members of one.
+#[test]
+fn the_nullable_walk_names_a_member_left_out_under_an_all_of() {
+    let schema = serde_json::json!({"allOf": [
+        {"type": "object", "properties": {"a": {"type": ["string", "null"]}}},
+    ]});
+    let document = serde_json::json!({});
+    let walk =
+        |value: Value| omitted_nullable(&document, &mut BTreeMap::new(), &schema, &value, "");
+    assert_eq!(walk(serde_json::json!({})), Some("/a".to_string()));
+    assert_eq!(walk(serde_json::json!({"a": "x"})), None);
+}
+
+/// No capture leaves a nullable member out under a `oneOf`, so the corpus case alone passes a walk that reads the
+/// members of an `anyOf` alone.
+#[test]
+fn the_nullable_walk_names_a_member_left_out_under_a_one_of() {
+    let schema = serde_json::json!({"oneOf": [
+        {"type": "null"},
+        {"type": "object", "properties": {"a": {"type": ["string", "null"]}}},
+    ]});
+    let document = serde_json::json!({});
+    let walk =
+        |value: Value| omitted_nullable(&document, &mut BTreeMap::new(), &schema, &value, "");
+    assert_eq!(walk(serde_json::json!({})), Some("/a".to_string()));
+    assert_eq!(walk(serde_json::json!({"a": "x"})), None);
+}
+
+/// No capture leaves a nullable member out of a map's value, so the corpus case alone passes a walk that stops at a
+/// map's `additionalProperties`.
+#[test]
+fn the_nullable_walk_names_a_member_left_out_of_a_maps_value() {
+    let schema = serde_json::json!({
+        "type": "object",
+        "additionalProperties": {"type": "object", "properties": {"a": {"type": ["string", "null"]}}},
+    });
+    let document = serde_json::json!({});
+    let walk =
+        |value: Value| omitted_nullable(&document, &mut BTreeMap::new(), &schema, &value, "");
+    assert_eq!(walk(serde_json::json!({"k": {}})), Some("/k/a".to_string()));
+    assert_eq!(walk(serde_json::json!({"k": {"a": "x"}})), None);
+}
+
 /// The first guard of the corpus case reads the walk's record, so a walk that took a null for a value, or noted
 /// nothing, would let a member that each capture answers as null pass.
 #[tokio::test]
@@ -1255,6 +1299,23 @@ async fn the_account_declares_its_usage_based_class() {
             .as_array()
             .is_some_and(|r| r.iter().any(|m| m == "usage_based")),
         "every account answer carries the member: {account}"
+    );
+}
+
+/// A create answers the secret once, and a client generated from the document would take `secret` as optional where
+/// the created key's schema left it out of its required members.
+#[tokio::test]
+async fn the_created_key_requires_its_secret() {
+    let (_app, _up, document) = document().await;
+    let reference = answer_schema(&document, "keys_create", 201)["$ref"]
+        .as_str()
+        .expect("the created key's answer names its schema by reference");
+    let created = &document["components"]["schemas"][reference.rsplit('/').next().unwrap()];
+    assert!(
+        created["required"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|m| m == "secret")),
+        "every created key's answer carries its secret: {created}"
     );
 }
 
