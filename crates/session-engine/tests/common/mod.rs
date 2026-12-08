@@ -78,7 +78,7 @@ pub fn server_error() -> Respond {
 }
 
 /// The standing probe answer, reading the 2,000-token prefix back, under the unified overage head with `in_use` as its
-/// value, which the ledger reads the probe row's funding from.
+/// value, which the ledger reads the funding of the exchange's row from.
 pub fn overage_in_use_answer(in_use: &str) -> Respond {
     let Respond::Json { body, .. } = probe_answer(2_000, 0) else {
         unreachable!("the standing probe answer is a JSON body")
