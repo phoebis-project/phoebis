@@ -2461,7 +2461,7 @@ impl TlsPairs for HeldPairs {
 
 /// A read waiting ahead of the reader's state lock never holds the bus arm: the registry's reads and the listener
 /// pairs come before the lock, so the arm reads a refusal while a read waits on the pairs.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn a_read_waiting_on_the_listener_pairs_leaves_the_bus_arm_free() {
     let rig = rig().await;
     let (reached_tx, reached_rx) = tokio::sync::oneshot::channel();
@@ -2480,14 +2480,25 @@ async fn a_read_waiting_on_the_listener_pairs_leaves_the_bus_arm_free() {
         .expect("the read never reached the listener pairs")
         .unwrap();
     refuse(&rig, "r1", "2.1.999", NOW);
-    // Two workers, so an arm that waits on the state lock leaves one to run the timeout.
-    let free = tokio::time::timeout(Duration::from_secs(5), async {
-        while !holds(&read(&attention, NOW).await, Kind::ClientDrift, "2.1.999") {
-            tokio::task::yield_now().await;
+    // On a task of its own, since a read that blocks on the state lock on the case's task leaves the deadline unpolled
+    // and holds the release behind it.
+    let mut second = tokio::spawn({
+        let attention = attention.clone();
+        async move {
+            while !holds(&read(&attention, NOW).await, Kind::ClientDrift, "2.1.999") {
+                tokio::task::yield_now().await;
+            }
         }
-    })
-    .await
-    .is_ok();
+    });
+    // Three workers: an arm and a second read that wait on the state lock hold two, and the timers turn on a worker
+    // and not on the case's thread, so the third fires the deadline.
+    let free = tokio::time::timeout(Duration::from_secs(5), &mut second)
+        .await
+        .map(Result::unwrap)
+        .is_ok();
+    if !free {
+        second.abort();
+    }
     release_tx.send(()).unwrap();
     waiting.await.unwrap().unwrap();
     assert!(
