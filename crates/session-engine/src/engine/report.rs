@@ -24,6 +24,9 @@ pub(crate) struct Applied {
     pub ack: Ack,
     pub asks_save: bool,
     pub registered: bool,
+    /// The agents that the report released beside the one a `state` report names: each agent of an ended session, and
+    /// each agent of a record that a start replaced. The handler tells the router of each once the lock is released.
+    pub released: Vec<String>,
 }
 
 impl Engine {
@@ -58,7 +61,10 @@ impl Engine {
         };
         // Told after the lock, which the router's mailbox must never hold up. A full mailbox drops the end, and the
         // pin reads live until its next request or its idle expiry.
-        if let Some(agent_id) = released.filter(|_| acked.is_ok()) {
+        let ends = acked
+            .iter()
+            .flat_map(|applied| released.iter().chain(&applied.released));
+        for agent_id in ends {
             let ended = Report::AgentEnded {
                 key_id: key_id.to_string(),
                 session_id: session_id.clone(),
@@ -170,6 +176,7 @@ impl Inner {
                     ack: self.sessions.acknowledge(&key, None),
                     asks_save: false,
                     registered: false,
+                    released: agents,
                 });
             }
             Reported::AgentStart {
@@ -301,6 +308,7 @@ impl Inner {
             ack: self.sessions.acknowledge(&key, report.event.agent_id()),
             asks_save: filed_facts,
             registered,
+            released: Vec::new(),
         })
     }
 
@@ -366,6 +374,7 @@ impl Inner {
                 // A crash ahead of the periodic save would load the dropped prompts back with the warming on.
                 asks_save: filed_facts || started.warming_turned_off,
                 registered,
+                released: Vec::new(),
             });
         }
         // The ended sessions that the registration needs the room of leave as the expiry removes one, with their
@@ -373,7 +382,9 @@ impl Inner {
         for ended in &leaving {
             self.remove_session(ended, Reason::SessionExpired);
         }
+        let mut released = Vec::new();
         if kind == StartKind::Replacement {
+            released = self.sessions.entries[&key].agents.keys().cloned().collect();
             self.warm(|w, s| {
                 w.discard_session(s, &key, Reason::InstanceReplaced, Some(Wasted::Replaced))
             });
@@ -398,6 +409,7 @@ impl Inner {
             ack: self.sessions.acknowledge_start(&key),
             asks_save: true,
             registered: true,
+            released,
         })
     }
 }

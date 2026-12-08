@@ -90,6 +90,10 @@ the first release, 0.1.0.
 - A shedding round plans each session where its own move would land: a nested subagent at its parent agent's account, a
   session whose requests carry no cache marker at the strategy's pick, and a session of another model among the accounts
   that serve that model. `move_cost` on the Sessions route and among a pool's pins reads that account too.
+- When the companion mod reports a session's end, or a new instance of the mod takes a session over from a silent one,
+  the router marks the pin of each agent of that session as ended. Such a pin reads `ended: true` on
+  `GET /admin/sessions` and `GET /admin/pools/{id}/pins`, and the pool's figures and its shedding rounds leave it out
+  until its agent's next request. The release 0.2.0 counted such pins until they lapsed.
 - The routing log lists a session under a reservation's mark with the figures of the account that its own move would
   take.
 - Behind a repeated rejection whose deadline is not later than the held one, the routing log's cooldown row and the

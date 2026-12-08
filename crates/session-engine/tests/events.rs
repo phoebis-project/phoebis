@@ -598,6 +598,113 @@ async fn a_released_subagent_reaches_the_router_so_its_pin_leaves_the_next_round
     );
 }
 
+/// The rig of a round on one Max account, with the instant from which the case stands the account's window over its
+/// ceiling: two burn averages back, so the stamp stands past the trigger's wait at the round.
+async fn rig_for_a_round() -> (Rig, i64) {
+    let mut r = rig(RigSpec {
+        accounts: vec![oauth("a", "sk-ant-oat01-AAAA", 0)],
+        tier: Some("default_claude_max_20x"),
+        ..RigSpec::default()
+    })
+    .await;
+    let pool = r.h.store.pool("main").unwrap().expect("the rig's pool");
+    let since = r.now();
+    r.advance_attended(2 * phoebis_routing::burn_average_ms(&pool))
+        .await;
+    (r, since)
+}
+
+/// The round that a request of `agent` runs once the account's five-hour window reads 0.99 and stands over its ceiling
+/// since `since`. The request clears its own agent's end, so `agent` is one whose pin the case does not read.
+async fn next_round(r: &mut Rig, since: i64, agent: &str) -> Box<phoebis_routing::ShedRoundFacts> {
+    use phoebis_routing::{
+        Report, RouterEvent, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR,
+    };
+    r.h.router
+        .report(Report::Sample {
+            account_id: "a".into(),
+            sample: UtilizationSample::default().with(
+                FIVE_HOUR,
+                WindowReading {
+                    utilization: 0.99,
+                    reset: None,
+                    observed_at: r.now(),
+                    source: WindowSource::Poll,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+            incarnation: 1,
+            source_request_id: None,
+        })
+        .await;
+    r.h.router.samples().await.unwrap();
+    r.h.router
+        .stamp_projection_over("main", "a", FIVE_HOUR, since, None)
+        .await;
+    let mut events = r.h.router.subscribe_events();
+    r.observe(agent).await;
+    let seen = relay_common::router_events_until(&mut events, |event| {
+        matches!(event, RouterEvent::SheddingRound { .. })
+    })
+    .await;
+    let Some(RouterEvent::SheddingRound { round, .. }) = seen.last() else {
+        unreachable!("the wait ends on the round");
+    };
+    round.clone()
+}
+
+/// The skip word under which `round` lists the pin of `agent`, `None` for an agent it does not list.
+fn skip_of(round: &phoebis_routing::ShedRoundFacts, agent: &str) -> Option<Option<&'static str>> {
+    round
+        .pins
+        .iter()
+        .find(|p| p.agent_id == agent)
+        .map(|p| p.skip)
+}
+
+#[tokio::test]
+async fn a_sessions_end_reaches_the_router_so_the_pins_of_each_of_its_agents_leave_the_next_round()
+{
+    let (mut r, since) = rig_for_a_round().await;
+    r.event(json!({"event": "agent_start", "agent_id": "sub"}))
+        .await
+        .unwrap();
+    r.observe("main").await;
+    r.observe("sub").await;
+    // A third agent's pin runs the round, since the request of main or of the subagent would clear its own end.
+    r.observe("other").await;
+    r.event(session_end("session")).await.unwrap();
+    let round = next_round(&mut r, since, "other").await;
+    assert_eq!(
+        (skip_of(&round, "main"), skip_of(&round, "sub")),
+        (Some(Some("ended")), Some(Some("ended"))),
+        "the end reached the router for each agent of the session: {round:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_takeover_of_a_silent_instance_reaches_the_router_so_its_subagents_pin_leaves_the_next_round(
+) {
+    let (mut r, since) = rig_for_a_round().await;
+    r.event(json!({"event": "agent_start", "agent_id": "sub"}))
+        .await
+        .unwrap();
+    r.observe("main").await;
+    r.observe("sub").await;
+    r.advance(r.lease_ms() + 1_000);
+    r.event(session_start_as("session", "next", Some("instance")))
+        .await
+        .unwrap();
+    // Main of the instance that took the session over returns with the request that runs the round.
+    let round = next_round(&mut r, since, "main").await;
+    assert_eq!(
+        skip_of(&round, "sub"),
+        Some(Some("ended")),
+        "the takeover reached the router as the subagent's end: {round:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_state_report_behind_an_ordinary_turn_is_acknowledged_under_the_generation_the_prompt_was(
 ) {
