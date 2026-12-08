@@ -944,8 +944,8 @@ pub enum Report {
         attempt: u32,
         at: i64,
     },
-    /// The keepalive stopped the agent's probes at a ceiling of its pool's policy (`stopped`), or a `horizon` hold lifted
-    /// while the entry was warm and the probes go on.
+    /// The keepalive stopped the agent's probes at a ceiling of its pool's policy (`stopped`), or a `horizon` hold
+    /// lifted while the entry was warm and the probes go on.
     KeepaliveStop {
         key_id: String,
         session_id: String,

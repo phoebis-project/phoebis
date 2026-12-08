@@ -8313,16 +8313,16 @@ fn fast_credits_row<'a>(
         .find(|row| row.scope == CooldownScope::FastCredits)
 }
 
-/// Renews the pin and persists the request's verdict on it: a refreshing request stamps its refresh and its
-/// hashes, a cold one stamps both as well, since it rewrites the prefix it read cold, so the pin reads warm from that
-/// turn on while the request's own record reads the row as step 1 found it, and a foreign one leaves both alone. The
-/// stamp of a request that is no probe ends the keepalive's stop. Either verdict ends the pin's auxiliary-only state for a request that carries the conversation, and a cold helper
-/// call leaves it. A request that carries no chain has no hashes to stamp, so the pin keeps
-/// the last conversation it was judged against; its lane is stamped all the same, or a chainless body on a new
-/// lane would leave the pin cold for good. A request that carries the conversation writes the bind through
-/// `stated_bind`, which keeps the start of a bind of the request's own class, and a count, a probe and an auxiliary
-/// call leave the bind. `previous_landing` is the account step 1 read the session's previous request landed on, which
-/// the selection names as `left` where it is another account than the pin's: a return to the pin after a turn
+/// Renews the pin and persists the request's verdict on it: a refreshing request stamps its refresh and its hashes, a
+/// cold one stamps both as well, since it rewrites the prefix it read cold, so the pin reads warm from that turn on
+/// while the request's own record reads the row as step 1 found it, and a foreign one leaves both alone. The stamp of a
+/// request that is no probe ends the keepalive's stop. Either verdict ends the pin's auxiliary-only state for a request
+/// that carries the conversation, and a cold helper call leaves it. A request that carries no chain has no hashes to
+/// stamp, so the pin keeps the last conversation it was judged against; its lane is stamped all the same, or a
+/// chainless body on a new lane would leave the pin cold for good. A request that carries the conversation writes the
+/// bind through `stated_bind`, which keeps the start of a bind of the request's own class, and a count, a probe and an
+/// auxiliary call leave the bind. `previous_landing` is the account step 1 read the session's previous request landed
+/// on, which the selection names as `left` where it is another account than the pin's: a return to the pin after a turn
 /// elsewhere refers to a message the pin's account cannot find.
 #[allow(clippy::too_many_arguments)]
 fn renew(

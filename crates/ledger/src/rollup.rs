@@ -47,9 +47,9 @@ pub const NO_CLASS: &str = "-";
 pub const EXPIRED_BETWEEN_TURNS: &str = "expired_between_turns";
 
 /// The reserved key of `cache_miss_reasons` that counts the requests of `EXPIRED_BETWEEN_TURNS` whose agent the
-/// keepalive still held: the pin carried neither `ended` nor the keepalive's stop when the routing task took the request.
-/// The attention item and the keepalive overview read it through `EXPIRED_UNRELEASED`, and a group row takes it out of
-/// its reasons.
+/// keepalive still held: the pin carried neither `ended` nor the keepalive's stop when the routing task took the
+/// request. The attention item and the keepalive overview read it through `EXPIRED_UNRELEASED`, and a group row takes
+/// it out of its reasons.
 pub(crate) const EXPIRED_BETWEEN_TURNS_UNRELEASED: &str = "expired_between_turns_unreleased";
 
 /// The share of its prompt, in percent, that an attempt read from the cache to count as a hit under its reason.

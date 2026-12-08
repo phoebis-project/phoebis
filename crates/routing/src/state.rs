@@ -2252,8 +2252,8 @@ impl RoutingState {
             .collect()
     }
 
-    /// Sets the keepalive's stop on every pin the agent holds under the key and session, or clears it where `stopped` is
-    /// false, as `mark_agent_ended` walks them, and answers the rows that changed for the write.
+    /// Sets the keepalive's stop on every pin the agent holds under the key and session, or clears it where `stopped`
+    /// is false, as `mark_agent_ended` walks them, and answers the rows that changed for the write.
     pub(crate) fn mark_keepalive_stopped(
         &mut self,
         key_id: &str,
