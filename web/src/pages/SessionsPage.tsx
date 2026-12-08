@@ -721,7 +721,7 @@ function AccountLink({ account, id }: { account: Account | null; id: string }) {
 function RowAccount({ accent, account, now, others, session }: { accent: boolean; account: Account | null; now: number; others: OtherPin[]; session: Session }) {
   if (session.accountId === null) return <span className="muted">-</span>;
   return (
-    <LineAccount account={account} bind={session.bind} bound={session.accountBound} className="srow__pin" id={session.accountId} now={now} row={session}>
+    <LineAccount account={account} bind={session.bind} className="srow__pin" id={session.accountId} now={now} row={session}>
       <OtherPins accent={accent} agents={others} lead="Agents on another account:" />
     </LineAccount>
   );
@@ -751,30 +751,25 @@ const BIND_CLASS_HINT: Record<SessionBind['class'], string> = {
 const BIND_CAUSE_HINT: Record<NonNullable<SessionBind['cause']>, (bind: SessionBind) => string> = {
   container: () => "Decided by the request's top-level container.",
   // The relay writes no type for a block that names a `file_id` and holds no `type` of its own.
-  file: (bind) => (bind.blockType === null ? `Decided by a block that names an uploaded file in message ${bind.messageIndex}.` : `Decided by a block that names an uploaded file, ${bind.blockType} in message ${bind.messageIndex}.`),
+  file: (bind) => `Decided by a block that names an uploaded file${bind.blockType === null ? '' : `, ${bind.blockType}`} in message ${bind.messageIndex}.`,
   tool_result: (bind) => `Decided by a server tool's result, ${bind.blockType} in message ${bind.messageIndex}.`,
   web_search: (bind) => `Decided by web search results in message ${bind.messageIndex}.`,
 };
 
 /** The hover of the badge bound. A bind with no cause is one that a registry before schema 16 stored as a flag, with no
  *  start to name, so it reads its class alone. */
-function boundHint(bind: SessionBind | null): string {
-  if (bind === null) return ACCOUNT_BOUND_HINT;
-  const parts = [ACCOUNT_BOUND_HINT, BIND_CLASS_HINT[bind.class]];
-  if (bind.cause !== null) {
-    parts.push(BIND_CAUSE_HINT[bind.cause](bind));
-    parts.push(`Started by request ${bind.requestId} at ${fmtAbsolute(bind.since)}.`);
-  }
-  return parts.join(' ');
+function boundHint(bind: SessionBind): string {
+  const cause = bind.cause === null ? null : BIND_CAUSE_HINT[bind.cause](bind);
+  return joinPresent([ACCOUNT_BOUND_HINT, BIND_CLASS_HINT[bind.class], cause, cause === null ? null : `Started by request ${bind.requestId} at ${fmtAbsolute(bind.since)}.`], ' ');
 }
 
 /** The badge of a pin that holds state on its account, its bind on hover, and nothing for any other pin. */
-function BoundBadge({ bind, bound }: { bind: SessionBind | null; bound: boolean | null }) {
-  return bound === true ? (
+function BoundBadge({ bind }: { bind: SessionBind | null }) {
+  return bind === null ? null : (
     <Badge tone="neutral" title={boundHint(bind)}>
       bound
     </Badge>
-  ) : null;
+  );
 }
 
 /** The pin's no-return stamp as the move that wrote it, in the Pin fold's words, or null with no stamp. */
@@ -1509,14 +1504,14 @@ function AgentLine({ line, now, requestsTo }: { line: SessionLine; now: number; 
  * holds. The account-bound badge reads the line's own pin on either account. An account the list lacks reads its id
  * alone.
  */
-function LineAccount({ account, bind, bound, children, className = 'agents__account', id, now, row }: { account: Account | null; bind: SessionBind | null; bound: boolean | null; children?: ReactNode; className?: string; id: string; now: number; row: Session | null }) {
+function LineAccount({ account, bind, children, className = 'agents__account', id, now, row }: { account: Account | null; bind: SessionBind | null; children?: ReactNode; className?: string; id: string; now: number; row: Session | null }) {
   return (
     <span className={className}>
       <AccountLink account={account} id={id} />
       {/* An unpinned row on a slowed account carries no speed, so the row's own speed gates the chip. */}
       {row === null ? <SpeedChip {...memberSpeed({ speed: null }, account, now)} /> : row.speed !== null && <SpeedChip {...memberSpeed(row, account, now)} />}
       {row !== null && <ShedBadge session={row} />}
-      <BoundBadge bind={bind} bound={bound} />
+      <BoundBadge bind={bind} />
       {children}
     </span>
   );
@@ -1586,7 +1581,7 @@ function AgentRow({
         {short === null ? <span className="muted">-</span> : <span className="mono nowrap">{short}</span>}
         <span className="sub">{pin?.effort ?? '-'}</span>
       </td>
-      <td>{accountId === null ? <span className="muted">none</span> : <LineAccount account={cost.accountById.get(accountId) ?? null} bind={pin?.bind ?? null} bound={pin?.accountBound ?? null} id={accountId} now={now} row={accountId === session.accountId ? session : null} />}</td>
+      <td>{accountId === null ? <span className="muted">none</span> : <LineAccount account={cost.accountById.get(accountId) ?? null} bind={pin?.bind ?? null} id={accountId} now={now} row={accountId === session.accountId ? session : null} />}</td>
       <td title={tokens ? `${fmtInt(tokens)} tokens` : undefined}>
         <span className={context === '-' ? 'muted' : 'num'}>{context}</span>
       </td>

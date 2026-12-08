@@ -29960,7 +29960,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     const BOUND_ID = '2c7e9a41-5b83-4f16-a0d4-8e1b3f6c9d52';
     const boundRow = live(BOUND_ID);
     const { listSessions } = api;
-    api.listSessions = async () => (await listSessions.call(api)).map((s) => (s.sessionId === BOUND_ID ? { ...s, agentContexts: s.agentContexts.map((c) => ({ ...c, accountBound: false })) } : s));
+    api.listSessions = async () => (await listSessions.call(api)).map((s) => (s.sessionId === BOUND_ID ? { ...s, agentContexts: s.agentContexts.map((c) => ({ ...c, accountBound: false, bind: null })) } : s));
     const page = await mount('/sessions', { now: CLOCK_ORIGIN });
     const tr = boundRow === undefined ? null : page.container.querySelector(`[id="${sessionRowId(boundRow)}"]`);
     const rowBadge = [...(sessionCell(page, tr, 'Account')?.querySelectorAll('.badge') ?? [])].find((b) => b.textContent?.trim() === 'bound');

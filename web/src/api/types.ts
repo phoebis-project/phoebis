@@ -1104,22 +1104,19 @@ export interface CapturedBodies {
 
 /**
  * Why the router moved a session's pin: the reason string that a rule or a failover writes on a `pin_migrated` event
- * and a trace's `moved`. A move an account's state forced carries a cause word in its place, one of
- * `PIN_RELEASE_REASON_VALUES`, beside the event's `reasons`.
+ * and a trace's `moved`. A move an account's state forced carries a cause word in its place, a `PinReleaseReason`,
+ * beside the event's `reasons`.
  */
 export type PinMigrationReason =
   'cooldown' | 'drain' | 'fast_lane' | 'mark' | 'overage' | 'return_to_plan' | 'shed' | 'spent';
 
 /**
- * The reasons a `pin_expired` event carries, which are also the `reasons` of a move an account's state forced and the
- * word for its cause. The drawer words any other name as sent.
+ * Why the router released a session's pin: the `reasons` of a `pin_expired` event, or of the `pin_migrated` event of a
+ * move an account's state forced, in the order the selection found them. A reason is also the word for the cause of
+ * that move. The drawer words any other name as sent.
  */
-export const PIN_RELEASE_REASON_VALUES = [
-  'attempted', 'budget', 'budget_unknown', 'client_error', 'cooldown', 'deleted', 'disconnected', 'expired', 'fast_credits', 'fast_rate_limit', 'funding_required', 'overage', 'paused', 'reauth_required', 'released', 'spent', 'subscription_ended', 'unpaired', 'unserved',
-] as const;
-/** Why the router released a session's pin: the `reasons` of a `pin_expired` event, or of the `pin_migrated` event of a
- * move an account's state forced, in the order the selection found them. */
-export type PinReleaseReason = (typeof PIN_RELEASE_REASON_VALUES)[number];
+export type PinReleaseReason =
+  'attempted' | 'budget' | 'budget_unknown' | 'client_error' | 'cooldown' | 'deleted' | 'disconnected' | 'expired' | 'fast_credits' | 'fast_rate_limit' | 'funding_required' | 'overage' | 'paused' | 'reauth_required' | 'released' | 'spent' | 'subscription_ended' | 'unpaired' | 'unserved';
 
 /** One event of a request's window, as `GET /admin/requests/{id}` lists them beside the summary. */
 export interface RequestEvent {

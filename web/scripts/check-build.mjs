@@ -35,13 +35,14 @@ console.log(`chunks ${chunks.length}, entry ${entry} ${kB(bytesOf(entry))}`);
 // A module both the entry and a chart page import lands in a shared chunk the entry loads before its first paint, so
 // Recharts can reach the first paint without being in the entry. The static imports are followed from the entry;
 // a dynamic `import("./x.js")` has a parenthesis before its quote and is left out.
-const loaded = new Set([entry]);
-for (const name of loaded) {
-  for (const [, next] of read(name).matchAll(/\b(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)) loaded.add(next);
-}
-const shared = [...loaded].filter((name) => name !== entry);
-console.log(`loaded with the entry: ${sizes(shared)}`);
-const firstLoadBytes = bytesIn(loaded);
+const STATIC_IMPORT = /\b(?:from|import)\s*["']\.\/([^"']+\.js)["']/g;
+const firstLoad = (start, label) => {
+  const loaded = new Set([start]);
+  for (const name of loaded) for (const [, next] of read(name).matchAll(STATIC_IMPORT)) loaded.add(next);
+  console.log(`loaded with ${label}: ${sizes([...loaded].filter((name) => name !== start))}`);
+  return { bytes: bytesIn(loaded), loaded };
+};
+const { bytes: firstLoadBytes, loaded } = firstLoad(entry, 'the entry');
 console.log(`first load ${kB(firstLoadBytes)} of ${FIRST_LOAD_LIMIT_KB} kB`);
 
 const failures = [];
@@ -69,13 +70,8 @@ if (!referenceSrc) {
     failures.push(`the reference entry ${referenceEntry} is not under dist/assets`);
   } else {
     console.log(`reference entry ${referenceEntry} ${kB(bytesOf(referenceEntry))}`);
-    const referenceLoaded = new Set([referenceEntry]);
-    for (const name of referenceLoaded) {
-      for (const [, next] of read(name).matchAll(/\b(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)) referenceLoaded.add(next);
-    }
-    const referenceShared = [...referenceLoaded].filter((name) => name !== referenceEntry);
-    console.log(`loaded with the reference entry: ${sizes(referenceShared)}`);
-    console.log(`reference first load ${kB(bytesIn(referenceLoaded))}`);
+    const { bytes: referenceBytes, loaded: referenceLoaded } = firstLoad(referenceEntry, 'the reference entry');
+    console.log(`reference first load ${kB(referenceBytes)}`);
     for (const name of referenceLoaded) {
       if (read(name).includes('recharts-')) failures.push(`${name}, loaded by the reference, carries Recharts code`);
     }
