@@ -37,7 +37,7 @@ const isConfirmation = (t: ToastItem) => t.kind === 'confirmation';
  * the place of a queued confirmation, else the slot behind the toast on screen (a confirmation showing is replaced,
  * a failure showing keeps its turn), ahead of every queued failure. Anything else waits its turn.
  */
-export function queueToast(queue: ToastItem[], item: ToastItem): ToastItem[] {
+function queueToast(queue: ToastItem[], item: ToastItem): ToastItem[] {
   if (queue.some((t) => t.message === item.message || (item.path !== null && t.path === item.path))) return queue;
   if (!isConfirmation(item)) return [...queue, item];
   const replaced = queue.findIndex(isConfirmation);

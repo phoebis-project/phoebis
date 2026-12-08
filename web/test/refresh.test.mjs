@@ -11,7 +11,7 @@ for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'g
 globalThis.window = window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 after(() => window.close());
-const { act, ApiError, call, createElement: h, createRoot, fakeClock, installClock, queueToast, setHooks, useAsync } = await import('./dist/ui.js');
+const { act, api, ApiError, call, createElement: h, createRoot, fakeClock, installClock, SessionProvider, setHooks, useAsync, useSession, useToastQueue } = await import('./dist/ui.js');
 
 const ORIGIN = Date.UTC(2026, 8, 16, 14, 30);
 const at = (ms) => new Date(ORIGIN + ms).toISOString();
@@ -530,34 +530,95 @@ test('a reload settles when its read lands and not before', async () => {
   assert.equal(seen.at(-1).data, 'second', "the reload's read lands its answer in the data");
 });
 
-const toast = (id, message, kind, path = null) => ({ id, kind, message, path });
+/** Under the session provider: the toast queue at each render, beside the session's `notify`. */
+function QueueProbe({ seen }) {
+  seen.push({ notify: useSession().notify, queue: useToastQueue() });
+  return null;
+}
 
-test('a confirmation replaces a showing one, and a failure on screen keeps its turn', () => {
-  const saved = queueToast([], toast(1, 'Key saved', 'confirmation'));
-  assert.deepEqual(queueToast(saved, toast(2, 'Key revoked', 'confirmation')), [toast(2, 'Key revoked', 'confirmation')], 'the newer confirmation is the toast that shows');
-  const failing = queueToast([], toast(3, '/admin/keys failed: ledger locked', 'failure', '/admin/keys'));
-  const behind = queueToast(failing, toast(4, 'Key saved', 'confirmation'));
-  assert.deepEqual(behind.map((t) => t.id), [3, 4], 'a confirmation waits behind a failure');
-  assert.deepEqual(queueToast(behind, toast(5, 'Key revoked', 'confirmation')).map((t) => t.id), [3, 5], 'and is replaced where it waits');
-  assert.deepEqual(queueToast(failing, toast(6, '/admin/pools failed: ledger locked', 'failure', '/admin/pools')).map((t) => t.id), [3, 6], 'a failure of another route queues behind');
-});
+/**
+ * `QueueProbe` under the session provider, its session read answered: the queue's messages, the id of the toast on
+ * screen, a page's confirmation through `notify`, and a failed call of a route, which the provider's transport hooks
+ * queue.
+ */
+async function toastQueue() {
+  api.getSession = async () => ({ persistent: false, sessionId: 'session' });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const seen = [];
+  act(() => root.render(h(SessionProvider, null, h(QueueProbe, { seen }))));
+  await settled();
+  return {
+    failed: async (path, status, body) => {
+      globalThis.fetch = async () => new Response(body, { status });
+      const failing = call('GET', path).catch(() => undefined);
+      await settled();
+      await failing;
+    },
+    messages: () => seen.at(-1).queue.map((t) => t.message),
+    notify: (message) => act(() => seen.at(-1).notify(message)),
+    showing: () => seen.at(-1).queue[0].id,
+  };
+}
 
-test('a confirmation lands behind the failure on screen, ahead of the failures queued, and the next one replaces it there', () => {
-  let queue = [];
-  for (const [id, path] of [[1, '/admin/keys'], [2, '/admin/pools'], [3, '/admin/models']]) queue = queueToast(queue, toast(id, `${path} failed: ledger locked`, 'failure', path));
-  const saved = queueToast(queue, toast(4, 'Key saved', 'confirmation'));
-  assert.deepEqual(saved.map((t) => t.id), [1, 4, 2, 3], 'the confirmation takes the slot behind the failure on screen');
-  assert.deepEqual(queueToast(saved, toast(5, 'Key revoked', 'confirmation')).map((t) => t.id), [1, 5, 2, 3], 'a second confirmation replaces it in that slot');
-});
+/** Runs `steps` on a mounted `toastQueue()` and puts back the session read and the fetch that it stages. */
+async function withToastQueue(steps) {
+  const { fetch: wire } = globalThis;
+  const { getSession } = api;
+  try {
+    await steps(await toastQueue());
+  } finally {
+    globalThis.fetch = wire;
+    api.getSession = getSession;
+  }
+}
 
-test('an identical text is dropped, and so is a failure of a route already queued', () => {
-  const showing = queueToast([], toast(1, 'Key saved', 'confirmation'));
-  assert.equal(queueToast(showing, toast(2, 'Key saved', 'confirmation')), showing, 'the same confirmation again keeps the toast that shows');
-  const failing = queueToast([], toast(3, '/admin/settings failed: ledger locked', 'failure', '/admin/settings'));
-  assert.equal(queueToast(failing, toast(4, '/admin/settings failed: the router answered 500', 'failure', '/admin/settings')), failing, 'a second failure of the route adds none');
-  const refused = queueToast(failing, toast(5, 'the viewer role cannot change anything', 'failure'));
-  assert.equal(queueToast(refused, toast(6, 'the viewer role cannot change anything', 'failure')), refused, 'a refusal already queued adds none');
-});
+const LOCKED = '{"error":"ledger locked"}';
+const VIEWER = '{"error":"the viewer role cannot change anything"}';
+
+test('a confirmation replaces a showing one, and a failure on screen keeps its turn', () =>
+  withToastQueue(async (confirmations) => {
+    confirmations.notify('Key saved');
+    confirmations.notify('Key revoked');
+    assert.deepEqual(confirmations.messages(), ['Key revoked'], 'the newer confirmation is the toast that shows');
+    const queue = await toastQueue();
+    await queue.failed('/admin/keys', 503, LOCKED);
+    assert.deepEqual(queue.messages(), ['/admin/keys failed: ledger locked']);
+    queue.notify('Key saved');
+    assert.deepEqual(queue.messages(), ['/admin/keys failed: ledger locked', 'Key saved'], 'a confirmation waits behind a failure');
+    queue.notify('Key revoked');
+    assert.deepEqual(queue.messages(), ['/admin/keys failed: ledger locked', 'Key revoked'], 'and is replaced where it waits');
+    await queue.failed('/admin/pools', 503, LOCKED);
+    assert.deepEqual(queue.messages(), ['/admin/keys failed: ledger locked', 'Key revoked', '/admin/pools failed: ledger locked'], 'a failure of another route queues behind');
+  }));
+
+test('a confirmation lands behind the failure on screen, ahead of the failures queued, and the next one replaces it there', () =>
+  withToastQueue(async (queue) => {
+    await queue.failed('/admin/keys', 503, LOCKED);
+    await queue.failed('/admin/pools', 503, LOCKED);
+    await queue.failed('/admin/models', 503, LOCKED);
+    queue.notify('Key saved');
+    assert.deepEqual(queue.messages(), ['/admin/keys failed: ledger locked', 'Key saved', '/admin/pools failed: ledger locked', '/admin/models failed: ledger locked'], 'the confirmation takes the slot behind the failure on screen');
+    queue.notify('Key revoked');
+    assert.deepEqual(queue.messages(), ['/admin/keys failed: ledger locked', 'Key revoked', '/admin/pools failed: ledger locked', '/admin/models failed: ledger locked'], 'a second confirmation replaces it in that slot');
+  }));
+
+test('an identical text is dropped, and so is a failure of a route already queued', () =>
+  withToastQueue(async (queue) => {
+    queue.notify('Key saved');
+    const showing = queue.showing();
+    // The list of messages reads alike whether the second one was dropped or took the showing toast's place, and the
+    // toast restarts its dwell for a new id on screen.
+    queue.notify('Key saved');
+    assert.equal(queue.showing(), showing, 'the same confirmation again keeps the toast that shows');
+    await queue.failed('/admin/settings', 503, LOCKED);
+    await queue.failed('/admin/settings', 500, '');
+    await queue.failed('/admin/keys', 403, VIEWER);
+    await queue.failed('/admin/keys', 403, VIEWER);
+    assert.deepEqual(queue.messages(), ['Key saved', '/admin/settings failed: ledger locked', 'the viewer role cannot change anything'], 'a second failure of the route and a refusal already queued add none');
+  }));
 
 test('the frozen harness clock fires timers only on tick, each at its deadline', async () => {
   const clock = fakeClock();
