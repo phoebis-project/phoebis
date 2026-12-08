@@ -145,7 +145,7 @@ export const CAUSE_HINT: Record<RecipeCause, string> = {
   session_limit: "The session's first request found the engine's session cap full, so the request was not kept.",
   session_opted_out: "Cache warming is off in the session's companion mod, so the router keeps no prompt of the session.",
   slow_probe: 'The last probe took its whole refresh interval, so the next one is scheduled on the retry ladder before the entry expires rather than starting at once.',
-  spent: "The account is at its spend cap, or a plan window that the model draws is spent until after the recipe's idle limit, so nothing probes there until the cap lifts or the window resets.",
+  spent: 'The account is at its spend cap, or a plan window that the model draws stays spent for as long as the recipe would be probed, so nothing probes there until the cap lifts or the window resets.',
   storage_limit: 'The cache warming was at its retained-bytes cap and its evictions could not make room, so this recipe was not kept.',
   structured_output: 'The request asked for structured output, which a probe cannot replay, so it was not kept.',
   unexpected_output: "The last probe's answer carried output, which a probe never asks for.",
