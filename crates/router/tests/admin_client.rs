@@ -355,11 +355,12 @@ async fn the_client_refuses_a_leaf_that_names_another_host() {
     running.stop().await;
 }
 
-/// The URL names `localhost` and the leaf names `127.0.0.1` alone, the address that the call dials, so the admin CA
-/// vouches for the chain and a check against the dialed address would admit the leaf: the check of the URL's host alone
-/// can refuse it. The call is made under the lock: it builds its connector through `SslConnector::builder`, which reads
-/// `SSL_CERT_FILE` through C `getenv`, so a test that sets the variable meanwhile would change the roots the call
-/// reads. Each test runs on its own current-thread runtime, so no task of this test waits on the lock it holds.
+/// The URL names `localhost` and the leaf names `127.0.0.1` alone, the address that the call dials only where the
+/// host's resolver answers it for `localhost`, so the admin CA vouches for the chain and a check against the dialed
+/// address would admit the leaf: the check of the URL's host alone can refuse it. The call is made under the lock: it
+/// builds its connector through `SslConnector::builder`, which reads `SSL_CERT_FILE` through C `getenv`, so a test that
+/// sets the variable meanwhile would change the roots the call reads. Each test runs on its own current-thread runtime,
+/// so no task of this test waits on the lock it holds.
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn the_client_verifies_the_urls_host_and_not_the_dialed_address() {
