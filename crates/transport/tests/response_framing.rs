@@ -165,6 +165,15 @@ fn two_content_length_lines_that_disagree_keep_no_connection() {
         !kept(&no_number_beside_one),
         "a line that is no number beside one that is"
     );
+    let beside_a_chunked_coding = head(&[
+        ("Transfer-Encoding", "chunked"),
+        ("Content-Length", "5"),
+        ("Content-Length", "10"),
+    ]);
+    assert!(
+        !kept(&beside_a_chunked_coding),
+        "two numbers beside a chunked coding"
+    );
     let one_number_twice = head(&[("Content-Length", "5"), ("Content-Length", "5")]);
     assert!(kept(&one_number_twice), "one number twice");
 }
