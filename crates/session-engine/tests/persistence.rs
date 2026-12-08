@@ -3095,7 +3095,8 @@ async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_save_k
 
 /// A probe the idle limit leaves pending keeps what the credit of the first request after a restart reads through the
 /// save: its coverage, its entry, its model, its speed and its unit. The requests ask fast, as in the case of the
-/// probe saved unanswered.
+/// probe saved unanswered. `the_credit_after_a_restart_reads_its_gap_from_the_last_turn_that_answered` reads the other
+/// four members of a kept probe through the save, so the speed alone is this case's own catch.
 #[tokio::test]
 async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_idle_limit_left_pending()
 {
@@ -3169,8 +3170,8 @@ async fn restored_settlement_rows(
 
 /// A probe's settlement files under what its own exchange charged, so a restart between the two keeps the probe's
 /// account, its funding, its band, its speed and its counts. The probe here runs on an API key and reads a prompt past
-/// the case's long-context threshold, and its answer reports uncached input, a read, an aggregate write, output and the
-/// fast speed.
+/// the long-context threshold of the shared test table `api_prices`. Its request asks fast, and its answer reports
+/// uncached input, a read, an aggregate write, output and the fast speed.
 #[tokio::test]
 async fn a_settlement_after_a_restart_files_the_saved_probes_account_funding_band_speed_and_counts()
 {
@@ -3180,7 +3181,9 @@ async fn a_settlement_after_a_restart_files_the_saved_probes_account_funding_ban
         ..on_disk()
     })
     .await;
-    let body = BODY.replace("claude-sonnet-4-5", "claude-haiku-5-5");
+    let body = BODY
+        .replace("claude-sonnet-4-5", "claude-haiku-5-5")
+        .replacen('{', r#"{"speed":"fast","#, 1);
     let probe = Respond::Json {
         status: 200,
         headers: vec![],
@@ -3213,7 +3216,9 @@ async fn a_settlement_after_a_restart_files_the_saved_probes_account_funding_ban
             "fast".to_string(),
             [100, 2_000, 300, 5]
         )],
-        "the test table prices Claude Haiku 5.5 past 1,000 prompt tokens as long, and the probe's prompt is 2,400"
+        "the probe's account a, its funding billed on an API key, its band long, since api_prices prices Claude Haiku 5.5 \
+         past 1,000 prompt tokens as long and the probe's prompt is 2,400, its speed fast, and its counts of uncached \
+         input, read, write and output"
     );
 }
 
@@ -4402,6 +4407,7 @@ async fn the_idle_window_after_a_restart_runs_from_the_saved_end_of_mains_park()
     // The deadline passes at 500 s, so this tick ends the park.
     r.advance_attended(240_000).await;
     r.step().await;
+    // The probe of the tick at 540 s keeps the entry alive past the restart at 620 s.
     r.advance_attended(30_000).await;
     r.step().await;
     r.advance_attended(80_000).await;
@@ -4417,8 +4423,7 @@ async fn the_idle_window_after_a_restart_runs_from_the_saved_end_of_mains_park()
 }
 
 /// The ticks inside the restored lease read main's idle window as an attended session's, from main's own last
-/// activity. The window of 600 s is shorter than the 1,000 s by which the rig's clock starts past the epoch, so a
-/// window read from an instant of 0 has ended.
+/// activity.
 #[tokio::test]
 async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
     let mut r = rig(RigSpec {
@@ -4430,6 +4435,9 @@ async fn the_idle_window_after_a_restart_runs_from_mains_saved_last_request() {
         ..on_disk()
     })
     .await;
+    // The request comes a full window past the instant 0, so a window read from that instant has ended whatever
+    // instant the rig's clock starts at.
+    r.advance_attended(600_000).await;
     r.observe("main").await;
     r.engine.flush_persisted().await;
     r.engine = r.restart().await;
