@@ -43,4 +43,3 @@ export const RESEARCH_BUDGET_AT = clock(12, 41, 7);
  * `requests.ts`, which draws the rows.
  */
 export const DELETED_HOLDER_END = startOfHour(NOW) - 20 * HOUR;
-export const DELETED_HOLDER_DAY = new Date(DELETED_HOLDER_END).toDateString();

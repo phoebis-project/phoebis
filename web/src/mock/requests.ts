@@ -3571,9 +3571,6 @@ function synthesizeDropped(hd: Rng, lane: Lane, kind: RequestKind, answered: num
   return { inputTransformations, inputTransformationsMoved: 0, inputTransformationsNone: reported - prefix, inputTransformationsReported: reported };
 }
 
-// The smoke run reads the holder's day and the mock consistency tests read the cap raise through this module.
-export { DELETED_HOLDER_DAY, NIGHTLY_CAP_RAISED } from './time';
-
 /**
  * A synthesized hour's error codes, which no request row carries: each count under the word the relay files it with. A
  * client's cancel files under no code on a row that is no probe, as the ledger leaves it out.

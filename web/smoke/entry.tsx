@@ -11,11 +11,12 @@ import { installClock } from '@/lib/clock';
 import { planLabel } from '@/lib/quota';
 import { installMockClock } from '@/mock';
 import { SETTINGS_WIRE } from '@/mock/operations';
-import { ALL_ROLLUPS, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, REQUEST_EVENTS, REQUESTS } from '@/mock/requests';
+import { ALL_ROLLUPS, DELETED_HOLDER_GENERATION, REQUEST_EVENTS, REQUESTS } from '@/mock/requests';
 import { SETTINGS_SAMPLE } from '@/mock/samples';
+import { DELETED_HOLDER_END } from '@/mock/time';
 import { fakeClock } from './clock';
 
-export { api, decodeSettings, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, effectiveLabel, planLabel, SessionNotKept, SETTINGS_WIRE };
+export { api, decodeSettings, DELETED_HOLDER_END, DELETED_HOLDER_GENERATION, effectiveLabel, planLabel, SessionNotKept, SETTINGS_WIRE };
 // The console's routes and the page load's error element, so a check reads which routes carry it.
 export { routes };
 export { PageLoadFailed } from '@/components/ui/primitives';
