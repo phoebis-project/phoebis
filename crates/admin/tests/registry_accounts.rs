@@ -2650,7 +2650,7 @@ async fn a_row_whose_own_read_passes_answers_its_stored_profile_behind_a_failed_
     assert_eq!(
         (&accounts[1]["profile"], &accounts[1]["subscription"]),
         (&serde_json::Value::Null, &serde_json::Value::Null),
-        "direct's own read fails too, so it answers no profile and no subscription"
+        "direct, an API-key account with no stored profile, answers no profile and no subscription"
     );
 }
 
