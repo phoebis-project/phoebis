@@ -57,9 +57,11 @@ the first release, 0.1.0.
   plan window is spent no longer orders behind its plan-funded siblings for such a request. A move of a request sent
   fast can land on a sibling whose plan window is spent, so its cold pin leaves an account that is about to end. On an
   account whose plan window is spent, a request sent fast also lands with its parent under `with_main` and by the
-  content rung and the static rung, and the fit's ladder ranks the account as `least_bad` with its runway or as
-  `ending`, so its row no longer reads `spent` with no runway. A classifier call sent fast goes to its judged turn's
-  account there too.
+  content rung. The static rung no longer refuses the account for its allowance and keeps its own gate, which asks for
+  a fit of `fits`: an account with a priced tier and a spent window reads `least_bad` there and is refused as `no_fit`,
+  and an account whose tier the cost model does not price reads `fits` and takes the request. The fit's ladder ranks
+  the account as `least_bad` with its runway or as `ending`, so its row no longer reads `spent` with no runway. A
+  classifier call sent fast goes to its judged turn's account there too.
 - The decision record of a request that the router refused for its account's spent allowance lists that account with the
   verdict `out` and the partition `spent`, where 0.2.0 listed it as `not_needed` with no partition. The Routing log
   draws the account as out with `window spent`.
