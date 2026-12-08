@@ -45,7 +45,6 @@ use phoebis_session_engine::Engine;
 use phoebis_store::{NewBundle, Store, StoreError};
 use phoebis_transport::control::ControlClient;
 
-pub use guardrails::SAMPLE_PAGE;
 pub use keepalive::EngineFacts;
 pub use lifetime::OldTotals;
 pub use pricing::table_envelopes;

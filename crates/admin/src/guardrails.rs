@@ -206,7 +206,7 @@ pub(crate) struct PresetList {
 }
 
 /// Rows per `read` call, so a console read waits for at most one page of the dry run.
-pub const SAMPLE_PAGE: usize = 50;
+const SAMPLE_PAGE: usize = 50;
 
 /// A definition and the requests to test it on: `guardrail` or `conditions`, and `pool_id` or `key_id`. The mode and
 /// the action play no part, since the test answers whether the definition matches. An unknown field in the body is

@@ -23,6 +23,10 @@ const SUMMARY: &str = "subagent-status-summary";
 /// answer, so the guard beside each use fails at once when a build ships it.
 const UNSHIPPED_VERSION: u32 = 2;
 
+/// The dry run's rows per page, as `docs/site/guardrails.md` states it under "Testing a guardrail": "The router
+/// evaluates the definition over the bodies in pages of 50".
+const SAMPLE_PAGE: usize = 50;
+
 /// A condition on a fact the step reads without the body or a header.
 fn condition() -> Value {
     j!({"subject": "request_class", "operator": "equals", "value": "auxiliary"})
@@ -1986,7 +1990,7 @@ async fn a_sample_one_short_of_its_limit_answers_its_bodied_rows_in_order() {
     assert_eq!(response.status(), StatusCode::CREATED);
     // The two newest rows leave the sample one short of its limit, and the captured rows after them have no body to
     // read until the last, the first row past a full page.
-    let rows = phoebis_admin::SAMPLE_PAGE + 1;
+    let rows = SAMPLE_PAGE + 1;
     let id = |n: usize| format!("ci-{n:02}");
     for n in 1..=rows {
         let row = fork_row(&id(n), n as i64, "ci");
@@ -2022,7 +2026,7 @@ async fn the_dry_run_reads_full_pages_until_the_last_whatever_room_the_sample_ha
     // Two full pages and one row past them, with a body on the two newest rows and on the last alone, so the sample
     // sits one short of its limit from the first page on and pages sized to the room left would take one read per
     // bodiless row.
-    let rows = 2 * phoebis_admin::SAMPLE_PAGE + 1;
+    let rows = 2 * SAMPLE_PAGE + 1;
     let id = |n: usize| format!("ci-{n:03}");
     for n in 1..=rows {
         let row = fork_row(&id(n), n as i64, "ci");
@@ -2065,7 +2069,7 @@ async fn two_rows_at_one_instant_on_a_page_boundary_are_sampled_in_id_order_with
     sample_key(app, &cookie, "ci").await;
     // The first page's last row and the second page's first share their instant, so the second page reads past the
     // cursor by id alone.
-    let page = phoebis_admin::SAMPLE_PAGE;
+    let page = SAMPLE_PAGE;
     let rows = page + 1;
     let id = |n: usize| format!("ci-{n:02}");
     for n in 1..=rows {
