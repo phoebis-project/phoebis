@@ -1107,10 +1107,7 @@ impl Engine {
                 let mut lift = false;
                 match verdict {
                     Verdict::IdleLimit => {
-                        // The router hears the stop once, at the tick that takes the recipe.
-                        if armed.is_some()
-                            && inner.warming.held(&key, &agent_id).reason != Reason::IdleLimit
-                        {
+                        if armed.is_some() {
                             stops.push(stop(true));
                         }
                         inner.keepalive_stopped(&key, Reason::IdleLimit, &ceilings, cold_at, now);
