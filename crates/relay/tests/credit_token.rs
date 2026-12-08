@@ -516,14 +516,19 @@ fn credit_member() -> String {
 /// text, which a parse and a write would spell as the letter itself.
 fn bound_body(members: &str) -> String {
     let escaped_e = format!("{}u00e9", '\\');
-    String::from_utf8(body(BodyFixture::Oauth).to_vec())
+    let contained = String::from_utf8(body(BodyFixture::Oauth).to_vec())
         .expect("the fixture body is UTF-8")
         .replacen(
             r#"{"model""#,
             &format!(r#"{{"container":"cont_1",{members}"model""#),
             1,
-        )
-        .replacen(r#""text":""#, &format!(r#""text":"{escaped_e}"#), 1)
+        );
+    let bound = contained.replacen(r#""text":""#, &format!(r#""text":"{escaped_e}"#), 1);
+    assert!(
+        bound != contained,
+        r#"the escape goes into the fixture body's first "text":" member"#
+    );
+    bound
 }
 
 /// A request under a fresh session carrying `text` as its body.
