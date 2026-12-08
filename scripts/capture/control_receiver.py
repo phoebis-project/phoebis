@@ -3,7 +3,8 @@
 # points HTTPS_PROXY here and NODE_EXTRA_CA_CERTS at the run's CA. Each connection gets a 200 for its CONNECT, a TLS
 # handshake with the run's leaf, and a canned answer to the one request inside.
 #
-# Usage: control_receiver.py <port> <output-json> <seconds> <certs-dir> <responses-dir> [<hellos-json>]
+# Usage: control_receiver.py <port> <output-json> <seconds> <certs-dir> <responses-dir>
+#        [<hellos-json> [artifacts-session]]
 #
 # The canned bodies come from <responses-dir>, which a capture points at crates/profile/fixtures/responses, the
 # canned responses the fixture builder keeps beside the control fixtures. The receiver's answers and the fixtures
@@ -12,10 +13,11 @@
 # With <hellos-json>, as scripts/capture-feature-hellos.sh starts it, the receiver also writes each connection's
 # ClientHello there under the connection's seq, and answers the connector list and a connector's MCP initialize with
 # the invented bodies below, so the client goes on to open a connector session. It answers an artifact's publish and
-# its page read the same way, so the client goes on to arm the artifact's watch, and the artifacts MCP session's
-# discover, tool list and upload grant, so the client goes on to send the upload's PUT. The control capture leaves out
-# <hellos-json>, and with it the hellos and each of these answers, so its client meets the receiver its fixtures were
-# captured against.
+# its page read the same way, so the client goes on to arm the artifact's watch. With artifacts-session behind
+# <hellos-json> it also answers the artifacts MCP session's discover, tool list and upload grant, so the client goes on
+# to send the upload's PUT. A client whose session lists its tools takes them in place of its Artifact tool, so a run
+# that arms the watch leaves the switch out. The control capture leaves out <hellos-json>, and with it the hellos and
+# each of these answers, so its client meets the receiver its fixtures were captured against.
 #
 # It listens on 127.0.0.1 alone and never connects anywhere. The token endpoint answers any grant, so no account is
 # involved. Every header and body is recorded verbatim, the authorization header and the token grant's body
@@ -28,14 +30,16 @@
 # it saw.
 import base64, json, os, pathlib, signal, socket, ssl, sys, tempfile, threading, time
 
-if len(sys.argv) not in (6, 7):
-    sys.exit(f"usage: {sys.argv[0]} <port> <output-json> <seconds> <certs-dir> <responses-dir> [<hellos-json>]")
+if len(sys.argv) not in (6, 7) and sys.argv[7:] != ["artifacts-session"]:
+    sys.exit(f"usage: {sys.argv[0]} <port> <output-json> <seconds> <certs-dir> <responses-dir>"
+             " [<hellos-json> [artifacts-session]]")
 PORT = int(sys.argv[1])
 OUT = sys.argv[2]
 DUR = int(sys.argv[3])
 CERTS = pathlib.Path(sys.argv[4])
 RESPONSES = pathlib.Path(sys.argv[5])
-HELLOS = sys.argv[6] if len(sys.argv) == 7 else None
+HELLOS = sys.argv[6] if len(sys.argv) >= 7 else None
+ARTIFACTS_SESSION = len(sys.argv) == 8
 
 # The query takes no part in the match: the usage read carries one, and a build that adds one to another read
 # still gets its canned body while the recording keeps the query.
@@ -285,7 +289,7 @@ def feature_answer(method, path, body):
         return CONNECTOR_LIST
     if (method, path) in ARTIFACT_ANSWERS:
         return ARTIFACT_ANSWERS[(method, path)]
-    if (method, path) == ("POST", "/api/artifacts/mcp"):
+    if ARTIFACTS_SESSION and (method, path) == ("POST", "/api/artifacts/mcp"):
         return artifacts_answer(body)
     if method != "POST" or not path.startswith("/v1/mcp/"):
         return None
