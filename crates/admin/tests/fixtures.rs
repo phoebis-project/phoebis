@@ -3004,6 +3004,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
     parts
         .clock_cell
         .store(now, std::sync::atomic::Ordering::SeqCst);
+    // The `cooldown_cleared` row of the reload's purge above lands on the ledger mirror's own task, so it is waited
+    // for, which keeps it ahead of the registrations below on every capture.
+    events_landed(&parts, "cooldown_cleared", "account_id", "direct", 1).await;
     // The two agents register and each sends one turn, so the keepalive's view carries their recipes and the row lists
     // their lines. Main's later `state` event takes a sequence past theirs.
     for (sequence, agent, model, account) in [
