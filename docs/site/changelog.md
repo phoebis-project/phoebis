@@ -95,7 +95,7 @@ the first release, 0.1.0.
 - When the companion mod reports a session's end, or a new instance of the mod takes a session over from a silent one,
   the router marks the pin of each agent of that session as ended. Such a pin reads `ended: true` on
   `GET /admin/sessions` and `GET /admin/pools/{id}/pins`, and the pool's figures and its shedding rounds leave it out
-  until its agent's next request. The release 0.2.0 counted such pins until they lapsed.
+  until its agent's next request. The releases 0.1.0 and 0.2.0 counted such pins until they lapsed.
 - The attention item `expired_between_turns` and the count `expired_between_turns_24h` of
   `GET /admin/keepalive/overview` leave out the expiry of an agent whose probes the keepalive stopped at the pool's idle
   limit, at its parked limit or under its horizon hold, as they leave out the expiry of an agent that ended or was
