@@ -610,14 +610,11 @@ impl Store {
             self.count_credential_read();
             self.park_on_credential_hold();
         }
-        let read = credentials_in(
+        credentials_in(
             &self.conn.lock().expect(LOCK_POISONED),
             &self.key,
             account_id,
-        );
-        #[cfg(any(test, feature = "debug-hooks"))]
-        self.park_after_credential_read();
-        read
+        )
     }
 
     /// The bookkeeping fields of an account's credential without opening its sealed blob, for a view that

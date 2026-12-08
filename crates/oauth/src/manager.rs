@@ -1853,4 +1853,37 @@ mod tests {
         );
         up.shutdown().await;
     }
+
+    #[tokio::test]
+    async fn a_bundle_read_before_an_invalidation_is_neither_kept_nor_served() {
+        let now = 1_000_000;
+        let (manager, store, up) = manager_at(now).await;
+        store
+            .commit_credentials(
+                "a",
+                1,
+                1,
+                None,
+                None,
+                &bundle_at("replaced", now, now + 3_600_000),
+            )
+            .unwrap();
+        let account = store.account("a").unwrap().unwrap();
+        let epoch = manager.inner.epoch("a");
+        let bundle = Arc::new(store.credentials("a").unwrap().unwrap());
+        // What a pairing's confirmation does once its commit landed, between the read and its put-back.
+        manager.invalidate("a");
+        assert!(
+            matches!(
+                manager.inner.remember(&account, bundle, epoch),
+                Remembered::NotServed
+            ),
+            "the bundle read under the moved epoch is not served"
+        );
+        assert!(
+            manager.inner.bundles.lock().unwrap()["a"].entry.is_none(),
+            "nor kept"
+        );
+        up.shutdown().await;
+    }
 }
