@@ -1631,10 +1631,17 @@ badge `leaving` while a shedding round's mark stands on the session's pin, its h
 made on and its window, and a "+N" for the agents pinned on another account. A session that a round's move or a
 failover's landing already took off an account reads no badge. A session whose requests name state that its account
 holds, such as a file, a container or a skill, carries the badge `bound` on its row and on each such line of its Agents
-table. Its hover opens with the full term, Account-bound, and says that a shedding round leaves the session's pin out
-and that the router keeps the pin on that account while that state binds it. The bind's rules are on
-[Selection](routing.md#selection). While a Model or an Account filter stands, that column's "+N" takes the accent tone
-where one of the agents it names matches every Agents filter. A row with no account reads a dash.
+table. Its hover opens with the full term, Account-bound, says that a shedding round leaves the session's pin out, and
+names the bind's class. Under `hold` the session's next request fails on another account, so the router keeps the pin on
+that account while that state binds it. Under `release` another account refuses the session's next request once and the
+client then drops what bound it, so the router moves the session where its account cannot serve it in time. Behind the
+class the hover names what decided it at the request that started the bind: the request's top-level container, a block
+that names an uploaded file, a server tool's result or web search results. A block reads with its type, where the
+request gave it one, and the index of its message, counted from 0, and web search results read with the index alone. The
+hover closes with that request's id and the instant the relay received it. A bind that 0.1.0 or 0.2.0 stored reads its
+class alone. The bind's rules are on [Selection](routing.md#selection). While a Model or an Account filter stands, that
+column's "+N" takes the accent tone where one of the agents it names matches every Agents filter. A row with no account
+reads a dash.
 
 Requests counts the session's client requests the retention keeps under its key, the ones the router refused before any
 account was asked left out, with its last request's age under it and the instant on hover, and "View in requests" lists

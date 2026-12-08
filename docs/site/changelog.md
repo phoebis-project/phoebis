@@ -335,6 +335,9 @@ the first release, 0.1.0.
   `bind` beside `account_bound`, which stays, with `since` in Unix milliseconds. The releases 0.1.0 and 0.2.0 stored no
   cause, so a bind that one of them stored answers the class `hold` and null for the five other members until the pin's
   next conversation request that is not portable.
+- The hover of the badge `bound` on the Sessions view names the bind's class, what decided it, and the request that
+  started it with its instant. A pin of the class `release` no longer reads that the router keeps it on its account: its
+  hover says that the router moves the session where its account cannot serve it in time.
 - The console cancels a read that a newer one replaces, so a page whose filters change several times waits for the
   last read alone. A late answer of an earlier login no longer signs the operator out.
 - The attention line's poll rests while the console's tab is hidden and reads once when the tab returns to view, as each
