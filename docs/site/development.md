@@ -72,12 +72,12 @@ npm test
 ```
 
 `npm run build` is `tsc --noEmit && vite build`. `node scripts/check-build.mjs` reads the built files and fails when the
-build emitted one chunk, the entry passes 500 kB, or the entry or a chunk it loads carries Recharts code, so the chart
-pages stay chunks of their own and the first paint loads none of them, and it holds the API reference page's entry to
-the same Recharts rule and to loading neither entry from the other, and the console's entry and the chunks it loads to
-no Vue code, a marker check that also fails when no chunk the reference loads carries the marker. `npm run lint` is
-`eslint . --max-warnings 0`. `npm test` type checks the TypeScript files under `web/smoke` and `web/test`
-(`tsc --noEmit -p tsconfig.test.json`), builds the test bundle and runs
+build emitted one chunk, the entry and the chunks it loads statically pass 900 kB together, or the entry or a chunk it
+loads carries Recharts code, so the chart pages stay chunks of their own and the first paint loads none of them, and it
+holds the API reference page's entry to the same Recharts rule and to loading neither entry from the other, and the
+console's entry and the chunks it loads to no Vue code, a marker check that also fails when no chunk the reference loads
+carries the marker. `npm run lint` is `eslint . --max-warnings 0`. `npm test` type checks the TypeScript files under
+`web/smoke` and `web/test` (`tsc --noEmit -p tsconfig.test.json`), builds the test bundle and runs
 `node --test --localstorage-file test/dist/localstorage.json test/*.test.mjs`.
 
 The smoke and the mock pass run from `web/` on a developer's host before a merge, since on the hosted runner they run
