@@ -285,13 +285,6 @@ const PURGE_FACTS_OF_KIND: &str = "DELETE FROM companion_facts WHERE rowid IN ( 
 const CANARY_AAD: &str = "storage_key_canary";
 const CANARY_PLAINTEXT: &[u8] = b"phoebis-storage-key-canary";
 
-#[cfg(test)]
-thread_local! {
-    /// The `synchronous` value the last routing commit on this thread ran under, so a test reads the level
-    /// inside the commit rather than the connection's resting one.
-    static ROUTING_COMMIT_SAW: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("account {account_id} is a member of pool {pool_id}")]
@@ -1989,6 +1982,12 @@ mod tests {
             .unwrap()
     }
 
+    /// The level inside a commit, read from the connection that the commit hands its closure: `pragma` takes the
+    /// connection's lock, which the commit holds.
+    fn synchronous_on(conn: &Connection) -> Result<i64, StoreError> {
+        Ok(conn.pragma_query_value(None, "synchronous", |row| row.get(0))?)
+    }
+
     fn cooldown(account_id: &str, scope: &str) -> CooldownRow {
         CooldownRow {
             account_id: account_id.into(),
@@ -2010,32 +2009,32 @@ mod tests {
         store
             .insert_account(&account("a", AccountKind::ApiKey))
             .unwrap();
-        ROUTING_COMMIT_SAW.take();
 
-        store.upsert_cooldown(&cooldown("a", "account")).unwrap();
         assert_eq!(
-            ROUTING_COMMIT_SAW.take(),
-            Some(1),
-            "NORMAL under a per-write method"
+            store.routing_commit(|conn| synchronous_on(conn)).unwrap(),
+            1,
+            "NORMAL under a routing commit"
         );
         assert_eq!(pragma(&store, "synchronous"), 2, "FULL after it");
-        store
-            .write_routing(|tx| tx.upsert_cooldown(&cooldown("a", "model:claude-opus-5")))
-            .unwrap();
+        let commits = store.debug_routing_commits();
+        store.upsert_cooldown(&cooldown("a", "account")).unwrap();
         assert_eq!(
-            ROUTING_COMMIT_SAW.take(),
-            Some(1),
-            "NORMAL under a wake's transaction"
+            store.debug_routing_commits(),
+            commits + 1,
+            "a per-write method commits through the routing commit"
         );
+        assert_eq!(pragma(&store, "synchronous"), 2, "FULL after it");
+        let level = store
+            .write_routing(|tx| {
+                tx.upsert_cooldown(&cooldown("a", "model:claude-opus-5"))?;
+                synchronous_on(tx.tx)
+            })
+            .unwrap();
+        assert_eq!(level, 1, "NORMAL under a wake's transaction");
         assert_eq!(pragma(&store, "synchronous"), 2, "FULL after it");
         assert!(store
             .upsert_cooldown(&cooldown("ghost", "account"))
             .is_err());
-        assert_eq!(
-            ROUTING_COMMIT_SAW.take(),
-            Some(1),
-            "NORMAL under a refused write"
-        );
         assert_eq!(
             pragma(&store, "synchronous"),
             2,
@@ -2056,12 +2055,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = on_disk(&dir);
         store.insert_pool(&pool("p"), "test").unwrap();
-        ROUTING_COMMIT_SAW.take();
+        let commits = store.debug_routing_commits();
 
         with_a_credential(&store);
         assert_eq!(
-            ROUTING_COMMIT_SAW.take(),
-            None,
+            store.debug_routing_commits(),
+            commits,
             "no credential write relaxes"
         );
         assert_eq!(
@@ -2080,7 +2079,11 @@ mod tests {
                 "test",
             )
             .unwrap();
-        assert_eq!(ROUTING_COMMIT_SAW.take(), None, "no pool edit relaxes");
+        assert_eq!(
+            store.debug_routing_commits(),
+            commits,
+            "no pool edit relaxes"
+        );
         assert_eq!(
             pragma(&store, "synchronous"),
             2,

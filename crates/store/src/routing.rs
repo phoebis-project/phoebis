@@ -754,11 +754,6 @@ impl Store {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         let result = f(&mut conn);
-        #[cfg(test)]
-        crate::ROUTING_COMMIT_SAW.set(
-            conn.pragma_query_value(None, "synchronous", |row| row.get(0))
-                .ok(),
-        );
         // The write has landed or failed by now and its answer is the caller's, but a connection left at `NORMAL`
         // would relax the operator's next write too, so the failure is an error line.
         if let Err(error) = conn.pragma_update(None, "synchronous", "FULL") {
