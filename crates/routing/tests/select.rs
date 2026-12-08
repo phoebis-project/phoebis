@@ -9081,6 +9081,103 @@ fn with_main_reads_the_named_parent_agent_rather_than_main() {
 }
 
 #[test]
+fn with_main_places_a_subagents_first_request_sent_fast_on_its_parents_spent_account_and_admits_no_standard_one(
+) {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        subagent_placement: SubagentPlacement::WithMain,
+        ..Pool::default()
+    });
+    // The session's main agent stands on b, whose week then reads spent.
+    let parent_on_spent_b = || {
+        let mut st = RoutingState::from_load(RoutingLoad::default());
+        let main = request(&s, Some("session"), "claude-sonnet-5", true, &["a"], 1_000);
+        assert_eq!(picked(&select(&mut st, &s, &main, &mut rng()).0), "b");
+        st.record_sample("b", sample(0.1, 1.0, 1_000), 0);
+        st
+    };
+    let worker = subagent(
+        request(&s, Some("session"), "claude-sonnet-5", true, &[], 1_500),
+        "worker",
+    );
+    let d = decide(
+        &mut parent_on_spent_b(),
+        &s,
+        &fast(worker.clone()),
+        &mut rng(),
+    );
+    let SelectResult::Selected(sel) = d.result else {
+        panic!("the subagent's request sent fast lands with its parent")
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.trace.placement),
+        (
+            "b",
+            Some(Placement {
+                rung: "with_main",
+                depth: 0,
+                prefix_tokens: 0,
+            })
+        )
+    );
+    let d = decide(&mut parent_on_spent_b(), &s, &worker, &mut rng());
+    let rung = line(&d.record, "rung:with_main");
+    assert_eq!(
+        (rung.verdict, fact(rung, "reason")),
+        ("none", &FactValue::Text("not_admitted".into())),
+        "a standard request draws the spent week, so the rung refuses b"
+    );
+}
+
+#[test]
+fn a_request_sent_fast_lands_by_the_content_rung_on_an_account_whose_week_is_spent() {
+    // b ranks behind a, so only the content rung lands the request on b.
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    seed_affinity(
+        &st,
+        vec![AffinityRow {
+            lane: lane_key("claude-sonnet-5", "fast", "none", "-"),
+            ..affinity_row(
+                &s,
+                "claude-sonnet-5",
+                "m1",
+                AffinityChain::Message,
+                "b",
+                1_000,
+                300_000,
+                900,
+                "root",
+            )
+        }],
+    );
+    st.record_sample("b", sample(0.1, 1.0, 1_000), 0);
+    let req = fast(placement_req(
+        request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
+        &["m1"],
+        &[],
+        false,
+    ));
+    let SelectResult::Selected(sel) = select(&mut st, &s, &req, &mut rng()).0 else {
+        panic!("the warm entry places the request sent fast")
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.trace.placement),
+        (
+            "b",
+            Some(Placement {
+                rung: "content",
+                depth: 1,
+                prefix_tokens: 900,
+            })
+        )
+    );
+}
+
+#[test]
 fn a_tail_match_bypasses_the_cap_and_the_static_tier_does_not() {
     let s = snapshot(Pool {
         members: vec![("a", 0), ("b", 1)],
@@ -24543,6 +24640,36 @@ fn with_no_member_holding_allowance_the_landing_stands_on_the_whole_set() {
 }
 
 #[test]
+fn a_request_sent_fast_stands_on_the_least_bad_rung_with_its_runway_where_each_week_is_spent() {
+    let s = snapshot_with_terms(
+        Pool {
+            members: vec![("a", 0), ("b", 1)],
+            ..Pool::default()
+        },
+        tier_terms(&["a", "b"]),
+    );
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.record_sample("a", sample(0.1, 1.0, 1_000), 0);
+    st.record_sample("b", sample(0.1, 1.0, 1_000), 0);
+    let d = decide(
+        &mut st,
+        &s,
+        &fast(request(&s, None, "claude-sonnet-5", true, &[], 1_000)),
+        &mut rng(),
+    );
+    assert_eq!(
+        ladder_of(&d.record),
+        Some(&FactValue::Text("least_bad".into()))
+    );
+    // The week at 1.0 leaves no runway to 1.0, and the 5-hour window at 0.1 with nothing burning bounds none.
+    let a = candidate(&d.record, "a");
+    assert_eq!(
+        (a.fit, a.runway_ms, a.binding.as_deref()),
+        (Some("least_bad"), Some(0), Some("seven_day"))
+    );
+}
+
+#[test]
 fn a_member_kept_on_extra_usage_holds_no_allowance_so_a_member_inside_its_wind_down_takes_the_landing(
 ) {
     let mut terms = tier_terms(&["a", "b"]);
@@ -36861,5 +36988,24 @@ fn a_classifier_call_whose_judged_account_is_spent_lands_like_any_request() {
             ("x".into(), "claude-opus-5-5".into(), "b".into()),
         ],
         "the call holds no pin, so the session holds the conversation's pins alone"
+    );
+}
+
+#[test]
+fn a_classifier_call_sent_fast_lands_on_its_judged_turns_account_at_a_spent_week() {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    let mut r = rng();
+    let turn = opus_turn(&s, "s1", "main", "main", &["a"], 1_000);
+    assert_eq!(picked(&select(&mut st, &s, &turn, &mut r).0), "b");
+    // b's week reads spent after the turn, and a call sent fast draws no plan window.
+    st.record_sample("b", sample(0.1, 1.0, 1_000), 0);
+    let call = fast(classifier_call(&s, "s1", 1_100));
+    assert_eq!(
+        judged_on(&select(&mut st, &s, &call, &mut r).0),
+        ("b", Some(JudgedCharge::On))
     );
 }

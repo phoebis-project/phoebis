@@ -53,7 +53,11 @@ the first release, 0.1.0.
 - A request sent fast is no longer refused for a spent plan window: under `never` and `prefer_plan` a fresh fast request
   for a model with a week of its own is placed on a pool whose plan windows are spent. Under `allow` an account whose
   plan window is spent no longer orders behind its plan-funded siblings for such a request. A move of a request sent
-  fast can land on a sibling whose plan window is spent, so its cold pin leaves an account that is about to end.
+  fast can land on a sibling whose plan window is spent, so its cold pin leaves an account that is about to end. On an
+  account whose plan window is spent, a request sent fast also lands with its parent under `with_main` and by the
+  content rung and the static rung, and the fit's ladder ranks the account as `least_bad` with its runway or as
+  `ending`, so its row no longer reads `spent` with no runway. A classifier call sent fast goes to its judged turn's
+  account there too.
 - The decision record of a request that the router refused for its account's spent allowance lists that account with the
   verdict `out` and the partition `spent`, where 0.2.0 listed it as `not_needed` with no partition. The Routing log
   draws the account as out with `window spent`.

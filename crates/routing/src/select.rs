@@ -2875,7 +2875,14 @@ fn run(
             // one its rung ranks by.
             let no_allowance = matches!(read.verdict, FitWord::LeastBad | FitWord::Ending)
                 && !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                    holds_allowance(ctx.state, ctx.snapshot, &c.account_id, window, request.now)
+                    draws_allowance(
+                        ctx.state,
+                        ctx.snapshot,
+                        &c.account_id,
+                        window,
+                        request.fast,
+                        request.now,
+                    )
                 });
             let (fit, runway_ms, binding) = if no_allowance {
                 (FitWord::Spent, None, None)
@@ -8457,18 +8464,19 @@ fn narrow<'a>(
 }
 
 /// Whether `account_id` may take a fresh placement: it is among the candidates placement chooses among
-/// (`allowed`, the selection set before step 6's own partitions) and still holds allowance in the request's
-/// window.
+/// (`allowed`, the selection set before step 6's own partitions) and `draws_allowance` passes it for a request
+/// judged in `window` and sent `fast` or not.
 fn admits(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     allowed: &[&Candidate],
     window: &str,
     account_id: &str,
+    fast: bool,
     now: i64,
 ) -> bool {
     candidate_in(allowed, account_id).is_some()
-        && holds_allowance(state, snapshot, account_id, window, now)
+        && draws_allowance(state, snapshot, account_id, window, fast, now)
 }
 
 /// The candidate of `set` for `account_id`, `None` for an account the set does not hold.
@@ -8610,13 +8618,13 @@ const PLACED_DIRECTION: &str = "strategy";
 /// The candidate the client's classifier call goes to, with the direction word that names it: the account and
 /// incarnation the session's judged turn's stream ended on (`turn_account`), where the upstream keeps the call free,
 /// else the account and incarnation that turn's pin stands on now (`pin_account`), each among the eligible set and
-/// holding allowance, as the `with_main` rung admits a parent's account. In a session with no recorded turn end, as
-/// after a restart, the pin's account stands in for the first. The cap does not bound it, as it bounds no renewal:
-/// the call belongs to a session already on that account. A non-portable call takes the direction too: it holds no pin
-/// to be bound to, and the judged turn's account is where a reference of the conversation resolves. `None` for every
-/// other request, for a count and a probe, and where neither account can serve the call, which is then placed by the
-/// rungs and the strategy. The call holds no pin, so a call directed here moves none: the conversation's next turn
-/// makes the move. `turn` is the judged turn `decide` read ahead of the run.
+/// passed by `draws_allowance`, as the `with_main` rung admits a parent's account. In a session with no recorded turn
+/// end, as after a restart, the pin's account stands in for the first. The cap does not bound it, as it bounds no
+/// renewal: the call belongs to a session already on that account. A non-portable call takes the direction too: it
+/// holds no pin to be bound to, and the judged turn's account is where a reference of the conversation resolves. `None`
+/// for every other request, for a count and a probe, and where neither account can serve the call, which is then
+/// placed by the rungs and the strategy. The call holds no pin, so a call directed here moves none: the conversation's
+/// next turn makes the move. `turn` is the judged turn `decide` read ahead of the run.
 fn judged_candidate<'a>(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -8632,7 +8640,16 @@ fn judged_candidate<'a>(
     let serves = |account_id: &str, incarnation: u64| {
         candidate_in(eligible, account_id)
             .filter(|c| c.incarnation == incarnation)
-            .filter(|c| holds_allowance(state, snapshot, &c.account_id, window, request.now))
+            .filter(|c| {
+                draws_allowance(
+                    state,
+                    snapshot,
+                    &c.account_id,
+                    window,
+                    request.fast,
+                    request.now,
+                )
+            })
     };
     turn.end
         .as_ref()
@@ -8698,8 +8715,16 @@ fn placement_of<'a>(
         .collect();
     let admitted = |account_id: &str| {
         index_of(account_id).is_some_and(|i| {
-            *admitted_at[i]
-                .get_or_init(|| holds_allowance(ctx.state, ctx.snapshot, account_id, window, now))
+            *admitted_at[i].get_or_init(|| {
+                draws_allowance(
+                    ctx.state,
+                    ctx.snapshot,
+                    account_id,
+                    window,
+                    request.fast,
+                    now,
+                )
+            })
         })
     };
 
@@ -8765,6 +8790,7 @@ fn placement_of<'a>(
             allowed,
             window,
             &pin.account_id,
+            request.fast,
             now,
         ) {
             Some("not_admitted")
@@ -8926,7 +8952,15 @@ fn any_agent_pin<'a>(
         .session_pins(&request.key_id, session_id, &request.canonical_model)
         .find(|p| {
             request.now - p.last_used_at <= idle_ms
-                && admits(state, snapshot, allowed, window, &p.account_id, request.now)
+                && admits(
+                    state,
+                    snapshot,
+                    allowed,
+                    window,
+                    &p.account_id,
+                    request.fast,
+                    request.now,
+                )
         })?
         .account_id
         .clone();
@@ -8960,7 +8994,15 @@ fn subagent_cohort<'a>(
             .deepest(&request.canonical_model, &request.static_boundaries, |e| {
                 e.prefix_tokens > 0
                     && entry_refusal(ctx.snapshot, request, e, &|id| {
-                        admits(ctx.state, ctx.snapshot, allowed, window, id, request.now)
+                        admits(
+                            ctx.state,
+                            ctx.snapshot,
+                            allowed,
+                            window,
+                            id,
+                            request.fast,
+                            request.now,
+                        )
                     })
                     .is_none()
             })?;

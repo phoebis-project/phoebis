@@ -275,22 +275,22 @@ requests of the session: they carry its id, on the client's Sonnet default. A re
 ([Auto mode behind the router](relay.md#auto-mode-behind-the-router)) runs without a pin: the router looks up, creates,
 renews and moves no pin for it and writes nothing to a conversation's pin but the classifier copy. It judges the
 session's turn that ended last, the main agent's or a subagent's, and goes to the account that turn's stream ended on,
-where that account is eligible under the same incarnation and holds allowance, since the call is free there. Else it
-goes to the account the judged turn's pin stands on now, under the same conditions. Else it is placed as a request
-without a pin is, by the rungs and the strategy, and the upstream charges it. A turn here is a stream of the class
-`main` or `subagent`: the end of an auxiliary call, the subagent summary fork among them, names no turn. The read is
-best effort: the call names no agent, so the router infers the judged turn from the order of the session's stream ends.
-Two turns that end within the gap before a call, a selection repeated by a failover or a hold, and the calls after a
-restart before the session's next turn ends can follow the other turn, and such a call is charged by the upstream while
-the router's meter reads it free. A marked call whose committed attempt runs on the account and incarnation the judged
-turn's stream ended on takes no share of a plan window on a subscription account and the normal price of its model in
-the account's overage and on an API-key account ([Plan meter](statistics.md#plan-meter)). A call whose committed attempt
-runs off that account and incarnation, or in a session with no turn to judge, is charged as any call and recorded
-`client_off`. A charged call counts toward no pin, and the calls' usage folds into the classifier copy of the judged
-turn's pin where a call ran on that pin's account, priced in dollars at the call's model. A body that carries
-`safeguards` twice is refused `400` with the error code `body_shape` at admission, whatever the setting, and under an
-off setting so is a body whose one `safeguards` member the router cannot cut (spelled with an escape), before anything
-reaches the upstream. The mechanism is on [Auto mode behind the router](relay.md#auto-mode-behind-the-router).
+where that account is eligible under the same incarnation and, unless the call is sent fast, holds allowance, since the
+call is free there. Else it goes to the account the judged turn's pin stands on now, under the same conditions. Else it
+is placed as a request without a pin is, by the rungs and the strategy, and the upstream charges it. A turn here is a
+stream of the class `main` or `subagent`: the end of an auxiliary call, the subagent summary fork among them, names no
+turn. The read is best effort: the call names no agent, so the router infers the judged turn from the order of the
+session's stream ends. Two turns that end within the gap before a call, a selection repeated by a failover or a hold,
+and the calls after a restart before the session's next turn ends can follow the other turn, and such a call is charged
+by the upstream while the router's meter reads it free. A marked call whose committed attempt runs on the account and
+incarnation the judged turn's stream ended on takes no share of a plan window on a subscription account and the normal
+price of its model in the account's overage and on an API-key account ([Plan meter](statistics.md#plan-meter)). A call
+whose committed attempt runs off that account and incarnation, or in a session with no turn to judge, is charged as any
+call and recorded `client_off`. A charged call counts toward no pin, and the calls' usage folds into the classifier copy
+of the judged turn's pin where a call ran on that pin's account, priced in dollars at the call's model. A body that
+carries `safeguards` twice is refused `400` with the error code `body_shape` at admission, whatever the setting, and
+under an off setting so is a body whose one `safeguards` member the router cannot cut (spelled with an escape), before
+anything reaches the upstream. The mechanism is on [Auto mode behind the router](relay.md#auto-mode-behind-the-router).
 
 A conversation is identified by its session header: the session id the client sends names it, keys its pin and its
 session memory, and is what a turn that follows its own conversation's previous answer within milliseconds waits on, at
@@ -350,17 +350,17 @@ it answers `400 body_shape` on the leg that cannot cut it from a body that spell
 spells the token twice is answered `400 body_shape` at admission, whatever the leg's account ([The
 relay](relay.md#admission)). A Claude Code client's marked classifier call is the second such read: it goes to the
 account its judged turn's stream ended on, else to the account that turn's pin stands on now, where that account is
-eligible and holds allowance, the cap not read since the call belongs to a session already there, and the rungs and the
-pick name the reason `classifier` ([Clients](#clients)). The call holds no pin, so its `pin` step reads `none` with the
-reason `classifier` and the facts `judged_agent` and `judged_model` (the turn it judges), `judged` (the account that
-turn's stream ended on, or the one its pin stands on where no end is recorded, `none` with no turn to judge) and
-`direction` (`turn_account`, `pin_account` or `strategy`, where the call went). A call a fallback credit directs keeps
-`none`, reads the fact `credit` and no `direction`. The third such read binds a non-portable request that holds another
-reference than a web search result or an advisor result, once its session's pin expired for idleness or a client error
-released it: for 7 days after the pin's last use the request goes to the account that the pin stood on, where that
-account is eligible, the cap not read since no other account holds what the request references, and the rungs and the
-pick name the reason `account_bound`. The paragraph on a non-portable request, below, says what the request gets while
-that account cannot serve.
+eligible and, for a call that is not sent fast, holds allowance, the cap not read since the call belongs to a session
+already there, and the rungs and the pick name the reason `classifier` ([Clients](#clients)). The call holds no pin, so
+its `pin` step reads `none` with the reason `classifier` and the facts `judged_agent` and `judged_model` (the turn it
+judges), `judged` (the account that turn's stream ended on, or the one its pin stands on where no end is recorded,
+`none` with no turn to judge) and `direction` (`turn_account`, `pin_account` or `strategy`, where the call went). A call
+a fallback credit directs keeps `none`, reads the fact `credit` and no `direction`. The third such read binds a
+non-portable request that holds another reference than a web search result or an advisor result, once its session's pin
+expired for idleness or a client error released it: for 7 days after the pin's last use the request goes to the account
+that the pin stood on, where that account is eligible, the cap not read since no other account holds what the request
+references, and the rungs and the pick name the reason `account_bound`. The paragraph on a non-portable request, below,
+says what the request gets while that account cannot serve.
 
 A fresh request with no live pin lands where its prefix is already warm. The deepest message boundary any account still
 holds wins first, for a main conversation and a subagent alike. A message entry places a request only where the
@@ -377,21 +377,23 @@ from](#the-windows-the-router-works-from)), or winding down. The threshold binds
 cohort lands together on any shared prefix above zero, and an entry with a zero estimate places nothing for either. A
 cooling account never reaches either rung, since the eligible set excludes it. A spent account is in the eligible set,
 and both rungs refuse it through the allowance check. A subagent under `with_main` lands its first request on its parent
-agent's pin in place of the static walk, and one under `by_strategy` skips the static walk. Every case that finds no
-live match lands by the strategy. A held request of a subagent cohort waits where its cohort already is rather than on
-the strategy's own pick, and a session already on an account, under any of its agents, is never held for a slot while
-that account can still serve. A token count is never placed and never held: it is bound to no cap and occupies no slot,
-so its pin or the strategy decides it. It creates no pin, since it touches no cache: a count with a pin follows it past
-the cap and the move rules, and one without lands by the strategy and leaves the agent's next message to be placed under
-the cap. An entry's warmth lasts the marker's TTL on its tier. When every marker of the request carried one TTL and the
-response reports its cache writes at the other alone, the reported TTL is the lifetime of the message boundaries that
-response wrote, and of the static boundaries only when the response read nothing from the cache, since the usage names
-no tier. A static tier the response read from and a tier it only read keep their marker's lifetime, and a request with
-markers at both TTLs keeps each marker's. The router keeps an entry until the pool's affinity TTL has passed since its
-last write, or until its account leaves. The routing log's `warm_prefix_expired` event marks the end of the entry's own
-cache lifetime, which can come well before that, or the entry's removal where the pool's affinity TTL or its account
-ends first. A warm entry that a report of another cache lane, key or account overwrites writes no such event. A message
-entry whose warmth ends at a request under other tools or another system prompt writes no `warm_prefix_expired` event.
+agent's pin in place of the static walk, where the parent's account passes the same check, and one under `by_strategy`
+skips the static walk. A request sent fast passes the allowance check of both rungs and of `with_main`, since it draws
+usage credits and no plan window. Every case that finds no live match lands by the strategy. A held request of a
+subagent cohort waits where its cohort already is rather than on the strategy's own pick, and a session already on an
+account, under any of its agents, is never held for a slot while that account can still serve. A token count is never
+placed and never held: it is bound to no cap and occupies no slot, so its pin or the strategy decides it. It creates no
+pin, since it touches no cache: a count with a pin follows it past the cap and the move rules, and one without lands by
+the strategy and leaves the agent's next message to be placed under the cap. An entry's warmth lasts the marker's TTL on
+its tier. When every marker of the request carried one TTL and the response reports its cache writes at the other alone,
+the reported TTL is the lifetime of the message boundaries that response wrote, and of the static boundaries only when
+the response read nothing from the cache, since the usage names no tier. A static tier the response read from and a tier
+it only read keep their marker's lifetime, and a request with markers at both TTLs keeps each marker's. The router keeps
+an entry until the pool's affinity TTL has passed since its last write, or until its account leaves. The routing log's
+`warm_prefix_expired` event marks the end of the entry's own cache lifetime, which can come well before that, or the
+entry's removal where the pool's affinity TTL or its account ends first. A warm entry that a report of another cache
+lane, key or account overwrites writes no such event. A message entry whose warmth ends at a request under other tools
+or another system prompt writes no `warm_prefix_expired` event.
 
 The eligible set starts from every account that can serve the canonical model: enabled, paired or keyed, `ready` or
 `funding_required` past its retry instant, off cooldown, and not already tried by this request. A request sent fast is
@@ -416,20 +418,22 @@ preferences that fall back to the wider set rather than stranding the request. T
 fresh session, a failover's landing and a request that takes no pin alike, and the strategy picks among the first rung
 that holds an account: the accounts it fits, else those where its rewrite alone fits with the longest runway to the
 ceiling, else those past the ceiling that hold allowance with the longest runway to 1, else those inside their wind-down
-that hold allowance, else every account. An account holds no allowance where a shared window, or the model's own week on
-a request for such a model, reads at or above 1, so an account kept on extra usage under `allow` holds none. The longest
-runway reads across priorities, so an account of a lower priority with the longer runway takes the landing, and an
-API-key account whose bucket is full ranks at zero on the third rung. Where the walk holds an account, the decision
-record names the rung in the partitions line's `ladder` fact (`fits`, `rewrite_only`, `least_bad`, `ending` or `every`),
-and an account that reads `least_bad` states its runway to 1 on its row. An account that holds no allowance, which
-stands on the last rung, reads `spent` on its row in place of `least_bad` or `ending` and states no runway. An account
-winding down toward its subscription end (see **Subscription end**, below) is passed over while an account stands on a
-rung above it, and on the last rung while an account outside its wind-down stands beside it. A fresh session's fit reads
-the relay's estimate of the body's tokens as its rewrite and the median burn of the pool's warm sessions as its burn,
-each warm session's rate at the pace it would run unheld, and reads the account's own burn as the burn the sessions
-already on it would make unheld, so an account calm only because the slow-down holds its sessions reads as full (see
-**The demand**, below). A placement that replaces a live pin reads a fresh session's burn, and as its rewrite the
-estimate less the static prefix that the account already holds, the write it books there ([What a move
+that hold allowance, else every account. For a standard request, an account holds no allowance where a shared window, or
+the model's own week on a request for such a model, reads at or above 1, so an account kept on extra usage under `allow`
+holds none. A request sent fast passes this allowance check on each account, since it draws usage credits and no plan
+window. The longest runway reads across priorities, so an account of a lower priority with the longer runway takes the
+landing, and an API-key account whose bucket is full ranks at zero on the third rung. Where the walk holds an account,
+the decision record names the rung in the partitions line's `ladder` fact (`fits`, `rewrite_only`, `least_bad`, `ending`
+or `every`), and an account that reads `least_bad` states its runway to 1 on its row. An account that holds no
+allowance, which stands on the last rung, reads `spent` on its row in place of `least_bad` or `ending` and states no
+runway. On a request sent fast, an account whose plan window is spent reads and ranks as `least_bad` or `ending`. An
+account winding down toward its subscription end (see **Subscription end**, below) is passed over while an account
+stands on a rung above it, and on the last rung while an account outside its wind-down stands beside it. A fresh
+session's fit reads the relay's estimate of the body's tokens as its rewrite and the median burn of the pool's warm
+sessions as its burn, each warm session's rate at the pace it would run unheld, and reads the account's own burn as the
+burn the sessions already on it would make unheld, so an account calm only because the slow-down holds its sessions
+reads as full (see **The demand**, below). A placement that replaces a live pin reads a fresh session's burn, and as its
+rewrite the estimate less the static prefix that the account already holds, the write it books there ([What a move
 drops](#what-a-move-drops)). An agent whose pin expired for idleness returns with its own burn in place of the median. A
 session whose fresh pin a client error released returns the same way, with the burn that the released pin carried: a pin
 that a move, a failover's landing, an agent's return or a placement over a live pin released off its account wrote
