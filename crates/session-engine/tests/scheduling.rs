@@ -2040,9 +2040,10 @@ async fn a_horizon_hold_leaves_the_pin_stopped_until_the_wake_comes_inside_the_h
     );
 }
 
-/// The pool disabled under the hold writes its own reason over `horizon`, and it is enabled again behind the instant at
-/// which the wake comes inside the horizon, with the entry warm. The disabled pool's key reports nothing, so the tick
-/// under it falls inside the lease of the last heartbeat.
+/// The pool disabled under the hold writes its own reason over `horizon`. It is enabled again 20 s ahead of the instant
+/// at which the wake comes inside the horizon, and the first tick that reads it enabled falls on that instant, with the
+/// entry warm. A tick between the two would write `horizon` back, and the reason alone would then lift the stop. The
+/// disabled pool's key reports nothing, so the tick under it falls inside the lease of the last heartbeat.
 #[tokio::test]
 async fn a_horizon_stop_lifts_where_the_probes_go_on_behind_a_disabled_pool() {
     let (mut r, start, _) = held_under_a_twenty_minute_horizon().await;
