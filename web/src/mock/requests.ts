@@ -270,7 +270,7 @@ function usageFor(model: string, kind: RequestKind): Usage {
 const WEB_SEARCH_USD_PER_K = 10;
 
 /** The fee of a priced answer's `searches` web searches, the ledger's count times the cell over 1,000. */
-export const webSearchFeeOf = (searches: number): number => (searches * WEB_SEARCH_USD_PER_K) / 1000;
+const webSearchFeeOf = (searches: number): number => (searches * WEB_SEARCH_USD_PER_K) / 1000;
 
 /** An answer prices at the cells the ledger selects for it in the price entry in force at `at`, its arrival: the
  *  model's fast cells for a fast answer on a row that has them, else the long-context cells when its prompt is over

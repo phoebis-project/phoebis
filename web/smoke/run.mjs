@@ -29041,13 +29041,14 @@ await forView('/sessions', async () => {
     // rows' `spend.usd` and `spend.requests` (the mock's fold over the request seed in `web/src/mock/requests.ts`). The
     // five rows with no spend, `0f1d7c64`, `3e9b7c21`, `6d2f8b40`, `b7e2d5a9` and `cd9a5904`, stand last under Cost
     // either way and read by session id, while their zero requests put them first under Requests ascending. Laptop's
-    // `c52dbc8e` and `4ef130f1`, at $0.2941 and $0.2357, stand between `76ddb35b` at $0.3419 and `c8f4a2e7` at $0.2217.
-    // `0d588de5`, with its classifier call of 14:02:40, and `d7167642` tie at eight requests, and `229bf72c`,
-    // `7bea4514` and `c52dbc8e` at seven, each set read by session id under both directions. Desktop's and laptop's
-    // rows of `4ef130f1` tie at six requests on one id and keep the route's order, desktop's first, either way.
+    // `76ddb35b`, `4ef130f1` and `c64358b5`, at $0.3619, $0.2357 and $0.2235, stand between `c52dbc8e` at $0.3641 and
+    // `c8f4a2e7` at $0.2217. `0d588de5`, with its classifier call of 14:02:40, and `d7167642` tie at eight requests,
+    // and `229bf72c`, `7bea4514` and `c52dbc8e` at seven, each set read by session id under both directions. Desktop's
+    // and laptop's rows of `4ef130f1` tie at six requests on one id and keep the route's order, desktop's first, either
+    // way.
     const ORDERS = {
-      cost: ['bcc805b6', '89cd1c92', '7bea4514', '0d588de5', 'desktop/4ef130f1', 'fa23a6da', '4a7c2e9b', '5f8a3c1e', 'd7167642', '229bf72c', '76ddb35b', 'c52dbc8e', 'laptop/4ef130f1', 'c8f4a2e7', 'c64358b5', '9c2d7e4a', '2c7e9a41', '1c0f9727', 'e7a4b2d9', '8b1f4c2e', '5eeed6ce', '7d3e1c20', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
-      costAsc: ['7d3e1c20', '5eeed6ce', '8b1f4c2e', 'e7a4b2d9', '1c0f9727', '2c7e9a41', '9c2d7e4a', 'c64358b5', 'c8f4a2e7', 'laptop/4ef130f1', 'c52dbc8e', '76ddb35b', '229bf72c', 'd7167642', '5f8a3c1e', '4a7c2e9b', 'fa23a6da', 'desktop/4ef130f1', '0d588de5', '7bea4514', '89cd1c92', 'bcc805b6', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
+      cost: ['bcc805b6', '89cd1c92', '7bea4514', '0d588de5', 'desktop/4ef130f1', 'fa23a6da', '4a7c2e9b', '5f8a3c1e', 'd7167642', '229bf72c', 'c52dbc8e', '76ddb35b', 'laptop/4ef130f1', 'c64358b5', 'c8f4a2e7', '9c2d7e4a', '2c7e9a41', '1c0f9727', 'e7a4b2d9', '8b1f4c2e', '5eeed6ce', '7d3e1c20', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
+      costAsc: ['7d3e1c20', '5eeed6ce', '8b1f4c2e', 'e7a4b2d9', '1c0f9727', '2c7e9a41', '9c2d7e4a', 'c8f4a2e7', 'c64358b5', 'laptop/4ef130f1', '76ddb35b', 'c52dbc8e', '229bf72c', 'd7167642', '5f8a3c1e', '4a7c2e9b', 'fa23a6da', 'desktop/4ef130f1', '0d588de5', '7bea4514', '89cd1c92', 'bcc805b6', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
       requests: ['bcc805b6', 'fa23a6da', '0d588de5', 'd7167642', '229bf72c', '7bea4514', 'c52dbc8e', 'desktop/4ef130f1', 'laptop/4ef130f1', '76ddb35b', '89cd1c92', '5eeed6ce', '5f8a3c1e', 'c64358b5', '8b1f4c2e', '1c0f9727', '2c7e9a41', '4a7c2e9b', '7d3e1c20', '9c2d7e4a', 'c8f4a2e7', 'e7a4b2d9', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
       requestsAsc: ['0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904', 'e7a4b2d9', '1c0f9727', '2c7e9a41', '4a7c2e9b', '7d3e1c20', '9c2d7e4a', 'c8f4a2e7', '8b1f4c2e', '5eeed6ce', '5f8a3c1e', 'c64358b5', '76ddb35b', '89cd1c92', 'desktop/4ef130f1', 'laptop/4ef130f1', '229bf72c', '7bea4514', 'c52dbc8e', '0d588de5', 'd7167642', 'fa23a6da', 'bcc805b6'],
     };
