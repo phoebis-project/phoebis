@@ -159,8 +159,8 @@ fn opened(store: &Store, generation: i64, session: &str, agent: &str) -> Option<
 #[test]
 fn the_keepalive_rows_round_trip_and_the_body_is_sealed_at_rest() {
     assert_eq!(
-        keepalive_aad("k", 1, "s:x", "y"),
-        "1:k1:13:s:x1:y9:keepalive"
+        keepalive_aad("k", 12, "s:x", "y"),
+        "1:k2:123:s:x1:y9:keepalive"
     );
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("router.sqlite");
