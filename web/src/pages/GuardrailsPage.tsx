@@ -349,7 +349,7 @@ function Picker({ empty, label, one, onChange, options, value }: { empty: string
  * another guardrail or a preset, whose stamp the create sends as `preset`. `existingIds` are the listed guardrails'
  * ids, which a create's derived id is checked against before the route's 409.
  */
-export function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, pools, presets, source }: { existing: Guardrail | null; existingIds: ReadonlySet<string>; keys: ApiKey[]; onClose: () => void; onSaved: (g: Guardrail) => void; open: boolean; pools: Pool[]; presets: GuardrailPreset[]; source?: Guardrail }): JSX.Element {
+function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, pools, presets, source }: { existing: Guardrail | null; existingIds: ReadonlySet<string>; keys: ApiKey[]; onClose: () => void; onSaved: (g: Guardrail) => void; open: boolean; pools: Pool[]; presets: GuardrailPreset[]; source?: Guardrail }): JSX.Element {
   const [chosen, setChosen] = useState<GuardrailGroup>('identity');
   const [form, setForm] = useState<GuardrailForm>(() => formOf(null, undefined));
   // The values the dialog opened with, which the discard question compares the fields against.

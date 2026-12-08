@@ -4,7 +4,8 @@ import { JSDOM } from 'jsdom';
 
 // React reads whether a DOM exists when its module loads, so the window stands before the bundle is imported.
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLDialogElement', 'Element', 'Node', 'getComputedStyle', 'MouseEvent', 'Event']) {
+// The chart ink of a pool card's traffic reads the theme on an animation frame, so the frame calls stand beside the DOM.
+for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLDialogElement', 'Element', 'Node', 'getComputedStyle', 'MouseEvent', 'Event', 'requestAnimationFrame', 'cancelAnimationFrame']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
 }
 globalThis.window = window;
@@ -12,6 +13,15 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // The settings provider follows the color scheme through matchMedia, which jsdom lacks, so the shim answers as the
 // smoke run's does.
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+// A pool card with traffic draws a Recharts container, which constructs a ResizeObserver, and neither Node nor jsdom
+// has the class, so the smoke run's no-op stands in.
+class ResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+window.ResizeObserver = ResizeObserver;
+globalThis.ResizeObserver = ResizeObserver;
 // Node 26 carries a `localStorage` global of its own, which the bundle would read in place of the window's, so the
 // getter hands it the window's storage. That storage throws on a window without an origin, so the provider's read of
 // the expert view fails and the dialogs draw the plain view, as they do in a browser that blocks storage.
@@ -25,24 +35,47 @@ window.HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new window.Event('close'));
 };
 after(() => window.close());
-const { act, api, ApiError, AppSettingsProvider, createElement: h, createRoot, fakeClock, installClock, KeyDialog, MemoryRouter, PoolDialog } = await import('./dist/ui.js');
+const { act, api, ApiError, AppSettingsProvider, createElement: h, createMemoryRouter, createRoot, fakeClock, installClock, KeyDialog, MemoryRouter, PoolsPage, RouterProvider, SessionProvider } = await import('./dist/ui.js');
 const { MockApi } = await import('./dist/api.js');
 
 // The bootstrap's limit the page's settings read hands the dialogs, the test's own figure.
 const LIMIT = 72;
 
 const roots = [];
-const reads = { getKeepaliveOverview: api.getKeepaliveOverview, getKeyModels: api.getKeyModels, listAccounts: api.listAccounts, listCatalogOf: api.listCatalogOf, listPoolPins: api.listPoolPins, updateKey: api.updateKey, updatePool: api.updatePool };
+const reads = {
+  getAttention: api.getAttention,
+  getKeepaliveOverview: api.getKeepaliveOverview,
+  getKeyModels: api.getKeyModels,
+  getSession: api.getSession,
+  getSettings: api.getSettings,
+  listAccounts: api.listAccounts,
+  listCatalog: api.listCatalog,
+  listCatalogOf: api.listCatalogOf,
+  listGuardrails: api.listGuardrails,
+  listKeys: api.listKeys,
+  listPoolPins: api.listPoolPins,
+  listPools: api.listPools,
+  updateKey: api.updateKey,
+  updatePool: api.updatePool,
+};
 beforeEach(() => {
-  // A frozen clock, so the dialog's ticking instant arms no window timer.
+  // A frozen clock, so the page's auto reload and the dialog's ticking instant arm no window timer.
   const clock = fakeClock();
   clock.freeze(Date.UTC(2026, 9, 14, 12));
   installClock(clock);
-  // The test build's api is the HTTP client, so the dialogs' other reads answer here: the account list the key dialog
-  // reads at each opening and a saved pool's return rate as the mock does, and a saved pool's pins, the members'
-  // catalogs after the suggestions' pause and an open edit's model list empty.
+  // The test build's api is the HTTP client, so every read of the page, its session and its dialogs answers here: the
+  // pools, the accounts, the settings, the attention items and the guardrails as the mock answers them, no key and no
+  // model, a saved pool's return rate as the mock answers it, and a saved pool's pins, the members' catalogs after the
+  // suggestions' pause and an open edit's model list empty.
+  api.getAttention = async () => attention;
+  api.getSession = async () => ({ persistent: false, sessionId: 'session' });
+  api.getSettings = async () => settings;
   api.listAccounts = async () => accounts;
+  api.listCatalog = async () => [];
   api.listCatalogOf = async () => [];
+  api.listGuardrails = async () => guardrails;
+  api.listKeys = async () => [];
+  api.listPools = async () => pools;
   api.getKeyModels = async (keyId) => ({ keyId, longContextTwins: true, modelRulesMode: 'extend', poolId: '', rules: [] });
   api.getKeepaliveOverview = async ({ range }) => overviews[range];
   api.listPoolPins = async () => [];
@@ -95,33 +128,54 @@ const shownText = (el) => {
 };
 const fieldIn = (container, label) => [...container.querySelectorAll('dialog[open] .field')].find((f) => f.querySelector('.field__label')?.textContent?.trim() === label);
 
+/**
+ * The Pools view at the address `entry` under the providers the shell mounts it in, as an operator's browser draws
+ * it. The wait lets the reads that answer at once land before the case opens the dialog.
+ */
+async function mountPage(entry = '/pools') {
+  const router = createMemoryRouter([{ path: '/pools', element: h(PoolsPage) }], { initialEntries: [entry] });
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(h(SessionProvider, null, h(AppSettingsProvider, null, h(RouterProvider, { router })))));
+  await settled();
+  return container;
+}
+
+/**
+ * Opens the pool dialog as an operator does and answers it: the card's Edit for `pool`, the page's Create pool for
+ * null. Under the address's `edit` the page opens the dialog itself once its lists have answered, so with no `pool`
+ * the helper waits and presses nothing. A case whose reads are absences cannot pass on a page that drew no dialog.
+ */
+async function openDialog(container, pool) {
+  if (pool === null) act(() => [...container.querySelectorAll('button')].find((b) => !b.closest('dialog') && b.textContent?.trim() === 'Create pool')?.click());
+  else if (pool !== undefined) act(() => container.querySelector(`button[aria-label="Edit pool ${pool.name}"]`)?.click());
+  await settled();
+  const dialog = container.querySelector('dialog[open]');
+  assert.ok(dialog, 'the pool dialog stands open');
+  return dialog;
+}
+
 const mock = new MockApi();
 const pools = await mock.listPools();
 const accounts = await mock.listAccounts();
+const settings = await mock.getSettings();
+const attention = await mock.getAttention();
+const guardrails = await mock.listGuardrails();
 
 // A saved pool's dialog reads its return rate itself, answered here as the mock answers it.
 const overviews = { '30d': await mock.getKeepaliveOverview({ range: '30d' }), '7d': await mock.getKeepaliveOverview({ range: '7d' }) };
-/** The accounts read as the page hands it down, its list null until it answers. */
-const accountsRead = (data) => ({ data, error: null, reload() {} });
-
-function poolDialog(props) {
-  return h(PoolDialog, {
-    keys: [],
-    models: [],
-    onClose() {},
-    onKeysChanged() {},
-    onSaved() {},
-    open: true,
-    pools,
-    ...props,
-  });
-}
+/** The pool list with `pool` in the place of the stored pool of its id, as the page's pools read answers it. */
+const listedWith = (pool) => pools.map((p) => (p.id === pool.id ? pool : p));
 
 test('the pool retention is unbounded with the short hint and the floor alone until the page hands the limit down as a prop', async () => {
   const pool = pools.find((p) => p.bodyCaptureHours > 0);
   assert.ok(pool, 'the mock holds a pool that captures bodies');
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  // The page's settings read stays out until the case answers it, so the dialog opens with no limit.
+  let answerSettings;
+  api.getSettings = () => new Promise((resolve) => (answerSettings = resolve));
+  const container = await mountPage();
+  await openDialog(container, pool);
   const field = () => container.querySelector('dialog[open] input[aria-label="Capture retention in hours"]');
   const hint = () => shownText(fieldIn(container, 'Retention (hours)')?.querySelector('.field__hint'));
   assert.equal(field()?.value, String(pool.bodyCaptureHours), 'the field opens on the stored retention');
@@ -129,7 +183,8 @@ test('the pool retention is unbounded with the short hint and the floor alone un
   assert.equal(hint(), "At most the bootstrap's body capture limit, shown on the Settings page's About card.");
   type(field(), '');
   assert.equal(statusOf(container), 'Save is held: Retention is a whole number of hours of at least 1.', 'an emptied field names the floor alone');
-  await draw(poolDialog({ accounts: accountsRead(accounts), captureMaxHours: LIMIT, pool }));
+  answerSettings({ ...settings, retention: { ...settings.retention, bodyCaptureMaxHours: LIMIT } });
+  await settled();
   assert.equal(field()?.getAttribute('max'), String(LIMIT), 'the limit lands as the ceiling');
   assert.equal(hint(), `At most the bootstrap's body capture limit, ${LIMIT} hours here, shown on the Settings page's About card.`);
   assert.equal(statusOf(container), `Save is held: Retention is a whole number of hours from 1 to ${LIMIT}.`);
@@ -139,7 +194,9 @@ test("a stored member's row waits disabled for the account list, then the list's
   const pool = pools.find((p) => p.members.length > 1);
   assert.ok(pool, 'the mock holds a pool with more than one member');
   const missing = pool.members[0].accountId;
-  const { container, draw } = mount();
+  let answerAccounts;
+  api.listAccounts = () => new Promise((resolve) => (answerAccounts = resolve));
+  const container = await mountPage();
   const rowOf = (id) => [...container.querySelectorAll('dialog[open] .members-table tbody tr')].find((tr) => tr.querySelector('td:first-child span')?.textContent === id);
   const read = (id) => {
     const row = rowOf(id);
@@ -147,16 +204,20 @@ test("a stored member's row waits disabled for the account list, then the list's
     return { badge: row?.querySelector('.badge')?.textContent?.trim() ?? null, checked: box?.checked ?? null, disabled: box?.disabled ?? null, title: box?.getAttribute('title') ?? null };
   };
   // Before the read answers it holds no list, so every stored member draws as a row of its own.
-  await draw(poolDialog({ accounts: accountsRead(null), pool }));
+  await openDialog(container, pool);
   for (const m of pool.members) assert.deepEqual(read(m.accountId), { badge: null, checked: true, disabled: true, title: 'Waiting for the account list' }, `${m.accountId} waits for the list`);
-  await draw(poolDialog({ accounts: accountsRead(accounts.filter((a) => a.id !== missing)), pool }));
+  answerAccounts(accounts.filter((a) => a.id !== missing));
+  await settled();
   assert.deepEqual(read(missing), { badge: 'not listed', checked: true, disabled: false, title: null }, 'the member the list lacks keeps its ticked row, enabled and marked');
 });
 
 test('a stored feature account reads as waiting while the account list is out', async () => {
   const pool = { ...pools[0], featureAccounts: { artifacts: 'studio', connectors: null } };
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(null), pool }));
+  api.listPools = async () => listedWith(pool);
+  // A read that never settles holds the page where an empty list would read as a list without the account.
+  api.listAccounts = () => new Promise(() => {});
+  const container = await mountPage();
+  await openDialog(container, pool);
   const select = fieldIn(container, 'Artifacts')?.querySelector('select');
   assert.equal(select?.value, 'account:studio', 'the stored choice, never None (refused)');
   const option = [...(select?.options ?? [])].find((o) => o.value === 'account:studio');
@@ -165,8 +226,9 @@ test('a stored feature account reads as waiting while the account list is out', 
 
 test('a stored feature account the list lacks stays shown and marked', async () => {
   const pool = { ...pools[0], featureAccounts: { artifacts: 'retired', connectors: null } };
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  api.listPools = async () => listedWith(pool);
+  const container = await mountPage();
+  await openDialog(container, pool);
   const select = fieldIn(container, 'Artifacts')?.querySelector('select');
   assert.equal(select?.value, 'account:retired', 'the stored choice, never None (refused)');
   const option = [...(select?.options ?? [])].find((o) => o.value === 'account:retired');
@@ -175,8 +237,10 @@ test('a stored feature account the list lacks stays shown and marked', async () 
 
 test('a stored feature account reads as not listed once an empty account list has landed', async () => {
   const pool = { ...pools[0], featureAccounts: { artifacts: 'studio', connectors: null } };
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead([]), pool }));
+  api.listPools = async () => listedWith(pool);
+  api.listAccounts = async () => [];
+  const container = await mountPage();
+  await openDialog(container, pool);
   const option = [...(fieldIn(container, 'Artifacts')?.querySelector('select')?.options ?? [])].find((o) => o.value === 'account:studio');
   assert.equal(option?.textContent ?? null, 'studio (not listed)');
 });
@@ -233,21 +297,37 @@ test("a key's named feature account and its inherited one read as waiting while 
 test('a pool dialog whose account list failed draws the failure with its retry, and no member row waits', async () => {
   const pool = pools.find((p) => p.members.length > 0);
   assert.ok(pool, 'the mock holds a pool with members');
-  let reloads = 0;
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: { data: null, error: 'HTTP 503', reload: () => (reloads += 1) }, pool }));
+  let listReads = 0;
+  api.listAccounts = async () => {
+    listReads += 1;
+    throw new Error('HTTP 503');
+  };
+  const container = await mountPage();
+  await openDialog(container, pool);
   const members = container.querySelector('dialog[open] section.dialog-group[aria-label="Members"]');
   const failed = members?.querySelector('.empty--error');
   assert.deepEqual([failed?.querySelector('.empty__title')?.textContent, failed?.querySelector('.empty__body')?.textContent], ['The account list did not load', 'HTTP 503']);
   assert.equal(members?.querySelectorAll('.members-table input[type="checkbox"][disabled][title="Waiting for the account list"]').length, 0, 'no stored member waits for a list that failed');
   act(() => failed?.querySelector('button')?.click());
-  assert.equal(reloads, 1, 'Try again reads the list again');
+  await settled();
+  assert.equal(listReads, 2, "Try again reads the list again, one read past the page's first");
 });
 
 test('a list held across a failed refresh reads a stored feature account it lacks as not listed, with no error state', async () => {
   const pool = { ...pools[0], featureAccounts: { artifacts: 'retired', connectors: null } };
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: { data: accounts, error: 'HTTP 503', reload() {} }, pool }));
+  api.listPools = async () => listedWith(pool);
+  // The page's first read answers the list and each read after it fails, so Refresh leaves the list beside an error.
+  let listReads = 0;
+  api.listAccounts = async () => {
+    listReads += 1;
+    if (listReads > 1) throw new Error('HTTP 503');
+    return accounts;
+  };
+  const container = await mountPage();
+  act(() => container.querySelector('button[aria-label="Refresh"]')?.click());
+  await settled();
+  assert.equal(listReads, 2, 'Refresh read the list a second time, which failed');
+  await openDialog(container, pool);
   const option = [...(fieldIn(container, 'Artifacts')?.querySelector('select')?.options ?? [])].find((o) => o.value === 'account:retired');
   assert.equal(option?.textContent ?? null, 'retired (not listed)');
   assert.equal(container.querySelector('dialog[open] section.dialog-group[aria-label="Members"] .empty--error'), null, 'the members table stands in place of the error state');
@@ -293,8 +373,8 @@ test("a key dialog keeps a failed save's words while a field is written again un
 test('an idle window set above the break-even reads a note under its field and its cost from the set value, while 0 and the other two ceilings read the cap', async () => {
   const pool = pools.find((p) => p.id === 'jobs');
   assert.ok(pool && pool.keepalive.maxIdleSeconds > pool.keepaliveResolved.breakEvenSeconds.max, 'the mock holds a pool whose idle window is set above its whole break-even');
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  const container = await mountPage();
+  await openDialog(container, pool);
   const BREAK_EVEN_HINT = "The pause length at which the recipe's probes cost one re-write of its prefix, for this pool's funding, cache TTL and models.";
   const keepalive = () => container.querySelector('dialog[open] section.dialog-group[aria-label="Keepalive"]');
   const linesOf = (el) => [...(el?.querySelectorAll('.keepalive-resolved') ?? [])].map((l) => l.textContent.replace(/\s+/g, ' ').trim());
@@ -325,8 +405,8 @@ test('an idle window set above the break-even reads a note under its field and i
 test('an emptied Priority holds the save under its sentence', async () => {
   const pool = pools.find((p) => p.members.length > 0);
   assert.ok(pool, 'the mock holds a pool with members');
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  const container = await mountPage();
+  await openDialog(container, pool);
   type(container.querySelector('dialog[open] .members-table input[aria-label^="Priority for "]:not([disabled])'), '');
   assert.equal(statusOf(container), 'Save is held: Priority is a whole number of 0 or more.');
 });
@@ -334,8 +414,8 @@ test('an emptied Priority holds the save under its sentence', async () => {
 test('text the browser cannot parse in Max idle holds the save under its sentence, where a number it parses saves', async () => {
   const pool = pools.find((p) => p.keepalive.enabled && p.affinityTtlSeconds >= 300);
   assert.ok(pool, 'the mock holds a pool that keeps prompt caches warm, so its idle window takes an entry');
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  const container = await mountPage();
+  await openDialog(container, pool);
   const idle = fieldIn(container, 'Max idle (s)')?.querySelector('input');
   type(idle, '600');
   assert.equal(statusOf(container), 'Every group saves together.', 'a number the browser parses saves');
@@ -350,8 +430,8 @@ test('text the browser cannot parse in a Daily budget holds the save, where an e
   // The pool all's member primary opens with no daily budget (`web/src/mock/pools.ts`).
   const pool = pools.find((p) => p.id === 'all');
   assert.ok(pool, 'the mock holds the pool all');
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  const container = await mountPage();
+  await openDialog(container, pool);
   const daily = container.querySelector('dialog[open] input[aria-label="Daily budget for primary, USD"]');
   type(daily, '12');
   type(daily, '');
@@ -367,9 +447,9 @@ test('an emptied Hold (s) or Stretch (s) leaves the slow-down preview on the fig
   // (`web/src/mock/pools.ts`, `web/src/mock/accounts.ts`).
   const pool = pools.find((p) => p.id === 'work');
   assert.ok(pool?.slowDown, 'the mock holds the pool work with its slow-down on');
-  const { container, draw } = mount();
   // Every field of the Slow-down group is expert, so opening on it turns the expert view on.
-  await draw(poolDialog({ accounts: accountsRead(accounts), initialGroup: 'slowDown', pool }));
+  const container = await mountPage(`/pools?edit=${pool.id}&group=slowDown`);
+  await openDialog(container);
   const preview = () => container.querySelector('dialog[open] .slow-down-preview')?.textContent ?? '';
   const opened = preview();
   assert.ok(opened.endsWith('up to 120 s.'), `the preview names the stored hold: ${opened}`);
@@ -386,8 +466,8 @@ test("a ticked member's emptied Priority stands last among the members and above
   // account by label outside it (`web/src/mock/pools.ts`).
   const pool = pools.find((p) => p.id === 'all');
   assert.ok(pool, 'the mock holds the pool all');
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  const container = await mountPage();
+  await openDialog(container, pool);
   const priority = container.querySelector('dialog[open] input[aria-label="Priority for primary"]');
   act(() => priority?.focus());
   type(priority, '');
@@ -397,8 +477,8 @@ test("a ticked member's emptied Priority stands last among the members and above
 });
 
 test('a new pool opens with the switch to keep prompt caches warm off, and free to turn on', async () => {
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool: null }));
+  const container = await mountPage();
+  await openDialog(container, null);
   const warm = container.querySelector('dialog[open] section.dialog-group[aria-label="Keepalive"] button[role="switch"][aria-label="Keep prompt caches warm"]');
   assert.ok(warm, 'the Keepalive group holds the switch');
   assert.equal(warm.getAttribute('aria-checked'), 'false', 'the switch starts off');
@@ -417,16 +497,18 @@ test('a save hands the client the Thinking diagnostics switch as the dialog show
   const save = (container) => act(() => [...container.querySelectorAll('dialog[open] .dialog__actions button')].find((b) => b.textContent?.trim() === 'Save pool')?.click());
   // Each field of the group is expert, so opening on it turns the expert view on. The untouched dialog opens with Cache
   // diagnostics on, so a Thinking switch that read its neighbor would send on.
-  const untouched = mount();
-  await untouched.draw(poolDialog({ accounts: accountsRead(accounts), initialGroup: 'cacheDiagnostics', pool: { ...pool, cacheDiagnostics: true } }));
-  save(untouched.container);
+  api.listPools = async () => listedWith({ ...pool, cacheDiagnostics: true });
+  const untouched = await mountPage(`/pools?edit=${pool.id}&group=cacheDiagnostics`);
+  await openDialog(untouched);
+  save(untouched);
   await settled();
-  const ticked = mount();
-  await ticked.draw(poolDialog({ accounts: accountsRead(accounts), initialGroup: 'cacheDiagnostics', pool }));
+  api.listPools = async () => pools;
+  const ticked = await mountPage(`/pools?edit=${pool.id}&group=cacheDiagnostics`);
+  await openDialog(ticked);
   // Cache diagnostics goes on first, so a Thinking switch that showed its neighbor's state would turn itself off.
-  act(() => switchIn(ticked.container, 'Cache diagnostics')?.click());
-  act(() => switchIn(ticked.container, 'Thinking diagnostics')?.click());
-  save(ticked.container);
+  act(() => switchIn(ticked, 'Cache diagnostics')?.click());
+  act(() => switchIn(ticked, 'Thinking diagnostics')?.click());
+  save(ticked);
   await settled();
   assert.deepEqual(sent, [false, true], 'the untouched dialog sends the switch off and the ticked one sends it on');
 });
@@ -442,16 +524,16 @@ test('a save hands the client the Fable reservation option as the dialog shows i
     return pool;
   };
   const save = (container) => act(() => [...container.querySelectorAll('dialog[open] .dialog__actions button')].find((b) => b.textContent?.trim() === 'Save pool')?.click());
-  const untouched = mount();
-  await untouched.draw(poolDialog({ accounts: accountsRead(accounts), initialGroup: 'shedding', pool }));
-  save(untouched.container);
+  const untouched = await mountPage(`/pools?edit=${pool.id}&group=shedding`);
+  await openDialog(untouched);
+  save(untouched);
   await settled();
-  const ticked = mount();
-  await ticked.draw(poolDialog({ accounts: accountsRead(accounts), initialGroup: 'shedding', pool }));
+  const ticked = await mountPage(`/pools?edit=${pool.id}&group=shedding`);
+  await openDialog(ticked);
   // The option is an expert field of a group whose switch is plain, so the group's line turns the expert view on.
-  act(() => ticked.container.querySelector('dialog[open] section.dialog-group[aria-label="Load shedding"] button[aria-label="Turn on the expert view"]')?.click());
-  act(() => ticked.container.querySelector('dialog[open] button[role="switch"][aria-label="Fable reservation shedding"]')?.click());
-  save(ticked.container);
+  act(() => ticked.querySelector('dialog[open] section.dialog-group[aria-label="Load shedding"] button[aria-label="Turn on the expert view"]')?.click());
+  act(() => ticked.querySelector('dialog[open] button[role="switch"][aria-label="Fable reservation shedding"]')?.click());
+  save(ticked);
   await settled();
   assert.deepEqual(sent, [false, true], 'the untouched dialog sends the option off and the ticked one sends it on');
 });
@@ -485,9 +567,10 @@ test("a key move sends the stored key's settings with the new pool, the name tri
     sent.push({ id, input, revision });
     return { ...stored, poolId: input.poolId };
   };
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), keys: [stored], pool }));
-  const row = [...container.querySelectorAll('dialog[open] .keys-table tbody tr')].find((tr) => tr.children[0]?.textContent === stored.name);
+  api.listKeys = async () => [stored];
+  const container = await mountPage();
+  await openDialog(container, pool);
+  const row =[...container.querySelectorAll('dialog[open] .keys-table tbody tr')].find((tr) => tr.children[0]?.textContent === stored.name);
   act(() => row?.querySelector('.menu__trigger')?.click());
   act(() => [...(row?.querySelectorAll('[role="menuitem"]') ?? [])].find((b) => b.textContent?.trim() === 'Move to…')?.click());
   const move = [...document.querySelectorAll('dialog[open]')].pop();
@@ -552,8 +635,10 @@ test("a saved pool's Preview walks the pins the pool's own read answers", async 
   const pool = { ...all, fiveHourCeiling: 0.75, members, shedCap: 0.5, slowDown: false, weeklyCeiling: 0.78 };
   const pinOn = (sessionId) => ({ accountBound: false, accountId: 'hot', agentId: 'main', burn: 0.03, burnAt: at(0), burnUnit: 'window_share', burnWindow: 'five_hour', ended: false, fast: false, keyId: 'desktop', mark: null, model: 'claude-sonnet-5', moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null, sessionId, warm: false, warmUntil: at(-300_000) });
   api.listPoolPins = async () => [pinOn('a'), pinOn('b')];
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(both), initialGroup: 'shedding', pool }));
+  api.listAccounts = async () => both;
+  api.listPools = async () => listedWith(pool);
+  const container = await mountPage(`/pools?edit=${pool.id}&group=shedding`);
+  await openDialog(container);
   assert.equal(
     (await shedPreviewField(container))?.querySelector('.shed-preview')?.textContent,
     '1 member projects over the ceiling: hot. A round there would mark 1 session (0 warm), 3.0 %/h of the excess, to move to a sibling with runway.',
@@ -564,8 +649,8 @@ test("a saved pool's Preview draws the failure of its pins' read in place of a c
   api.listPoolPins = async () => {
     throw new ApiError(503, 'store busy', null);
   };
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), initialGroup: 'shedding', pool: pools.find((p) => p.id === 'all') }));
+  const container = await mountPage('/pools?edit=all&group=shedding');
+  await openDialog(container);
   const field = await shedPreviewField(container);
   assert.deepEqual([field?.querySelector('.shed-preview')?.textContent ?? null, field?.querySelector('p.muted')?.textContent ?? null], [null, "Could not load the pool's pins: store busy Try again"]);
 });
@@ -573,8 +658,8 @@ test("a saved pool's Preview draws the failure of its pins' read in place of a c
 test("a saved pool's Preview draws a placeholder and no count while its pins' read is in flight", async () => {
   // A read that never settles holds the dialog where an empty list would read as no pin under the pool's keys.
   api.listPoolPins = () => new Promise(() => {});
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), initialGroup: 'shedding', pool: pools.find((p) => p.id === 'all') }));
+  const container = await mountPage('/pools?edit=all&group=shedding');
+  await openDialog(container);
   const field = await shedPreviewField(container);
   assert.deepEqual([field?.querySelector('.shed-preview')?.textContent ?? null, (field?.querySelector('.skeleton') ?? null) !== null], [null, true]);
 });
@@ -586,8 +671,8 @@ test('a pool dialog reopened after a 30-day pick reads its return rate once, ove
     ranges.push(range);
     return overviews[range];
   };
-  const { container, draw } = mount();
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  const container = await mountPage();
+  await openDialog(container, pool);
   const select = container.querySelector('dialog[open] select[aria-label="Return rate range"]');
   act(() => {
     Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(select, '30d');
@@ -595,8 +680,9 @@ test('a pool dialog reopened after a 30-day pick reads its return rate once, ove
   });
   await settled();
   assert.deepEqual(ranges, ['7d', '30d'], 'the opening reads 7 days and the pick 30 days');
-  await draw(poolDialog({ accounts: accountsRead(accounts), open: false, pool: null }));
+  act(() => [...container.querySelectorAll('dialog[open] .dialog__actions button')].find((b) => b.textContent?.trim() === 'Cancel')?.click());
+  await settled();
   ranges.length = 0;
-  await draw(poolDialog({ accounts: accountsRead(accounts), pool }));
+  await openDialog(container, pool);
   assert.deepEqual(ranges, ['7d'], 'the reopening reads once, over 7 days');
 });

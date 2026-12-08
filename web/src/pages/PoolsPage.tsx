@@ -1232,7 +1232,7 @@ const formFrom = (pool: Pool): PoolForm => ({
   thinkingDiagnostics: pool.thinkingDiagnostics,
 });
 
-export function PoolDialog({
+function PoolDialog({
   captureMaxHours,
   open,
   pool,

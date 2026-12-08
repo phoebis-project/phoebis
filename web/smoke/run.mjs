@@ -72,7 +72,7 @@ class PinnedDate extends WallClock {
 }
 globalThis.Date = PinnedDate;
 
-const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, GuardrailDialog, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, Pill, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
+const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_DAY, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, Pill, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
 
 /** The dash's title where a plan row priced nothing, the words a tile and its hover carry. */
 const UNPRICED_TITLE = 'No subscription request priced: its model has no weight in the cost model';
@@ -12760,16 +12760,23 @@ await forView('/guardrails', async () => {
 });
 await forView('/guardrails', async () => {
   // A stamp behind the build's version: the line carries both badges, and the update takes the current conditions.
+  const { listGuardrailPresets, listGuardrails } = api;
   const [stored] = (await api.listGuardrails()).filter((g) => g.id === 'subagent-status-summary');
   const preset = (await api.listGuardrailPresets()).find((p) => p.id === 'subagent-status-summary');
   const behind = { ...stored, conditions: stored.conditions.slice(0, 2), preset: { ...stored.preset, currentVersion: 2, customized: true } };
-  const page = await mountNode(React.createElement(GuardrailDialog, { existing: behind, existingIds: new Set(), keys: [], onClose: () => undefined, onSaved: () => undefined, open: true, pools: [], presets: [{ ...preset, version: 2 }] }));
-  const dlg = openDialogs(page).pop() ?? null;
+  // The story holds no such stamp, so the page's two reads answer the row and the preset in the story's place.
+  api.listGuardrails = async () => (await listGuardrails.call(api)).map((g) => (g.id === stored.id ? behind : g));
+  api.listGuardrailPresets = async () => (await listGuardrailPresets.call(api)).map((p) => (p.id === preset.id ? { ...preset, version: 2 } : p));
+  const page = await mount('/guardrails');
+  await page.settle(400);
+  const dlg = await editGuardrail(page, 'Subagent status summary');
   const badges = [...(dlg?.querySelectorAll('.guardrails__preset > p .badge') ?? [])].map((b) => b.textContent?.trim());
   const notice = dlg?.querySelector('.guardrails__preset .callout')?.textContent ?? '';
   buttonIn(dlg, 'Update to the current preset')?.click();
   await page.settle(150);
   const rows = group(dlg, 'Conditions')?.querySelectorAll('.pattern-editor__row').length ?? 0;
+  api.listGuardrails = listGuardrails;
+  api.listGuardrailPresets = listGuardrailPresets;
   results.push({
     name: '/guardrails a stamp behind the build reads customized and update available, and the update takes the current conditions',
     ok: JSON.stringify(badges) === JSON.stringify(['customized', 'update available']) && notice.includes('This build ships version 2 of the preset.') && rows === 3 && (dlg?.textContent ?? '').includes('Saving takes version 2.'),
