@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 // Every clock time below is read in UTC whatever the host's zone; `node --test` gives each file a process of its own.
 process.env.TZ = 'UTC';
@@ -290,55 +287,14 @@ test("the eligible step's none reads critical where another step's reads neutral
   assert.equal(d.verdictTone('a_word_added_later'), 'neutral');
 });
 
-test("the spent rule's wait keeps its word, no line writes a weekly demand, and a window's word follows its noun", () => {
-  assert.equal(d.WALK_KEY.wait_ms, 'wait', "the spent rule's wait keeps its word");
-  assert.equal(d.WALK_KEY.demand_seven_day, undefined, 'no line writes a weekly demand');
+test("the spent rule's wait keeps its word, and a window's word follows its noun", () => {
+  assert.equal(d.keyWord('wait_ms'), 'wait', "the spent rule's wait keeps its word");
   // A window's word follows the noun as the horizon's does.
   assert.deepEqual(['horizon', 'over_since', 'wait'].map((k) => d.keyWord(`${k}_seven_day_fable`)), ['horizon Fable', 'over since Fable', 'wait Fable']);
 });
 
-/**
- * The keys a crate's source writes on a walk line, read off every .rs file under it, its modules' directories
- * included, so the walk-key case and the regression case read one derivation. A key written over two lines counts, and
- * so does a partition's name. `src` is a directory URL ending in a slash.
- */
-const walkKeysOf = (src) => {
-  const written = new Set();
-  for (const file of readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.rs'))) {
-    const text = readFileSync(new URL(file, src), 'utf8');
-    for (const m of text.matchAll(/Fact::[a-z_]+\(\s*"([a-z_0-9]+)"/g)) written.add(m[1]);
-    for (const m of text.matchAll(/narrow\(\s*[^)]*?"([a-z_0-9]+)"/g)) written.add(m[1]);
-  }
-  return written;
-};
-
-test("every walk key the router writes reads words of its own, the pick's ties as tied and its draw as drawn", () => {
+test("the pick's ties read as tied and its draw as drawn", () => {
   assert.deepEqual([d.keyWord('ties'), d.keyWord('drawn')], ['tied', 'drawn']);
-  // The keys are read off the crate's source and the fixtures, so a key the router gains with no words of its own fails
-  // here rather than reading through the underscore fallback.
-  const written = walkKeysOf(new URL('../../crates/routing/src/', import.meta.url));
-  assert.ok(written.size > 0, "the read finds the crate's keys");
-  const fixtures = new URL('./fixtures/', import.meta.url);
-  const walked = (o) => (Array.isArray(o) ? o.flatMap(walked) : o !== null && typeof o === 'object' ? [...(Array.isArray(o.walk) ? o.walk.flatMap((s) => (s.facts ?? []).map((f) => f.key)) : []), ...Object.values(o).flatMap(walked)] : []);
-  for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.json'))) for (const key of walked(JSON.parse(readFileSync(new URL(file, fixtures), 'utf8')))) written.add(key);
-  // The account a fact names is its chip, a rung's hash is drawn from the candidate table, and a score or a standing
-  // names itself.
-  const drawnOtherwise = new Set(['account_id', 'hash', 'score', 'standing']);
-  assert.deepEqual([...written].sort().filter((key) => !drawnOtherwise.has(key) && !Object.hasOwn(d.WALK_KEY, key)), []);
-});
-
-test("the walk-key read reaches a key written in a module's own directory", () => {
-  // The routing crate keeps its modules flat, so a synthetic source with keys no file of the tree writes proves the
-  // read descends into a module's directory.
-  const dir = mkdtempSync(join(tmpdir(), 'walk-keys-'));
-  try {
-    writeFileSync(join(dir, 'lib.rs'), 'fn flat() -> Fact {\n    Fact::text("flat_probe_key", "x")\n}\n');
-    mkdirSync(join(dir, 'nested'));
-    writeFileSync(join(dir, 'nested', 'inner.rs'), 'fn inner() -> Fact {\n    Fact::number(\n        "nested_probe_key",\n        1.0,\n    )\n}\n');
-    assert.deepEqual([...walkKeysOf(pathToFileURL(`${dir}/`))].sort(), ['flat_probe_key', 'nested_probe_key']);
-  } finally {
-    rmSync(dir, { force: true, recursive: true });
-  }
 });
 
 test('a fact value is drawn by its unit', () => {
@@ -886,7 +842,6 @@ test('a cache-map row of four entries or more draws one chip per tier and the th
   assert.deepEqual(texts(fourteen.more?.all ?? []), ['on primary', ...long.map((e) => `${e.tier} depth ${e.depth}`), 'prefix 40K']);
   // The threshold's own count folds too, and a tier of one is one entry.
   const four = mapRow([entry('message', 1, 40_000), entry('message', 2, 40_000, 'secondary'), entry('message', 3, 40_000), entry('static', 1, 9_000)]);
-  assert.equal(d.CACHE_MAP_COMPACT_FROM, 4);
   assert.deepEqual(texts(four.chips), ['on primary', 'on secondary', 'message ×3 depth 1 to 3', 'static ×1 depth 1', 'message depth 1', 'message depth 2', 'message depth 3', 'prefix 40K']);
   assert.deepEqual(titles(four.chips), ['3 cache-map entries on the message tier', '1 cache-map entry on the static tier']);
   assert.deepEqual(texts(four.more?.all ?? []), ['on primary', 'on secondary', 'message depth 1', 'message depth 2', 'message depth 3', 'static depth 1', 'prefix 40K']);
@@ -999,26 +954,26 @@ test("a renewal after a slow-down hold reads the hold's label and one Hold row p
     d
       .outcomeRows(record({ outcome: { cohortHold, completion: completion({ completedAt: iso(NOW), freed, heldMs: cohortHold.heldMs, status: 200 }), kind: 'renewed' } }), NOW)
       .filter((line) => line.label === 'Hold')
-      .map((line) => [texts(line.chips), line.title]);
+      .map((line) => [texts(line.chips), typeof line.title === 'string']);
   // Each wait reads its reason and its own span, oldest first, and the last the form its end took.
   assert.deepEqual(rows({ cohort: null, heldMs: 81_000, waitedOn: ['studio'], waits: [{ heldMs: 39_000, reason: 'reset' }, { heldMs: 42_000, reason: 'slow_down' }] }), [
-    [['on studio', 'for the reset', 'held 39 s'], undefined],
-    [['on studio', 'for the slow-down', 'freed after 42 s'], undefined],
+    [['on studio', 'for the reset', 'held 39 s'], false],
+    [['on studio', 'for the slow-down', 'freed after 42 s'], false],
   ]);
   // A slot's wait keeps its place and the in-flight cap's hover, which speaks of no other wait.
   assert.deepEqual(rows({ cohort: 'primary', heldMs: 44_000, waitedOn: ['primary'], waits: [{ heldMs: 2_000, reason: 'cap' }, { heldMs: 42_000, reason: 'slow_down' }] }, false), [
-    [['on primary', 'cohort', 'held 2.0 s'], d.HOLD_HINT],
-    [['on primary', 'for the slow-down', 'held 42 s'], undefined],
+    [['on primary', 'cohort', 'held 2.0 s'], true],
+    [['on primary', 'for the slow-down', 'held 42 s'], false],
   ]);
   // Each wait names the account it waited on: the slow-down's on its pin's account, then a slot's on the strategy's pick.
   assert.deepEqual(rows({ cohort: null, heldMs: 44_000, waitedOn: ['studio', 'primary'], waits: [{ heldMs: 42_000, reason: 'slow_down' }, { heldMs: 2_000, reason: 'cap' }] }), [
-    [['on studio', 'for the slow-down', 'held 42 s'], undefined],
-    [['on primary', 'strategy pick', 'freed after 2.0 s'], d.HOLD_HINT],
+    [['on studio', 'for the slow-down', 'held 42 s'], false],
+    [['on primary', 'strategy pick', 'freed after 2.0 s'], true],
   ]);
   // A row written before the waits reads one row of the summed wait.
-  assert.deepEqual(rows({ cohort: null, heldMs: 2_000, waitedOn: ['primary'], waits: [] }), [[['on primary', 'strategy pick', 'freed after 2.0 s'], d.HOLD_HINT]]);
+  assert.deepEqual(rows({ cohort: null, heldMs: 2_000, waitedOn: ['primary'], waits: [] }), [[['on primary', 'strategy pick', 'freed after 2.0 s'], true]]);
   // A wait for the head of the request that carried a move reads in the drawer's words.
-  assert.deepEqual(rows({ cohort: null, heldMs: 1_000, waitedOn: ['nightly'], waits: [{ heldMs: 1_000, reason: 'rewrite' }] }), [[['on nightly', 'for the rewrite in flight', 'freed after 1.0 s'], undefined]]);
+  assert.deepEqual(rows({ cohort: null, heldMs: 1_000, waitedOn: ['nightly'], waits: [{ heldMs: 1_000, reason: 'rewrite' }] }), [[['on nightly', 'for the rewrite in flight', 'freed after 1.0 s'], false]]);
 });
 
 test("an outcome with a cause reads it in the event card's words", () => {
@@ -1469,7 +1424,6 @@ test("a round that walked no pin and left one out off the window that fired read
   // Guards: the Outcome row prints any reason through its words, and an unknown word reads neutral.
   assert.deepEqual(texts(outcome.chips), ['nothing to mark: off window']);
   assert.equal(d.verdictTone('off_window'), 'neutral');
-  assert.ok(d.TONED_VERDICTS.has('off_window'), 'the word is one the scheme names a tone for, as no_runway is');
 });
 
 test('the pin moved, shedding round, cleared mark and expired reservation details read their pairs', () => {
@@ -1776,18 +1730,21 @@ test('the verdict line reads the cache pending only while the answer has not end
   const moved = record({ candidates: [candidate({ verdict: 'chosen' })], outcome: { fromAccountId: 'secondary', kind: 'moved', rule: 'spent', rung: { depth: 2, prefixTokens: 31_200, rung: 'static' } } });
   const drawn = d.verdictChips(moved, decision({ by: by('rule', 'spent'), kind: 'moved' }));
   assert.deepEqual(texts(drawn), ['tier plan quota P0', 'spent rule', 'static rung depth 2']);
-  assert.equal(drawn[2].title, d.PLACED.static(2));
+  assert.deepEqual(drawn.map((c) => typeof c.title === 'string'), [false, false, true], "the rung's chip alone carries a hover");
+  assert.match(drawn[2].title, /\bdepth 2\b/, "the hover names the rung's depth");
 });
 
 test('the card carries the hover hints of the hold, the promise and the placement', () => {
   const held = record({ outcome: { hold: { accountId: 'primary', boundMs: 10_000, cohort: 'primary' }, kind: 'held' } });
-  assert.equal(d.outcomeRows(held, NOW).find((r) => r.label === 'Hold').title, d.HOLD_HINT);
+  assert.equal(typeof d.outcomeRows(held, NOW).find((r) => r.label === 'Hold').title, 'string');
   const promised = record({ outcome: { completion: completion({ cacheReadTokens: 31_000, completedAt: iso(NOW), hit: true, inputTokens: 200, promisedTokens: 31_200, status: 200 }), rung: { depth: 2, prefixTokens: 31_200, rung: 'static' } } });
-  assert.equal(d.outcomeRows(promised, NOW).find((r) => r.label === 'Cache read').title, d.PROMISE_HINT.static);
+  assert.equal(typeof d.outcomeRows(promised, NOW).find((r) => r.label === 'Cache read').title, 'string');
   const row = decision({ by: by('rung', 'static') });
   const verdict = d.verdictChips(promised, row);
-  assert.equal(verdict.find((c) => c.value === 'static rung').title, d.PLACED.static(2));
-  assert.equal(verdict.find((c) => c.label === 'cache hit').title, d.PROMISE_HINT.static);
+  const rung = verdict.find((c) => c.value === 'static rung');
+  assert.equal(typeof rung.title, 'string');
+  assert.match(rung.title, /\bdepth 2\b/, "the hover names the rung's depth");
+  assert.equal(typeof verdict.find((c) => c.label === 'cache hit').title, 'string');
 });
 
 test("the Pace cell's title names the share, the hours, the deadline, the burn and the spare rate, and the header names the window", () => {

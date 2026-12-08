@@ -132,7 +132,7 @@ export const KIND_PRESETS: readonly KindPreset[] = [
 ];
 
 /** A kind's word: "probe decisions" for the pseudo-kind, else its label. */
-export const kindWord = (kind: string): string => (kind === 'probe' ? 'probe decisions' : (lookup(DECISION_KIND_LABEL, kind) ?? lookup(EVENT_KIND_LABEL, kind) ?? kind));
+const kindWord = (kind: string): string => (kind === 'probe' ? 'probe decisions' : (lookup(DECISION_KIND_LABEL, kind) ?? lookup(EVENT_KIND_LABEL, kind) ?? kind));
 
 /**
  * The Kinds chip: one whole preset by its name, a union of whole presets and nothing else by their names in
@@ -199,13 +199,6 @@ export const STEP_NAME: Record<string, string> = {
 const GOOD = new Set(['booked', 'bound', 'chosen', 'fits', 'match', 'passed', 'placed', 'renewed']);
 const WARNING = new Set(['blocked', 'dropped', 'fell_through', 'fired', 'held', 'least_bad', 'moved', 'preferred', 'released', 'rewrite_only']);
 const CRITICAL = new Set(['answered', 'exhausted', 'refused']);
-const NEUTRAL = new Set(['found', 'no', 'no_runway', 'none', 'not_run', 'off', 'off_window']);
-
-/**
- * Every word the scheme names a tone for, the neutral ones included, so a fixture test can tell a toned word from an
- * unknown one.
- */
-export const TONED_VERDICTS: ReadonlySet<string> = new Set([...GOOD, ...WARNING, ...CRITICAL, ...NEUTRAL]);
 
 /**
  * One tone per verdict word across the log's rows, the card and the strip: good for a verdict that served the request,
@@ -888,14 +881,14 @@ const OBSTACLE_HINT: Record<string, string> = {
 const hintOf = (name: string) => lookup(OBSTACLE_HINT, name);
 
 /** How a rung placed the request, the hover of the card's rung chip. */
-export const PLACED: Record<Placement['rung'], (depth: number) => string> = {
+const PLACED: Record<Placement['rung'], (depth: number) => string> = {
   content: (depth) => `placed by its messages, depth ${depth}`,
   static: (depth) => `placed by its static prefix, depth ${depth}`,
   with_main: () => 'placed with the main conversation',
 };
-export const HOLD_HINT = 'Every account the placement could land on was at its in-flight cap, so the request waited first';
+const HOLD_HINT = 'Every account the placement could land on was at its in-flight cap, so the request waited first';
 /** What a placement's cache read is weighed against, the hover of the card's cache verdict. */
-export const PROMISE_HINT: Record<Placement['rung'], string> = {
+const PROMISE_HINT: Record<Placement['rung'], string> = {
   content: 'A placement by its messages hits when the cache reads the whole prefix it was promised',
   static: 'A placement by its static prefix hits when the cache reads anything',
   with_main: 'A placement beside the main conversation hits when the cache reads anything',
@@ -942,7 +935,7 @@ export interface WalkLine {
  * The walk's fact keys in the console's words, one for every key the router writes. A key it gains later reads with
  * its underscores as spaces until it has one here.
  */
-export const WALK_KEY: Record<string, string> = {
+const WALK_KEY: Record<string, string> = {
   above_ceiling: 'above ceiling',
   age_five_hour: 'age 5h',
   ahead_five_hour: '5h ahead',
@@ -2527,7 +2520,7 @@ export interface CardRow {
   title?: string;
 }
 /** The compact row draws from this many entries, the latest three kept as chips. */
-export const CACHE_MAP_COMPACT_FROM = 4;
+const CACHE_MAP_COMPACT_FROM = 4;
 
 /** The Request facts fold: the request as the engine read it, each entity a link, the lane and flags as chips. */
 export function requestRows(record: DecisionRecord, row: DecisionSummary): CardRow[] {

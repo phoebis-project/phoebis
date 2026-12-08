@@ -1933,7 +1933,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
 
   test(`one story decision writes a long session's cache-map rows on two tiers as the router writes them, at ${at}`, async () => {
     const s = await story;
-    const long = (await decisionsOf(s)).filter((r) => (r.outcome.completion?.cacheMapWritten?.length ?? 0) >= s.lib.CACHE_MAP_COMPACT_FROM);
+    const long = (await decisionsOf(s)).filter((r) => s.lib.outcomeRows(r, s.now).find((x) => x.label === 'Cache-map entries')?.more !== undefined);
     assert.deepEqual(long.map((r) => `${r.requestId}/${r.seq}`), ['req_1d9c3e55-0b2/2']);
     const [r] = long;
     const entries = r.outcome.completion.cacheMapWritten;

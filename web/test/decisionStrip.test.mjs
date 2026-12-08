@@ -103,6 +103,9 @@ function highestAt(path, x) {
 test('every step the router records has a station, a renderer and a stub word, and every station a step, in every record version', () => {
   const renderers = ['candidate', 'chips', 'hold', 'list', 'outcome', 'rung', 'sentence', 'table'];
   const stubs = ['fires', 'match', 'released'];
+  // The words that the scheme reads neutral by intent. A word of the fixture outside this list needs a tone of its own.
+  const NEUTRAL_WORDS = ['found', 'no', 'no_runway', 'none', 'not_run', 'off', 'off_window'];
+  const toned = (word) => d.verdictTone(word) !== 'neutral' || NEUTRAL_WORDS.includes(word);
   // A record from version 2 on draws through the table, a version 1 record through the frozen fixture's legacy table.
   for (const [table, steps, version] of [[d.STATION_KINDS, fixture, 'from version 2'], [d.LEGACY_STATION_KINDS, legacyFixture, 'version 1']]) {
     for (const { step: id, verdicts } of steps.steps) {
@@ -112,13 +115,13 @@ test('every step the router records has a station, a renderer and a stub word, a
       assert.ok(renderers.includes(kind.renderer), `${version}: ${id} renders as ${kind.renderer}`);
       assert.ok(kind.stub === null || stubs.includes(kind.stub), `${version}: ${id} has the stub ${kind.stub}`);
       assert.ok(kind.group === null || Object.hasOwn(d.GROUP_WORD, kind.group), `${version}: ${id} sits in the group ${kind.group}`);
-      for (const verdict of verdicts) assert.ok(d.TONED_VERDICTS.has(verdict), `${version}: ${id} ${verdict} has a tone`);
+      for (const verdict of verdicts) assert.ok(toned(verdict), `${version}: ${id} ${verdict} has a tone`);
     }
     const recorded = new Set(steps.steps.map((s) => s.step));
     for (const id of Object.keys(table)) assert.ok(recorded.has(id), `${version}: ${id} is a step the router records`);
     for (const value of steps.partition_values) {
       assert.ok(Object.hasOwn(d.PARTITION_WORD, value) && typeof d.PARTITION_WORD[value] === 'string' && d.PARTITION_WORD[value] !== '', `${version}: ${value} has a word`);
-      assert.ok(d.TONED_VERDICTS.has(value), `${version}: ${value} has a tone`);
+      assert.ok(toned(value), `${version}: ${value} has a tone`);
     }
   }
   for (const { step: id } of fixture.steps) {
