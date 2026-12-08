@@ -966,8 +966,8 @@ pub(crate) fn horizon_lifted_at(agent: &Agent, ceilings: &Ceilings) -> i64 {
 /// The instant at which the idle limit ends the recipe of `agent`, where its idle window is open at `now`: each agent
 /// of a silent session from the session's last real request, and main of an attended one from `idle_window_start`.
 /// `None` where no idle limit ends the recipe: a subagent of an attended session has no idle window, and main past its
-/// window probes only while a park says so. `Engine::step` reads the idle end once, for `ceiling` and for the gate, so
-/// the verdict and the gate's hold count from one instant.
+/// window probes only while a park says so. `Engine::step` reads the idle end once, for `ceiling` and for
+/// `probes_until`, so the verdict and the gate's hold count from one instant.
 pub(crate) fn idle_ends_at(
     agent: &Agent,
     attended: bool,
@@ -985,7 +985,7 @@ pub(crate) fn idle_ends_at(
     (now - since < ceilings.idle_ms).then(|| since.saturating_add(ceilings.idle_ms))
 }
 
-/// `ceiling` at `now` with the idle end that it read, which the tick hands the gate too.
+/// `ceiling` at `now` with the idle end that it read, which the tick hands `probes_until` too.
 pub(crate) fn verdict_with_idle_end(
     agent: &Agent,
     attended: bool,
@@ -998,6 +998,33 @@ pub(crate) fn verdict_with_idle_end(
         ceiling(agent, attended, idle_end.is_some(), ceilings, now),
         idle_end,
     )
+}
+
+/// The last instant up to which `ceiling` says probe for `agent` as it stands at `now`: the latest of `idle_end`, the
+/// earlier of the deadline and the end of the parked limit on a background park, and the wake of a scheduled park
+/// inside the horizon. `None` where none of the three stands.
+pub(crate) fn probes_until(
+    agent: &Agent,
+    attended: bool,
+    idle_end: Option<i64>,
+    ceilings: &Ceilings,
+    now: i64,
+) -> Option<i64> {
+    let held = agent.park.filter(|_| attended);
+    let background = held
+        .filter(|held| held.park.kind().background() && now - held.began < ceilings.parked_ms)
+        .map(|held| {
+            let parked_end = held.began + ceilings.parked_ms;
+            // `Park::passed` ends the background half at its commands' deadline, so no probe past it keeps a cache
+            // that a request reads.
+            held.park
+                .deadline()
+                .map_or(parked_end, |deadline| deadline.min(parked_end))
+        });
+    let wake = held
+        .and_then(|held| held.park.wake_at())
+        .filter(|wake| wake - now <= ceilings.horizon_ms);
+    [idle_end, background, wake].into_iter().flatten().max()
 }
 
 #[cfg(test)]

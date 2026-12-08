@@ -46,7 +46,8 @@ use crate::warming::observation::{
 };
 use crate::warming::plan::Plan;
 use crate::warming::probe::{
-    horizon_lifted_at, run_job, verdict_with_idle_end, Exchange, ProbeGuard, ProbeJob, ProbeRecord,
+    horizon_lifted_at, probes_until, run_job, verdict_with_idle_end, Exchange, ProbeGuard,
+    ProbeJob, ProbeRecord,
 };
 use crate::warming::recipe::make_recipe;
 use crate::warming::requests::reported_prompt;
@@ -1080,19 +1081,21 @@ impl Engine {
                     };
                     inner.warm(|w, s| w.set_reason(s, &key, &agent_id, resumed));
                 }
-                let (verdict, idle_end, ceilings) = {
+                let (verdict, until, ceilings) = {
                     let session = &inner.sessions.entries[&key];
                     let agent = &session.agents[&agent_id];
                     let warming = inner.warming.held(&key, &agent_id);
                     let ceilings = ceilings_for(warming, policy, &view, &rows);
+                    let attended = session.attended_at(now);
                     let (verdict, idle_end) = verdict_with_idle_end(
                         agent,
-                        session.attended_at(now),
+                        attended,
                         session.last_real_at,
                         &ceilings,
                         now,
                     );
-                    (verdict, idle_end, ceilings)
+                    let until = probes_until(agent, attended, idle_end, &ceilings, now);
+                    (verdict, until, ceilings)
                 };
                 // Kept so the session route's plan reads the lengths this tick acted on and asks the router nothing.
                 warming_mut(&mut inner.warming.agents, &key, &agent_id)
@@ -1178,7 +1181,7 @@ impl Engine {
                     &key.1,
                     pool,
                     policy,
-                    idle_end,
+                    until,
                     now,
                 );
                 let holder = match held {

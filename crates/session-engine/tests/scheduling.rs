@@ -479,19 +479,28 @@ async fn week_spent_at_the_due_probe(reset_after: i64) -> Rig {
     })
     .await;
     let requested = r.now();
+    week_spent_until(&r, requested + reset_after).await;
+    r.advance(270_000);
+    r.step().await;
+    r
+}
+
+/// Reports account `a`'s 7-day window spent until `reset`, as observed now, and waits until the router holds it.
+async fn week_spent_until(r: &Rig, reset: i64) {
+    let observed_at = r.now();
     r.h.router
         .report(Report::Sample {
             account_id: "a".into(),
             sample: UtilizationSample {
-                observed_at: requested,
+                observed_at,
                 ..UtilizationSample::default()
             }
             .with(
                 SEVEN_DAY,
                 WindowReading {
                     utilization: 1.0,
-                    reset: Some(requested + reset_after),
-                    observed_at: requested,
+                    reset: Some(reset),
+                    observed_at,
                     source: WindowSource::Head,
                     plan: None,
                     tier: None,
@@ -501,7 +510,7 @@ async fn week_spent_at_the_due_probe(reset_after: i64) -> Rig {
             source_request_id: None,
         })
         .await;
-    settled(&r, |r| async move {
+    settled(r, |r| async move {
         r.h.router
             .reported_samples()
             .await
@@ -510,9 +519,6 @@ async fn week_spent_at_the_due_probe(reset_after: i64) -> Rig {
             .any(|(id, sample)| id == "a" && sample.reading(SEVEN_DAY).is_some())
     })
     .await;
-    r.advance(270_000);
-    r.step().await;
-    r
 }
 
 #[tokio::test]
@@ -529,6 +535,45 @@ async fn a_standard_recipe_whose_pinned_accounts_week_reads_spent_probes_where_t
         ),
         ((1, Reason::Scheduled), (0, Reason::Spent)),
         "the idle window ends 30 minutes after main's request, and a reset at its end lies inside it"
+    );
+}
+
+#[tokio::test]
+async fn main_parked_on_a_wake_past_its_idle_window_probes_where_its_week_reads_spent_until_between_the_two(
+) {
+    let mut r = armed(RigSpec {
+        accounts: vec![oauth("a", "sk-ant-oat01-AAAA", 0)],
+        policy: KeepalivePolicy {
+            enabled: true,
+            max_idle_seconds: 1_800,
+            ..KeepalivePolicy::default()
+        },
+        pool: PoolSpec {
+            overage_policy: OveragePolicy::Never,
+            ..PoolSpec::default()
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    let requested = r.now();
+    r.report(json!({
+        "event": "state",
+        "agent_id": "main",
+        "state": "parked",
+        "park_kind": "scheduled",
+        "wake_at": requested + 40 * MINUTE
+    }))
+    .await
+    .unwrap();
+    week_spent_until(&r, requested + 35 * MINUTE).await;
+    r.advance_attended(270_000).await;
+    r.step().await;
+    let status = r.view("main");
+    assert_eq!(
+        (status.probes_today, status.cause),
+        (1, Reason::Scheduled),
+        "the idle window ends 30 minutes after main's request and the wake comes at 40, so the reset at 35 lies inside \
+         the probes"
     );
 }
 

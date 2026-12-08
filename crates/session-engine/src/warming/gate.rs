@@ -48,8 +48,8 @@ pub(crate) struct RouterView {
     pub spent_moves: BTreeSet<(String, String, String, String)>,
     /// `(account, window, reset)` of each plan window that reads spent, as the router's spent rule reads it: the gate
     /// holds a standard probe that is pinned there and whose model draws the window, while the window resets past the
-    /// recipe's idle limit or names no reset. In a pool under `allow` it holds such a probe only while `spent_moves`
-    /// names its pin or `credits` names its account.
+    /// last instant up to which the agent is probed or names no reset. In a pool under `allow` it holds such a probe
+    /// only while `spent_moves` names its pin or `credits` names its account.
     pub spent_windows: Vec<(String, String, Option<i64>)>,
 }
 
@@ -161,8 +161,8 @@ pub(crate) fn ceilings_for(
 /// `ineligible_credential` once it ended, and while the probe's due time plus its interval (the TTL less the lead)
 /// passes the end, since the cache that probe writes dies at the end. The end is `term::end_of`'s, the one the router's
 /// wind-down reads, so the last interval before a trial end still ahead holds too and probing resumes once the trial
-/// end passes. `idle_ends_at` is the instant at which the idle limit ends the recipe, `None` where none does, as
-/// `idle_ends_at` of the probe module answers it.
+/// end passes. `probes_until` is the last instant up to which the ceilings still say probe for the agent, `None` where
+/// none stands, as `probes_until` of the probe module answers it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gate(
     view: &RouterView,
@@ -172,7 +172,7 @@ pub(crate) fn gate(
     session_id: &str,
     pool: &PoolRow,
     policy: &KeepalivePolicy,
-    idle_ends_at: Option<i64>,
+    probes_until: Option<i64>,
     now: i64,
 ) -> Result<Holder, Reason> {
     let key_id = agent.key_id.clone();
@@ -266,11 +266,11 @@ pub(crate) fn gate(
     if fast && view.credits.contains(&account.id) {
         return Err(Reason::Credits);
     }
-    // A spent plan window whose reset lies past the recipe's idle limit: no probe before the limit keeps a cache that
-    // a turn could read on this account. Under `allow` the account can serve the returning turn in overage unless the
-    // spent rule moves the pin, so there the window holds a pin that `spent_moves` names or one on an account whose
-    // extra usage reads as blocked. A window that names no reset holds under each ceiling, and a dated one only where
-    // an idle limit ends the recipe. Read live like the holds above, and the pin stays.
+    // A spent plan window whose reset lies past the last instant up to which the agent is probed: no probe before that
+    // instant keeps a cache that a turn could read on this account. Under `allow` the account can serve the returning
+    // turn in overage unless the spent rule moves the pin, so there the window holds a pin that `spent_moves` names or
+    // one on an account whose extra usage reads as blocked. A window that names no reset holds under each ceiling, and
+    // a dated one only where such an instant stands. Read live like the holds above, and the pin stays.
     let spent_past_idle = !fast
         && pool.shedding.migrate_when_spent
         && (pool.overage_policy != OveragePolicy::Allow
@@ -280,7 +280,7 @@ pub(crate) fn gate(
             id == &account.id
                 && phoebis_routing::plan_windows(&warming.canonical_model)
                     .any(|name| name == window)
-                && reset.is_none_or(|reset| idle_ends_at.is_some_and(|end| reset > end))
+                && reset.is_none_or(|reset| probes_until.is_some_and(|end| reset > end))
         });
     if spent_past_idle {
         return Err(Reason::Spent);
@@ -293,8 +293,10 @@ mod tests {
     use phoebis_ledger::PlanTables;
     use phoebis_store::AccountKind;
 
+    use crate::sessions::state::{AgentState, HeldPark, Park, ParkKind};
     use crate::warming::config::KeepaliveTiming;
     use crate::warming::observation::Observation;
+    use crate::warming::probe::{idle_ends_at, probes_until};
     use crate::warming::recipe::make_recipe;
     use crate::warming::savings::{AttemptFunding, RowClient};
 
@@ -559,26 +561,25 @@ revisions:
         gate_until(view, warming, None)
     }
 
-    /// `gate_of` for a recipe whose idle limit ends at `idle_ends_at`, `None` where no idle limit ends it.
+    /// `gate_of` for a recipe probed up to `until`, `None` where no instant stands.
     fn gate_until(
         view: &RouterView,
         warming: &mut AgentWarming,
-        idle_ends_at: Option<i64>,
+        until: Option<i64>,
     ) -> Result<Holder, Gate> {
-        let agent = Agent::new("main", "k", 1, 0);
-        refresh_policy(view, &agent, warming).and_then(|(pool, policy, _)| {
-            gate(
-                view,
-                &agent,
-                warming,
-                false,
-                "s",
-                pool,
-                policy,
-                idle_ends_at,
-                0,
-            )
-            .map_err(Gate::Hold)
+        gate_for(view, &Agent::new("main", "k", 1, 0), warming, until, 0)
+    }
+
+    /// The gate's whole answer at `now` for `agent` with the record `warming`, probed up to `until`.
+    fn gate_for(
+        view: &RouterView,
+        agent: &Agent,
+        warming: &mut AgentWarming,
+        until: Option<i64>,
+        now: i64,
+    ) -> Result<Holder, Gate> {
+        refresh_policy(view, agent, warming).and_then(|(pool, policy, _)| {
+            gate(view, agent, warming, false, "s", pool, policy, until, now).map_err(Gate::Hold)
         })
     }
 
@@ -781,6 +782,108 @@ revisions:
             ),
             (Err(Gate::Hold(Reason::Spent)), Err(Gate::Hold(Reason::Spent))),
             "neither blocked extra usage nor a pool under `never` serves the turn on `o` in overage"
+        );
+    }
+
+    const MINUTE: i64 = 60_000;
+    const HOUR: i64 = 60 * MINUTE;
+    /// The instant the parked agents were last active at.
+    const ACTIVE: i64 = 10 * HOUR;
+
+    /// `id` of an attended session, last active at `ACTIVE` and parked on `park` since then.
+    fn parked(id: &str, park: Park) -> Agent {
+        let mut agent = Agent::new(id, "k", 1, ACTIVE);
+        agent.state = AgentState::Parked;
+        agent.park = Some(HeldPark {
+            began: ACTIVE,
+            park,
+        });
+        agent
+    }
+
+    /// The gate's answer at `now` for `agent` of an attended session holding a standard recipe on `o`, handed the
+    /// instant that `probes_until` reads for it under an idle window of 30 minutes, a parked limit of 2 hours and a
+    /// horizon of 1 hour, in a pool under `never` whose `o` reads its 7-day window spent until `reset`.
+    fn gate_parked(agent: &Agent, reset: i64, now: i64) -> Result<Holder, Gate> {
+        let ceilings = Ceilings {
+            idle_ms: 30 * MINUTE,
+            parked_ms: 2 * HOUR,
+            horizon_ms: HOUR,
+            break_even_ms: 2 * HOUR,
+            idle_share: 0.0,
+        };
+        let idle_end = idle_ends_at(agent, true, None, &ceilings, now);
+        let view = spent_on(
+            pool_view_under(false, OveragePolicy::Never),
+            "o",
+            "seven_day",
+            Some(reset),
+        );
+        gate_for(
+            &view,
+            agent,
+            &mut holding(Some(holder("o", 1))),
+            probes_until(agent, true, idle_end, &ceilings, now),
+            now,
+        )
+    }
+
+    #[test]
+    fn main_past_its_idle_window_on_a_wake_inside_the_horizon_is_held_by_a_spent_window_that_resets_past_the_wake(
+    ) {
+        let now = ACTIVE + HOUR;
+        let wake = now + 30 * MINUTE;
+        let main = parked("main", Park::new(ParkKind::Scheduled, None, Some(wake)));
+        assert_eq!(
+            (
+                gate_parked(&main, wake + 1, now),
+                gate_parked(&main, wake - 1, now)
+            ),
+            (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1)))
+        );
+    }
+
+    #[test]
+    fn main_inside_its_idle_window_on_a_wake_past_it_probes_where_the_window_resets_between_the_two(
+    ) {
+        let now = ACTIVE + 10 * MINUTE;
+        let main = parked(
+            "main",
+            Park::new(ParkKind::Scheduled, None, Some(ACTIVE + 50 * MINUTE)),
+        );
+        assert_eq!(
+            gate_parked(&main, ACTIVE + 40 * MINUTE, now),
+            Ok(holder("o", 1)),
+            "the idle window ends at 30 minutes and the wake comes at 50, so the probes reach past the reset"
+        );
+    }
+
+    #[test]
+    fn a_subagent_on_a_background_park_is_held_by_a_spent_window_that_resets_past_its_parked_limit()
+    {
+        let now = ACTIVE + 30 * MINUTE;
+        let parked_end = ACTIVE + 2 * HOUR;
+        let sub = parked("sub", Park::new(ParkKind::Background, None, None));
+        assert_eq!(
+            (
+                gate_parked(&sub, parked_end + 1, now),
+                gate_parked(&sub, parked_end - 1, now)
+            ),
+            (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1)))
+        );
+    }
+
+    #[test]
+    fn a_subagent_on_a_background_park_is_held_by_a_spent_window_that_resets_past_its_deadline_inside_its_parked_limit(
+    ) {
+        let sub = parked(
+            "sub",
+            Park::new(ParkKind::Background, Some(ACTIVE + HOUR), None),
+        );
+        assert_eq!(
+            gate_parked(&sub, ACTIVE + 90 * MINUTE, ACTIVE + 30 * MINUTE),
+            Err(Gate::Hold(Reason::Spent)),
+            "the command's deadline at 1 hour ends the park's probes ahead of its parked limit at 2 hours"
         );
     }
 }
