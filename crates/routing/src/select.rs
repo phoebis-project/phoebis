@@ -153,6 +153,10 @@ pub struct SelectRequest {
     /// the agent's own request makes, or carried by a hold of this request. The routing task sets it, as it sets
     /// `failed_over`, and each other caller sends false.
     pub pin_ended: bool,
+    /// Whether the request's pin carried the keepalive's stop when the routing task took the request, read ahead of the
+    /// renewal that ends it, or carried by a hold of this request. The routing task sets it as it sets `pin_ended`, and
+    /// each other caller sends false.
+    pub keepalive_stopped: bool,
     /// Whether a leg of this request was already dispatched, as the relay reads it: true once a selection placed a
     /// leg, whether or not that leg reached the wire. `attempted` cannot stand in for it, since an account whose hold
     /// ran out, or one passed over at its cap, is attempted with nothing dialed.
@@ -324,6 +328,10 @@ pub struct HoldFacts {
     /// selection behind the wait, whose row no longer shows it. The serializer skips it, so no stored record holds it.
     #[serde(skip)]
     pub pin_ended: bool,
+    /// Whether the held request's pin carried the keepalive's stop ahead of the selection, carried into the selection
+    /// behind the wait as `pin_ended` is. The serializer skips it.
+    #[serde(skip)]
+    pub keepalive_stopped: bool,
 }
 
 /// One wait of a request, oldest first: `cap`, `reset`, `slow_down` or `rewrite` and how long it lasted.
@@ -689,6 +697,9 @@ pub struct Selection {
 pub struct PreviousRow {
     /// Whether that row carried `ended` when the routing task took the request, which `SelectRequest::pin_ended` tells.
     pub agent_released: bool,
+    /// Whether that row carried the keepalive's stop when the routing task took the request, which
+    /// `SelectRequest::keepalive_stopped` tells.
+    pub keepalive_stopped: bool,
     /// Whether the cache entry of the pin row step 1 read was past its lifetime at the request, before the request's
     /// own refresh.
     pub entry_expired: bool,
@@ -3606,8 +3617,9 @@ fn handed_size(last_input_tokens: u64, cause: WarmthCause) -> Option<u64> {
 
 /// What a selection that lands on the account of the pin row step 1 read hands on to the expiry count: the size as
 /// `handed_size` answers it, whether the row's entry was past its lifetime at the request's instant, and whether the
-/// row carried `ended`, which the request's `pin_ended` tells. `None` wherever the size is, and for the turn whose body
-/// confirms the row's compaction, whose prompt the size says nothing about.
+/// row carried `ended` and the keepalive's stop, which the request's `pin_ended` and `keepalive_stopped` tell. `None`
+/// wherever the size is, and for the turn whose body confirms the row's compaction, whose prompt the size says nothing
+/// about.
 fn handed_row(row: &PinRow, request: &SelectRequest, cause: WarmthCause) -> Option<PreviousRow> {
     // `warmth_of` reads a token count ahead of the header, so a count under the header confirms no compaction and
     // hands on the row's size.
@@ -3616,6 +3628,7 @@ fn handed_row(row: &PinRow, request: &SelectRequest, cause: WarmthCause) -> Opti
     }
     handed_size(row.last_input_tokens, cause).map(|input_tokens| PreviousRow {
         agent_released: request.pin_ended,
+        keepalive_stopped: request.keepalive_stopped,
         entry_expired: !warm(row, request.now),
         input_tokens,
     })
@@ -3771,6 +3784,7 @@ fn fresh_pin(
         compacted,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     };
     stamp_hashes(&mut row, request);
     row
@@ -4904,6 +4918,7 @@ pub(crate) fn fresh_fit(
         holds: Vec::new(),
         failed_over: None,
         pin_ended: false,
+        keepalive_stopped: false,
         dialed: false,
         held_out: false,
         lane: String::new(),
@@ -6195,6 +6210,7 @@ fn hold_facts(
         until,
         waits_for,
         pin_ended: request.pin_ended,
+        keepalive_stopped: request.keepalive_stopped,
     }
 }
 
@@ -6965,6 +6981,7 @@ pub(crate) fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
         holds: Vec::new(),
         failed_over: None,
         pin_ended: false,
+        keepalive_stopped: false,
         dialed: false,
         held_out: false,
         lane: pin.lane.clone(),
@@ -7013,6 +7030,7 @@ pub(crate) fn lapsed_request(record: &LapsedAgentRow, now: i64) -> SelectRequest
         holds: Vec::new(),
         failed_over: None,
         pin_ended: false,
+        keepalive_stopped: false,
         dialed: false,
         held_out: false,
         lane: String::new(),
@@ -8297,8 +8315,8 @@ fn fast_credits_row<'a>(
 
 /// Renews the pin and persists the request's verdict on it: a refreshing request stamps its refresh and its
 /// hashes, a cold one stamps both as well, since it rewrites the prefix it read cold, so the pin reads warm from that
-/// turn on while the request's own record reads the row as step 1 found it, and a foreign one leaves both alone.
-/// Either verdict ends the pin's auxiliary-only state for a request that carries the conversation, and a cold helper
+/// turn on while the request's own record reads the row as step 1 found it, and a foreign one leaves both alone. The
+/// stamp of a request that is no probe ends the keepalive's stop. Either verdict ends the pin's auxiliary-only state for a request that carries the conversation, and a cold helper
 /// call leaves it. A request that carries no chain has no hashes to stamp, so the pin keeps
 /// the last conversation it was judged against; its lane is stamped all the same, or a chainless body on a new
 /// lane would leave the pin cold for good. A request that carries the conversation writes the bind through
@@ -8336,6 +8354,10 @@ fn renew(
         // The cold turn rewrites the prefix, so the entry is alive from it on. The request's own record reads the row
         // as step 1 found it.
         renewed.last_refresh_at = now;
+        // A probe in flight at the tick of a stop lands behind the stop, and the entry it warms then expires under it.
+        if request.probe.is_none() {
+            renewed.keepalive_stopped = false;
+        }
         // A helper call that reads cold still leaves the conversation to the pin's first turn.
         if verdict == Warmth::Refresh || carries_conversation(request) {
             renewed.auxiliary_only = false;
@@ -11019,6 +11041,7 @@ mod banded_tests {
             holds: Vec::new(),
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             dialed: false,
             held_out: false,
             lane: lane_key(model, "standard", "none", "-"),

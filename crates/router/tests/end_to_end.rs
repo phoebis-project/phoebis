@@ -3574,6 +3574,7 @@ async fn a_changed_listing_lands_a_catalog_row_and_the_released_first_purge_expi
                 compacted: false,
                 parent_agent_id: None,
                 marker: None,
+                keepalive_stopped: false,
             })
             .unwrap();
     }

@@ -855,6 +855,7 @@ impl Trace {
             previous_input_tokens: selection.previous_row.map(|row| row.input_tokens),
             entry_expired: selection.previous_row.map(|row| row.entry_expired),
             agent_released: selection.previous_row.map(|row| row.agent_released),
+            keepalive_stopped: selection.previous_row.map(|row| row.keepalive_stopped),
         }));
         // Once the selection is published or waits on its task, so the completion of a caller that leaves during the
         // wait names the attempt that the selection opens.
@@ -2324,6 +2325,7 @@ impl Relay {
                     parent_agent_id: identity.parent_agent_id.clone(),
                     failed_over: None,
                     pin_ended: false,
+                    keepalive_stopped: false,
                     holds: holds.clone(),
                     dialed,
                     held_out,

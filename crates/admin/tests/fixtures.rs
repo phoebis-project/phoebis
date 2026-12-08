@@ -1402,6 +1402,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             previous_input_tokens: None,
             entry_expired: None,
             agent_released: None,
+            keepalive_stopped: None,
         }));
     parts
         .keepalive
@@ -1635,6 +1636,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             parent_agent_id: None,
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds: Vec::new(),
             dialed: false,
             held_out: false,
@@ -1760,6 +1762,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             parent_agent_id: None,
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds: vec![phoebis_routing::HoldFacts {
                 account_id: "direct".into(),
                 cohort: Some("direct".into()),
@@ -1771,6 +1774,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
                 until: None,
                 waits_for: None,
                 pin_ended: false,
+                keepalive_stopped: false,
             }],
             dialed: false,
             held_out: false,
@@ -2720,6 +2724,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
                 parent_agent_id: (agent != "main").then(|| "main".into()),
                 failed_over: None,
                 pin_ended: false,
+                keepalive_stopped: false,
                 holds: Vec::new(),
                 dialed: false,
                 held_out: false,
@@ -3061,6 +3066,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
                 previous_input_tokens: None,
                 entry_expired: None,
                 agent_released: None,
+                keepalive_stopped: None,
             }));
         parts
             .keepalive
@@ -3415,6 +3421,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
             previous_input_tokens: None,
             entry_expired: None,
             agent_released: None,
+            keepalive_stopped: None,
         }));
     parts
         .keepalive
@@ -5387,6 +5394,7 @@ fn asked(
         parent_agent_id: None,
         failed_over: None,
         pin_ended: false,
+        keepalive_stopped: false,
         holds: Vec::new(),
         dialed: false,
         held_out: false,

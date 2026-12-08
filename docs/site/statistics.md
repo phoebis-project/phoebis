@@ -1056,16 +1056,18 @@ landing on another account and a reason that names a change (one that ends in `_
 `tools_changed`) never count. The turn that confirms a compaction without the header, a `main` or `subagent` turn whose
 body reads under half of the last prompt of a pin that a compaction call marked, hands on no previous size. Its attempt
 stores no previous size, no expired entry and no released agent, and it counts no expiry. The item also leaves out the
-expiry of an agent that had ended or that the companion had released, since the keepalive no longer held its entry. On
-any other pool or key such an expiry is the expected course, since the keepalive probes nothing there. The reader takes
-the policy and the permission as they stand at each read, so an expiry stops counting at the next read once its pool's
+expiry of an agent that had ended, that the companion had released or whose probes the keepalive had stopped at the
+pool's idle limit, at its parked limit or under its horizon hold, since the keepalive no longer held its entry. On any
+other pool or key such an expiry is the expected course, since the keepalive probes nothing there. The reader takes the
+policy and the permission as they stand at each read, so an expiry stops counting at the next read once its pool's
 policy is switched off or its key's permission withdrawn, and an expiry from before a policy was switched on counts for
 up to 25 hours. The count is the ledger's, from its hourly rollups, over those requests alone, while
 `GET /admin/keepalive/overview` answers every pool's count as `expired_between_turns_24h`, so the two figures can
-differ, and both leave out a released agent's expiry, which the Cache tab's count of expiries between turns keeps. The
-subject is the engine, `keepalive`, and the item dates from the first read of this process that saw it. The detail gives
-the count, which the dashboard's line reads as `Expired between turns: {n} in 24h` in the warning tone, and the item
-opens the [Sessions](console.md#sessions) view.
+differ. Both leave out the expiry of a released agent and of an agent whose probes the keepalive stopped at the pool's
+idle limit, at its parked limit or under its horizon hold, which the Cache tab's count of expiries between turns keeps.
+The subject is the engine, `keepalive`, and the item dates from the first read of this process that saw it. The detail
+gives the count, which the dashboard's line reads as `Expired between turns: {n} in 24h` in the warning tone, and the
+item opens the [Sessions](console.md#sessions) view.
 
 A threshold is a Prometheus rule over the gauge:
 

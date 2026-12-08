@@ -108,6 +108,13 @@ fn rename(
     })
 }
 
+/// The seventeenth step taken back on a file this build wrote, which every case that takes a file back past version 17
+/// runs first, since the step refuses its column as a duplicate on reopen.
+fn seventeenth_step_taken_back(conn: &rusqlite::Connection) {
+    conn.execute_batch("ALTER TABLE pins DROP COLUMN keepalive_stopped;")
+        .unwrap();
+}
+
 /// The sixteenth step taken back on a file this build wrote, which every case that takes a file back past version 16
 /// runs first, since on reopen the step refuses its columns as duplicates and finds no `account_bound` to carry over
 /// and drop. The flag comes back clear on each row.
@@ -250,13 +257,14 @@ fn sixth_step_taken_back(conn: &rusqlite::Connection) {
 }
 
 /// A registry as a version-5 build left it: the build's own file with the steps past version 5 taken back through
-/// `sixteenth_step_taken_back`, `fifteenth_step_taken_back`, `fourteenth_step_taken_back`,
-/// `thirteenth_step_taken_back`, `eleventh_step_taken_back`, `tenth_step_taken_back`, `ninth_step_taken_back`,
-/// `eighth_step_taken_back`, `seventh_step_taken_back` and `sixth_step_taken_back`, the version row set to 5, then
-/// `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's column changes keeps its
-/// take-back. Its delete needs none, since a row it removed is seeded here, after the take-back.
+/// `seventeenth_step_taken_back`, `sixteenth_step_taken_back`, `fifteenth_step_taken_back`,
+/// `fourteenth_step_taken_back`, `thirteenth_step_taken_back`, `eleventh_step_taken_back`, `tenth_step_taken_back`,
+/// `ninth_step_taken_back`, `eighth_step_taken_back`, `seventh_step_taken_back` and `sixth_step_taken_back`, the version
+/// row set to 5, then `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's column
+/// changes keeps its take-back. Its delete needs none, since a row it removed is seeded here, after the take-back.
 fn at_version_five(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
@@ -277,6 +285,7 @@ fn at_version_five(path: &std::path::Path, seed: &str) {
 /// left them, which a reopen that ran through to the eleventh step would empty.
 fn at_version_five_keeping_the_seventh_steps_columns(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
@@ -299,6 +308,7 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_with_neithe
     drop(Store::open(&path, &key, wall()).unwrap());
     // The file as a version-10 build left it, holding a session and its main agent as that build saved them.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
@@ -355,6 +365,7 @@ fn a_registry_stored_before_the_reason_loads_its_bound_facts_with_none() {
     drop(store);
     // The file as a version-11 build left it, holding one bound fact as that build stored it.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
@@ -423,6 +434,7 @@ fn a_registry_before_the_sixteenth_step_keeps_its_bound_pins_bound() {
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     };
     let record = LapsedAgentRow {
         key_id: "k".into(),
@@ -459,6 +471,7 @@ fn a_registry_before_the_sixteenth_step_keeps_its_bound_pins_bound() {
     }
     // The file as a version-15 build left it, with s1's pin and the record bound and s2's pin free.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     conn.execute_batch(
         "UPDATE pins SET account_bound = 1 WHERE session_id = 's1';
@@ -543,6 +556,7 @@ fn a_version_one_registry_opens_at_the_build_s_version_with_the_new_columns_at_t
                 compacted: false,
                 parent_agent_id: None,
                 marker: None,
+                keepalive_stopped: false,
             })
             .unwrap();
         let incarnation = store.account("a").unwrap().unwrap().incarnation;
@@ -562,6 +576,7 @@ fn a_version_one_registry_opens_at_the_build_s_version_with_the_new_columns_at_t
     // The file as a version-1 build left it: the steps' columns and tables taken back, the counters' table in the
     // baseline's shape with an all-time row, and the marker at 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
@@ -639,6 +654,7 @@ fn a_key_with_the_old_opt_out_migrates_to_a_set_without_keepalive_and_every_key_
     // reset columns and the feature account columns gone and the marker at 4, as the file's other migration test takes
     // a file back to version 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
@@ -711,6 +727,7 @@ fn a_registry_before_the_sixth_step_keeps_its_pins_unended_zeroes_a_classifier_c
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     };
     // A classifier call renewed this pin last under the fifth step, so its count is that call's prompt, which the
     // seed below flags.
@@ -869,6 +886,7 @@ fn a_registry_before_the_eighth_step_reads_its_pools_with_the_thinking_switch_of
     // fourteenth, the thirteenth, the eleventh, the tenth, the ninth and the eighth steps taken back, which leaves each
     // pool's one ceiling in `window_ceiling`, and the marker at 7.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
     fourteenth_step_taken_back(&conn);
@@ -1061,6 +1079,7 @@ fn a_pin_with_a_distinct_value_in_every_integer_field_and_every_optional_group_s
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     };
     store.upsert_pin(&before).unwrap();
     assert_eq!(
@@ -1108,6 +1127,7 @@ fn a_pin_with_a_distinct_value_in_every_integer_field_and_every_optional_group_s
             class: BindClass::Hold,
             start: None,
         }),
+        keepalive_stopped: true,
         ..before
     };
     store.upsert_pin(&pin).unwrap();

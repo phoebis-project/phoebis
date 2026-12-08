@@ -621,6 +621,7 @@ async fn select_main(r: &Rig) -> SelectResult {
             parent_agent_id: None,
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds: Vec::new(),
             dialed: false,
             held_out: false,
@@ -918,6 +919,7 @@ async fn a_budget_crossed_between_the_gate_and_the_selection_holds_the_probe_and
             parent_agent_id: None,
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds: Vec::new(),
             dialed: false,
             held_out: false,
@@ -1555,6 +1557,7 @@ async fn a_pin_the_router_moved_on_the_agents_own_request_holds_the_next_probe_u
                 parent_agent_id: None,
                 failed_over: None,
                 pin_ended: false,
+                keepalive_stopped: false,
                 holds: Vec::new(),
                 dialed: false,
                 held_out: false,
@@ -1949,6 +1952,183 @@ async fn the_retention_rules_reach_a_paused_recipe() {
             .get("idle_limit")
             .copied(),
         Some(1)
+    );
+}
+
+/// Whether the router's pin of the rig's agent `agent` carries the keepalive's stop. A tick hands its stops to the
+/// router's mailbox ahead of its return, so the ask behind it reads them applied.
+async fn stopped(r: &Rig, agent: &str) -> bool {
+    r.h.router
+        .pins()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|pin| pin.agent_id == agent)
+        .unwrap_or_else(|| panic!("no pin of {agent}"))
+        .keepalive_stopped
+}
+
+/// Ticks at every due probe and at `at` itself, the clock moved in steps an attending mod's heartbeat renews the lease
+/// inside, so each probe lands when due and the last tick lands on `at`.
+async fn tick_to(r: &mut Rig, at: i64) {
+    loop {
+        let now = r.now();
+        let due = r
+            .engine
+            .sessions()
+            .iter()
+            .filter_map(|s| s.keepalive.next_probe_at)
+            .filter(|due| *due > now)
+            .min();
+        let next = due.map_or(at, |due| due.min(at)).max(now);
+        r.advance_attended(next - now).await;
+        r.step().await;
+        if next >= at {
+            return;
+        }
+    }
+}
+
+/// When the entry that the agent's last probe kept expires: a lead past the next probe's due time, the rig's timing
+/// holding no jitter.
+fn entry_expiry(r: &Rig, agent: &str) -> i64 {
+    r.view(agent).next_probe_at.expect("a probe is due") + 30_000
+}
+
+/// The policy that the rig's pool runs, enabled, with `edit` applied.
+fn policy(edit: impl FnOnce(&mut KeepalivePolicy)) -> KeepalivePolicy {
+    let mut policy = KeepalivePolicy {
+        enabled: true,
+        ..KeepalivePolicy::default()
+    };
+    edit(&mut policy);
+    policy
+}
+
+#[tokio::test]
+async fn an_attended_main_past_its_idle_limit_leaves_its_pin_stopped_at_its_entrys_expiry() {
+    let mut r = rig(RigSpec {
+        policy: policy(|p| p.max_idle_seconds = 1_800),
+        ..RigSpec::default()
+    })
+    .await;
+    r.observe("main").await;
+    let start = r.now();
+    r.state("main", "idle").await;
+    tick_to(&mut r, start + 1_800_000 - 1).await;
+    let expires = entry_expiry(&r, "main");
+    tick_to(&mut r, start + 1_800_000).await;
+    assert_eq!(r.view("main").cause, Reason::IdleLimit);
+    tick_to(&mut r, expires).await;
+    assert!(stopped(&r, "main").await);
+}
+
+/// A subagent's park on a background command ends at its deadline, where no rule says probe for a subagent.
+#[tokio::test]
+async fn a_parked_subagent_past_its_parked_limit_leaves_its_pin_stopped_at_its_entrys_expiry() {
+    let mut r = rig(RigSpec::default()).await;
+    r.event(json!({"event": "agent_start", "agent_id": "worker"}))
+        .await
+        .unwrap();
+    r.observe("worker").await;
+    let start = r.now();
+    r.report(json!({
+        "event": "state",
+        "agent_id": "worker",
+        "state": "parked",
+        "park_kind": "background",
+        "deadline": start + 20 * MINUTE,
+    }))
+    .await
+    .unwrap();
+    tick_to(&mut r, start + 20 * MINUTE - 1).await;
+    let expires = entry_expiry(&r, "worker");
+    tick_to(&mut r, start + 20 * MINUTE).await;
+    assert_eq!(r.view("worker").cause, Reason::ParkedLimit);
+    tick_to(&mut r, expires).await;
+    assert!(stopped(&r, "worker").await);
+}
+
+/// Main parked on a wake 40.5 minutes out under an idle window and a horizon of 20 minutes each, below the rig's
+/// break-even: the window's end finds the wake past the horizon with the entry warm, and 30 seconds on the wake comes
+/// inside it. Answers the rig, the instant of the request and the expiry of the entry that the hold finds.
+async fn held_under_a_twenty_minute_horizon() -> (Rig, i64, i64) {
+    let mut r = rig(RigSpec {
+        policy: policy(|p| {
+            p.max_idle_seconds = 1_200;
+            p.scheduled_horizon_seconds = Some(1_200);
+        }),
+        ..RigSpec::default()
+    })
+    .await;
+    r.observe("main").await;
+    let start = r.now();
+    r.report(json!({
+        "event": "state",
+        "agent_id": "main",
+        "state": "parked",
+        "park_kind": "scheduled",
+        "wake_at": start + 40 * MINUTE + 30_000,
+    }))
+    .await
+    .unwrap();
+    tick_to(&mut r, start + 20 * MINUTE - 1).await;
+    let expires = entry_expiry(&r, "main");
+    tick_to(&mut r, start + 20 * MINUTE).await;
+    assert_eq!(r.view("main").cause, Reason::Horizon);
+    (r, start, expires)
+}
+
+#[tokio::test]
+async fn a_horizon_hold_leaves_the_pin_stopped_until_the_wake_comes_inside_the_horizon() {
+    let (mut r, start, _) = held_under_a_twenty_minute_horizon().await;
+    assert!(stopped(&r, "main").await, "the hold stops the probes");
+    tick_to(&mut r, start + 20 * MINUTE + 30_000).await;
+    assert_eq!(
+        (r.view("main").cause, stopped(&r, "main").await),
+        (Reason::Scheduled, false),
+        "the wake inside the horizon lifts the hold while the entry is warm"
+    );
+}
+
+/// No tick runs between the hold's start and an instant past both the entry's expiry and the wake's return inside the
+/// horizon, as behind a stall of the process.
+#[tokio::test]
+async fn a_hold_whose_entry_expired_before_the_wake_came_inside_the_horizon_leaves_the_pin_stopped()
+{
+    let (mut r, start, expires) = held_under_a_twenty_minute_horizon().await;
+    let now = r.now();
+    r.advance_attended(expires.max(start + 20 * MINUTE + 30_000) + 1_000 - now)
+        .await;
+    r.step().await;
+    assert_eq!(
+        (r.view("main").cause, stopped(&r, "main").await),
+        (Reason::Expired, true)
+    );
+}
+
+/// The staging of `the_retention_rules_reach_a_paused_recipe`: the 429 pauses the recipe at its first probe, and the
+/// silent session's idle limit takes it with its entry long expired.
+#[tokio::test]
+async fn a_paused_main_past_its_idle_limit_leaves_its_pin_unstopped() {
+    let mut r = armed(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        ..RigSpec::default()
+    })
+    .await;
+    r.up.push_credential_rule(
+        A,
+        "/v1/messages",
+        relay_common::json_429_unified(4_600, "five_hour"),
+    );
+    r.advance(270_000);
+    r.step().await;
+    assert_eq!(r.view("main").cause, Reason::ProbeRetryLimit);
+    r.advance(3_600_000);
+    r.step().await;
+    assert_eq!(
+        (r.view("main").cause, stopped(&r, "main").await),
+        (Reason::IdleLimit, false)
     );
 }
 

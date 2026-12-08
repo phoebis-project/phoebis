@@ -11,7 +11,7 @@
 //! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`. Version 13 adds `affinity.static_hash`. Version 14
 //! adds `pins.parent_agent_id` and `pins.marker`. Version 15 adds `accounts.state_detail`. Version 16 adds the six
 //! `bind_*` columns to `pins` and to `lapsed_agents`, adds `lapsed_agents.auxiliary_only` and `lapsed_agents.cold_at`
-//! and drops `account_bound` from both tables.
+//! and drops `account_bound` from both tables. Version 17 adds `pins.keepalive_stopped`.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -491,6 +491,11 @@ ALTER TABLE pins DROP COLUMN account_bound;
 ALTER TABLE lapsed_agents DROP COLUMN account_bound;
 "#;
 
+/// Step 17 keeps, on a pin, whether the keepalive stopped the agent's probes at a ceiling of its pool's policy since the
+/// agent's last request that stamped a refresh, so a restart between the stop and that agent's next request keeps the
+/// fact. Clear on each row stored before the step.
+const V17: &str = "ALTER TABLE pins ADD COLUMN keepalive_stopped INTEGER NOT NULL DEFAULT 0;";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or
 /// rebuild a table, so an older build refuses a newer registry rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -509,6 +514,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (14, V14),
     (15, V15),
     (16, V16),
+    (17, V17),
 ];
 
 /// The newest schema version this build knows how to read. `prepare` refuses a registry stamped past it

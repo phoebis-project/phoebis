@@ -1004,6 +1004,7 @@ impl Rig {
             previous_input_tokens: None,
             entry_expired: None,
             agent_released: None,
+            keepalive_stopped: None,
         })
     }
 

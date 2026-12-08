@@ -19,7 +19,9 @@ use phoebis_bus::{
 use phoebis_ledger::{Ledger, Metrics, PlanTables, Pricing};
 use phoebis_oauth::Clock;
 use phoebis_relay::Relay;
-use phoebis_routing::{listing, saturating_ms, Holder, PinAction, RegistrySnapshot, RouterHandle};
+use phoebis_routing::{
+    listing, saturating_ms, Holder, PinAction, RegistrySnapshot, Report, RouterHandle,
+};
 use phoebis_store::{AccountKind, PinKey, Store};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_util::sync::CancellationToken;
@@ -991,7 +993,7 @@ impl Engine {
         // recipe rebuilds a table's rows.
         let revisions = self.parts.pricing.revisions();
         let rows = FactorRows::of(revisions.in_force(now), &self.parts.tables, now);
-        let (jobs, lapsed) = {
+        let (jobs, lapsed, stops) = {
             let mut inner = self.lock();
             let inner = &mut *inner;
             if inner.closed {
@@ -1001,6 +1003,7 @@ impl Engine {
             // ends again here, under the hold in which the ceilings below read the park.
             inner.end_passed_parks(now);
             let mut lapsed: Vec<Skipped> = Vec::new();
+            let mut stops: Vec<Report> = Vec::new();
             inner.warm(|w, s| w.follow_resolutions(s, &view.canonical));
             let mut due: Vec<(i64, SessionKey, String, Holder)> = Vec::new();
             let candidates: Vec<(SessionKey, String)> = inner
@@ -1101,15 +1104,26 @@ impl Engine {
                 warming_mut(&mut inner.warming.agents, &key, &agent_id)
                     .expect(AGENT_HELD)
                     .ceilings = Some(ceilings);
-                // The session's line follows the main agent alone, and a pause records no stop, since it can clear and
-                // probe again.
-                let cold_at = inner
-                    .warming
-                    .held(&key, &agent_id)
-                    .armed_expiry(now)
-                    .filter(|_| agent_id == MAIN_AGENT);
+                // A pause records no stop, since it can clear and probe again. Where a pause withheld the probes or the
+                // entry ended ahead of the ceiling, the expiry stays a miss that the router counts.
+                let armed = inner.warming.held(&key, &agent_id).armed_expiry(now);
+                // The session's line follows the main agent alone.
+                let cold_at = armed.filter(|_| agent_id == MAIN_AGENT);
+                let stop = |stopped: bool| Report::KeepaliveStop {
+                    key_id: key.0.clone(),
+                    session_id: key.1.clone(),
+                    agent_id: agent_id.clone(),
+                    stopped,
+                };
+                let mut lift = false;
                 match verdict {
                     Verdict::IdleLimit => {
+                        // The router hears the stop once, at the tick that takes the recipe.
+                        if armed.is_some()
+                            && inner.warming.held(&key, &agent_id).reason != Reason::IdleLimit
+                        {
+                            stops.push(stop(true));
+                        }
                         inner.keepalive_stopped(&key, Reason::IdleLimit, &ceilings, cold_at, now);
                         inner.warm(|w, s| {
                             w.end_observation(
@@ -1124,6 +1138,9 @@ impl Engine {
                         continue;
                     }
                     Verdict::ParkedLimit => {
+                        if armed.is_some() {
+                            stops.push(stop(true));
+                        }
                         inner.keepalive_stopped(&key, Reason::ParkedLimit, &ceilings, cold_at, now);
                         inner.warm(|w, s| {
                             w.discard(
@@ -1143,6 +1160,9 @@ impl Engine {
                         }
                         let warming = inner.warming.held(&key, &agent_id);
                         let (paused, began) = (warming.paused, warming.reason != Reason::Horizon);
+                        if began && armed.is_some() {
+                            stops.push(stop(true));
+                        }
                         // The probes paid so far kept nothing the wake will read, so they are written off as the
                         // hold begins. A paused recipe keeps its own reason and is written off on every held tick,
                         // which finds nothing left after the first.
@@ -1167,11 +1187,17 @@ impl Engine {
                     Verdict::Probe => {
                         if inner.warming.held(&key, &agent_id).reason == Reason::Horizon {
                             inner.warm(|w, s| w.set_reason(s, &key, &agent_id, Reason::Scheduled));
+                            lift = true;
                         }
                     }
                 }
                 if inner.warm_with(|w, s| w.lapse(s, &key, &agent_id, now, &mut lapsed)) {
                     continue;
+                }
+                // Behind the lapse, which can meet an entry that expired since the tick before the lift: the stop
+                // explains that expiry, so it stands.
+                if lift {
+                    stops.push(stop(false));
                 }
                 let held = gate(
                     &view,
@@ -1214,7 +1240,7 @@ impl Engine {
                 // would otherwise find an empty tracker and return while this job was still to come.
                 jobs.push((job, self.workers.token()));
             }
-            (jobs, lapsed)
+            (jobs, lapsed, stops)
         };
         self.flush();
         for skip in lapsed {
@@ -1227,6 +1253,11 @@ impl Engine {
                 let _token = token;
                 run_job(guard, job).await;
             });
+        }
+        // Awaited rather than tried: the tick has moved each recipe past the arm that sent its stop, so no later tick
+        // would send a stop again that a full mailbox handed back.
+        for stop in stops {
+            self.parts.router.report(stop).await;
         }
     }
 

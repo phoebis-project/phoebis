@@ -33,7 +33,7 @@ the first release, 0.1.0.
 - The cache writes of an answer of several turns are counted per tier, and an advisor's tokens are recorded and priced
   under the advisor's model. The advisor model's analytics row can then hold tokens and dollars beside 0 requests. A
   request's own cost, its session's figures and the burn grouped by session include its advisor's turns, and a spend
-  budget counts them. The ledger moves to schema 12 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse
+  budget counts them. The ledger moves to schema 13 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse
   it afterwards, so the backup taken ahead of the upgrade is the way back.
 - A session's placements count the conversation's own placements, for sessions placed since this build: a pin that a
   helper call placed or moved is left out, so most rows lose their count of 2 or more. Events stored by an earlier build
@@ -94,6 +94,12 @@ the first release, 0.1.0.
   the router marks the pin of each agent of that session as ended. Such a pin reads `ended: true` on
   `GET /admin/sessions` and `GET /admin/pools/{id}/pins`, and the pool's figures and its shedding rounds leave it out
   until its agent's next request. The release 0.2.0 counted such pins until they lapsed.
+- The attention item `expired_between_turns` and the count `expired_between_turns_24h` of
+  `GET /admin/keepalive/overview` leave out the expiry of an agent whose probes the keepalive stopped at the pool's idle
+  limit, at its parked limit or under its horizon hold, as they leave out the expiry of an agent that ended or was
+  released. The releases 0.1.0 and 0.2.0 counted such an expiry, and the item warned on it. `GET /admin/system` lists
+  the report kind `keepalive_stop` under `router.dropped_reports`, and the metric `phoebis_router_dropped_reports_total`
+  gains the series `kind="keepalive_stop"`.
 - The routing log lists a session under a reservation's mark with the figures of the account that its own move would
   take.
 - Behind a repeated rejection whose deadline is not later than the held one, the routing log's cooldown row and the
@@ -306,7 +312,7 @@ the first release, 0.1.0.
   with the placeholder page. A builder who wants the router without the console sets `PHOEBIS_SKIP_UI_BUILD=1`.
 - The detail of an `account_state_changed` event in the routing log keeps the upstream's sentence in `detail` when the
   ledger's poll of the registry writes the move ahead of the router's event. The releases 0.1.0 and 0.2.0 wrote a null
-  there. The registry moves to schema 16 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it
+  there. The registry moves to schema 17 at the first start of this build. The builds 0.1.0 and 0.2.0 refuse it
   afterwards, so the backup taken ahead of the upgrade is the way back.
 - The proxy listener serves `GET /v0/companion/session`, the read behind the companion mod's session line. It answers
   the display pin of the asking session, which is the main agent's conversation pin or the record of that pin once the

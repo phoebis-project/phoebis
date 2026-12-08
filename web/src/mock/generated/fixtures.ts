@@ -39228,7 +39228,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "ready": true,
       "dead": [],
       "ledger": {
-        "schema_version": 12,
+        "schema_version": 13,
         "written": 133,
         "dropped": 0,
         "write_failures": 0,
@@ -39257,6 +39257,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "credits": 0,
           "ended": 0,
           "head": 0,
+          "keepalive_stop": 0,
           "member_spend": 0,
           "organization": 0,
           "overage": 0,

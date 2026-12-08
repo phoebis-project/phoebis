@@ -449,6 +449,7 @@ fn select_request(
         parent_agent_id: None,
         failed_over: None,
         pin_ended: false,
+        keepalive_stopped: false,
         holds: Vec::new(),
         dialed: false,
         held_out: false,
@@ -9750,6 +9751,7 @@ fn a_held_subagent_is_held_on_its_cohorts_account() {
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         },
     );
 }
@@ -10093,6 +10095,7 @@ fn a_cohort_hold_that_times_out_lands_the_next_member_elsewhere() {
                 until: None,
                 waits_for: None,
                 pin_ended: false,
+                keepalive_stopped: false,
             }],
             ..subagent(
                 request(&s, Some("session"), "claude-sonnet-5", true, &["a"], 1_500),
@@ -10119,6 +10122,7 @@ fn a_cohort_hold_that_times_out_lands_the_next_member_elsewhere() {
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         },
     );
 
@@ -10159,6 +10163,7 @@ fn a_cohort_hold_names_every_account_waited_on_the_last_cohort_and_the_waits_sum
         until: None,
         waits_for: None,
         pin_ended: false,
+        keepalive_stopped: false,
     };
     assert_eq!(
         cohort_hold(&[]),
@@ -10730,6 +10735,7 @@ fn an_overage_whose_named_reset_has_passed_no_longer_counts_for_the_release_reas
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     };
     // A decision writes into its state and the state is no `Clone`, so each read decides on a state built again.
     let past_reset = || {
@@ -11778,6 +11784,7 @@ fn every_candidate_at_its_cap_answers_held_with_the_best_of_them() {
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }),
         "b is the one priority would have chosen"
     );
@@ -11827,6 +11834,7 @@ fn a_held_round_robin_selection_leaves_the_turn_with_the_account_it_named() {
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }),
         "the round starts at a"
     );
@@ -11900,6 +11908,7 @@ fn the_cap_binds_before_the_fit_so_a_free_account_without_runway_takes_the_place
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }),
         "with both at their cap the request is held on the one the fit keeps"
     );
@@ -14362,6 +14371,7 @@ fn seeded_pin(session: &str, account: &str, now: i64) -> PinRow {
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     }
 }
 
@@ -19837,6 +19847,7 @@ fn a_refusal_the_task_records_carries_the_request_s_attempted_accounts_and_holds
         until: None,
         waits_for: None,
         pin_ended: false,
+        keepalive_stopped: false,
     };
     let req = SelectRequest {
         seq: 3,
@@ -20529,6 +20540,7 @@ fn a_placement_after_a_cohort_hold_reads_by_cohort_and_the_wait() {
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }],
         ..static_req(&s, &["s1"])
     };
@@ -20598,6 +20610,7 @@ fn a_session_pin_placement_after_a_hold_reads_the_wait_beside_the_in_flight_coun
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }],
         ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], T)
     };
@@ -20650,6 +20663,7 @@ fn a_session_pin_placement_with_no_wait_reads_the_in_flight_count_alone() {
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }],
         ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], T)
     };
@@ -20686,6 +20700,7 @@ fn after_a_wait_on_a(
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }],
         held_out: ran_out,
         ..request(s, None, "claude-sonnet-5", true, attempted, T)
@@ -22062,6 +22077,7 @@ fn a_hold_books_nothing_and_the_selection_after_it_books_for_the_request() {
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }],
         ..req
     };
@@ -24953,6 +24969,7 @@ fn a_spent_pin_waits_in_place_for_a_reset_inside_the_retry_bound_and_moves_past_
             until: Some(T + 30_000),
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }),
         "a reset 30 s out under a bound of 60 s holds the request on its own account"
     );
@@ -28231,6 +28248,7 @@ fn a_pins_cycle_folds_from_its_arrivals_and_an_exempt_class_folds_nothing() {
             until: Some(T + 49_000),
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         }],
         ..main_turn(&s, "s1", T + 49_000)
     };
@@ -28645,6 +28663,7 @@ fn a_slowed_pins_main_turn_is_held_for_its_cycle_over_the_factor_before_the_rene
                 until: Some(until),
                 waits_for: None,
                 pin_ended: false,
+                keepalive_stopped: false,
             }
         )
     );
@@ -36585,6 +36604,7 @@ fn a_renewal_after_a_rewrite_wait_dates_the_pins_dispatch_at_the_release() {
             until: Some(rewrite_bound(moved_at)),
             waits_for: Some("r-1".into()),
             pin_ended: false,
+            keepalive_stopped: false,
         }]
     );
     assert_eq!(

@@ -53,6 +53,7 @@ fn pin(key_id: &str, session_id: &str, model: &str, account_id: &str) -> PinRow 
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     }
 }
 
@@ -1001,7 +1002,8 @@ fn a_registry_at_version_two_gains_the_window_set_table_on_open() {
     // The file as a version-2 build left it.
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "ALTER TABLE accounts DROP COLUMN state_detail;
+        "ALTER TABLE pins DROP COLUMN keepalive_stopped;
+         ALTER TABLE accounts DROP COLUMN state_detail;
          ALTER TABLE pins DROP COLUMN parent_agent_id;
          ALTER TABLE pins DROP COLUMN marker;
          ALTER TABLE affinity DROP COLUMN static_hash;

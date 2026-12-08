@@ -205,6 +205,8 @@ pub struct PinRow {
     /// Whether the pin's last refreshing request passed the cache gate. `None` on a row stored before the registry kept
     /// it, which a round plans as a request that passed.
     pub marker: Option<bool>,
+    /// The keepalive stopped the agent's probes at a ceiling, and no request of the agent has stamped a refresh since.
+    pub keepalive_stopped: bool,
 }
 
 /// One account's entry in a pin's thinking sums. An id is reusable, and a holder created under it later produced none
@@ -674,6 +676,7 @@ impl Store {
                     compacted: r.get("compacted")?,
                     parent_agent_id: r.get("parent_agent_id")?,
                     marker: r.get("marker")?,
+                    keepalive_stopped: r.get("keepalive_stopped")?,
                 }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             resolutions: all_resolutions(&tx)?,
@@ -1128,7 +1131,8 @@ const PIN_COLUMNS: &str = concat!(
     burn_columns!(),
     ", marked_at, marked_on, marked_window, entrypoint, shed_reason, auxiliary_only, effort, ended, thinking_sums, \
      marked_source, compacted, parent_agent_id, marker, ",
-    bind_columns!()
+    bind_columns!(),
+    ", keepalive_stopped"
 );
 
 // The upsert binds a lapsed agent's columns in this one order, so `upsert_lapsed_agent_on` lists its values in it. The
@@ -1346,6 +1350,7 @@ fn upsert_pin_on(conn: &Connection, pin: &PinRow) -> Result<(), StoreError> {
             message_index,
             since,
             request_id,
+            pin.keepalive_stopped,
         ]
     ))?;
     Ok(())

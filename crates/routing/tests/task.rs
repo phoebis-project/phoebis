@@ -176,6 +176,7 @@ fn request(
         parent_agent_id: None,
         failed_over: None,
         pin_ended: false,
+        keepalive_stopped: false,
         holds: Vec::new(),
         dialed: false,
         held_out: false,
@@ -903,6 +904,12 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
             attempt: 1,
             at: 1_000,
         },
+        Report::KeepaliveStop {
+            key_id: "k".into(),
+            session_id: "s1".into(),
+            agent_id: "main".into(),
+            stopped: true,
+        },
         Report::MemberSpend(Vec::new()),
         Report::Organization {
             account_id: "a".into(),
@@ -958,6 +965,7 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
             | Report::Credits { .. }
             | Report::Ended { .. }
             | Report::Head { .. }
+            | Report::KeepaliveStop { .. }
             | Report::MemberSpend(_)
             | Report::Organization { .. }
             | Report::Overage { .. }
@@ -1230,6 +1238,7 @@ async fn a_persisted_resolution_keys_the_dated_pin_after_a_restart_before_any_re
             parent_agent_id: None,
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds: Vec::new(),
             dialed: false,
             held_out: false,
@@ -1377,6 +1386,7 @@ async fn resolve_answers_once_the_state_holds_the_spellings_pins_and_cooldowns_u
             parent_agent_id: None,
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds: Vec::new(),
             dialed: false,
             held_out: false,
@@ -11527,6 +11537,7 @@ fn stored_pin(store: &Store, session: &str, account: &str, epoch: u64, burn: f64
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     }
 }
 
@@ -18604,6 +18615,87 @@ async fn a_row_that_carries_ended_hands_on_the_release() {
     );
 }
 
+/// What the turn of session `s1`'s main agent at `at` hands on from its pin row: whether the entry had expired, whether
+/// the keepalive had stopped the agent's probes and whether the agent had been released.
+async fn handed_at(handle: &RouterHandle, id: &str, at: i64) -> Option<(bool, bool, bool)> {
+    let turn = SelectRequest {
+        request_id: id.into(),
+        ..request(handle, Some("s1"), at)
+    };
+    match handle.select(turn).await.unwrap().result {
+        SelectResult::Selected(sel) => {
+            assert_eq!(sel.account.id, "a", "the turn lands on its pin's account");
+            sel.previous_row
+                .map(|row| (row.entry_expired, row.keepalive_stopped, row.agent_released))
+        }
+        other => panic!("the pin renews: {other:?}"),
+    }
+}
+
+/// `s1`'s pin on `a` burns 10 input tokens a second, a tenth of the 5-hour window an hour under `priced_config`, and
+/// its five-minute entry expired half an hour before `AT`. The keepalive stops its probes, a token count runs under the
+/// pin's key, and the agent's next turn lands on `a`. That turn stamps the refresh, and the next one arrives past the
+/// entry's lifetime again.
+#[tokio::test]
+async fn a_keepalive_stop_rides_the_pin_to_the_agents_next_turn_which_ends_it() {
+    let now = Arc::new(AtomicI64::new(AT));
+    let store = seeded_oauth(&["a"]);
+    with_tier(&store, "a");
+    store
+        .upsert_pin(&stored_pin(&store, "s1", "a", 1, 10.0))
+        .unwrap();
+    let handle = spawn(store, clock(&now), priced_config()).unwrap();
+    handle
+        .report(observed("a", sample_with(AT, FIVE_HOUR, 0.5, None)))
+        .await;
+    handle
+        .report(Report::KeepaliveStop {
+            key_id: "k".into(),
+            session_id: "s1".into(),
+            agent_id: "main".into(),
+            stopped: true,
+        })
+        .await;
+    handle.samples().await.unwrap();
+    let pin = handle
+        .pins()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|pin| pin.session_id == "s1")
+        .expect("s1's pin");
+    assert_eq!((pin.ended, pin.keepalive_stopped), (false, true));
+    let burn = projection_of_account(&handle.projections("p").await.unwrap(), "a")
+        .windows
+        .get(FIVE_HOUR)
+        .map(|window| window.burn);
+    assert!(
+        close(burn, 0.1),
+        "the stopped pin counts in its account's burn: {burn:?}"
+    );
+    let count = SelectRequest {
+        request_id: "r-count".into(),
+        count: true,
+        ..request(&handle, Some("s1"), AT)
+    };
+    assert!(matches!(
+        handle.select(count).await.unwrap().result,
+        SelectResult::Selected(_)
+    ));
+    assert_eq!(
+        handed_at(&handle, "r-turn", AT + 1_000).await,
+        Some((true, true, false)),
+        "the turn behind the count hands on the stop and no release"
+    );
+    let later = AT + 1_000 + 10 * 60_000;
+    now.store(later, Ordering::SeqCst);
+    assert_eq!(
+        handed_at(&handle, "r-later", later).await,
+        Some((true, false, false)),
+        "the turn's own refresh ended the stop"
+    );
+}
+
 /// `slowed_router`'s session takes its two turns, then the companion releases its agent, and the turn after the release
 /// waits its part of the slow-down: the routing task cleared the mark ahead of that first pass, so the second pass,
 /// which carries the hold as the relay does, finds the row unmarked.
@@ -23063,6 +23155,7 @@ mod actions {
             until: Some(AT),
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         };
         let second = SelectRequest {
             seq: 2,

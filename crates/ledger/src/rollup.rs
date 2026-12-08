@@ -47,8 +47,9 @@ pub const NO_CLASS: &str = "-";
 pub const EXPIRED_BETWEEN_TURNS: &str = "expired_between_turns";
 
 /// The reserved key of `cache_miss_reasons` that counts the requests of `EXPIRED_BETWEEN_TURNS` whose agent the
-/// keepalive still held: the pin carried no `ended` when the routing task took the request. The attention item and the
-/// keepalive overview read it through `EXPIRED_UNRELEASED`, and a group row takes it out of its reasons.
+/// keepalive still held: the pin carried neither `ended` nor the keepalive's stop when the routing task took the request.
+/// The attention item and the keepalive overview read it through `EXPIRED_UNRELEASED`, and a group row takes it out of
+/// its reasons.
 pub(crate) const EXPIRED_BETWEEN_TURNS_UNRELEASED: &str = "expired_between_turns_unreleased";
 
 /// The share of its prompt, in percent, that an attempt read from the cache to count as a hit under its reason.
@@ -665,7 +666,7 @@ phoebis_store::text_enum! {
         /// not end in `_changed`. A fold without the rule counts it under no reason and the relay's own words alone.
         ExpiryReason => "expiry_reason",
         /// An expiry between turns needs a cache marker on the body and an entry past its lifetime, and the expiries of
-        /// the agents that were not released count under `EXPIRED_BETWEEN_TURNS_UNRELEASED` too.
+        /// the agents that the keepalive still held count under `EXPIRED_BETWEEN_TURNS_UNRELEASED` too.
         ExpiryRelease => "expiry_release",
         /// A request whose serving attempt read `HIT_SHARE_PERCENT` percent or more of its prompt from the cache counts
         /// under its miss reason's `<reason>/hit` key too.
@@ -853,7 +854,10 @@ pub(crate) fn deltas_under(
     }
     if let Some(a) = last.filter(|a| counted && expired_between_turns(request, a, rules)) {
         count_one(&mut d.cache_miss_reasons, EXPIRED_BETWEEN_TURNS);
-        if rules.has(FoldRule::ExpiryRelease) && a.agent_released != Some(true) {
+        if rules.has(FoldRule::ExpiryRelease)
+            && a.agent_released != Some(true)
+            && a.keepalive_stopped != Some(true)
+        {
             count_one(&mut d.cache_miss_reasons, EXPIRED_BETWEEN_TURNS_UNRELEASED);
         }
     }

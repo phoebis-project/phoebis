@@ -430,6 +430,7 @@ async fn the_sessions_view_carries_the_companion_and_the_recipes() {
             previous_input_tokens: None,
             entry_expired: None,
             agent_released: None,
+            keepalive_stopped: None,
         },
     ));
     parts.keepalive.observe(phoebis_bus::Event::RequestComplete(
@@ -1359,6 +1360,7 @@ async fn a_sessions_summary_names_the_subagent_whose_recipe_stands_where_main_ho
                 previous_input_tokens: None,
                 entry_expired: None,
                 agent_released: None,
+                keepalive_stopped: None,
             },
         ));
         parts.keepalive.observe(phoebis_bus::Event::RequestComplete(
@@ -1494,6 +1496,7 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
             previous_input_tokens: None,
             entry_expired: None,
             agent_released: None,
+            keepalive_stopped: None,
         },
     ));
     parts.keepalive.observe(phoebis_bus::Event::RequestComplete(
@@ -1976,6 +1979,7 @@ impl<'a> Companion<'a> {
                     previous_input_tokens: None,
                     entry_expired: None,
                     agent_released: None,
+                    keepalive_stopped: None,
                 },
             ));
         self.parts
@@ -2369,6 +2373,7 @@ async fn a_session_row_groups_by_key_generation_and_a_historical_row_is_read_onl
             previous_input_tokens: None,
             entry_expired: None,
             agent_released: None,
+            keepalive_stopped: None,
         },
     ));
     parts.keepalive.observe(phoebis_bus::Event::RequestComplete(
@@ -2515,6 +2520,7 @@ async fn a_session_row_on_a_usage_based_seat_reads_its_burn_in_dollars() {
             compacted: false,
             parent_agent_id: None,
             marker: None,
+            keepalive_stopped: false,
         })
         .unwrap();
     let parts = common::admin_parts_full_on(seed.store.clone(), seed.clock_cell.clone()).await;
@@ -2571,6 +2577,7 @@ fn line_pin(session: &str, agent: &str, model: &str, key_generation: i64) -> pho
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     }
 }
 

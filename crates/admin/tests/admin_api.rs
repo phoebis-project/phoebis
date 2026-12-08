@@ -7134,6 +7134,7 @@ fn burning_opus_pin(
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     }
 }
 
@@ -8682,6 +8683,7 @@ async fn agent_turn(
             parent_agent_id: (!main).then(|| "main".into()),
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds: Vec::new(),
             dialed: false,
             held_out: false,
@@ -9955,6 +9957,7 @@ async fn every_session_row_answers_its_fork_members_and_a_forked_session_names_i
             compacted: false,
             parent_agent_id: None,
             marker: None,
+            keepalive_stopped: false,
         })
         .unwrap();
     // A live pin the ledger has never recorded a request for at all, not merely one older than the cutoff:
@@ -10001,6 +10004,7 @@ async fn every_session_row_answers_its_fork_members_and_a_forked_session_names_i
             compacted: false,
             parent_agent_id: None,
             marker: None,
+            keepalive_stopped: false,
         })
         .unwrap();
     // The router task loads its pins at spawn, so the pins above need the store written before this call.
@@ -10210,6 +10214,7 @@ async fn a_request_groups_under_its_own_session_with_that_sessions_pin() {
             compacted: false,
             parent_agent_id: None,
             marker: None,
+            keepalive_stopped: false,
         })
         .unwrap();
     let parts = common::admin_parts_full_on(seed.store.clone(), seed.clock_cell.clone()).await;

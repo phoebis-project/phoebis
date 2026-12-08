@@ -2252,6 +2252,30 @@ impl RoutingState {
             .collect()
     }
 
+    /// Sets the keepalive's stop on every pin the agent holds under the key and session, or clears it where `stopped` is
+    /// false, as `mark_agent_ended` walks them, and answers the rows that changed for the write.
+    pub(crate) fn mark_keepalive_stopped(
+        &mut self,
+        key_id: &str,
+        session_id: &str,
+        agent_id: &str,
+        stopped: bool,
+    ) -> Vec<PinRow> {
+        self.pins
+            .values_mut()
+            .filter(|pin| {
+                pin.key_id == key_id
+                    && pin.session_id == session_id
+                    && pin.agent_id == agent_id
+                    && pin.keepalive_stopped != stopped
+            })
+            .map(|pin| {
+                pin.keepalive_stopped = stopped;
+                pin.clone()
+            })
+            .collect()
+    }
+
     /// Clears the mark of the pin under the key and answers whether one stood, so the caller writes the cleared row.
     pub(crate) fn clear_ended(&mut self, key: &PinKey) -> bool {
         match self.pin_mut(key) {
@@ -5153,6 +5177,7 @@ mod tests {
             compacted: false,
             parent_agent_id: None,
             marker: None,
+            keepalive_stopped: false,
         };
         (pin, Some(burn))
     }

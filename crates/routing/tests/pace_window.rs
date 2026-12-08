@@ -107,6 +107,7 @@ fn request(s: &RegistrySnapshot, model: &str, now: i64) -> SelectRequest {
         parent_agent_id: None,
         failed_over: None,
         pin_ended: false,
+        keepalive_stopped: false,
         holds: Vec::new(),
         dialed: false,
         held_out: false,

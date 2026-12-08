@@ -1716,6 +1716,7 @@ pub async fn pin_session(h: &Harness, session: &str, agent: &str, model: &str) -
             parent_agent_id: None,
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds: Vec::new(),
             dialed: false,
             held_out: false,

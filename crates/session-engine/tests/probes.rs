@@ -2149,6 +2149,7 @@ async fn a_running_total_without_the_split_keeps_the_hour() {
             previous_input_tokens: None,
             entry_expired: None,
             agent_released: None,
+            keepalive_stopped: None,
         })
     };
     let phase = |id: &str, phase: phoebis_bus::Phase| {

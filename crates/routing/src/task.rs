@@ -944,6 +944,14 @@ pub enum Report {
         attempt: u32,
         at: i64,
     },
+    /// The keepalive stopped the agent's probes at a ceiling of its pool's policy (`stopped`), or a `horizon` hold lifted
+    /// while the entry was warm and the probes go on.
+    KeepaliveStop {
+        key_id: String,
+        session_id: String,
+        agent_id: String,
+        stopped: bool,
+    },
     /// The ledger's latest read of a pool member's spend, replacing every row it names.
     MemberSpend(Vec<MemberSpend>),
     /// The organization that an upstream answer named for the account on a leg, under the incarnation that the leg
@@ -1068,6 +1076,7 @@ impl Report {
         "credits",
         "ended",
         "head",
+        "keepalive_stop",
         "member_spend",
         "organization",
         "overage",
@@ -1091,6 +1100,7 @@ impl Report {
             Report::Credits { .. } => "credits",
             Report::Ended { .. } => "ended",
             Report::Head { .. } => "head",
+            Report::KeepaliveStop { .. } => "keepalive_stop",
             Report::MemberSpend(_) => "member_spend",
             Report::Organization { .. } => "organization",
             Report::Overage { .. } => "overage",
@@ -1223,6 +1233,7 @@ impl Report {
             | Report::Cooldown { .. }
             | Report::Ended { .. }
             | Report::Head { .. }
+            | Report::KeepaliveStop { .. }
             | Report::Organization { .. }
             | Report::PinInvalidated { .. }
             | Report::PinReleased { .. }
@@ -4041,6 +4052,11 @@ impl Task {
                 // finds the row cleared by its first pass, so the fact rides on the hold.
                 request.pin_ended = self.state.pin(&pin_key).is_some_and(|row| row.ended)
                     || request.holds.iter().any(|hold| hold.pin_ended);
+                request.keepalive_stopped = self
+                    .state
+                    .pin(&pin_key)
+                    .is_some_and(|row| row.keepalive_stopped)
+                    || request.holds.iter().any(|hold| hold.keepalive_stopped);
                 // The agent's own request is its return, cleared ahead of the round it may run so that round walks the
                 // pin. A probe replays a request and a classifier call judges a turn, the ended one among them, so
                 // neither is a return.
@@ -4833,6 +4849,17 @@ impl Task {
             } => {
                 // The companion names no model, so every pin the agent holds under the key and session ends with it.
                 let marked = self.state.mark_agent_ended(&key_id, &session_id, &agent_id);
+                self.write(marked.into_iter().map(StateWrite::UpsertPin).collect());
+            }
+            Report::KeepaliveStop {
+                key_id,
+                session_id,
+                agent_id,
+                stopped,
+            } => {
+                let marked =
+                    self.state
+                        .mark_keepalive_stopped(&key_id, &session_id, &agent_id, stopped);
                 self.write(marked.into_iter().map(StateWrite::UpsertPin).collect());
             }
             Report::MemberSpend(rows) => {
@@ -7381,6 +7408,7 @@ mod tests {
             compacted: false,
             parent_agent_id: None,
             marker: None,
+            keepalive_stopped: false,
         }
     }
 

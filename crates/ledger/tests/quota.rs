@@ -4032,6 +4032,7 @@ fn headed(
             previous_input_tokens: None,
             entry_expired: None,
             agent_released: None,
+            keepalive_stopped: None,
         }),
         Event::ResponseHead(phoebis_bus::ResponseHead {
             request_id: id.into(),

@@ -1748,6 +1748,7 @@ async fn a_request_answers_its_hold_with_its_wait_and_held_filters_the_list() {
             until: None,
             waits_for: None,
             pin_ended: false,
+            keepalive_stopped: false,
         },
     ]))
     .unwrap();

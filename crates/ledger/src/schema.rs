@@ -1,7 +1,7 @@
 //! The ledger schema at version 1: `account_rollups_hourly`, `attempts`, `bodies`, `cooldown_segments`,
 //! `cooldown_spans`, `decisions`, `events`, `extra_usage_samples`, `kept_warm_marks`, `parked_records`,
 //! `quota_samples`, `request_guardrails`, `requests`, `rollups_hourly`, `routing_conditions` and
-//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 12.
+//! `window_reconciliations`, plus `meta` for the schema marker. `MIGRATIONS` steps it to version 13.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -613,6 +613,11 @@ const STEP_12: &str = "\
          WHERE a.web_search_requests > 0); \
     DELETE FROM meta WHERE key = 'session_totals_fill'";
 
+/// Step 13 adds `attempts.keepalive_stopped`, the fact the selection hands on beside the size that the keepalive had
+/// stopped the agent's probes at a ceiling, which a re-fold of a stored request reads. Null on an attempt stored before
+/// the step, which folds as it did.
+const STEP_13: &str = "ALTER TABLE attempts ADD COLUMN keepalive_stopped INTEGER";
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or rebuild a
 /// table, so an older build refuses a newer ledger rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -630,4 +635,5 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (10, STEP_10),
     (11, STEP_11),
     (12, STEP_12),
+    (13, STEP_13),
 ];

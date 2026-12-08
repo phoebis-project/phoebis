@@ -2396,6 +2396,86 @@ async fn a_moved_threshold_bands_a_session_again_past_the_refolds_since_floor() 
     up.shutdown().await;
 }
 
+/// The count under the reserved key `expired_between_turns` and the one under the key of the agents that the keepalive
+/// still held, in the row of `model` at `band`.
+async fn expiries_in(h: &Harness, model: &str, band: &str) -> (Option<u64>, Option<u64>) {
+    let rows =
+        h.db.read(|c| read_rollups(c, 0, i64::MAX, &RollupSelect::default()))
+            .await
+            .unwrap();
+    let row = rows
+        .iter()
+        .find(|row| row.canonical_model == model && row.band == band && row.requests == 1)
+        .unwrap_or_else(|| panic!("no row of {model} at {band} holds the request: {rows:?}"));
+    (
+        row.cache_miss_reasons
+            .get(phoebis_ledger::EXPIRED_BETWEEN_TURNS)
+            .copied(),
+        row.cache_miss_reasons
+            .get("expired_between_turns_unreleased")
+            .copied(),
+    )
+}
+
+/// A marked turn on Haiku 5.5 whose selection handed on an entry past its lifetime and a stop of the keepalive, and
+/// whose answer read nothing of the previous prompt's 1,000 tokens back out of its 1,500. The first start's threshold
+/// of 1,000 files it as long, and the next start's threshold of 2,000 re-folds it from its stored attempt as standard.
+#[tokio::test]
+async fn an_expiry_behind_a_keepalive_stop_counts_under_no_held_agent_after_a_moved_threshold_too()
+{
+    let up = FakeUpstream::start(vec![]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ledger.sqlite");
+    let at = phoebis_ledger::test_tables::JANUARY_2026;
+    let model = "claude-haiku-5-5";
+    let h = started_under(&up, &path, haiku_over(1_000), at).await;
+    let BusEvent::RequestObserved(mut observed) = observed_event("stopped") else {
+        unreachable!()
+    };
+    observed.model = model.into();
+    observed.canonical_model = model.into();
+    observed.wire_model = model.into();
+    observed.cache_marker = true;
+    observed.received_at = at;
+    h.bus.publish(BusEvent::RequestObserved(observed));
+    let BusEvent::AccountSelected(mut selected) = selected_event("stopped", 1, "a", at) else {
+        unreachable!()
+    };
+    selected.previous_input_tokens = Some(1_000);
+    selected.entry_expired = Some(true);
+    selected.agent_released = Some(false);
+    selected.keepalive_stopped = Some(true);
+    h.bus.publish(BusEvent::AccountSelected(selected));
+    let BusEvent::RequestComplete(mut complete) =
+        answered_event("stopped", 200, ResponseFacts::default())
+    else {
+        unreachable!()
+    };
+    complete.usage = Some(Usage {
+        input_tokens: Some(1_500),
+        output_tokens: Some(1),
+        cache_read_tokens: Some(0),
+        ..Usage::default()
+    });
+    complete.finished_at = at + 1_000;
+    h.bus.publish(BusEvent::RequestComplete(complete));
+    ledgered(&h, "stopped").await;
+    assert_eq!(
+        expiries_in(&h, model, "long").await,
+        (Some(1), None),
+        "the landing counts the expiry and leaves it out of the held agents' count"
+    );
+    h.ledger.clone().shutdown().await.unwrap();
+    drop(h);
+    let h = started_under(&up, &path, haiku_over(2_000), at + 86_400_000).await;
+    assert_eq!(
+        expiries_in(&h, model, "standard").await,
+        (Some(1), None),
+        "the re-fold reads the stop off the stored attempt"
+    );
+    up.shutdown().await;
+}
+
 /// The retention purge cuts a session's sums at the requests' cutoff: one request in an hour before the cutoff's and
 /// two in the hour the cutoff splits, ten minutes either side of it. The pass leaves the request after the cutoff
 /// counted alone, and the agent's first request reads its receipt. Session `t` holds a refused request in an hour
@@ -5089,6 +5169,7 @@ fn selected_event(id: &str, attempt: u8, account: &str, at: i64) -> BusEvent {
         previous_input_tokens: None,
         entry_expired: None,
         agent_released: None,
+        keepalive_stopped: None,
     })
 }
 
@@ -5483,6 +5564,7 @@ async fn selected(h: &Harness, ask: Ask<'_>) -> DecisionRow {
             holds: Vec::new(),
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             dialed: false,
             held_out: false,
             lane: phoebis_routing::lane_key(model, "standard", "none", "-"),

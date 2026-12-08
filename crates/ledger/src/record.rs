@@ -266,6 +266,9 @@ pub struct AttemptRecord {
     /// Whether the pin carried `ended` when the routing task took the request, as the selection handed it on beside the
     /// size. `None` where it handed no size on and for an attempt from before the column.
     pub agent_released: Option<bool>,
+    /// Whether the pin carried the keepalive's stop when the routing task took the request, as the selection handed it
+    /// on beside the size. `None` where it handed no size on and for an attempt from before the column.
+    pub keepalive_stopped: Option<bool>,
     /// The advisor's turns of the attempt's answer, in their order in the answer's list. Empty for an answer with none
     /// and for an attempt that landed before the ledger kept them.
     pub iterations: Vec<IterationRecord>,

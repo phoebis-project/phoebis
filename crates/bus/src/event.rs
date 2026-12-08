@@ -474,6 +474,9 @@ pub struct AccountSelected {
     pub entry_expired: Option<bool>,
     /// Whether the pin carried `ended` when the routing task took the request (`PreviousRow::agent_released`).
     pub agent_released: Option<bool>,
+    /// Whether the pin carried the keepalive's stop when the routing task took the request
+    /// (`PreviousRow::keepalive_stopped`).
+    pub keepalive_stopped: Option<bool>,
 }
 
 #[derive(Clone, Debug)]

@@ -922,7 +922,7 @@ static INSERT_REQUEST: LazyLock<String> = LazyLock::new(|| {
 /// `ATTEMPT_SELECT` `concat!` one list.
 macro_rules! attempt_columns {
     () => {
-        "request_id, attempt, account_id, account_kind, pin_epoch, started_at, finished_at, ttfb_ms, ttfc_ms, upstream_status, upstream_request_id, outcome, cooldown_scope, cooldown_until, input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, service_tier, cache_miss_reason, client_drift, ratelimit_5h_utilization, ratelimit_5h_reset, ratelimit_7d_utilization, ratelimit_7d_reset, ratelimit_7d_oi_utilization, ratelimit_7d_oi_reset, overage_in_use, overage_utilization, thinking_tokens, web_search_requests, web_fetch_requests, stop_reason, stop_sequence, served_model, speed, inference_geo, cleared_input_tokens, refusal_category, refusal_recommended_model, selection, upstream_message_id, written_at, tier, usage_based, issued_digest, input_transformations, previous_input_tokens, entry_expired, agent_released"
+        "request_id, attempt, account_id, account_kind, pin_epoch, started_at, finished_at, ttfb_ms, ttfc_ms, upstream_status, upstream_request_id, outcome, cooldown_scope, cooldown_until, input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, service_tier, cache_miss_reason, client_drift, ratelimit_5h_utilization, ratelimit_5h_reset, ratelimit_7d_utilization, ratelimit_7d_reset, ratelimit_7d_oi_utilization, ratelimit_7d_oi_reset, overage_in_use, overage_utilization, thinking_tokens, web_search_requests, web_fetch_requests, stop_reason, stop_sequence, served_model, speed, inference_geo, cleared_input_tokens, refusal_category, refusal_recommended_model, selection, upstream_message_id, written_at, tier, usage_based, issued_digest, input_transformations, previous_input_tokens, entry_expired, agent_released, keepalive_stopped"
     };
 }
 
@@ -1036,7 +1036,7 @@ pub(crate) fn insert_request_in(
         tx.prepare_cached(concat!(
             "INSERT INTO attempts (",
             attempt_columns!(),
-            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51)"
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52)"
         ))?
         .execute(params![
             a.request_id, a.attempt, a.account_id, a.account_kind, a.pin_epoch.map(|n| n as i64), a.started_at, a.finished_at,
@@ -1050,7 +1050,7 @@ pub(crate) fn insert_request_in(
             a.cleared_input_tokens.map(|n| n as i64), a.refusal_category, a.refusal_recommended_model, a.selection,
             a.upstream_message_id, a.written_at, a.tier, a.usage_based, a.issued_digest,
             a.input_transformations.as_ref().map(crate::rollup::map_json), a.previous_input_tokens.map(|n| n as i64),
-            a.entry_expired, a.agent_released,
+            a.entry_expired, a.agent_released, a.keepalive_stopped,
         ])?;
     }
     // A first landing finds no advisor turn to clear, so it pays no statement. The replaced attempts that `previous`
@@ -1517,6 +1517,7 @@ pub(crate) fn row_to_attempt(r: &rusqlite::Row<'_>) -> rusqlite::Result<AttemptR
         previous_input_tokens: opt_u64(r, 48)?,
         entry_expired: r.get(49)?,
         agent_released: r.get(50)?,
+        keepalive_stopped: r.get(51)?,
         // The rows of `attempt_iterations`, which `with_attempts` fills beside the attempts.
         iterations: Vec::new(),
     })
@@ -1927,6 +1928,7 @@ mod tests {
             previous_input_tokens: None,
             entry_expired: Some(true),
             agent_released: Some(false),
+            keepalive_stopped: Some(false),
             iterations: Vec::new(),
         }
     }

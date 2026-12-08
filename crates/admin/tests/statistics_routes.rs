@@ -383,6 +383,7 @@ async fn settings_and_system_show_effective_values_ledger_health_and_gaps_withou
             "credits",
             "ended",
             "head",
+            "keepalive_stop",
             "member_spend",
             "organization",
             "overage",
@@ -1579,6 +1580,7 @@ async fn a_pin_the_ledger_has_no_row_for_reads_a_zero_request_count() {
                 compacted: false,
                 parent_agent_id: None,
                 marker: None,
+                keepalive_stopped: false,
             })
             .unwrap();
     }
@@ -1688,6 +1690,7 @@ async fn the_sessions_route_prices_from_the_snapshots_tier_so_a_failed_store_tie
             compacted: false,
             parent_agent_id: None,
             marker: None,
+            keepalive_stopped: false,
         })
         .unwrap();
     let parts = common::admin_parts_full_on(store, clock_cell).await;
@@ -1893,6 +1896,7 @@ async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_age
                 compacted: false,
                 parent_agent_id: None,
                 marker: None,
+                keepalive_stopped: false,
             })
             .unwrap();
     }
@@ -6607,6 +6611,7 @@ fn select_request(
         parent_agent_id: None,
         failed_over: None,
         pin_ended: false,
+        keepalive_stopped: false,
         holds: Vec::new(),
         dialed: false,
         held_out: false,
@@ -7169,6 +7174,7 @@ async fn the_sessions_route_and_a_decision_record_name_why_the_pin_was_stamped()
         compacted: false,
         parent_agent_id: None,
         marker: None,
+        keepalive_stopped: false,
     };
     seed.store.upsert_pin(&stamped).unwrap();
     // A round marked the second session's pin on the subscription account it still stands on, and no move stamped it.
@@ -7403,6 +7409,7 @@ async fn select_s1(
             parent_agent_id: None,
             failed_over: None,
             pin_ended: false,
+            keepalive_stopped: false,
             holds,
             dialed: false,
             held_out: false,
