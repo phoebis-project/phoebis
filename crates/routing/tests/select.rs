@@ -28800,8 +28800,8 @@ fn a_marked_pin_whose_pool_turned_the_shedding_off_is_written_with_no_mark() {
     }]);
     reading(&mut st, "a", 0.80, 2 * HOUR, T);
     reading(&mut st, "b", 0.1, 2 * HOUR, T);
-    // Each selection of the pin on this pool releases the mark, so the cycle and the stamp come from the state's own
-    // writes and no turn of the pin runs ahead of the held one.
+    // Each selection of the pin on this pool releases the mark, so `fold_pace` and `write_slow_down` seed the cycle and
+    // the stamp, and no turn of the pin runs ahead of the held one.
     st.fold_pace(&pin_key("s1"), T, AVERAGE_MS);
     st.fold_pace(&pin_key("s1"), T + 10 * SECOND, AVERAGE_MS);
     let stamp = T + 20 * SECOND - AVERAGE_MS;
