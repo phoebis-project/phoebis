@@ -126,8 +126,9 @@ pub enum Framing {
     UntilClose,
 }
 
-/// How the body of `head` is framed. An answer with no chunked coding whose `content-length` lines disagree, or hold
-/// a value that is no number, frames no body that a reader could trust and answers `TransportError::Response`.
+/// How the body of `head` is framed. An answer that is no 204 or 304 and has no chunked coding, and whose
+/// `content-length` lines disagree or hold a value that is no number, frames no body that a reader could trust and
+/// answers `TransportError::Response`.
 pub fn framing(head: &ResponseHead) -> Result<Framing, TransportError> {
     // 204 and 304 never carry a body, regardless of any Content-Length or Transfer-Encoding claimed; otherwise the
     // body reader would wait on bytes the peer is never going to send.
@@ -159,9 +160,10 @@ pub fn framing(head: &ResponseHead) -> Result<Framing, TransportError> {
 /// Whether the connection can carry a further request: the answer is framed, its `content-length` lines name one
 /// number, and no `connection` line holds the token `close`.
 pub fn keep_alive(head: &ResponseHead, framing: &Framing) -> bool {
-    // `framing` refuses length lines that do not name one number, except beside a chunked coding, which frames the body
-    // whatever the lines say. For such a chunked answer this check still decides: a peer whose length lines disagree
-    // can end its message elsewhere than its chunks do, so the bytes behind the body need not open the next answer.
+    // `framing` refuses length lines that do not name one number, except for a 204, a 304 or a chunked coding, which it
+    // frames whatever the lines say. For those answers this check still decides: a peer whose length lines disagree can
+    // end its message elsewhere than the framing ends the body, so the bytes behind the body need not open the next
+    // answer.
     let mut lengths = head
         .all("content-length")
         .map(|v| v.trim().parse::<u64>().ok());

@@ -36,8 +36,8 @@ pub enum StreamFailure {
     #[error("no answer head in time")]
     Stalled,
     /// Bytes arrived that yield no answer head that can be read: a head that does not parse or passes the reader's size
-    /// bound, more interim heads than the reader allows, or a head with no chunked coding whose `content-length` lines
-    /// disagree or hold a value that is no number.
+    /// bound, more interim heads than the reader allows, or a head that is no 204 or 304 and has no chunked coding, and
+    /// whose `content-length` lines disagree or hold a value that is no number.
     #[error("unreadable answer head: {0}")]
     Undecodable(String),
     /// No address, no connection or no handshake in time, or a write that failed before the request's last byte,
