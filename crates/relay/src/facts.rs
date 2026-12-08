@@ -125,7 +125,7 @@ pub(crate) fn element_count(body: &[u8], limit: usize) -> usize {
 
 /// The first key under which serde_json's `raw_value` reads an object as the JSON of its string value. serde_json
 /// keeps its own constant private.
-const RESERVED_FIRST_KEY: &str = "$serde_json::private::RawValue";
+pub(crate) const RESERVED_FIRST_KEY: &str = "$serde_json::private::RawValue";
 
 /// Whether some object of `raw` holds the reserved key first. A walk that cannot finish and found none answers
 /// false, since each parse behind it stops at or ahead of the same byte.

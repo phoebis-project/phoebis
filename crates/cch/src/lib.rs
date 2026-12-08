@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 
 use xxhash_rust::xxh64::xxh64;
 
@@ -1062,8 +1063,9 @@ pub fn decode_token_prefix(body: &[u8], start: usize, raw_end: usize) -> Option<
 fn lone_surrogates_mapped(body: &[u8]) -> Option<Vec<u8>> {
     let mut s = Scanner::new(body);
     let mut lone = Vec::new();
-    each_string_token(&mut s, &mut |start, end| {
-        lone_surrogate_escapes(&body[start..end], start, &mut lone)
+    let _ = each_string_token(&mut s, &mut |start, end, _| {
+        lone_surrogate_escapes(&body[start..end], start, &mut lone);
+        ControlFlow::Continue(())
     })
     .ok()?;
     s.ws();
@@ -1077,79 +1079,36 @@ fn lone_surrogates_mapped(body: &[u8]) -> Option<Vec<u8>> {
     Some(copy)
 }
 
-/// Hands `visit` the span of every string token of the value at `s`, keys included, walking containers as
-/// `Scanner::value` walks them and under the same depth bound.
+/// Hands `visit` the span of every string token of the value at `s`, keys included, with whether the token is its
+/// object's first key, walking containers as `Scanner::value` walks them and under the same depth bound. The walk stops
+/// at the first token that `visit` breaks at, answers the break and reads nothing behind it.
 fn each_string_token(
     s: &mut Scanner<'_>,
-    visit: &mut impl FnMut(usize, usize),
-) -> Result<(), CchError> {
+    visit: &mut impl FnMut(usize, usize, bool) -> ControlFlow<()>,
+) -> Result<ControlFlow<()>, CchError> {
     s.ws();
     let close = match s.body.get(s.pos) {
         Some(b'"') => {
             let (start, end) = s.string()?;
-            visit(start, end);
-            return Ok(());
+            return Ok(visit(start, end, false));
         }
         Some(b'{') => b'}',
         Some(b'[') => b']',
-        _ => return s.value(false),
-    };
-    s.inside(|s| {
-        s.pos += 1;
-        s.ws();
-        if !s.eat(close) {
-            loop {
-                if close == b'}' {
-                    s.ws();
-                    let (start, end) = s.string()?;
-                    visit(start, end);
-                    s.ws();
-                    if !s.eat(b':') {
-                        return Err(CchError::Json(s.pos));
-                    }
-                }
-                each_string_token(s, visit)?;
-                s.ws();
-                if s.eat(b',') {
-                    continue;
-                }
-                if !s.eat(close) {
-                    return Err(CchError::Json(s.pos));
-                }
-                break;
-            }
-        }
-        Ok(())
-    })
-}
-
-/// Whether some object of the value that `body` holds, at any depth, has `key` as its first key once that key's
-/// escapes are decoded. The walk answers at the first such object in byte order and reads nothing behind it.
-pub fn opens_an_object_with_key(body: &[u8], key: &str) -> Result<bool, CchError> {
-    opens_with_key(&mut Scanner::new(body), key)
-}
-
-/// `opens_an_object_with_key` for the value at `s`, walking containers as `each_string_token` walks them.
-fn opens_with_key(s: &mut Scanner<'_>, key: &str) -> Result<bool, CchError> {
-    s.ws();
-    let close = match s.body.get(s.pos) {
-        Some(b'{') => b'}',
-        Some(b'[') => b']',
-        _ => return s.value(false).map(|()| false),
+        _ => return s.value(false).map(|()| ControlFlow::Continue(())),
     };
     s.inside(|s| {
         s.pos += 1;
         s.ws();
         if s.eat(close) {
-            return Ok(false);
+            return Ok(ControlFlow::Continue(()));
         }
         let mut first = true;
         loop {
             if close == b'}' {
                 s.ws();
                 let (start, end) = s.string()?;
-                if first && decoded_key(s.body, start, end).as_deref() == Some(key) {
-                    return Ok(true);
+                if visit(start, end, first).is_break() {
+                    return Ok(ControlFlow::Break(()));
                 }
                 first = false;
                 s.ws();
@@ -1157,8 +1116,8 @@ fn opens_with_key(s: &mut Scanner<'_>, key: &str) -> Result<bool, CchError> {
                     return Err(CchError::Json(s.pos));
                 }
             }
-            if opens_with_key(s, key)? {
-                return Ok(true);
+            if each_string_token(s, visit)?.is_break() {
+                return Ok(ControlFlow::Break(()));
             }
             s.ws();
             if s.eat(b',') {
@@ -1167,9 +1126,22 @@ fn opens_with_key(s: &mut Scanner<'_>, key: &str) -> Result<bool, CchError> {
             if !s.eat(close) {
                 return Err(CchError::Json(s.pos));
             }
-            return Ok(false);
+            return Ok(ControlFlow::Continue(()));
         }
     })
+}
+
+/// Whether some object of the value that `body` holds, at any depth, has `key` as its first key once that key's
+/// escapes are decoded. The walk answers at the first such object in byte order and reads nothing behind it.
+pub fn opens_an_object_with_key(body: &[u8], key: &str) -> Result<bool, CchError> {
+    each_string_token(&mut Scanner::new(body), &mut |start, end, first| {
+        if first && decoded_key(body, start, end).as_deref() == Some(key) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })
+    .map(|flow| flow.is_break())
 }
 
 /// Pushes the offset, `offset` plus its place in `token`, of each `\u` escape in the string token that names a

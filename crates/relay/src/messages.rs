@@ -3211,7 +3211,6 @@ impl Relay {
         let head_at = (self.clock)();
         let reading = HeadReading::parse(&head);
         let observed_at = reading.date.unwrap_or(head_at);
-        let framing = framing(&head);
         let mut outcome = ctx.outcome(head.status);
         outcome.head_at = Some(head_at);
         outcome.upstream_request_id = head.get("request-id").map(str::to_string);
@@ -3229,7 +3228,7 @@ impl Relay {
         .await;
         self.report_organization(ctx.account, &head).await;
         // An answer that frames no body pools nothing: the return drops its connection with the unread bytes.
-        let framing = match framing {
+        let framing = match framing(&head) {
             Ok(framing) => framing,
             Err(error) => {
                 tracing::warn!(account = %ctx.account.id, %error, "the answer's length lines frame no body");

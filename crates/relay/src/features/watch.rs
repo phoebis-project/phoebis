@@ -6,12 +6,12 @@ use std::io::{self, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use axum::http::{header, HeaderMap};
-use phoebis_profile::SocketRow;
+use phoebis_profile::{SocketRow, ARTIFACTS_MCP};
 use phoebis_transport::decode::{decoder_into, encoding, SinkDecoder};
 use phoebis_transport::response::ResponseHead;
 
-use super::plain_path;
 use super::socket::Admitted;
+use super::{one_line, plain_path, url_safe};
 use crate::ratelimit::rfc3339_millis;
 
 /// The code a socket's `401` carries in its DEBUG line and its published end. No `Failure` holds it.
@@ -38,9 +38,6 @@ const LIFE_MAX_MS: i64 = 900_000;
 const SYNC_TOKEN: &[u8] = b"\"syncToken\"";
 const EXPIRES_AT: &[u8] = b"\"expiresAt\"";
 const UPLOAD_TOKEN: &[u8] = b"\"X-Upload-Token\"";
-
-/// The plain path of the keyed call whose answer grants uploads.
-const GRANT_PATH: &[u8] = b"/api/artifacts/mcp";
 
 /// The SHA-256 of a token, under which the map stores it, so the router's memory holds no token.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -323,27 +320,17 @@ fn offered(headers: &HeaderMap) -> Option<&str> {
     found
 }
 
-/// The request's one `x-upload-token` line, of 1 to `TOKEN_MAX` bytes. The router forwards each line as sent, so a
-/// second line admits nothing it did not check.
+/// The request's one `x-upload-token` line. The router forwards each line as sent, so a second line admits nothing it
+/// did not check.
 fn upload_token(headers: &HeaderMap) -> Option<&str> {
-    let mut lines = headers.get_all("x-upload-token").iter();
-    let (Some(line), None) = (lines.next(), lines.next()) else {
-        return None;
-    };
-    let token = line.to_str().ok()?;
-    (1..=TOKEN_MAX).contains(&token.len()).then_some(token)
+    one_line(headers, "x-upload-token")
 }
 
 /// The client's shape of a token: six dot-joined parts over `[A-Za-z0-9_-]`, at most 1,024 characters.
 fn token_shaped(value: &str) -> bool {
     (1..=TOKEN_MAX).contains(&value.len())
         && value.split('.').count() == 6
-        && value.split('.').all(|part| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-        })
+        && value.split('.').all(url_safe)
 }
 
 /// A page token's end, on the relay's clock: the token's part 5 as Unix seconds, under the rules of `held_end`.
@@ -435,13 +422,17 @@ impl Write for Scan {
         let cut = names.iter().map(|name| name.len() - 1).max().unwrap_or(0);
         let mut from = self.searched;
         let resume = loop {
-            let next = (from..self.window.len()).find_map(|at| {
-                let rest = &self.window[at..];
-                names
-                    .iter()
-                    .find(|name| rest.starts_with(name))
-                    .map(|name| (at, *name))
-            });
+            let next = self.window[from..]
+                .iter()
+                .enumerate()
+                .filter(|&(_, &byte)| byte == b'"')
+                .find_map(|(offset, _)| {
+                    let at = from + offset;
+                    names
+                        .iter()
+                        .find(|name| self.window[at..].starts_with(name))
+                        .map(|name| (at, *name))
+                });
             let Some((at, name)) = next else {
                 break from.max(self.window.len().saturating_sub(cut));
             };
@@ -506,7 +497,6 @@ pub(crate) struct Tee {
     path: String,
     /// The end that a grant's last `expiresAt` named and that no token took yet.
     pending_end: Option<i64>,
-    read: Read,
 }
 
 impl Tee {
@@ -538,7 +528,7 @@ impl Tee {
         };
         let read = match method {
             "GET" if page() => Read::Page,
-            "POST" if plain == GRANT_PATH => Read::Grant,
+            "POST" if plain == ARTIFACTS_MCP.as_bytes() => Read::Grant,
             _ => return None,
         };
         let Ok(coding) = encoding(head) else {
@@ -553,7 +543,6 @@ impl Tee {
             now,
             path: path.to_owned(),
             pending_end: None,
-            read,
         })
     }
 
@@ -572,7 +561,7 @@ impl Tee {
             self.decoder = None;
             return;
         }
-        if self.read == Read::Grant {
+        if decoder.sink().read == Read::Grant {
             let hits = std::mem::take(&mut decoder.sink().hits);
             self.grant(hits);
         }
@@ -584,6 +573,7 @@ impl Tee {
         let Some(mut decoder) = self.decoder.take() else {
             return;
         };
+        let read = decoder.sink().read;
         let hits = if decoder.sink().ended() {
             std::mem::take(&mut decoder.sink().hits)
         } else {
@@ -595,7 +585,7 @@ impl Tee {
                 }
             }
         };
-        match self.read {
+        match read {
             Read::Grant => self.grant(hits),
             Read::Page => {
                 if let Some((_, token)) = hits.into_iter().next() {

@@ -14,7 +14,7 @@ const REFUSAL_CODES: &[&str] = &[
     "auth_missing",
     "auth_unknown",
     phoebis_relay::BODY_OVER_BUDGET,
-    "body_reserved_key",
+    phoebis_relay::BODY_RESERVED_KEY,
     "body_shape",
     "client_contract",
     "client_drift",

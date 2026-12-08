@@ -111,15 +111,12 @@ if [[ ! -x "$PHOEBIS_BIN" ]]; then
   exit 1
 fi
 
-# The state root, the namespace and the output's refusal alone: the rest of lib.sh serves the native captures, and this
-# script keeps its own.
+# The state root with the client's working directory, the namespace and the output's refusal alone: the rest of lib.sh
+# serves the native captures, and this script keeps its own.
 PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 source "$CAPTURE_DIR/lib.sh"
 refuse_output_under_state_root capture-through-router.sh "$OUT"
 enter_capture_namespace capture-through-router.sh "$SELF" "$@"
 
-# lib.sh's STATE is the fixed /tmp/cc-capture: the system prompt embeds the paths of the working and config
-# directories, and the committed fixtures were captured under that root.
-CLIENT_CWD="$STATE/cwd"
 TLS_PORT=48444
 ROUTER_BASE="http://127.0.0.1:48317"
 CLEAN_DURATION=400

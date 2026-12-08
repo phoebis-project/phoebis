@@ -147,6 +147,9 @@ pub struct Profile {
     pub tls: TlsProfiles,
 }
 
+/// The path of the artifacts MCP server, which the artifacts row matches whole and whose keyed `POST` grants uploads.
+pub const ARTIFACTS_MCP: &str = "/api/artifacts/mcp";
+
 /// The client's event report, which the artifacts row leaves out and a routine refusal names as that exception.
 const FRAME_TRACK: &str = "/api/frame/track";
 
@@ -202,7 +205,7 @@ static PROFILE_2_1_310: Profile = Profile {
                 except: &[],
                 host: "api.anthropic.com",
                 methods: &["DELETE", "GET", "POST"],
-                path: PathRule::Whole("/api/artifacts/mcp"),
+                path: PathRule::Whole(ARTIFACTS_MCP),
                 plane: Plane::Inference,
             },
             FeatureRow {

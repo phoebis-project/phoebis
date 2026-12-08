@@ -224,7 +224,7 @@ pub(crate) async fn open(
     let (Some(slot), Some(client)) = (slot, parts.extensions.remove::<OnUpgrade>()) else {
         // Each connection of the feature listener carries both, so this names a request that reached the handler
         // some other way, and nothing goes upstream for it.
-        let answer = unreachable(&call, &key.label, "unupgradable");
+        let answer = unreachable(&call, &key.label, "unupgradable", None);
         ending.unanswered();
         return Ok(answer);
     };
@@ -275,19 +275,25 @@ pub(crate) async fn open(
         }
         Err(failure) => {
             ending.unanswered();
-            Ok(unreachable(&call, &key.label, case_of(&failure)))
+            Ok(unreachable(&call, &key.label, case_of(&failure), None))
         }
     }
 }
 
-/// The `502` of a socket request that failed ahead of the upstream's answer, behind its DEBUG line.
-fn unreachable(call: &Call, key: &str, case: &'static str) -> Response {
+/// The `502` of a feature call that failed ahead of the upstream's answer, behind its DEBUG line.
+pub(super) fn unreachable(
+    call: &Call,
+    key: &str,
+    case: &'static str,
+    detail: Option<&str>,
+) -> Response {
     tracing::debug!(
         outcome = "failed",
         method = %call.method,
         path = call.path.as_str(),
         key = %key,
         case,
+        detail,
         "a feature call failed ahead of the upstream's answer"
     );
     UPSTREAM_UNREACHABLE.response(&call.id)

@@ -140,21 +140,24 @@ pub fn framing(head: &ResponseHead) -> Result<Framing, TransportError> {
     }) {
         return Ok(Framing::Chunked);
     }
+    let length = declared_length(head).map_err(|why| TransportError::Response(why.into()))?;
+    Ok(length.map_or(Framing::UntilClose, Framing::ContentLength))
+}
+
+/// The one number that the `content-length` lines of `head` name, `None` where it holds no such line, and the cause
+/// where a line is no number or two lines disagree.
+fn declared_length(head: &ResponseHead) -> Result<Option<u64>, &'static str> {
     let mut length = None;
     for value in head.all("content-length") {
         let Ok(parsed) = value.trim().parse::<u64>() else {
-            return Err(TransportError::Response(
-                "a content-length line is no number".into(),
-            ));
+            return Err("a content-length line is no number");
         };
         if length.is_some_and(|first| first != parsed) {
-            return Err(TransportError::Response(
-                "the content-length lines disagree".into(),
-            ));
+            return Err("the content-length lines disagree");
         }
         length = Some(parsed);
     }
-    Ok(length.map_or(Framing::UntilClose, Framing::ContentLength))
+    Ok(length)
 }
 
 /// Whether the connection can carry a further request: the answer is framed, its `content-length` lines name one
@@ -164,15 +167,8 @@ pub fn keep_alive(head: &ResponseHead, framing: &Framing) -> bool {
     // frames whatever the lines say. For those answers this check still decides: a peer whose length lines disagree can
     // end its message elsewhere than the framing ends the body, so the bytes behind the body need not open the next
     // answer.
-    let mut lengths = head
-        .all("content-length")
-        .map(|v| v.trim().parse::<u64>().ok());
-    let one_length = match lengths.next() {
-        None => true,
-        Some(first) => first.is_some() && lengths.all(|length| length == first),
-    };
     !matches!(framing, Framing::UntilClose)
-        && one_length
+        && declared_length(head).is_ok()
         && !lists(&head.headers, "connection", |t| {
             t.eq_ignore_ascii_case("close")
         })

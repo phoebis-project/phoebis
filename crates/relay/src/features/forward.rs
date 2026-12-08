@@ -125,10 +125,7 @@ pub(crate) async fn forward(
                 key,
                 (listener.relay.clock)(),
             );
-            held.streamed(ending, tee).map_err(|(mut ending, error)| {
-                ending.unanswered();
-                Unanswered::Failed("undecodable", Some(error.to_string()))
-            })
+            held.streamed(ending, tee)
         }
         Err(unanswered) => {
             if let Unanswered::Failed(..) = unanswered {
@@ -179,21 +176,15 @@ async fn answer_of(
             &Obstacle::Unready,
         )));
     }
-    let target = target_of(parts);
-    let length = body.as_ref().map(Bytes::len);
-    let body = body.unwrap_or_default();
-    let request = |bearer: &Secret| RawRequest {
-        method,
-        target: target.clone(),
-        headers: feature_headers(
-            &parts.headers,
-            parts.extensions.get::<OriginalHead>(),
+    let request = |bearer: &Secret| {
+        feature_request(
+            method,
+            parts,
             Some(bearer),
             row.host,
             Hop::from(row.plane),
-            length,
-        ),
-        body: body.clone(),
+            body.clone(),
+        )
     };
     ending.arm();
     let first = send(
@@ -256,19 +247,7 @@ pub(crate) async fn upload(
     mut ending: Ending,
 ) -> Result<Response, Unanswered> {
     let Listener { control, relay, .. } = listener;
-    let request = RawRequest {
-        method: "PUT",
-        target: target_of(parts),
-        headers: feature_headers(
-            &parts.headers,
-            parts.extensions.get::<OriginalHead>(),
-            None,
-            row.host,
-            Hop::from(row.plane),
-            body.as_ref().map(Bytes::len),
-        ),
-        body: body.unwrap_or_default(),
-    };
+    let request = feature_request("PUT", parts, None, row.host, Hop::from(row.plane), body);
     ending.arm();
     let held = match send(relay, control, row.plane, account, row.host, request).await {
         Ok(held) => held,
@@ -277,10 +256,7 @@ pub(crate) async fn upload(
             return Err(unanswered);
         }
     };
-    held.streamed(ending, None).map_err(|(mut ending, error)| {
-        ending.unanswered();
-        Unanswered::Failed("undecodable", Some(error.to_string()))
-    })
+    held.streamed(ending, None)
 }
 
 /// Sends a call the listener serves without a key on the control plane, with no credential line, and outside the
@@ -323,22 +299,35 @@ pub(crate) async fn keyless(
 pub(super) fn bodiless(method: &'static str, parts: &Parts, host: &str, hop: Hop) -> RawRequest {
     // The shape admits an empty body alone, and a head that framed it by its length keeps that line, as a keyed
     // forward writes it.
-    let length = parts
+    let body = parts
         .headers
         .contains_key(header::CONTENT_LENGTH)
-        .then_some(0);
+        .then(Bytes::new);
+    feature_request(method, parts, None, host, hop, body)
+}
+
+/// The request of a feature call toward `host` over `hop`: the caller's head with `bearer` in the caller's slot where
+/// one is given, and `body`, whose length line it keeps. A `None` body leaves with no length line.
+fn feature_request(
+    method: &'static str,
+    parts: &Parts,
+    bearer: Option<&Secret>,
+    host: &str,
+    hop: Hop,
+    body: Option<Bytes>,
+) -> RawRequest {
     RawRequest {
         method,
         target: target_of(parts),
         headers: feature_headers(
             &parts.headers,
             parts.extensions.get::<OriginalHead>(),
-            None,
+            bearer,
             host,
             hop,
-            length,
+            body.as_ref().map(Bytes::len),
         ),
-        body: Bytes::new(),
+        body: body.unwrap_or_default(),
     }
 }
 
@@ -372,16 +361,9 @@ impl Held {
 
     /// The answer handed back under `ending` and through `tee`, whichever plane it came on. A pooled connection goes
     /// back to the pool where the body ended with no byte behind it and the head lets it be kept. A pooled head whose
-    /// length lines frame no body hands `ending` back with the error and drops its connection. The control client
-    /// refused such a head ahead of its answer.
-    // The error goes once per call to `forward` or `upload`, each of which moves the guard on to publish the end, so
-    // boxing it would buy an allocation and nothing else.
-    #[allow(clippy::result_large_err)]
-    fn streamed(
-        self,
-        ending: Ending,
-        tee: Option<Tee>,
-    ) -> Result<Response, (Ending, TransportError)> {
+    /// length lines frame no body ends `ending` as unanswered, answers `Unanswered::Failed` and drops its connection.
+    /// The control client refused such a head ahead of its answer.
+    fn streamed(self, mut ending: Ending, tee: Option<Tee>) -> Result<Response, Unanswered> {
         let (head, body, kept) = match self {
             Held::Control(ControlAnswer { head, body }) => (head, body, None),
             Held::Pooled(
@@ -395,7 +377,10 @@ impl Held {
             ) => {
                 let framing = match framing(&head) {
                     Ok(framing) => framing,
-                    Err(error) => return Err((ending, error)),
+                    Err(error) => {
+                        ending.unanswered();
+                        return Err(Unanswered::Failed("undecodable", Some(error.to_string())));
+                    }
                 };
                 let kept = keep_alive(&head, &framing).then_some(checkin);
                 (head, BodyReader::new(conn, leftover, framing), kept)

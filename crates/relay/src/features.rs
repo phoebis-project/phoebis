@@ -34,7 +34,7 @@ use self::cap::DomainCheckCap;
 use self::forward::{forward, keyless, read_body, upload, Call, Ending, Unanswered};
 use self::refresh_hold::Holds;
 pub(crate) use self::socket::Handover;
-use self::socket::{held, open, row_of, Admitted, Full, Sockets, Unheld};
+use self::socket::{held, open, row_of, unreachable, Admitted, Full, Sockets, Unheld};
 use self::watch::{Entry, TokenMap, SOCKET_TOKEN_UNKNOWN, UPLOAD_TOKEN_UNKNOWN};
 
 /// The longest value of the domain check's one query parameter.
@@ -210,18 +210,7 @@ async fn feature_call(State(listener): State<Listener>, request: Request) -> Res
 async fn unforwarded(relay: &Relay, call: Call, unanswered: Unanswered, key: &str) -> Response {
     match unanswered {
         Unanswered::Refused(failure) => refusal(relay, call, &failure, key).await,
-        Unanswered::Failed(case, detail) => {
-            tracing::debug!(
-                outcome = "failed",
-                method = %call.method,
-                path = call.path.as_str(),
-                key = %key,
-                case,
-                detail = detail.as_deref(),
-                "a feature call failed ahead of the upstream's answer"
-            );
-            UPSTREAM_UNREACHABLE.response(&call.id)
-        }
+        Unanswered::Failed(case, detail) => unreachable(&call, key, case, detail.as_deref()),
     }
 }
 
@@ -539,30 +528,38 @@ fn upload_row(
         return None;
     }
     let host = host?;
-    table.uploads.iter().find(|row| {
-        row.host == host
-            && path.strip_prefix(row.prefix).is_some_and(|id| {
-                !id.is_empty()
-                    && id
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-            })
-    })
+    table
+        .uploads
+        .iter()
+        .find(|row| row.host == host && path.strip_prefix(row.prefix).is_some_and(url_safe))
+}
+
+/// Whether `value` holds at least one byte and `[A-Za-z0-9_-]` alone.
+fn url_safe(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 /// The host a request names: its one `Host` line in lowercase, without a port and without a trailing dot.
 fn request_host(headers: &HeaderMap) -> Option<String> {
-    let mut lines = headers.get_all(header::HOST).iter();
-    let (Some(line), None) = (lines.next(), lines.next()) else {
-        return None;
-    };
-    let value = line.to_str().ok()?;
+    let value = one_line(headers, header::HOST)?;
     let name = match value.rsplit_once(':') {
         Some((name, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => name,
         _ => value,
     };
     let name = name.strip_suffix('.').unwrap_or(name);
     Some(name.to_ascii_lowercase())
+}
+
+/// The text of the one line of `name`, `None` for no such line, a second line or a line that is no text.
+fn one_line(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<&str> {
+    let mut lines = headers.get_all(name).iter();
+    let (Some(line), None) = (lines.next(), lines.next()) else {
+        return None;
+    };
+    line.to_str().ok()
 }
 
 /// The row a keyed request falls under, with its feature and the row's own spelling of the method. A row's prefix or

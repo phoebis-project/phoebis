@@ -140,6 +140,9 @@ pub(crate) fn body_budget_exhausted() -> Failure {
 /// The error code of a request whose body and parsed tree are more than the whole of the process's byte budget.
 pub const BODY_OVER_BUDGET: &str = "body_over_budget";
 
+/// The error code of a request whose body holds an object with the parser's private key first.
+pub const BODY_RESERVED_KEY: &str = "body_reserved_key";
+
 /// 413 `request_too_large`, the message `the request body and its parsed tree are larger than the router's body
 /// budget`, no `Retry-After` and `x-should-retry: false`: the body and the configured budget decide it, whatever the
 /// bodies in flight hold, so no wait makes room for it.
@@ -422,10 +425,8 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
         RelayError::BodyReservedKey => Failure {
             status: StatusCode::BAD_REQUEST,
             error_type: "invalid_request_error",
-            code: "body_reserved_key",
-            message: Cow::Borrowed(
-                "the request body holds an object whose first key is $serde_json::private::RawValue",
-            ),
+            code: BODY_RESERVED_KEY,
+            message: error.to_string().into(),
             retry_after: None,
             no_retry: false,
             class: FailureClass::Refused,

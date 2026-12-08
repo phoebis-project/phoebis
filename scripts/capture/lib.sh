@@ -2,11 +2,11 @@
 # scripts/capture-feature-hellos.sh share, so one loopback-only namespace, one credential refusal, one set of client
 # state directories, and one runcli serve every capture and a change to any of them cannot land in one script and not
 # the others.
-# scripts/capture-through-router.sh shares the state root, the namespace and the refusal of an output below that root
-# alone: it keeps its own other checks and state.
+# scripts/capture-through-router.sh shares the state root with the client's working directory, the namespace and the
+# refusal of an output below that root alone: it keeps its own other checks and state.
 #
 # Sourced, never run on its own: it reads the sourcing script's own arguments and re-executes that script
-# inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets STATE,
+# inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets CLIENT_CWD, STATE,
 # enter_capture_namespace and refuse_output_under_state_root alone, the file returning before its checks and the rest of
 # its state.
 #
@@ -23,6 +23,7 @@
 # The state root holds the client's working and config directories. Its path is fixed, since the system prompt embeds
 # the paths of those directories and the committed fixtures were captured under /tmp/cc-capture.
 STATE=/tmp/cc-capture
+CLIENT_CWD="$STATE/cwd"
 
 # Re-executes the calling script inside a user, network and mount namespace with the loopback up and name lookups
 # kept to the hosts file. A network namespace alone stops every connection off the host but no lookup: glibc's
@@ -154,7 +155,6 @@ enter_capture_namespace "$SCRIPT_NAME" "$SELF" "$@"
 # otherwise reach every run of the baseline and count scripts too.
 unset KEEP_CONFIG ALLOW_NONESSENTIAL_TRAFFIC
 
-CLIENT_CWD="$STATE/cwd"
 HTTP_PORT=48442
 CONNECT_PORT=48443
 CONTROL_RECEIVER_PORT=48444
