@@ -778,7 +778,7 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_the_session_
         .await
         .unwrap();
     let secret = key["secret"].as_str().unwrap().to_string();
-    // The registration's own save runs at once, so the recipe that the request below arms reaches the registry through
+    // Once the registration's own save has landed, the recipe that the request below arms reaches the registry through
     // a later flush alone: the periodic one is 30 s out, so within this case only the shutdown's writes it.
     assert_eq!(
         client
@@ -799,6 +799,34 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_the_session_
             .status(),
         200
     );
+    // The registration's save runs on a task of its own, and one that lands behind the request below carries the
+    // recipe too, so the case would pass with the shutdown's save skipped. The router holds the store's lock, so the
+    // wait reads the registry through a read-only connection, which WAL mode serves beside the router's writes.
+    {
+        let registry = rusqlite::Connection::open_with_flags(
+            dir.path().join("phoebis.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let give_up = std::time::Instant::now() + SETTLE;
+        loop {
+            let rows: i64 = registry
+                .query_row(
+                    "SELECT COUNT(*) FROM companion_sessions WHERE session_id = 'e2e-stalled-body'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            if rows == 1 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < give_up,
+                "the registration's save did not land the session's row within {SETTLE:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
     // The fixture body asks for fixed-budget thinking, which no probe may replay. An adaptive block is the
     // probe-capable shape, so the engine keeps the body as the agent's recipe.
     let adaptive = adaptive_body();
