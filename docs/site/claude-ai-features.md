@@ -953,14 +953,16 @@ one segment of letters, digits, `_` and `-` behind it. A `PUT` of another path u
 The client's `publish_files` tool sends each local file this way. It first calls the server's hidden tool
 `authorize_upload` with a keyed `POST /api/artifacts/mcp`, and the upstream's `200`, the grant, names an address for
 each file with an `X-Upload-Token` and the token's end `expiresAt`. The `PUT` to that address carries the token in its
-`x-upload-token` line and no credential, and the router admits it by that one line. The router reads each
-`X-Upload-Token` member of each keyed grant's `200` with the `expiresAt` ahead of it, in each content coding it decodes.
-It keeps the token's SHA-256 in memory with the key that called the grant and the account the grant went out under from
-the piece of the answer that completes the token, ahead of passing that piece on, since the client sends its `PUT`
-about 15 milliseconds behind the grant's end. The entry lasts until the token's `expiresAt`, held between 300 and 900
-seconds behind the grant, and admits each `PUT` in that time. A key's upload tokens and page read tokens share its bound
-of 1,024 entries, a grant whose body fails behind a token keeps that token, and a restart forgets each token, so a
-`publish_files` call whose grant went out before a restart fails once with `put_failed` and works at the next call.
+`x-upload-token` line and no credential, and the router admits it by that one line. The router reads the grant from the
+`200` to a keyed call whose lines `mcp-method: tools/call` and `mcp-name: authorize_upload` name that tool, and from no
+other call's answer. It reads each `X-Upload-Token` member of the grant with the `expiresAt` ahead of it, in each
+content coding it decodes. It keeps the token's SHA-256 in memory with the key that called the grant and the account the
+grant went out under from the piece of the answer that completes the token, ahead of passing that piece on, since the
+client sends its `PUT` about 15 milliseconds behind the grant's end. The entry lasts until the token's `expiresAt`, held
+between 300 and 900 seconds behind the grant, and admits each `PUT` in that time. A key's upload tokens and page read
+tokens share its bound of 1,024 entries, a grant whose body fails behind a token keeps that token, and a restart forgets
+each token, so a `publish_files` call whose grant went out before a restart fails once with `put_failed` and works at
+the next call.
 
 Behind its token an upload meets the checks of a socket request: the key that called the grant still stands, its
 selection for Artifacts still names the account, the account still holds the sign-in the grant went out under, the

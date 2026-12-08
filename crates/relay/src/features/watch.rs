@@ -506,14 +506,18 @@ pub(crate) struct Tee {
 
 impl Tee {
     /// The tee of a keyed `GET` of `/api/frame/` and one segment other than a socket row's path, or of a keyed `POST`
-    /// of `/api/artifacts/mcp`, that the upstream answered `200`, whatever its query. `key` is the label of the call's
-    /// key and `path` the call's path without its query.
+    /// of `/api/artifacts/mcp` whose lines `mcp-method: tools/call` and `mcp-name: authorize_upload` name the grant's
+    /// call, that the upstream answered `200`, whatever its query. Another tool's result can hold members that other
+    /// people wrote, so no other call's answer is read, and the server refuses a call whose two lines differ from its
+    /// body. `headers` is the call's head, `key` the label of the call's key and `path` the call's path without its
+    /// query.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn of(
         map: &Arc<TokenMap>,
         sockets: &[SocketRow],
         method: &str,
         path: &str,
+        headers: &HeaderMap,
         head: &ResponseHead,
         admitted: &Admitted,
         key: &str,
@@ -533,7 +537,13 @@ impl Tee {
         };
         let read = match method {
             "GET" if page() => Read::Page,
-            "POST" if plain == ARTIFACTS_MCP.as_bytes() => Read::Grant,
+            "POST"
+                if plain == ARTIFACTS_MCP.as_bytes()
+                    && one_line(headers, "mcp-method") == Some("tools/call")
+                    && one_line(headers, "mcp-name") == Some("authorize_upload") =>
+            {
+                Read::Grant
+            }
             _ => return None,
         };
         let Ok(coding) = encoding(head) else {

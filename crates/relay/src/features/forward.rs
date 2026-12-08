@@ -120,6 +120,7 @@ pub(crate) async fn forward(
                 listener.table.sockets,
                 method,
                 parts.uri.path(),
+                &parts.headers,
                 held.head(),
                 admitted,
                 key,

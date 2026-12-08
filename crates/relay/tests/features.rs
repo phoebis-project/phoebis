@@ -3972,11 +3972,19 @@ async fn upload_fake(grant: Respond, upload: Respond) -> FakeUpstream {
     .await
 }
 
-/// A keyed grant's call, `POST /api/artifacts/mcp`, answered `200` and read whole.
+/// A keyed `POST /api/artifacts/mcp` of the two bytes `{}` with the lines that name a call of the tool `name`.
+fn tool_call(name: &str) -> Vec<u8> {
+    keyed(
+        "POST /api/artifacts/mcp",
+        API,
+        &format!("Content-Length: 2\r\nmcp-method: tools/call\r\nmcp-name: {name}\r\n"),
+        b"{}",
+    )
+}
+
+/// A keyed grant's call, the tool call of `authorize_upload`, answered `200` and read whole.
 async fn request_grant(listener: &FeatureListener) {
-    let (status, headers, _) = listener
-        .send(API, &keyed_post("/api/artifacts/mcp", API))
-        .await;
+    let (status, headers, _) = listener.send(API, &tool_call("authorize_upload")).await;
     assert_eq!(status, 200, "{headers:?}");
 }
 
@@ -4077,6 +4085,30 @@ async fn a_token_a_page_read_brought_admits_no_upload() {
 }
 
 #[tokio::test]
+async fn a_token_in_the_answer_to_another_tool_admits_no_upload() {
+    let token = upload_token('a');
+    let up = upload_fake(
+        grant_answer(&[(FIRST_UPLOAD, &token, GRANT_END)]),
+        json_200(),
+    )
+    .await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    let (status, headers, _) = listener.send(API, &tool_call("read_comments")).await;
+    assert_eq!(status, 200, "{headers:?}");
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(
+        (status, error_code(&headers)),
+        (401, Some("auth_missing")),
+        "{headers:?}"
+    );
+    assert_eq!(uploads(&up).len(), 0, "an upload went upstream");
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn each_token_of_a_grant_of_two_files_admits_its_upload() {
     let (first, second) = (upload_token('a'), upload_token('b'));
     let up = upload_fake(
@@ -4115,9 +4147,8 @@ async fn an_upload_token_admits_while_its_grant_still_streams() {
     let up = upload_fake(grant, json_200()).await;
     let h = features_harness(&up, both_features_at_a()).await;
     let listener = feature_listener(&h).await;
-    let (status, headers, mut grant_read) = listener
-        .open(API, &keyed_post("/api/artifacts/mcp", API))
-        .await;
+    let (status, headers, mut grant_read) =
+        listener.open(API, &tool_call("authorize_upload")).await;
     assert_eq!(status, 200, "{headers:?}");
     let mut read = Vec::new();
     while !read

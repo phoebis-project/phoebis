@@ -257,9 +257,10 @@ the first release, 0.1.0.
   its connection where the line held no number.
 - The file inputs of the Artifacts MCP server work through the feature listener. The router admits the `PUT` that
   sends a file of `publish_files` by the token that the keyed grant of the hidden tool `authorize_upload` handed out,
-  and forwards it without a credential. The releases 0.1.0 and 0.2.0 refused that `PUT` with `401 auth_missing`, so
-  each such call failed with `put_failed`. An upload that no token admits gets the same `401`, and
-  `phoebis_feature_refusals_total` counts it under the new code `upload_token_unknown`.
+  and forwards it without a credential. It reads the token from the answer to a call whose lines
+  `mcp-method: tools/call` and `mcp-name: authorize_upload` name that tool. The releases 0.1.0 and 0.2.0 refused that
+  `PUT` with `401 auth_missing`, so each such call failed with `put_failed`. An upload that no token admits gets the
+  same `401`, and `phoebis_feature_refusals_total` counts it under the new code `upload_token_unknown`.
 - A model id of more than 256 characters in an upstream's listing leaves the router's listing, and the model rules of a
   key and a pool refuse a model name that long. The releases 0.1.0 and 0.2.0 listed such an id and allowed such a name
   under each list of model rules. The upstream lists no id that long, so an operator has nothing to do.
