@@ -3,7 +3,11 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.3.0
+
+The first start of 0.3.0 moves the registry to schema 17 and the ledger to schema 13, and neither 0.1.0 nor 0.2.0 opens
+them afterwards. Take the backup of [Upgrades and renewals](operations.md#upgrades) before the upgrade, since restoring
+it is the only way back to the earlier release.
 
 - The Cache warming overview counts the probes whose next turn came back early. Each pool of
   `GET /admin/keepalive/overview` answers `early_return_24h`: the probes whose next turn arrived while the previous

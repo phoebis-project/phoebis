@@ -38496,7 +38496,7 @@ export const FIXTURES: Record<string, Fixture> = {
       "about": {
         "build": "0123456789abcdef0123456789abcdef01234567",
         "profile": "claude-code-2.1.310-linux-x64",
-        "version": "0.2.0"
+        "version": "0.3.0"
       },
       "access": {
         "admin_configured": true
@@ -39220,7 +39220,7 @@ export const FIXTURES: Record<string, Fixture> = {
   "system": {
     "route": "GET /admin/system",
     "body": {
-      "version": "0.2.0",
+      "version": "0.3.0",
       "build": "0123456789abcdef0123456789abcdef01234567",
       "profile": "claude-code-2.1.310-linux-x64",
       "uptime_seconds": 0,
