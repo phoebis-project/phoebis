@@ -49,8 +49,8 @@ RUN cd web && npm ci --no-audit --no-fund && npm run build
 RUN PHOEBIS_SKIP_UI_BUILD=1 cargo build --release --locked --package phoebis-router \
  && install -d -o 65532 -g 65532 -m 0700 /var/lib/phoebis
 
-# gcr.io/distroless/cc-debian13:nonroot, resolved 2026-11-27
-FROM gcr.io/distroless/cc-debian13@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
+# gcr.io/distroless/cc-debian13:nonroot, resolved 2026-12-09
+FROM gcr.io/distroless/cc-debian13@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea
 COPY --from=builder /src/target/release/phoebis /usr/local/bin/phoebis
 COPY --from=builder /src/LICENSE /usr/share/doc/phoebis/LICENSE
 COPY --from=builder --chown=65532:65532 --chmod=0700 /var/lib/phoebis /var/lib/phoebis
