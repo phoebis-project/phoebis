@@ -15,11 +15,13 @@ use crate::credit::{digest_of, CreditDigest};
 
 #[derive(Debug, PartialEq)]
 pub struct BodyFacts {
-    /// UTF-16 code units 4, 7, and 20 of each `text` block of the first `user` message, in the wire's order,
-    /// matching the client's own JavaScript string indexing. A text too short for a position reads `b'0' as u16` there.
-    /// The client hashes the first text of its first non-meta user message for the version suffix, and the meta flag
-    /// never reaches the wire: the blocks it prepends (a system reminder, a slash command's caveat and output) and the
-    /// user's own words all land as text blocks of one message, so every block is a candidate.
+    /// UTF-16 code units 4, 7, and 20 of each `text` block of each `user` message ahead of the first `assistant`
+    /// message, in the wire's order, matching the client's own JavaScript string indexing. A text too short for a
+    /// position reads `b'0' as u16` there. The client hashes the first text of its first non-meta user message for the
+    /// version suffix, and the meta flag never reaches the wire: the blocks it prepends (a system reminder, a slash
+    /// command's caveat and output) land as text blocks beside the user's own words, and what a first prompt attaches,
+    /// such as the Read call of a file mention, lands as a user message of its own ahead of the one that holds the
+    /// prompt, so every such block is a candidate.
     pub prompt_units: Vec<[u16; 3]>,
     /// The first user message is the client's resume placeholder, so its text is no anchor the stamp was computed over.
     pub resumed: bool,
@@ -182,13 +184,14 @@ impl BodyFacts {
         let resumed = first_user.is_some_and(|message| {
             phoebis_guardrails::texts(message).next() == Some(RESUME_PLACEHOLDER)
         });
-        let prompt_units = first_user
-            .map(|message| {
-                phoebis_guardrails::texts(message)
-                    .map(prompt_units_of)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let prompt_units = messages
+            .into_iter()
+            .flatten()
+            .take_while(|entry| entry.get("role").and_then(Value::as_str) != Some("assistant"))
+            .filter(|entry| entry.get("role").and_then(Value::as_str) == Some("user"))
+            .flat_map(|message| phoebis_guardrails::texts(message))
+            .map(prompt_units_of)
+            .collect();
         // Read once and shared by every field the line may carry, so a change to one field's spelling rule
         // never has to re-walk the body to find the text the others already have in hand.
         let first_system_text = root
@@ -492,16 +495,24 @@ mod tests {
         assert_eq!(BodyFacts::read(body).prompt_units, vec![[b'0' as u16; 3]]);
     }
 
+    /// A first prompt with a file mention opens the body with two user messages, the Read call's reminder and then
+    /// the message that holds the prompt. Measured on 2.1.341, whose suffix anchors on the prompt.
     #[test]
-    fn every_text_block_of_the_first_user_message_is_a_candidate() {
-        let body = br#"{"messages":[{"role":"user","content":[
-            {"type":"text","text":"<system-reminder>ignored</system-reminder>"},
-            {"type":"image","source":{}},
-            {"type":"text","text":"01234567890123456789X1"}
-        ]},{"role":"user","content":"a later message is not read"}]}"#;
+    fn every_text_block_of_the_user_messages_ahead_of_the_first_assistant_message_is_a_candidate() {
+        let body = br#"{"messages":[
+            {"role":"user","content":"abcdefghijklmnopqrstuvwxyz"},
+            {"role":"user","content":[
+                {"type":"text","text":"<system-reminder>ignored</system-reminder>"},
+                {"type":"image","source":{}},
+                {"type":"text","text":"01234567890123456789X1"}
+            ]},
+            {"role":"assistant","content":"hi"},
+            {"role":"user","content":"a message behind the assistant is not read"}
+        ]}"#;
         assert_eq!(
             BodyFacts::read(body).prompt_units,
             vec![
+                [b'e' as u16, b'h' as u16, b'u' as u16],
                 [b't' as u16, b'-' as u16, b'o' as u16],
                 [b'4' as u16, b'7' as u16, b'X' as u16]
             ]

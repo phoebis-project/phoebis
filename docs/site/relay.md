@@ -229,21 +229,21 @@ origin it records when the line carries it.
 
 Two checks guard the restoration against a client build the router was not pinned to. The hash check refuses a stamped
 `cch=` hash this build's formula does not reproduce over the body, and the suffix check refuses, on a Claude Code
-inference request, a `cc_version` suffix that does not reproduce from any text block of the first user message, the
-empty prompt or the version the user agent names. The empty prompt is an anchor for every request: the client stamps a
-resumed conversation over a message of tool results alone and writes the resume placeholder afterwards, and a custom
-agent of a forked skill stamps its first request over the empty prompt. The hash goes first. A body whose billing line
-carries the placeholder `cch=00000` as its one field passes, and a line with no `cc_version`, a bare version with no
-suffix, or a version other than the agent's is not the suffix drift: the first two carry nothing to check, and the third
-is the hash check's to judge. The relay finds the field as a JSON decoder reads the line, so a run of bytes that begins
-inside an escape is no field. A line whose first field is spelled with an escape is refused for its shape, and each
-other line with such a run ahead of its field or with such a run and no field, or with a `cch=` name that is no field
-ahead of its field, is refused as drift. The suffix check reads the billing line as the tolerant parse carries it, a
-lone surrogate escape reading as the replacement character, so a line the strict decoder refuses for a lone surrogate
-escape is checked all the same. Both run once per request, after the key's client and model checks and before any
-account is chosen, so the refusal names no account and no leg ever meets a drift. The contract check runs before both,
-so a body without the line is a contract refusal and never a drift, and a request that fails the contract and a drift
-check is refused for the contract ([The required set](client.md#the-required-set)).
+inference request, a `cc_version` suffix that does not reproduce from any text block of the user messages ahead of the
+first assistant message, the empty prompt or the version the user agent names. The empty prompt is an anchor for every
+request: the client stamps a resumed conversation over a message of tool results alone and writes the resume placeholder
+afterwards, and a custom agent of a forked skill stamps its first request over the empty prompt. The hash goes first. A
+body whose billing line carries the placeholder `cch=00000` as its one field passes, and a line with no `cc_version`, a
+bare version with no suffix, or a version other than the agent's is not the suffix drift: the first two carry nothing to
+check, and the third is the hash check's to judge. The relay finds the field as a JSON decoder reads the line, so a run
+of bytes that begins inside an escape is no field. A line whose first field is spelled with an escape is refused for its
+shape, and each other line with such a run ahead of its field or with such a run and no field, or with a `cch=` name
+that is no field ahead of its field, is refused as drift. The suffix check reads the billing line as the tolerant parse
+carries it, a lone surrogate escape reading as the replacement character, so a line the strict decoder refuses for a
+lone surrogate escape is checked all the same. Both run once per request, after the key's client and model checks and
+before any account is chosen, so the refusal names no account and no leg ever meets a drift. The contract check runs
+before both, so a body without the line is a contract refusal and never a drift, and a request that fails the contract
+and a drift check is refused for the contract ([The required set](client.md#the-required-set)).
 
 Either refuses the request as `403` `permission_error` with the code `client_drift`, the headers
 `x-phoebis-error-code: client_drift` and `x-should-retry: false`, and the message of its kind ([refusal
@@ -252,20 +252,23 @@ codes](client.md#refusal-codes)):
 | Drift kind | Message |
 | --- | --- |
 | `hash` | `the client's billing hash does not reproduce under the Claude Code release this build is measured against. Re-pin the router to this client version` |
-| `version_suffix` | `the client's version suffix does not reproduce from any text block of the first user message, the empty prompt or the version the user agent names, the anchors this build tries for every request. Where the session's main turns pass, re-pinning the router does not help: the refused body shows where this client anchored the suffix, and its billing line's cc_is_subagent and the x-claude-code-agent-id, x-claude-code-request-class and x-claude-code-agent-type headers, where the client sends them, tell a subagent's request apart` |
+| `version_suffix` | `the client's version suffix does not reproduce from any text block of the user messages ahead of the first assistant message, the empty prompt or the version the user agent names, the anchors this build tries for every request. Where the session's main turns pass, re-pinning the router does not help: the refused body shows where this client anchored the suffix, and its billing line's cc_is_subagent and the x-claude-code-agent-id, x-claude-code-request-class and x-claude-code-agent-type headers, where the client sends them, tell a subagent's request apart` |
 | `version_suffix`, resumed conversation | `the conversation was resumed, and the client's version suffix does not reproduce from the resume placeholder, the empty prompt or the user agent. Re-pin the router to this client version` |
 
-The suffix check tries the same anchors for every request, each text block of the first user message, the empty prompt
-and the version the user agent names, and the `version_suffix` message names them. A custom agent of Claude Code
-2.1.318, captured in print mode, anchors its suffix on the last text block of the first wire user message, as the main
-turn does, so its suffix reproduces. A custom agent of a forked skill (Claude Code 2.1.319) stamps its suffix over the
-empty prompt, which no text block of its first user message yields, so its request passes on that anchor. The message
-also names the marks that tell a subagent's request apart from a moved client's: `cc_is_subagent` on the billing line,
-the `x-claude-code-agent-id` header, and the hint headers `x-claude-code-agent-type` and `x-claude-code-request-class`
-where the client sends them. The refused body shows where the client anchored the suffix, so the operator captures it.
-With [body capture](statistics.md#body-capture) on for the key or its pool, the ledger keeps the body of a request this
-check refuses, since the relay records the body before the check runs. A capture holds the requests observed after it is
-asked for, so the operator turns it on before the refusal recurs.
+The suffix check tries the same anchors for every request, each text block of the user messages ahead of the first
+assistant message, the empty prompt and the version the user agent names, and the `version_suffix` message names them. A
+custom agent of Claude Code 2.1.318, captured in print mode, anchors its suffix on the last text block of the first wire
+user message, as the main turn does, so its suffix reproduces. A custom agent of a forked skill (Claude Code 2.1.319)
+stamps its suffix over the empty prompt, which no text block of its first user message yields, so its request passes on
+that anchor. Claude Code 2.1.341 sends a first prompt with a file mention as two user messages, the reminder of the Read
+call and then the message with the prompt, and anchors its suffix on the prompt, so its suffix reproduces from a block
+of the second message. The message also names the marks that tell a subagent's request apart from a moved client's:
+`cc_is_subagent` on the billing line, the `x-claude-code-agent-id` header, and the hint headers
+`x-claude-code-agent-type` and `x-claude-code-request-class` where the client sends them. The refused body shows where
+the client anchored the suffix, so the operator captures it. With [body capture](statistics.md#body-capture) on for the
+key or its pool, the ledger keeps the body of a request this check refuses, since the relay records the body before the
+check runs. A capture holds the requests observed after it is asked for, so the operator turns it on before the refusal
+recurs.
 
 The refusal logs `a caller stamped a billing line this build cannot reproduce.` at warn level with the drift kind, the
 user agent and the profile name, followed by `Re-pin the router to that client` for a hash drift and for a resumed

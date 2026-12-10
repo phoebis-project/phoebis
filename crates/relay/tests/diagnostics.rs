@@ -2508,12 +2508,12 @@ async fn a_fresh_conversations_suffix_that_does_not_reproduce_names_the_anchors_
     let (message, warning) = drift_refusal(&stamped("abc", false), "version_suffix").await;
     assert_eq!(
         message,
-        "the client's version suffix does not reproduce from any text block of the first user message, the empty \
-         prompt or the version the user agent names, the anchors this build tries for every request. Where the \
-         session's main turns pass, re-pinning the router does not help: the refused body shows where this client \
-         anchored the suffix, and its billing line's cc_is_subagent and the x-claude-code-agent-id, \
-         x-claude-code-request-class and x-claude-code-agent-type headers, where the client sends them, tell a \
-         subagent's request apart"
+        "the client's version suffix does not reproduce from any text block of the user messages ahead of the first \
+         assistant message, the empty prompt or the version the user agent names, the anchors this build tries for \
+         every request. Where the session's main turns pass, re-pinning the router does not help: the refused body \
+         shows where this client anchored the suffix, and its billing line's cc_is_subagent and the \
+         x-claude-code-agent-id, x-claude-code-request-class and x-claude-code-agent-type headers, where the client \
+         sends them, tell a subagent's request apart"
     );
     assert!(warning.contains(" resume=false"), "{warning}");
 }

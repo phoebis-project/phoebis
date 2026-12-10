@@ -84,7 +84,9 @@ pub enum AccountUuidEdit<'a> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct VersionCheck<'a> {
     pub client_version: &'a str,
-    /// One sample per text block of the first user message. The suffix reproduces when any sample does.
+    /// One sample per text block of the user messages ahead of the first assistant message, since the wire marks
+    /// neither the blocks the client prepends to the prompt nor the user message a first prompt's file mention adds
+    /// ahead of it. The suffix reproduces when any sample does.
     pub prompt_units: &'a [[u16; 3]],
 }
 
@@ -671,15 +673,17 @@ pub(crate) fn drift_of(body: &[u8], stamp: Stamp) -> Result<Option<DriftKind>, R
     Ok((expected[..] != body[digits]).then_some(DriftKind::Hash))
 }
 
-/// Whether the version suffix the client stamped reproduces from a text block of the body's first user message
-/// and the version its user agent names. The client anchors on its first non-meta user message, which the wire
-/// does not mark, so the check accepts any block of that message, and a foreign formula still fails with a
-/// handful of candidates against 4096 values. Every body's candidates add the empty prompt: the client stamps a
-/// resumed request before it writes the resume placeholder over a message of tool results, and a custom agent of a
-/// forked skill stamps its first request over the empty prompt. A line with no `cc_version`, a bare version with no
-/// suffix, or a version other than the agent's is not this drift: the first two carry nothing to check, and the third
-/// is the hash check's to judge. `cc_version` is the value as `BodyFacts` reads it off the tolerant parse, so a line
-/// holding a lone surrogate escape, which a strict decoder refuses, is checked all the same.
+/// Whether the version suffix the client stamped reproduces from a text block of the body's user messages ahead of
+/// its first assistant message and the version its user agent names. The client anchors on its first non-meta user
+/// message, which the wire does not mark, and it sends what a first prompt attaches, such as the Read call of a file
+/// mention, as a user message of its own ahead of the one that holds the prompt. So the check accepts any block of
+/// those messages, and a foreign formula still fails with a handful of candidates against 4096 values. Every body's
+/// candidates add the empty prompt: the client stamps a resumed request before it writes the resume placeholder over
+/// a message of tool results, and a custom agent of a forked skill stamps its first request over the empty prompt. A
+/// line with no `cc_version`, a bare version with no suffix, or a version other than the agent's is not this drift:
+/// the first two carry nothing to check, and the third is the hash check's to judge. `cc_version` is the value as
+/// `BodyFacts` reads it off the tolerant parse, so a line holding a lone surrogate escape, which a strict decoder
+/// refuses, is checked all the same.
 pub(crate) fn version_drift(
     cc_version: Option<&str>,
     check: VersionCheck<'_>,
