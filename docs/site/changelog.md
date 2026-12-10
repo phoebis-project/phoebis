@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.3.1
 
 - The suffix check of [Client drift](relay.md#client-drift) reads each text block of the user messages ahead of the
   first assistant message. A session of Claude Code whose first prompt mentions a file with `@` passes the check, where
