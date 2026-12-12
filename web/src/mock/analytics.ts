@@ -13,9 +13,9 @@ import { foldRequestClass, servingResponse } from '@/lib/dimensions';
 import { byteOrder, earlierHolderLabel, keyLifetime, placementHit } from '@/lib/format';
 import { mergeHistograms, quartet } from '@/lib/histogram';
 import { matchesPattern } from '@/lib/pattern';
-import { RESET_SLACK_MS, endOf } from '@/lib/quota';
+import { RESET_SLACK_MS, endOf, isPaidSource } from '@/lib/quota';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
-import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
+import { accountById, sharedWindowsOf } from './accounts';
 import { ZERO_OUTCOMES, ZERO_PROBES, bandAt, freedPart, requestsIn, sumEach, sumOf, sumSplit, tokensIn } from './requests';
 import { createRng } from './rng';
 import { round } from './round';
@@ -751,8 +751,10 @@ export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, f
     // included, and keeps the model week's share.
     const shared = account === null ? null : sharedWindowsOf(account);
     const lacks = (w: 'five_hour' | 'seven_day') => shared !== null && !shared.includes(w);
-    // A usage-based seat is a paid source, so its burn reads in dollars as an API key's does.
-    const unit = account === null ? null : (burnUnitOf(account) ?? (tokened.get(group)?.plan ? 'window_share' : 'usd'));
+    // A usage-based seat is a paid source, so its burn reads in dollars as an API key's does. An account in overage
+    // keeps its window share, since the route reads the paid sources alone.
+    const registered = account === null ? undefined : accountById.get(account);
+    const unit = account === null ? null : registered !== undefined ? (isPaidSource(registered) ? 'usd' : 'window_share') : tokened.get(group)?.plan ? 'window_share' : 'usd';
     return starts.map((at): BurnPoint => {
       const s = byAt?.get(at) ?? emptyBurn();
       return {

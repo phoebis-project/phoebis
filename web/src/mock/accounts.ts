@@ -730,11 +730,12 @@ export const accountById = new Map(ACCOUNTS.map((a) => [a.id, a]));
 export const USAGE_RATE_LIMITED_IDS: ReadonlySet<string> = new Set(ACCOUNTS.filter((a) => a.usage?.poll?.lastOutcome === 'rate_limited').map((a) => a.id));
 /**
  * The unit a pin's burn reads on the account it sits on: dollars on an API key or a usage-based seat, which has no plan
- * window, else a share of the account's own window, and none on an account the registry lacks.
+ * window, and on a subscription while its overage stands, which bills each request, else a share of the account's own
+ * window, and none on an account the registry lacks.
  */
 export const burnUnitOf = (accountId: string): BurnUnit | null => {
   const account = accountById.get(accountId);
-  return account === undefined ? null : isPaidSource(account) ? 'usd' : 'window_share';
+  return account === undefined ? null : isPaidSource(account) || account.overage?.inUse === true ? 'usd' : 'window_share';
 };
 
 /**

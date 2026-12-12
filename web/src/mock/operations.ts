@@ -461,9 +461,11 @@ const fastPin = (keyId: string, model: string): boolean => fastTurn(keyId, model
 /**
  * The served burn of a line beside its row's display pin, set from the row's figures rather than drawn, so the rows
  * after it keep their rolls: the display pin's burn scaled by the line's last prompt over the display pin's, none where
- * the display pin burns none or where a window share has no weight for the line's model to price it at. Its dollar
- * burn scales the display pin's dollars the same way and reads no weight. A pin whose last use is its session's first
- * sighting was never renewed with usage, so it burns 0. The display pin's own line reads the row's figures instead.
+ * the display pin burns none or where a window share has no weight for the line's model to price it at. A line on an
+ * account whose burn reads in dollars scales the display pin's dollars instead, since the display pin's burn on a plan
+ * account is a share of its window. Its dollar burn scales the display pin's dollars the same way and reads no weight.
+ * A pin whose last use is its session's first sighting was never renewed with usage, so it burns 0. The display pin's
+ * own line reads the row's figures instead.
  */
 const servedBeside = (
   display: Pick<Session, 'burn' | 'lastInputTokens'> & { dollars: number | null },
@@ -471,9 +473,10 @@ const servedBeside = (
   sessionFirstSeen: string | null,
 ): { burn: number | null; dollars: number | null } => {
   if (line.lastUsedAt !== null && line.lastUsedAt === sessionFirstSeen) return { burn: 0, dollars: 0 };
-  const priced = burnUnitOf(line.accountId) !== 'window_share' || weightOf(TABLES, line.model, 'seven_day') !== null;
+  const unit = burnUnitOf(line.accountId);
+  const priced = unit !== 'window_share' || weightOf(TABLES, line.model, 'seven_day') !== null;
   const scaled = (figure: number | null) => (figure === null || display.lastInputTokens === null || line.lastInputTokens === null ? null : (figure * line.lastInputTokens) / display.lastInputTokens);
-  return { burn: priced ? scaled(display.burn) : null, dollars: scaled(display.dollars) };
+  return { burn: priced ? scaled(unit === 'usd' ? display.dollars : display.burn) : null, dollars: scaled(display.dollars) };
 };
 
 /**
@@ -1093,11 +1096,12 @@ SESSIONS.forEach((pin, i) => {
 /**
  * A written row that names no fork, no cycle, no runway, no mark and no shed stamp: its lines priced as the route
  * prices a display pin's, the line its caller lists first at the row's burn and its dollar burn per hour as folded at
- * its last use, the burn itself on a dollar-billed account and `dollars` on a plan, and the others beside it, and dated
- * from its first sighting, its figures, its served burn and reading and its pin's instant off that first line, warm
- * off it and last used at the newest of its lines, each line refreshed at its last use unless it names its refresh in
- * `refreshedAt`, its summary off its session's recipes, and its last request off the activity fold. The engine holds no
- * record of its main, so it reads no lifecycle word. A row passes a companion or a presence only where a mod reports.
+ * its last use, on an account whose burn reads in dollars both its `dollars` where it writes them, else its burn, and
+ * on a plan its burn and `dollars`, and the others beside it, and dated from its first sighting, its figures, its
+ * served burn and reading and its pin's instant off that first line, warm off it and last used at the newest of its
+ * lines, each line refreshed at its last use unless it names its refresh in `refreshedAt`, its summary off its
+ * session's recipes, and its last request off the activity fold. The engine holds no record of its main, so it reads
+ * no lifecycle word. A row passes a companion or a presence only where a mod reports.
  */
 const writtenRow = (
   { dollars, firstSeen, ...row }: Pick<Session, 'agentId' | 'burn' | 'keyId' | 'sessionId'> & Partial<Pick<Session, 'companion' | 'presenceAgeSeconds'>> & { accountId: string; dollars?: number; firstSeen: string },
@@ -1105,7 +1109,9 @@ const writtenRow = (
 ): Session => {
   const keyGeneration = Date.parse(keyById.get(row.keyId)!.createdAt);
   const key = activityOf(row.keyId, keyGeneration, row.sessionId);
-  const display = { burn: row.burn, dollars: burnUnitOf(row.accountId) === 'usd' ? row.burn : (dollars ?? null), lastInputTokens: lines[0].lastInputTokens };
+  const usd = burnUnitOf(row.accountId) === 'usd';
+  const burn = usd ? (dollars ?? row.burn) : row.burn;
+  const display = { burn, dollars: usd ? burn : (dollars ?? null), lastInputTokens: lines[0].lastInputTokens };
   const priced = lines.map(({ refreshedAt, ...l }, j) => pinLine(l, row.keyId, row.sessionId, j === 0 ? display : servedBeside(display, l, firstSeen), refreshedAt ?? l.lastUsedAt));
   const line = priced[0];
   const agentContexts = datedLines(firstSeen, key, priced);

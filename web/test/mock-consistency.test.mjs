@@ -3870,6 +3870,23 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.ok(s.sessions.filter((x) => x.burnUnit !== 'window_share').every((x) => x.burnWindow === null), 'a session off plan quota names no window');
   });
 
+  test(`a session pinned on nightly while its overage stands serves its burn in dollars and names no window, at ${at}`, async () => {
+    const s = await story;
+    assert.equal(s.accounts.find((a) => a.id === 'nightly')?.overage?.inUse, true, 'nightly stands in overage');
+    const onNightly = s.sessions.filter((x) => x.pinned && x.accountId === 'nightly');
+    assert.ok(onNightly.length > 0, 'the story pins a session on nightly');
+    for (const x of onNightly) assert.deepEqual([x.burnUnit, x.burnWindow], ['usd', null], `${x.sessionId} on nightly`);
+    // The failover row writes $0.03 an hour, which its line serves decayed over the 348 s from its last use to the
+    // clock under all's burn average of 1,800 s: 0.03 * e^(-348 / 1800) = 0.0247262.
+    const failover = s.sessions.find((x) => x.pinned && x.sessionId === s.lib.requestById.get('req_2e7c90a1-6d4').sessionId);
+    assert.ok(near(failover?.burn, 0.0247262), `the failover row burns ${failover?.burn}`);
+    // The laptop session whose main pin runs Sonnet 4.5 on primary prices no share there, so its Haiku 4.5 line on
+    // nightly reads the main pin's dollars.
+    const laptop = s.sessions.find((x) => x.pinned && x.keyId === 'laptop' && x.accountId === 'primary' && x.model === 'claude-sonnet-4-5' && x.agentContexts.some((c) => c.accountId === 'nightly'));
+    const haiku = laptop?.agentContexts.find((c) => c.accountId === 'nightly' && c.model === 'claude-haiku-4-5-20251001');
+    assert.ok(typeof haiku?.burn === 'number' && haiku.burn > 0, `the Haiku 4.5 line on nightly burns ${haiku?.burn}`);
+  });
+
   test(`every row's phases are in order and agree with its ttfbMs and durationMs, at ${at}`, async () => {
     const s = await story;
     const LATER = ['selectedAt', 'writtenAt', 'headAt', 'firstContentAt', 'streamEndAt', 'finishedAt'];
