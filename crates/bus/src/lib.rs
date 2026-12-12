@@ -537,6 +537,20 @@ mod tests {
         assert_eq!(bus.stats().len(), 3);
     }
 
+    #[tokio::test]
+    async fn a_fact_that_finds_a_queue_closed_keeps_the_live_subscriber_for_the_next_fact() {
+        let bus = Bus::new();
+        let mut live = bus.subscribe("live", Delivery::Durable);
+        drop(bus.subscribe("gone", Delivery::Durable));
+        bus.publish_fact(observed("r1")).await;
+        bus.publish_fact(observed("r2")).await;
+        assert_eq!(
+            drained(&mut live),
+            ["r1", "r2"],
+            "the closed slot leaves and the live one stays"
+        );
+    }
+
     /// A consumer that died is exactly the one an operator has to be able to see: its slot is gone from the
     /// publish path, its counters are not.
     #[tokio::test]
