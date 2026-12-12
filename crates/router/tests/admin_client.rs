@@ -2,6 +2,7 @@
 //! the CA `--ca` names trusted and no other, the system roots left unconsulted once `--ca` names a bundle, a leaf for
 //! another host refused, a refused secret, a port nothing listens on, a route's own refusal, and a body that stalls
 //! past the deadline.
+mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -10,7 +11,6 @@ use std::time::{Duration, Instant};
 use fake_upstream::{generate_pair, FakeUpstream, GeneratedPair};
 use hyper::Method;
 use phoebis_router::admin_client::{AdminClient, ClientError, Common};
-use phoebis_router::app::{run_until, ShutdownDeadline};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -141,16 +141,9 @@ upstream:
         phoebis_router::config::load_unresolved(&config).unwrap()
     };
     let (stop, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(async move {
-        run_until(
-            loaded,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let mut server = tokio::spawn(common::run(loaded, async {
+        let _ = stop_rx.await;
+    }));
     tokio::select! {
         ended = &mut server => panic!("the router ended before it listened: {ended:?}"),
         _ = fake_upstream::wait_for_async(SETTLE, || async {

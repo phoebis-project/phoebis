@@ -3,6 +3,7 @@
 //! identifier, a CA under another subject, a CA without the router's name constraint or under another one, a
 //! certificate whose basic constraints are absent or mark no CA and a CA whose key usage leaves out certificate
 //! signing, and writes its key at 0600.
+mod common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -18,7 +19,6 @@ use boring::pkey::PKey;
 use boring::x509::extension::BasicConstraints;
 use boring::x509::{X509Builder, X509NameBuilder};
 use fake_upstream::{generate_pair, FakeUpstream};
-use phoebis_router::app::{run_until, ShutdownDeadline};
 use phoebis_router::config::Config;
 use phoebis_router::feature_ca::FeatureCaError;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -103,16 +103,9 @@ struct Running {
 async fn start(dir: &Path, up: &FakeUpstream) -> (Running, u16) {
     let (config, proxy_port) = configured(dir, up);
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(async move {
-        run_until(
-            config,
-            async {
-                let _ = stopped.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let mut server = tokio::spawn(common::run(config, async {
+        let _ = stopped.await;
+    }));
     let deadline = Instant::now() + SETTLE;
     loop {
         if server.is_finished() {
@@ -135,28 +128,22 @@ async fn stop(running: Running) {
 /// The line of a start that refuses on `dir`.
 async fn refused(dir: &Path, up: &FakeUpstream) -> String {
     let (config, _) = configured(dir, up);
-    tokio::time::timeout(
-        SETTLE,
-        run_until(config, std::future::pending(), &ShutdownDeadline::default()),
-    )
-    .await
-    .expect("the start served where it had to refuse")
-    .unwrap_err()
-    .to_string()
+    tokio::time::timeout(SETTLE, common::run(config, std::future::pending()))
+        .await
+        .expect("the start served where it had to refuse")
+        .unwrap_err()
+        .to_string()
 }
 
 /// The feature CA's error of a start that refuses on `dir`, for a case that reads which check refused.
 async fn ca_refusal(dir: &Path, up: &FakeUpstream) -> FeatureCaError {
     let (config, _) = configured(dir, up);
-    tokio::time::timeout(
-        SETTLE,
-        run_until(config, std::future::pending(), &ShutdownDeadline::default()),
-    )
-    .await
-    .expect("the start served where it had to refuse")
-    .unwrap_err()
-    .downcast::<FeatureCaError>()
-    .expect("the start refused with no error of the feature CA")
+    tokio::time::timeout(SETTLE, common::run(config, std::future::pending()))
+        .await
+        .expect("the start served where it had to refuse")
+        .unwrap_err()
+        .downcast::<FeatureCaError>()
+        .expect("the start refused with no error of the feature CA")
 }
 
 /// rcgen's parameters for a certificate under the router's subject and the router's name constraint, which the read

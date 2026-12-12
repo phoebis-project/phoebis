@@ -9,14 +9,13 @@ use std::sync::Arc;
 
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::middleware::map_response;
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use jiff::Timestamp;
 use phoebis_ledger::{funding_of, Speed};
 use phoebis_relay::is_valid_id as valid_id;
-use phoebis_relay::{authenticated_key, new_request_id, no_store_answer, wrong_method};
+use phoebis_relay::{authenticated_key, new_request_id, no_store_routes};
 use phoebis_routing::{
     longest_runway, warm, warm_until, AccountProjection, DisplayRow, FullState, HoldReason,
     Obstacle, PinActionKind, PinSlowDown, PinStanding, RegistrySnapshot, SessionStanding,
@@ -46,16 +45,15 @@ struct CompanionState {
 
 pub fn companion_router(engine: Arc<Engine>) -> Router {
     let companion_key = engine.parts.store.companion_key();
-    Router::new()
-        .route(ALLOWANCE_PATH, get(allowance))
-        .route(SESSION_PATH, get(session))
-        // Ahead of the layer, so the wrong method's answer carries `no-store` too.
-        .method_not_allowed_fallback(wrong_method)
-        .layer(map_response(no_store_answer))
-        .with_state(Arc::new(CompanionState {
-            engine,
-            companion_key,
-        }))
+    no_store_routes(
+        Router::new()
+            .route(ALLOWANCE_PATH, get(allowance))
+            .route(SESSION_PATH, get(session)),
+    )
+    .with_state(Arc::new(CompanionState {
+        engine,
+        companion_key,
+    }))
 }
 
 #[derive(Serialize)]

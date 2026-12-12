@@ -236,7 +236,7 @@ async fn observe_classed(r: &mut Rig, class: &str, body: &str) {
 /// so the guard reads the request's own chain against the armed recipe.
 fn observe_unclassed(r: &Rig, body: &str) {
     let value: serde_json::Value = serde_json::from_str(body).unwrap();
-    let chains = phoebis_relay::Chains::read(&value).unwrap();
+    let chains = phoebis_relay::Chains::read(&value);
     let boundaries: Vec<&str> = chains
         .message_boundaries
         .iter()
@@ -964,7 +964,7 @@ fn conversation(n: u32) -> String {
 /// class, and the client's other hint facts as `facts` sets them.
 fn arrive(r: &Rig, id: &str, class: &str, body: &str, facts: impl FnOnce(&mut ClientFacts)) {
     let value: serde_json::Value = serde_json::from_str(body).unwrap();
-    let chains = phoebis_relay::Chains::read(&value).unwrap();
+    let chains = phoebis_relay::Chains::read(&value);
     let boundaries: Vec<&str> = chains
         .message_boundaries
         .iter()

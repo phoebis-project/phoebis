@@ -1,6 +1,7 @@
 //! `tls reload` from the outside: the binary against a router started in-process on loopback with an admin pair,
 //! trusting the pair's CA through `--ca`, with `--json` and with a refused secret. `status.rs` and `admin_client.rs`
 //! drive the shared flags over plain HTTP and without the file.
+mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
@@ -13,7 +14,6 @@ use fake_upstream::{
 };
 use hyper::Method;
 use phoebis_router::admin_client::{AdminClient, Common};
-use phoebis_router::app::{run_until, ShutdownDeadline};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
@@ -166,16 +166,9 @@ upstream:
         phoebis_router::config::load_unresolved(&config).unwrap()
     };
     let (stop, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(async move {
-        run_until(
-            loaded,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let mut server = tokio::spawn(common::run(loaded, async {
+        let _ = stop_rx.await;
+    }));
     tokio::select! {
         ended = &mut server => panic!("the router ended before it listened: {ended:?}"),
         _ = fake_upstream::wait_for_async(SETTLE, || async {

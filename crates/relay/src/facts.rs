@@ -248,7 +248,7 @@ impl BodyFacts {
             service_tier: text(root.get("service_tier")),
             safeguards,
         };
-        let chains = Chains::read(&root).unwrap_or_default();
+        let chains = Chains::read(&root);
         let markers_ttl_ms = markers_ttl_ms(&root);
         let (portability, bind_cause) = crate::portability::portable_of(&root);
         let facts = BodyFacts {

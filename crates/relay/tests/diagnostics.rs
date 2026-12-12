@@ -144,7 +144,6 @@ async fn settle(h: &Harness) {
 /// The message boundaries the relay reads off a body whose `messages` are these.
 fn boundaries_of(messages: &[serde_json::Value]) -> Vec<String> {
     phoebis_relay::Chains::read(&serde_json::json!({ "messages": messages }))
-        .expect("an object always reads")
         .message_boundaries
         .to_vec()
 }
@@ -154,7 +153,8 @@ fn fixture_tail() -> String {
     let value: serde_json::Value =
         serde_json::from_slice(body(BodyFixture::Oauth)).expect("the fixture body is valid JSON");
     phoebis_relay::Chains::read(&value)
-        .and_then(|chains| chains.tail_hash().map(String::from))
+        .tail_hash()
+        .map(String::from)
         .expect("the fixture carries messages")
 }
 

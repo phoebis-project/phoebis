@@ -2,21 +2,21 @@
 # scripts/capture-feature-hellos.sh share, so one loopback-only namespace, one credential refusal, one set of client
 # state directories, and one runcli serve every capture and a change to any of them cannot land in one script and not
 # the others.
-# scripts/capture-through-router.sh shares the state root with the client's working directory, the model and the prompt
-# of its client runs, the namespace and the refusal of an output below that root alone: it keeps its own other checks
-# and state.
+# scripts/capture-through-router.sh shares the state root with the client's working directory, the model of its client
+# runs, the four compared runs, the namespace and the refusal of an output below that root alone: it keeps its own other
+# checks and state.
 #
 # Sourced, never run on its own: it reads the sourcing script's own arguments and re-executes that script
 # inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets CAPTURE_MODEL,
-# CAPTURE_PROMPT, CLIENT_CWD, STATE, enter_capture_namespace and refuse_output_under_state_root alone, the file
+# CLIENT_CWD, STATE, compared_runs, enter_capture_namespace and refuse_output_under_state_root alone, the file
 # returning before its checks and the rest of its state.
 #
 # What a sourcing script may read from here, since a shell file declares no interface of its own: BINARY,
-# CAPTURE_DIR, CAPTURE_MODEL, CAPTURE_PROMPT, CLEAN_DURATION, CLIENT_CWD, CLIENT_ENV, CONNECT_PORT,
-# CONTROL_RECEIVER_PID, CONTROL_RECEIVER_PORT, DUMMY_API_KEY, DUMMY_OAUTH_TOKEN, HTTP_PORT, OUT, RECEIVER_PID, ROOT,
-# RUN_COUNT, RUN_FAILURES, SCRIPT_NAME, SELF, SHORT_DURATION, STATE, and the functions client_env,
-# enter_capture_namespace, refuse_output_under_state_root, runcli, start_control_receiver, start_receiver,
-# stop_control_receiver, and stop_receiver.
+# CAPTURE_DIR, CAPTURE_MODEL, CLEAN_DURATION, CLIENT_CWD, CLIENT_ENV, CONNECT_PORT, CONTROL_RECEIVER_PID,
+# CONTROL_RECEIVER_PORT, DUMMY_API_KEY, DUMMY_OAUTH_TOKEN, HTTP_PORT, OUT, RECEIVER_PID, ROOT, RUN_COUNT, RUN_FAILURES,
+# SCRIPT_NAME, SELF, SHORT_DURATION, STATE, and the functions client_env, compared_runs, enter_capture_namespace,
+# refuse_output_under_state_root, runcli, start_control_receiver, start_receiver, stop_control_receiver, and
+# stop_receiver.
 
 # shellcheck shell=bash
 # The sourcing scripts read the values defined here, as the header lists, so a lint of this file alone flags them.
@@ -35,6 +35,22 @@ CLIENT_CWD="$STATE/cwd"
 # shows which text a client samples.
 CAPTURE_MODEL=claude-fable-5-2
 CAPTURE_PROMPT="answer briefly with a single color name"
+
+# The four runs whose bodies the fixture check compares, through the sourcing script's runcli, which
+# capture-through-router.sh defines for itself. The committed fixtures were captured under these cfg names, so a rename
+# changes the bodies.
+compared_runs() { # $1=base URL $2=OAuth token $3=API key
+  runcli oauth co "$CAPTURE_PROMPT" \
+    ANTHROPIC_BASE_URL="$1" CLAUDE_CODE_OAUTH_TOKEN="$2"
+  runcli oauth-first-party cof "$CAPTURE_PROMPT" \
+    ANTHROPIC_BASE_URL="$1" CLAUDE_CODE_OAUTH_TOKEN="$2" \
+    _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
+  runcli apikey ca "$CAPTURE_PROMPT" \
+    ANTHROPIC_BASE_URL="$1" ANTHROPIC_API_KEY="$3"
+  runcli oauth-first-party-again cog "$CAPTURE_PROMPT" \
+    ANTHROPIC_BASE_URL="$1" CLAUDE_CODE_OAUTH_TOKEN="$2" \
+    _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
+}
 
 # Re-executes the calling script inside a user, network and mount namespace with the loopback up and name lookups
 # kept to the hosts file. A network namespace alone stops every connection off the host but no lookup: glibc's

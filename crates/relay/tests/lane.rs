@@ -82,8 +82,7 @@ async fn verdict_of(
 
 /// Every boundary of `body`'s two chains, the hashes the router keys an answer's affinity entries on.
 fn boundaries_of(body: &[u8]) -> Vec<String> {
-    let chains = phoebis_relay::Chains::read(&serde_json::from_slice(body).unwrap())
-        .expect("the body is an object");
+    let chains = phoebis_relay::Chains::read(&serde_json::from_slice(body).unwrap());
     chains
         .static_boundaries
         .iter()

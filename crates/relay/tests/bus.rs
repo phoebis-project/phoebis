@@ -1744,7 +1744,7 @@ async fn the_observation_carries_the_class_and_the_chains_and_a_refusal_carries_
         panic!("{events:?}")
     };
     let root: serde_json::Value = serde_json::from_slice(fixture_body(BodyFixture::Oauth)).unwrap();
-    let chains = phoebis_relay::Chains::read(&root).expect("the fixture body is a JSON object");
+    let chains = phoebis_relay::Chains::read(&root);
     assert_eq!(observed.client.request_class.as_deref(), Some("main"));
     assert_eq!(observed.static_hash.as_deref(), chains.static_hash());
     assert_eq!(observed.boundaries, chains.message_boundaries);
@@ -1791,8 +1791,7 @@ async fn the_observation_carries_the_class_and_the_chains_and_a_refusal_carries_
     // fallback's own `Refresh` stamps, so the verdict the decision names is what proves the flag was read.
     let mut decisions = h.router.subscribe_events();
     let compacted_root = auxiliary_body;
-    let compacted_chains =
-        phoebis_relay::Chains::read(&compacted_root).expect("the body is a JSON object");
+    let compacted_chains = phoebis_relay::Chains::read(&compacted_root);
     let compacted_native = serde_json::to_vec(&compacted_root).unwrap();
     let mut compacted_req = request_from_fixture(
         inference_head(FixtureKind::OauthNonFirstParty),

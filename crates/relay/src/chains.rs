@@ -51,10 +51,10 @@ pub struct Chains {
 }
 
 impl Chains {
-    /// `None` for a body that is not a JSON object.
-    pub fn read(root: &Value) -> Option<Chains> {
+    /// The default, with no boundary, for a body that is not a JSON object.
+    pub fn read(root: &Value) -> Chains {
         if !root.is_object() {
-            return None;
+            return Chains::default();
         }
         let empty_array = Value::Array(Vec::new());
         let tools = root.get("tools").unwrap_or(&empty_array);
@@ -102,7 +102,7 @@ impl Chains {
                 }
             }
         }
-        Some(Chains {
+        Chains {
             static_boundaries: static_boundaries.into(),
             message_boundaries: message_boundaries.into(),
             marked: marked.into(),
@@ -110,7 +110,7 @@ impl Chains {
             static_marks,
             system_marker_places,
             tool_markers,
-        })
+        }
     }
 
     /// Each marked static boundary with the lifetime of its marker in `ttls`, the walk of the body as sent: the tools
@@ -332,7 +332,7 @@ mod tests {
     use serde_json::json;
 
     fn read(body: Value) -> Chains {
-        Chains::read(&body).expect("a JSON object always yields a chain")
+        Chains::read(&body)
     }
 
     #[test]
@@ -653,10 +653,13 @@ mod tests {
 
     #[test]
     fn an_unparseable_body_has_no_chain() {
-        assert_eq!(Chains::read(&json!(["not", "an", "object"])), None);
-        assert_eq!(Chains::read(&json!("just a string")), None);
-        assert_eq!(Chains::read(&json!(42)), None);
-        assert_eq!(Chains::read(&json!(null)), None);
+        assert_eq!(
+            Chains::read(&json!(["not", "an", "object"])),
+            Chains::default()
+        );
+        assert_eq!(Chains::read(&json!("just a string")), Chains::default());
+        assert_eq!(Chains::read(&json!(42)), Chains::default());
+        assert_eq!(Chains::read(&json!(null)), Chains::default());
     }
 
     #[test]

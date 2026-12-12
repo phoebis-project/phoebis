@@ -5,6 +5,7 @@
 //! a reload lands. The feature listener serves each feature host its own certificate under the feature CA, which a
 //! client trusts by the download's bytes and which signs for no other name. The settings answer names the digest of
 //! those bytes, and a CA near its end raises its attention item.
+mod common;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -26,7 +27,6 @@ use fake_upstream::{
 };
 use hyper::Method;
 use phoebis_router::admin_client::{AdminClient, Answer, Common};
-use phoebis_router::app::{run_until, ShutdownDeadline};
 use phoebis_router::config::{Config, FeaturesConfig};
 use phoebis_router::status;
 use serde_json::json;
@@ -131,16 +131,9 @@ async fn both_listeners_serve_an_operators_pair_and_a_plain_request_gets_no_http
     let (proxy_port, admin_port) = (free_port(), free_port());
     let config = configured(dir.path(), &up, (proxy_port, admin_port), &cert, &key);
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
-        run_until(
-            config,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let server = tokio::spawn(common::run(config, async {
+        let _ = stop_rx.await;
+    }));
 
     // The listeners bind on the server task's first turns, so the first connect is retried until one accepts.
     let socket = fake_upstream::wait_for_async(SETTLE, || async {
@@ -250,16 +243,9 @@ async fn a_listener_serves_the_intermediates_of_its_pair() {
     let (proxy_port, admin_port) = (free_port(), free_port());
     let config = configured(dir.path(), &up, (proxy_port, admin_port), &cert, &key);
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
-        run_until(
-            config,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let server = tokio::spawn(common::run(config, async {
+        let _ = stop_rx.await;
+    }));
 
     let socket = fake_upstream::wait_for_async(SETTLE, || async {
         TcpStream::connect(("127.0.0.1", proxy_port)).await.ok()
@@ -287,16 +273,9 @@ async fn the_health_subcommand_speaks_tls_to_a_proxy_listener_serving_a_pair() {
     let (proxy_port, admin_port) = (free_port(), free_port());
     let config = configured(dir.path(), &up, (proxy_port, admin_port), &cert, &key);
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
-        run_until(
-            config,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let server = tokio::spawn(common::run(config, async {
+        let _ = stop_rx.await;
+    }));
     fake_upstream::wait_for_async(SETTLE, || async {
         TcpStream::connect(("127.0.0.1", proxy_port)).await.ok()
     })
@@ -339,13 +318,10 @@ async fn a_key_that_does_not_match_the_certificate_refuses_the_start_naming_the_
     // Held across the start: a start that bound before it judged the pair would refuse with `binding proxy.listen`
     // rather than with the key's line.
     let _held = std::net::TcpListener::bind(("127.0.0.1", proxy_port)).unwrap();
-    let refused = tokio::time::timeout(
-        SETTLE,
-        run_until(config, std::future::pending(), &ShutdownDeadline::default()),
-    )
-    .await
-    .expect("the start refused rather than serving")
-    .unwrap_err();
+    let refused = tokio::time::timeout(SETTLE, common::run(config, std::future::pending()))
+        .await
+        .expect("the start refused rather than serving")
+        .unwrap_err();
     let line = refused.to_string();
     assert!(
         line.starts_with("proxy.tls.key_file") && line.contains("does not match"),
@@ -471,16 +447,9 @@ async fn a_reload_with_a_new_pair_at_the_same_paths_serves_the_new_leaf_to_the_n
         &tls_block(&cert, &key),
     );
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
-        run_until(
-            config,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let server = tokio::spawn(common::run(config, async {
+        let _ = stop_rx.await;
+    }));
     fake_upstream::wait_for_async(SETTLE, || async {
         TcpStream::connect(("127.0.0.1", admin_port)).await.ok()
     })
@@ -547,16 +516,9 @@ async fn a_reload_with_a_mismatched_key_keeps_the_old_pair_serving() {
         &tls_block(&cert, &key),
     );
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
-        run_until(
-            config,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let server = tokio::spawn(common::run(config, async {
+        let _ = stop_rx.await;
+    }));
     fake_upstream::wait_for_async(SETTLE, || async {
         TcpStream::connect(("127.0.0.1", admin_port)).await.ok()
     })
@@ -655,16 +617,9 @@ async fn start_with_features(
         listen: ([127, 0, 0, 1], features_port).into(),
     });
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
-        run_until(
-            config,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let server = tokio::spawn(common::run(config, async {
+        let _ = stop_rx.await;
+    }));
     fake_upstream::wait_for_async(SETTLE, || async {
         TcpStream::connect(("127.0.0.1", features_port)).await.ok()
     })

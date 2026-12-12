@@ -111,8 +111,9 @@ if [[ ! -x "$PHOEBIS_BIN" ]]; then
   exit 1
 fi
 
-# The state root with the client's working directory, the model and the prompt of the client runs, the namespace and
-# the output's refusal alone: the rest of lib.sh serves the native captures, and this script keeps its own.
+# The state root with the client's working directory, the model of the client runs, the four compared runs, the
+# namespace and the output's refusal alone: the rest of lib.sh serves the native captures, and this script keeps its
+# own.
 PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 source "$CAPTURE_DIR/lib.sh"
 refuse_output_under_state_root capture-through-router.sh "$OUT"
 enter_capture_namespace capture-through-router.sh "$SELF" "$@"
@@ -262,16 +263,7 @@ runcli() { # $1=label $2=config dir name $3=prompt; remaining args are VAR=value
 }
 
 start_receiver "$OUT" "$CLEAN_DURATION"
-runcli oauth co "$CAPTURE_PROMPT" \
-  ANTHROPIC_BASE_URL="$ROUTER_BASE" CLAUDE_CODE_OAUTH_TOKEN="$PHOEBIS_CAPTURE_OAUTH_KEY"
-runcli oauth-first-party cof "$CAPTURE_PROMPT" \
-  ANTHROPIC_BASE_URL="$ROUTER_BASE" CLAUDE_CODE_OAUTH_TOKEN="$PHOEBIS_CAPTURE_OAUTH_KEY" \
-  _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
-runcli apikey ca "$CAPTURE_PROMPT" \
-  ANTHROPIC_BASE_URL="$ROUTER_BASE" ANTHROPIC_API_KEY="$PHOEBIS_CAPTURE_API_KEY"
-runcli oauth-first-party-again cog "$CAPTURE_PROMPT" \
-  ANTHROPIC_BASE_URL="$ROUTER_BASE" CLAUDE_CODE_OAUTH_TOKEN="$PHOEBIS_CAPTURE_OAUTH_KEY" \
-  _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
+compared_runs "$ROUTER_BASE" "$PHOEBIS_CAPTURE_OAUTH_KEY" "$PHOEBIS_CAPTURE_API_KEY"
 stop_receiver
 
 # Its request is evidence only, so it is recorded into $OUT/gzip/ and its modes file moved to

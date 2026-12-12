@@ -136,7 +136,7 @@ async fn a_one_hour_static_tier_and_a_five_minute_tail_record_both_lifetimes() {
     value["messages"][1]["content"] =
         json!([{"type": "text", "text": "hello", "cache_control": {"type": "ephemeral"}}]);
     let value = with_attribution_line(&value);
-    let chains = phoebis_relay::Chains::read(&value).unwrap();
+    let chains = phoebis_relay::Chains::read(&value);
     let static_hash = chains.static_hash().unwrap().to_string();
     let tail_hash = chains.tail_hash().unwrap().to_string();
 
@@ -171,7 +171,6 @@ async fn a_one_hour_marker_answered_with_a_five_minute_write_records_five_minute
     let mut value = body(vec![user("hi"), assistant("hello")]);
     value["messages"][1]["content"] = json!([{"type": "text", "text": "hello", "cache_control": {"type": "ephemeral", "ttl": "1h"}}]);
     let tail_hash = phoebis_relay::Chains::read(&value)
-        .unwrap()
         .tail_hash()
         .unwrap()
         .to_string();
@@ -207,7 +206,6 @@ async fn a_mixed_marker_request_with_equal_deepest_ttls_keeps_its_markers_lifeti
         json!([{"type": "text", "text": "hello", "cache_control": {"type": "ephemeral"}}]);
     let value = with_attribution_line(&value);
     let tail_hash = phoebis_relay::Chains::read(&value)
-        .unwrap()
         .tail_hash()
         .unwrap()
         .to_string();
@@ -238,7 +236,7 @@ async fn a_marker_on_the_tail_alone_records_the_static_boundaries_as_links_witho
         "text": "a body with a marker on its own tail alone",
         "cache_control": {"type": "ephemeral"},
     }]);
-    let chains = phoebis_relay::Chains::read(&value).unwrap();
+    let chains = phoebis_relay::Chains::read(&value);
     let static_hash = chains.static_hash().unwrap().to_string();
     let tail_hash = chains.tail_hash().unwrap().to_string();
 
@@ -286,7 +284,7 @@ async fn a_completed_response_lands_its_boundaries_in_the_affinity_map() {
     value["messages"][1]["content"] =
         json!([{"type": "text", "text": "second", "cache_control": {"type": "ephemeral"}}]);
     let value = with_attribution_line(&value);
-    let chains = phoebis_relay::Chains::read(&value).unwrap();
+    let chains = phoebis_relay::Chains::read(&value);
     let static_hash = chains.static_hash().unwrap().to_string();
     let message_boundaries = chains.message_boundaries.clone();
 
@@ -338,7 +336,7 @@ async fn a_rejected_answer_and_a_token_count_record_no_affinity_entry() {
     let (h, mut sub) = setup(&up, &one()).await;
 
     let rejected = body(vec![user("a request the account rejects")]);
-    let chains = phoebis_relay::Chains::read(&rejected).unwrap();
+    let chains = phoebis_relay::Chains::read(&rejected);
     let rejected_boundary = chains.message_boundaries[0].clone();
     send(&h, cli_req(&rejected, &fresh_session())).await;
     identified(&mut sub).await;
@@ -354,7 +352,7 @@ async fn a_rejected_answer_and_a_token_count_record_no_affinity_entry() {
 
     use phoebis_profile::fixtures::{inference_head, FixtureKind};
     let counted = body(vec![user("a token count of its own content")]);
-    let count_chains = phoebis_relay::Chains::read(&counted).unwrap();
+    let count_chains = phoebis_relay::Chains::read(&counted);
     let counted_boundary = count_chains.message_boundaries[0].clone();
     let count_bytes = serde_json::to_vec(&counted).unwrap();
     let count_req =
@@ -391,7 +389,6 @@ async fn a_subagents_first_request_identifies_by_its_session_under_its_own_agent
     }]);
     let value = with_attribution_line(&value);
     let static_hash = phoebis_relay::Chains::read(&value)
-        .unwrap()
         .static_hash()
         .unwrap()
         .to_string();
@@ -498,7 +495,7 @@ async fn a_quota_probe_names_no_fork_and_leaves_no_content_entry_and_a_fork_need
     // session's start, under the session id and the class `auxiliary`, so the second session's probe matches the
     // first's at depth 1.
     let probe = json!({"model": MODEL, "max_tokens": 1, "messages": [user("quota")]});
-    let probe_chains = phoebis_relay::Chains::read(&probe).unwrap();
+    let probe_chains = phoebis_relay::Chains::read(&probe);
     let classed = |value: &Value, session: &str, class: &str| {
         let mut request = cli_req(value, session);
         set_header(&mut request, "x-claude-code-request-class", class);

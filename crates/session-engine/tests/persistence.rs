@@ -762,7 +762,7 @@ fn marked_first_of_three() -> String {
 
 /// The static hash and the message boundaries the relay reads off `body`.
 fn chain_of(body: &str) -> (String, Vec<String>) {
-    let chains = phoebis_relay::Chains::read(&serde_json::from_str(body).unwrap()).unwrap();
+    let chains = phoebis_relay::Chains::read(&serde_json::from_str(body).unwrap());
     (
         chains.static_hash().unwrap().to_string(),
         chains.message_boundaries.to_vec(),

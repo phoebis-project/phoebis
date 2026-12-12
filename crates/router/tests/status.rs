@@ -1,6 +1,7 @@
 //! `phoebis status` from the outside: the binary against a router started in-process on loopback, the screen and its
 //! JSON twin, a refused secret, a router that is down, and the file skipped under `--url` with `--secret-env`; and the
 //! reads against a listener that never answers, on the paused test clock.
+mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -9,7 +10,6 @@ use std::time::Duration;
 
 use fake_upstream::FakeUpstream;
 use phoebis_router::admin_client::{AdminClient, Common};
-use phoebis_router::app::{run_until, ShutdownDeadline};
 use phoebis_router::status;
 use tokio::net::TcpStream;
 
@@ -146,16 +146,9 @@ async fn start(secret_env: &str) -> Running {
         phoebis_router::config::load_unresolved(&config).unwrap()
     };
     let (stop, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(async move {
-        run_until(
-            loaded,
-            async {
-                let _ = stop_rx.await;
-            },
-            &ShutdownDeadline::default(),
-        )
-        .await
-    });
+    let mut server = tokio::spawn(common::run(loaded, async {
+        let _ = stop_rx.await;
+    }));
     let proxy = std::net::SocketAddr::from(([127, 0, 0, 1], ports.proxy));
     tokio::select! {
         ended = &mut server => panic!("the router ended before it listened: {ended:?}"),

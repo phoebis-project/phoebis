@@ -716,9 +716,12 @@ impl Trace {
         self.with_guard(|guard| guard.on_head(judged));
     }
 
-    /// The armed guard, by value, leaving the slot empty.
-    fn take_completion(&self) -> Option<CompletionGuard> {
-        self.completion.lock().expect(COMPLETION_POISONED).take()
+    /// Takes the armed guard out of the slot and disarms it, so its drop publishes no completion.
+    fn disarm_completion(&self) {
+        let guard = self.completion.lock().expect(COMPLETION_POISONED).take();
+        if let Some(mut guard) = guard {
+            guard.disarm();
+        }
     }
 
     /// A clone with an empty slot of its own.
@@ -749,7 +752,7 @@ impl Trace {
         stream: bool,
         body_capture_hours: u32,
         shape: RequestShape,
-        chains: Option<&Chains>,
+        chains: &Chains,
         client: ClientFacts,
         auto_mode: Option<AutoMode>,
         presented_retired: bool,
@@ -792,11 +795,9 @@ impl Trace {
             body_len,
             body_capture_hours,
             shape,
-            static_hash: chains.and_then(Chains::static_hash).map(String::from),
-            boundaries: chains
-                .map(|c| c.message_boundaries.clone())
-                .unwrap_or_default(),
-            marked: chains.map(|c| c.marked.clone()).unwrap_or_default(),
+            static_hash: chains.static_hash().map(String::from),
+            boundaries: chains.message_boundaries.clone(),
+            marked: chains.marked.clone(),
             client,
             auto_mode,
             fork: identity
@@ -900,9 +901,6 @@ impl Trace {
         interruption: Option<Interruption>,
         finished_at: i64,
     ) {
-        // Disarmed once the completion is handed to its task, which delivers it whether or not the caller stays, so a
-        // caller that leaves during the durable wait files this answer rather than the guard's `canceled`.
-        let guard = self.take_completion();
         let (final_outcome, error_code) = match end {
             Some((o, code)) => (o, code.or_else(|| outcome.error_code.clone())),
             None => (outcome_of(outcome), outcome.error_code.clone()),
@@ -945,9 +943,9 @@ impl Trace {
             classifier: client_off(outcome.judged),
             finished_at,
         }));
-        if let Some(mut guard) = guard {
-            guard.disarm();
-        }
+        // Disarmed once the completion is handed to its task, which delivers it whether or not the caller stays, so a
+        // caller that leaves during the durable wait files this answer rather than the guard's `canceled`.
+        self.disarm_completion();
         landed.await;
     }
 }
@@ -1361,11 +1359,11 @@ fn cooldown_set(cooldown: Option<&Cooldown>, canonical_model: &str) -> Option<Co
 pub fn router(relay: Arc<Relay>) -> Router {
     // The listing answers the caller's key with what its pool may route to, so a client that sizes its context
     // window by the id sees the `[1m]` twins. Layered apart, so the wrong method's answer is set inside the layer.
-    let models = Router::new()
-        .route("/v1/models", get(crate::models::list))
-        .route("/v1/models/{*id}", get(crate::models::show))
-        .method_not_allowed_fallback(wrong_method)
-        .layer(map_response(no_store_answer));
+    let models = no_store_routes(
+        Router::new()
+            .route("/v1/models", get(crate::models::list))
+            .route("/v1/models/{*id}", get(crate::models::show)),
+    );
     let mut relayed = Router::new()
         .route("/api/hello", head(hello))
         .route("/api/ready", get(ready).head(ready))
@@ -1419,8 +1417,19 @@ async fn unknown_route() -> Response {
 }
 
 /// The answer of each router of the proxy listener to a known path asked with a method that the path does not serve.
-pub async fn wrong_method() -> Response {
+async fn wrong_method() -> Response {
     METHOD_NOT_ALLOWED.response(&new_request_id())
+}
+
+/// `routes` with the relay's answer to a wrong method and with `Cache-Control: no-store` on each of its answers. The
+/// fallback goes on ahead of the layer, so the wrong method's answer carries `no-store` too.
+pub fn no_store_routes<S>(routes: Router<S>) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    routes
+        .method_not_allowed_fallback(wrong_method)
+        .layer(map_response(no_store_answer))
 }
 
 async fn messages(State(relay): State<Arc<Relay>>, request: Request) -> Response {
@@ -1754,7 +1763,7 @@ impl Relay {
                         stream,
                         capture_hours,
                         facts.shape.clone(),
-                        None,
+                        &Chains::default(),
                         client_facts(&parts.headers, &hints, None, Some(&facts)),
                         auto_mode,
                         retired,
@@ -1857,7 +1866,7 @@ impl Relay {
                 stream,
                 capture_hours,
                 facts.shape.clone(),
-                Some(&facts.chains),
+                &facts.chains,
                 client,
                 auto_mode,
                 retired,
@@ -3856,7 +3865,7 @@ impl Relay {
                 root,
                 static_boundaries: ctx.admitted.chains.static_boundaries.clone(),
                 message_boundaries: if auxiliary {
-                    Arc::from([])
+                    Arc::default()
                 } else {
                     ctx.admitted.chains.message_boundaries.clone()
                 },
@@ -4089,7 +4098,7 @@ impl Relay {
                 false,
                 capture_hours,
                 RequestShape::default(),
-                None,
+                &Chains::default(),
                 client_facts(headers, &ClientHints::read(headers), None, None),
                 None,
                 presented_retired,
@@ -4579,9 +4588,7 @@ impl Relay {
         };
         // The body completes on its own path, a client that leaves mid-body included, so the handler's guard stands
         // down here, before the body takes its copy of the trace.
-        if let Some(mut guard) = trace.take_completion() {
-            guard.disarm();
-        }
+        trace.disarm_completion();
         // Without a bus every emit and the completion are no-ops; a hook with no bus still needs the parse run
         // for it, a committed 200 needs it too, since the served-model check reads the answer, and so does a
         // renewal, which carries the usage the parse assembles.

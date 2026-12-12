@@ -47,8 +47,8 @@ pub use chains::Chains;
 pub use classify::{Cooldown, Verdict, SPEND_CAP_REASON};
 pub use drift::DriftKind;
 pub use errors::{
-    anthropic_error, no_store, no_store_answer, ACCOUNTS_EXHAUSTED, ACCOUNTS_UNAVAILABLE,
-    BODY_OVER_BUDGET, BODY_RESERVED_KEY, CLIENT_GONE_CODE, ERROR_CODE_HEADER, LEDGER_BEHIND,
+    anthropic_error, no_store, ACCOUNTS_EXHAUSTED, ACCOUNTS_UNAVAILABLE, BODY_OVER_BUDGET,
+    BODY_RESERVED_KEY, CLIENT_GONE_CODE, ERROR_CODE_HEADER, LEDGER_BEHIND,
 };
 pub use hold::INSPECT_BUFFER;
 pub use identity::{
@@ -56,7 +56,7 @@ pub use identity::{
 };
 pub use memory::{MEMORY_CAP, MEMORY_IDLE_MS};
 pub use messages::{
-    new_request_id, router, wrong_method, Accounting, AccountingSource, Limits, Probe,
+    new_request_id, no_store_routes, router, Accounting, AccountingSource, Limits, Probe,
     ProbeObstacle, Relay, RelayOutcome, ShutdownMark, MEMORY_FLUSH_INTERVAL,
 };
 pub use observe::RELAY_MISS_REASONS;

@@ -6,15 +6,12 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::http::header::{ACCEPT, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderMap, StatusCode};
-use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use phoebis_bus::Kind;
 use phoebis_oauth::Clock;
-use phoebis_relay::{
-    anthropic_error, authenticated_key, new_request_id, no_store_answer, wrong_method,
-};
+use phoebis_relay::{anthropic_error, authenticated_key, new_request_id, no_store_routes};
 use phoebis_routing::{RouterHandle, DAY_MS, WEEK_MS};
 use rusqlite::Connection;
 use serde::Serialize;
@@ -222,17 +219,12 @@ pub fn usage_router(
     clock: Clock,
     pricing: Arc<Pricing>,
 ) -> Router {
-    Router::new()
-        .route(USAGE_PATH, get(usage))
-        // Ahead of the layer, so the wrong method's answer carries `no-store` too.
-        .method_not_allowed_fallback(wrong_method)
-        .layer(map_response(no_store_answer))
-        .with_state(Arc::new(UsageState {
-            clock,
-            db,
-            pricing,
-            router,
-        }))
+    no_store_routes(Router::new().route(USAGE_PATH, get(usage))).with_state(Arc::new(UsageState {
+        clock,
+        db,
+        pricing,
+        router,
+    }))
 }
 
 async fn usage(State(state): State<Arc<UsageState>>, headers: HeaderMap) -> Response {

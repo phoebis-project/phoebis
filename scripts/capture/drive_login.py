@@ -274,17 +274,20 @@ def login_menu(text):
 
 
 # Clients from 2.1.345 on draw some key hints in lower case, "esc to cancel" beside "Esc to cancel", and which dialogs
-# draw which spelling is not known, so the two matchers below read the screen with no regard to case.
+# draw which spelling is not known, so showing reads the screen with no regard to case.
 def showing(*texts):
     wanted = [t.lower() for t in texts]
     return lambda text: any(t in text.lower() for t in wanted)
 
 
+LOGIN_SUCCEEDED = showing("Press Enter to continue")
+LOGIN_REFUSED = showing("Press Enter to retry", "Invalid code")
+
+
 def login_outcome(text):
-    lowered = text.lower()
-    if "press enter to continue" in lowered:
+    if LOGIN_SUCCEEDED(text):
         return "success"
-    if "press enter to retry" in lowered or "invalid code" in lowered:
+    if LOGIN_REFUSED(text):
         return "refused"
     return "prompt" if prompt(text) else None
 
