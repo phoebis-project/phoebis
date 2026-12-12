@@ -341,7 +341,7 @@ pub enum ConfigError {
     #[error("stats.rollup_retention_days must be 0 or at least stats.retention_days ({retention_days}), not {value}")]
     RollupRetentionTooShort { retention_days: u32, value: u32 },
     /// Carries no part of the name: a name with `=` can be an environment line pasted whole, secret and all.
-    #[error("admin.secret_env is no name of an environment variable: it is empty or holds an equals sign or a NUL byte")]
+    #[error("admin.secret_env or --secret-env is no name of an environment variable: it is empty or holds an equals sign or a NUL byte")]
     SecretEnvName,
     #[error("environment variable {name} holds a secret outside the allowed shape (printable ASCII, no surrounding spaces)")]
     SecretShape { name: String },
@@ -599,12 +599,7 @@ fn check_shape(config: &Config) -> Result<(), ConfigError> {
             path: config.stats.ledger_path.clone(),
         });
     }
-    // No environment can hold such a name, so the start would read it as an unset variable. The load refuses it ahead
-    // of each line that prints the name.
-    let name = &config.admin.secret_env;
-    if name.is_empty() || name.contains(['=', '\0']) {
-        return Err(ConfigError::SecretEnvName);
-    }
+    check_env_name(&config.admin.secret_env)?;
     // Each listener the start binds, the metrics listener at its default where the file names none. Port 0 takes a
     // free port at each bind, so two such listeners never meet.
     let listeners: Vec<(&'static str, SocketAddr)> = [
@@ -674,8 +669,18 @@ fn same_file(left: &Path, right: &Path) -> bool {
 /// refuses to start rather than run with a secret every reader of the repository already knows.
 const PLACEHOLDER_ADMIN_SECRET: &str = "replace-with-a-long-random-string";
 
+/// Refuses a name that no environment can hold, which a read would take for an unset variable, ahead of each line that
+/// prints the name.
+fn check_env_name(name: &str) -> Result<(), ConfigError> {
+    if name.is_empty() || name.contains(['=', '\0']) {
+        return Err(ConfigError::SecretEnvName);
+    }
+    Ok(())
+}
+
 /// The admin secret the variable `name` holds, or the refusal the start answers for it.
 pub fn from_env(name: &str) -> Result<Secret, ConfigError> {
+    check_env_name(name)?;
     let value = match std::env::var_os(name) {
         // The value is never part of the error: a variable set to something unusable still holds a secret. A byte
         // that is not UTF-8 reads as U+FFFD, so the shape check below refuses it rather than calling it unset.
@@ -1431,6 +1436,15 @@ mod tests {
             from_env("TEST_CFG_PLACEHOLDER_ADMIN"),
             Err(ConfigError::PlaceholderSecret { name }) if name == "TEST_CFG_PLACEHOLDER_ADMIN"
         ));
+    }
+
+    #[test]
+    fn from_env_refuses_a_name_that_holds_an_equals_sign() {
+        let refused = from_env("A=B");
+        assert!(
+            matches!(refused, Err(ConfigError::SecretEnvName)),
+            "{refused:?}"
+        );
     }
 
     #[test]

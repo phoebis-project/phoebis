@@ -9,6 +9,10 @@ the first release, 0.1.0.
   `/v0/companion/events` or `/v0/companion/session` answers 405 with the Anthropic-shaped error body, the code
   `method_not_allowed` and a `request_id`, as the relay's own paths answer it
   ([Refusal codes](client.md#refusal-codes)), where the releases up to 0.3.1 answer a bare 405.
+- `status` and `tls reload` refuse a `--secret-env` value that is empty or holds `=` or a NUL byte with a message that
+  holds no part of the value ([Environment variables](installation.md#environment-variables)), where the releases up to
+  0.3.1 print the value in `environment variable {name} is unset or empty`. The same refusal of an `admin.secret_env` in
+  a configuration file names the flag beside the key.
 
 ## 0.3.1
 

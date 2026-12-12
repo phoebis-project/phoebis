@@ -410,14 +410,14 @@ file out, and its flags, its lines and its refusals are on [Backup](operations.m
 ## Environment variables
 
 The bootstrap file names the admin secret's environment variable and never holds a secret. The load of the file refuses
-a name that no environment can hold, an empty one or one with `=` or a NUL byte, with `admin.secret_env is no name of an
-environment variable: it is empty or holds an equals sign or a NUL byte`, which prints no part of the name. `phoebis`
-resolves any other name at startup and refuses to start when it is unset or empty, with `environment variable {name} is
-unset or empty` and nothing else. A value shorter than 16 characters refuses with `environment variable {name} holds a
-secret shorter than 16 characters`, the example file's own placeholder refuses with `environment variable {name} still
-holds the example placeholder`, and a value with a character outside printable ASCII or a leading or trailing space
-refuses with `environment variable {name} holds a secret outside the allowed shape (printable ASCII, no surrounding
-spaces)`.
+a name that no environment can hold, an empty one or one with `=` or a NUL byte, and `status` and `tls reload` refuse
+such a name in `--secret-env`, each with `admin.secret_env or --secret-env is no name of an environment variable: it is
+empty or holds an equals sign or a NUL byte`, which prints no part of the name. `phoebis` resolves any other name at
+startup and refuses to start when it is unset or empty, with `environment variable {name} is unset or empty` and nothing
+else. A value shorter than 16 characters refuses with `environment variable {name} holds a secret shorter than 16
+characters`, the example file's own placeholder refuses with `environment variable {name} still holds the example
+placeholder`, and a value with a character outside printable ASCII or a leading or trailing space refuses with
+`environment variable {name} holds a secret outside the allowed shape (printable ASCII, no surrounding spaces)`.
 
 | Variable | Named by | Holds |
 | --- | --- | --- |
@@ -555,9 +555,9 @@ Refused with:
 
 - `listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener binds it too,
   unless its port is 0
-- `secret_env`: `admin.secret_env is no name of an environment variable: it is empty or holds an equals sign or a NUL
-  byte`, `environment variable {name} is unset or empty`, and the lines for a value shorter than 16 characters, the
-  example file's placeholder or another shape ([environment variables](#environment-variables))
+- `secret_env`: `admin.secret_env or --secret-env is no name of an environment variable: it is empty or holds an equals
+  sign or a NUL byte`, `environment variable {name} is unset or empty`, and the lines for a value shorter than 16
+  characters, the example file's placeholder or another shape ([environment variables](#environment-variables))
 - `tls`: `admin.tls: must be a mapping with cert_file and key_file` under `the configuration is not valid YAML` for a
   word in the key's place, the key with nothing beneath it, a third key, a repeated key, or a mapping that lacks one
   of the two ([TLS on the listeners](#tls-on-the-listeners))
