@@ -769,8 +769,8 @@ test('a used reset on an account whose last poll failed reads a clean poll at th
 });
 
 test("behind the drop's instant each window of a used reset's account reads the drop's instant", async () => {
-  // The poll one interval behind the use writes the drop of primary's Fable week, so the case holds the clock that the
-  // mock reads and steps it to that poll.
+  // The poll one interval behind the use writes the drops of primary's 7-day window and Fable week, so the case holds
+  // the clock that the mock reads and steps it to that poll.
   const wall = Date.now;
   let now = wall();
   Date.now = () => now;
