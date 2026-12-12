@@ -2,19 +2,21 @@
 # scripts/capture-feature-hellos.sh share, so one loopback-only namespace, one credential refusal, one set of client
 # state directories, and one runcli serve every capture and a change to any of them cannot land in one script and not
 # the others.
-# scripts/capture-through-router.sh shares the state root with the client's working directory, the namespace and the
-# refusal of an output below that root alone: it keeps its own other checks and state.
+# scripts/capture-through-router.sh shares the state root with the client's working directory, the model and the prompt
+# of its client runs, the namespace and the refusal of an output below that root alone: it keeps its own other checks
+# and state.
 #
 # Sourced, never run on its own: it reads the sourcing script's own arguments and re-executes that script
-# inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets CLIENT_CWD, STATE,
-# enter_capture_namespace and refuse_output_under_state_root alone, the file returning before its checks and the rest of
-# its state.
+# inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets CAPTURE_MODEL,
+# CAPTURE_PROMPT, CLIENT_CWD, STATE, enter_capture_namespace and refuse_output_under_state_root alone, the file
+# returning before its checks and the rest of its state.
 #
 # What a sourcing script may read from here, since a shell file declares no interface of its own: BINARY,
-# CAPTURE_DIR, CLEAN_DURATION, CLIENT_CWD, CLIENT_ENV, CONNECT_PORT, CONTROL_RECEIVER_PID, CONTROL_RECEIVER_PORT,
-# DUMMY_API_KEY, DUMMY_OAUTH_TOKEN, HTTP_PORT, OUT, RECEIVER_PID, ROOT, RUN_COUNT, RUN_FAILURES, SCRIPT_NAME, SELF,
-# SHORT_DURATION, STATE, and the functions client_env, enter_capture_namespace, refuse_output_under_state_root, runcli,
-# start_control_receiver, start_receiver, stop_control_receiver, and stop_receiver.
+# CAPTURE_DIR, CAPTURE_MODEL, CAPTURE_PROMPT, CLEAN_DURATION, CLIENT_CWD, CLIENT_ENV, CONNECT_PORT,
+# CONTROL_RECEIVER_PID, CONTROL_RECEIVER_PORT, DUMMY_API_KEY, DUMMY_OAUTH_TOKEN, HTTP_PORT, OUT, RECEIVER_PID, ROOT,
+# RUN_COUNT, RUN_FAILURES, SCRIPT_NAME, SELF, SHORT_DURATION, STATE, and the functions client_env,
+# enter_capture_namespace, refuse_output_under_state_root, runcli, start_control_receiver, start_receiver,
+# stop_control_receiver, and stop_receiver.
 
 # shellcheck shell=bash
 # The sourcing scripts read the values defined here, as the header lists, so a lint of this file alone flags them.
@@ -24,6 +26,14 @@
 # the paths of those directories and the committed fixtures were captured under /tmp/cc-capture.
 STATE=/tmp/cc-capture
 CLIENT_CWD="$STATE/cwd"
+
+# One model and one prompt for the inference runs of capture-baseline.sh and capture-through-router.sh, so the two
+# captures cannot differ in either. The model is the one of the main turns that the router relays, so a re-pin pins
+# that model's thinking and effort shape. The version suffix samples the UTF-16 code units 4, 7 and 20 of the first
+# user message's text (crates/relay/src/billing.rs), and this ASCII prompt holds three different letters there, so a
+# capture shows which text a client samples.
+CAPTURE_MODEL=claude-fable-5-2
+CAPTURE_PROMPT="answer briefly with a single color name"
 
 # Re-executes the calling script inside a user, network and mount namespace with the loopback up and name lookups
 # kept to the hosts file. A network namespace alone stops every connection off the host but no lookup: glibc's
@@ -273,7 +283,7 @@ runcli() { # $1=label $2=config dir name $3=prompt; remaining args are VAR=value
   # Every receiver answers with an error or drops the connection, so the client is expected to fail here;
   # capture the status explicitly (the `||` keeps `set -e` from aborting the whole script on that failure).
   ( cd "$CLIENT_CWD" && env -i "${CLIENT_ENV[@]}" "$@" \
-      timeout 45 "$BINARY" -p "$prompt" "${CLI_ARGS[@]}" --model claude-sonnet-4-5 2>&1 | tail -3 ) || status=$?
+      timeout 45 "$BINARY" -p "$prompt" "${CLI_ARGS[@]}" --model "$CAPTURE_MODEL" 2>&1 | tail -3 ) || status=$?
   echo "run $name: client exited $status"
   RUN_COUNT=$((RUN_COUNT + 1))
   if [[ "$status" -ne 0 ]]; then

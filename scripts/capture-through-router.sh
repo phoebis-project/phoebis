@@ -111,8 +111,8 @@ if [[ ! -x "$PHOEBIS_BIN" ]]; then
   exit 1
 fi
 
-# The state root with the client's working directory, the namespace and the output's refusal alone: the rest of lib.sh
-# serves the native captures, and this script keeps its own.
+# The state root with the client's working directory, the model and the prompt of the client runs, the namespace and
+# the output's refusal alone: the rest of lib.sh serves the native captures, and this script keeps its own.
 PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 source "$CAPTURE_DIR/lib.sh"
 refuse_output_under_state_root capture-through-router.sh "$OUT"
 enter_capture_namespace capture-through-router.sh "$SELF" "$@"
@@ -251,7 +251,7 @@ runcli() { # $1=label $2=config dir name $3=prompt; remaining args are VAR=value
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_COST_WARNINGS=1
       # shellcheck disable=SC2163 # "$@" holds the caller's VAR=value assignments, not a literal name
       export "$@"
-      exec timeout 45 "$BINARY" -p "$prompt" --model claude-sonnet-4-5
+      exec timeout 45 "$BINARY" -p "$prompt" --model "$CAPTURE_MODEL"
     ) 2>&1 | tail -3 ) || status=$?
   echo "run $name: client exited $status"
   RUN_COUNT=$((RUN_COUNT + 1))
@@ -262,14 +262,14 @@ runcli() { # $1=label $2=config dir name $3=prompt; remaining args are VAR=value
 }
 
 start_receiver "$OUT" "$CLEAN_DURATION"
-runcli oauth co hi \
+runcli oauth co "$CAPTURE_PROMPT" \
   ANTHROPIC_BASE_URL="$ROUTER_BASE" CLAUDE_CODE_OAUTH_TOKEN="$PHOEBIS_CAPTURE_OAUTH_KEY"
-runcli oauth-first-party cof hi \
+runcli oauth-first-party cof "$CAPTURE_PROMPT" \
   ANTHROPIC_BASE_URL="$ROUTER_BASE" CLAUDE_CODE_OAUTH_TOKEN="$PHOEBIS_CAPTURE_OAUTH_KEY" \
   _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
-runcli apikey ca hi \
+runcli apikey ca "$CAPTURE_PROMPT" \
   ANTHROPIC_BASE_URL="$ROUTER_BASE" ANTHROPIC_API_KEY="$PHOEBIS_CAPTURE_API_KEY"
-runcli oauth-first-party-again cog hi \
+runcli oauth-first-party-again cog "$CAPTURE_PROMPT" \
   ANTHROPIC_BASE_URL="$ROUTER_BASE" CLAUDE_CODE_OAUTH_TOKEN="$PHOEBIS_CAPTURE_OAUTH_KEY" \
   _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
 stop_receiver

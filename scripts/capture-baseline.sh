@@ -62,14 +62,14 @@ source "$(dirname "$0")/capture/lib.sh"
 HTTP_BASE="http://127.0.0.1:$HTTP_PORT"
 
 start_receiver http_raw.py "$HTTP_PORT" "$OUT" "$CLEAN_DURATION"
-runcli oauth co hi \
+runcli oauth co "$CAPTURE_PROMPT" \
   ANTHROPIC_BASE_URL="$HTTP_BASE" CLAUDE_CODE_OAUTH_TOKEN="$DUMMY_OAUTH_TOKEN"
-runcli oauth-first-party cof hi \
+runcli oauth-first-party cof "$CAPTURE_PROMPT" \
   ANTHROPIC_BASE_URL="$HTTP_BASE" CLAUDE_CODE_OAUTH_TOKEN="$DUMMY_OAUTH_TOKEN" \
   _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
-runcli apikey ca hi \
+runcli apikey ca "$CAPTURE_PROMPT" \
   ANTHROPIC_BASE_URL="$HTTP_BASE" ANTHROPIC_API_KEY="$DUMMY_API_KEY"
-runcli oauth-first-party-again cog hi \
+runcli oauth-first-party-again cog "$CAPTURE_PROMPT" \
   ANTHROPIC_BASE_URL="$HTTP_BASE" CLAUDE_CODE_OAUTH_TOKEN="$DUMMY_OAUTH_TOKEN" \
   _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
 stop_receiver
