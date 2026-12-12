@@ -1039,12 +1039,10 @@ impl QuotaPoll {
             if extras.term.usage_based {
                 seats.push((account.clone(), extras.created_at));
             }
-            if polled(account.kind, account.state) {
-                if extras.term.plan_ended_at.is_some() {
-                    paused.push(account);
-                } else {
-                    accounts.push(account);
-                }
+            if asked(&account, &extras) {
+                accounts.push(account);
+            } else if polled(account.kind, account.state) {
+                paused.push(account);
             }
         }
         // Sent ahead of the polls' spawn: the router folds a pending credits reading ahead of a pending head, so a poll

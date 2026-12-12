@@ -719,10 +719,11 @@ async fn resume(State(state): State<Arc<AdminState>>, Path(id): Path<String>) ->
 async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Response {
     let written = on_store_answer(state, move |state| {
         account(state, &id)?;
-        match state.store.set_enabled(&id, enabled, accounts::ACTOR) {
-            Ok(()) => Ok(state.start_reload()),
-            Err(error) => Err(account_write_failure(error)),
-        }
+        state
+            .store
+            .set_enabled(&id, enabled, accounts::ACTOR)
+            .map_err(account_write_failure)?;
+        Ok(state.start_reload())
     })
     .await;
     match written {
@@ -750,10 +751,10 @@ async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Resp
 async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
     let written = on_store_answer(&state, move |state| {
         let row = account(state, &id)?;
-        match state.store.bump_lifecycle(&id, StateCause::Operator) {
-            Ok(_) => {}
-            Err(error) => return Err(account_write_failure(error)),
-        }
+        state
+            .store
+            .bump_lifecycle(&id, StateCause::Operator)
+            .map_err(account_write_failure)?;
         // The bump deleted both credential kinds, so the old identity's state goes whatever the state write below
         // answers.
         state.forget_account(&id, (state.clock)());
@@ -3861,14 +3862,14 @@ fn oauth_detail(what: &str, error: OauthError) -> String {
 }
 
 fn pairing_failure(error: PairingError) -> Response {
-    let (status, error) = match error {
-        error @ (PairingError::AlreadyConsumed | PairingError::Busy | PairingError::Expired) => {
-            (StatusCode::CONFLICT, error)
+    let status = match &error {
+        PairingError::AlreadyConsumed | PairingError::Busy | PairingError::Expired => {
+            StatusCode::CONFLICT
         }
-        error @ PairingError::NotFound => (StatusCode::NOT_FOUND, error),
-        error @ (PairingError::Invalid(_)
-        | PairingError::RedirectMismatch
-        | PairingError::StateMismatch) => (StatusCode::BAD_REQUEST, error),
+        PairingError::NotFound => StatusCode::NOT_FOUND,
+        PairingError::Invalid(_) | PairingError::RedirectMismatch | PairingError::StateMismatch => {
+            StatusCode::BAD_REQUEST
+        }
     };
     failure(status, &error.to_string())
 }

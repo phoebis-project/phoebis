@@ -656,20 +656,18 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             if let Ok(Some(_)) = state.store.guardrail(&id) {
                 return Err(failure(StatusCode::CONFLICT, DUPLICATE_ID));
             }
-            let preset = match &input.preset {
-                Some(preset_id) => {
-                    match Preset::current(phoebis_guardrails::presets(), preset_id) {
-                        Some(preset) => Some(preset),
-                        None => {
-                            return Err(failure(
-                                StatusCode::BAD_REQUEST,
-                                &format!("unknown preset {preset_id}"),
-                            ))
-                        }
-                    }
-                }
-                None => None,
-            };
+            let preset = input
+                .preset
+                .as_deref()
+                .map(|preset_id| {
+                    Preset::current(phoebis_guardrails::presets(), preset_id).ok_or_else(|| {
+                        failure(
+                            StatusCode::BAD_REQUEST,
+                            &format!("unknown preset {preset_id}"),
+                        )
+                    })
+                })
+                .transpose()?;
             let Some(name) = input.name.as_deref().or(preset.map(|preset| preset.name)) else {
                 return Err(failure(StatusCode::BAD_REQUEST, "name is required"));
             };
@@ -699,10 +697,9 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
                 // The table's own tests check and compile every shipped version, so the preset's conditions stand
                 // as they are.
                 (None, Some(preset)) => row.conditions = preset.conditions.clone(),
-                (views, _) => match validate_conditions(views.as_deref().unwrap_or_default()) {
-                    Ok(conditions) => row.conditions = conditions,
-                    Err(refusal) => return Err(refusal),
-                },
+                (views, _) => {
+                    row.conditions = validate_conditions(views.as_deref().unwrap_or_default())?
+                }
             }
             distinct_subjects(&input)?;
             let pools = input.pools.as_deref().unwrap_or_default();
@@ -809,28 +806,22 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
         on_store_answer(&state, move |state| {
             let (id, conditions) = match definition {
                 Definition::Saved(id) => {
-                    match found(state.store.guardrail(&id), "no such guardrail") {
-                        Ok(row) => (row.id, row.conditions),
-                        Err(refusal) => return Err(refusal),
-                    }
+                    let row = found(state.store.guardrail(&id), "no such guardrail")?;
+                    (row.id, row.conditions)
                 }
-                Definition::Unsaved(views) => match parse_conditions(&views) {
-                    Ok(conditions) => ("test".to_string(), conditions),
-                    Err(refusal) => return Err(refusal),
-                },
+                Definition::Unsaved(views) => ("test".to_string(), parse_conditions(&views)?),
             };
             // A saved row written under rules this build tightened can fail to compile, and its sentence names the
             // condition to edit.
-            let compiled = match CompiledGuardrail::compile(
+            let compiled = CompiledGuardrail::compile(
                 &id,
                 &id,
                 GuardrailMode::Observe,
                 GuardrailAction::Block,
                 &conditions,
-            ) {
-                Ok(compiled) => Arc::new(compiled),
-                Err(error) => return Err(failure(StatusCode::BAD_REQUEST, &error.to_string())),
-            };
+            )
+            .map(Arc::new)
+            .map_err(|error| failure(StatusCode::BAD_REQUEST, &error.to_string()))?;
             let known = match &subject {
                 AttachmentSubject::Key(id) => state.store.api_key(id).map(|key| key.is_some()),
                 AttachmentSubject::Pool(id) => state.store.pool(id).map(|pool| pool.is_some()),
@@ -1054,10 +1045,7 @@ pub(crate) async fn patch(
             }
             apply(&mut row, &input)?;
             if let Some(conditions) = &input.conditions {
-                match validate_conditions(conditions) {
-                    Ok(conditions) => row.conditions = conditions,
-                    Err(refusal) => return Err(refusal),
-                }
+                row.conditions = validate_conditions(conditions)?;
             }
             distinct_subjects(&input)?;
             match state.store.update_guardrail(

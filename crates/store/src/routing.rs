@@ -619,7 +619,7 @@ impl Store {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction()?;
         let load = RoutingLoad {
-            cooldowns: tx.prepare("SELECT account_id, scope, until, set_at, reason, window, source_request_id, incarnation, spend_share FROM cooldowns ORDER BY account_id, scope")?
+            cooldowns: tx.prepare(&format!("SELECT {COOLDOWN_COLUMNS} FROM cooldowns ORDER BY account_id, scope"))?
                 .query_map([], |r| Ok(CooldownRow { account_id: r.get(0)?, scope: r.get(1)?, until: r.get(2)?, set_at: r.get(3)?, reason: r.get(4)?, window: r.get(5)?, source_request_id: r.get(6)?, incarnation: r.get::<_, i64>(7)? as u64, spend_share: r.get(8)? }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             // As with the windows, a previous holder's state is never loaded.
@@ -1443,13 +1443,13 @@ fn replace_thinking_binding_on(
     Ok(())
 }
 
-static UPSERT_COOLDOWN: LazyLock<String> = LazyLock::new(|| {
-    upsert_sql(
-        "cooldowns",
-        "account_id, scope, until, set_at, reason, window, source_request_id, incarnation, spend_share",
-        &["account_id", "scope"],
-    )
-});
+// The load reads a cooldown's columns by their position in this list, and `upsert_cooldown_on` binds its values in
+// the same order.
+const COOLDOWN_COLUMNS: &str =
+    "account_id, scope, until, set_at, reason, window, source_request_id, incarnation, spend_share";
+
+static UPSERT_COOLDOWN: LazyLock<String> =
+    LazyLock::new(|| upsert_sql("cooldowns", COOLDOWN_COLUMNS, &["account_id", "scope"]));
 
 fn upsert_cooldown_on(conn: &Connection, row: &CooldownRow) -> Result<(), StoreError> {
     conn.prepare_cached(&UPSERT_COOLDOWN)?.execute(params![

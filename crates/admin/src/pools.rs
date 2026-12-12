@@ -892,10 +892,10 @@ pub(crate) async fn set_members(
     let written = on_store_answer(&state, move |state| {
         let mut row = pool(state, &id)?;
         let writes = member_writes(&input.members)?;
-        match state.store.set_pool_members(&id, &writes, ACTOR) {
-            Ok(at) => row.updated_at = at,
-            Err(error) => return Err(membership_failure(error)),
-        }
+        row.updated_at = state
+            .store
+            .set_pool_members(&id, &writes, ACTOR)
+            .map_err(membership_failure)?;
         Ok((row, state.start_reload()))
     })
     .await;
