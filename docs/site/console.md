@@ -930,8 +930,10 @@ the hint "The pool's guardrails run first and cannot be dropped here. This key's
 hint "The model may read the pool's allowance through the companion, and the companion draws its session line." and
 Cache warming with "The router warms this key's sessions' caches.", both on for a new key) and Capture (Capture request
 and response bodies as Inherit from pool, an override in hours or off for this key). Server-side auto mode, Pool rules
-and List [1m] twins show in the expert view. While the key captures, the Capture group warns what the bodies hold, the
-warning [Keys](routing.md#keys) quotes.
+and List [1m] twins show in the expert view. While the view's pool list is out, Server-side auto mode's Inherit reads
+`Inherit (waiting for the pool list)` and Capture's `Inherit from pool (waiting for the pool list)`, in place of the
+pool's setting. While the key captures, the Capture group warns what the bodies hold, the warning
+[Keys](routing.md#keys) quotes.
 
 claude.ai features holds two selects, Artifacts and Connectors, the key's side of the selection that [Whose claude.ai a
 key acts under](claude-ai-features.md#whose-claudeai-a-key-acts-under) explains. Each lists `Inherit ({label})`, a new

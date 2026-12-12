@@ -351,6 +351,18 @@ test("the key override is unbounded with the floor's sentence until the page han
   assert.equal(statusOf(container), `Save is held: Capture hours is a whole number from 1 to ${LIMIT}.`);
 });
 
+test("with the pools read out, the key dialog's Inherit options of auto mode and capture read the waiting words", async () => {
+  // The Keys page hands the dialog an empty pool list until its read lands, so a default would read as the pool's.
+  const { container, draw } = mount();
+  await draw(h(KeyDialog, { existingIds: new Set(), onClose() {}, onCreated() {}, open: true, pools: [], poolsState: 'waiting' }));
+  const group = (label) => container.querySelector(`dialog[open] section.dialog-group[aria-label="${label}"]`);
+  // Server-side auto mode is an expert field of a group whose other fields are plain, so the group's line turns it on.
+  act(() => group('Access')?.querySelector('button[aria-label="Turn on the expert view"]')?.click());
+  const autoMode = group('Access')?.querySelector('select[aria-label="Server-side auto mode"] option[value="inherit"]')?.textContent ?? null;
+  const capture = group('Capture')?.querySelector('.radio-list__item')?.textContent ?? null;
+  assert.deepEqual([autoMode, capture], ['Inherit (waiting for the pool list)', 'Inherit from pool (waiting for the pool list)']);
+});
+
 test("a key dialog keeps a failed save's words while a field is written again unchanged, and drops them on the next edit", async () => {
   const desktop = (await mock.listKeys()).find((k) => k.id === 'desktop');
   assert.ok(desktop, 'the mock holds the desktop key');

@@ -41,6 +41,9 @@ the first release, 0.1.0.
 - A refused write from a row menu of the Guardrails or the Keys page shows as one failure toast that stays 6 s with
   Dismiss, where it showed as a confirmation for 2.4 s. A refused delete, revoke or rotate no longer shows a second
   failure toast that names its route.
+- While the Keys view's pool list is out, the key dialog's Inherit options of Server-side auto mode and Capture read
+  `Inherit (waiting for the pool list)` and `Inherit from pool (waiting for the pool list)`, where they read `Inherit
+  (on, the pool's setting)` and `Inherit from pool (off)` for any pool.
 
 ## 0.3.1
 

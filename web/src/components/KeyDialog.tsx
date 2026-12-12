@@ -178,6 +178,11 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
     if (account !== undefined) return account.label;
     return inheritedWords === null ? inherited : `${inherited}, ${inheritedWords}`;
   };
+  // Until the pool list lands the dialog holds no pool, and a setting read then would word a default as the pool's.
+  const inheritLabel = (head: string, setting: string): string => {
+    if (poolsState === 'landed') return `${head} (${setting})`;
+    return waitingWords === null ? head : `${head} (${waitingWords})`;
+  };
   const pool = pools.find((p) => p.id === poolId) ?? null;
   const poolName = pool?.name ?? poolId;
   const poolHours = pool?.bodyCaptureHours ?? 0;
@@ -320,7 +325,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
         <Expert>
           <Field label="Server-side auto mode" hint="Inherit follows the pool. Off drops the client's server-side tool-use checks on this key, so the client reviews with classifier requests of its own. On keeps them whatever the pool says.">
             <Select value={autoModeServer} onChange={(e) => set('autoModeServer', e.target.value as AutoModeOverride)} aria-label="Server-side auto mode">
-              <option value="inherit">Inherit ({pool?.autoModeServer === false ? 'off' : 'on'}, the pool&apos;s setting)</option>
+              <option value="inherit">{inheritLabel('Inherit', `${pool?.autoModeServer === false ? 'off' : 'on'}, the pool's setting`)}</option>
               <option value="on">On</option>
               <option value="off">Off</option>
             </Select>
@@ -446,7 +451,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
             <div className="radio-list" role="radiogroup" aria-label="Capture request and response bodies">
               <label className={`radio-list__item ${captureMode === 'inherit' ? 'is-active' : ''}`}>
                 <input type="radio" name={`capture-${existing?.id ?? 'new'}`} checked={captureMode === 'inherit'} onChange={() => set('captureMode', 'inherit')} />
-                <span>Inherit from pool ({poolHours > 0 ? `${poolHours} h` : 'off'})</span>
+                <span>{inheritLabel('Inherit from pool', poolHours > 0 ? `${poolHours} h` : 'off')}</span>
               </label>
               <label className={`radio-list__item ${captureMode === 'override' ? 'is-active' : ''}`}>
                 <input type="radio" name={`capture-${existing?.id ?? 'new'}`} checked={captureMode === 'override'} onChange={() => set('captureMode', 'override')} />
