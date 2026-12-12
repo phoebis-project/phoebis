@@ -1088,7 +1088,7 @@ pub(crate) struct LimitResetUseInput {
         (status = 404, description = "`account not found`", body = ErrorBody, example = json!({"error": "account not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
-        (status = 409, description = "- `the account changed while its reset was being used`, which carries the `limit_reset_account_changed` code\n- `a reset of this account is being used now`, which carries the `limit_reset_in_flight` code\n- `the account's identity names no organization, so pair it again`, which carries the `limit_reset_no_organization` code\n- `the account's usage is not read, so its resets are not either`, which carries the `limit_reset_not_polled` code\n- `this reset is not usable now`, which carries the `limit_reset_not_usable` code\n\nThe account changed where its row reads another holder than the row the route read, where a pairing, a disconnect or a delete crossed the claim before it left, or where the request names an `expected_revision` the account's `limit_resets` member no longer carries: the account was deleted and created again, paired again, or had a reset used since the member was read.",
+        (status = 409, description = "- `the account changed while its reset was being used`, which carries the `limit_reset_account_changed` code\n- `a reset of this account is being used now`, which carries the `limit_reset_in_flight` code\n- `the account's identity names no organization yet, and the next relayed answer that names one sets it`, which carries the `limit_reset_no_organization` code\n- `the account's usage is not read, so its resets are not either`, which carries the `limit_reset_not_polled` code\n- `this reset is not usable now`, which carries the `limit_reset_not_usable` code\n\nThe account changed where its row reads another holder than the row the route read, where a pairing, a disconnect or a delete crossed the claim before it left, or where the request names an `expected_revision` the account's `limit_resets` member no longer carries: the account was deleted and created again, paired again, or had a reset used since the member was read.",
             headers(("x-phoebis-error-code" = String, description = "`limit_reset_account_changed`, `limit_reset_in_flight`, `limit_reset_no_organization`, `limit_reset_not_polled` or `limit_reset_not_usable`: the refusal, with the message the bullets pair it with")),
             body = ErrorBody, example = json!({"error": "this reset is not usable now"})),
         (status = 500, response = StorageFailure),
@@ -1257,7 +1257,7 @@ fn refused(refusal: ClaimRefusal) -> Response {
         ClaimRefusal::NoOrganization => failure_with_code(
             StatusCode::CONFLICT,
             "limit_reset_no_organization",
-            "the account's identity names no organization, so pair it again",
+            "the account's identity names no organization yet, and the next relayed answer that names one sets it",
         ),
         ClaimRefusal::NotSent(detail) => upstream_failure("limit_reset_not_sent", &detail),
         ClaimRefusal::NotUsable => {

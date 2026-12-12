@@ -13,6 +13,10 @@ the first release, 0.1.0.
   holds no part of the value ([Environment variables](installation.md#environment-variables)), where the releases up to
   0.3.1 print the value in `environment variable {name} is unset or empty`. The same refusal of an `admin.secret_env` in
   a configuration file names the flag beside the key.
+- The refusal `limit_reset_no_organization` of the use of a limit reset reads "the account's identity names no
+  organization yet, and the next relayed answer that names one sets it"
+  ([What the router sends on its own](relay.md#what-the-router-sends-on-its-own)), where the releases up to 0.3.1 told
+  the operator to pair the account again.
 
 ## 0.3.1
 
