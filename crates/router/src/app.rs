@@ -188,20 +188,7 @@ pub async fn run_until(
         POOL_MAX_IDLE,
         POOL_IDLE_TTL,
     ));
-    // The hold on an account's usage reads ends on this clock. On Linux it reads the boot clock, which counts a suspend
-    // of the host, so a hold set ahead of one ends with the upstream's own wait. Either source is monotonic, so a step
-    // of the wall clock moves no hold.
-    let monotonic: phoebis_oauth::MonotonicClock = match boot_clock_ms() {
-        Some(boot_origin) => Arc::new(move || {
-            boot_clock_ms()
-                .expect("the boot clock that answered at the start answers each later read")
-                .saturating_sub(boot_origin)
-        }),
-        None => {
-            let monotonic_origin = std::time::Instant::now();
-            Arc::new(move || phoebis_routing::saturating_ms(monotonic_origin.elapsed()))
-        }
-    };
+    let monotonic = monotonic_clock();
     let usage = Arc::new(UsageService::new(
         manager.clone(),
         control.clone(),
@@ -888,23 +875,30 @@ pub async fn run_until(
     served
 }
 
-/// Milliseconds on the system's monotonic clock that counts a suspend of the host, `None` on a system other than Linux
-/// or where its read fails.
+/// The clock the hold on an account's usage reads ends on, in milliseconds from this call. On Linux it reads the boot
+/// clock, which counts a suspend of the host, so a hold set ahead of one ends with the upstream's own wait. Elsewhere
+/// it counts from an `Instant`. Either source is monotonic, so a step of the wall clock moves no hold.
 #[cfg(target_os = "linux")]
-fn boot_clock_ms() -> Option<i64> {
-    let mut at = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
+fn monotonic_clock() -> phoebis_oauth::MonotonicClock {
+    let boot_ms = || {
+        let mut at = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: `at` is a valid `timespec` that the call fills, and the clock id is a constant of the system.
+        let read = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut at) };
+        // No host the build supports fails the read: the clock stands since Linux 2.6.39, and the toolchain needs 3.2.
+        assert!(read == 0, "reading the boot clock CLOCK_BOOTTIME failed");
+        phoebis_routing::saturating_ms(Duration::new(at.tv_sec as u64, at.tv_nsec as u32))
     };
-    // SAFETY: `at` is a valid `timespec` that the call fills, and the clock id is a constant of the system.
-    let read = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut at) };
-    (read == 0)
-        .then(|| phoebis_routing::saturating_ms(Duration::new(at.tv_sec as u64, at.tv_nsec as u32)))
+    let origin = boot_ms();
+    Arc::new(move || boot_ms().saturating_sub(origin))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn boot_clock_ms() -> Option<i64> {
-    None
+fn monotonic_clock() -> phoebis_oauth::MonotonicClock {
+    let origin = std::time::Instant::now();
+    Arc::new(move || phoebis_routing::saturating_ms(origin.elapsed()))
 }
 
 /// The routing task's burn prices and peak band: the model's two share tables, its 5-hour and its 7-day share per
