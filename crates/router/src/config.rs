@@ -1482,6 +1482,33 @@ mod tests {
     }
 
     #[test]
+    fn a_feature_listener_on_the_proxys_address_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let named = file(dir.path(), "named", "features:\n  listen: 127.0.0.1:8080\n");
+        let text = std::fs::read_to_string(&named).unwrap();
+        std::fs::write(
+            &named,
+            text.replace(
+                "proxy:\n  listen: 127.0.0.1:0",
+                "proxy:\n  listen: 127.0.0.1:8080",
+            ),
+        )
+        .unwrap();
+        let loaded = load_unresolved(&named);
+        assert!(
+            matches!(
+                loaded,
+                Err(ConfigError::SharedListenAddress {
+                    first: "features.listen",
+                    second: "proxy.listen",
+                    address,
+                }) if address == SocketAddr::from(([127, 0, 0, 1], 8080))
+            ),
+            "{loaded:?}"
+        );
+    }
+
+    #[test]
     fn a_secret_env_that_no_environment_can_hold_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         // A whole environment line pasted into the key, and the empty name.
