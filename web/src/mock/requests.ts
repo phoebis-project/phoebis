@@ -1,6 +1,6 @@
 import { agentTokenOf, clientLeft, couldNotCache, countDropped, emptySplit, latencyHistogramsOf, plus } from '@/api/fold';
 import type {
-  Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, FeatureCall, InputTransformations, PinMigrationReason, Placement,
+  Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, Exhaustion, FeatureCall, InputTransformations, PinMigrationReason, Placement,
   PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestEvent, RequestKind, RequestLog, RequestOutcome, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
 } from '@/api/types';
 import type { GuardrailMatch } from '@/api/types';
@@ -20,7 +20,7 @@ import { ACCOUNTS, QUOTA_HISTORY, SAMPLED_WINDOWS, SHARED_WINDOWS, accountById, 
 import type { HourlyRollup } from './analytics';
 import { cellsFor, promptOf } from './catalog';
 import { leadOf, leftPerHour, paceDeadline } from './lead';
-import { RETIRED, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
+import { DELETED_ACCOUNTS, RETIRED, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { createRng, type Rng } from './rng';
 import { round } from './round';
 import { ACCOUNT_ROLLUP_SAMPLE, REQUEST_SAMPLE, TABLES, tablesFor } from './samples';
@@ -3225,6 +3225,66 @@ export const seedCooldownRows = (a: Account): CooldownRow[] =>
 export const ATTEMPT_COOLDOWNS: (CooldownRow & { model: string; requestId: string })[] = REQUESTS.flatMap((r) =>
   r.attempts.flatMap((a) => (a.cooldownSet ? [{ accountId: a.accountId, ...cooldownOf(a.cooldownSet.reason, r.canonicalModel), setAt: attemptEnd(a), until: Date.parse(a.cooldownSet.until), model: r.canonicalModel, requestId: r.id }] : [])),
 );
+
+const cooldownRows: CooldownRow[] = [
+  ...ACCOUNTS.flatMap(seedCooldownRows),
+  ...ATTEMPT_COOLDOWNS.map(({ model: _model, requestId: _requestId, ...row }) => row),
+];
+// A story attempt set the row its account carries now, so one cooldown is listed once.
+export const COOLDOWNS: CooldownRow[] = [...new Map(cooldownRows.map((c) => [`${c.accountId}|${c.scope}|${c.until}`, c])).values()];
+
+/**
+ * What keeps a member out of the eligible set, in the engine's order: the operator's state, an ended subscription, a
+ * cooldown that holds the request, the fast credits, the budget, the fast lane's own limit, and last the attempt this
+ * request already made, so a member it tried reads the cooldown that answered rather than the attempt.
+ */
+export function obstacleOf(a: Account, pool: PoolSeed, at: number, model: string, fast: boolean, attempted: string[]): RecordCandidate['obstacle'] {
+  const plain = (name: string, reason: string | null = null, until: string | null = null) => ({ name, reason, scope: null, until, window: null });
+  if (operatorHoldsAt(a, at)) return plain('operator');
+  const endsAt = a.subscription?.endsAt ? Date.parse(a.subscription.endsAt) : null;
+  if (endsAt !== null && endsAt <= at) return plain('subscription_ended');
+  const live = COOLDOWNS.filter((c) => c.accountId === a.id && c.setAt <= at && at < c.until && holds(c, model, fast));
+  const cooldown = (c: CooldownRow) => ({ name: 'cooldown', reason: c.reason, scope: c.scope, until: iso(c.until), window: c.window });
+  const blocking = live.find((c) => c.scope !== 'fast');
+  if (blocking) return cooldown(blocking);
+  const credits = fast ? creditsAt(a.id, at) : null;
+  if (credits?.blocked) return plain('credits', credits.blocked);
+  // The engine names the reached budget whose period ends last, the one that keeps the member out longest.
+  const reached = reachedBudgetsAt(pool, a.id, at).sort((x, y) => Date.parse(y.periodEnd ?? '') - Date.parse(x.periodEnd ?? ''))[0];
+  if (reached) return plain('budget', reached.period, reached.periodEnd);
+  const fastLimited = live.find((c) => c.scope === 'fast');
+  if (fastLimited) return cooldown(fastLimited);
+  if (attempted.includes(a.id)) return plain('attempted');
+  return null;
+}
+
+/**
+ * The pool's members at `at` with their accounts: today's, and each account the story deleted that stood in the pool
+ * from its creation up to its delete.
+ */
+export const membersAt = (pool: PoolSeed, at: number) => [
+  ...pool.members.map((member) => ({ account: accountById.get(member.accountId)!, member })),
+  ...DELETED_ACCOUNTS.filter((d) => d.poolId === pool.id && d.createdAt <= at && at < d.deletedAt),
+];
+
+/**
+ * The router's answer when no member is left, read off the members' obstacles in the engine's precedence: the fast
+ * lane's soonest reset, the usage credits where every obstacle is theirs, the soonest dated cooldown or budget, a model
+ * refusal alone, or nothing dated.
+ */
+export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacle'>[]): Omit<Exhaustion, 'status'> {
+  const answer = (kind: string, o: Partial<Omit<Exhaustion, 'status'>> = {}) => ({ deadline: null, kind, obstacle: null, reason: null, window: null, ...o });
+  const obstacles = candidates.flatMap((c) => (c.obstacle ? [c.obstacle] : []));
+  const untilOf = (until: string | null) => (until === null ? Number.POSITIVE_INFINITY : Date.parse(until));
+  const fastLane = obstacles.filter((o) => o.name === 'cooldown' && o.reason === 'fast_rate_limit').map((o) => untilOf(o.until));
+  if (fastLane.length) return answer('fast_lane', { deadline: iso(Math.min(...fastLane)) });
+  const credits = obstacles.flatMap((o) => (o.name === 'credits' ? [o.reason] : o.name === 'budget' ? [null] : o.name === 'cooldown' ? [o.reason === 'fast_credits' ? o.window : null] : []));
+  if (credits.length && credits.every((x) => x !== null)) return answer('fast_credits', { reason: credits[0] });
+  const dated = obstacles.flatMap((o) => (o.name === 'budget' ? [{ reason: 'budget', until: untilOf(o.until), window: 'overage' }] : o.name === 'cooldown' ? [{ reason: o.reason, until: untilOf(o.until), window: o.reason === 'fast_credits' ? 'overage' : o.window }] : []));
+  const timed = dated.filter((d) => d.reason !== 'model_rejected').sort((x, y) => x.until - y.until)[0];
+  if (timed) return answer('timed', { deadline: iso(timed.until), window: timed.window });
+  return answer(dated.length ? 'model_rejected' : 'untimed');
+}
 
 /**
  * The seconds an account stood under at least one cooldown row of the account's own scope, by the hour each part

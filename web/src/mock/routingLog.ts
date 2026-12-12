@@ -21,7 +21,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, failsOver, holds, inOverageAt, migrationAt, oauthWindows, operatorHoldsAt, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, reachedBudgetsAt, requestById, resentInPlace, seedCooldownRows, stateAt, sweepAfter, type CooldownRow } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, requestById, resentInPlace, stateAt, sweepAfter } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -306,38 +306,6 @@ const causeOf = (reason: string, model: string): MoveCause => {
   return { cause: null, reason: c.reason, scope: c.scope, state: null, window: c.window };
 };
 
-const cooldownRows: CooldownRow[] = [
-  ...ACCOUNTS.flatMap(seedCooldownRows),
-  ...ATTEMPT_COOLDOWNS.map(({ model: _model, requestId: _requestId, ...row }) => row),
-];
-// A story attempt set the row its account carries now, so one cooldown is listed once.
-const COOLDOWNS: CooldownRow[] = [...new Map(cooldownRows.map((c) => [`${c.accountId}|${c.scope}|${c.until}`, c])).values()];
-
-/**
- * What keeps a member out of the eligible set, in the engine's order: the operator's state, an ended subscription, a
- * cooldown that holds the request, the fast credits, the budget, the fast lane's own limit, and last the attempt this
- * request already made, so a member it tried reads the cooldown that answered rather than the attempt.
- */
-function obstacleOf(a: Account, pool: PoolSeed, at: number, model: string, fast: boolean, attempted: string[]): RecordCandidate['obstacle'] {
-  const plain = (name: string, reason: string | null = null, until: string | null = null) => ({ name, reason, scope: null, until, window: null });
-  if (operatorHoldsAt(a, at)) return plain('operator');
-  const endsAt = a.subscription?.endsAt ? Date.parse(a.subscription.endsAt) : null;
-  if (endsAt !== null && endsAt <= at) return plain('subscription_ended');
-  const live = COOLDOWNS.filter((c) => c.accountId === a.id && c.setAt <= at && at < c.until && holds(c, model, fast));
-  const cooldown = (c: CooldownRow) => ({ name: 'cooldown', reason: c.reason, scope: c.scope, until: iso(c.until), window: c.window });
-  const blocking = live.find((c) => c.scope !== 'fast');
-  if (blocking) return cooldown(blocking);
-  const credits = fast ? creditsAt(a.id, at) : null;
-  if (credits?.blocked) return plain('credits', credits.blocked);
-  // The engine names the reached budget whose period ends last, the one that keeps the member out longest.
-  const reached = reachedBudgetsAt(pool, a.id, at).sort((x, y) => Date.parse(y.periodEnd ?? '') - Date.parse(x.periodEnd ?? ''))[0];
-  if (reached) return plain('budget', reached.period, reached.periodEnd);
-  const fastLimited = live.find((c) => c.scope === 'fast');
-  if (fastLimited) return cooldown(fastLimited);
-  if (attempted.includes(a.id)) return plain('attempted');
-  return null;
-}
-
 /** The prefix TTL the pool's rules give a request: the plan's per class and model, the metered rules on a key. */
 function ttlOf(pool: PoolSeed, kind: Account['kind'], subagent: boolean, model: string): number {
   if (!pool.cacheTtl.enabled) return SHORTEST_CACHE_LIFETIME;
@@ -563,15 +531,6 @@ function paceFactsOf(a: Account, at: number, model: string, c: Pick<RecordCandid
   const p = paceOf(a, at, model, { burns: c.burn, readings: c.windows, reserve });
   return { burn: p.burn, deadline: isoOrNull(p.deadline), end: isoOrNull(p.end), fableReservation: p.fableReservation, hours: p.hours === null ? null : round(p.hours, 1), remaining: p.remaining, reset: isoOrNull(p.reset), score: p.score, window: p.window };
 }
-
-/**
- * The pool's members at `at` with their accounts: today's, and each account the story deleted that stood in the pool
- * from its creation up to its delete.
- */
-const membersAt = (pool: PoolSeed, at: number) => [
-  ...pool.members.map((member) => ({ account: accountById.get(member.accountId)!, member })),
-  ...DELETED_ACCOUNTS.filter((d) => d.poolId === pool.id && d.createdAt <= at && at < d.deletedAt),
-];
 
 /** Every pool member's standing at the decision's time, eligible or not. */
 function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
@@ -2020,25 +1979,6 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
     warmth: pin?.warmth && pin.warmthCause ? { cause: pin.warmthCause, verdict: pin.warmth } : null,
   };
   return { record, summary };
-}
-
-/**
- * The router's answer when no member is left, read off the members' obstacles in the engine's precedence: the fast
- * lane's soonest reset, the usage credits where every obstacle is theirs, the soonest dated cooldown or budget, a model
- * refusal alone, or nothing dated.
- */
-function exhaustionOf(candidates: RecordCandidate[]): Omit<Exhaustion, 'status'> {
-  const answer = (kind: string, o: Partial<Omit<Exhaustion, 'status'>> = {}) => ({ deadline: null, kind, obstacle: null, reason: null, window: null, ...o });
-  const obstacles = candidates.flatMap((c) => (c.obstacle ? [c.obstacle] : []));
-  const untilOf = (until: string | null) => (until === null ? Number.POSITIVE_INFINITY : Date.parse(until));
-  const fastLane = obstacles.filter((o) => o.name === 'cooldown' && o.reason === 'fast_rate_limit').map((o) => untilOf(o.until));
-  if (fastLane.length) return answer('fast_lane', { deadline: iso(Math.min(...fastLane)) });
-  const credits = obstacles.flatMap((o) => (o.name === 'credits' ? [o.reason] : o.name === 'budget' ? [null] : o.name === 'cooldown' ? [o.reason === 'fast_credits' ? o.window : null] : []));
-  if (credits.length && credits.every((x) => x !== null)) return answer('fast_credits', { reason: credits[0] });
-  const dated = obstacles.flatMap((o) => (o.name === 'budget' ? [{ reason: 'budget', until: untilOf(o.until), window: 'overage' }] : o.name === 'cooldown' ? [{ reason: o.reason, until: untilOf(o.until), window: o.reason === 'fast_credits' ? 'overage' : o.window }] : []));
-  const timed = dated.filter((d) => d.reason !== 'model_rejected').sort((x, y) => x.until - y.until)[0];
-  if (timed) return answer('timed', { deadline: iso(timed.until), window: timed.window });
-  return answer(dated.length ? 'model_rejected' : 'untimed');
 }
 
 const CLEARED_BY_WAIT = new Set(['cooldown', 'credits', 'overage', 'spent']);
