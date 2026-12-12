@@ -129,10 +129,11 @@ same way. `0` stops them on every connection, and the router then refuses every 
 header.
 
 The client also sends a summary fork under the class `auxiliary` for each running subagent every 30 seconds: the
-subagent's whole context with one appended user block asking for a status line, which the router can block with the
-Subagent status summary preset. The prompt suggestion and the away recap are forks of the main thread with the same
-shape, each with its own preset, and the settings `promptSuggestionEnabled` and `awaySummaryEnabled` turn them off on
-one machine. The forks, the presets and what a blocked fork shows are on [Guardrails](guardrails.md).
+subagent's whole context with one appended user block asking for a status line. The router can block it with the
+Subagent status summary preset, and `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` in the client's environment turns
+it off. The prompt suggestion and the away recap are forks of the main thread with the same shape, each with its own
+preset, and the settings `promptSuggestionEnabled` and `awaySummaryEnabled` turn them off on one machine. The forks, the
+presets and what a blocked fork shows are on [Guardrails](guardrails.md).
 
 ### DISABLE_TELEMETRY
 
