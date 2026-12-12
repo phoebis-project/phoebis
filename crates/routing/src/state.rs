@@ -4362,12 +4362,12 @@ impl RoutingState {
         }
     }
 
-    /// Records the resolution and moves every pin and every model cooldown keyed on `spelling` to `dated_id`
-    /// in one step, so nothing selects between the two halves: two rows that meet merge as the store merges
-    /// them (the later cooldown deadline wins, the pin with the newer `last_used_at` wins). The pairs' facts, the
-    /// pins' open observations and the lapsed agents' records move with them, where the newer fact and the later
-    /// record stand, the dated id's own on a tie, and a record whose dated key holds a pin lands nowhere. The rekey
-    /// carries the deletes under the old key, the upserts under the new one, and the resolution row itself.
+    /// Records the resolution and moves every pin and every model cooldown keyed on `spelling` to `dated_id` in one
+    /// step, so nothing selects between the two halves: the state merges two rows that meet (the later cooldown
+    /// deadline wins, the pin with the newer `last_used_at` wins), and the store writes the merged rows. The pairs'
+    /// facts, the pins' open observations and the lapsed agents' records move with them, where the newer fact and the
+    /// later record stand, the dated id's own on a tie, and a record whose dated key holds a pin lands nowhere. The
+    /// rekey carries the deletes under the old key, the upserts under the new one, and the resolution row itself.
     ///
     /// The rows here are found and moved by their raw stored key rather than through `pin`/`cooldown`'s own
     /// canonicalizing lookups: those rows were written under the literal `spelling` before this resolution
