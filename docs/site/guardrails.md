@@ -47,8 +47,8 @@ and leaves the request rows that name it, which the Requests view marks `{id} (d
 While a subagent runs, Claude Code's Agent tool shows a status line under it. The client writes that line by forking the
 subagent's whole conversation every 30 seconds, with one user block appended that asks for a description of the most
 recent action in three to five words, under the request class `auxiliary`. The fork reads the subagent's full cached
-context for about 24 output tokens. `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` in the client's environment turns
-the fork off.
+context for about 24 output tokens. From Claude Code 2.1.318, `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` in the
+client's environment turns the fork off.
 
 The cost is in the cache reads. On one router over three days, 2026-10-13 to 2026-10-16, 9,459 such forks read 2.94
 billion cached tokens and 26.3 million input tokens, 22 percent of every cached token the router read in those days and
@@ -79,9 +79,9 @@ guardrail created without a preset carries no stamp.
 with three conditions: `request_class` equals `auxiliary`, the body member `tools` is present, and the last user message
 matches `^Describe your most recent action in 3-5 words`. Its description reads: "Claude Code forks each running
 subagent's whole conversation every 30 seconds to ask for a status line of three to five words. Each fork reads the
-subagent's full cached context for about 24 output tokens. Setting CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1 in the
-client's environment turns the forks off. Blocking the forks leaves the Agent tool's status line static and changes
-nothing else."
+subagent's full cached context for about 24 output tokens. From Claude Code 2.1.318, setting
+CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1 in the client's environment turns the forks off. Blocking the forks
+leaves the Agent tool's status line static and changes nothing else."
 
 `Prompt suggestion`, version 1, measured on Claude Code 2.1.296 to 2.1.301, catches a second fork of the same shape. In
 an interactive session the client forks the main thread's whole conversation to predict what the user types next and
