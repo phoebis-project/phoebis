@@ -29,6 +29,8 @@ the first release, 0.1.0.
   client's environment as the switch that turns the summary fork off from Claude Code 2.1.318
   ([The presets](guardrails.md#the-presets)), where the releases up to 0.3.1 say that no client setting turns the fork
   off.
+- A session view of the Analytics view on a custom range under auto reload raises the notice of a failed call once
+  while the second or a later page of its request log keeps failing, where each reload raised one.
 
 ## 0.3.1
 

@@ -796,6 +796,23 @@ test("a catalog read behind the account list ends with its caller's signal", asy
   }
 });
 
+test('a catalog read behind the account list inside a quiet window reports no failure', async () => {
+  // Frozen, as in the case above, so no read arms a live deadline timer.
+  const time = fakeClock();
+  time.freeze(0);
+  installClock(time);
+  try {
+    const failures = [];
+    setHooks({ onFailure: (f) => failures.push(f), onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => undefined });
+    const calls = stub((url) => (url === '/admin/accounts' ? answer(200, { accounts: [{ id: 'alpha' }] }) : answer(503, { error: 'the registry is unavailable' })));
+    await quietly(() => new HttpApi().listCatalog());
+    assert.deepEqual(calls.map((c) => c.url), ['/admin/accounts', '/admin/accounts/alpha/catalog'], 'the catalog read went out and met its 503');
+    assert.deepEqual(failures, [], "the catalog's 503, read behind the account list, reached no toast");
+  } finally {
+    installClock(null);
+  }
+});
+
 test("the replay is one POST that decodes its counts, and a held writer's 503 reaches no toast, since the line draws it", async () => {
   let failures = 0;
   setHooks({ onFailure: () => { failures += 1; }, onForbidden: () => undefined, onUnauthorized: () => undefined });

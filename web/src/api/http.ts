@@ -76,39 +76,42 @@ export function setBuildHook(hook: ((router: string) => void) | null): void {
   buildNoted = false;
 }
 
-let quiet = false;
+/** What a call reads as it starts, from the synchronous window open then: whether its failure goes unreported, and the
+ *  caller's signal of a read. */
+export interface CallContext {
+  quiet: boolean;
+  signal: AbortSignal | null;
+}
+
+let ambient: CallContext = { quiet: false, signal: null };
+
+/** The context open now, which a loader captures ahead of an await and re-opens whole behind it with `within`. */
+export const currentContext = (): CallContext => ambient;
+
+/** Runs `fn` with `context` as the context of each call it starts. The window is synchronous: it closes before `fn`'s
+ *  promise settles, so only the calls started inside it read it. */
+export function within<T>(context: CallContext, fn: () => T): T {
+  const was = ambient;
+  ambient = context;
+  try {
+    return fn();
+  } finally {
+    ambient = was;
+  }
+}
 
 /**
  * Runs `fn` with the failure reports of the calls it starts dropped, so a refresh that continues a failing streak does
- * not toast the failure the streak's first read already reported. The window closes before `fn`'s promise settles,
- * so only the calls started inside it are quiet.
+ * not toast the failure the streak's first read already reported.
  */
-export function quietly<T>(fn: () => T): T {
-  const was = quiet;
-  quiet = true;
-  try {
-    return fn();
-  } finally {
-    quiet = was;
-  }
-}
-
-let superseding: AbortSignal | null = null;
+export const quietly = <T>(fn: () => T): T => within({ ...ambient, quiet: true }, fn);
 
 /**
  * Runs `fn` with `signal` as the caller's signal of each read it starts, so a hook ends the reads of a run that a
- * newer one replaced. The window is synchronous, as `quietly`'s is, and a write started inside it takes no signal.
- * A caller that captured no signal hands null, and the reads inside then take none.
+ * newer one replaced. A write started inside it takes no signal. A caller that captured no signal hands null, and the
+ * reads inside then take none.
  */
-export function abortable<T>(signal: AbortSignal | null, fn: () => T): T {
-  const was = superseding;
-  superseding = signal;
-  try {
-    return fn();
-  } finally {
-    superseding = was;
-  }
-}
+export const abortable = <T>(signal: AbortSignal | null, fn: () => T): T => within({ ...ambient, signal }, fn);
 
 /**
  * The sessions that ended or started so far: each end and each login raise it. A call notes it as it starts, so its 401
@@ -124,7 +127,7 @@ function sessionEnded(): void {
 
 /** The one place a failed call is reported from, so the mock build can stand in for the transport too. */
 export const reportFailure = (failure: Failure) => {
-  if (!quiet) hooks.onFailure(failure);
+  if (!ambient.quiet) hooks.onFailure(failure);
 };
 
 /** A read of `path` answered after its failing streak, so the failure notice the streak raised is out of date. */
@@ -170,10 +173,10 @@ async function withinDeadline<T>(read: (signal: AbortSignal) => Promise<T>, call
  * login succeeds, where it would report a failure the operator has already read.
  */
 export async function call<T = unknown>(method: string, path: string, body?: unknown, { report = 'all' }: { report?: 'all' | 'none' | 'quiet' } = {}): Promise<T> {
-  // Read before the first await: the quiet and the superseding windows are synchronous, and the report comes after
-  // the answer.
-  const silent = report !== 'all' || quiet;
-  const caller = method === 'GET' ? superseding : null;
+  // Read before the first await: the context's window is synchronous, and the report comes after the answer.
+  const context = ambient;
+  const silent = report !== 'all' || context.quiet;
+  const caller = method === 'GET' ? context.signal : null;
   const session = sessionsEnded;
   const answer = async (signal?: AbortSignal) => {
     const response = await fetch(path, { body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin', headers: body === undefined ? {} : { 'content-type': 'application/json' }, method, signal });
@@ -329,12 +332,12 @@ export class HttpApi implements Api {
   listAccountRollups = async (from: string, to: string) => d.decodeAccountRollups(await call('GET', `/admin/analytics/accounts?range=${range(from, to)}`));
   listAccounts = async () => (await call<{ accounts: unknown[] }>('GET', '/admin/accounts')).accounts.map(d.decodeAccount);
   listCatalog = async (): Promise<CatalogModel[]> => {
-    // The caller's window closes at the await, so the catalog reads behind it take the signal captured ahead of it.
-    const caller = superseding;
+    // The caller's context closes at the await, so the catalog reads behind it re-open the one captured ahead of it.
+    const context = currentContext();
     // The decoded status folds a disconnected account into 'unpaired' along with one never paired; both are
     // the accounts a catalog fetch has nothing to ask.
     const accounts = (await this.listAccounts()).filter((a) => a.status !== 'unpaired');
-    return abortable(caller, () => this.listCatalogOf(accounts.map((a) => a.id)));
+    return within(context, () => this.listCatalogOf(accounts.map((a) => a.id)));
   };
   listCatalogOf = async (accountIds: string[]): Promise<CatalogModel[]> => catalogUnion(await Promise.all(accountIds.map((id) => this.getAccountCatalog(id).catch(() => null))));
   listFeatureCalls = async (q: FeatureCallQuery = {}) =>
