@@ -257,9 +257,6 @@ fn new_secret(state: &AdminState) -> (String, [u8; 32], String) {
     (secret, digest, prefix)
 }
 
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn apply(state: &AdminState, row: &mut ApiKeyRow, input: &KeyInput) -> Result<(), Response> {
     within_text_bound("label", input.label.as_deref())?;
     within_text_bound("notes", input.notes.as_ref().and_then(Option::as_deref))?;
@@ -339,7 +336,6 @@ fn apply(state: &AdminState, row: &mut ApiKeyRow, input: &KeyInput) -> Result<()
 
 /// A key's value for one feature as the row's object spells it: an account id under `account` and under no other
 /// mode, since an id beside `inherit` or `none` would name an account the key does not act under.
-#[allow(clippy::result_large_err)]
 fn feature_override(feature: Feature, value: &Value) -> Result<FeatureOverride, Response> {
     let word = feature.as_str();
     let value = KeyFeatureAccountView::deserialize(value).map_err(|_| {
@@ -533,8 +529,6 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
     let input: KeyInput = match parse_object(&body) {
         Ok(input) => input,
@@ -638,8 +632,6 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -722,8 +714,6 @@ pub(crate) async fn patch(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn rotate(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -824,7 +814,6 @@ where
 
 /// One key's answer after a write: its guardrails, the shared totals and the sessions on its retired secret. The
 /// store read goes first, so a refusal from it answers before any ledger read runs.
-#[allow(clippy::result_large_err)]
 async fn key_view(state: &Arc<AdminState>, row: &ApiKeyRow, now: i64) -> Result<Key, Response> {
     let (_, index) = on_store(state, |state| AttachmentIndex::read(&state.store))
         .await

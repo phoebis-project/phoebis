@@ -76,8 +76,6 @@ fn cooldown_json(row: &CooldownRow) -> ModelCooldown {
         (status = 503, response = RouterUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn key_models(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,

@@ -35,8 +35,6 @@ use crate::AdminState;
 /// request log's raw agents carry a comma (`claude-cli/2.1.269 (external, sdk-cli)`) that a pattern written against
 /// them keeps.
 /// The route's 400 with `PATTERNS_TOO_LONG` for a list past the bounds.
-// The error is the rendered 400, as `selection`'s is.
-#[allow(clippy::result_large_err)]
 fn agent_list(value: Option<&str>) -> Result<Patterns, Response> {
     Patterns::new(
         value
@@ -84,8 +82,6 @@ macro_rules! filter_params {
 }
 
 /// The filter both rollup reads take, or the 400 a pattern list past the bounds answers.
-// The error is the rendered 400, as `selection`'s is.
-#[allow(clippy::result_large_err)]
 fn filter_of(q: FilterParams<'_>) -> Result<RollupFilter, Response> {
     Ok(RollupFilter {
         keys: list(q.keys),
@@ -104,8 +100,6 @@ fn filter_of(q: FilterParams<'_>) -> Result<RollupFilter, Response> {
 }
 
 /// The range `parse_range` reads, or the 400 its message answers.
-// The error is the rendered 400, as `selection`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) fn range_of(range: Option<&str>, now: i64) -> Result<(i64, i64), Response> {
     parse_range(range, now).map_err(|m| failure(StatusCode::BAD_REQUEST, &m))
 }
@@ -115,9 +109,6 @@ pub(crate) fn range_of(range: Option<&str>, now: i64) -> Result<(i64, i64), Resp
 type Selection = ((i64, i64), GroupBy, RollupFilter, LiveKeys, i64);
 
 /// Every analytics route starts here.
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn selection(state: &AdminState, q: &RollupQuery) -> Result<Selection, Response> {
     let now = (state.clock)();
     let (from, to) = range_of(q.range.as_deref(), now)?;

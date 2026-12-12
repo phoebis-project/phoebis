@@ -478,9 +478,6 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
     }
 }
 
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn rows(state: &AdminState) -> Result<Vec<Session>, Response> {
     let Ok(pins) = state.router.pins_standing().await else {
         return Err(router_unavailable());

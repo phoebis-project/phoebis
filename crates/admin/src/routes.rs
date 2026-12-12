@@ -668,8 +668,6 @@ async fn show_account(State(state): State<Arc<AdminState>>, Path(id): Path<Strin
 }
 
 /// The account as `GET /admin/accounts/{id}` answers it, under `status`.
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn account_answer(
     state: &Arc<AdminState>,
     id: String,
@@ -718,8 +716,6 @@ async fn resume(State(state): State<Arc<AdminState>>, Path(id): Path<String>) ->
 }
 
 /// Selection reads `enabled` off the snapshot, so a pause that is only in the store still takes traffic.
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Response {
     let written = on_store_answer(state, move |state| {
         account(state, &id)?;
@@ -749,8 +745,6 @@ async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Resp
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 // Disconnects the slot: the lifecycle bump deletes both credential kinds, and everything still holding
 // the old identity's state goes with them.
 async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
@@ -827,8 +821,6 @@ fn poll_standing(
         (status = 500, response = StorageFailure),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 // `GET .../usage`: the poll's latest snapshot and standing, with no read of the endpoint. A snapshot with no
 // windows gives way to the windows the router holds, persisted from the last run or read since, so a card
 // never reads as an error while windows exist, and the error answers only when none do.
@@ -883,8 +875,6 @@ async fn usage_latest(State(state): State<Arc<AdminState>>, Path(id): Path<Strin
         (status = 503, description = "The upstream error text, once the usage service itself fails.", body = ErrorBody, example = json!({"error": "<the upstream error text>"})),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 // `POST .../usage/refresh`: the one manual read of the endpoint, through the poll's own path, so the reading is
 // recorded to the ledger and handed to the router as a scheduled read is, and the answer is that reading, its
 // error set when the read failed or the account is backing off. The hold, the concurrency cap and the coalescing
@@ -963,8 +953,6 @@ const NOT_USABLE: &str = "this reset is not usable now";
         (status = 500, response = StorageFailure),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 async fn limit_resets_read(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -1096,8 +1084,6 @@ pub(crate) struct LimitResetUseInput {
             body = ErrorBody, example = json!({"error": "upstream: HTTP 500"})),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 async fn limit_reset_use(
     State(state): State<Arc<AdminState>>,
     Path((id, grant)): Path<(String, String)>,
@@ -1354,8 +1340,6 @@ async fn claim_response(
         (status = 502, description = "`upstream: {error}`", body = ErrorBody, example = json!({"error": "upstream: {error}"})),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 // Answers whether an API key still works, by asking the cheapest authenticated endpoint there is: the
 // catalog discovery, which goes to the account's own host over the pool that host belongs to.
 async fn verify(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
@@ -1490,8 +1474,6 @@ pub(crate) struct Confirmed {
         (status = 500, response = StorageFailure),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 async fn pairing_start(
     State(state): State<Arc<AdminState>>,
     Extension(caller): Extension<Caller>,
@@ -2454,9 +2436,6 @@ async fn control_send(
         .map_err(|error| format!("control request failed: {error}"))
 }
 
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) fn found<T>(read: Result<Option<T>, StoreError>, missing: &str) -> Result<T, Response> {
     match read {
         Ok(Some(row)) => Ok(row),
@@ -2465,15 +2444,11 @@ pub(crate) fn found<T>(read: Result<Option<T>, StoreError>, missing: &str) -> Re
     }
 }
 
-// The error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) fn account(state: &AdminState, id: &str) -> Result<AccountRow, Response> {
     found(state.store.account(id), "account not found")
 }
 
 /// The row a limit reset route acts on: a subscription account the poll asks.
-// The error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 fn limit_reset_account(state: &AdminState, id: &str) -> Result<AccountRow, Response> {
     let row = account(state, id)?;
     if row.kind != AccountKind::Oauth {
@@ -2494,14 +2469,10 @@ fn limit_reset_account(state: &AdminState, id: &str) -> Result<AccountRow, Respo
     Ok(row)
 }
 
-// The error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) fn api_key(state: &AdminState, id: &str) -> Result<ApiKeyRow, Response> {
     found(state.store.api_key(id), "key not found")
 }
 
-// The error is a rendered HTTP response, as `found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) fn pool(state: &AdminState, id: &str) -> Result<PoolRow, Response> {
     found(state.store.pool(id), "pool not found")
 }
@@ -4017,9 +3988,6 @@ fn login_refusal(error: LoginError) -> Response {
 /// `[]` in place of the sentence every route gives a body that is no object. The shape is checked on the parsed value
 /// before any member check, and the struct is read from the bytes, where the derive refuses a repeated member that a
 /// value would keep at its last occurrence.
-// The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) fn parse_object<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, Response> {
     let value: serde_json::Value = serde_json::from_slice(body)
         .map_err(|_| failure(StatusCode::BAD_REQUEST, "body must be a JSON object"))?;
@@ -4064,9 +4032,6 @@ pub(crate) fn present<'de, D: serde::Deserializer<'de>>(
 /// none, refused when it is not a non-negative integer, and answered `409 stale_edit` with `stale` when it names
 /// another incarnation than the row's. A token of the row's incarnation answers the stamp it carries, which the route
 /// passes to the store as its fence, so a row deleted since the read answers 404 before a stale token answers 409.
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) fn fence_token(
     sent: Option<&serde_json::Value>,
     incarnation: u64,
@@ -4090,9 +4055,6 @@ pub(crate) fn fence_token(
 /// The edit token an account edit's body names, or the token a limit reset's use names, `None` when it sent none,
 /// refused when it is not a non-negative integer. An account edit answers 409 when it names another incarnation or
 /// revision than its own read, so the store fences on the read alone.
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) fn fence_revision(sent: Option<&serde_json::Value>) -> Result<Option<u64>, Response> {
     let Some(value) = sent else {
         return Ok(None);

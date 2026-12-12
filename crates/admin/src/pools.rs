@@ -63,9 +63,6 @@ pub(crate) struct MembersInput {
 /// Turns the wire members into store writes, refusing an account named twice and a non-positive budget before any
 /// write lands; a member list replaces the pool's whole membership, so an absent budget clears it. A subscription
 /// member's budgets bound its metered spend, the only spend of its that costs money.
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn member_writes(members: &[MemberInput]) -> Result<Vec<MemberWrite>, Response> {
     // Ahead of every other check, the store's existence check included, so a list naming an unknown account
     // twice is refused for the repeat.
@@ -360,9 +357,6 @@ fn overlay(stored: &impl serde::Serialize, incoming: &Value, nested: &[&str]) ->
 }
 
 /// Applies `input` over `row`, refusing every value the spec's pool table rules out.
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(), Response> {
     within_text_bound("label", input.label.as_deref())?;
     if let Some(label) = &input.label {
@@ -603,8 +597,6 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
 }
 
 /// `value` where `bounds` holds it, else the 400 with `refusal`.
-// The error is the rendered 400, as `apply`'s is.
-#[allow(clippy::result_large_err)]
 fn within<T: PartialOrd>(
     value: T,
     bounds: RangeInclusive<T>,
@@ -619,8 +611,6 @@ fn within<T: PartialOrd>(
 
 /// The switch's state, else the 400 with `refusal`. A null names neither state of the switch, so it is refused rather
 /// than read as one of them.
-// The error is the rendered 400, as `apply`'s is.
-#[allow(clippy::result_large_err)]
 fn switch(value: Option<bool>, refusal: &str) -> Result<bool, Response> {
     value.ok_or_else(|| failure(StatusCode::BAD_REQUEST, refusal))
 }
@@ -673,8 +663,6 @@ macro_rules! pool_field_refusals {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
     let input: PoolInput = match parse_object(&body) {
         Ok(input) => input,
@@ -780,8 +768,6 @@ async fn publish(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -886,8 +872,6 @@ pub(crate) async fn remove(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn set_members(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -1758,8 +1742,6 @@ pub(crate) struct TrafficQuery {
         (status = 500, description = "- `storage failure`\n- `ledger failure`", body = ErrorBody, example = json!({"error": "storage failure"})),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn traffic(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -1813,8 +1795,6 @@ pub(crate) async fn traffic(
         (status = 503, response = RouterUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn pins(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
     let read = id.clone();
     if let Err(refusal) = on_store_answer(&state, move |state| pool(state, &read)).await {

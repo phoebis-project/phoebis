@@ -442,9 +442,6 @@ fn preset_view(preset: &Preset) -> GuardrailPresetView {
 
 /// `Condition::from_words` over the list, the refusal `conditions[{i}]: {reason}` or `conditions holds 1 to 16
 /// entries`. The count is checked first, so a list of the wrong length names its length before any of its conditions.
-// The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn parse_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response> {
     if views.is_empty() || views.len() > MAX_CONDITIONS {
         return Err(failure(
@@ -469,9 +466,6 @@ fn parse_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response>
 /// `parse_conditions`, then `CompiledGuardrail::compile`, which checks and compiles each condition, the refusal
 /// `conditions[{i}]: {reason}`. The compiled form is dropped, so a row never holds a pattern the router's build could
 /// not compile.
-// The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) fn validate_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response> {
     let conditions = parse_conditions(views)?;
     CompiledGuardrail::compile(
@@ -486,9 +480,6 @@ pub(crate) fn validate_conditions(views: &[ConditionView]) -> Result<Vec<Conditi
 }
 
 /// `{field} lists {id} twice` over a subject or guardrail list.
-// The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) fn distinct_ids(field: &str, ids: &[String]) -> Result<(), Response> {
     let mut seen = HashSet::new();
     match ids.iter().find(|id| !seen.insert(id.as_str())) {
@@ -502,9 +493,6 @@ pub(crate) fn distinct_ids(field: &str, ids: &[String]) -> Result<(), Response> 
 
 /// The name's bound, an empty name, and the three phrases the client reads specially in a `400` or a `403` answer:
 /// a guardrail's refusal carries the name in its message, and the name is the one part of it the operator writes.
-// The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn validate_name(name: &str) -> Result<(), Response> {
     within_text_bound("name", Some(name))?;
     if name.is_empty() {
@@ -521,9 +509,6 @@ fn validate_name(name: &str) -> Result<(), Response> {
 
 /// Applies `input`'s present members but the conditions and the attachments over `row`, refusing every value the
 /// rules rule out.
-// The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn apply(row: &mut GuardrailRow, input: &GuardrailInput) -> Result<(), Response> {
     if let Some(name) = &input.name {
         validate_name(name)?;
@@ -548,9 +533,6 @@ fn apply(row: &mut GuardrailRow, input: &GuardrailInput) -> Result<(), Response>
 }
 
 /// `pools lists {id} twice` or `keys lists {id} twice` over the lists the body names.
-// The error is a rendered HTTP response, returned once per request and dropped, so boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn distinct_subjects(input: &GuardrailInput) -> Result<(), Response> {
     if let Some(pools) = &input.pools {
         distinct_ids("pools", pools)?;
@@ -649,8 +631,6 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
     let input: GuardrailInput = match parse_object(&body) {
         Ok(input) => input,
@@ -786,8 +766,6 @@ pub(crate) async fn presets() -> Response {
         (status = 500, description = "- `storage failure`\n- `ledger failure`", body = ErrorBody, example = json!({"error": "storage failure"})),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
     let input: GuardrailTestInput = match parse_object(&body) {
         Ok(input) => input,
@@ -1036,8 +1014,6 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>, Path(id): Path<St
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,

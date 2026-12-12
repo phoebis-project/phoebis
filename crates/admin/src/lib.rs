@@ -3,6 +3,9 @@
 // The request row literal in `requests.rs::request_summary` lists enough fields that `json!`'s macro
 // recursion outgrows the default.
 #![recursion_limit = "256"]
+// A refusal of an admin handler is a rendered HTTP response, returned once per request and dropped, so boxing it would
+// buy a pointer chase and nothing else.
+#![allow(clippy::result_large_err)]
 
 mod accounts;
 mod analytics;

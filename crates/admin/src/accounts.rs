@@ -88,9 +88,6 @@ pub(crate) struct PatchAccountInput {
 const TEXT_MAX_BYTES: usize = 256;
 
 /// Refuses `value` past `TEXT_MAX_BYTES`, naming `field`, before anything is written.
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) fn within_text_bound(field: &str, value: Option<&str>) -> Result<(), Response> {
     match value {
         Some(value) if value.len() > TEXT_MAX_BYTES => Err(failure(
@@ -102,9 +99,6 @@ pub(crate) fn within_text_bound(field: &str, value: Option<&str>) -> Result<(), 
 }
 
 /// Refuses an id outside `[a-z0-9][a-z0-9-]{0,63}`, the one slug every created row's id takes.
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 pub(crate) fn check_slug(id: &str) -> Result<(), Response> {
     if valid_slug(id) {
         Ok(())
@@ -126,9 +120,6 @@ fn valid_slug(id: &str) -> bool {
 
 /// The secret of a create or a patch. A key holds no control byte, and a line break in one would split the head of
 /// each request that presents it, so the refusal names the cause where the operator pastes the key.
-// The error is a rendered HTTP response, returned once per request and dropped. Boxing it would buy a
-// pointer chase and nothing else.
-#[allow(clippy::result_large_err)]
 fn checked_secret(value: &str) -> Result<Secret, Response> {
     if value.bytes().any(|b| b.is_ascii_control()) {
         return Err(failure(
@@ -292,8 +283,6 @@ async fn verify_staged(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -515,8 +504,6 @@ pub(crate) struct CatalogModel {
         (status = 500, response = StorageFailure),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 // `?refresh=1` reads the upstream again before answering, and otherwise the cache answers, filling it on a
 // miss.
 pub(crate) async fn catalog(
@@ -572,8 +559,6 @@ pub(crate) async fn catalog(
         (status = 503, response = RouterUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn clear_cooldown(
     State(state): State<Arc<AdminState>>,
     Path((id, scope)): Path<(String, String)>,
@@ -610,8 +595,6 @@ pub(crate) async fn clear_cooldown(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn clear_funding(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -702,8 +685,6 @@ pub(crate) struct ExtraUsageSample {
         (status = 500, description = "- `storage failure`\n- `ledger failure`", body = ErrorBody, example = json!({"error": "storage failure"})),
     ),
 )]
-// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
-#[allow(clippy::result_large_err)]
 pub(crate) async fn quota(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
