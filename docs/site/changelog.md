@@ -3,6 +3,13 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- A request under a method that the path does not serve on `/v1/usage`, `/v0/companion/allowance`,
+  `/v0/companion/events` or `/v0/companion/session` answers 405 with the Anthropic-shaped error body, the code
+  `method_not_allowed` and a `request_id`, as the relay's own paths answer it
+  ([Refusal codes](client.md#refusal-codes)), where the releases up to 0.3.1 answer a bare 405.
+
 ## 0.3.1
 
 - The suffix check of [Client drift](relay.md#client-drift) reads each text block of the user messages ahead of the

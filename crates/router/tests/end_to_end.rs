@@ -1600,6 +1600,117 @@ usage:
     server.await.unwrap().unwrap();
 }
 
+/// The status, the error code and the `Cache-Control` of the answer to `request`.
+async fn refusal_of(request: reqwest::RequestBuilder) -> (u16, Option<String>, Option<String>) {
+    let answer = request.send().await.unwrap();
+    let header = |name: &str| {
+        answer
+            .headers()
+            .get(name)
+            .map(|value| value.to_str().unwrap().to_owned())
+    };
+    (
+        answer.status().as_u16(),
+        header("x-phoebis-error-code"),
+        header("cache-control"),
+    )
+}
+
+/// One path of each side router, since one call sets the wrong method's answer on each path of its router.
+#[tokio::test]
+async fn a_wrong_method_on_each_side_router_answers_the_relays_405_inside_its_no_store_layer() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("storage.key"),
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    )
+    .unwrap();
+    let proxy_port = free_port();
+    let admin_port = free_port();
+    let metrics_port = free_port();
+    let yaml = format!(
+        r#"
+admin:
+  listen: 127.0.0.1:{admin_port}
+  secret_env: TEST_ADMIN_SECRET
+proxy:
+  listen: 127.0.0.1:{proxy_port}
+stats:
+  ledger_path: {ledger}
+  metrics_listen: 127.0.0.1:{metrics_port}
+storage:
+  encryption_key_file: {key}
+  path: {db}
+usage:
+  refresh_concurrency: 2
+"#,
+        key = dir.path().join("storage.key").display(),
+        db = dir.path().join("phoebis.sqlite").display(),
+        ledger = dir.path().join("ledger.sqlite").display(),
+    );
+    let cfg_path = dir.path().join("config.yaml");
+    std::fs::write(&cfg_path, yaml).unwrap();
+    let config = {
+        let _env = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::env::set_var("TEST_ADMIN_SECRET", "admin-secret-001");
+        phoebis_router::config::load_unresolved(&cfg_path).unwrap()
+    };
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
+    let proxy = format!("http://127.0.0.1:{proxy_port}");
+    let give_up = std::time::Instant::now() + SETTLE;
+    loop {
+        assert!(
+            !server.is_finished(),
+            "the binary stopped before it answered ready"
+        );
+        if let Ok(answer) = reqwest::get(format!("{proxy}/api/ready")).await {
+            if answer.status() == 200 {
+                break;
+            }
+        }
+        assert!(
+            std::time::Instant::now() < give_up,
+            "the binary never answered ready"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+
+    let client = reqwest::Client::new();
+    let relays_405 = (
+        405,
+        Some("method_not_allowed".to_owned()),
+        Some("no-store".to_owned()),
+    );
+    assert_eq!(
+        refusal_of(client.post(format!("{proxy}/v1/usage"))).await,
+        relays_405,
+        "POST /v1/usage"
+    );
+    assert_eq!(
+        refusal_of(client.post(format!("{proxy}/v0/companion/allowance"))).await,
+        relays_405,
+        "POST /v0/companion/allowance"
+    );
+    assert_eq!(
+        refusal_of(client.get(format!("{proxy}/v0/companion/events"))).await,
+        relays_405,
+        "GET /v0/companion/events"
+    );
+
+    let _ = stop_tx.send(());
+    server.await.unwrap().unwrap();
+}
+
 /// A unified 429 on one seat fails the client's request over to its sibling inside a single call, and the cooldown, the
 /// log and the session all show it.
 #[tokio::test]

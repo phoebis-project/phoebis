@@ -12,7 +12,9 @@ use axum::routing::get;
 use axum::Router;
 use phoebis_bus::Kind;
 use phoebis_oauth::Clock;
-use phoebis_relay::{anthropic_error, authenticated_key, new_request_id, no_store_answer};
+use phoebis_relay::{
+    anthropic_error, authenticated_key, new_request_id, no_store_answer, wrong_method,
+};
 use phoebis_routing::{RouterHandle, DAY_MS, WEEK_MS};
 use rusqlite::Connection;
 use serde::Serialize;
@@ -222,6 +224,8 @@ pub fn usage_router(
 ) -> Router {
     Router::new()
         .route(USAGE_PATH, get(usage))
+        // Ahead of the layer, so the wrong method's answer carries `no-store` too.
+        .method_not_allowed_fallback(wrong_method)
         .layer(map_response(no_store_answer))
         .with_state(Arc::new(UsageState {
             clock,

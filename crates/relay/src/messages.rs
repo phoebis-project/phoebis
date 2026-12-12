@@ -1430,7 +1430,8 @@ async fn unknown_route() -> Response {
     NOT_FOUND.response(&new_request_id())
 }
 
-async fn wrong_method() -> Response {
+/// The answer of each router of the proxy listener to a known path asked with a method that the path does not serve.
+pub async fn wrong_method() -> Response {
     METHOD_NOT_ALLOWED.response(&new_request_id())
 }
 

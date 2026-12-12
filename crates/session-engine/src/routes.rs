@@ -11,7 +11,9 @@ use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
-use phoebis_relay::{authenticated_key, is_json, new_request_id, no_store_answer, refused_key};
+use phoebis_relay::{
+    authenticated_key, is_json, new_request_id, no_store_answer, refused_key, wrong_method,
+};
 
 use crate::engine::Engine;
 use crate::sessions::events::{decode_json_event, err, EventError, INVALID_EVENT, REPLACED_KEY};
@@ -22,6 +24,8 @@ pub const MAX_BODY_BYTES: usize = 16 << 10;
 pub fn events_router(engine: Arc<Engine>) -> Router {
     Router::new()
         .route(EVENTS_PATH, post(events))
+        // Ahead of the layer, so the wrong method's answer carries `no-store` too.
+        .method_not_allowed_fallback(wrong_method)
         .layer(map_response(no_store_answer))
         .with_state(engine)
 }

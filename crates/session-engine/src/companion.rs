@@ -16,7 +16,7 @@ use axum::Router;
 use jiff::Timestamp;
 use phoebis_ledger::{funding_of, Speed};
 use phoebis_relay::is_valid_id as valid_id;
-use phoebis_relay::{authenticated_key, new_request_id, no_store_answer};
+use phoebis_relay::{authenticated_key, new_request_id, no_store_answer, wrong_method};
 use phoebis_routing::{
     longest_runway, warm, warm_until, AccountProjection, DisplayRow, FullState, HoldReason,
     Obstacle, PinActionKind, PinSlowDown, PinStanding, RegistrySnapshot, SessionStanding,
@@ -49,6 +49,8 @@ pub fn companion_router(engine: Arc<Engine>) -> Router {
     Router::new()
         .route(ALLOWANCE_PATH, get(allowance))
         .route(SESSION_PATH, get(session))
+        // Ahead of the layer, so the wrong method's answer carries `no-store` too.
+        .method_not_allowed_fallback(wrong_method)
         .layer(map_response(no_store_answer))
         .with_state(Arc::new(CompanionState {
             engine,
