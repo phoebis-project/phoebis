@@ -339,6 +339,17 @@ grep -qxE 'https://claude\.com/cai/oauth/authorize\?code=true&client_id=stub&sta
 got=$(check_login "$first" "$tmp/login/login-claude-url.txt" "$tmp/cfg-claude/.credentials.json" 2>&1) \
   || fail "after the login run, $got"
 
+# Clients from 2.1.345 on draw some key hints in lower case, as "esc to cancel" beside "Esc to cancel", so the waits on
+# the login's outcome and on the two dialogs read either spelling. A wait that compares the case runs to --timeout and
+# exits 2.
+first=$(next_seq) || fail "the login recording does not parse: $first"
+status=0
+out=$("${stub_env[@]}" CLAUDE_CONFIG_DIR="$tmp/cfg-lower" STUB_LOWER_HINTS=1 python3 -I "$driver" --binary "$stub" \
+  --cwd "$tmp/cwd" --out "$tmp/lower" --method claude --timeout 10 2>&1) || status=$?
+[[ "$status" -eq 0 ]] || fail "drive_login.py against the stub's lower-case key hints exited $status, want 0: $out"
+got=$(check_login "$first" "$tmp/lower/login-claude-url.txt" "$tmp/cfg-lower/.credentials.json" 2>&1) \
+  || fail "after the login run on lower-case key hints, $got"
+
 # A client that stops answering after its first prompt, as on a screen the driver does not know, ends the run with
 # exit 2 once the timeout passes, and the screen read so far is on disk to show where it stopped. The driver exits 2
 # for a client that exited as well, so the timeout's own message is what tells the two apart.

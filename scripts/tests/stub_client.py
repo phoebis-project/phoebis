@@ -22,8 +22,10 @@
 # Every request carries x-stub-browser, x-stub-home, x-stub-lang, x-stub-nonessential and x-stub-term with the values
 # of BROWSER, HOME, LANG, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and TERM, or "unset" for a variable the run lacks,
 # so a recording shows which environment its run had. STUB_HANG=1 makes terminal mode print its prompt and then
-# nothing, as a client stuck on a screen the driver does not know. STUB_REJECT_CODE=1 answers every pasted code with
-# the invalid-code screen the client shows for a code without its state.
+# nothing, as a client stuck on a screen the driver does not know. STUB_LOWER_HINTS=1 draws the key hints of the login
+# and of the two dialogs in lower case, as clients from 2.1.345 on draw "esc to cancel" beside the capitalised form.
+# STUB_REJECT_CODE=1 answers every pasted code with the invalid-code screen the client shows for a code without its
+# state.
 import http.client, json, os, pathlib, secrets, signal, ssl, sys, termios, time, tty, urllib.parse
 
 AUTHORIZE_URL = "https://claude.com/cai/oauth/authorize"
@@ -96,6 +98,10 @@ def request(method, url, body=None, token=None):
 
 def say(text, end="\n"):
     print(text, end=end, flush=True)
+
+
+def hint(text):
+    return text.lower() if os.environ.get("STUB_LOWER_HINTS") == "1" else text
 
 
 def stored_oauth():
@@ -181,7 +187,7 @@ def login_command():
     code, _, pasted_state = sys.stdin.readline().strip().partition("#")
     if not code or not pasted_state or os.environ.get("STUB_REJECT_CODE") == "1":
         say("Invalid code. Please make sure the full code was copied")
-        say("Press Enter to retry.")
+        say(hint("Press Enter to retry."))
         wait_for_escape()
         return
     grant = {
@@ -200,7 +206,7 @@ def login_command():
     request("GET", PROFILE_URL, token=answer["access_token"])
     request("GET", ROLES_URL, token=answer["access_token"])
     say("Logged in as stub@example.invalid")
-    say("Login successful. Press Enter to continue")
+    say("Login successful. " + hint("Press Enter to continue"))
     sys.stdin.readline()
     oauth = {
         "accessToken": answer["access_token"],
@@ -215,14 +221,14 @@ def login_command():
 def status_command():
     say("Settings  Status  Config  Usage  Stats")
     say("Version stub")
-    say("Esc to cancel")
+    say(hint("Esc to cancel"))
     wait_for_escape()
 
 
 def usage_command():
     request("GET", USAGE_URL, token=stored_oauth().get("accessToken"))
     say("Current session")
-    say("Esc to cancel")
+    say(hint("Esc to cancel"))
     wait_for_escape()
 
 
