@@ -2248,9 +2248,8 @@ impl RouterHandle {
     /// What the selector's tests read against a probe at the task's clock: the pool members whose spend rows refuse
     /// them, the accounts whose usage credits block the fast lane, the accounts whose overage evidence stands under
     /// each overage policy of their pools, the usage-based seats at their spend cap, the standard pins that the spent
-    /// rule would move and the plan windows that read spent. The selector itself passes a probe on a
-    /// spent plan window, which the keepalive gate holds. One ask for the six, so a keepalive tick queues no command
-    /// per recipe.
+    /// rule would move and the plan windows that read spent. The selector itself passes a probe on a spent plan window,
+    /// which the keepalive gate holds. One ask for the six, so a keepalive tick queues no command per recipe.
     pub async fn probe_holds(&self) -> Result<ProbeHolds, RouterGone> {
         self.ask(|reply| Command::ProbeHolds { reply }).await
     }
