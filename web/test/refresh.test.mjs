@@ -11,7 +11,7 @@ for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'g
 globalThis.window = window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 after(() => window.close());
-const { act, api, ApiError, call, createElement: h, createRoot, fakeClock, installClock, SessionProvider, setHooks, useAsync, useSession, useToastQueue } = await import('./dist/ui.js');
+const { act, api, ApiError, call, createElement: h, createRoot, fakeClock, installClock, SessionProvider, setHooks, useAsync, useRun, useSession, useToastQueue } = await import('./dist/ui.js');
 
 const ORIGIN = Date.UTC(2026, 8, 16, 14, 30);
 const at = (ms) => new Date(ORIGIN + ms).toISOString();
@@ -530,16 +530,16 @@ test('a reload settles when its read lands and not before', async () => {
   assert.equal(seen.at(-1).data, 'second', "the reload's read lands its answer in the data");
 });
 
-/** Under the session provider: the toast queue at each render, beside the session's `notify`. */
+/** Under the session provider: the toast queue at each render, beside the session's `notify` and a row's `useRun`. */
 function QueueProbe({ seen }) {
-  seen.push({ notify: useSession().notify, queue: useToastQueue() });
+  seen.push({ notify: useSession().notify, queue: useToastQueue(), run: useRun(() => undefined) });
   return null;
 }
 
 /**
- * `QueueProbe` under the session provider, its session read answered: the queue's messages, the id of the toast on
- * screen, a page's confirmation through `notify`, and a failed call of a route, which the provider's transport hooks
- * queue.
+ * `QueueProbe` under the session provider, its session read answered: the queue's messages and kinds, the id of the
+ * toast on screen, a page's confirmation through `notify`, a row's write through `useRun`, and a failed call of a
+ * route, which the provider's transport hooks queue.
  */
 async function toastQueue() {
   api.getSession = async () => ({ persistent: false, sessionId: 'session' });
@@ -559,6 +559,12 @@ async function toastQueue() {
     },
     messages: () => seen.at(-1).queue.map((t) => t.message),
     notify: (message) => act(() => seen.at(-1).notify(message)),
+    pairs: () => seen.at(-1).queue.map((t) => [t.kind, t.message]),
+    run: async (action, done) => {
+      const running = seen.at(-1).run(action, done);
+      await settled();
+      await running;
+    },
     showing: () => seen.at(-1).queue[0].id,
   };
 }
@@ -618,6 +624,15 @@ test('an identical text is dropped, and so is a failure of a route already queue
     await queue.failed('/admin/keys', 403, VIEWER);
     await queue.failed('/admin/keys', 403, VIEWER);
     assert.deepEqual(queue.messages(), ['Key saved', '/admin/settings failed: ledger locked', 'the viewer role cannot change anything'], 'a second failure of the route and a refusal already queued add none');
+  }));
+
+test('a write that useRun sees refused queues one failure, and the words of one that landed a confirmation', () =>
+  withToastQueue(async (queue) => {
+    globalThis.fetch = async () => new Response('{"error":"a revoked key cannot be rotated"}', { status: 409 });
+    await queue.run(() => call('POST', '/admin/keys/ci/rotate'));
+    assert.deepEqual(queue.pairs(), [['failure', 'a revoked key cannot be rotated']], 'the refusal shows once, as a failure that names no route');
+    await queue.run(() => Promise.resolve(), 'Key revoked');
+    assert.deepEqual(queue.pairs(), [['failure', 'a revoked key cannot be rotated'], ['confirmation', 'Key revoked']], "a landed write's words confirm, behind the failure on screen");
   }));
 
 test('the frozen harness clock fires timers only on tick, each at its deadline', async () => {

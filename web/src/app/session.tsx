@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type SessionInfo } from '@/api';
-import { ApiError, SessionNotKept, setHooks } from '@/api/http';
+import { ApiError, quietly, SessionNotKept, setHooks } from '@/api/http';
 import { Button, Field, Input } from '@/components/ui/primitives';
 import { Mark } from '@/components/ui/Mark';
 import { messageOf } from '@/lib/format';
@@ -9,8 +9,10 @@ export interface SessionState {
   /** Ends the dwell of the toast with this id, so the next one in the queue shows. */
   done: (id: number) => void;
   logout: () => Promise<void>;
-  /** Puts a page's confirmation or refusal on the shell's queue. */
+  /** Puts a page's confirmation on the shell's queue. */
   notify: (message: string) => void;
+  /** Puts a page's refusal on the shell's queue as a failure that names no route, so no read's recovery takes it down. */
+  notifyFailure: (message: string) => void;
   sessionId: string;
 }
 
@@ -63,6 +65,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setQueue((q) => queueToast(q, item));
   }, []);
   const notify = useCallback((message: string) => push(message, 'confirmation', null), [push]);
+  const notifyFailure = useCallback((message: string) => push(message, 'failure', null), [push]);
   const done = useCallback((id: number) => setQueue((q) => q.filter((t) => t.id !== id)), []);
   const dismiss = useCallback((path: string) => setQueue((q) => q.filter((t) => t.path !== path)), []);
 
@@ -104,8 +107,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const session = sessionOf(probe);
   const value = useMemo<SessionState | null>(
-    () => (session ? { done, logout, notify, sessionId: session.sessionId } : null),
-    [done, logout, notify, session],
+    () => (session ? { done, logout, notify, notifyFailure, sessionId: session.sessionId } : null),
+    [done, logout, notify, notifyFailure, session],
   );
 
   if (probe === 'pending')
@@ -141,15 +144,17 @@ export function useSession(): SessionState {
 
 /**
  * One row's write, the list read again behind it and the `done` toast before the read where the caller names one. A
- * refusal only toasts, leaving the list alone.
+ * refusal toasts once, as a failure from here alone, and leaves the list alone: the action runs quietly, so the API
+ * layer reports none of its calls. The quiet window closes at the action's first await, so the action starts its
+ * write ahead of it.
  */
 export function useRun(reload: () => void | Promise<void>): (action: () => Promise<unknown>, done?: string) => Promise<void> {
-  const { notify } = useSession();
+  const { notify, notifyFailure } = useSession();
   return async (action, done) => {
     try {
-      await action();
+      await quietly(action);
     } catch (e) {
-      notify(messageOf(e));
+      notifyFailure(messageOf(e));
       return;
     }
     if (done) notify(done);
