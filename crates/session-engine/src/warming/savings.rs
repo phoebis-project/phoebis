@@ -13,7 +13,7 @@ use crate::engine::Engine;
 use crate::sessions::state::SessionKey;
 use crate::warming::causes::SettlementOutcome;
 use crate::warming::config::ONE_HOUR_MS;
-use crate::warming::observation::{BookedCredit, Settlement, Skipped};
+use crate::warming::observation::{BookedCredit, RowAfterSave, Settlement, Skipped};
 use crate::warming::state::WarmingState;
 use crate::warming::usage::ProbeUsage;
 
@@ -276,34 +276,24 @@ impl Engine {
             .observe_skipped(&skip.pool_id, skip.state.as_str());
     }
 
-    /// Sends what waits for the ledger: the settlements that a probe's landing left or a landed save released, and the
-    /// probes a gate withheld and the kept-warm credits that a landed save released. Called after every lock release
-    /// by the entry points that can leave one.
+    /// Sends the rows that wait for the ledger, in the order of their push. Each producer calls it behind its own push
+    /// once the lock is released: a probe's landing, a landed save and the tick's lapse.
     pub(crate) fn flush(&self) {
-        let (settlements, skipped, credits) = self.lock().warming.take_ledger_rows();
-        for settlement in settlements {
-            self.record_settlement(settlement);
-        }
-        for skip in &skipped {
-            self.record_skipped(skip);
-        }
-        for booked in credits {
-            self.record_kept_warm(booked);
+        let rows = self.lock().warming.take_ledger_rows();
+        for row in rows {
+            match row {
+                RowAfterSave::Settlement(settlement) => self.record_settlement(settlement),
+                RowAfterSave::Skipped(skip) => self.record_skipped(&skip),
+                RowAfterSave::Credit(booked) => self.record_kept_warm(booked),
+            }
         }
     }
 }
 
 impl WarmingState {
-    /// The settlements, the skips and the credits that wait for the ledger, for the flush to send once the lock is
-    /// released.
-    pub(crate) fn take_ledger_rows(
-        &mut self,
-    ) -> (Vec<Settlement>, Vec<Skipped>, Vec<BookedCredit>) {
-        (
-            std::mem::take(&mut self.settlements),
-            std::mem::take(&mut self.skipped),
-            std::mem::take(&mut self.credits),
-        )
+    /// The rows that wait for the ledger, for the flush to send once the lock is released.
+    pub(crate) fn take_ledger_rows(&mut self) -> Vec<RowAfterSave> {
+        std::mem::take(&mut self.ledger_rows)
     }
 }
 

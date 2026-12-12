@@ -44,7 +44,7 @@ use crate::warming::gate::{
 use crate::warming::guard::{class_guard, Guard};
 use crate::warming::idle::{utc_day, IdleReturns};
 use crate::warming::observation::{
-    BookedCredit, ChainMark, Credit, Skipped, Unanswered, CHAIN_CONTRADICTION_COVERAGE,
+    BookedCredit, ChainMark, Credit, Unanswered, CHAIN_CONTRADICTION_COVERAGE,
 };
 use crate::warming::plan::Plan;
 use crate::warming::probe::{
@@ -970,7 +970,7 @@ impl Engine {
         // recipe rebuilds a table's rows.
         let revisions = self.parts.pricing.revisions();
         let rows = FactorRows::of(revisions.in_force(now), &self.parts.tables, now);
-        let (jobs, lapsed, stops) = {
+        let (jobs, stops) = {
             let mut inner = self.lock();
             let inner = &mut *inner;
             if inner.closed {
@@ -979,7 +979,6 @@ impl Engine {
             // A report can write a park while the tick waits for the router's view, so a part that passed by `now`
             // ends again here, under the hold in which the ceilings below read the park.
             inner.end_passed_parks(now);
-            let mut lapsed: Vec<Skipped> = Vec::new();
             let mut stops: Vec<Report> = Vec::new();
             inner.warm(|w, s| w.follow_resolutions(s, &view.canonical));
             let mut due: Vec<(i64, SessionKey, String, Holder)> = Vec::new();
@@ -1038,7 +1037,7 @@ impl Engine {
                 let (pool, policy) = match refreshed {
                     Ok(refreshed) => refreshed,
                     Err(reason) => {
-                        if inner.warm_with(|w, s| w.lapse(s, &key, &agent_id, now, &mut lapsed)) {
+                        if inner.warm_with(|w, s| w.lapse(s, &key, &agent_id, now)) {
                             continue;
                         }
                         // A paused recipe keeps its own reason, as under the ceilings' hold below: the pause already
@@ -1128,7 +1127,7 @@ impl Engine {
                     }
                     Verdict::Horizon => {
                         // A held recipe still ends at its entry's expiry: a cold body is worth nothing to the wake.
-                        if inner.warm_with(|w, s| w.lapse(s, &key, &agent_id, now, &mut lapsed)) {
+                        if inner.warm_with(|w, s| w.lapse(s, &key, &agent_id, now)) {
                             continue;
                         }
                         let warming = inner.warming.held(&key, &agent_id);
@@ -1171,7 +1170,7 @@ impl Engine {
                         stopped || held
                     }
                 };
-                if inner.warm_with(|w, s| w.lapse(s, &key, &agent_id, now, &mut lapsed)) {
+                if inner.warm_with(|w, s| w.lapse(s, &key, &agent_id, now)) {
                     continue;
                 }
                 // Behind the lapse, which can meet an entry that expired since the tick before the lift: the stop
@@ -1220,12 +1219,9 @@ impl Engine {
                 // would otherwise find an empty tracker and return while this job was still to come.
                 jobs.push((job, self.workers.token()));
             }
-            (jobs, lapsed, stops)
+            (jobs, stops)
         };
         self.flush();
-        for skip in lapsed {
-            self.record_skipped(&skip);
-        }
         for (job, token) in jobs {
             let guard = ProbeGuard::new(self.clone(), &job);
             self.workers.spawn(async move {

@@ -396,15 +396,10 @@ impl Inner {
         snapshot
     }
 
-    /// The rows a landed save carried go to the lists of their kinds, which the flush drains once the lock is released.
+    /// The rows a landed save carried join `ledger_rows` in their order, which the flush drains once the lock is
+    /// released.
     pub(crate) fn release_rows(&mut self, rows: Vec<RowAfterSave>) {
-        for row in rows {
-            match row {
-                RowAfterSave::Settlement(settlement) => self.warming.settlements.push(settlement),
-                RowAfterSave::Skipped(skip) => self.warming.skipped.push(skip),
-                RowAfterSave::Credit(credit) => self.warming.credits.push(credit),
-            }
-        }
+        self.warming.ledger_rows.extend(rows);
     }
 
     /// Retires what a landed save carried: an entry leaves only while its revision is the one saved, so a change

@@ -23,7 +23,7 @@ use crate::warming::breakeven::Ceilings;
 use crate::warming::causes::{Reason, SettlementOutcome, Wasted};
 use crate::warming::gate::Verdict;
 use crate::warming::observation::{
-    note_ttl_change, Kept, ProbeCharge, Settlement, UnansweredProbe,
+    note_ttl_change, Kept, ProbeCharge, RowAfterSave, Settlement, UnansweredProbe,
 };
 use crate::warming::recipe::Recipe;
 use crate::warming::savings::{
@@ -585,14 +585,14 @@ impl WarmingState {
                 }
             }
             // A probe in flight is on no saved row, so its landing settles at once.
-            self.settlements.push(Settlement {
+            self.ledger_rows.push(RowAfterSave::Settlement(Settlement {
                 key: key.clone(),
                 key_generation: job.key_generation,
                 pool_id: job.pool_id.clone(),
                 canonical_model: job.canonical_model.clone(),
                 outcome: SettlementOutcome::Wasted(label),
                 charge,
-            });
+            }));
             return changes;
         }
         let warming = warming_mut(&mut self.agents, key, agent_id).expect(AGENT_HELD);
@@ -1253,7 +1253,7 @@ mod tests {
                     .apply_probe(&inner.sessions, &job, exchange, &record, None, 2_000);
             inner.apply_changes(changes);
             assert!(
-                inner.warming.settlements.is_empty(),
+                inner.warming.ledger_rows.is_empty(),
                 "{orphaned_by}: the held probe settles under no label"
             );
         }

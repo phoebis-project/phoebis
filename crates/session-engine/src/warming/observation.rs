@@ -1066,7 +1066,6 @@ impl WarmingState {
         key: &SessionKey,
         agent_id: &str,
         now: i64,
-        lapsed: &mut Vec<Skipped>,
     ) -> (Changes, bool) {
         let mut changes = Changes::default();
         let warming = warming_ref(&self.agents, key, agent_id).expect(AGENT_HELD);
@@ -1101,12 +1100,12 @@ impl WarmingState {
         );
         if !warming.hold_counted {
             // The lapse is what withholds the probe, so it counts under the state the recipe's end below leaves.
-            lapsed.push(Skipped::of(
+            self.ledger_rows.push(RowAfterSave::Skipped(Skipped::of(
                 key,
                 warming,
                 recipe_state(Reason::Expired, warming.paused),
                 now,
-            ));
+            )));
         }
         self.lapse_probes(sessions, key, agent_id, now);
         changes.append(self.end_observation(
