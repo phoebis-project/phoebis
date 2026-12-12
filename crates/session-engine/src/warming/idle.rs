@@ -367,3 +367,50 @@ impl WarmingState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bucket_bounds_are_the_specs() {
+        assert_eq!(
+            [
+                299_999,
+                300_000,
+                3_599_999,
+                3_600_000,
+                115_200_000,
+                i64::MAX
+            ]
+            .map(idle_age_bucket),
+            [0, 1, 3, 4, 9, 9]
+        );
+    }
+
+    #[test]
+    fn continues_prefix_holds_either_of_the_anchors_two_boundaries() {
+        let chain = |boundaries: &[&str]| -> Vec<String> {
+            boundaries.iter().map(|b| b.to_string()).collect()
+        };
+        let pair = PrefixAnchor {
+            last: "tail".into(),
+            before_last: Some("before".into()),
+            marked: None,
+        };
+        let one = PrefixAnchor {
+            before_last: None,
+            ..pair.clone()
+        };
+        assert!(continues_prefix(Some(&pair), &chain(&["first", "tail"])));
+        assert!(continues_prefix(
+            Some(&pair),
+            &chain(&["first", "before", "reshaped"])
+        ));
+        assert!(!continues_prefix(Some(&pair), &[]));
+        assert!(!continues_prefix(Some(&pair), &chain(&["first", "static"])));
+        assert!(continues_prefix(Some(&one), &chain(&["first", "tail"])));
+        assert!(!continues_prefix(Some(&one), &chain(&["first", "before"])));
+        assert!(!continues_prefix(None, &chain(&["before", "tail"])));
+    }
+}

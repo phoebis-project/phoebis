@@ -28,10 +28,7 @@ pub use warming::config::{
     ONE_HOUR_MS,
 };
 pub use warming::guard::{guard, Guard};
-pub use warming::idle::{
-    continues_prefix, idle_age_bucket, IdleReturnBucket, IdleReturns, PrefixAnchor,
-    IDLE_AGE_BOUNDS_SECONDS,
-};
+pub use warming::idle::{IdleReturnBucket, IdleReturns, IDLE_AGE_BOUNDS_SECONDS};
 pub use warming::probe::PROBE_DEADLINE;
 pub use warming::recipe::{make_recipe, Recipe};
 pub use warming::savings::SavingsUnit;

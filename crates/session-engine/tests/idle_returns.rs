@@ -10,10 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::*;
 use fake_upstream::{install, Captured};
 use phoebis_bus::{ClientFacts, Event as BusEvent, Outcome, Usage};
-use phoebis_session_engine::{
-    continues_prefix, idle_age_bucket, Engine, Guard, KeepalivePolicy, KeepaliveTiming, Lifecycle,
-    PrefixAnchor, Reason,
-};
+use phoebis_session_engine::{Engine, Guard, KeepalivePolicy, KeepaliveTiming, Lifecycle, Reason};
 use serde_json::{json, Value};
 
 const LAPTOP_SECRET: &str = "phoebis-laptop-key";
@@ -1456,47 +1453,6 @@ async fn a_busy_main_a_subagent_and_a_silent_session_count_nothing() {
     r.advance(2 * MINUTE);
     tick_silent_to(&mut r, start, 20).await;
     assert!(r.engine.idle_returns_over(r.now(), 1).is_empty(), "silent");
-}
-
-#[test]
-fn the_bucket_bounds_are_the_specs() {
-    assert_eq!(
-        [
-            299_999,
-            300_000,
-            3_599_999,
-            3_600_000,
-            115_200_000,
-            i64::MAX
-        ]
-        .map(idle_age_bucket),
-        [0, 1, 3, 4, 9, 9]
-    );
-}
-
-#[test]
-fn continues_prefix_holds_either_of_the_anchors_two_boundaries() {
-    let chain =
-        |boundaries: &[&str]| -> Vec<String> { boundaries.iter().map(|b| b.to_string()).collect() };
-    let pair = PrefixAnchor {
-        last: "tail".into(),
-        before_last: Some("before".into()),
-        marked: None,
-    };
-    let one = PrefixAnchor {
-        before_last: None,
-        ..pair.clone()
-    };
-    assert!(continues_prefix(Some(&pair), &chain(&["first", "tail"])));
-    assert!(continues_prefix(
-        Some(&pair),
-        &chain(&["first", "before", "reshaped"])
-    ));
-    assert!(!continues_prefix(Some(&pair), &[]));
-    assert!(!continues_prefix(Some(&pair), &chain(&["first", "static"])));
-    assert!(continues_prefix(Some(&one), &chain(&["first", "tail"])));
-    assert!(!continues_prefix(Some(&one), &chain(&["first", "before"])));
-    assert!(!continues_prefix(None, &chain(&["before", "tail"])));
 }
 
 /// The window opens at the idle report itself, so a person who prompts inside the same second still ends a window:
