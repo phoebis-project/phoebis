@@ -1038,8 +1038,8 @@ export function AnalyticsPage() {
                     <Tooltip
                       cursor={{ fill: ink.grid, opacity: 0.6 }}
                       content={timeTip<Bucket>((p) => [
-                        { color: ink.series[3], label: 'write cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars]?.cacheWrite) },
-                        { color: ink.series[2], label: 'read cost', value: cacheSplit === null ? '-' : usdOrDash(p[cacheDollars]?.cacheRead) },
+                        { color: ink.series[3], label: 'write cost', value: usdOrDash(p[cacheDollars]?.cacheWrite) },
+                        { color: ink.series[2], label: 'read cost', value: usdOrDash(p[cacheDollars]?.cacheRead) },
                       ])}
                     />
                     {cacheSplit !== null && <Bar dataKey={`${cacheDollars}.cacheWrite`} fill={ink.series[3]} maxBarSize={12} {...TIME_BAR} />}
