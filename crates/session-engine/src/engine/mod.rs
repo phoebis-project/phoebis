@@ -292,7 +292,6 @@ impl Engine {
     pub fn expire(&self) {
         let now = self.now();
         self.lock().sweep(now);
-        self.flush();
     }
 
     pub fn close(&self) {
@@ -553,14 +552,6 @@ impl Engine {
     }
 
     pub fn observe(&self, event: BusEvent) {
-        // Each arm takes the lock and gives it back before returning. The drain belongs here rather than in the arms:
-        // the flush sends the settlements of a probe's landing and the settlements, the skips and the kept-warm credits
-        // that a landed save released. A chunk, a head and a selection push nothing to settle or to skip, so they flush
-        // nothing.
-        let flushes = matches!(
-            event,
-            BusEvent::RequestObserved(_) | BusEvent::RequestComplete(_)
-        );
         match event {
             BusEvent::RequestObserved(observed) => {
                 let catalog = self.parts.relay.catalog();
@@ -574,9 +565,6 @@ impl Engine {
             BusEvent::FeatureCall(_) => {}
         }
         self.counted_down();
-        if flushes {
-            self.flush();
-        }
     }
 
     /// One event of the backlog applied. The count is read before the event's arm rather than after, so the event a

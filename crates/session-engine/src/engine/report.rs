@@ -68,7 +68,6 @@ impl Engine {
                 );
             }
         }
-        self.flush();
         let applied = acked?;
         if applied.registered {
             let agent_id = report.event.agent_id().unwrap_or(MAIN_AGENT);
