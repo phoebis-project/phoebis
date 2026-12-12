@@ -732,7 +732,7 @@ followed by `A round there would mark {k} non-Fable sessions ({warm} warm), to m
 session the round's walk reached has no sibling with runway for it, or by
 `A round there would mark no non-Fable session: {reason}`, with the reason that the round's own word gives. A member
 under its reservation whose sessions are each a Fable session or one that a round leaves out as `account_bound`,
-`ended`, `fast_lane` or `off_window` ([Moves](routing.md#moves)) runs no round, and the line reads
+`ended` or `fast_lane` ([Moves](routing.md#moves)) runs no round, and the line reads
 `{label} is under its Fable reservation, and no session of another model is there to move.` A member under its
 reservation where each session that a round would walk holds no priced burn runs no round too, and the line reads
 `{label} is under its Fable reservation, and no session with a priced burn is there to move.` Where the route serves the
@@ -1988,7 +1988,7 @@ absent while the window burns nothing. On a member whose 7-day room stands under
 reads `Fable reservation`, the reserved share, and while the reservation's round still waits, `under since Fable
 reservation` and `wait Fable reservation`. Where the reservation fires no round, the station says why:
 `no session of another model to move` where each session there is a Fable session or one that a round leaves out as
-`account_bound`, `ended`, `fast_lane` or `off_window`, and `no session with a priced burn to move` where each session
+`account_bound`, `ended` or `fast_lane`, and `no session with a priced burn to move` where each session
 that a round would walk holds no priced burn. A pin step's `credit issuer` chip names the account that issued the
 fallback credit token the body carries, on which the request is placed ahead of the pin's renewal and the moves, under
 the credit rule of [Routing](routing.md#selection). A classifier call's pin step draws no pin and names the turn the
