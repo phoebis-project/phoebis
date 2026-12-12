@@ -1892,8 +1892,7 @@ impl RouterHandle {
         current(&self.snapshot)
     }
 
-    /// The shared in-flight table: a key permit reserved after authentication and before selection, held across
-    /// every attempt; an account ticket per wire attempt, a leg's first handed out with its selection.
+    /// The shared in-flight table: an account ticket per wire attempt, a leg's first handed out with its selection.
     pub fn in_flight(&self) -> &InFlight {
         &self.in_flight
     }
@@ -1966,7 +1965,7 @@ impl RouterHandle {
     }
 
     /// Waits for a mailbox slot: a report is a fact about the past that must land. The relay's end-of-answer
-    /// reports await after the client's answer, so a slow loop holds the request's permit and never the client;
+    /// reports await after the client's answer, so a slow loop holds the request's ticket and never the client;
     /// its pre-dial ones (a failover report between legs, `touch_key`) await before selection, where no client
     /// byte has gone out yet. Its report of an organization awaits between the upstream's head and the client's, only
     /// where the head names another organization than the snapshot holds, so a full mailbox holds that one answer's
@@ -2522,8 +2521,8 @@ pub fn spawn(
                 })
         })
         .collect();
-    // One table, shared by the handle (the relay's synchronous permits and tickets) and the state (the
-    // selector's cap partition), so a count is exact wherever it is read.
+    // One table, shared by the handle (the relay's synchronous tickets) and the state (the selector's cap
+    // partition), so a count is exact wherever it is read.
     let in_flight = InFlight::default();
     state.set_in_flight(in_flight.clone());
     state.set_rates(config.rates.clone());
@@ -6239,8 +6238,8 @@ impl Task {
     fn purge(&mut self) {
         let snapshot = self.snapshot();
         let now = (self.clock)();
-        // A permit or a ticket whose guard's drop never reached the table: a panic, or a stream past the relay's
-        // idle bound with no bound of its own.
+        // A ticket whose guard's drop never reached the table: a panic, or a stream past the relay's idle bound
+        // with no bound of its own.
         self.state.in_flight().expire(now);
         // A booking whose request's end never reached the task, under the same bound.
         for (request_id, reservation) in self.state.expire_reservations(now) {

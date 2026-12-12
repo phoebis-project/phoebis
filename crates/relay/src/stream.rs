@@ -922,14 +922,14 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
             })
         });
         if waiting.is_empty() {
-            // Ahead of the sender's drop, so a caller that has read the body's end finds both counts released.
+            // Ahead of the sender's drop, so a caller that has read the body's end finds the account's count
+            // released.
             drop(guards);
             drop(tx);
         } else {
-            // The client reads its EOF before any report is awaited: a full mailbox holds the key permit and the
-            // account ticket, never the answer. The counts are released once the reports are queued, so under a
-            // wedged loop a client's next turn can arrive before this one's affinity number is filed, and its
-            // climb runs without the wait.
+            // The client reads its EOF before any report is awaited: a full mailbox holds the account ticket, never
+            // the answer. The count is released once the reports are queued, so under a wedged loop a client's next
+            // turn can arrive before this one's affinity number is filed, and its climb runs without the wait.
             drop(tx);
             waiting.land().await;
             drop(guards);

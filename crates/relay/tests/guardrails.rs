@@ -896,11 +896,6 @@ async fn a_second_request_on_the_key_is_admitted_after_a_block() {
     let row = summary(GuardrailMode::Enforce);
     guarded(&h, &row, &["main"], &[]).await;
     assert_eq!(send(&h, &mut sub, fork()).await.status, 403);
-    assert_eq!(
-        h.router.in_flight().key("desktop"),
-        0,
-        "the block released the key's permit when it answered"
-    );
     let answer = send(&h, &mut sub, classifier()).await;
     assert_eq!(
         answer.status, 200,

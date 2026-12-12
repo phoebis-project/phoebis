@@ -1072,9 +1072,8 @@ pub fn warm_until(pin: &PinRow) -> i64 {
     since + pin.cache_ttl_ms
 }
 
-/// Past this age a permit or a ticket is a guard whose drop never reached the table: the relay bounds a
-/// stream's silence, not its length, so a request older than the longest turn a client runs is one the table
-/// gives up waiting on.
+/// Past this age a ticket is a guard whose drop never reached the table: the relay bounds a stream's silence,
+/// not its length, so a request older than the longest turn a client runs is one the table gives up waiting on.
 pub const IN_FLIGHT_RECLAIM_MS: i64 = HOUR_MS;
 
 /// The gaps a cycle averages over. Eight arrivals read a change of pace within a few minutes of 30 s turns, under
@@ -1331,11 +1330,10 @@ pub fn return_to_plan_dwell_ms(pool: &PoolRow) -> i64 {
 #[derive(Default)]
 struct InFlightTable {
     next_id: u64,
-    keys: Slots,
     accounts: Slots,
 }
 
-/// The slots taken per owner, a key or an account: each slot's id with the instant it was taken.
+/// The slots taken per account: each slot's id with the instant it was taken.
 #[derive(Default)]
 struct Slots(HashMap<String, HashMap<u64, i64>>);
 
@@ -1392,28 +1390,14 @@ impl InFlightShared {
     }
 }
 
-/// Requests in flight per key and per account, counted from the relay's synchronous calls; shared by the
-/// handle and the task. A key permit is one per request, taken before selection and held across every attempt;
-/// it counts the key's requests and bounds nothing. An account ticket is one per wire attempt, a token count's
-/// excepted (it is bound to no cap), a leg's first taken by the selection that chose the account and each later
-/// one at its dial. Each is released exactly once, by its guard's drop, when the response it counts ends.
+/// Requests in flight per account, counted from the relay's synchronous calls; shared by the handle and the
+/// task. An account ticket is one per wire attempt, a token count's excepted (it is bound to no cap), a leg's
+/// first taken by the selection that chose the account and each later one at its dial. Each is released exactly
+/// once, by its guard's drop, when the response it counts ends.
 #[derive(Clone, Default)]
 pub struct InFlight(Arc<InFlightShared>);
 
 impl InFlight {
-    /// Counts one more request on the key; a key has no cap, so the permit is never refused.
-    pub fn try_acquire_key(&self, key_id: &str, now: i64) -> KeyPermit {
-        let mut table = self.0.table();
-        let id = table.next_id;
-        table.next_id += 1;
-        table.keys.take(key_id, id, now);
-        KeyPermit {
-            shared: self.0.clone(),
-            key_id: key_id.to_string(),
-            id,
-        }
-    }
-
     pub fn dispatched(&self, account_id: &str, now: i64) -> AccountTicket {
         let mut table = self.0.table();
         let id = table.next_id;
@@ -1436,17 +1420,9 @@ impl InFlight {
         self.0.table().accounts.holds(account_id, id)
     }
 
-    pub fn key(&self, key_id: &str) -> u32 {
-        self.0.table().keys.count(key_id)
-    }
-
-    /// Drops permits and tickets older than `IN_FLIGHT_RECLAIM_MS` (one hour): a guard whose drop never
-    /// landed.
+    /// Drops tickets older than `IN_FLIGHT_RECLAIM_MS` (one hour): a guard whose drop never landed.
     pub fn expire(&self, now: i64) -> usize {
-        let reclaimed = {
-            let mut table = self.0.table();
-            table.keys.reclaim(now) + table.accounts.reclaim(now)
-        };
+        let reclaimed = self.0.table().accounts.reclaim(now);
         if reclaimed > 0 {
             self.0.freed.notify_waiters();
         }
@@ -1491,20 +1467,8 @@ pub async fn wait_until(
     }
 }
 
-/// Dropping releases the key's count once; a permit the purge already reclaimed releases nothing.
-pub struct KeyPermit {
-    shared: Arc<InFlightShared>,
-    key_id: String,
-    id: u64,
-}
-
-impl Drop for KeyPermit {
-    fn drop(&mut self) {
-        self.shared.table().keys.release(&self.key_id, self.id);
-    }
-}
-
-/// Dropping releases the account's count once and wakes every waiter on a slot; same reclaim rule.
+/// Dropping releases the account's count once and wakes every waiter on a slot; a ticket the purge already
+/// reclaimed releases nothing.
 pub struct AccountTicket {
     shared: Arc<InFlightShared>,
     account_id: String,

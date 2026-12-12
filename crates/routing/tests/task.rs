@@ -6364,47 +6364,23 @@ async fn a_model_scoped_row_reads_the_model_window_and_nothing_else() {
 }
 
 #[test]
-fn a_key_permit_counts_every_request_and_is_released_once_by_its_drop() {
-    use phoebis_routing::InFlight;
-    let in_flight = InFlight::default();
-    assert_eq!(in_flight.key("k"), 0);
-    let first = in_flight.try_acquire_key("k", 1_000);
-    let second = in_flight.try_acquire_key("k", 1_000);
-    assert_eq!(
-        in_flight.key("k"),
-        2,
-        "a key has no cap, so a second request takes its own permit"
-    );
-    drop(first);
-    assert_eq!(in_flight.key("k"), 1);
-    drop(second);
-    assert_eq!(in_flight.key("k"), 0);
-    let other = in_flight.try_acquire_key("other", 1_000);
-    assert_eq!((in_flight.key("k"), in_flight.key("other")), (0, 1));
-    drop(other);
-    assert_eq!(in_flight.key("other"), 0);
-}
-
-#[test]
-fn the_purge_reclaims_a_permit_and_a_ticket_whose_guard_never_dropped() {
+fn the_purge_reclaims_a_ticket_whose_guard_never_dropped() {
     use phoebis_routing::{InFlight, IN_FLIGHT_RECLAIM_MS};
     let in_flight = InFlight::default();
     let taken_at = 1_000 - IN_FLIGHT_RECLAIM_MS - 1;
-    let permit = in_flight.try_acquire_key("k", taken_at);
     let ticket = in_flight.dispatched("a", taken_at);
-    assert_eq!((in_flight.key("k"), in_flight.account("a")), (1, 1));
+    assert_eq!(in_flight.account("a"), 1);
     assert_eq!(
         in_flight.expire(1_000),
-        2,
-        "both are older than the reclaim age"
+        1,
+        "the ticket is older than the reclaim age"
     );
-    assert_eq!((in_flight.key("k"), in_flight.account("a")), (0, 0));
-    drop(permit);
+    assert_eq!(in_flight.account("a"), 0);
     drop(ticket);
     assert_eq!(
-        (in_flight.key("k"), in_flight.account("a")),
-        (0, 0),
-        "the purge already reclaimed both rows, so the late drops find nothing"
+        in_flight.account("a"),
+        0,
+        "the purge already reclaimed the row, so the late drop finds nothing"
     );
 }
 

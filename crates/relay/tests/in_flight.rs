@@ -1,5 +1,5 @@
-//! The in-flight counts: an account ticket per wire attempt, a key permit per request, both held until the
-//! response ends, and what a selection does when an account is at its cap.
+//! The in-flight count: an account ticket per wire attempt, held until the response ends, and what a selection
+//! does when an account is at its cap.
 
 mod common;
 
@@ -75,11 +75,8 @@ fn posts(up: &FakeUpstream) -> usize {
     credentials_seen(up).len()
 }
 
-fn in_flight(h: &Harness, account: &str) -> (u32, u32) {
-    (
-        h.router.in_flight().account(account),
-        h.router.in_flight().key("desktop"),
-    )
+fn in_flight(h: &Harness, account: &str) -> u32 {
+    h.router.in_flight().account(account)
 }
 
 async fn drain(resp: axum::http::Response<axum::body::Body>) -> Vec<u8> {
@@ -870,7 +867,7 @@ async fn a_freed_slot_another_request_takes_passes_the_account_over_instead_of_a
 }
 
 #[tokio::test]
-async fn a_committed_stream_holds_its_key_permit_and_its_account_ticket_until_its_end() {
+async fn a_committed_stream_holds_its_account_ticket_until_its_end() {
     let up = FakeUpstream::start(messages(held_stream())).await;
     let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
     let resp = h
@@ -880,15 +877,11 @@ async fn a_committed_stream_holds_its_key_permit_and_its_account_ticket_until_it
         .await
         .unwrap();
     assert_eq!(resp.status().as_u16(), 200, "the client holds the head");
-    assert_eq!(
-        in_flight(&h, "a"),
-        (1, 1),
-        "nothing is released at the head"
-    );
+    assert_eq!(in_flight(&h, "a"), 1, "nothing is released at the head");
     up.release();
     let body = drain(resp).await;
     assert!(String::from_utf8_lossy(&body).contains("message_stop"));
-    assert_eq!(in_flight(&h, "a"), (0, 0), "released when the body ended");
+    assert_eq!(in_flight(&h, "a"), 0, "released when the body ended");
     up.shutdown().await;
 }
 
@@ -903,7 +896,7 @@ async fn a_client_reads_a_committed_responses_end_while_its_report_waits_on_a_fu
         .await
         .unwrap();
     assert_eq!(resp.status().as_u16(), 200, "the client holds the head");
-    assert_eq!(in_flight(&h, "a"), (1, 1));
+    assert_eq!(in_flight(&h, "a"), 1);
     // Parked once the selection is answered: nothing between the head and the body's end asks the loop.
     let park = h.router.park_loop().await;
     let fill: Vec<_> = (0..phoebis_routing::COMMANDS)
@@ -943,22 +936,22 @@ async fn a_client_reads_a_committed_responses_end_while_its_report_waits_on_a_fu
     assert!(String::from_utf8_lossy(&body).contains("message_stop"));
     assert_eq!(
         in_flight(&h, "a"),
-        (1, 1),
-        "the reports waiting on the mailbox hold the key permit and the account ticket"
+        1,
+        "the reports waiting on the mailbox hold the account ticket"
     );
     drop(park);
     for report in fill {
         report.await.unwrap();
     }
     wait_for(Duration::from_secs(5), || {
-        (in_flight(&h, "a") == (0, 0)).then_some(())
+        (in_flight(&h, "a") == 0).then_some(())
     })
     .await;
     up.shutdown().await;
 }
 
 #[tokio::test]
-async fn a_client_disconnect_mid_stream_releases_both() {
+async fn a_client_disconnect_mid_stream_releases_its_ticket() {
     let up = FakeUpstream::start(messages(held_stream())).await;
     let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
     let resp = h
@@ -967,7 +960,7 @@ async fn a_client_disconnect_mid_stream_releases_both() {
         .oneshot(request_for(KEY, MODEL, "s1"))
         .await
         .unwrap();
-    assert_eq!(in_flight(&h, "a"), (1, 1));
+    assert_eq!(in_flight(&h, "a"), 1);
     let mut body = resp.into_body();
     let first = tokio::time::timeout(Duration::from_secs(5), body.frame())
         .await
@@ -977,7 +970,7 @@ async fn a_client_disconnect_mid_stream_releases_both() {
     assert!(first.is_data());
     drop(body);
     wait_for(Duration::from_secs(5), || {
-        (in_flight(&h, "a") == (0, 0)).then_some(())
+        (in_flight(&h, "a") == 0).then_some(())
     })
     .await;
     up.shutdown().await;
@@ -991,17 +984,13 @@ async fn a_canceled_leg_releases_its_ticket() {
     let request =
         tokio::spawn(async move { app.oneshot(request_for(KEY, MODEL, "s1")).await.unwrap() });
     wait_for(Duration::from_secs(5), || (posts(&up) == 1).then_some(())).await;
-    assert_eq!(
-        in_flight(&h, "a"),
-        (1, 1),
-        "the upstream holds the head back"
-    );
+    assert_eq!(in_flight(&h, "a"), 1, "the upstream holds the head back");
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
     assert_eq!(
         in_flight(&h, "a"),
-        (0, 0),
-        "the dropped future released both"
+        0,
+        "the dropped future released the ticket"
     );
     up.shutdown().await;
 }
@@ -1279,72 +1268,6 @@ async fn a_client_that_leaves_while_the_completion_waits_for_the_ledger_lands_on
         "the completion the wait never delivered lands from the dropped handler, once"
     );
     stays_for(HELD_FOR, || no_completion_queued(&mut sub, &request_id)).await;
-    up.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_probe_and_a_count_take_no_key_permit() {
-    let up = FakeUpstream::start(vec![]).await;
-    up.add_credential_rule(A, "/v1/messages", held_stream());
-    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
-    let held = h
-        .app
-        .clone()
-        .oneshot(request_for(KEY, MODEL, "s1"))
-        .await
-        .unwrap();
-    assert_eq!(held.status().as_u16(), 200);
-    assert_eq!(
-        h.router.in_flight().key("desktop"),
-        1,
-        "the held message holds the key's one permit"
-    );
-
-    // The engine's own probe: no credential header, the key named by id.
-    up.push_credential_rule(A, "/v1/messages", json_200());
-    pin_session(&h, "s2", "main", MODEL).await;
-    let mut probe = request_for(KEY, MODEL, "s2");
-    probe.headers_mut().remove("authorization");
-    probe
-        .extensions_mut()
-        .remove::<phoebis_relay::OriginalHead>();
-    let probed = h
-        .relay
-        .probe(
-            phoebis_relay::Probe {
-                key_id: "desktop".into(),
-                key_generation: h.store.api_key("desktop").unwrap().unwrap().created_at,
-                holder: phoebis_routing::Holder {
-                    account_id: "a".into(),
-                    incarnation: h.store.account("a").unwrap().unwrap().incarnation,
-                },
-            },
-            probe,
-        )
-        .await;
-    assert_eq!(probed.status().as_u16(), 200, "the probe is served");
-    drain(probed).await;
-
-    up.push_credential_rule(A, "/v1/messages", json_200());
-    let counted = h
-        .app
-        .clone()
-        .oneshot(request_from_fixture(
-            inference_head(FixtureKind::CountOauthNonFirstParty),
-            body(BodyFixture::Count),
-            KEY,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(counted.status().as_u16(), 200, "the count is served");
-    drain(counted).await;
-    assert_eq!(
-        h.router.in_flight().key("desktop"),
-        1,
-        "neither took a permit"
-    );
-    drop(held);
-    up.release();
     up.shutdown().await;
 }
 
@@ -1792,8 +1715,8 @@ async fn a_token_count_at_the_accounts_cap_is_served_and_takes_no_slot() {
     assert_eq!(held.status().as_u16(), 200);
     assert_eq!(
         in_flight(&h, "a"),
-        (1, 1),
-        "the stream holds the account's one slot and a key permit"
+        1,
+        "the stream holds the account's one slot"
     );
 
     up.push_credential_rule(A, "/v1/messages", json_200());
@@ -1814,15 +1737,11 @@ async fn a_token_count_at_the_accounts_cap_is_served_and_takes_no_slot() {
     );
     assert_eq!(
         in_flight(&h, "a"),
-        (1, 1),
-        "the count's open response holds no ticket and no permit"
+        1,
+        "the count's open response holds no ticket"
     );
     drain(counted).await;
-    assert_eq!(
-        in_flight(&h, "a"),
-        (1, 1),
-        "the count took no ticket and no permit"
-    );
+    assert_eq!(in_flight(&h, "a"), 1, "the count took no ticket");
     drop(held);
     up.release();
     up.shutdown().await;
@@ -1881,66 +1800,6 @@ async fn a_pool_with_nothing_to_hold_for_still_answers_accounts_unavailable() {
     assert_eq!(posts(&up), 1, "nothing was dialled for the second request");
     drop(first);
     up.release();
-    up.shutdown().await;
-}
-
-#[tokio::test]
-async fn two_admissions_released_together_are_both_counted_and_both_released() {
-    let up = FakeUpstream::start(messages(held_stream())).await;
-    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
-    let (one, two) = tokio::join!(
-        h.app.clone().oneshot(request_for(KEY, MODEL, "s1")),
-        h.app.clone().oneshot(request_for(KEY, MODEL, "s2")),
-    );
-    let (one, two) = (one.unwrap(), two.unwrap());
-    assert_eq!(
-        [one.status().as_u16(), two.status().as_u16()],
-        [200, 200],
-        "a key bounds none of its requests"
-    );
-    assert_eq!(posts(&up), 2);
-    assert_eq!(
-        h.router.in_flight().key("desktop"),
-        2,
-        "each admission holds its own permit"
-    );
-    up.release();
-    drain(one).await;
-    drain(two).await;
-    assert_eq!(
-        h.router.in_flight().key("desktop"),
-        0,
-        "each permit came back with its body's end"
-    );
-    up.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_retry_in_place_keeps_the_one_key_permit() {
-    let up = FakeUpstream::start(messages(json_200())).await;
-    up.push_credential_rule(A, "/v1/messages", json_429_retry_after("1"));
-    up.push_credential_rule(A, "/v1/messages", json_200());
-    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
-    let app = h.app.clone();
-    let waiting =
-        tokio::spawn(async move { app.oneshot(request_for(KEY, MODEL, "s1")).await.unwrap() });
-    wait_for(Duration::from_secs(5), || (posts(&up) == 1).then_some(())).await;
-    assert_eq!(
-        h.router.in_flight().key("desktop"),
-        1,
-        "the request sleeping in its retry still holds its one permit"
-    );
-    let resp = tokio::time::timeout(Duration::from_secs(5), waiting)
-        .await
-        .expect("the retry lands")
-        .unwrap();
-    assert_eq!(
-        (resp.status().as_u16(), outcome(&resp).attempt),
-        (200, 2),
-        "retried in place"
-    );
-    drain(resp).await;
-    assert_eq!(h.router.in_flight().key("desktop"), 0);
     up.shutdown().await;
 }
 

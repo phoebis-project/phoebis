@@ -798,11 +798,6 @@ async fn a_pinned_sessions_retry_in_place_keeps_its_pin_and_a_sibling_sees_the_c
         (rows[0].account_id.as_str(), rows[0].window.as_str()),
         ("a", "retry_after")
     );
-    assert_eq!(
-        h.router.in_flight().key("desktop"),
-        1,
-        "the waiting request holds its key permit"
-    );
     let sibling = h
         .app
         .clone()
@@ -815,7 +810,6 @@ async fn a_pinned_sessions_retry_in_place_keeps_its_pin_and_a_sibling_sees_the_c
         "a second session sees a's row while the first waits"
     );
     drain(sibling).await;
-    assert_eq!(h.router.in_flight().key("desktop"), 1);
     let resp = tokio::time::timeout(Duration::from_secs(5), retried)
         .await
         .expect("the retry lands")

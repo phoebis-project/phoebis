@@ -32,7 +32,7 @@ use phoebis_oauth::{AccessToken, AcquireError, Clock, CredentialManager};
 use phoebis_routing::{
     cohort_hold, latest_full_reset, resolve, AccountTicket, AffinityReport, ChainFacts,
     ClientClass, CohortHold, ConversationLookup, CreditAccount, EvidenceSource, Exhaustion,
-    HoldFacts, HoldReason, Holder, JudgedCharge, KeyPermit, LaneFacts, OverageEvidence, PinRef,
+    HoldFacts, HoldReason, Holder, JudgedCharge, LaneFacts, OverageEvidence, PinRef,
     PinnedObstacle, Portability, PredecessorQuery, Presented, Refusal, RefusalFacts,
     RefusedRequest, Report, RequestFlags, ResolveError, RouterHandle, SelectRequest, SelectResult,
     Selection, BUDGET_WINDOW, MAIN_AGENT,
@@ -1565,18 +1565,6 @@ impl Relay {
                         |policy| policy.get("enabled") == Some(&serde_json::Value::Bool(true)),
                     )
                 }));
-        // One permit for the whole request, held across every attempt, retry in place and hold until the
-        // response ends; it counts the key's requests and bounds nothing. Taken from the head, before a body byte
-        // is buffered. A keepalive probe is the router's own traffic and a token count is no turn, so neither
-        // takes a slot.
-        let mut key_permit = match trace.kind {
-            Kind::Inference => Some(
-                self.router
-                    .in_flight()
-                    .try_acquire_key(&key.id, (self.clock)()),
-            ),
-            Kind::CountTokens | Kind::Probe => None,
-        };
         // Declared ahead of the read, so a refusal inside it releases the permit and the reservation where the
         // read leaves them: the permit once the read ends, the reservation with the request.
         let mut read_permit = None;
@@ -2520,7 +2508,6 @@ impl Relay {
                     answer.funding_ordinal,
                     usage_based,
                     &mut attempt,
-                    &mut key_permit,
                     &mut end_guard,
                 )
                 .await
@@ -2604,16 +2591,14 @@ impl Relay {
 
     /// One account's leg of the request. `attempt` is the wire-submission index every bus event and attempt row
     /// carries. `seq` is the selecting decision's, which every pass of the leg reports its cache map under.
-    /// `key_permit` is the request's own, which a committed stream takes into its body, and so is `end_guard`, the
-    /// request's end report, which every pass of the leg re-arms with its attempt. `selected` is the ticket the
-    /// selection charged for the leg's first pass. `usage_based` is the account's class, read once by the selection
-    /// loop, so a reload during the leg never files its selection and its outcome under two classes. `credit` is the
-    /// issuer of the body's fallback credit token that the selection read, `None` for a body without a token or a
-    /// token the relay does not remember.
+    /// `end_guard` is the request's own end report, which a committed stream takes into its body and every pass of
+    /// the leg re-arms with its attempt. `selected` is the ticket the selection charged for the leg's first pass.
+    /// `usage_based` is the account's class, read once by the selection loop, so a reload during the leg never files
+    /// its selection and its outcome under two classes. `credit` is the issuer of the body's fallback credit token
+    /// that the selection read, `None` for a body without a token or a token the relay does not remember.
     ///
     /// An OAuth 401 runs the refresh ladder on this account: a refresh, and after one that failed without a
-    /// conclusive answer a second once the account's backoff clears, the key's permit and the ticket held through
-    /// the wait. The token endpoint's floor is waited out once per request, through `Admitted::floor_held`, since a
+    /// conclusive answer a second once the account's backoff clears, the ticket held through the wait. The token endpoint's floor is waited out once per request, through `Admitted::floor_held`, since a
     /// second account's bad minute is the same minute. Every wait ends at `Admitted::deadline`, past which the
     /// attempt loop answers the exhaustion.
     #[allow(clippy::too_many_arguments)]
@@ -2628,7 +2613,6 @@ impl Relay {
         funding_ordinal: Option<u64>,
         usage_based: bool,
         attempt: &mut u8,
-        key_permit: &mut Option<KeyPermit>,
         end_guard: &mut Option<EndGuard>,
     ) -> Leg {
         // The admission pinned this pool's policy and the row's attribution; a selection on a newer revision
@@ -3024,7 +3008,6 @@ impl Relay {
                 funding_ordinal,
                 head: &mut leg_head,
                 injected: &injected,
-                key_permit: &mut *key_permit,
                 // A probe's answer is never remembered: the id it was given belongs to the turn it replayed,
                 // and recording it would make the next real turn name a probe.
                 memory_key: admitted
@@ -3840,8 +3823,8 @@ impl Relay {
     }
 
     /// Runs the reports a full mailbox left waiting on a task the shutdown waits on, holding the request's guards
-    /// until they are queued: the client's answer never waits on the router, and the key permits still bound the
-    /// reports a parked loop can hold.
+    /// until they are queued: the client's answer never waits on the router, and the account tickets still bound
+    /// the reports a parked loop can hold.
     fn after_answer(&self, waiting: Waiting, guards: Guards) {
         if !waiting.is_empty() {
             self.bodies.spawn(async move {
@@ -3966,7 +3949,7 @@ impl Relay {
         let delay = cooldown.wait_from(now);
         let delay = Duration::from_millis(u64::try_from(delay).unwrap_or(0));
         // The deadline bounds this wait as it bounds the refresh ladder's: the retry a longer wait leads to would
-        // be submitted after the request is due its answer, with its permits and buffers held all the while, so
+        // be submitted after the request is due its answer, with its ticket and buffers held all the while, so
         // the request moves on at once instead.
         let left = ctx.admitted.deadline.map(|deadline| {
             Duration::from_millis(u64::try_from(deadline.saturating_sub(now)).unwrap_or(0))
@@ -4892,7 +4875,7 @@ struct Responding<'a> {
     diagnostics: Option<DiagnosticsSource>,
     /// `RelayOutcome::diagnostics_named` for this pass's body.
     diagnostics_named: bool,
-    /// The request's end report, which a committed stream takes into its body with the permit and the ticket.
+    /// The request's end report, which a committed stream takes into its body with the ticket.
     end_guard: &'a mut Option<EndGuard>,
     /// Whether this selection created its pin rather than renewing one that already served.
     fresh_pin: bool,
@@ -4903,8 +4886,6 @@ struct Responding<'a> {
     head: &'a mut Option<HeadGuard>,
     /// The attempt's own additions, body and head, that a 400 might name.
     injected: &'a [Injected],
-    /// The request's permit, which a committed stream takes into its body.
-    key_permit: &'a mut Option<KeyPermit>,
     memory_key: Option<&'a MemoryKey>,
     pin_epoch: Option<u64>,
     replayed: bool,
@@ -4953,11 +4934,10 @@ impl Responding<'_> {
         outcome
     }
 
-    /// Both counts and the end report for a body that outlives the response half, so they are released when it
+    /// The ticket and the end report for a body that outlives the response half, so they are released when it
     /// ends.
     fn guards(&mut self) -> Guards {
         Guards {
-            _key: self.key_permit.take(),
             _account: self.ticket.take(),
             end: self.end_guard.take(),
         }
@@ -5190,10 +5170,10 @@ impl Drop for HeadGuard {
     }
 }
 
-/// The in-flight guards a committed stream carries to its end; dropped with the body, whichever way it ends.
+/// The account ticket and the end report a committed stream carries to its end; dropped with the body, whichever
+/// way it ends.
 #[derive(Default)]
 pub(crate) struct Guards {
-    _key: Option<KeyPermit>,
     _account: Option<AccountTicket>,
     /// The request's end report, sent on drop unless the body's usage disarmed it.
     end: Option<EndGuard>,
