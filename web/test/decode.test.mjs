@@ -153,6 +153,8 @@ test('an extra usage reading a head wrote decodes its amounts null rather than z
   assert.deepEqual(polled.credits, { limit: body.extra_usage.monthly_limit, used: body.extra_usage.used_credits }, 'a polled reading keeps its amounts');
   const unlimited = d.decodeAccount({ ...body, extra_usage: { ...body.extra_usage, monthly_limit: null } }).extraUsage;
   assert.equal(unlimited.credits, null, 'a used amount beside no limit reads no amounts rather than a limit of 0');
+  const unused = d.decodeAccount({ ...body, extra_usage: { ...body.extra_usage, used_credits: null } }).extraUsage;
+  assert.equal(unused.credits, null, 'a limit beside no used amount reads no amounts rather than a used amount of 0');
 });
 
 test('an account decodes the instant its plan ended, and null while a plan stands', () => {
