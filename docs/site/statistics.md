@@ -17,13 +17,13 @@ The relay waits for the ledger's queue when it must, so a row is never lost to a
 leaves before the head or while its answer streams lands as a canceled request with the code `client_gone`, keeping the
 attempts it reached. A request the router's own shutdown ends past its drain window, after the head or before one, lands
 the same way under the code `router_shutdown`. A request that the relay refused, or whose rejection it forwarded, keeps
-the status, the outcome and the error code of that answer where its client leaves while the completion waits for the
-ledger's queue. The analytics count a client's cancel among the requests and apart from the failures and the error
-codes, while a cancel under `router_shutdown` or `account_canceled` and a probe's cancel stay failures. Captured bodies
-are the one best-effort part, since a stream may outrun its recorder, and a capture whose chunks were lost is stored as
-truncated with a `ledger_gap` event naming the request. Once a request finishes, it is folded into the hour's rollup in
-the same transaction as its rows, which is what the analytics routes report, so a long range costs one row per hour
-rather than one per request.
+the status, the outcome and the error code of that answer where its client leaves, or the router's shutdown cuts it,
+while the completion waits for the ledger's queue. The analytics count a client's cancel among the requests and apart
+from the failures and the error codes, while a cancel under `router_shutdown` or `account_canceled` and a probe's cancel
+stay failures. Captured bodies are the one best-effort part, since a stream may outrun its recorder, and a capture whose
+chunks were lost is stored as truncated with a `ledger_gap` event naming the request. Once a request finishes, it is
+folded into the hour's rollup in the same transaction as its rows, which is what the analytics routes report, so a long
+range costs one row per hour rather than one per request.
 
 Every routing decision lands as its own row in a decisions table beside the attempt rows: one zstd-compressed record per
 decision holding the request's facts, the settings in force, every pool member's standing at decision time, the rule

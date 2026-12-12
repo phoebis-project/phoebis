@@ -22,9 +22,9 @@ the first release, 0.1.0.
   `POST /admin/keys/{id}/rotate` reads the key right behind the rotation's write and ahead of its wait for the router's
   reload, where the releases up to 0.3.1 read it behind that wait and answer `404 key not found` when a delete of the
   key lands during the reload.
-- A request that the relay refused, or whose rejection it forwarded, and whose client leaves while the ledger is behind
-  is recorded with the status, the outcome and the error code of that answer ([The ledger](statistics.md#the-ledger)),
-  where the releases up to 0.3.1 recorded it as `canceled`.
+- A request that the relay refused, or whose rejection it forwarded, and whose client leaves, or that the router's
+  shutdown cuts, while the ledger is behind is recorded with the status, the outcome and the error code of that answer
+  ([The ledger](statistics.md#the-ledger)), where the releases up to 0.3.1 recorded it as `canceled`.
 - The description of the Subagent status summary preset names `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` in the
   client's environment as the switch that turns the summary fork off from Claude Code 2.1.318
   ([The presets](guardrails.md#the-presets)), where the releases up to 0.3.1 say that no client setting turns the fork
