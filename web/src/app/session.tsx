@@ -9,7 +9,7 @@ export interface SessionState {
   /** Ends the dwell of the toast with this id, so the next one in the queue shows. */
   done: (id: number) => void;
   logout: () => Promise<void>;
-  /** Puts a page's confirmation on the shell's queue. */
+  /** Puts a page's message on the shell's queue as a confirmation. */
   notify: (message: string) => void;
   /** Puts a page's refusal on the shell's queue as a failure that names no route, so no read's recovery takes it down. */
   notifyFailure: (message: string) => void;
