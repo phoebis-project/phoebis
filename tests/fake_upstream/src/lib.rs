@@ -1340,6 +1340,25 @@ pub fn upgrade_request(token: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// The request line and the header lines of `raw` up to its blank line, each header split at its first colon with
+/// the value's leading spaces dropped. Panics on a head with no blank line or with bytes that are no UTF-8.
+pub fn parse_head(raw: &[u8]) -> (String, Vec<(String, String)>) {
+    let end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("the head ends in a blank line");
+    let head = std::str::from_utf8(&raw[..end]).expect("the head is UTF-8");
+    let mut lines = head.split("\r\n");
+    let line = lines.next().unwrap_or_default().to_string();
+    let headers = lines
+        .map(|l| {
+            let (n, v) = l.split_once(':').unwrap_or((l, ""));
+            (n.to_string(), v.trim_start().to_string())
+        })
+        .collect();
+    (line, headers)
+}
+
 async fn write_drop_head<S: AsyncWrite + Unpin>(stream: &mut S) -> std::io::Result<()> {
     // Declares a body that never arrives, so a reader relying on Content-Length observes a truncation rather
     // than a clean zero-byte response.

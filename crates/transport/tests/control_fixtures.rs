@@ -1,10 +1,10 @@
 use bytes::Bytes;
-use fake_upstream::{acceptor_for, generate_pair, FakeUpstream, Respond, Rule};
+use fake_upstream::{acceptor_for, generate_pair, parse_head, FakeUpstream, Respond, Rule};
 use phoebis_profile::{
     claude_code_2_1_310_linux_x64,
     fixtures::{control_head, control_response, ControlFixture},
 };
-use phoebis_transport::request::{parse_head, RawRequest};
+use phoebis_transport::request::RawRequest;
 use phoebis_transport::{
     connector_builder,
     control::{ControlClient, ResolveFuture, Resolver, StreamFailure},
@@ -47,7 +47,7 @@ async fn control_requests_reach_the_upstream_byte_identical() {
 
     let raw = control_head(ControlFixture::Token);
     let head_len = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-    let (line, headers) = parse_head(raw).unwrap();
+    let (line, headers) = parse_head(raw);
     let req = RawRequest {
         method: "POST",
         target: "/v1/oauth/token".into(),
@@ -81,7 +81,7 @@ async fn control_requests_reach_the_upstream_byte_identical() {
 fn token_request() -> RawRequest {
     let raw = control_head(ControlFixture::Token);
     let head_len = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-    let (_, headers) = parse_head(raw).unwrap();
+    let (_, headers) = parse_head(raw);
     RawRequest {
         method: "POST",
         target: "/v1/oauth/token".into(),

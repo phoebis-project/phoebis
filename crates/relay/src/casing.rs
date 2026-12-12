@@ -34,16 +34,6 @@ pub struct OriginalHead {
 }
 
 impl OriginalHead {
-    /// One `httparse` pass over the bytes read so far, with the length the head spans beside it. `None` for
-    /// anything that is not (yet) a complete HTTP/1 head, which is also what an HTTP/2 preface and a head past
-    /// `MAX_HEADERS` yield.
-    pub fn parse(raw: &[u8]) -> Option<(OriginalHead, usize)> {
-        match scan(raw) {
-            Parsed::Complete(head, used) => Some((head, used)),
-            Parsed::Failed | Parsed::Partial => None,
-        }
-    }
-
     /// Whether hyper parsed this head out of the same bytes. A head that does not match means the recorder
     /// and hyper disagree about where the connection is, and relaying on it would put one request's headers
     /// on another request's wire.
@@ -420,7 +410,9 @@ mod tests {
 
     #[test]
     fn a_head_matches_only_the_request_it_was_read_from() {
-        let (head, _) = OriginalHead::parse(HEAD).expect("the head parses");
+        let Parsed::Complete(head, _) = scan(HEAD) else {
+            panic!("the head parses");
+        };
         let request = |method: &str, target: &str| {
             Request::builder()
                 .method(method)
@@ -443,6 +435,6 @@ mod tests {
             raw.extend_from_slice(format!("X-{n}: v\r\n").as_bytes());
         }
         raw.extend_from_slice(b"\r\n");
-        assert_eq!(OriginalHead::parse(&raw), None);
+        assert!(matches!(scan(&raw), Parsed::Failed));
     }
 }

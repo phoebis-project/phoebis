@@ -5,8 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bytes::Bytes;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
-use crate::TransportError;
-
 pub struct RawRequest {
     pub method: &'static str,
     pub target: String,
@@ -44,7 +42,7 @@ pub struct WriteFailure {
     pub error: std::io::Error,
 }
 
-pub fn serialize_head(req: &RawRequest) -> Vec<u8> {
+fn serialize_head(req: &RawRequest) -> Vec<u8> {
     let mut out = Vec::with_capacity(512);
     out.extend_from_slice(req.method.as_bytes());
     out.push(b' ');
@@ -106,22 +104,4 @@ pub async fn write_request<W: AsyncWrite + Unpin>(
 
 fn splits_head(text: &str) -> bool {
     text.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
-}
-
-pub fn parse_head(raw: &[u8]) -> Result<(String, Vec<(String, String)>), TransportError> {
-    let end = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or_else(|| TransportError::Response("no head terminator".into()))?;
-    let head =
-        std::str::from_utf8(&raw[..end]).map_err(|e| TransportError::Response(e.to_string()))?;
-    let mut lines = head.split("\r\n");
-    let line = lines.next().unwrap_or_default().to_string();
-    let headers = lines
-        .map(|l| {
-            let (n, v) = l.split_once(':').unwrap_or((l, ""));
-            (n.to_string(), v.trim_start().to_string())
-        })
-        .collect();
-    Ok((line, headers))
 }

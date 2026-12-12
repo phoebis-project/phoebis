@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
+use fake_upstream::{parse_head, FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{
     AccountSelected, AttemptOutcome, AutoMode, Classifier, Event as BusEvent, Interruption, Kind,
@@ -330,11 +330,9 @@ async fn the_row_carries_the_client_class_the_hints_and_the_turn_origin_and_the_
     let native =
         String::from_utf8(phoebis_profile::fixtures::body(BodyFixture::FirstParty).to_vec())
             .unwrap();
-    let (line, headers) =
-        phoebis_transport::request::parse_head(phoebis_profile::fixtures::inference_head(
-            phoebis_profile::fixtures::FixtureKind::OauthFirstParty,
-        ))
-        .unwrap();
+    let (line, headers) = parse_head(phoebis_profile::fixtures::inference_head(
+        phoebis_profile::fixtures::FixtureKind::OauthFirstParty,
+    ));
     let target = line.split(' ').nth(1).unwrap();
     // `agent` swaps the fixture's own `claude-cli/` user agent and drops the fixture's `X-Stainless-Lang` with it,
     // sending the language header `agent` names in its place.
@@ -1132,11 +1130,9 @@ fn request_with_native_body(
     key: &str,
     session: &str,
 ) -> axum::http::Request<axum::body::Body> {
-    let (line, headers) =
-        phoebis_transport::request::parse_head(phoebis_profile::fixtures::inference_head(
-            phoebis_profile::fixtures::FixtureKind::OauthFirstParty,
-        ))
-        .unwrap();
+    let (line, headers) = parse_head(phoebis_profile::fixtures::inference_head(
+        phoebis_profile::fixtures::FixtureKind::OauthFirstParty,
+    ));
     let target = line.split(' ').nth(1).unwrap();
     let mut req = axum::http::Request::builder().method("POST").uri(target);
     for (n, v) in headers {

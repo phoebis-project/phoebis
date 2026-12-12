@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Request;
-use fake_upstream::{FakeUpstream, Respond, Rule};
+use fake_upstream::{parse_head, FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_bus::Bus;
 use phoebis_oauth::Clock;
@@ -32,7 +32,6 @@ use phoebis_store::{
     KeyFeatureAccounts, MemberWrite, ModelRule, NewBundle, OveragePolicy, PoolFeatureAccounts,
     PoolRow, RulesMode, Secret, StorageKey, Store, StoreError, Strategy,
 };
-use phoebis_transport::request::parse_head;
 use tokio::sync::broadcast;
 use tower::ServiceExt;
 // The polls live with the fake so every integration suite has them; the call sites here name them as before.
@@ -1526,9 +1525,15 @@ pub fn default_limits() -> Limits {
 /// rather than the upstream credential, and the head the recorder would have taken from the socket rides
 /// along, because that record is what the outbound builder walks for order and spelling.
 pub fn request_from_fixture(head: &[u8], body: &[u8], key: &str) -> Request<Body> {
-    let (line, _) = parse_head(head).unwrap();
-    let target = line.split(' ').nth(1).unwrap();
-    let (mut original, _) = OriginalHead::parse(head).expect("a measured fixture head parses");
+    let (line, headers) = parse_head(head);
+    let mut words = line.split(' ');
+    let method = words.next().unwrap();
+    let target = words.next().unwrap();
+    let mut original = OriginalHead {
+        method: method.to_string(),
+        target: target.to_string(),
+        headers,
+    };
     for (name, value) in &mut original.headers {
         if name.eq_ignore_ascii_case("authorization") {
             *value = format!("Bearer {key}");

@@ -16,7 +16,7 @@ use phoebis_store::{
 use phoebis_transport::{
     connector_builder,
     control::{ControlClient, ResolveFuture, Resolver},
-    request::serialize_head,
+    request::{write_request, RawRequest},
     Plane,
 };
 use std::sync::{
@@ -33,8 +33,16 @@ fn refresh_body_matches_measured_key_order() {
     );
 }
 
-#[test]
-fn control_requests_serialize_to_the_fixture_heads() {
+async fn wire_of(req: &RawRequest) -> Vec<u8> {
+    let mut wire = Vec::new();
+    write_request(&mut wire, req, None)
+        .await
+        .expect("a Vec takes the whole request");
+    wire
+}
+
+#[tokio::test]
+async fn control_requests_serialize_to_the_fixture_heads() {
     refresh_body_matches_measured_key_order();
     let p = claude_code_2_1_310_linux_x64();
     let fixture = control_head(ControlFixture::Roles);
@@ -44,14 +52,14 @@ fn control_requests_serialize_to_the_fixture_heads() {
         Some("sk-ant-oat01-PLACEHOLDER"),
         None,
     );
-    assert_eq!(serialize_head(&req), fixture);
+    assert_eq!(wire_of(&req).await, fixture);
     let usage = control_request(
         p,
         ControlKind::Usage,
         Some("sk-ant-oat01-PLACEHOLDER"),
         None,
     );
-    assert_eq!(serialize_head(&usage), control_head(ControlFixture::Usage));
+    assert_eq!(wire_of(&usage).await, control_head(ControlFixture::Usage));
     let raw = control_head(ControlFixture::Token);
     let terminator = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     let token = control_request(
@@ -60,7 +68,7 @@ fn control_requests_serialize_to_the_fixture_heads() {
         None,
         Some(raw[terminator..].to_vec()),
     );
-    assert_eq!(serialize_head(&token), &raw[..terminator]);
+    assert_eq!(wire_of(&token).await, raw);
     let profile = control_request(
         p,
         ControlKind::Profile,
@@ -68,7 +76,7 @@ fn control_requests_serialize_to_the_fixture_heads() {
         None,
     );
     assert_eq!(
-        serialize_head(&profile),
+        wire_of(&profile).await,
         control_head(ControlFixture::Profile)
     );
     let t = parse_token_response(control_response(ControlFixture::Token)).unwrap();

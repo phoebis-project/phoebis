@@ -2,13 +2,12 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
+use fake_upstream::parse_head;
 use phoebis_profile::fixtures::{control_head, inference_head, ControlFixture, FixtureKind};
-use phoebis_transport::request::{
-    parse_head, serialize_head, write_request, RawRequest, WriteProgress,
-};
+use phoebis_transport::request::{write_request, RawRequest, WriteProgress};
 
-fn roundtrip(raw: &[u8]) {
-    let (line, headers) = parse_head(raw).unwrap();
+async fn roundtrip(raw: &[u8]) {
+    let (line, headers) = parse_head(raw);
     let (method, rest) = line.split_once(' ').unwrap();
     let target = rest.trim_end_matches(" HTTP/1.1").to_string();
     let req = RawRequest {
@@ -18,23 +17,27 @@ fn roundtrip(raw: &[u8]) {
         body: Bytes::new(),
     };
     let head_len = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-    assert_eq!(serialize_head(&req), &raw[..head_len]);
+    let mut wire = Vec::new();
+    write_request(&mut wire, &req, None)
+        .await
+        .expect("a Vec takes the whole request");
+    assert_eq!(wire, &raw[..head_len]);
 }
 
-#[test]
-fn inference_heads_serialize_byte_identical() {
+#[tokio::test]
+async fn inference_heads_serialize_byte_identical() {
     for k in [
         FixtureKind::OauthNonFirstParty,
         FixtureKind::OauthFirstParty,
         FixtureKind::ApiKey,
         FixtureKind::Hello,
     ] {
-        roundtrip(inference_head(k));
+        roundtrip(inference_head(k)).await;
     }
 }
 
-#[test]
-fn control_heads_serialize_byte_identical() {
+#[tokio::test]
+async fn control_heads_serialize_byte_identical() {
     for k in [
         ControlFixture::Token,
         ControlFixture::TokenCode,
@@ -42,7 +45,7 @@ fn control_heads_serialize_byte_identical() {
         ControlFixture::Roles,
         ControlFixture::Usage,
     ] {
-        roundtrip(control_head(k));
+        roundtrip(control_head(k)).await;
     }
 }
 
@@ -102,7 +105,11 @@ async fn every_write_failure_reports_the_progress_it_reached() {
         headers: vec![("Host".into(), "api.anthropic.com".into())],
         body: Bytes::from_static(b"0123456789"),
     };
-    let head = serialize_head(&req).len();
+    let mut wire = Vec::new();
+    write_request(&mut wire, &req, None)
+        .await
+        .expect("a Vec takes the whole request");
+    let head = wire.len() - req.body.len();
     let cases = [
         (head + 3, false, WriteProgress::Unsent),
         (head + req.body.len(), true, WriteProgress::Written),
@@ -114,8 +121,6 @@ async fn every_write_failure_reports_the_progress_it_reached() {
             .expect_err("the writer fails");
         assert_eq!(err.progress, want, "limit {limit}");
         if want == WriteProgress::Written {
-            let mut wire = serialize_head(&req);
-            wire.extend_from_slice(&req.body);
             assert_eq!(w.taken, wire, "the head and then the body, every byte");
         }
     }

@@ -78,7 +78,7 @@ pub fn with_safeguards(body: &[u8]) -> Vec<u8> {
 }
 
 /// A raw fixture head (`inference_head` answers `&'static [u8]`) with the beta appended to its `anthropic-beta`
-/// line; the relay suites hand it to `request_from_fixture`, the router suite to `parse_head`.
+/// line; the relay suites hand it to `request_from_fixture`, the router suite to `fake_upstream::parse_head`.
 pub fn with_dangerous_tool_use_beta(head: &[u8]) -> Vec<u8> {
     const NAME: &[u8] = b"anthropic-beta:";
     let mut out = Vec::with_capacity(head.len() + 32);

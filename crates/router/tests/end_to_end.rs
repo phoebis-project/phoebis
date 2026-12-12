@@ -1,7 +1,7 @@
 //! The binary from the outside: one fixture request relayed through a configured API-key account, and the
 //! bootstrap rules that refuse a configuration nobody should be able to start.
 
-use fake_upstream::{Captured, FakeUpstream, Respond, Rule};
+use fake_upstream::{parse_head, Captured, FakeUpstream, Respond, Rule};
 use phoebis_profile::fixtures::{
     body, control_response, inference_head, with_dangerous_tool_use_beta, with_safeguards,
     BodyFixture, ControlFixture, FixtureKind, SAFEGUARDS_MEMBER,
@@ -153,7 +153,7 @@ fn fixture_request(
     session: &str,
 ) -> reqwest::RequestBuilder {
     let head = inference_head(FixtureKind::ApiKey);
-    let (_, headers) = phoebis_transport::request::parse_head(head).unwrap();
+    let (_, headers) = parse_head(head);
     let mut req = client
         .post(format!(
             "http://127.0.0.1:{proxy_port}/v1/messages?beta=true"
@@ -188,7 +188,7 @@ async fn replay_fixture(
     session: &str,
 ) -> u16 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let (request_line, headers) = phoebis_transport::request::parse_head(head).unwrap();
+    let (request_line, headers) = parse_head(head);
     let mut wire = format!("{request_line}\r\n");
     for (name, value) in &headers {
         // Matched on the lowercase name, written back under the fixture's own spelling.
@@ -3160,7 +3160,7 @@ fn request_on(
     session: &str,
 ) -> reqwest::RequestBuilder {
     let head = inference_head(FixtureKind::ApiKey);
-    let (_, headers) = phoebis_transport::request::parse_head(head).unwrap();
+    let (_, headers) = parse_head(head);
     let mut body: serde_json::Value = serde_json::from_slice(body(BodyFixture::ApiKey)).unwrap();
     body["model"] = serde_json::json!(model);
     let mut req = client

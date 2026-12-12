@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Request;
-use fake_upstream::FakeUpstream;
+use fake_upstream::{parse_head, FakeUpstream};
 use phoebis_bus::Bus;
 use phoebis_ledger::{
     spawn, Ledger, LedgerConfig, LedgerDb, Metrics, PlanTables, PriceRevisions, Pricing,
@@ -24,7 +24,6 @@ use phoebis_store::{
     KeyFeatureAccounts, MemberWrite, NewBundle, PoolFeatureAccounts, PoolRow, RefreshAttempt,
     RulesMode, Secret, StorageKey, Store, StoreError, Strategy,
 };
-use phoebis_transport::request::parse_head;
 // The polls live with the fake so every integration suite has them; only some of them are used here.
 #[allow(unused_imports)]
 pub use fake_upstream::{
@@ -677,7 +676,7 @@ pub fn request_for_fixture(
         &format!(r#""model":"{model}""#),
         1,
     );
-    let (line, headers) = parse_head(inference_head(head)).unwrap();
+    let (line, headers) = parse_head(inference_head(head));
     let target = line.split(' ').nth(1).unwrap();
     let mut req = Request::builder().method("POST").uri(target);
     for (n, v) in headers {
