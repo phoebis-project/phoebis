@@ -14094,6 +14094,7 @@ expect('/requests', m.text(), ['Rows', 'Details', 'Client', 'claude-code/cli', '
     ...distinct((r) => r.accountId).map((v) => ({ params: { accounts: v }, query: { accountIds: [v] } })),
     ...distinct((r) => r.model).map((v) => ({ params: { models: v }, query: { models: [v] } })),
     ...distinct((r) => r.kind).map((v) => ({ params: { kind: v }, query: { includeProbes: v === 'probe', kind: v } })),
+    ...['fast', 'standard'].map((v) => ({ params: { speeds: v }, query: { speeds: [v] } })),
   ];
   const candidates = bases.flatMap((b) => [b, ...distinct((r) => r.status).map((s) => ({ params: { ...b.params, statuses: String(s) }, query: { ...b.query, statuses: [s] } }))]);
   const counted = read ? await Promise.all(candidates.map(async (c) => ({ ...c, count: (await api.listRequests({ ...c.query, from: read.from, limit: 500, to: read.to })).requests.length }))) : [];
@@ -22221,14 +22222,15 @@ expect('/analytics', m.text(), ['Custom', 'Group by', 'Add filter', 'Traffic', '
   });
 }
 {
-  // The day holds one stream its client closed, the drawn `req_52f62e67-839` on ci, and one request the relay rejected
-  // on the account it chose, `req_4c1e8b27-d93` on laptop.
+  // The day holds one stream its client closed, the drawn `req_52f62e67-839` on ci, and two rejected requests: one the
+  // relay rejected on the account it chose, `req_4c1e8b27-d93` on laptop, and the turn that failed over and then ran its
+  // hold out beside a member that refused the model, `req_48db1b37-495`, which the relay answers `model_rejected`.
   const card = [...m.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Requests by outcome');
   const legend = [...(card?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
   const count = Object.fromEntries(legend);
   results.push({
     name: "/analytics the Requests by outcome legend lists seven outcomes, the client's cancels after Incomplete and Rejected last, each with its count",
-    ok: JSON.stringify(legend.map(([label]) => label)) === JSON.stringify(['OK', 'Rate limited', 'Failed', 'Incomplete', 'Client canceled', 'Exhausted', 'Rejected']) && count['Client canceled'] === '1' && count.Rejected === '1',
+    ok: JSON.stringify(legend.map(([label]) => label)) === JSON.stringify(['OK', 'Rate limited', 'Failed', 'Incomplete', 'Client canceled', 'Exhausted', 'Rejected']) && count['Client canceled'] === '1' && count.Rejected === '2',
     missing: legend.length ? legend.map((entry) => entry.join(' ')) : ['no legend'],
   });
 }

@@ -2855,13 +2855,12 @@ function seedHolds() {
   const before = afterAttempt.held;
   const bound = boundOf(afterAttempt);
   const lastKept = afterAttempt.attempts[afterAttempt.attempts.length - 1];
+  // The router takes a request's account from its last attempt. The answer waits for `answerRunOut`, which reads the
+  // members' obstacles at the end of the bound.
   Object.assign(afterAttempt, {
-    accountId: null,
+    accountId: lastKept.accountId,
     durationMs: attemptEnd(lastKept) - Date.parse(afterAttempt.at) + bound,
-    errorCode: 'accounts_at_cap',
     held: { cohort: null, heldMs: (before?.heldMs ?? 0) + bound, waitedOn: [...(before?.waitedOn ?? []), next], waits: [...(before?.waits ?? []), { heldMs: bound, reason: 'cap' }] },
-    outcome: 'exhausted',
-    status: 429,
   });
 }
 
@@ -3285,6 +3284,40 @@ export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacl
   if (timed) return answer('timed', { deadline: iso(timed.until), window: timed.window });
   return answer(dated.length ? 'model_rejected' : 'untimed');
 }
+
+/** Whether a request failed over from its attempts and then waited out its pool's bound: its last wait names an
+ *  account that none of its attempts tried. */
+export const ranOutAfterAttempts = (r: RequestLog): boolean => {
+  const last = r.held?.waitedOn.at(-1);
+  return r.attempts.length > 0 && last !== undefined && !r.attempts.some((a) => a.accountId === last);
+};
+
+/** What the relay answers an exhaustion with behind a dialed leg, by kind: `exhaustion_code`, `exhaustion_status`
+ *  and the outcome of `exhaustion_class` at an attempt past 0. */
+const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | 'outcome' | 'status'>> = {
+  fast_credits: { errorCode: 'fast_credits_unavailable', outcome: 'failed', status: 429 },
+  fast_lane: { errorCode: 'fast_lane_exhausted', outcome: 'failed', status: 429 },
+  model_rejected: { errorCode: 'model_rejected', outcome: 'rejected', status: 404 },
+  timed: { errorCode: 'accounts_exhausted', outcome: 'exhausted', status: 429 },
+  untimed: { errorCode: 'accounts_unavailable', outcome: 'exhausted', status: 503 },
+};
+
+/**
+ * The answer of the turn that ran its hold out after its attempts, as the relay gives it behind a dialed leg: the kind
+ * that its pool's members' obstacles name where the bound ran out, the instant that the turn's exhausted record reads.
+ * The cap's own answer belongs to a request that no leg dialed.
+ */
+function answerRunOut() {
+  const r = REQUESTS.find(ranOutAfterAttempts);
+  if (!r) return;
+  const pool = poolById.get(r.poolId ?? '')!;
+  const at = attemptEnd(r.attempts[r.attempts.length - 1]) + pool.retryInPlaceSeconds * 1_000;
+  const fast = r.shape.requestedSpeed === 'fast';
+  const { kind } = exhaustionOf(membersAt(pool, at).map(({ account }) => ({ obstacle: obstacleOf(account, pool, at, r.canonicalModel, fast, []) })));
+  Object.assign(r, EXHAUSTION_ANSWERS[kind]);
+}
+
+answerRunOut();
 
 /**
  * The seconds an account stood under at least one cooldown row of the account's own scope, by the hour each part

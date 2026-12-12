@@ -26,6 +26,14 @@ const inHours = (ms, fromMs, toMs) => ms >= startOfHour(fromMs) && ms < Math.cei
 const tokensOf = (r) => r.tokens.uncachedInput + r.tokens.cacheRead + r.tokens.cacheWrite5m + r.tokens.cacheWrite1h + r.tokens.output;
 const sum = (list, read) => list.reduce((n, x) => n + read(x), 0);
 const near = (a, b) => Math.abs(a - b) < 1e-6;
+/**
+ * Whether a row ran its hold out: its last wait names an account that none of its attempts tried. The turn that ran it
+ * out after its attempts answers by the kind of its exhaustion, so its code names no run-out.
+ */
+const ranOutRow = (r) => {
+  const last = r.held?.waitedOn.at(-1);
+  return last !== undefined && !r.attempts.some((a) => a.accountId === last);
+};
 /** A request's five priced token counts, which the ledger prices a row by. */
 const requestTokens = (r) => r.usage.input + r.usage.cacheRead + r.usage.cacheWrite5m + r.usage.cacheWrite1h + r.usage.output;
 /** Whether a subscription window paid the request: its serving attempt's funding, which a request no account served
@@ -1850,7 +1858,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     // One run-out waits beside a member that refused the model and one beside a member whose credits the fast lane
     // could not draw, each at the clock that draws it.
     const NAMED = { 'req_151f3e2e-d99': 'fast_credits', 'req_48db1b37-495': 'model_rejected' };
-    const runOuts = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'exhausted' && s.lib.requestById.get(r.requestId).errorCode === 'accounts_at_cap');
+    const runOuts = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'exhausted' && r.request.holds.at(-1)?.ranOut);
     assert.ok(runOuts.some((r) => r.requestId in NAMED), `the story's run-outs: ${runOuts.map((r) => r.requestId).join(', ')}`);
     for (const r of runOuts) {
       const id = `${r.requestId}/${r.seq}`;
@@ -1894,7 +1902,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const s = await story;
     const records = await decisionsOf(s);
     const from = iso(Math.min(...s.requests.map((r) => Date.parse(r.at))) - HOUR);
-    const runOuts = s.requests.filter((r) => r.errorCode === 'accounts_at_cap');
+    const runOuts = s.requests.filter(ranOutRow);
     assert.ok(runOuts.length > 0, 'the story holds a run-out');
     // Behind a dialed attempt the router answers a run-out by its exhaustion's kind, each at the clock that draws it: a
     // model no member serves 404, and an untimed exhaustion 503, which it reads as the cap only with no leg dialed.
@@ -2409,7 +2417,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
         assert.ok(!steps.includes('bound'), walk);
         // Past a hold's bound the relay passes the account it waited on over and selects again, so the answer is an
         // empty eligible set with every account the request waited on attempted.
-        if (s.lib.requestById.get(r.requestId).errorCode === 'accounts_at_cap') {
+        if (r.request.holds.at(-1)?.ranOut) {
           seen.ranOut += 1;
           assert.equal(r.walk.find((w) => w.step === 'eligible')?.verdict, 'none', walk);
           assert.ok(r.candidates.every((c) => c.obstacle !== null), `${id}: a member left eligible`);
@@ -3259,8 +3267,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     // A later placement or move, a failover's among them, replaces the request's booking, and a renewal leaves it.
     const booked = new Map();
     for (const r of [...records].sort((x, y) => x.seq - y.seq)) if (r.outcome.kind === 'placed' || r.outcome.kind === 'moved') booked.set(r.requestId, r.outcome.reservation === null ? null : r);
+    // The relay ends a run-out's booking as exhausted whatever kind of exhaustion it answered.
     const causeOf = (r) =>
-      r.outcome === 'canceled' ? 'canceled' : r.outcome === 'exhausted' ? 'exhausted' : r.outcome === 'incomplete' || r.errorCode === 'stream_undecodable' ? 'transport_error' : 'refused';
+      ranOutRow(r) ? 'exhausted' : r.outcome === 'canceled' ? 'canceled' : r.outcome === 'exhausted' ? 'exhausted' : r.outcome === 'incomplete' || r.errorCode === 'stream_undecodable' ? 'transport_error' : 'refused';
     // A request the relay rejected before any attempt ends at its placement.
     const want = s.requests.filter((r) => r.outcome !== 'succeeded' && booked.get(r.id)).map((r) => {
       const last = r.attempts[r.attempts.length - 1];
@@ -4125,8 +4134,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.equal(totals.failed, rows.filter((r) => r.outcome === 'failed' || r.errorCode === 'router_shutdown').length, "and Failed counts the failures and the router's cuts alone");
     // A canceled request is a cut and no upstream failure, and a failure whose row names a code of its own files under
     // it: the stream the relay could not decode, the 400 under the type its body names, the bare 502 under its status
-    // and the relay's rejection under its own word.
-    const owned = ['accounts_unavailable', 'invalid_request_error', 'stream_undecodable', 'upstream_502'];
+    // and each of the relay's exhaustions under its own word.
+    const owned = ['accounts_unavailable', 'invalid_request_error', 'model_rejected', 'stream_undecodable', 'upstream_502'];
     const upstreamErrors = rows.filter((r) => r.outcome !== 'canceled' && r.status !== 200 && r.status !== 429 && r.status !== 529 && !owned.includes(r.errorCode));
     assert.equal(totals.errors.api_error ?? 0, upstreamErrors.length, 'and counts no canceled request as an upstream error');
     assert.equal(totals.errors.router_shutdown, rows.filter((r) => r.errorCode === 'router_shutdown').length, "and the router's own cut beside the client's");

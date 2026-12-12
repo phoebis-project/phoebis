@@ -17,26 +17,29 @@ const storyAt = async (at) => {
 };
 
 // In UTC, the first minute draws a turn whose attempt's trace already held; the second draws no failed turn with one
-// attempt, so a turn that failed over takes the story.
+// attempt, so a turn that failed over takes the story. Behind its dialed legs the relay answers the turn by the kind of
+// exhaustion that its pool's members name where the bound ran out (`exhaustion_code`, `exhaustion_status` and
+// `exhaustion_class` in crates/relay/src/exhaustion.rs): untimed at the first minute and timed at the second.
 const CLOCKS = [
-  ['2026-09-28T21:35:00Z', 'a traced hold'],
-  ['2026-09-29T04:39:00Z', 'a failover'],
+  ['2026-09-28T21:35:00Z', 'a traced hold', ['accounts_unavailable', 503, 'exhausted']],
+  ['2026-09-29T04:39:00Z', 'a failover', ['accounts_exhausted', 429, 'exhausted']],
 ];
 
-for (const [at, branch] of CLOCKS) {
+for (const [at, branch, answer] of CLOCKS) {
   test(`a request held after its attempts carries every hold they named plus the bound it waited out, at ${at}`, async () => {
     const api = new (await storyAt(at)).MockApi();
     const { requests } = await api.listRequests({ held: true, limit: 1_000 });
-    const row = requests.find((r) => r.attempts.length > 0 && r.errorCode === 'accounts_at_cap');
-    assert.ok(row, 'the story holds a request answered at the cap after an attempt');
+    // The last wait is on an account the request had not tried.
+    const row = requests.find((r) => r.attempts.length > 0 && r.held.waitedOn.length > 0 && !r.attempts.some((a) => a.accountId === r.held.waitedOn.at(-1)));
+    assert.ok(row, 'the story holds a request that waited out its bound after an attempt');
     const traced = [...row.attempts].reverse().find((a) => a.selection?.cohortHold)?.selection.cohortHold ?? null;
     assert.ok(branch === 'a traced hold' ? traced !== null : row.attempts.length > 1, `the minute draws ${branch}`);
     const bound = (await api.listPools()).find((p) => p.id === row.poolId).retryInPlaceSeconds * 1_000;
     const last = row.held.waitedOn.at(-1);
     assert.deepEqual(row.held, { cohort: null, heldMs: (traced?.heldMs ?? 0) + bound, waitedOn: [...(traced?.waitedOn ?? []), last], waits: [...(traced?.waits ?? []), { heldMs: bound, reason: 'cap' }] });
-    assert.ok(!row.attempts.some((a) => a.accountId === last), 'the last wait is on an account the request had not tried');
     assert.ok(row.attempts.every((a) => a.selection?.cohortHold?.heldMs !== row.held.heldMs), "no attempt's trace names the whole wait");
-    assert.equal(row.status, 429);
+    assert.deepEqual([row.errorCode, row.status, row.outcome], answer, "the relay's answer behind a dialed leg");
+    assert.equal(row.accountId, row.attempts.at(-1).accountId, 'the row names the account of its last attempt');
   });
 }
 
