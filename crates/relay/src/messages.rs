@@ -655,31 +655,20 @@ impl Trace {
         }
     }
 
-    /// Waits for the bus's capacity rather than dropping: a fact this request is accounted by must land, or
-    /// the row for it can never be written. A refusal's facts while the ledger is behind are the exception: no
-    /// money moved, so a lost one costs a row and is counted where the bus counts a drop.
-    async fn publish_fact(&self, event: Event) {
-        if let Some(bus) = &self.bus {
-            publish_as(
-                bus.clone(),
-                event,
-                self.facts_best_effort.load(Ordering::Relaxed),
-            )
-            .await;
-        }
-    }
-
-    /// `publish_fact` for one of the three facts ahead of the completion, whose wait is the answer. The publish is
-    /// polled once in place, and a fact that lands there takes no task. The wait runs on a task under `bodies`, so a
-    /// caller that leaves during it drops no fact. That task's end is the request's last fact, which the guard's
-    /// completion waits for. A refusal's facts while the ledger is behind take no task.
+    /// Waits for the bus's capacity rather than dropping: a fact this request is accounted by must land, or the row for
+    /// it can never be written. A refusal's facts while the ledger is behind are the exception: no money moved, so a
+    /// lost one costs a row and is counted where the bus counts a drop. The fact is one of the three ahead of the
+    /// completion or the completion itself, and the returned future is its wait. The publish is polled once in place,
+    /// and a fact that lands there takes no task. The wait runs on a task under `bodies`, so a caller that leaves
+    /// during it drops no fact. That task's end is the request's last fact, which the guard's completion waits for. A
+    /// refusal's facts while the ledger is behind take no task.
     fn hand_fact(&self, event: Event) -> impl std::future::Future<Output = ()> {
         let landed = self.bus.as_ref().and_then(|bus| {
             let best_effort = self.facts_best_effort.load(Ordering::Relaxed);
             // The publish holds the bus and the event alone: a task that held a clone of the trace would hold the
             // guard's slot, so the guard would not drop with a caller that leaves.
             let mut publish = Box::pin(publish_as(bus.clone(), event, best_effort));
-            // A fact that needs no wait lands in the handler's own order and costs no task.
+            // A fact that needs no wait lands in the caller's own order and costs no task.
             if publish.as_mut().now_or_never().is_some() {
                 return None;
             }
@@ -910,15 +899,15 @@ impl Trace {
         interruption: Option<Interruption>,
         finished_at: i64,
     ) {
-        // Held by value across the publish: a handler dropped while a durable slot is full drops the guard still
-        // armed, and its `Drop` publishes the completion this await never delivered.
+        // Disarmed once the completion is handed to its task, which delivers it whether or not the caller stays, so a
+        // caller that leaves during the durable wait files this answer rather than the guard's `canceled`.
         let guard = self.take_completion();
         let (final_outcome, error_code) = match end {
             Some((o, code)) => (o, code.or_else(|| outcome.error_code.clone())),
             None => (outcome_of(outcome), outcome.error_code.clone()),
         };
         let error_code = error_code.or(upstream);
-        self.publish_fact(Event::RequestComplete(RequestComplete {
+        let landed = self.hand_fact(Event::RequestComplete(RequestComplete {
             request_id: self.request_id.clone(),
             key_id: outcome.key_id.clone(),
             pool_id: outcome.pool_id.clone(),
@@ -954,22 +943,20 @@ impl Trace {
             interruption,
             classifier: client_off(outcome.judged),
             finished_at,
-        }))
-        .await;
+        }));
         if let Some(mut guard) = guard {
             guard.disarm();
         }
+        landed.await;
     }
 }
 
-/// Armed once the request's first fact is published or waits on its task, disarmed by `Trace::complete` once its
-/// awaited publish returns or by the hand-off to the stream body, which completes on its own path. A drop while
-/// armed is a client that left, or the router's shutdown that cut it, before the completion landed: hyper dropped
-/// the handler future, or the keepalive dropped a probe's exchange at its deadline or its cancel, so the completion
-/// is published from here, with what the handler knew (the attempt it was on and the account of the leg in flight),
-/// and the entry lands rather than aging out as a `ledger_gap`. Where the drop cuts `Trace::complete`'s own publish at
-/// the durable send, the best-effort readers already hold that completion and get this one behind it, and the ledger
-/// reads this one alone.
+/// Armed once the request's first fact is published or waits on its task, disarmed by `Trace::complete` once it handed
+/// the completion or by the hand-off to the stream body, which completes on its own path. A drop while armed is a
+/// client that left, or the router's shutdown that cut it, before the completion was handed: hyper dropped the handler
+/// future, or the keepalive dropped a probe's exchange at its deadline or its cancel, so the completion is published
+/// from here, with what the handler knew (the attempt it was on and the account of the leg in flight), and the entry
+/// lands rather than aging out as a `ledger_gap`.
 struct CompletionGuard {
     /// `Trace::detached`: the guard sits in the trace's slot, so a clone holding that slot would keep itself alive.
     trace: Trace,

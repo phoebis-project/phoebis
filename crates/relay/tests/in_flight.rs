@@ -1266,8 +1266,12 @@ async fn a_client_that_leaves_while_the_completion_waits_for_the_ledger_lands_on
             .iter()
             .map(|c| (c.outcome, c.error_code.as_deref(), c.status))
             .collect::<Vec<_>>(),
-        [(phoebis_bus::Outcome::Canceled, Some("client_gone"), 0)],
-        "the completion the wait never delivered lands from the dropped handler, once"
+        [(
+            phoebis_bus::Outcome::Failed,
+            Some("invalid_request_error"),
+            400
+        )],
+        "the rejection's own completion lands from its task, once"
     );
     stays_for(HELD_FOR, || no_completion_queued(&mut sub, &request_id)).await;
     up.shutdown().await;
