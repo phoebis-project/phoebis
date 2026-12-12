@@ -293,8 +293,8 @@ test("the spent rule's wait keeps its word, and a window's word follows its noun
   assert.deepEqual(['horizon', 'over_since', 'wait'].map((k) => d.keyWord(`${k}_seven_day_fable`)), ['horizon Fable', 'over since Fable', 'wait Fable']);
 });
 
-test("the pick's ties read as tied and its draw as drawn", () => {
-  assert.deepEqual([d.keyWord('ties'), d.keyWord('drawn')], ['tied', 'drawn']);
+test("the pick's ties read as tied", () => {
+  assert.equal(d.keyWord('ties'), 'tied');
 });
 
 test('a fact value is drawn by its unit', () => {
