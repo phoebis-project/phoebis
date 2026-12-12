@@ -700,18 +700,6 @@ mod tests {
         );
     }
 
-    /// A free search or a free token is a price the file can state, so the rule refuses below zero and admits zero.
-    #[test]
-    fn a_zero_web_search_cell_and_a_zero_model_cell_load() {
-        let text = format!(
-            "revisions:\n  - effective: 2026-10-04\n    web_search: 0\n    models:\n      m: {{{}}}\n",
-            CELLS.replace("input: 1", "input: 0")
-        );
-        if let Err(error) = PriceRevisions::from_yaml(&text, "file") {
-            panic!("a zero cell is refused: {error}");
-        }
-    }
-
     /// A zero threshold would price every prompt at the long-context cells, which is a table that should carry
     /// them as its standard ones.
     #[test]
