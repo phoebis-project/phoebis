@@ -32,15 +32,6 @@ impl MemoryKey {
             agent_id: agent_id.to_string(),
         }
     }
-
-    /// The same key under another agent: the parent a subagent inherits from shares the key, the session,
-    /// and the generation.
-    pub fn with_agent(&self, agent: &str) -> MemoryKey {
-        MemoryKey {
-            agent_id: agent.to_string(),
-            ..self.clone()
-        }
-    }
 }
 
 /// One entry as tier 2 holds it: the shape version, the JSON document, and when the entry was last seen.
