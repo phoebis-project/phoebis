@@ -2748,6 +2748,55 @@ async fn a_saved_prior_with_no_end_keeps_its_recipe_at_the_load() {
     );
 }
 
+/// A warming row as the release 0.1.0 saved it carries `poisoned` in its observation, `longest_ttl_ms` in its recipe,
+/// an `id` and a `window` in an unanswered probe and a `window` in a kept probe, and this build's structs carry none of
+/// them. A restarted engine reads past the five and lists the agent's recipe, so an instance upgraded from 0.1.0 keeps
+/// its warming rows.
+#[tokio::test]
+async fn a_warming_row_of_the_released_form_loads_with_its_recipe() {
+    let mut r = rig(on_disk()).await;
+    r.observe("main").await;
+    r.advance_attended(270_000).await;
+    r.step().await;
+    r.engine.flush_persisted().await;
+    let (sessions, mut agents) = (saved_sessions(&r), saved_agents(&r));
+    let mut payload: Value = serde_json::from_str(&agents[0].payload).unwrap();
+    // The flow keeps no probe, so the unanswered one in the kept form gives the row a kept probe to carry its window.
+    let mut kept = payload["unanswered"][0].clone();
+    let members = kept
+        .as_object_mut()
+        .expect("the row holds an unanswered probe");
+    let expires = members.remove("expires").unwrap();
+    members.remove("model");
+    members.insert("key_generation".into(), payload["key_generation"].clone());
+    members.insert("pool_id".into(), payload["pool_id"].clone());
+    members.insert("canonical_model".into(), payload["canonical_model"].clone());
+    members.insert("entry_expires".into(), expires);
+    members.insert("pending".into(), Value::Null);
+    payload["kept"] = json!([kept]);
+    payload["current"]["poisoned"] = json!(false);
+    payload["current"]["recipe"]["longest_ttl_ms"] = json!(300_000);
+    payload["unanswered"][0]["id"] = json!("probe-1");
+    payload["unanswered"][0]["window"] = json!("five_hour");
+    payload["kept"][0]["window"] = json!("five_hour");
+    agents[0].payload = payload.to_string();
+    r.h.store
+        .save_engine_state(&EngineBatch {
+            sessions,
+            warming_agents: agents,
+            ..EngineBatch::default()
+        })
+        .unwrap();
+    let second = r.restart().await;
+    second.load_persisted().await;
+    let first = r.view("main");
+    assert_eq!(
+        view_of(&second, "session", "main").map(|view| (view.model, view.state)),
+        Some((first.model, first.state)),
+        "the restarted engine lists the recipe of the row of the released form"
+    );
+}
+
 /// A probe left unanswered at a save settles as wasted after the load, and a due probe the restored recipe withholds
 /// files its skip. Both rows key the client, the user agent, the request class and the effort of the request the recipe
 /// came from, so a restarted router files neither the client nor the user agent under the reserved ones, and neither
