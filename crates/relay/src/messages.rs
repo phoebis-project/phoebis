@@ -1782,10 +1782,7 @@ impl Relay {
         // The previous answer's report may still sit in the router task's queue when the client's next turn
         // arrives within milliseconds; the climb reads the map directly, so it waits, bounded, for that report
         // to land.
-        let boundaries = facts
-            .chains
-            .as_ref()
-            .map_or(&[][..], |c| &c.message_boundaries[..]);
+        let boundaries = &facts.chains.message_boundaries[..];
         let applied = self.router.applied_report();
         if let Some(session_id) = identity.session_id.as_deref() {
             if let Some(seq) =
@@ -1859,7 +1856,7 @@ impl Relay {
                 stream,
                 capture_hours,
                 facts.shape.clone(),
-                facts.chains.as_ref(),
+                Some(&facts.chains),
                 client,
                 auto_mode,
                 retired,
@@ -2157,7 +2154,7 @@ impl Relay {
             auxiliary,
             cache_ttl_policy,
             caller: &parts.headers,
-            chains: facts.chains.as_ref(),
+            chains: &facts.chains,
             class,
             classifier,
             client_diagnostics,
@@ -2285,18 +2282,10 @@ impl Relay {
                     count: admitted.trace.kind == Kind::CountTokens,
                     request_class: hints.request_class.clone(),
                     context_compacted: hints.context_compacted.is_some(),
-                    boundaries: facts
-                        .chains
-                        .as_ref()
-                        .map(|c| c.message_boundaries.clone())
-                        .unwrap_or_default(),
+                    boundaries: facts.chains.message_boundaries.clone(),
                     client: client_class,
                     entrypoint: identity.entrypoint.clone(),
-                    static_boundaries: facts
-                        .chains
-                        .as_ref()
-                        .map(|c| c.static_boundaries.clone())
-                        .unwrap_or_default(),
+                    static_boundaries: facts.chains.static_boundaries.clone(),
                     marker: admitted.marker,
                     parent_agent_id: identity.parent_agent_id.clone(),
                     failed_over: None,
@@ -2758,10 +2747,7 @@ impl Relay {
                     key_id: &admitted.key.id,
                     key_generation: admitted.key.created_at,
                     roots: &[root],
-                    message_boundaries: admitted
-                        .chains
-                        .map(|c| &c.message_boundaries[..])
-                        .unwrap_or(&[]),
+                    message_boundaries: &admitted.chains.message_boundaries[..],
                 })
             };
             // The first request a session sends to an account other than the one its previous request landed on
@@ -3852,11 +3838,7 @@ impl Relay {
         // static boundaries still land, a cache of their own the next probe of the same shape reads.
         let auxiliary = ctx.admitted.auxiliary;
         let ttls = marker_ttls(ctx.body);
-        let static_hold_ttls = ctx
-            .admitted
-            .chains
-            .map(|c| c.static_hold_ttls(&ttls))
-            .unwrap_or_default();
+        let static_hold_ttls = ctx.admitted.chains.static_hold_ttls(&ttls);
         Some(AffinityFacts {
             router: self.router.clone(),
             pending: self.pending_reports.clone(),
@@ -3871,22 +3853,13 @@ impl Relay {
                 canonical_model: ctx.admitted.identity.canonical_model.clone(),
                 lane: ctx.admitted.lane.clone(),
                 root,
-                static_boundaries: ctx
-                    .admitted
-                    .chains
-                    .map(|c| c.static_boundaries.clone())
-                    .unwrap_or_default(),
-                message_boundaries: ctx
-                    .admitted
-                    .chains
-                    .filter(|_| !auxiliary)
-                    .map(|c| c.message_boundaries.clone())
-                    .unwrap_or_default(),
-                static_sizes: ctx
-                    .admitted
-                    .chains
-                    .map(|c| c.static_sizes.clone())
-                    .unwrap_or_default(),
+                static_boundaries: ctx.admitted.chains.static_boundaries.clone(),
+                message_boundaries: if auxiliary {
+                    Arc::from([])
+                } else {
+                    ctx.admitted.chains.message_boundaries.clone()
+                },
+                static_sizes: ctx.admitted.chains.static_sizes.clone(),
                 static_hold_ttls,
                 static_ttl_ms: ttls.tiers.0,
                 message_ttl_ms: ttls.tiers.1,
@@ -5251,9 +5224,8 @@ struct Admitted<'a> {
     /// same request against the same policy, only the account's overage state changes per destination.
     cache_ttl_policy: CacheTtlPolicy,
     caller: &'a HeaderMap,
-    /// The two boundary chains the client's body hashed, for the affinity report; `None` for a body with no
-    /// chain.
-    chains: Option<&'a Chains>,
+    /// The two boundary chains the client's body hashed, for the affinity report.
+    chains: &'a Chains,
     /// The request's class, read once at admission and carried to every leg's renewal, which reads from it what the
     /// answer's end ended.
     class: TurnClass,

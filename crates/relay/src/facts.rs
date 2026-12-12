@@ -40,8 +40,9 @@ pub struct BodyFacts {
     /// The top-level `output_config.effort` alone, whatever a control entry says: the lane of a request without
     /// the per-turn beta reads it, since a control entry left in the history sets no level there.
     pub top_level_effort: Option<String>,
-    /// `None` for a body that is not a JSON object; the same parse `shape` and the rest above read.
-    pub chains: Option<Chains>,
+    /// The same parse `shape` and the rest above read. A body that no reader parses, or whose parsed root is no
+    /// object, holds chains with no boundary.
+    pub chains: Chains,
     /// The largest `cache_control.ttl` at the API's marker positions, `None` without a marker there.
     pub markers_ttl_ms: Option<i64>,
     /// How the body binds the request to an account: the portable class where it references no account-scoped state,
@@ -157,7 +158,7 @@ impl BodyFacts {
                     ..RequestShape::default()
                 },
                 top_level_effort: None,
-                chains: None,
+                chains: Chains::default(),
                 markers_ttl_ms: None,
                 // The facts of a body no reader parses serve the refusal's row alone, since the admission refuses
                 // such a body.
@@ -247,7 +248,7 @@ impl BodyFacts {
             service_tier: text(root.get("service_tier")),
             safeguards,
         };
-        let chains = Chains::read(&root);
+        let chains = Chains::read(&root).unwrap_or_default();
         let markers_ttl_ms = markers_ttl_ms(&root);
         let (portability, bind_cause) = crate::portability::portable_of(&root);
         let facts = BodyFacts {
@@ -895,7 +896,7 @@ mod tests {
         assert!(serde_json::from_slice::<Value>(body).is_err());
         let facts = BodyFacts::read(body);
         assert_eq!(facts.line, AttributionLine::Present);
-        assert!(facts.chains.is_some());
+        assert_ne!(facts.chains, Chains::default());
         assert_eq!(facts.markers_ttl_ms, Some(3_600_000));
         assert_eq!(facts.shape.message_count, 1);
     }
@@ -1015,7 +1016,10 @@ mod tests {
             .is_some());
         let (facts, tree) = BodyFacts::read_with_tree(&TopLevelMembers::read(b"not json"));
         assert_eq!(tree, None);
-        assert!(facts.chains.is_none());
+        assert_eq!(facts.chains, Chains::default());
+        // A client can post a JSON array, which parses ahead of the admission's refusal of a root that is no object.
+        let (facts, _) = BodyFacts::read_with_tree(&TopLevelMembers::read(b"[]"));
+        assert_eq!(facts.chains, Chains::default());
     }
 
     #[test]
