@@ -909,41 +909,6 @@ fn rows_of_model(db: &LedgerDb, model: &str) -> Vec<(String, u64, u64, [u64; 5])
         .collect()
 }
 
-/// A request of Sonnet 5 whose attempt carries one turn of Fable 5.2: the advisor's model holds a row of the turn's
-/// counts banded at its own threshold and counting no request and no attempt, and the executor's row keeps the
-/// attempt's own counts and the request.
-#[test]
-fn an_advisor_iteration_of_another_model_is_booked_under_the_advisors_model_and_counts_no_request()
-{
-    let (db, _dir) = common::temp_ledger();
-    let at = phoebis_ledger::test_tables::JANUARY_2026;
-    let attempt = AttemptRecord {
-        iterations: vec![advisor_turn()],
-        ..answered("r1", 1, "a", at, 100_000)
-    };
-    db.insert_request_at(
-        &session_request("r1", "s", at),
-        &[attempt],
-        None,
-        &advisor_prices(),
-    )
-    .unwrap();
-    assert_eq!(
-        rows_of_model(&db, "claude-fable-5-2"),
-        [(
-            "long".to_string(),
-            0,
-            0,
-            [2_000, 10_000, 1_000, 1_000, 4_000]
-        )],
-        "the advisor's prompt of 14,000 tokens passes its own model's threshold"
-    );
-    assert_eq!(
-        rows_of_model(&db, "claude-sonnet-5"),
-        [("standard".to_string(), 1, 1, [100_000, 0, 0, 0, 0])]
-    );
-}
-
 /// One attempt of Sonnet 5 carries four advisor turns: two of Fable 5.2 under its threshold, one of Sonnet 5 and one of
 /// Fable 5.2 past the threshold. The two short Fable turns sum into one row: 2 and 13 input tokens, 5 and 19 cache
 /// reads, 7 and 23 tokens of 5-minute writes, 11 and 29 tokens of 1-hour writes and 3 and 17 output tokens. The long
