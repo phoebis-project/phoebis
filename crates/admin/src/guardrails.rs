@@ -30,7 +30,7 @@ use crate::routes::{
     failure, fence_token, found, parse_object, present, reload_or_no_content, reload_or_refuse,
     stale_edit, store_failure, CreatedId,
 };
-use crate::{on_store, AdminState};
+use crate::{on_store, on_store_answer, AdminState};
 
 pub(crate) const STALE_EDIT: &str =
     "the guardrail changed while it was being edited, so reload and try again";
@@ -649,6 +649,8 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
     let input: GuardrailInput = match parse_object(&body) {
         Ok(input) => input,
@@ -670,26 +672,26 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
     let id = id.clone();
     let written = {
         let id = id.clone();
-        on_store(&state, move |state| {
+        on_store_answer(&state, move |state| {
             if let Ok(Some(_)) = state.store.guardrail(&id) {
-                return Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)));
+                return Err(failure(StatusCode::CONFLICT, DUPLICATE_ID));
             }
             let preset = match &input.preset {
                 Some(preset_id) => {
                     match Preset::current(phoebis_guardrails::presets(), preset_id) {
                         Some(preset) => Some(preset),
                         None => {
-                            return Ok(Err(failure(
+                            return Err(failure(
                                 StatusCode::BAD_REQUEST,
                                 &format!("unknown preset {preset_id}"),
-                            )))
+                            ))
                         }
                     }
                 }
                 None => None,
             };
             let Some(name) = input.name.as_deref().or(preset.map(|preset| preset.name)) else {
-                return Ok(Err(failure(StatusCode::BAD_REQUEST, "name is required")));
+                return Err(failure(StatusCode::BAD_REQUEST, "name is required"));
             };
             let now = (state.clock)();
             // The preset's description explains the preset on its own route and can run past the 256 bytes a
@@ -712,37 +714,32 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
                 created_at: now,
                 updated_at: now,
             };
-            if let Err(refusal) = apply(&mut row, &input) {
-                return Ok(Err(refusal));
-            }
+            apply(&mut row, &input)?;
             match (&input.conditions, preset) {
                 // The table's own tests check and compile every shipped version, so the preset's conditions stand
                 // as they are.
                 (None, Some(preset)) => row.conditions = preset.conditions.clone(),
                 (views, _) => match validate_conditions(views.as_deref().unwrap_or_default()) {
                     Ok(conditions) => row.conditions = conditions,
-                    Err(refusal) => return Ok(Err(refusal)),
+                    Err(refusal) => return Err(refusal),
                 },
             }
-            if let Err(refusal) = distinct_subjects(&input) {
-                return Ok(Err(refusal));
-            }
+            distinct_subjects(&input)?;
             let pools = input.pools.as_deref().unwrap_or_default();
             let keys = input.keys.as_deref().unwrap_or_default();
             // The store takes the incarnation and the stamps inside the insert, so the answer reads the row back.
             match state.store.insert_guardrail(&row, pools, keys, ACTOR) {
-                Ok(_) => Ok(Ok(state.start_reload())),
+                Ok(_) => Ok(state.start_reload()),
                 // The check above reads outside the insert, so a create that lost the race for the id arrives here.
-                Err(StoreError::IdTaken(_)) => Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID))),
-                Err(error) => Ok(Err(attachment_refusal(error))),
+                Err(StoreError::IdTaken(_)) => Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)),
+                Err(error) => Err(attachment_refusal(error)),
             }
         })
         .await
     };
     let reload = match written {
-        Ok(Ok(reload)) => reload,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(reload) => reload,
+        Err(refusal) => return refusal,
     };
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = publish(&state, reload, &id, StatusCode::CREATED).await;
@@ -789,6 +786,8 @@ pub(crate) async fn presets() -> Response {
         (status = 500, description = "- `storage failure`\n- `ledger failure`", body = ErrorBody, example = json!({"error": "storage failure"})),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
     let input: GuardrailTestInput = match parse_object(&body) {
         Ok(input) => input,
@@ -829,17 +828,17 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
     }
     let checked = {
         let subject = subject.clone();
-        on_store(&state, move |state| {
+        on_store_answer(&state, move |state| {
             let (id, conditions) = match definition {
                 Definition::Saved(id) => {
                     match found(state.store.guardrail(&id), "no such guardrail") {
                         Ok(row) => (row.id, row.conditions),
-                        Err(refusal) => return Ok(Err(refusal)),
+                        Err(refusal) => return Err(refusal),
                     }
                 }
                 Definition::Unsaved(views) => match parse_conditions(&views) {
                     Ok(conditions) => ("test".to_string(), conditions),
-                    Err(refusal) => return Ok(Err(refusal)),
+                    Err(refusal) => return Err(refusal),
                 },
             };
             // A saved row written under rules this build tightened can fail to compile, and its sentence names the
@@ -852,26 +851,25 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
                 &conditions,
             ) {
                 Ok(compiled) => Arc::new(compiled),
-                Err(error) => return Ok(Err(failure(StatusCode::BAD_REQUEST, &error.to_string()))),
+                Err(error) => return Err(failure(StatusCode::BAD_REQUEST, &error.to_string())),
             };
             let known = match &subject {
                 AttachmentSubject::Key(id) => state.store.api_key(id).map(|key| key.is_some()),
                 AttachmentSubject::Pool(id) => state.store.pool(id).map(|pool| pool.is_some()),
             };
-            match known? {
-                true => Ok(Ok(compiled)),
-                false => Ok(Err(failure(
+            match known.map_err(store_failure)? {
+                true => Ok(compiled),
+                false => Err(failure(
                     StatusCode::NOT_FOUND,
                     &format!("no such {}", subject.kind().as_str()),
-                ))),
+                )),
             }
         })
         .await
     };
     let compiled = match checked {
-        Ok(Ok(compiled)) => compiled,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(compiled) => compiled,
+        Err(refusal) => return refusal,
     };
     // A definition with no body or message condition reads no body, so its sample asks only whether each body is
     // held and copies none out.
@@ -1038,6 +1036,8 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>, Path(id): Path<St
         (status = 503, response = RegistryUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -1049,57 +1049,41 @@ pub(crate) async fn patch(
     };
     let written = {
         let id = id.clone();
-        on_store(&state, move |state| {
-            let mut row = match found(state.store.guardrail(&id), "guardrail not found") {
-                Ok(row) => row,
-                Err(refusal) => return Ok(Err(refusal)),
-            };
-            let read_at = match fence_token(
+        on_store_answer(&state, move |state| {
+            let mut row = found(state.store.guardrail(&id), "guardrail not found")?;
+            let read_at = fence_token(
                 input.expected_revision.as_ref(),
                 row.incarnation,
                 row.updated_at,
                 STALE_EDIT,
-            ) {
-                Ok(stamp) => stamp,
-                Err(refusal) => return Ok(Err(refusal)),
-            };
+            )?;
             if input.id.is_some() {
-                return Ok(Err(failure(StatusCode::BAD_REQUEST, "id cannot change")));
+                return Err(failure(StatusCode::BAD_REQUEST, "id cannot change"));
             }
             // The stamp's id never changes here: a guardrail is re-created to come from another preset.
             if input.preset.is_some() {
-                return Ok(Err(failure(
-                    StatusCode::BAD_REQUEST,
-                    "preset applies on create",
-                )));
+                return Err(failure(StatusCode::BAD_REQUEST, "preset applies on create"));
             }
             if let Some(version) = input.preset_version {
                 let Some(stamp) = row.preset.as_mut() else {
-                    return Ok(Err(failure(
-                        StatusCode::BAD_REQUEST,
-                        "guardrail has no preset",
-                    )));
+                    return Err(failure(StatusCode::BAD_REQUEST, "guardrail has no preset"));
                 };
                 if Preset::at(&stamp.id, version).is_none() {
-                    return Ok(Err(failure(
+                    return Err(failure(
                         StatusCode::BAD_REQUEST,
                         &format!("preset_version is not a shipped version of {}", stamp.id),
-                    )));
+                    ));
                 }
                 stamp.version = version;
             }
-            if let Err(refusal) = apply(&mut row, &input) {
-                return Ok(Err(refusal));
-            }
+            apply(&mut row, &input)?;
             if let Some(conditions) = &input.conditions {
                 match validate_conditions(conditions) {
                     Ok(conditions) => row.conditions = conditions,
-                    Err(refusal) => return Ok(Err(refusal)),
+                    Err(refusal) => return Err(refusal),
                 }
             }
-            if let Err(refusal) = distinct_subjects(&input) {
-                return Ok(Err(refusal));
-            }
+            distinct_subjects(&input)?;
             match state.store.update_guardrail(
                 &row,
                 read_at,
@@ -1107,20 +1091,19 @@ pub(crate) async fn patch(
                 input.keys.as_deref(),
                 ACTOR,
             ) {
-                Ok(_) => Ok(Ok(state.start_reload())),
-                Err(StoreError::Stale) => Ok(Err(stale_edit(STALE_EDIT))),
+                Ok(_) => Ok(state.start_reload()),
+                Err(StoreError::Stale) => Err(stale_edit(STALE_EDIT)),
                 Err(StoreError::GuardrailNotFound(_)) => {
-                    Ok(Err(failure(StatusCode::NOT_FOUND, "guardrail not found")))
+                    Err(failure(StatusCode::NOT_FOUND, "guardrail not found"))
                 }
-                Err(error) => Ok(Err(attachment_refusal(error))),
+                Err(error) => Err(attachment_refusal(error)),
             }
         })
         .await
     };
     let reload = match written {
-        Ok(Ok(reload)) => reload,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(reload) => reload,
+        Err(refusal) => return refusal,
     };
     publish(&state, reload, &id, StatusCode::OK).await
 }

@@ -47,8 +47,8 @@ use crate::openapi::{ErrorBody, RegistryUnavailable, StorageFailure};
 use crate::session::{Authenticated, PERSISTENT_LIFE};
 use crate::{
     accounts, analytics, attention, dashboard, guardrails, keepalive, keys, models, on_store,
-    openapi, pools, pricing, readiness, requests, sessions, settings, tls, AdminState,
-    ClaimRunning, LoginError, NewAccount,
+    on_store_answer, openapi, pools, pricing, readiness, requests, sessions, settings, tls,
+    AdminState, ClaimRunning, LoginError, NewAccount,
 };
 
 /// Covers a slow control-plane answer without letting one stalled exchange hold an admin request open
@@ -668,15 +668,16 @@ async fn show_account(State(state): State<Arc<AdminState>>, Path(id): Path<Strin
 }
 
 /// The account as `GET /admin/accounts/{id}` answers it, under `status`.
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn account_answer(
     state: &Arc<AdminState>,
     id: String,
     status: StatusCode,
 ) -> Response {
-    match on_store(state, move |state| Ok(account(state, &id))).await {
-        Ok(Ok(row)) => (status, Json(account_json(state, &row).await)).into_response(),
-        Ok(Err(refusal)) => refusal,
-        Err(error) => store_failure(error),
+    match on_store_answer(state, move |state| account(state, &id)).await {
+        Ok(row) => (status, Json(account_json(state, &row).await)).into_response(),
+        Err(refusal) => refusal,
     }
 }
 
@@ -717,21 +718,20 @@ async fn resume(State(state): State<Arc<AdminState>>, Path(id): Path<String>) ->
 }
 
 /// Selection reads `enabled` off the snapshot, so a pause that is only in the store still takes traffic.
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Response {
-    let written = on_store(state, move |state| {
-        if let Err(refusal) = account(state, &id) {
-            return Ok(Err(refusal));
-        }
+    let written = on_store_answer(state, move |state| {
+        account(state, &id)?;
         match state.store.set_enabled(&id, enabled, accounts::ACTOR) {
-            Ok(()) => Ok(Ok(state.start_reload())),
-            Err(error) => Ok(Err(account_write_failure(error))),
+            Ok(()) => Ok(state.start_reload()),
+            Err(error) => Err(account_write_failure(error)),
         }
     })
     .await;
     match written {
-        Ok(Ok(reload)) => reload_or_no_content(reload).await,
-        Ok(Err(refusal)) => refusal,
-        Err(error) => store_failure(error),
+        Ok(reload) => reload_or_no_content(reload).await,
+        Err(refusal) => refusal,
     }
 }
 
@@ -749,17 +749,16 @@ async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Resp
         (status = 503, response = RegistryUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 // Disconnects the slot: the lifecycle bump deletes both credential kinds, and everything still holding
 // the old identity's state goes with them.
 async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    let written = on_store(&state, move |state| {
-        let row = match account(state, &id) {
-            Ok(row) => row,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
+    let written = on_store_answer(&state, move |state| {
+        let row = account(state, &id)?;
         match state.store.bump_lifecycle(&id, StateCause::Operator) {
             Ok(_) => {}
-            Err(error) => return Ok(Err(account_write_failure(error))),
+            Err(error) => return Err(account_write_failure(error)),
         }
         // The bump deleted both credential kinds, so the old identity's state goes whatever the state write below
         // answers.
@@ -769,15 +768,15 @@ async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>
         if row.kind == AccountKind::ApiKey {
             state
                 .store
-                .set_state(&id, AccountState::Unpaired, StateCause::Operator)?;
+                .set_state(&id, AccountState::Unpaired, StateCause::Operator)
+                .map_err(store_failure)?;
         }
-        Ok(Ok(state.start_reload()))
+        Ok(state.start_reload())
     })
     .await;
     match written {
-        Ok(Ok(reload)) => reload_or_no_content(reload).await,
-        Ok(Err(refusal)) => refusal,
-        Err(error) => store_failure(error),
+        Ok(reload) => reload_or_no_content(reload).await,
+        Err(refusal) => refusal,
     }
 }
 
@@ -828,15 +827,16 @@ fn poll_standing(
         (status = 500, response = StorageFailure),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 // `GET .../usage`: the poll's latest snapshot and standing, with no read of the endpoint. A snapshot with no
 // windows gives way to the windows the router holds, persisted from the last run or read since, so a card
 // never reads as an error while windows exist, and the error answers only when none do.
 async fn usage_latest(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
     let account_id = id.clone();
-    let row = match on_store(&state, move |state| Ok(account(state, &account_id))).await {
-        Ok(Ok(row)) => row,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+    let row = match on_store_answer(&state, move |state| account(state, &account_id)).await {
+        Ok(row) => row,
+        Err(refusal) => return refusal,
     };
     let (poll, unread) = poll_standing(&row, state.usage.poll_status(&row.id));
     let latest = state.usage.latest_for(&row);
@@ -883,21 +883,22 @@ async fn usage_latest(State(state): State<Arc<AdminState>>, Path(id): Path<Strin
         (status = 503, description = "The upstream error text, once the usage service itself fails.", body = ErrorBody, example = json!({"error": "<the upstream error text>"})),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 // `POST .../usage/refresh`: the one manual read of the endpoint, through the poll's own path, so the reading is
 // recorded to the ledger and handed to the router as a scheduled read is, and the answer is that reading, its
 // error set when the read failed or the account is backing off. The hold, the concurrency cap and the coalescing
 // bound it, so a held-down refresh button cannot turn into a stream of requests against a per-account rate limit.
 async fn usage_refresh(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
     let account_id = id.clone();
-    let read = on_store(&state, move |state| {
-        Ok(account(state, &account_id)
-            .map(|row| (row, QuotaPoll::plan_paused(&state.store, &account_id))))
+    let read = on_store_answer(&state, move |state| {
+        account(state, &account_id)
+            .map(|row| (row, QuotaPoll::plan_paused(&state.store, &account_id)))
     })
     .await;
     let (row, paused) = match read {
-        Ok(Ok(read)) => read,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(read) => read,
+        Err(refusal) => return refusal,
     };
     let poll = state.quota_poll();
     // An account whose plan ended sends no usage request until a profile read finds a plan, so the button reads the
@@ -962,20 +963,18 @@ const NOT_USABLE: &str = "this reset is not usable now";
         (status = 500, response = StorageFailure),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 async fn limit_resets_read(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
     let account_id = id.clone();
-    let row = match on_store(&state, move |state| {
-        Ok(limit_reset_account(state, &account_id))
-    })
-    .await
-    {
-        Ok(Ok(row)) => row,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
-    };
+    let row =
+        match on_store_answer(&state, move |state| limit_reset_account(state, &account_id)).await {
+            Ok(row) => row,
+            Err(refusal) => return refusal,
+        };
     // A read that fails or that the hold refuses still opens the dialog, on the stored block and its age. One the
     // plan's pause refused answers no block, since the view reads none for a plan that ended.
     let error = state
@@ -1097,15 +1096,16 @@ pub(crate) struct LimitResetUseInput {
             body = ErrorBody, example = json!({"error": "upstream: HTTP 500"})),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 async fn limit_reset_use(
     State(state): State<Arc<AdminState>>,
     Path((id, grant)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    let row = match on_store(&state, move |state| Ok(limit_reset_account(state, &id))).await {
-        Ok(Ok(row)) => row,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+    let row = match on_store_answer(&state, move |state| limit_reset_account(state, &id)).await {
+        Ok(row) => row,
+        Err(refusal) => return refusal,
     };
     let sent = if body.is_empty() {
         None
@@ -1354,13 +1354,14 @@ async fn claim_response(
         (status = 502, description = "`upstream: {error}`", body = ErrorBody, example = json!({"error": "upstream: {error}"})),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 // Answers whether an API key still works, by asking the cheapest authenticated endpoint there is: the
 // catalog discovery, which goes to the account's own host over the pool that host belongs to.
 async fn verify(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    let row = match on_store(&state, move |state| Ok(account(state, &id))).await {
-        Ok(Ok(row)) => row,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+    let row = match on_store_answer(&state, move |state| account(state, &id)).await {
+        Ok(row) => row,
+        Err(refusal) => return refusal,
     };
     if row.kind != AccountKind::ApiKey {
         return failure(
@@ -1489,6 +1490,8 @@ pub(crate) struct Confirmed {
         (status = 500, response = StorageFailure),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `found`'s is.
+#[allow(clippy::result_large_err)]
 async fn pairing_start(
     State(state): State<Arc<AdminState>>,
     Extension(caller): Extension<Caller>,
@@ -1522,10 +1525,9 @@ async fn pairing_start(
     let (lifecycle_generation, new_account) = match new_account {
         None => {
             let read = account_id.clone();
-            let row = match on_store(&state, move |state| Ok(account(state, &read))).await {
-                Ok(Ok(row)) => row,
-                Ok(Err(refusal)) => return refusal,
-                Err(error) => return store_failure(error),
+            let row = match on_store_answer(&state, move |state| account(state, &read)).await {
+                Ok(row) => row,
+                Err(refusal) => return refusal,
             };
             // An API-key slot has no login to run: committing an OAuth bundle onto it would leave a credential
             // the relay never reaches for, since it picks the credential by the account's kind.

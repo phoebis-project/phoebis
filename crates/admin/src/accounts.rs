@@ -25,7 +25,7 @@ use crate::routes::{
     parse_object, present, reload_or_no_content, reload_or_refuse, router_unavailable, stale_edit,
     store_failure, AdminQuery, CreatedId,
 };
-use crate::{on_store, AdminState};
+use crate::{on_store, on_store_answer, AdminState};
 
 pub(crate) const ACTOR: &str = "admin";
 
@@ -292,6 +292,8 @@ async fn verify_staged(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -312,60 +314,57 @@ pub(crate) async fn patch(
             input.canceled,
             input.subscription_ends_at,
         );
-        on_store(&state, move |state| {
-            let row = match account(state, &id) {
-                Ok(row) => row,
-                Err(refusal) => return Ok(Err(refusal)),
-            };
-            let sent_token = match fence_revision(expected_revision.as_ref()) {
-                Ok(token) => token,
-                Err(refusal) => return Ok(Err(refusal)),
-            };
+        on_store_answer(&state, move |state| {
+            let row = account(state, &id)?;
+            let sent_token = fence_revision(expected_revision.as_ref())?;
             if row.kind == AccountKind::Oauth && keyed {
-                return Ok(Err(failure(
+                return Err(failure(
                     StatusCode::BAD_REQUEST,
                     "only an api_key account has a secret",
-                )));
+                ));
             }
             // Validated against the resulting row, not just the edited field: an end saved earlier and a bare
             // `canceled: false` today must not leave the end standing without the flag that gates it.
             let cancellation = if canceled.is_some() || subscription_ends_at.is_some() {
-                let term = state.store.subscription_term(&id)?.unwrap_or_default();
+                let term = state
+                    .store
+                    .subscription_term(&id)
+                    .map_err(store_failure)?
+                    .unwrap_or_default();
                 let (stored_canceled, stored_ends_at) = term.cancellation.stored_pair();
                 let canceled = canceled.unwrap_or(stored_canceled);
                 let ends_at = subscription_ends_at.unwrap_or(stored_ends_at);
                 if canceled && row.kind == AccountKind::ApiKey {
-                    return Ok(Err(failure(
+                    return Err(failure(
                         StatusCode::BAD_REQUEST,
                         "only an oauth account is canceled",
-                    )));
+                    ));
                 }
                 // The stored end alone never trips this: an uncancel drops it below, so only an end this patch
                 // itself asked for can conflict with an uncancel it also asked for.
                 if !canceled && subscription_ends_at.flatten().is_some() {
-                    return Ok(Err(failure(
+                    return Err(failure(
                         StatusCode::BAD_REQUEST,
                         "subscription_ends_at needs canceled",
-                    )));
+                    ));
                 }
                 if canceled && ends_at.is_none() {
-                    return Ok(Err(failure(
+                    return Err(failure(
                         StatusCode::BAD_REQUEST,
                         "canceled needs subscription_ends_at",
-                    )));
+                    ));
                 }
                 Some(Cancellation::from_flag(canceled, ends_at))
             } else {
                 None
             };
-            Ok(Ok((row, sent_token, cancellation)))
+            Ok((row, sent_token, cancellation))
         })
         .await
     };
     let (row, sent_token, cancellation) = match read {
-        Ok(Ok(read)) => read,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(read) => read,
+        Err(refusal) => return refusal,
     };
     let label = input.label.as_deref().unwrap_or(&row.label);
     let secret = match input.secret.as_deref().map(checked_secret).transpose() {
@@ -516,6 +515,8 @@ pub(crate) struct CatalogModel {
         (status = 500, response = StorageFailure),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 // `?refresh=1` reads the upstream again before answering, and otherwise the cache answers, filling it on a
 // miss.
 pub(crate) async fn catalog(
@@ -523,10 +524,9 @@ pub(crate) async fn catalog(
     Path(id): Path<String>,
     AdminQuery(q): AdminQuery<CatalogQuery>,
 ) -> Response {
-    let row = match on_store(&state, move |state| Ok(account(state, &id))).await {
-        Ok(Ok(row)) => row,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+    let row = match on_store_answer(&state, move |state| account(state, &id)).await {
+        Ok(row) => row,
+        Err(refusal) => return refusal,
     };
     let refresh = q.refresh.as_deref() == Some("1");
     let fetched = if refresh {
@@ -572,15 +572,15 @@ pub(crate) async fn catalog(
         (status = 503, response = RouterUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn clear_cooldown(
     State(state): State<Arc<AdminState>>,
     Path((id, scope)): Path<(String, String)>,
 ) -> Response {
     let read = id.clone();
-    match on_store(&state, move |state| Ok(account(state, &read))).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+    if let Err(refusal) = on_store_answer(&state, move |state| account(state, &read)).await {
+        return refusal;
     }
     let Some(scope) = CooldownScope::parse(&scope) else {
         return failure(
@@ -610,31 +610,30 @@ pub(crate) async fn clear_cooldown(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn clear_funding(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let written = on_store(&state, move |state| {
-        let row = match account(state, &id) {
-            Ok(row) => row,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
+    let written = on_store_answer(&state, move |state| {
+        let row = account(state, &id)?;
         if row.state != AccountState::FundingRequired {
-            return Ok(Err(failure(
+            return Err(failure(
                 StatusCode::CONFLICT,
                 "the account is not waiting on funding",
-            )));
+            ));
         }
         state
             .store
-            .set_state(&id, AccountState::Ready, StateCause::Operator)?;
-        Ok(Ok(state.start_reload()))
+            .set_state(&id, AccountState::Ready, StateCause::Operator)
+            .map_err(store_failure)?;
+        Ok(state.start_reload())
     })
     .await;
     match written {
-        Ok(Ok(reload)) => reload_or_no_content(reload).await,
-        Ok(Err(refusal)) => refusal,
-        Err(error) => store_failure(error),
+        Ok(reload) => reload_or_no_content(reload).await,
+        Err(refusal) => refusal,
     }
 }
 
@@ -703,16 +702,16 @@ pub(crate) struct ExtraUsageSample {
         (status = 500, description = "- `storage failure`\n- `ledger failure`", body = ErrorBody, example = json!({"error": "storage failure"})),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn quota(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     AdminQuery(q): AdminQuery<QuotaQuery>,
 ) -> Response {
     let read = id.clone();
-    match on_store(&state, move |state| Ok(account(state, &read))).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+    if let Err(refusal) = on_store_answer(&state, move |state| account(state, &read)).await {
+        return refusal;
     }
     let now = (state.clock)();
     let (from, to) = match crate::analytics::range_of(Some(q.range.as_deref().unwrap_or("7d")), now)

@@ -30,7 +30,7 @@ use crate::routes::{
     CreatedId,
 };
 use crate::rules::{parse_mode, parse_rules, RuleInput};
-use crate::{on_store, AdminState};
+use crate::{on_store, on_store_answer, AdminState};
 
 const DUPLICATE_ID: &str = "a key with this id exists";
 const STALE_EDIT: &str = "the key changed while it was being edited, so reload and try again";
@@ -533,6 +533,8 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
     let input: KeyInput = match parse_object(&body) {
         Ok(input) => input,
@@ -553,14 +555,12 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
     }
     let (id, pool_id) = (id.clone(), pool_id.clone());
     let (secret, digest, prefix) = new_secret(&state);
-    let written = on_store(&state, move |state| {
+    let written = on_store_answer(&state, move |state| {
         if let Ok(Some(_)) = state.store.api_key(&id) {
-            return Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)));
+            return Err(failure(StatusCode::CONFLICT, DUPLICATE_ID));
         }
         // Read ahead of `apply`, so a missing pool answers its 404 ahead of a text bound's 400, as on the edit.
-        if let Err(refusal) = pool(state, &pool_id) {
-            return Ok(Err(refusal));
-        }
+        pool(state, &pool_id)?;
         let now = (state.clock)();
         let mut row = ApiKeyRow {
             id,
@@ -586,27 +586,24 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
             auto_mode_server: None,
             feature_accounts: KeyFeatureAccounts::default(),
         };
-        if let Err(refusal) = apply(state, &mut row, &input) {
-            return Ok(Err(refusal));
-        }
+        apply(state, &mut row, &input)?;
         match state.store.insert_api_key(&row, ACTOR) {
             // The store stamps the generation, moving a create that lands inside the previous holder's millisecond
             // one past it, and takes the incarnation. An `<id>@<generation>` selector or a `revision` built from
             // this answer has to name what the store wrote.
-            Ok(written) => Ok(Ok((written, now, state.start_reload()))),
+            Ok(written) => Ok((written, now, state.start_reload())),
             Err(StoreError::PoolNotFound(_)) => {
-                Ok(Err(failure(StatusCode::NOT_FOUND, "pool not found")))
+                Err(failure(StatusCode::NOT_FOUND, "pool not found"))
             }
             // The check above reads outside the insert, so a create that lost the race for the id arrives here.
-            Err(StoreError::IdTaken(_)) => Ok(Err(failure(StatusCode::CONFLICT, DUPLICATE_ID))),
-            Err(error) => Ok(Err(feature_account_refusal(error))),
+            Err(StoreError::IdTaken(_)) => Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)),
+            Err(error) => Err(feature_account_refusal(error)),
         }
     })
     .await;
     let (row, now, reload) = match written {
-        Ok(Ok(written)) => written,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(written) => written,
+        Err(refusal) => return refusal,
     };
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = match reload_or_refuse(reload).await {
@@ -641,6 +638,8 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         (status = 503, response = RegistryUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
@@ -650,35 +649,23 @@ pub(crate) async fn patch(
         Ok(input) => input,
         Err(response) => return response,
     };
-    let written = on_store(&state, move |state| {
-        let mut row = match api_key(state, &id) {
-            Ok(row) => row,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
+    let written = on_store_answer(&state, move |state| {
+        let mut row = api_key(state, &id)?;
         // A pool the edit names is read first, so an edit onto a missing pool answers that ahead of a stale stamp:
         // the reload a 409 asks for would open the same missing pool.
         if let Some(pool_id) = &input.pool_id {
-            if let Err(refusal) = pool(state, pool_id) {
-                return Ok(Err(refusal));
-            }
+            pool(state, pool_id)?;
             row.pool_id = pool_id.clone();
         }
-        let read_at = match fence_token(
+        let read_at = fence_token(
             input.expected_revision.as_ref(),
             row.incarnation,
             row.updated_at,
             STALE_EDIT,
-        ) {
-            Ok(stamp) => stamp,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
-        if let Err(refusal) = apply(state, &mut row, &input) {
-            return Ok(Err(refusal));
-        }
+        )?;
+        apply(state, &mut row, &input)?;
         if let Some(guardrails) = &input.guardrails {
-            if let Err(refusal) = distinct_ids("guardrails", guardrails) {
-                return Ok(Err(refusal));
-            }
+            distinct_ids("guardrails", guardrails)?;
         }
         match state.store.update_api_key_with_guardrails(
             &row,
@@ -687,32 +674,29 @@ pub(crate) async fn patch(
             ACTOR,
         ) {
             Ok(updated_at) => row.updated_at = updated_at,
-            Err(StoreError::Stale) => return Ok(Err(stale_edit(STALE_EDIT))),
+            Err(StoreError::Stale) => return Err(stale_edit(STALE_EDIT)),
             Err(StoreError::KeyNotFound(_)) => {
-                return Ok(Err(failure(StatusCode::NOT_FOUND, "key not found")))
+                return Err(failure(StatusCode::NOT_FOUND, "key not found"))
             }
             Err(StoreError::PoolNotFound(_)) => {
-                return Ok(Err(failure(StatusCode::NOT_FOUND, "pool not found")))
+                return Err(failure(StatusCode::NOT_FOUND, "pool not found"))
             }
             Err(StoreError::GuardrailNotFound(id)) => {
-                return Ok(Err(failure(
+                return Err(failure(
                     StatusCode::NOT_FOUND,
                     &format!("guardrail {id} not found"),
-                )))
+                ))
             }
             // The store counts the pool the row names, so a `pool_id` change alone is refused here too.
-            Err(error @ StoreError::KeyGuardrailBound(_)) => {
-                return Ok(Err(attachment_refusal(error)))
-            }
-            Err(error) => return Ok(Err(feature_account_refusal(error))),
+            Err(error @ StoreError::KeyGuardrailBound(_)) => return Err(attachment_refusal(error)),
+            Err(error) => return Err(feature_account_refusal(error)),
         }
-        Ok(Ok((row, state.start_reload())))
+        Ok((row, state.start_reload()))
     })
     .await;
     let (row, reload) = match written {
-        Ok(Ok(written)) => written,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(written) => written,
+        Err(refusal) => return refusal,
     };
     if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
@@ -738,35 +722,34 @@ pub(crate) async fn patch(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn rotate(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
     let (secret, digest, prefix) = new_secret(&state);
-    let written = on_store(&state, move |state| {
-        let row = match api_key(state, &id) {
-            Ok(row) => row,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
+    let written = on_store_answer(&state, move |state| {
+        let row = api_key(state, &id)?;
         if row.revoked_at.is_some() {
-            return Ok(Err(failure(
+            return Err(failure(
                 StatusCode::CONFLICT,
                 "a revoked key cannot be rotated",
-            )));
+            ));
         }
         let now = (state.clock)();
         state
             .store
-            .rotate_api_key(&id, &digest, &prefix, now, ACTOR)?;
+            .rotate_api_key(&id, &digest, &prefix, now, ACTOR)
+            .map_err(store_failure)?;
         // Ahead of the read, so a read that fails still publishes the rotation.
         let reload = state.start_reload();
-        Ok(api_key(state, &id).map(|row| (row, now, reload)))
+        api_key(state, &id).map(|row| (row, now, reload))
     })
     .await;
     let (row, now, reload) = match written {
-        Ok(Ok(written)) => written,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(written) => written,
+        Err(refusal) => return refusal,
     };
     if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;

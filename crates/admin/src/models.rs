@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 
 use crate::openapi::{ErrorBody, RouterUnavailable, StorageFailure};
 use crate::routes::{api_key, found, router_unavailable, store_failure};
-use crate::{on_store, AdminState};
+use crate::{on_store_answer, AdminState};
 
 /// The processed rule list a key is judged by, in the order it applies.
 #[derive(serde::Serialize, ToSchema)]
@@ -76,29 +76,24 @@ fn cooldown_json(row: &CooldownRow) -> ModelCooldown {
         (status = 503, response = RouterUnavailable),
     ),
 )]
+// The store hop's error is a rendered HTTP response, as `routes::found`'s is.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn key_models(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let read = on_store(&state, move |state| {
-        let key = match api_key(state, &id) {
-            Ok(row) => row,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
+    let read = on_store_answer(&state, move |state| {
+        let key = api_key(state, &id)?;
         // A key's pool is a foreign key the store enforces (a pool with keys refuses deletion), so a missing pool
         // here would be the same broken reference a missing key already answers.
-        let pool = match found(state.store.pool(&key.pool_id), "key not found") {
-            Ok(row) => row,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
-        let members = state.store.pool_members(&pool.id)?;
-        Ok(Ok((key, pool, members)))
+        let pool = found(state.store.pool(&key.pool_id), "key not found")?;
+        let members = state.store.pool_members(&pool.id).map_err(store_failure)?;
+        Ok((key, pool, members))
     })
     .await;
     let (key, pool, members) = match read {
-        Ok(Ok(read)) => read,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
+        Ok(read) => read,
+        Err(refusal) => return refusal,
     };
     let cooldowns = match state.router.cooldowns().await {
         Ok(rows) => rows,

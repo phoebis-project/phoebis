@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::response::Response;
 use phoebis_bus::Bus;
 use phoebis_ledger::{Ledger, Metrics, Pricing, QuotaPoll};
 use phoebis_oauth::{
@@ -162,6 +163,19 @@ where
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         // The runtime cancels a blocking task only at its shutdown, before the task starts.
         Err(error) => Err(StoreError::Io(std::io::Error::from(error))),
+    }
+}
+
+/// `on_store` for a hop whose closure refuses with a response of its own: the closure answers the response, and a
+/// failure of the blocking task answers as a store failure does.
+pub(crate) async fn on_store_answer<T, F>(state: &Arc<AdminState>, call: F) -> Result<T, Response>
+where
+    T: Send + 'static,
+    F: FnOnce(&AdminState) -> Result<T, Response> + Send + 'static,
+{
+    match on_store(state, move |state| Ok(call(state))).await {
+        Ok(answer) => answer,
+        Err(error) => Err(routes::store_failure(error)),
     }
 }
 
