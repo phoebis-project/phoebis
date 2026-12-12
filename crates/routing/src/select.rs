@@ -4549,11 +4549,10 @@ pub(crate) struct FitRead {
     pub rewrite: BTreeMap<String, f64>,
     pub reserved: BTreeMap<String, f64>,
     pub end: Option<i64>,
-    /// The word of each window the request's model draws that the account holds a reading of, one its set no longer
-    /// holds included, by three tests in order: `spent` at a prediction of 1.0 or more, `ending` inside the account's
-    /// wind-down, else `fits`, `rewrite_only` or `least_bad` on the window's own runway. A window outside the set has
-    /// no runway read, so the third test reads `fits` there. A paid source and, on a placement, an untiered account
-    /// give each window the read's verdict. Only `fresh_fit`'s read, which the pools route answers from, fills it.
+    /// The word of each window the request's model draws that the account holds a reading of, by three tests in order:
+    /// `spent` at a prediction of 1.0 or more, `ending` inside the account's wind-down, else `fits`, `rewrite_only` or
+    /// `least_bad` on the window's own runway. A paid source and, on a placement, an untiered account give each window
+    /// the read's verdict. Only `fresh_fit`'s read, which the pools route answers from, fills it.
     pub words: BTreeMap<String, FitWord>,
 }
 
@@ -4633,8 +4632,7 @@ fn fit_read(
         end: None,
         words: BTreeMap::new(),
     };
-    // Each answer words every window the model draws that the account holds a reading of, one its set no longer holds
-    // included, since `holds_allowance` reads that reading too and the word must not promise allowance it denies.
+    // Each answer words every window the model draws that the account holds a reading of.
     let held = || {
         plan_windows(&request.canonical_model)
             .filter(move |window| ctx.state.predicted(candidate, window, now).is_some())
