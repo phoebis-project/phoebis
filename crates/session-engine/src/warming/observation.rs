@@ -339,7 +339,8 @@ pub(crate) struct Skipped {
     pub client: RowClient,
 }
 
-/// A ledger row that waits for the save that records why it was written, in the queue a save takes whole.
+/// A ledger row of a settlement, a skip or a kept-warm credit. It waits in `rows_after_save` for the save that records
+/// why it was written, which takes that queue whole, or in `ledger_rows` for the flush.
 pub(crate) enum RowAfterSave {
     Settlement(Settlement),
     Skipped(Skipped),
