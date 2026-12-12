@@ -2298,7 +2298,8 @@ export interface SessionSpendPart {
   billedUsd: Record<string, number>;
   /** The dollars each serving account billed, an account with none left out. */
   billedUsdByAccount: Record<string, number>;
-  /** The Pro-week figures summed, null where a request priced nothing and 0 with no plan-funded request. */
+  /** The Pro 7-day share of the usage of the set's requests, each advisor turn included, so it can read above the sum
+   *  of the requests' own Pro-week figures. Null where a request priced nothing and 0 with no plan-funded request. */
   equivalent: number | null;
   requests: number;
   /** Per account, its own windows' shares under the tier the serving attempt recorded. Every plan-funded request
