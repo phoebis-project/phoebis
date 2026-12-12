@@ -179,7 +179,7 @@ export function KeysPage() {
   const lifetimeTile = totals ? sumTileOf(unit, totals.lifetime, reading) : null;
   const named = namedCostLabel(unit);
 
-  const run = useRun(() => void keys.reload());
+  const run = useRun(keys.reload);
 
   return (
     <PopoverHost.Provider value={host}>
@@ -264,7 +264,7 @@ export function KeysPage() {
                 <tbody>
                   {!keys.data
                     ? keys.error
-                      ? <ErrorRow colSpan={8} error={keys.error} errorTitle="Could not load the keys" retry={() => void keys.reload()} />
+                      ? <ErrorRow colSpan={8} error={keys.error} errorTitle="Could not load the keys" retry={keys.reload} />
                       : <SkeletonRows count={3} colSpan={8} />
                     : ordered.map((k) => {
                         const captureHours = effectiveCaptureHours(k, poolById.get(k.poolId) ?? null);

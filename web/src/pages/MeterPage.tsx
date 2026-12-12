@@ -126,7 +126,7 @@ interface GroupsCardProps {
   now: number;
   onExpand: (keys: string[]) => void;
   onMore: (key: string) => void;
-  onRetry: () => void;
+  onRetry: () => void | Promise<void>;
   onToggle: (key: string) => void;
   open: ReadonlySet<string>;
   shown: ReadonlyMap<string, number>;

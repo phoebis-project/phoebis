@@ -155,7 +155,7 @@ export function GuardrailsPage(): JSX.Element {
   );
   const body = !list
     ? guardrails.error
-      ? <ErrorRow colSpan={7} error={guardrails.error} errorTitle="Could not load the guardrails" retry={() => void guardrails.reload()} />
+      ? <ErrorRow colSpan={7} error={guardrails.error} errorTitle="Could not load the guardrails" retry={guardrails.reload} />
       : [0, 1].map((i) => row(<Skeleton />, i))
     : list.length === 0
       ? row(

@@ -143,7 +143,7 @@ export function useSession(): SessionState {
  * One row's write, the list read again behind it and the `done` toast before the read where the caller names one. A
  * refusal only toasts, leaving the list alone.
  */
-export function useRun(reload: () => void): (action: () => Promise<unknown>, done?: string) => Promise<void> {
+export function useRun(reload: () => void | Promise<void>): (action: () => Promise<unknown>, done?: string) => Promise<void> {
   const { notify } = useSession();
   return async (action, done) => {
     try {
@@ -153,7 +153,7 @@ export function useRun(reload: () => void): (action: () => Promise<unknown>, don
       return;
     }
     if (done) notify(done);
-    reload();
+    void reload();
   };
 }
 

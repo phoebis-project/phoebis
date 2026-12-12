@@ -379,7 +379,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
     ),
     features: (
       <div className="cells">
-        {accountsFailed !== null && <ErrorState title="The account list did not load" body={accountsFailed} retry={() => void accountsRead.reload()} />}
+        {accountsFailed !== null && <ErrorState title="The account list did not load" body={accountsFailed} retry={accountsRead.reload} />}
         {FEATURE_WORD_VALUES.map((feature) => {
           const choice = featureAccounts[feature];
           const named = choice.accountId;
@@ -518,7 +518,7 @@ function EffectiveList({ processed }: { processed: Loaded<KeyModels | null> }) {
       {/* A standing error stays until the read that Try again started answers, so the notice gives way while that read
           is out and the skeleton shows it, as a first load's does. */}
       {processed.error && !processed.loading ? (
-        <ReadNotice className="muted" name="effective list" error={processed.error} retry={() => void processed.reload()} />
+        <ReadNotice className="muted" name="effective list" error={processed.error} retry={processed.reload} />
       ) : !rules ? (
         <Skeleton height={28} />
       ) : rules.length === 0 ? (

@@ -829,7 +829,7 @@ export function AnalyticsPage() {
                 subtitle={sentences(['Answers the upstream refused in range, by model and category, each a request that succeeded', refusalCategories.current === null ? null : `${plural(refusalCategories.current.fallbacks, 'request')} presented a fallback token`, ignoredNote('refusals', inForce)])}
               >
                 {refusalCategories.error !== null ? (
-                  <ErrorState title="Could not load refusals by category" body={refusalCategories.error} retry={() => void refusalCategories.reload()} />
+                  <ErrorState title="Could not load refusals by category" body={refusalCategories.error} retry={refusalCategories.reload} />
                 ) : refusalCategories.current === null ? (
                   <Skeleton height={90} />
                 ) : (

@@ -183,7 +183,7 @@ export function AccountsPage() {
               ? accounts.error
                 ? (
                     <li>
-                      <ErrorState title="Could not load the accounts" body={accounts.error} retry={() => void accounts.reload()} />
+                      <ErrorState title="Could not load the accounts" body={accounts.error} retry={accounts.reload} />
                     </li>
                   )
                 : [0, 1, 2].map((i) => (
@@ -728,7 +728,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
             }}
             week={week}
           />
-          <DriftCard accountId={account.id} answer={drift.data} error={drift.error} onRetry={() => void drift.reload()} />
+          <DriftCard accountId={account.id} answer={drift.data} error={drift.error} onRetry={drift.reload} />
         </div>
       )}
 
@@ -900,7 +900,7 @@ function AllowanceText({ className, figure }: { className: string; figure: Allow
  * and its reset line, the three weeks before it, then the total. `answer` is undefined while the read runs and null
  * for an account the route lists no reset for. `holder` is the registry's account, whose display name the hover reads.
  */
-function AllowanceCard({ answer, costs, error, holder, onRetry, week }: { answer: AllowanceAccount | null | undefined; costs: SubscriptionCosts | null; error: string | null; holder: Pick<Account, 'subscription'>; onRetry: () => void; week: WeekPosition }) {
+function AllowanceCard({ answer, costs, error, holder, onRetry, week }: { answer: AllowanceAccount | null | undefined; costs: SubscriptionCosts | null; error: string | null; holder: Pick<Account, 'subscription'>; onRetry: () => void | Promise<void>; week: WeekPosition }) {
   return (
     <Card title="Allowance left at reset" subtitle={ALLOWANCE_SUBTITLE}>
       {error !== null ? (
@@ -929,7 +929,7 @@ const DRIFT_SUBTITLE = "The latest completed window of each kind, the upstream's
  * "Meter drift", one line per window kind the account's completed windows hold, in the windows' order: the newest
  * window's ratio, its end and the windows off the band over the trailing 30 days. `answer` is null while the read runs.
  */
-function DriftCard({ accountId, answer, error, onRetry }: { accountId: string; answer: ReconciliationsAnswer | null; error: string | null; onRetry: () => void }) {
+function DriftCard({ accountId, answer, error, onRetry }: { accountId: string; answer: ReconciliationsAnswer | null; error: string | null; onRetry: () => void | Promise<void> }) {
   // The answer lands once per account and on Refresh, and the grouping sorts by parsed instants, so the list's poll and
   // the clock re-render the card from the same derivation.
   const groups = useMemo(() => {

@@ -545,7 +545,7 @@ export function RequestsPage() {
                         <tr className="table__detail">
                           <td colSpan={shown.size + 1}>
                             {error ? (
-                              <ErrorState title="Could not load the request log" body={error} retry={() => void requests.reload()} />
+                              <ErrorState title="Could not load the request log" body={error} retry={requests.reload} />
                             ) : (
                               <EmptyState title="No requests match" body="Widen the range or clear a filter." action={<Button onClick={reset}>Reset filters</Button>} />
                             )}
@@ -660,7 +660,7 @@ function RequestDrawer({ context, guardrails, request, requestId, now, onClose, 
         detail.loading ? (
           <Skeleton height={200} />
         ) : detail.error !== null ? (
-          <ErrorState title="Could not load the request" body={detail.error} retry={() => void detail.reload()} />
+          <ErrorState title="Could not load the request" body={detail.error} retry={detail.reload} />
         ) : (
           <EmptyState title="Request not found" body="It may have aged out of the ledger." />
         )
@@ -806,7 +806,7 @@ function RequestDrawer({ context, guardrails, request, requestId, now, onClose, 
             {!r.capturedBodies ? (
               <p className="muted">Not captured for this key. Enable body capture on the key to record the exchange.</p>
             ) : bodies.error ? (
-              <ErrorState title="Could not load the captured bodies" body={bodies.error} retry={() => void bodies.reload()} />
+              <ErrorState title="Could not load the captured bodies" body={bodies.error} retry={bodies.reload} />
             ) : bodies.loading || otherRequestsBodies ? (
               <Skeleton height={120} />
             ) : bodies.data ? (

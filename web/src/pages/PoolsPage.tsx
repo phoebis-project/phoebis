@@ -101,7 +101,7 @@ interface ReturnRateProps {
   error: string | null;
   loading: boolean;
   onRange: (range: OverviewRange) => void;
-  onRetry: () => void;
+  onRetry: () => void | Promise<void>;
   range: OverviewRange;
 }
 const BREAK_EVEN_HINT = "The pause length at which the recipe's probes cost one re-write of its prefix, for this pool's funding, cache TTL and models.";
@@ -379,7 +379,7 @@ export function PoolsPage() {
                 />
               ))
             : pools.error
-              ? <ErrorState title="Could not load the pools" body={pools.error} retry={() => void pools.reload()} />
+              ? <ErrorState title="Could not load the pools" body={pools.error} retry={pools.reload} />
               : [0, 1].map((i) => <Skeleton key={i} height={360} />)}
         </div>
         <PoolDialog
@@ -1264,7 +1264,7 @@ function PoolDialog({
   // The Members group names a read that never answered in place of the table.
   const accountsFailed = failedFirst(accountsRead) ? accountsRead.error : null;
   const accountsState = accountListState(accountsFailed, accountsRead.data);
-  const onRetryAccounts = () => void accountsRead.reload();
+  const onRetryAccounts = accountsRead.reload;
   const now = useNow(undefined, open);
   const [form, setForm] = useState<PoolForm>(blankForm);
   // The values the dialog opened with, which the discard question compares the form against.
@@ -1297,7 +1297,7 @@ function PoolDialog({
     error: overview.loading ? null : overview.error,
     loading: answer === null && overview.loading,
     onRange: setReturnRange,
-    onRetry: () => void overview.reload(),
+    onRetry: overview.reload,
     range: returnRange,
   };
   // The flag `GroupedDialog` hands its expert wrappers, whose registry the bodies built here cannot reach: a half cell
@@ -2106,7 +2106,7 @@ function PoolDialog({
                     current one alone and draws no count without it. */}
                 {pool !== null && pinsRead.current === null ? (
                   pinsRead.error !== null && !pinsRead.loading ? (
-                    <ReadNotice className="muted" name="pool's pins" error={pinsRead.error} retry={() => void pinsRead.reload()} />
+                    <ReadNotice className="muted" name="pool's pins" error={pinsRead.error} retry={pinsRead.reload} />
                   ) : (
                     <Skeleton height={28} />
                   )

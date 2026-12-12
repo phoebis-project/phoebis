@@ -212,7 +212,7 @@ export function RoutingLogPage() {
                 {!log.loading &&
                   rows.length === 0 &&
                   (error ? (
-                    <ErrorRow colSpan={9} error={error} errorTitle="Could not load the routing log" retry={() => void log.reload()} />
+                    <ErrorRow colSpan={9} error={error} errorTitle="Could not load the routing log" retry={log.reload} />
                   ) : (
                     <tr>
                       <td colSpan={9}>

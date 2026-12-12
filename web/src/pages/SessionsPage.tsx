@@ -506,8 +506,8 @@ export function SessionsPage() {
           <GroupBy onChange={(by) => update({ by })} options={GROUP_OPTIONS} value={filters.by} />
           <SortControl keys={SESSION_SORT_KEYS} onChange={update} value={filters} />
         </FilterBar>
-        {firstFailed !== null && <ReadNotice className="sessions__notice" error={reads[firstFailed].error} name={firstFailed} retry={() => void reads[firstFailed].reload()} />}
-        {failedFirst(accounts) && <ReadNotice className="sessions__notice" error={accounts.error} name="accounts" retry={() => void accounts.reload()} />}
+        {firstFailed !== null && <ReadNotice className="sessions__notice" error={reads[firstFailed].error} name={firstFailed} retry={reads[firstFailed].reload} />}
+        {failedFirst(accounts) && <ReadNotice className="sessions__notice" error={accounts.error} name="accounts" retry={accounts.reload} />}
         <div className="page-head">
           <div className="page-head__lead">
             <p className="page-head__meta">

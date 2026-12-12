@@ -257,13 +257,13 @@ export function EmptyState({ title, body, action }: { action?: ReactNode; body?:
  * The body carries the reason the call gave, and the route it came from is in the shell's toast. `retry` draws the
  * small Try again button in the action's place.
  */
-export function ErrorState({ title = 'Could not load', body, action, retry }: { action?: ReactNode; body?: ReactNode; retry?: () => void; title?: string }) {
+export function ErrorState({ title = 'Could not load', body, action, retry }: { action?: ReactNode; body?: ReactNode; retry?: () => void | Promise<void>; title?: string }) {
   return (
     <div className="empty empty--error" role="alert">
       <p className="empty__title">{title}</p>
       {body && <p className="empty__body">{body}</p>}
       {retry ? (
-        <Button size="sm" onClick={retry}>
+        <Button size="sm" onClick={() => void retry()}>
           Try again
         </Button>
       ) : (
@@ -277,11 +277,11 @@ export function ErrorState({ title = 'Could not load', body, action, retry }: { 
  * A failed read named above content the other reads still draw, where `ErrorState` would stand in for the content.
  * `className` places it on its page.
  */
-export function ReadNotice({ className, error, name, retry }: { className: string; error: string | null; name: string; retry: () => void }) {
+export function ReadNotice({ className, error, name, retry }: { className: string; error: string | null; name: string; retry: () => void | Promise<void> }) {
   return (
     <p className={className} role="status">
       Could not load the {name}: {error}{' '}
-      <Button size="sm" onClick={retry}>
+      <Button size="sm" onClick={() => void retry()}>
         Try again
       </Button>
     </p>
@@ -289,7 +289,7 @@ export function ReadNotice({ className, error, name, retry }: { className: strin
 }
 
 /** A table's one row for a read that failed: the error state across the columns. */
-export function ErrorRow({ colSpan, error, errorTitle, retry }: { colSpan: number; error: string; errorTitle: string; retry?: () => void }) {
+export function ErrorRow({ colSpan, error, errorTitle, retry }: { colSpan: number; error: string; errorTitle: string; retry?: () => void | Promise<void> }) {
   return (
     <tr>
       <td colSpan={colSpan}>
@@ -299,7 +299,7 @@ export function ErrorRow({ colSpan, error, errorTitle, retry }: { colSpan: numbe
   );
 }
 
-export function StateRow({ colSpan, empty, error, errorTitle, loading, retry }: { colSpan: number; empty: string; error: string | null; errorTitle: string; loading: boolean; retry?: () => void }) {
+export function StateRow({ colSpan, empty, error, errorTitle, loading, retry }: { colSpan: number; empty: string; error: string | null; errorTitle: string; loading: boolean; retry?: () => void | Promise<void> }) {
   if (error !== null) return <ErrorRow colSpan={colSpan} error={error} errorTitle={errorTitle} retry={retry} />;
   return (
     <tr>
