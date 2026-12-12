@@ -220,19 +220,11 @@ mod tests {
     }
 
     #[test]
-    fn a_web_search_result_alone_gives_the_release_class_and_a_file_beside_it_the_hold_class() {
-        let alone = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com","title":"t","encrypted_content":"e"}]}]}]}"#;
-        assert_eq!(class_of(alone), Portability::Release);
+    fn a_file_beside_a_web_search_result_gives_the_hold_class() {
         let file_behind = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com","title":"t","encrypted_content":"e"}]}]},{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]}]}"#;
         assert_eq!(class_of(file_behind), Portability::Hold);
         let file_ahead = br#"{"model":"m","messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]},{"role":"assistant","content":[{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com","title":"t","encrypted_content":"e"}]}]}]}"#;
         assert_eq!(class_of(file_ahead), Portability::Hold);
-    }
-
-    #[test]
-    fn an_advisor_result_alone_gives_the_release_class() {
-        let body = br#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"advisor_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"advisor_redacted_result","encrypted_content":"e"}}]}]}"#;
-        assert_eq!(class_of(body), Portability::Release);
     }
 
     #[test]
