@@ -1297,24 +1297,27 @@ own end either way, and one whose end lay more than a minute in the past when th
 dropdown, disabled, while a link whose range ends at the moment it was made reads on. A custom range whose end has not
 passed reads the account list again at each interval, as it reads its charts.
 
-Filtered to one session the view sums the request log instead of the hourly rollups and says so in five heads: Traffic,
-Cache and Cost read "From the request log, since rollups carry no session" after their figures, Latency reads it in
-place of "Percentiles read from merged per-hour histograms", and Cache warming reads it ahead of "Cache warming figures
-are unavailable per session". The sums run over the first 10,000 rows of the request log in the range. The bound counts
-probe rows under each position of Include probes, and while the toggle is off the sums of each tab but Burn and Cache
-warming leave a probe row's request and tokens out. A session with more rows reads "Partial: the first 10,000 rows of
-the request log in the range" on a line under the bar. On a custom range the view walks the session's pages once, and
-each auto reload reads the rows that landed since its last answer, a request that finished late among them, and merges
-them into the rows that the view holds. A partial log keeps its newest 10,000 rows under that reload and drops its
-oldest as new ones land, and a whole log keeps each row. Under that filter the Cost split reads "Cost split is not
-available for a session view.", the Write cost vs read cost legend reads a dash for each cost, and Cache warming reads
-"Cache warming figures are not available for a session view." with "not in the request log" under its probe tiles, since
-a request row carries one cost total and no probe or kept-warm fact. Grouped by key, a deleted key's group reads
-`<id> (deleted, created <time>)`, its creation instant in the viewer's zone. The range, the grouping, every filter, the
-client groups, the probes switch and the sort with its direction live in the page's address. A link that carries `unit`
-sets the top bar's Unit switch to that position and leaves the address, so a shared link opens on its unit. The section
-bar under it shows one section at a time, Traffic, Burn, Latency, Cache, Cost, Cache warming or Accounts, and a range
-with nothing reads "No traffic in this range." What each figure means is on [Statistics](statistics.md).
+In a view filtered to one session, Traffic, Cache, Cost, Latency and Cache warming sum the request log instead of the
+hourly rollups, while Burn and Accounts read their own routes, which the session filter does not narrow. Burn follows
+the range, the Account, Key and Pool filters and the user agent groups, and Accounts the range and the Account filter.
+The five tabs that sum the log say so in their heads: Traffic, Cache and Cost read "From the request log, since rollups
+carry no session" after their figures, Latency reads it in place of "Percentiles read from merged per-hour histograms",
+and Cache warming reads it ahead of "Cache warming figures are unavailable per session". The sums run over the first
+10,000 rows of the request log in the range. The bound counts probe rows under each position of Include probes, and
+while the toggle is off the sums of Traffic, Cache, Cost and Latency leave a probe row's request and tokens out. A
+session with more rows reads "Partial: the first 10,000 rows of the request log in the range" on a line under the bar.
+On a custom range the view walks the session's pages once, and each auto reload reads the rows that landed since its
+last answer, a request that finished late among them, and merges them into the rows that the view holds. A partial log
+keeps its newest 10,000 rows under that reload and drops its oldest as new ones land, and a whole log keeps each row.
+Under that filter the Cost split reads "Cost split is not available for a session view.", the Write cost vs read cost
+legend reads a dash for each cost, and Cache warming reads "Cache warming figures are not available for a session view."
+with "not in the request log" under its probe tiles, since a request row carries one cost total and no probe or
+kept-warm fact. Grouped by key, a deleted key's group reads `<id> (deleted, created <time>)`, its creation instant in
+the viewer's zone. The range, the grouping, every filter, the client groups, the probes switch and the sort with its
+direction live in the page's address. A link that carries `unit` sets the top bar's Unit switch to that position and
+leaves the address, so a shared link opens on its unit. The section bar under it shows one section at a time, Traffic,
+Burn, Latency, Cache, Cost, Cache warming or Accounts, and a range with nothing reads "No traffic in this range." What
+each figure means is on [Statistics](statistics.md).
 
 Traffic reads `{n} requests, {pct} errors` and draws Requests by outcome (OK, Rate limited, Failed, Incomplete, Client
 canceled, Exhausted and Rejected, where Rejected draws in the muted ink for the requests the router rejected itself),
