@@ -20,7 +20,7 @@ export const outputHover = (usage: Pick<Usage, 'output' | 'thinking'>): string |
 
 /** The figures behind the Tokens chart's kinds, a request's token counts or a dollar split by token kind: the plain
  *  output is the output less its thinking share. */
-export const countsOf = (usage: Pick<Usage, 'cacheRead' | 'cacheWrite1h' | 'cacheWrite5m' | 'input' | 'output' | 'thinking'>): Record<TokenSegment['key'], number> => ({
+const countsOf = (usage: Pick<Usage, 'cacheRead' | 'cacheWrite1h' | 'cacheWrite5m' | 'input' | 'output' | 'thinking'>): Record<TokenSegment['key'], number> => ({
   cacheRead: usage.cacheRead,
   cacheWrite1h: usage.cacheWrite1h,
   cacheWrite5m: usage.cacheWrite5m,

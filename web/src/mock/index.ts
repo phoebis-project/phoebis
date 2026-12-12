@@ -292,18 +292,18 @@ const switchSet = (key: string): boolean => {
  * Set to stand in for a fresh installation: every registry list and every ledger read answers nothing, while the
  * seeded store stays in memory for the next read without the switch.
  */
-export const EMPTY_STORE_KEY = 'phoebis.mockEmpty';
-export const emptyStore = (): boolean => switchSet(EMPTY_STORE_KEY);
+const EMPTY_STORE_KEY = 'phoebis.mockEmpty';
+const emptyStore = (): boolean => switchSet(EMPTY_STORE_KEY);
 
 /**
  * Set to stand in for a ledger writer holding a batch past the replay route's bound: a replay answers the route's `503`
  * and lands nothing.
  */
-export const HELD_WRITER_KEY = 'phoebis.mockHeldWriter';
+const HELD_WRITER_KEY = 'phoebis.mockHeldWriter';
 const heldWriter = (): boolean => switchSet(HELD_WRITER_KEY);
 
 /** Set to stand in for a sessions read the store refuses: the list answers a `503` and draws nothing. */
-export const SESSIONS_FAIL_KEY = 'phoebis.mockSessionsFail';
+const SESSIONS_FAIL_KEY = 'phoebis.mockSessionsFail';
 const sessionsFail = (): boolean => switchSet(SESSIONS_FAIL_KEY);
 
 /**
@@ -311,7 +311,7 @@ const sessionsFail = (): boolean => switchSet(SESSIONS_FAIL_KEY);
  * with an `ApiError` of status 0, since the settings route answers no error of its own, and each figure from the
  * settings blanks.
  */
-export const SETTINGS_FAIL_KEY = 'phoebis.mockSettingsFail';
+const SETTINGS_FAIL_KEY = 'phoebis.mockSettingsFail';
 const settingsFail = (): boolean => switchSet(SETTINGS_FAIL_KEY);
 
 /**
@@ -319,7 +319,7 @@ const settingsFail = (): boolean => switchSet(SETTINGS_FAIL_KEY);
  * answer's header names it to the transport's `call`, which the mock never goes through, so the shell draws its reload
  * banner.
  */
-export const BUILD_MISMATCH_KEY = 'phoebis.mockBuildMismatch';
+const BUILD_MISMATCH_KEY = 'phoebis.mockBuildMismatch';
 const buildMismatch = (): boolean => switchSet(BUILD_MISMATCH_KEY);
 /** A build no bundle is made from. */
 const OTHER_BUILD = '0'.repeat(40);
@@ -328,7 +328,7 @@ const OTHER_BUILD = '0'.repeat(40);
  * Set to add one decision record to the routing log whose candidate holds three projected windows on readings 3 h 59
  * min old, so its candidates table needs more than its card's width.
  */
-export const WIDE_DECISION_KEY = 'phoebis.mockWideDecision';
+const WIDE_DECISION_KEY = 'phoebis.mockWideDecision';
 const wideDecision = (): boolean => switchSet(WIDE_DECISION_KEY);
 
 /**

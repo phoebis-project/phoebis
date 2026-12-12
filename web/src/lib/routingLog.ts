@@ -1130,7 +1130,7 @@ const tierWord = (tier: readonly number[], member: Pick<RecordCandidate, 'kind' 
 const laneChipsOf = ({ effort, speed, thinking }: { effort: string; speed: string; thinking: string }): Chip[] => [plain(speed, 'speed'), plain(thinking, 'thinking'), plain(effort === '-' ? 'none' : effort, 'effort')];
 
 /** A pin's lane is `model|speed|thinking|effort`. The model is the request's own, so the chips name the other three. */
-export function laneChips(lane: string): Chip[] {
+function laneChips(lane: string): Chip[] {
   const parts = lane.split('|');
   if (parts.length !== 4) return [plain(lane, 'lane')];
   const [, speed, thinking, effort] = parts;
@@ -1277,7 +1277,7 @@ export function factChips(f: WalkFact, record: DecisionRecord, now: number): Chi
   return [plain(value, keyWord(f.key))];
 }
 
-export const RUNG_OF: Record<string, 'content' | 'static' | 'with_main'> = { 'rung:content': 'content', 'rung:static': 'static', 'rung:with_main': 'with_main' };
+const RUNG_OF: Record<string, 'content' | 'static' | 'with_main'> = { 'rung:content': 'content', 'rung:static': 'static', 'rung:with_main': 'with_main' };
 
 /**
  * A rung line's entry: on a match the one the rung accepted on the member it took, on any other line the deepest entry

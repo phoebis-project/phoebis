@@ -33,7 +33,7 @@ import { WINDOW_KEYS, windowTag } from '@/lib/windows';
  * A row with `more` draws its compact chips or its full list as `expanded` reads, the control after them on their line.
  * The card holds the flag, so a card opened on another row starts folded.
  */
-export const keyValueRows = (rows: CardRow[], expanded = false, setExpanded?: (expanded: boolean) => void) =>
+const keyValueRows = (rows: CardRow[], expanded = false, setExpanded?: (expanded: boolean) => void) =>
   rows.map((r) => ({
     label: r.label,
     title: r.title,

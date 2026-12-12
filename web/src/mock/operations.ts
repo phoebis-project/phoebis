@@ -1490,7 +1490,7 @@ for (const s of SESSIONS) Object.assign(s, foldSessionSpend(REQUESTS, s, NOW));
  * alone its newest probe's model and none of the other three. The two instants and each entry's first request read the
  * refused rows too: the first request that is no probe and the newest of kind `inference`, null where none stands.
  */
-export function foldSessionSpend(rows: readonly RequestLog[], session: Pick<Session, 'keyGeneration' | 'keyId' | 'sessionId'>, now: number): Pick<Session, 'agentRequests' | 'day' | 'firstRequestAt' | 'lastInferenceAt' | 'spend' | 'userAgent'> {
+function foldSessionSpend(rows: readonly RequestLog[], session: Pick<Session, 'keyGeneration' | 'keyId' | 'sessionId'>, now: number): Pick<Session, 'agentRequests' | 'day' | 'firstRequestAt' | 'lastInferenceAt' | 'spend' | 'userAgent'> {
   const emptyPart = (): SessionSpendPart => ({ billedUsd: {}, billedUsdByAccount: {}, equivalent: 0, requests: 0, shares: {}, usd: 0 });
   // A plan-funded request adds its Pro-week figure, and one that priced none leaves the sum unknown. Any other funding
   // bills its dollars, a request that cost nothing filing none. It answers the dollars it filed as billed, `0` where it

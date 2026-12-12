@@ -96,7 +96,7 @@ const emptyFolded = (key: string, label = key): AnalyticsGroup => ({
  * ledger keys a user agent in its hourly rollups: the build of a client is in the token, and the comment after it
  * is free text.
  */
-export function foldUserAgent(raw: string): string {
+function foldUserAgent(raw: string): string {
   const token = raw.split(' ')[0];
   const parts = token.split('/');
   return parts.length === 2 && parts.every((part) => /^[A-Za-z0-9.:_-]+$/.test(part)) ? token.slice(0, 64) : 'other';

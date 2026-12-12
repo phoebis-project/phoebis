@@ -4070,7 +4070,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       client: (r) => r.client ?? '-',
       effort: (r) => s.lib.foldEffort(r.shape.effort),
       request_class: (r) => s.lib.foldRequestClass(r.requestClass),
-      user_agent: (r) => (r.userAgent === null ? '-' : s.lib.foldUserAgent(r.userAgent)),
+      user_agent: (r) => s.lib.agentTokenOf(r.userAgent),
     };
     for (const [groupBy, fold] of Object.entries(folds)) {
       const want = {};
