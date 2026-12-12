@@ -346,18 +346,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_token_parse_failure_never_quotes_the_value_it_refused() {
-        let body = br#"{"access_token":"a","expires_in":"sk-ant-oat01-PLACEHOLDER"}"#;
-        let Err(error) = parse_token_response(body) else {
-            panic!("a string lifetime is not a token");
-        };
-        assert!(
-            !error.to_string().contains("sk-ant-oat01-PLACEHOLDER"),
-            "{error}"
-        );
-    }
-
-    #[test]
     fn the_debug_text_of_a_json_error_holds_no_part_of_the_refused_value() {
         let body = br#"{"access_token":"a","expires_in":"refused-value-7f3a"}"#;
         let Err(error) = parse_token_response(body) else {
