@@ -2261,6 +2261,23 @@ async fn a_body_naming_no_field_writes_nothing_whatever_revision_it_sends() {
 }
 
 #[tokio::test]
+async fn a_body_naming_no_field_answers_the_account_while_the_registry_fails_to_load() {
+    let (app, _up, store, _router) = common::admin_parts().await;
+    let cookie = login(&app, "admin-secret").await;
+
+    store.debug_fail_next_load();
+    let empty = patch(
+        &app,
+        "/admin/accounts/business",
+        r#"{"expected_revision":0}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(empty.status(), 200);
+    assert_eq!(json(empty).await["id"], "business");
+}
+
+#[tokio::test]
 async fn a_subscription_end_edit_is_fenced_as_a_rename_is() {
     let (app, _up, store, _router) = common::admin_parts().await;
     let cookie = login(&app, "admin-secret").await;

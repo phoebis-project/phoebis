@@ -388,7 +388,7 @@ pub(crate) async fn patch(
         || secret.is_some()
         || input.enabled.is_some()
         || cancellation.is_some();
-    let reload = if edits {
+    if edits {
         if sent_token.is_some_and(|token| !row.answers_edit_token(token)) {
             return stale_edit(STALE_EDIT);
         }
@@ -424,17 +424,14 @@ pub(crate) async fn patch(
             })
             .await
         };
-        match written {
+        let reload = match written {
             Ok(reload) => reload,
             Err(StoreError::Stale) => return stale_edit(STALE_EDIT),
             Err(error) => return account_write_failure(error),
+        };
+        if let Err(refusal) = reload_or_refuse(reload).await {
+            return refusal;
         }
-    } else {
-        // This path writes nothing, so a client that leaves before the reload starts leaves no commit unpublished.
-        state.start_reload()
-    };
-    if let Err(refusal) = reload_or_refuse(reload).await {
-        return refusal;
     }
     account_answer(&state, id, StatusCode::OK).await
 }

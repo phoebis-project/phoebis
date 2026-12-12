@@ -17,6 +17,8 @@ the first release, 0.1.0.
   organization yet, and the next relayed answer that names one sets it"
   ([What the router sends on its own](relay.md#what-the-router-sends-on-its-own)), where the releases up to 0.3.1 told
   the operator to pair the account again.
+- A `PATCH /admin/accounts/{id}` whose body names no field answers 200 with the account and starts no reload of the
+  router, where the releases up to 0.3.1 answer 503 while the router is gone or the registry fails to load.
 
 ## 0.3.1
 
