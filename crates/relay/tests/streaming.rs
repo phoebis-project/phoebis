@@ -781,6 +781,50 @@ async fn an_upstream_that_reads_a_request_and_closes_is_not_retried() {
 }
 
 #[tokio::test]
+async fn a_rejection_drained_whole_hands_its_connection_back() {
+    // A 400 rather than a 429: a 429 cools the one account, and the second request would reach no upstream. The fake
+    // frames the body by its length, so the drain ends at its last byte with the connection fit to keep.
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Json {
+            status: 400,
+            headers: vec![],
+            body: br#"{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}"#
+                .to_vec(),
+        },
+    }])
+    .await;
+    up.set_rule_after(
+        1,
+        "/v1/messages",
+        Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: b"{}".to_vec(),
+        },
+    );
+    let app = common::relay_with(phoebis_store::AccountKind::Oauth, &up).await;
+    let first = app
+        .clone()
+        .oneshot(common::stream_request("phoebis-testkey"))
+        .await
+        .unwrap();
+    assert_eq!(first.status(), 400);
+    first.into_body().collect().await.unwrap();
+    let second = app
+        .oneshot(common::stream_request("phoebis-testkey"))
+        .await
+        .unwrap();
+    assert_eq!(second.status(), 200);
+    assert_eq!(
+        up.connections(),
+        1,
+        "the second request rode the connection the drain handed back"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_gzipped_401_is_decoded_before_it_is_classified() {
     // The rejection that asks for a refresh says so in JSON, so a compressed one used to read as unclassifiable
     // and reach the caller untouched.
