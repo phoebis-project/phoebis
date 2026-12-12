@@ -475,7 +475,7 @@ export function budgetsAt(pool: PoolSeed, accountId: string, at: number): Record
 }
 
 /** The member's budgets its spend reached at `at`: one test for the attempts and the decision card. */
-export const reachedBudgetsAt = (pool: PoolSeed, accountId: string, at: number): RecordBudget[] => budgetsAt(pool, accountId, at).filter((b) => b.spentUsd !== null && b.spentUsd >= b.budgetUsd);
+const reachedBudgetsAt = (pool: PoolSeed, accountId: string, at: number): RecordBudget[] => budgetsAt(pool, accountId, at).filter((b) => b.spentUsd !== null && b.spentUsd >= b.budgetUsd);
 
 /**
  * The story's timed account changes, which the account readers below answer on either side of and the routing log's
@@ -501,7 +501,7 @@ export const enabledAt = (a: Account, at: number): boolean => {
 };
 
 /** Whether the operator's side keeps the account out at `at`, its routing paused or its state one that cannot serve. */
-export const operatorHoldsAt = (a: Account, at: number): boolean => !enabledAt(a, at) || stateAt(a, at) !== 'ready';
+const operatorHoldsAt = (a: Account, at: number): boolean => !enabledAt(a, at) || stateAt(a, at) !== 'ready';
 
 /**
  * The usage credits a fast request draws: nightly's spend cap was raised at 11:30:12, and secondary's plan has
@@ -3225,7 +3225,7 @@ export interface CooldownRow {
 }
 
 /** The account's own cooldown rows, in the reason and window words the routing state carries. */
-export const seedCooldownRows = (a: Account): CooldownRow[] =>
+const seedCooldownRows = (a: Account): CooldownRow[] =>
   a.cooldowns.map((c) => ({ accountId: a.id, reason: c.reason.startsWith('rate_limit') ? 'rate_limit' : c.reason, scope: c.scope, setAt: Date.parse(c.setAt), until: Date.parse(c.until), window: c.scope === 'fast' ? 'fast' : c.windowId === '5h' ? 'five_hour' : c.scope.startsWith(MODEL_SCOPE_PREFIX) ? 'model_rejection' : (c.windowId ?? 'retry_after') }));
 
 /** Every row an attempt's answer set, with the model it answered and its request, which the row's event names. */
