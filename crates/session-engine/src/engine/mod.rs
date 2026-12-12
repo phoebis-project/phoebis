@@ -1289,19 +1289,7 @@ impl Engine {
             router.cooldowns(),
             router.probe_holds()
         );
-        let pins = pins
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(key, holder)| {
-                let PinKey {
-                    key_id,
-                    session_id,
-                    agent_id,
-                    model,
-                } = key;
-                ((key_id, session_id, agent_id, model), holder)
-            })
-            .collect();
+        let pins = pins.unwrap_or_default().into_iter().collect();
         let cooled = cooled
             .unwrap_or_default()
             .into_iter()

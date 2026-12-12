@@ -8231,12 +8231,7 @@ async fn probe_holds_list_a_pin_on_a_spent_week_where_a_sibling_holds_a_known_al
             .unwrap(),
     );
     let bound = handle.probe_holds().await.unwrap().spent_moves;
-    let main = (
-        "k".to_string(),
-        "s1".to_string(),
-        "main".to_string(),
-        "claude-sonnet-5".to_string(),
-    );
+    let main = PinKey::new("k", "s1", "main", "claude-sonnet-5");
     assert_eq!(
         (unknown, known, bound),
         (Vec::new(), vec![main], Vec::new()),

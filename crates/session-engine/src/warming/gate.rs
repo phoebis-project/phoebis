@@ -1,11 +1,11 @@
 //! The tick's reads of a retained recipe: the pool's policy, the ceilings and the gate against the router's state.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use phoebis_ledger::{funding_of, Speed};
 use phoebis_routing::{seconds_ms, Holder, RegistrySnapshot};
-use phoebis_store::{AccountState, CooldownScope, OveragePolicy, PoolRow};
+use phoebis_store::{AccountState, CooldownScope, OveragePolicy, PinKey, PoolRow};
 
 use crate::sessions::state::Agent;
 use crate::warming::agent::AgentWarming;
@@ -35,17 +35,16 @@ pub(crate) struct RouterView {
     /// there whatever `spent_moves` names.
     pub credits: BTreeSet<String>,
     pub overage: BTreeSet<String>,
-    /// `(key, session, agent, canonical model)` to the pinned account's id and the incarnation the pin was made on:
-    /// the holder a probe would actually run on, so a sibling's pin never overwrites an agent's own.
-    pub pins: BTreeMap<(String, String, String, String), Holder>,
+    /// The `PinKey` of each retained pin, under its canonical model, to the pinned account's id and the incarnation the
+    /// pin was made on: the holder a probe would actually run on, so a sibling's pin never overwrites an agent's own.
+    pub pins: HashMap<PinKey, Holder>,
     /// Each pool's keepalive policy, parsed once per tick rather than once per recipe.
     pub policies: HashMap<String, KeepalivePolicy>,
     pub snapshot: Arc<RegistrySnapshot>,
     /// The usage-based seats at their spend cap: the gate holds a probe pinned there.
     pub spent: BTreeSet<String>,
-    /// `(key, session, agent, canonical model)` of each standard pin that the router's spent rule would move to a
-    /// sibling, keyed like `pins`.
-    pub spent_moves: BTreeSet<(String, String, String, String)>,
+    /// The `PinKey` of each standard pin that the router's spent rule would move to a sibling, keyed like `pins`.
+    pub spent_moves: HashSet<PinKey>,
     /// `(account, window, reset)` of each plan window that reads spent, as the router's spent rule reads it: the gate
     /// holds a standard probe that is pinned there and whose model draws the window, while the window resets past the
     /// last instant up to which the agent is probed or names no reset. In a pool under `allow` it holds such a probe
@@ -175,7 +174,6 @@ pub(crate) fn gate(
     probes_until: Option<i64>,
     now: i64,
 ) -> Result<Holder, Reason> {
-    let key_id = agent.key_id.clone();
     // A probe keeps the session on the account it warmed only while the pin outlives the probe's due time:
     // the recipe's own TTL less the lead, so a five-minute recipe needs about four minutes of pin and a
     // one-hour one about fifty-four. The save-time floor of 300 s stays the one hard refusal.
@@ -196,11 +194,11 @@ pub(crate) fn gate(
             Reason::PinMoved
         });
     };
-    let pin_key = (
-        key_id,
-        session_id.to_string(),
-        agent.id.clone(),
-        warming.canonical_model.clone(),
+    let pin_key = PinKey::new(
+        &agent.key_id,
+        session_id,
+        &agent.id,
+        &warming.canonical_model,
     );
     // The probe replays the prompt on the holder that last answered the recipe. A pin that names another holder has
     // moved since, and a probe there would write the whole prompt cold, so the recipe waits for the next request that
@@ -378,11 +376,11 @@ mod tests {
             } else {
                 BTreeSet::new()
             },
-            pins: BTreeMap::new(),
+            pins: HashMap::new(),
             policies: pool_policies(&snapshot),
             snapshot,
             spent: BTreeSet::new(),
-            spent_moves: BTreeSet::new(),
+            spent_moves: HashSet::new(),
             spent_windows: Vec::new(),
         }
     }
@@ -543,13 +541,8 @@ revisions:
     /// `pool_view` with `main`'s pin on `account` under `incarnation`.
     fn pinned_on(account: &str, incarnation: u64) -> RouterView {
         RouterView {
-            pins: BTreeMap::from([(
-                (
-                    "k".to_string(),
-                    "s".to_string(),
-                    "main".to_string(),
-                    "claude-opus-5-5".to_string(),
-                ),
+            pins: HashMap::from([(
+                PinKey::new("k", "s", "main", "claude-opus-5-5"),
                 holder(account, incarnation),
             )]),
             ..pool_view(false)
@@ -745,7 +738,7 @@ revisions:
     ) {
         let end = 1_800_000;
         let unmoved = RouterView {
-            spent_moves: BTreeSet::new(),
+            spent_moves: HashSet::new(),
             ..spent_on(pool_view(false), "o", "seven_day", Some(end + 1))
         };
         assert_eq!(
@@ -760,7 +753,7 @@ revisions:
     ) {
         let end = 1_800_000;
         let unmoved = |view: RouterView| RouterView {
-            spent_moves: BTreeSet::new(),
+            spent_moves: HashSet::new(),
             ..spent_on(view, "o", "seven_day", Some(end + 1))
         };
         let blocked = RouterView {

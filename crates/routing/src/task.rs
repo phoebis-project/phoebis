@@ -1789,10 +1789,10 @@ pub struct ProbeHolds {
     pub overage: Vec<String>,
     /// The usage-based seats at their spend cap.
     pub spent: Vec<String>,
-    /// `(key, session, agent, canonical model)` of each standard pin that the spent rule would move at the task's
-    /// clock, in a pool under `allow` whose spent rule is on. A pin whose session holds account state is left out, and
-    /// so is each pin on an account that `credits` lists.
-    pub spent_moves: Vec<(String, String, String, String)>,
+    /// The `PinKey` of each standard pin that the spent rule would move at the task's clock, in a pool under `allow`
+    /// whose spent rule is on. A pin whose session holds account state is left out, and so is each pin on an account
+    /// that `credits` lists.
+    pub spent_moves: Vec<PinKey>,
     /// Each `(account, window)` that reads spent at the task's clock, as the spent rule reads it, with the window's
     /// reset, `None` where the reading names none.
     pub spent_windows: Vec<(String, String, Option<i64>)>,
@@ -4661,13 +4661,7 @@ impl Task {
                                 now,
                                 &projections,
                             ) {
-                                let (key, session, agent, model) = pin.key_parts();
-                                holds.spent_moves.push((
-                                    key.to_string(),
-                                    session.to_string(),
-                                    agent.to_string(),
-                                    model.to_string(),
-                                ));
+                                holds.spent_moves.push(pin.key());
                             }
                         }
                     }
