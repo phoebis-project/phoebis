@@ -44,6 +44,11 @@ the first release, 0.1.0.
 - While the Keys view's pool list is out, the key dialog's Inherit options of Server-side auto mode and Capture read
   `Inherit (waiting for the pool list)` and `Inherit from pool (waiting for the pool list)`, where they read `Inherit
   (on, the pool's setting)` and `Inherit from pool (off)` for any pool.
+- The Routing log view's reason of a healed mark reads `at or under` the line or the threshold it names, such as
+  `healed: the stretch read 24 min at or under the threshold 30 min`, where it read `under`. A mark the stretch made,
+  healed once the window's reset or the account's end came within the threshold, reads `healed: the reset or the
+  account's end came at or within the threshold 30 min`, where it read `healed: the reset came nearer than the threshold
+  30 min`.
 
 ## 0.3.1
 

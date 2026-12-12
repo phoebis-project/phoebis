@@ -1254,10 +1254,10 @@ test('a mark healed under the threshold says so', () => {
   });
   const reason = (row) => texts(d.detailPairs(row, NOW, [], PRO, NO_TIERS).find((p) => p.label === 'Reason').chips);
   // The detail's own threshold, 45 minutes here, since the pool's setting may have moved since the heal.
-  assert.deepEqual(reason(page.rows[0]), ['healed: the stretch read 24 min under the threshold 45 min']);
+  assert.deepEqual(reason(page.rows[0]), ['healed: the stretch read 24 min at or under the threshold 45 min']);
 });
 
-test("a mark healed by the reset's nearness names the reset", () => {
+test("a mark healed by the reset's nearness names the reset or the account's end", () => {
   const healed = (stretch) => ({
     type: 'event', account_id: 'studio', actor: null, agent_id: 'main', at: ms(14, 20),
     detail: { agent_id: 'main', marked_at: ms(14, 5), marked_on: 'studio', marked_window: 'five_hour', projection: null, reason: 'healed', stretch_ms: stretch, threshold_ms: 1_800_000 },
@@ -1266,11 +1266,11 @@ test("a mark healed by the reset's nearness names the reset", () => {
   const page = d.decodeRoutingLogPage({ counts: null, next_cursor: null, rows: [healed(1_800_000), healed(1_800_001)] });
   const reason = (row) => texts(d.detailPairs(row, NOW, [], PRO, NO_TIERS).find((p) => p.label === 'Reason').chips);
   // The router heals a stretch at its threshold as a stretch. One millisecond more heals only once the reset, or the
-  // account's end where it comes first, lies nearer than the threshold.
-  assert.deepEqual(page.rows.map(reason), [['healed: the stretch read 30 min under the threshold 30 min'], ['healed: the reset came nearer than the threshold 30 min']]);
+  // account's end where that comes first, comes at or within the threshold.
+  assert.deepEqual(page.rows.map(reason), [['healed: the stretch read 30 min at or under the threshold 30 min'], ["healed: the reset or the account's end came at or within the threshold 30 min"]]);
 });
 
-test('a mark healed by the projection names the line it read under: the wall, the ceiling with its figure, or neither on a stored event', () => {
+test('a mark healed by the projection names the line it read at or under: the wall, the ceiling with its figure, or neither on a stored event', () => {
   const healed = (projection, limit) => ({
     type: 'event', account_id: 'secondary', actor: null, agent_id: 'main', at: ms(14, 20),
     detail: { agent_id: 'main', marked_at: ms(13, 0), marked_on: 'secondary', marked_window: 'five_hour', projection, reason: 'healed', stretch_ms: null, threshold_ms: null, ...limit },
@@ -1278,7 +1278,7 @@ test('a mark healed by the projection names the line it read under: the wall, th
   });
   const page = d.decodeRoutingLogPage({ counts: null, next_cursor: null, rows: [healed(0.98, { limit: 1 }), healed(0.91, { limit: 0.95 }), healed(0.91, {})] });
   const reason = (row) => texts(d.detailPairs(row, NOW, [], PRO, NO_TIERS).find((p) => p.label === 'Reason').chips);
-  assert.deepEqual(page.rows.map(reason), [['healed: the 5h projection read 98% under the wall'], ['healed: the 5h projection read 91% under the ceiling 95%'], ['healed: the 5h projection read 91% under the ceiling']]);
+  assert.deepEqual(page.rows.map(reason), [['healed: the 5h projection read 98% at or under the wall'], ['healed: the 5h projection read 91% at or under the ceiling 95%'], ['healed: the 5h projection read 91% at or under the ceiling']]);
 });
 
 test("a shedding round's rates read share per hour of the window that fired: the cap with its target and the burn removed, and each pin's burn", () => {
@@ -1485,7 +1485,7 @@ test('the pin moved, shedding round, cleared mark and expired reservation detail
 
   const cleared = (more) => pairs('mark_cleared', { agent_id: 'main', marked_at: ms(13, 0), marked_on: 'primary', marked_window: 'five_hour', projection: null, ...more }, { keyId: 'desktop', model: 'claude-sonnet-5' });
   const healed = cleared({ projection: 0.91, reason: 'healed' });
-  assert.deepEqual([healed.Reason, healed.Marked, healed['Standing for']], [['healed: the 5h projection read 91% under the ceiling'], ['13:00', 'on primary'], ['1 h']]);
+  assert.deepEqual([healed.Reason, healed.Marked, healed['Standing for']], [['healed: the 5h projection read 91% at or under the ceiling'], ['13:00', 'on primary'], ['1 h']]);
   // A round that tested the wall records a ceiling of 1, the window's whole share.
   assert.deepEqual(round({ ceiling: 1, projection: 1.04 }).Trigger, ['5h projection 104% at 18:20 over the wall']);
   assert.deepEqual([cleared({ reason: 'moved' }).Reason, cleared({ reason: 'released' }).Reason], [['moved'], ['released']]);

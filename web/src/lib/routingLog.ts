@@ -2397,24 +2397,25 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
       const stretch = num(d.stretch_ms);
       const threshold = num(d.threshold_ms);
       const limit = num(d.limit);
-      // A stored event carries no limit and keeps the words it read.
-      const under = limit === null ? 'under the ceiling' : `under ${lineWords(limit)}`;
+      // A stored event carries no limit and keeps the line it read, the ceiling with no figure.
+      const under = limit === null ? 'at or under the ceiling' : `at or under ${lineWords(limit)}`;
       pin();
       // A mark heals when the account's projection on the window that fired reads at or under its line again, and
       // the record carries that projection and the line. A five-hour mark on a pool that slows its pins heals by its
       // stretch instead: when the stretch reads at or under the threshold, or once the window's reset, or the
-      // account's end where it comes first, lies no farther off than the threshold, with the stretch it read over the
+      // account's end where that comes first, comes at or within the threshold, with the stretch it read over the
       // threshold. With the stretch over the threshold and that instant farther off, it heals when the stretch test's
       // projection reads at or under the window's ceiling, and the record carries that projection and the ceiling as
       // its line. A heal on a window that no test reads any more carries no figure and keeps the reason's word. The
       // record carries no member for the kind of heal, so the words tell the stretch's two heals apart by the
-      // router's own test of the stretch against the threshold. The threshold is the detail's own, since the pool's
-      // setting may have moved since.
+      // router's own test of the stretch against the threshold. Nor does it carry one for which instant came within
+      // the threshold, so the horizon's words name the reset and the account's end both. The threshold is the
+      // detail's own, since the pool's setting may have moved since.
       const healed =
         stretch !== null && threshold !== null
           ? stretch > threshold
-            ? `healed: the reset came nearer than the threshold ${span(threshold)}`
-            : `healed: the stretch read ${span(stretch)} under the threshold ${span(threshold)}`
+            ? `healed: the reset or the account's end came at or within the threshold ${span(threshold)}`
+            : `healed: the stretch read ${span(stretch)} at or under the threshold ${span(threshold)}`
           : projection !== null
             ? `healed: the ${markedWindow === null ? 'window' : windowTagWord(markedWindow)} projection read ${fmtPct(projection)} ${under}`
             : null;
