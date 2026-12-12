@@ -9208,6 +9208,47 @@ fn a_request_sent_fast_lands_by_the_content_rung_on_an_account_whose_week_is_spe
 }
 
 #[test]
+fn a_standard_request_is_not_admitted_by_the_content_rung_to_an_account_whose_week_is_spent() {
+    // b ranks behind a, so only the content rung could land the request on b.
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 1)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    seed_affinity(
+        &st,
+        vec![affinity_row(
+            &s,
+            "claude-sonnet-5",
+            "m1",
+            AffinityChain::Message,
+            "b",
+            1_000,
+            300_000,
+            900,
+            "root",
+        )],
+    );
+    st.record_sample("b", sample(0.1, 1.0, 1_000), 0);
+    let req = placement_req(
+        request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
+        &["m1"],
+        &[],
+        false,
+    );
+    let d = decide(&mut st, &s, &req, &mut rng());
+    assert_eq!(picked(&d.result), "a");
+    assert_eq!(
+        candidate(&d.record, "b")
+            .prefix
+            .content
+            .as_ref()
+            .map(|e| e.refused_by),
+        Some(Some("not_admitted"))
+    );
+}
+
+#[test]
 fn a_tail_match_bypasses_the_cap_and_the_static_tier_does_not() {
     let s = snapshot(Pool {
         members: vec![("a", 0), ("b", 1)],
