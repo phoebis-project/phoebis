@@ -21,7 +21,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, requestById, resentInPlace, stateAt, sweepAfter } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, boundOf, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, requestById, resentInPlace, stateAt, sweepAfter } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -1990,10 +1990,9 @@ const CLEARED_BY_WAIT = new Set(['cooldown', 'credits', 'overage', 'spent']);
  * leaves attempt 1 with a leg dialed, and the story draws none.
  */
 function exhaustionStatus(spec: Spec, x: Omit<Exhaustion, 'status'>): number {
-  if (x.kind === 'untimed') return heldOut(spec) && spec.attempt === 1 ? 429 : 503;
-  if (x.kind === 'model_rejected') return 404;
+  if (x.kind === 'untimed' && heldOut(spec) && spec.attempt === 1) return 429;
   if (x.kind === 'pinned') return x.obstacle !== null && CLEARED_BY_WAIT.has(x.obstacle) ? 429 : 503;
-  return 429;
+  return EXHAUSTION_ANSWERS[x.kind].status;
 }
 
 /** The pin events the routing task emits after the decision, in its order. */
@@ -2115,7 +2114,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // The row's hold sums every wait, and a wait before the first attempt already has its one record, however many
     // accounts it named.
     const waitedOn = (r.held?.waitedOn ?? []).slice(waitsRecorded);
-    const bound = (pool?.retryInPlaceSeconds ?? 60) * 1_000;
+    const bound = boundOf(r);
     // One held record per re-selection the hold made, each carrying the in-flight facts a held row reads.
     waitedOn.forEach((accountId, i) => {
       specs.push({ ...base, accountId, at: onAt + i * bound, attempt, attempted, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + i });
@@ -3171,7 +3170,7 @@ function slowDownSpans(): EventSeed[] {
  * selection that found nothing left as exhausted whatever kind it answered, so a turn that ran its hold out after its
  * attempts reads exhausted under the outcome `rejected` or `failed` too.
  */
-const endCauseOf = (r: RequestLog) => (ranOutAfterAttempts(r) ? 'exhausted' : r.outcome === 'canceled' ? 'canceled' : r.outcome === 'exhausted' ? 'exhausted' : r.outcome === 'incomplete' || r.errorCode === 'stream_undecodable' ? 'transport_error' : 'refused');
+const endCauseOf = (r: RequestLog) => (ranOutAfterAttempts(r) || r.outcome === 'exhausted' ? 'exhausted' : r.outcome === 'canceled' ? 'canceled' : r.outcome === 'incomplete' || r.errorCode === 'stream_undecodable' ? 'transport_error' : 'refused');
 
 /**
  * The bookings a request's end released with no usage to replace them, one per request at its end. A later placement

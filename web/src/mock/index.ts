@@ -581,11 +581,11 @@ const matchesFeatureCall = (c: FeatureCall, q: FeatureCallQuery): boolean =>
 
 /** A window as the poll after a reset reads it: `by` taken off its use, and its lead and projection with it. A window
  *  with no share holds no use to take off, so it reads as it stood. */
-const lowered = (w: RateLimitWindow, by: number, at: number): RateLimitWindow => {
+const lowered = (w: RateLimitWindow, by: number): RateLimitWindow => {
   if (w.utilization === null) return w;
   const drop = Math.min(by, w.utilization);
   const less = (v: number | null) => (v === null ? null : round(v - drop, 3));
-  return { ...w, lead: less(w.lead), observedAt: iso(at), projection: less(w.projection), utilization: round(w.utilization - drop, 3) };
+  return { ...w, lead: less(w.lead), projection: less(w.projection), utilization: round(w.utilization - drop, 3) };
 };
 
 /**
@@ -593,9 +593,9 @@ const lowered = (w: RateLimitWindow, by: number, at: number): RateLimitWindow =>
  * empty, and where the grant gives the Fable week back without clearing the 7-day window, that window less the week's
  * share of it, as the one measured use read.
  */
-function readingsAfterReset(a: Account, clears: readonly string[], kind: string, at: number): Pick<Account, 'fableWindow' | 'windows'> {
+function readingsAfterReset(a: Account, clears: readonly string[], kind: string): Pick<Account, 'fableWindow' | 'windows'> {
   const share = kind === 'fable' && !clears.includes('7d') ? (a.limitResets?.fableWeekShare ?? null) : null;
-  const read = (w: RateLimitWindow) => (clears.includes(w.id) ? lowered(w, 1, at) : w.id === '7d' && share !== null ? lowered(w, share, at) : w);
+  const read = (w: RateLimitWindow) => (clears.includes(w.id) ? lowered(w, 1) : w.id === '7d' && share !== null ? lowered(w, share) : w);
   return { fableWindow: a.fableWindow && read(a.fableWindow), windows: a.windows.map(read) };
 }
 
@@ -1908,7 +1908,7 @@ export class MockApi implements Api {
     const wire = limitResetsWire(accountId, this.resetBlocks, at, incarnationOf(a));
     const limitResets = decodeLimitResets(wire);
     const claimed = limitResets?.grants.find((g) => g.id === grantId);
-    const readings = entry.answer.outcome === 'used' && claimed ? readingsAfterReset(a, claimed.clears, claimed.kind, at) : null;
+    const readings = entry.answer.outcome === 'used' && claimed ? readingsAfterReset(a, claimed.clears, claimed.kind) : null;
     if (readings !== null) for (const drop of dropsAfterReset(a, readings)) this.waitingDrops.push({ accountId: a.id, at: at + POLL_INTERVAL_MS, detail: drop });
     // The route polls the account behind a claim that the upstream did not refuse, and that poll reads the readings
     // after the reset, so a failed poll that stood before the use reads clean at it.

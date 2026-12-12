@@ -2806,6 +2806,10 @@ function seedDrawerBranches() {
   );
 }
 
+/** The ms that a hold in place waits on a request's pool before its bound runs out. The seeded holds, the run-out's
+ *  answer and the routing log's held records read this one bound, so their instants agree. */
+export const boundOf = (r: RequestLog) => (poolById.get(r.poolId ?? '')?.retryInPlaceSeconds ?? 60) * 1_000;
+
 /**
  * The hold a request waited through is its own fact, as the router writes it at completion: the one its serving
  * attempt followed, and on the newest exhausted desktop turn a hold that ran its pool's bound out with every
@@ -2815,7 +2819,6 @@ function seedDrawerBranches() {
  */
 function seedHolds() {
   for (const r of REQUESTS) if (!STORY_IDS.has(r.id)) r.held = [...r.attempts].reverse().find((a) => a.selection?.cohortHold)?.selection?.cohortHold ?? null;
-  const boundOf = (r: RequestLog) => (poolById.get(r.poolId ?? '')?.retryInPlaceSeconds ?? 60) * 1_000;
   // The attempts the draws made, before any a 429 added for the members it left untried.
   const drawnPart = (r: RequestLog) => r.attempts.slice(0, CHAIN_FROM.get(r.id) ?? r.attempts.length);
   // An attempt that never ran takes the failover that led to it along.
@@ -3302,7 +3305,7 @@ export const ranOutAfterAttempts = (r: RequestLog): boolean => {
 
 /** What the relay answers an exhaustion with behind a dialed leg, by kind: `exhaustion_code`, `exhaustion_status`
  *  and the outcome of `exhaustion_class` at an attempt past 0. */
-const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | 'outcome' | 'status'>> = {
+export const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | 'outcome'> & { status: number }> = {
   fast_credits: { errorCode: 'fast_credits_unavailable', outcome: 'failed', status: 429 },
   fast_lane: { errorCode: 'fast_lane_exhausted', outcome: 'failed', status: 429 },
   model_rejected: { errorCode: 'model_rejected', outcome: 'rejected', status: 404 },
@@ -3319,7 +3322,7 @@ function answerRunOut() {
   const r = REQUESTS.find(ranOutAfterAttempts);
   if (!r) return;
   const pool = poolById.get(r.poolId ?? '')!;
-  const at = attemptEnd(r.attempts[r.attempts.length - 1]) + pool.retryInPlaceSeconds * 1_000;
+  const at = attemptEnd(r.attempts[r.attempts.length - 1]) + boundOf(r);
   const fast = r.shape.requestedSpeed === 'fast';
   const { kind } = exhaustionOf(membersAt(pool, at).map(({ account }) => ({ obstacle: obstacleOf(account, pool, at, r.canonicalModel, fast, []) })));
   Object.assign(r, EXHAUSTION_ANSWERS[kind]);

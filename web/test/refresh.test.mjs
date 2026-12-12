@@ -11,7 +11,7 @@ for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'g
 globalThis.window = window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 after(() => window.close());
-const { act, api, ApiError, call, createElement: h, createRoot, fakeClock, installClock, SessionProvider, setHooks, useAsync, useRun, useSession, useToastQueue } = await import('./dist/ui.js');
+const { act, api, ApiError, call, createElement: h, createRoot, currentContext, fakeClock, installClock, SessionProvider, setHooks, useAsync, useRun, useSession, useToastQueue } = await import('./dist/ui.js');
 
 const ORIGIN = Date.UTC(2026, 8, 16, 14, 30);
 const at = (ms) => new Date(ORIGIN + ms).toISOString();
@@ -183,7 +183,13 @@ test('a loader that starts a second read behind its first finds that read aborte
     second.push(init.signal);
     return new Promise(() => {});
   };
-  const Reader = ({ n }) => { useAsync((signal) => call('GET', `/admin/keys?first=${n}`).then(() => fetch(`/admin/keys?second=${n}`, { signal })), [n]); return null; };
+  const Reader = ({ n }) => {
+    useAsync(() => {
+      const { signal } = currentContext();
+      return call('GET', `/admin/keys?first=${n}`).then(() => fetch(`/admin/keys?second=${n}`, { signal }));
+    }, [n]);
+    return null;
+  };
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   roots.push(root);
   act(() => root.render(h(Reader, { n: 1 })));

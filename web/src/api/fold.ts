@@ -444,6 +444,9 @@ export async function loadSessionRequests(load: (cursor: string | undefined, lan
   }
   const bounded = cursor !== null;
   if (held === undefined) return { landedThrough: first.landedThrough, partial: bounded, requests: fresh };
+  // The held rows stand in the log's order, so a reload that landed none hands them back as they are, and the page's
+  // folds keyed on them do not run again.
+  if (fresh.length === 0 && !bounded) return { landedThrough: first.landedThrough, partial: held.partial, requests: held.requests };
   const answered = new Set(fresh.map((r) => r.id));
   const merged = [...fresh, ...held.requests.filter((r) => !answered.has(r.id))].sort(compareRequests);
   let kept = merged.length;

@@ -83,7 +83,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // The route is named because a page draws several lists, and the operator has to know which one is gone.
       onFailure: ({ message, path, status }) => push(`${path} failed: ${message ?? (status === 0 ? 'the router did not answer' : `the router answered ${status}`)}`, 'failure', path),
       // The server's own wording: the origin check is what answers this status, and its message names the cause.
-      onForbidden: (message) => push(message, 'failure', null),
+      onForbidden: notifyFailure,
       onRecovered: dismiss,
       // The queue belongs to the session that ended, so the next login starts with none of its toasts.
       onUnauthorized: () => {
@@ -93,7 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
     });
     probeSession();
-  }, [dismiss, probeSession, push]);
+  }, [dismiss, notifyFailure, probeSession, push]);
 
   const logout = useCallback(async () => {
     try {

@@ -226,10 +226,11 @@ export function armPoll(periodMs: number, read: (returned: boolean) => void, idl
 const NO_RUN = AbortSignal.abort();
 
 /**
- * `load` takes the signal of the run that started it, which aborts once new deps or an unmount replace the run, so a
- * read that the loader starts behind an await ends with the run.
+ * The reads that `load` starts take the signal of its run, which aborts once new deps or an unmount replace the run. A
+ * loader that reads behind an await captures `currentContext()` ahead of it and re-opens it with `within`, so that read
+ * ends with the run too.
  */
-export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: readonly unknown[] = [], options: AsyncOptions = {}): Loaded<T> {
+export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [], options: AsyncOptions = {}): Loaded<T> {
   const { paused = false, refreshMs } = options;
   const [data, setData] = useState<T | null>(null);
   const [loadedFor, setLoadedFor] = useState<readonly unknown[] | null>(null);
@@ -299,7 +300,7 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: rea
     run.current = controller.signal;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a read for new deps starts here, and the page draws its loading state until it lands
     setLoading(true);
-    const read = counted(inFlight, abortable(controller.signal, () => latest.current.load(controller.signal)));
+    const read = counted(inFlight, abortable(controller.signal, () => latest.current.load()));
     settle(read, () => !controller.signal.aborted, held);
     // Chained behind settle's arms, so a reload settles once its read's answer or failure stands in the hook's state.
     const release = () => {
@@ -324,7 +325,7 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: rea
     const refresh = () => {
       const loadRun = run.current;
       const { deps: answered, load } = latest.current;
-      const read = () => abortable(loadRun, () => load(loadRun));
+      const read = () => abortable(loadRun, () => load());
       // A refresh starts only while no read is out, and a load for new deps ends the run a refresh still out belongs
       // to, so no refresh outruns a load.
       settle(counted(inFlight, readQuiet(streak.current, read)), () => armed.alive && !loadRun.aborted, answered);
