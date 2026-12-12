@@ -15,10 +15,10 @@ as `landed_through`, at most the read's `to` where it names one, unless the read
 The Requests view's auto reload polls a preset range by that stamp with no `to`, so the route reads to its own clock.
 The relay waits for the ledger's queue when it must, so a row is never lost to a busy moment. A request whose client
 leaves before the head or while its answer streams lands as a canceled request with the code `client_gone`, keeping the
-attempts it reached. A request that the relay refused, or whose rejection it forwarded, keeps the status, the outcome
-and the error code of that answer where its client leaves while the completion waits for the ledger's queue. A request
-the router's own shutdown ends past its drain window, after the head or before one, lands the same way under the code
-`router_shutdown`. The analytics count a client's cancel among the requests and apart from the failures and the error
+attempts it reached. A request the router's own shutdown ends past its drain window, after the head or before one, lands
+the same way under the code `router_shutdown`. A request that the relay refused, or whose rejection it forwarded, keeps
+the status, the outcome and the error code of that answer where its client leaves while the completion waits for the
+ledger's queue. The analytics count a client's cancel among the requests and apart from the failures and the error
 codes, while a cancel under `router_shutdown` or `account_canceled` and a probe's cancel stay failures. Captured bodies
 are the one best-effort part, since a stream may outrun its recorder, and a capture whose chunks were lost is stored as
 truncated with a `ledger_gap` event naming the request. Once a request finishes, it is folded into the hour's rollup in
