@@ -4823,7 +4823,8 @@ fn fit_read(
             every_fits = false;
         }
     }
-    // The loop walks the set's windows alone, so the verdict and the runways never read a window outside it.
+    // Each held window that the loop left with no word gets one, `spent` where its reading is spent and else `fits`, so
+    // the answer words each window that `held` names.
     if words {
         for window in held() {
             read.words
