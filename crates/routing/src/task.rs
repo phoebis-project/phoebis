@@ -4899,7 +4899,8 @@ impl Task {
                 let (changed, held) = self.state.record_cooldown(row.clone());
                 // The event, the move's cause and the write name the row the state holds behind the merge: a repeat
                 // under a shorter deadline keeps the standing deadline, reason and window. The writer's backlog keeps
-                // one write per row, so the incoming row would replace the merged one before the store's merge sees it.
+                // one write per row and the store writes the row it is handed whole, so the incoming row would replace
+                // the merged one.
                 let held = held.clone();
                 let cause = MoveCause::Cooldown {
                     scope: row.scope.to_string(),

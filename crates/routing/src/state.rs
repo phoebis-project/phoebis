@@ -2406,11 +2406,11 @@ impl RoutingState {
             .map_or(0, |slot| slot % cohort.len())
     }
 
-    /// The later deadline always wins, as in the store, and `set_at` advances on its own whenever the
-    /// incoming rejection is the newer one. The row keeps the higher of the two spend shares while it stands, since a
-    /// spend does not fall inside its window. A row past its deadline takes the incoming share. True when the
-    /// deadline, `set_at` or the share moved, which is what puts the row on the writer. The row beside the flag is the
-    /// one the map holds after the merge.
+    /// The state merges the incoming row into the one it holds, and the store writes the merged row whole. The later
+    /// deadline always wins, and `set_at` advances on its own whenever the incoming rejection is the newer one. The row
+    /// keeps the higher of the two spend shares while it stands, since a spend does not fall inside its window. A row
+    /// past its deadline takes the incoming share. True when the deadline, `set_at` or the share moved, which is what
+    /// puts the row on the writer. The row beside the flag is the one the map holds after the merge.
     pub fn record_cooldown(&mut self, mut row: CooldownRow) -> (bool, &CooldownRow) {
         row.scope = self.canonical_scope(&row.scope);
         let key = (row.account_id.clone(), row.scope.clone());
