@@ -19,9 +19,9 @@ the first release, 0.1.0.
   the operator to pair the account again.
 - A `PATCH /admin/accounts/{id}` whose body names no field answers 200 with the account and starts no reload of the
   router, where the releases up to 0.3.1 answer 503 while the router is gone or the registry fails to load.
-  `POST /admin/keys/{id}/rotate` reads the key right behind the rotation's write and ahead of the router's reload, where
-  the releases up to 0.3.1 read it behind the reload and answer `404 key not found` when a delete of the key lands
-  during that reload.
+  `POST /admin/keys/{id}/rotate` reads the key right behind the rotation's write and ahead of its wait for the router's
+  reload, where the releases up to 0.3.1 read it behind that wait and answer `404 key not found` when a delete of the
+  key lands during the reload.
 - A request that the relay refused, or whose rejection it forwarded, and whose client leaves while the ledger is behind
   is recorded with the status, the outcome and the error code of that answer ([The ledger](statistics.md#the-ledger)),
   where the releases up to 0.3.1 recorded it as `canceled`.
