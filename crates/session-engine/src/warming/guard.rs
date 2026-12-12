@@ -26,8 +26,7 @@ pub(crate) fn class_guard(class: &str) -> Guard {
 }
 
 /// The hijack guard: a class names the turn directly. Without one, the request's own chain against the armed
-/// recipe's two hashes decides, the same fallback the routing crate's `warmth_of` applies when a request
-/// carries no chain at all. `recipe` is the armed recipe's `(static_hash, tail_hash)`, `None` for a first
+/// recipe's two hashes decides. `recipe` is the armed recipe's `(static_hash, tail_hash)`, `None` for a first
 /// observation with nothing to compare against.
 pub fn guard(
     request_class: Option<&str>,

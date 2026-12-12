@@ -462,7 +462,6 @@ pub enum WarmthCause {
     LaneChanged,
     ClassRefreshes,
     ClassAuxiliary,
-    Chainless,
     ContinuesPin,
     StaticRestart,
     Foreign,
@@ -477,7 +476,6 @@ impl WarmthCause {
             WarmthCause::LaneChanged => "lane_changed",
             WarmthCause::ClassRefreshes => "class_refreshes",
             WarmthCause::ClassAuxiliary => "class_auxiliary",
-            WarmthCause::Chainless => "chainless",
             WarmthCause::ContinuesPin => "continues_pin",
             WarmthCause::StaticRestart => "static_restart",
             WarmthCause::Foreign => "foreign",
@@ -491,11 +489,10 @@ impl WarmthCause {
 /// request whose boundaries contain the pin's tail or name an entry the pin's key and generation wrote on the pin's
 /// account and incarnation continues the conversation (so where one session holds several conversations, a
 /// continuation of any of them refreshes the pin), one that matches the static prefix without such a boundary
-/// restarted it, and one matching neither is foreign. A body without a chain refreshes, the fallback for a request
-/// that carries no fact. A keepalive probe replays the recipe's headers and body verbatim, the re-arming request's
-/// rather than its own, so it is judged by none of this: its renewal report stamps the refresh instead. A token count
-/// is judged by none of it either, since it creates no cache entry to be warm about. The cause beside the verdict
-/// names the branch that decided it.
+/// restarted it, and one matching neither is foreign. A keepalive probe replays the recipe's headers and body
+/// verbatim, the re-arming request's rather than its own, so it is judged by none of this: its renewal report stamps
+/// the refresh instead. A token count is judged by none of it either, since it creates no cache entry to be warm about.
+/// The cause beside the verdict names the branch that decided it.
 pub fn warmth_of(
     current: &PinRow,
     request: &SelectRequest,
@@ -526,9 +523,6 @@ pub fn warmth_of(
         } else {
             (Warmth::Untouched, WarmthCause::ClassAuxiliary)
         };
-    }
-    if request.static_hash().is_none() && request.boundaries.is_empty() {
-        return refreshed(WarmthCause::Chainless);
     }
     // The pin's tail stays an anchor beside the map: the affinity report lands when the previous answer ends,
     // and a quick continuation can select before it does.

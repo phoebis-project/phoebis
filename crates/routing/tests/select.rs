@@ -439,7 +439,7 @@ fn select_request(
         revision: s.revision,
         probe: None,
         count: false,
-        request_class: None,
+        request_class: Some("main".into()),
         context_compacted: false,
         boundaries: Arc::from([]),
         client: ClientClass::ClaudeCode,
@@ -12355,52 +12355,6 @@ fn a_compacted_request_reads_cold_and_its_pin_reads_warm_from_that_turn_on() {
 }
 
 #[test]
-fn a_body_without_a_chain_refreshes_on_every_request() {
-    let s = snapshot(Pool {
-        members: vec![("a", 0)],
-        ..Pool::default()
-    });
-    let mut st = RoutingState::from_load(RoutingLoad::default());
-    // A chained first request, so the pin holds hashes a chainless body could otherwise be judged against.
-    select(
-        &mut st,
-        &s,
-        &with_facts(
-            request(&s, Some("s1"), "claude-sonnet-5", true, &[], T),
-            None,
-            false,
-            Some("s0"),
-            &["m1"],
-        ),
-        &mut rng(),
-    );
-    for now in [T + 1_000, T + 2_000] {
-        let d = decide(
-            &mut st,
-            &s,
-            &request(&s, Some("s1"), "claude-sonnet-5", true, &[], now),
-            &mut rng(),
-        );
-        let pin = pinned(&st, "s1");
-        assert_eq!(
-            (
-                verdict(&d),
-                pin.last_refresh_at,
-                pin.static_hash.as_deref(),
-                pin.tail_hash.as_deref()
-            ),
-            (
-                (Warmth::Refresh.as_str(), WarmthCause::Chainless.as_str()),
-                now,
-                Some("s0"),
-                Some("m1")
-            ),
-            "a request that carries no fact refreshes the pin and keeps its hashes"
-        );
-    }
-}
-
-#[test]
 fn a_probe_never_colds_a_pin() {
     let s = snapshot(Pool {
         members: vec![("a", 0)],
@@ -12850,8 +12804,10 @@ fn a_fresh_placement_under_main_or_with_no_class_leaves_the_new_pins_flag_clear(
         "a main turn refreshes the pin it places"
     );
     let mut st = RoutingState::from_load(RoutingLoad::default());
-    let classless = request(&s, Some("s1"), "claude-sonnet-5", true, &[], T);
-    assert_eq!(classless.request_class, None);
+    let classless = SelectRequest {
+        request_class: None,
+        ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], T)
+    };
     select(&mut st, &s, &classless, &mut rng());
     pinned(&st, "s1");
     assert!(
@@ -13084,11 +13040,6 @@ fn a_request_that_continues_nothing_on_another_lane_leaves_the_sessions_pin_unto
     let map = st.affinity();
     let map = map.read().unwrap();
     assert_eq!(
-        warmth_of(&after, &at(T + 3_000, &fast_lane, None, &[]), &map).0,
-        Warmth::Cold,
-        "a chainless body on another lane still reads cold"
-    );
-    assert_eq!(
         warmth_of(
             &after,
             &at(T + 3_000, &fast_lane, Some("s0"), &["m1", "m2", "m3"]),
@@ -13096,7 +13047,7 @@ fn a_request_that_continues_nothing_on_another_lane_leaves_the_sessions_pin_unto
         )
         .0,
         Warmth::Cold,
-        "and so does a continuation"
+        "a continuation on another lane still reads cold"
     );
 }
 
@@ -13159,7 +13110,8 @@ fn warmth_of_names_the_branch_that_decided_each_verdict() {
         &mut rng(),
     );
     let pin = pinned(&st, "s1");
-    // The builder's request carries no chain. Every case below varies it by one fact.
+    // The builder's request names the class `main` and carries no chain. A chain case names no class, since a class
+    // decides the verdict ahead of the chains.
     let plain = || request(&s, Some("s1"), model, true, &[], T + 2_000);
     let chain = |static_hash: Option<&str>, boundaries: &[&str]| {
         with_facts(plain(), None, false, static_hash, boundaries)
@@ -13212,11 +13164,6 @@ fn warmth_of_names_the_branch_that_decided_each_verdict() {
                 ..plain()
             },
             (Warmth::Untouched, WarmthCause::ClassAuxiliary),
-        ),
-        (
-            "an empty chain",
-            plain(),
-            (Warmth::Refresh, WarmthCause::Chainless),
         ),
         (
             "a boundary on the pin's tail",
@@ -13493,7 +13440,10 @@ fn two_conversations_alternating_on_one_pin_each_refresh_it() {
         ],
     );
     let b_continues = placement_req(
-        request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
+        SelectRequest {
+            request_class: None,
+            ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
+        },
         &["b1", "b2"],
         &[],
         false,
@@ -13506,7 +13456,10 @@ fn two_conversations_alternating_on_one_pin_each_refresh_it() {
     );
 
     let a_continues = placement_req(
-        request(&s, Some("s1"), "claude-sonnet-5", true, &[], 3_000),
+        SelectRequest {
+            request_class: None,
+            ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 3_000)
+        },
         &["a1", "a2"],
         &[],
         false,
@@ -13542,7 +13495,10 @@ fn a_selection_over_a_long_conversation_allocates_as_often_over_twice_its_bounda
                 "s1",
             )],
         );
-        let mut req = request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000);
+        let mut req = SelectRequest {
+            request_class: None,
+            ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
+        };
         req.boundaries = (0..count)
             .map(|i| format!("m{i}"))
             .collect::<Vec<_>>()
@@ -13575,7 +13531,10 @@ fn a_map_entry_on_another_account_key_or_incarnation_does_not_refresh_the_pin() 
     // wrongly counted.
     let followup = |st: &mut RoutingState| {
         let req = placement_req(
-            request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
+            SelectRequest {
+                request_class: None,
+                ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
+            },
             &["m1"],
             &["s0"],
             false,
@@ -13700,7 +13659,10 @@ fn a_continuation_refreshes_its_pin_and_places_by_content_at_the_previous_tails_
         ],
     );
     let continuation = placement_req(
-        request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
+        SelectRequest {
+            request_class: None,
+            ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
+        },
         &["b1", "b2", "b3", "b4"],
         &[],
         false,
@@ -13782,7 +13744,10 @@ fn a_fork_refreshes_its_pin_and_places_by_content_at_the_last_shared_boundary() 
         ],
     );
     let fork = placement_req(
-        request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
+        SelectRequest {
+            request_class: None,
+            ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
+        },
         &["b1", "b2", "b3", "x4"],
         &[],
         false,
@@ -13855,14 +13820,17 @@ fn the_same_static_prefix_with_fresh_messages_is_cold_on_its_pin_and_places_by_s
         ],
     );
     let restarted = placement_req(
-        request(
-            &by_strategy,
-            Some("s1"),
-            "claude-sonnet-5",
-            true,
-            &[],
-            2_000,
-        ),
+        SelectRequest {
+            request_class: None,
+            ..request(
+                &by_strategy,
+                Some("s1"),
+                "claude-sonnet-5",
+                true,
+                &[],
+                2_000,
+            )
+        },
         &["y1"],
         &["s1", "s2"],
         true,
@@ -14011,7 +13979,10 @@ fn a_tools_change_mid_session_refreshes_by_the_message_chain_and_an_entry_with_n
         ],
     );
     let changed = placement_req(
-        request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
+        SelectRequest {
+            request_class: None,
+            ..request(&s, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
+        },
         &["b1", "b2", "b3", "b4"],
         &["s3"],
         true,
@@ -14348,7 +14319,10 @@ fn a_marker_less_conversation_refreshes_its_pin_under_always_and_places_by_the_s
         ],
     );
     let continuation = placement_req(
-        request(&always, Some("s1"), "claude-sonnet-5", true, &[], 2_000),
+        SelectRequest {
+            request_class: None,
+            ..request(&always, Some("s1"), "claude-sonnet-5", true, &[], 2_000)
+        },
         &["b1", "b2", "b3", "b4"],
         &[],
         false,
@@ -18456,7 +18430,12 @@ fn a_renewal_records_five_no_move_lines_and_their_facts() {
     let pin = d.record.pin.as_ref().expect("the live pin's block");
     assert_eq!(
         (pin.found, pin.warmth, pin.warmth_cause, pin.idle_ms),
-        ("live", Some("refresh"), Some("chainless"), Some(1_000))
+        (
+            "live",
+            Some("refresh"),
+            Some("class_refreshes"),
+            Some(1_000)
+        )
     );
     assert_eq!(d.record.outcome.kind, "renewed");
     assert_eq!(
@@ -23328,6 +23307,7 @@ fn a_pin_released_off_a_paused_account_books_its_body_less_the_static_prefix_tha
     let turn = SelectRequest {
         body_tokens: 10_000,
         static_boundaries: Arc::from(["x".to_string()]),
+        request_class: None,
         ..placing(&s, "r-1", "s1", T)
     };
     let booked = |holder: &str| {
@@ -23370,6 +23350,7 @@ fn a_pin_left_behind_by_its_pool_books_its_body_less_the_static_prefix_that_the_
     let turn = SelectRequest {
         body_tokens: 10_000,
         static_boundaries: Arc::from(["x".to_string()]),
+        request_class: None,
         ..placing(&s, "r-1", "s1", T)
     };
     let booked = |holder: &str| {
@@ -36414,6 +36395,7 @@ fn rung_four_s_gate_reads_the_fit_without_the_session_s_own_row_on_the_account_i
     let req = SelectRequest {
         now: STANDING_AT,
         received_at: STANDING_AT,
+        request_class: None,
         ..static_req(&s, &["s1"])
     };
     let d = decide(&mut st, &s, &req, &mut rng());

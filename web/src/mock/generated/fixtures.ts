@@ -31895,7 +31895,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "skipped": 0,
           "warmth": {
             "verdict": "refresh",
-            "cause": "chainless"
+            "cause": "class_refreshes"
           },
           "hold": null,
           "exhaustion": null,
@@ -32121,7 +32121,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "skipped": 1,
           "warmth": {
             "verdict": "refresh",
-            "cause": "chainless"
+            "cause": "class_refreshes"
           },
           "hold": null,
           "exhaustion": null,
@@ -32182,7 +32182,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "skipped": 0,
           "warmth": {
             "verdict": "refresh",
-            "cause": "chainless"
+            "cause": "class_refreshes"
           },
           "hold": null,
           "exhaustion": null,
@@ -32344,7 +32344,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "skipped": 0,
           "warmth": {
             "verdict": "refresh",
-            "cause": "chainless"
+            "cause": "class_refreshes"
           },
           "hold": {
             "account_id": "direct",
@@ -32460,7 +32460,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "skipped": 0,
           "warmth": {
             "verdict": "refresh",
-            "cause": "chainless"
+            "cause": "class_refreshes"
           },
           "hold": {
             "account_id": "slowed-plan",
@@ -32518,7 +32518,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "skipped": 0,
           "warmth": {
             "verdict": "refresh",
-            "cause": "chainless"
+            "cause": "class_refreshes"
           },
           "hold": null,
           "exhaustion": null,
@@ -35121,7 +35121,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "skipped": 0,
           "warmth": {
             "verdict": "refresh",
-            "cause": "chainless"
+            "cause": "class_refreshes"
           },
           "hold": null,
           "exhaustion": null,

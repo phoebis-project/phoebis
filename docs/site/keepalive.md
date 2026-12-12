@@ -155,8 +155,7 @@ Without a class, the request's own two boundary-hash chains decide. A boundary t
 re-arms it, since the request continues the same conversation. The same static prefix, the tools array and the system
 blocks, on the same model, with no continuation restarts the recipe, replacing its cached body. A request matching
 neither the chain nor the prefix shows as `last_guard: foreign`, and its recipe is left alone the same way an auxiliary
-one is. A body carrying no chain at all re-arms on every request, the fallback the router's own warmth check applies for
-a client that sends none.
+one is. A body carrying no chain at all re-arms on every request.
 
 The kept-warm credit follows the same rule: only a request that re-armed the recipe or a completed compaction earns it,
 and it goes to the probe whose entry that request read, a probe that rewrote the entry included, the newest probe that

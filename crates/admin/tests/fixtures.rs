@@ -4235,6 +4235,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
                 now: at,
                 received_at: at,
                 lane: lane_key(dropped_model, "standard", "none", "-"),
+                request_class: Some("main".into()),
                 ..asked(&parts, key_generation, request_id, 1, Some("s-dropped"))
             })
             .await
@@ -4744,7 +4745,10 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .await;
     let answer = parts
         .router
-        .select(slowed_turn("r-slowed-2", slowed_at))
+        .select(phoebis_routing::SelectRequest {
+            request_class: Some("main".into()),
+            ..slowed_turn("r-slowed-2", slowed_at)
+        })
         .await
         .unwrap();
     drop(answer);
@@ -5608,7 +5612,10 @@ async fn routing_stories(
     mirror_caught_up(parts, baseline).await;
     let busy = parts
         .router
-        .select(asked(parts, key_generation, "r-renew", 1, Some("s-warm")))
+        .select(SelectRequest {
+            request_class: Some("main".into()),
+            ..asked(parts, key_generation, "r-renew", 1, Some("s-warm"))
+        })
         .await
         .unwrap();
     assert_eq!(account_of(&busy), "business");
@@ -5729,7 +5736,10 @@ async fn routing_stories(
     mirror_caught_up(parts, baseline).await;
     let paused_off = parts
         .router
-        .select(asked(parts, key_generation, "r-paused", 1, Some("s-held")))
+        .select(SelectRequest {
+            request_class: Some("main".into()),
+            ..asked(parts, key_generation, "r-paused", 1, Some("s-held"))
+        })
         .await
         .unwrap();
     assert!(
@@ -5790,7 +5800,10 @@ async fn routing_stories(
         .await;
     let moved = parts
         .router
-        .select(asked(parts, key_generation, "r-move", 1, Some("s-warm")))
+        .select(SelectRequest {
+            request_class: Some("main".into()),
+            ..asked(parts, key_generation, "r-move", 1, Some("s-warm"))
+        })
         .await
         .unwrap();
     assert_eq!(account_of(&moved), "direct");
@@ -5801,13 +5814,10 @@ async fn routing_stories(
     // read first among the rows of one instant.
     let rewrite = parts
         .router
-        .select(asked(
-            parts,
-            key_generation,
-            "r-head-wait",
-            1,
-            Some("s-warm"),
-        ))
+        .select(SelectRequest {
+            request_class: Some("main".into()),
+            ..asked(parts, key_generation, "r-head-wait", 1, Some("s-warm"))
+        })
         .await
         .unwrap();
     assert!(
@@ -5839,6 +5849,7 @@ async fn routing_stories(
             )
             .expect("the slowed pool allows the model"),
             lane: lane_key(SLOWED_MODEL, "standard", "none", "-"),
+            request_class: Some("main".into()),
             ..asked(parts, key_generation, request_id, 1, Some("s-slowed"))
         }
     };

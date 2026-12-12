@@ -167,7 +167,7 @@ fn request(
         revision: s.revision,
         probe: None,
         count: false,
-        request_class: None,
+        request_class: Some("main".into()),
         context_compacted: false,
         boundaries: Arc::from([]),
         client: ClientClass::ClaudeCode,
