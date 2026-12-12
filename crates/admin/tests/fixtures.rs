@@ -4042,6 +4042,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
             input_transformations: None,
         })
         .await;
+    // The mirror writes the Fable pin's row on its own task. Waiting for it keeps its id ahead of the registry row of
+    // the pool's POST below on every capture.
+    events_landed(&parts, "pin_created", "session_id", "s-reserved", 1).await;
     // The pool `slowed` with the slow-down on, a stretch of ten minutes and a hold of a minute, over its one member,
     // `slowed-plan`, so the pool fixtures carry the switch on and the account fixtures a slowed account. Its TTL of two
     // hours keeps the account's pin, placed a minute before the routing log's hour, through the capture, and its label
@@ -5584,6 +5587,10 @@ async fn routing_stories(
         }],
         bodies: None,
     });
+    // The mirror writes the two pins' rows on its own task. Waiting for both keeps their ids ahead of the registry row
+    // of the patch below on every capture.
+    events_landed(parts, "pin_created", "session_id", "s-warm", 1).await;
+    events_landed(parts, "pin_created", "session_id", "s-static", 1).await;
 
     // Renewed, then held: with a cap of one the renewal's slot stays taken while a fresh session asks for the same
     // account, and the placement after the wait takes it once freed.
@@ -5699,6 +5706,9 @@ async fn routing_stories(
         .unwrap();
     assert_eq!(account_of(&after_hold), "business");
     drop(after_hold);
+    // The session's first pin, since its held turn placed none, lands on the mirror's own task. Waiting for it keeps
+    // its id ahead of the registry row of the patch below on every capture.
+    events_landed(parts, "pin_created", "session_id", "s-held", 1).await;
     patched(r#"{"in_flight_cap":16}"#).await;
     mirror_caught_up(parts, baseline).await;
 
@@ -5718,6 +5728,9 @@ async fn routing_stories(
         paused_off.result
     );
     drop(paused_off);
+    // The move's row lands on the mirror's own task. Waiting for it keeps its id ahead of the registry row of the
+    // resume below on every capture.
+    events_landed(parts, "pin_migrated", "session_id", "s-held", 1).await;
     let response = post(app, "/admin/accounts/business/resume", "", Some(cookie)).await;
     assert_eq!(response.status(), 204, "the account is resumed");
     mirror_caught_up(parts, baseline).await;
