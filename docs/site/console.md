@@ -509,9 +509,10 @@ which the page reads from the settings once per visit whichever account opens, s
 settings answer and the read's error where they fail. A week the account's term ended inside counts as a reset with the
 badge "term ended", a clock-walk reset reads the last reading before it as the event carries it, and the card reads "No
 weekly reset recorded yet. The first shows once this account's week ends." before the first. The card reads its weeks
-once per account, again on the bar's Refresh, once a weekly window resets and once the account's term end moves (its
-cancellation flag, saved end or plan-ended flag), and a failed read draws its error with Try again, which reads the
-weeks and the settings again.
+once per account, again on the bar's Refresh, once a weekly window resets, once the account's term end moves (its
+cancellation flag, saved end or plan-ended flag) and, behind a limit reset that was used inside the card's span and
+cleared a weekly window, at each clean poll of the account until the answer holds the use's row, and a failed read draws
+its error with Try again, which reads the weeks and the settings again.
 
 "Meter drift" draws, beside it, one line per window kind the account's completed windows hold: the newest completed
 window's ratio of the upstream's rise over the router's priced share (a warning badge where the rise and the priced
