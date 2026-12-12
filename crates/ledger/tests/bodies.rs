@@ -360,10 +360,15 @@ async fn retention_purges_requests_events_and_samples_by_the_raw_window_and_roll
                 ..Default::default()
             },
         ],
-        None,
+        Some(&phoebis_ledger::ExtraUsageSampleRecord {
+            account_id: "a".into(),
+            bucket: 0,
+            source: phoebis_ledger::SampleSource::Poll,
+            ..Default::default()
+        }),
     )
     .unwrap();
-    // One second past the 90-day cutoff, so the row received at 0 and the sample at bucket 0 are older than the
+    // One second past the 90-day cutoff, so the row received at 0 and the samples at bucket 0 are older than the
     // window, and the day-89 row and the day-30 sample are not.
     let now = 90 * day + 1_000;
     let purged = run_retention(
@@ -380,6 +385,7 @@ async fn retention_purges_requests_events_and_samples_by_the_raw_window_and_roll
         Purged {
             attempts: 1,
             events: 1,
+            extra_usage_samples: 1,
             quota_samples: 1,
             requests: 1,
             ..Purged::default()
