@@ -1668,6 +1668,7 @@ export class MockApi implements Api {
   async rotateKey(id: string): Promise<CreatedApiKey> {
     const key = this.keys.find((k) => k.id === id);
     if (!key) return Promise.reject(new ApiError(404, 'key not found', null));
+    if (key.status === 'revoked') return Promise.reject(new ApiError(409, 'a revoked key cannot be rotated', null));
     const secret = `phoebis-${this.token(40)}`;
     const next: KeyRow = { ...key, prefix: secret.slice(0, 16), retiredSecretLastUsedAt: null, sessionsOnRetiredSecret: 2, ...restamp(key) };
     this.keys = this.keys.map((k) => (k.id === id ? next : k));

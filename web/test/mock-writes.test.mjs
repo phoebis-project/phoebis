@@ -1029,6 +1029,11 @@ test('an unknown id is refused with the route\'s own 404 text, which the console
   await assert.rejects(() => api.rotateKey('nothing'), refusedAs(404, 'key not found'));
 });
 
+test("the rotate of a revoked key is refused with the route's 409 and its words", async () => {
+  const api = await signedIn();
+  await assert.rejects(() => api.rotateKey('ci'), refusedAs(409, 'a revoked key cannot be rotated'));
+});
+
 test('every subscription row carries a usage block and no API-key row does', async () => {
   const api = await signedIn();
   for (let read = 0; read < 2; read += 1) {
