@@ -1,29 +1,28 @@
 #!/usr/bin/env bash
-# Each case pins a rule a real capture leans on, checked here without the client: the leaf a receiver presents
-# chains to the run's own CA and names the control hosts, the CA carries the key usage a strict verifier asks for,
-# mkcerts.sh refuses to start on a host without openssl, hello_lib.py's compare tells the two pinned hellos apart, finds
-# one equal to itself and names the one extension a changed copy of it differs in, and control_receiver.py answers the
-# control calls with the committed canned bodies, records each call, keeps serving after a client that drops its tunnel
-# before the handshake, and records a chunked request as an error. The resign example's --write mode leaves a body
-# stamped with the digits the signer computes over its own bytes. drive_login.py logs stub_client.py in by either
-# login method with the authorize URL's state and reads /status and /usage, and gives up with its screen saved when the
-# client stops answering or refuses the code. The stub's https calls reach the receiver alone, NO_PROXY or not, and the
-# stub refuses a proxy off loopback. capture-control.sh seeds each login's config directory past the client's
-# first-start screens, records the stub's login and refresh phases in both of its variants, with the refresh run
-# starting from the credentials the login wrote and its inference post reaching the inference receiver past the proxy,
-# moves on past a login the driver gives up on, stops in a phase whose control receiver cannot bind its port, stops
-# where its inference receiver cannot bind its own, ends non-zero at the stop of an inference receiver that bound
+# Each case pins a rule a real capture leans on, checked here without the client: the leaf a receiver presents chains to
+# the run's own CA and names the control hosts, the CA carries the key usage a strict verifier asks for, mkcerts.sh
+# refuses to start on a host without openssl, hello_lib.py's compare tells the two pinned hellos apart, finds one equal
+# to itself and names the one extension a changed copy of it differs in, and control_receiver.py answers the control
+# calls with the committed canned bodies, records each call, keeps serving after a client that drops its tunnel before
+# the handshake, and records a chunked request as an error. The resign example's --write mode leaves a body stamped with
+# the digits the signer computes over its own bytes. drive_login.py logs stub_client.py in by either login method with
+# the authorize URL's state and reads /status and /usage, with the client's key hints in either case, and gives up with
+# its screen saved when the client stops answering or refuses the code. The stub's https calls reach the receiver alone,
+# NO_PROXY or not, and the stub refuses a proxy off loopback. capture-control.sh seeds each login's config directory
+# past the client's first-start screens, records the stub's login and refresh phases in both of its variants, with the
+# refresh run starting from the credentials the login wrote and its inference post reaching the inference receiver past
+# the proxy, moves on past a login the driver gives up on, stops in a phase whose control receiver cannot bind its port,
+# stops where its inference receiver cannot bind its own, ends non-zero at the stop of an inference receiver that bound
 # nothing behind the start's read, removes the capture CA's keys where its exit trap reads a failed receiver, and
 # refuses a real token. capture-through-router.sh stops where its receiver cannot bind its port and hands the check a
 # relative baseline as the directory under the caller's own, and the self-test of rewrite_config.py passes. lib.sh's
-# runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's
-# environment, its start_receiver runs the receiver isolated, it refuses an output directory at or below the state root
-# ahead of any client, its namespace hides from the client a file that stood in the state root before the run, and it
-# refuses a state root that is a symlink. capture-through-router.sh removes the capture CA's keys by the end of a run
-# that reaches its last line, and where the rewrite refuses its configuration.
-# capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own stands. Each case runs
-# against the throwaway tree of the harness's own namespace, never the host's /tmp/cc-capture or ~/.claude, and reaches
-# no host off loopback.
+# runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's environment,
+# its start_receiver runs the receiver isolated, it refuses an output directory at or below the state root ahead of any
+# client, its namespace hides from the client a file that stood in the state root before the run, and it refuses a state
+# root that is a symlink. capture-through-router.sh removes the capture CA's keys by the end of a run that reaches its
+# last line, and where the rewrite refuses its configuration. capture-feature-hellos.sh stops ahead of its hosts file's
+# bind where no namespace of its own stands. Each case runs against the throwaway tree of the harness's own namespace,
+# never the host's /tmp/cc-capture or ~/.claude, and reaches no host off loopback.
 set -euo pipefail
 
 # The capture scripts keep the client's directories under the fixed /tmp/cc-capture, which on a developer's host holds
