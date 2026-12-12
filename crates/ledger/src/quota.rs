@@ -1031,24 +1031,22 @@ impl QuotaPoll {
     /// profile alone and counts as paused. For each usage-based account it sends the newest stored reset of the spend
     /// window as a head, so a restart reads that reset while it lies ahead, until a newer head names one.
     pub async fn sample_all(&self, bound: Duration) -> Sampled {
-        let registry: Vec<AccountRow> = self.store.accounts().unwrap_or_default();
-        let (paused, accounts): (Vec<AccountRow>, Vec<AccountRow>) = registry
-            .iter()
-            .filter(|a| polled(a.kind, a.state))
-            .cloned()
-            .partition(|a| Self::plan_paused(&self.store, &a.id));
-        // Each usage-based account, polled or not: the router forgets a head only for a holder that moved, so a seat
-        // paired again behind the start keeps its seed.
-        let seats: Vec<(AccountRow, i64)> = registry
-            .into_iter()
-            .filter_map(|account| {
-                let extras = self.store.account_extras_of(&account.id).ok().flatten()?;
-                extras
-                    .term
-                    .usage_based
-                    .then_some((account, extras.created_at))
-            })
-            .collect();
+        let registry = self.store.accounts_with_extras().unwrap_or_default();
+        let (mut paused, mut accounts, mut seats) = (Vec::new(), Vec::new(), Vec::new());
+        for (account, extras) in registry {
+            // Each usage-based account, polled or not: the router forgets a head only for a holder that moved, so a
+            // seat paired again behind the start keeps its seed.
+            if extras.term.usage_based {
+                seats.push((account.clone(), extras.created_at));
+            }
+            if polled(account.kind, account.state) {
+                if extras.term.plan_ended_at.is_some() {
+                    paused.push(account);
+                } else {
+                    accounts.push(account);
+                }
+            }
+        }
         // Sent ahead of the polls' spawn: the router folds a pending credits reading ahead of a pending head, so a poll
         // answer that met the seed in one drain would leave its share lapsing at the estimate.
         for (seat, created_at) in seats {
