@@ -14,7 +14,6 @@ use crate::sessions::state::SessionKey;
 use crate::warming::causes::SettlementOutcome;
 use crate::warming::config::ONE_HOUR_MS;
 use crate::warming::observation::{BookedCredit, RowAfterSave, Settlement, Skipped};
-use crate::warming::state::WarmingState;
 use crate::warming::usage::ProbeUsage;
 
 /// The routing crate's unit selector, so the keepalive and the shedding round never disagree on a pin's unit.
@@ -279,7 +278,7 @@ impl Engine {
     /// Sends the rows that wait for the ledger, in the order of their push. Each producer calls it behind its own push
     /// once the lock is released: a probe's landing, a landed save and the tick's lapse.
     pub(crate) fn flush(&self) {
-        let rows = self.lock().warming.take_ledger_rows();
+        let rows = std::mem::take(&mut self.lock().warming.ledger_rows);
         for row in rows {
             match row {
                 RowAfterSave::Settlement(settlement) => self.record_settlement(settlement),
@@ -287,13 +286,6 @@ impl Engine {
                 RowAfterSave::Credit(booked) => self.record_kept_warm(booked),
             }
         }
-    }
-}
-
-impl WarmingState {
-    /// The rows that wait for the ledger, for the flush to send once the lock is released.
-    pub(crate) fn take_ledger_rows(&mut self) -> Vec<RowAfterSave> {
-        std::mem::take(&mut self.ledger_rows)
     }
 }
 

@@ -2,7 +2,7 @@
 //! registry snapshot on request, folds the readings and the usage the relay and the poll report, and writes state
 //! through a single writer so the store sees every change in the order the loop made it.
 
-use std::collections::{btree_map, BTreeMap, HashMap, HashSet};
+use std::collections::{btree_map, BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -878,7 +878,7 @@ pub enum RenewalEnd {
 
 /// The three generations that an attempt ran under, which fence its reports against a later holder of the id, a later
 /// sign-in or a later credential.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Generations {
     pub incarnation: u64,
     pub lifecycle: u64,
@@ -1366,7 +1366,7 @@ enum Command {
     },
     PinsOf {
         keys: Vec<PinKey>,
-        reply: oneshot::Sender<Vec<(PinKey, Holder)>>,
+        reply: oneshot::Sender<HashMap<PinKey, Holder>>,
     },
     PinsStanding {
         reply: oneshot::Sender<Vec<PinStanding>>,
@@ -1782,17 +1782,17 @@ pub struct MoveRunway {
 #[derive(Clone, Debug, Default)]
 pub struct ProbeHolds {
     /// `(pool, account)` of each member whose spend rows refuse it at the task's clock.
-    pub budgets: Vec<(String, String)>,
+    pub budgets: BTreeSet<(String, String)>,
     /// The accounts whose usage credits block the fast lane.
-    pub credits: Vec<String>,
+    pub credits: BTreeSet<String>,
     /// The accounts whose overage evidence stands at the task's clock, under each overage policy of their pools.
-    pub overage: Vec<String>,
+    pub overage: BTreeSet<String>,
     /// The usage-based seats at their spend cap.
-    pub spent: Vec<String>,
+    pub spent: BTreeSet<String>,
     /// The `PinKey` of each standard pin that the spent rule would move at the task's clock, in a pool under `allow`
     /// whose spent rule is on. A pin whose session holds account state is left out, and so is each pin on an account
     /// that `credits` lists.
-    pub spent_moves: Vec<PinKey>,
+    pub spent_moves: HashSet<PinKey>,
     /// Each `(account, window)` that reads spent at the task's clock, as the spent rule reads it, with the window's
     /// reset, `None` where the reading names none.
     pub spent_windows: Vec<(String, String, Option<i64>)>,
@@ -2182,7 +2182,7 @@ impl RouterHandle {
     }
     /// The key and the holder of each pin that stands under `keys`, the key as the state holds it under the resolved
     /// model. A key with no pin answers no row.
-    pub async fn pins_of(&self, keys: Vec<PinKey>) -> Result<Vec<(PinKey, Holder)>, RouterGone> {
+    pub async fn pins_of(&self, keys: Vec<PinKey>) -> Result<HashMap<PinKey, Holder>, RouterGone> {
         self.ask(|reply| Command::PinsOf { keys, reply }).await
     }
     /// The pins with their standing, the one ask the sessions list makes.
@@ -2753,11 +2753,10 @@ impl Marks {
         let StateWrite::AccountState {
             account_id,
             state,
-            incarnation,
+            generations,
             cause,
             detail,
             marked_ordinal,
-            ..
         } = write
         else {
             return Marks::default();
@@ -2765,7 +2764,7 @@ impl Marks {
         let funding = (*state == AccountState::FundingRequired)
             .then(|| FundingWritten {
                 account_id: account_id.clone(),
-                incarnation: *incarnation,
+                incarnation: generations.incarnation,
                 // An unstamped mark, a superseded verdict's, names no entry: an account's ordinals start at 1, so
                 // no entry carries the ordinal 0 and `funding_written` credits nothing for it.
                 ordinal: marked_ordinal.unwrap_or(0),
@@ -2786,7 +2785,7 @@ impl Marks {
                 .then(|| MovedState {
                     account_id: account_id.clone(),
                     state: *state,
-                    incarnation: *incarnation,
+                    incarnation: generations.incarnation,
                     revision,
                     cause: *cause,
                     detail: detail.clone(),
@@ -3018,9 +3017,7 @@ fn apply_in(tx: &mut RoutingTx<'_>, batch: &[StateWrite]) -> Result<Marks, Store
             StateWrite::AccountState {
                 account_id,
                 state,
-                incarnation,
-                lifecycle_generation,
-                credential_generation,
+                generations,
                 cause,
                 detail,
                 ..
@@ -3029,9 +3026,9 @@ fn apply_in(tx: &mut RoutingTx<'_>, batch: &[StateWrite]) -> Result<Marks, Store
                     account_id,
                     *state,
                     *cause,
-                    *incarnation,
-                    *lifecycle_generation,
-                    *credential_generation,
+                    generations.incarnation,
+                    generations.lifecycle,
+                    generations.credential,
                     detail.as_deref(),
                 )?;
                 marks.absorb(Marks::of(write, answer));
@@ -4584,7 +4581,7 @@ impl Task {
                     if budget_reached(member, &spends, now).is_some() {
                         holds
                             .budgets
-                            .push((member.pool_id.clone(), member.account_id.clone()));
+                            .insert((member.pool_id.clone(), member.account_id.clone()));
                     }
                 }
                 holds.overage = self
@@ -4606,10 +4603,10 @@ impl Task {
                         .credits_blocked(&snapshot, &account.id, now)
                         .is_some();
                     if credits_blocked {
-                        holds.credits.push(account.id.clone());
+                        holds.credits.insert(account.id.clone());
                     }
                     if spend_spent(&self.state, &snapshot, &account.id, now).is_some() {
-                        holds.spent.push(account.id.clone());
+                        holds.spent.insert(account.id.clone());
                     }
                     // As the spent rule reads them: it reads no plan window of a usage-based seat, which can keep a
                     // reading from before its class while the rule serves its turns.
@@ -4660,7 +4657,7 @@ impl Task {
                                 now,
                                 &projections,
                             ) {
-                                holds.spent_moves.push(pin.key());
+                                holds.spent_moves.insert(pin.key());
                             }
                         }
                     }
@@ -5746,9 +5743,7 @@ impl Task {
                 self.write(vec![StateWrite::AccountState {
                     account_id,
                     state,
-                    incarnation: generations.incarnation,
-                    lifecycle_generation: generations.lifecycle,
-                    credential_generation: generations.credential,
+                    generations,
                     cause,
                     detail,
                     marked_ordinal,
@@ -6879,9 +6874,7 @@ enum DeferredKey {
     /// it never replaces one that would land.
     AccountState {
         account_id: String,
-        incarnation: u64,
-        lifecycle_generation: u64,
-        credential_generation: u64,
+        generations: Generations,
     },
     Affinity {
         model: String,
@@ -7015,16 +7008,12 @@ fn rows_of(write: StateWrite) -> Result<Vec<(DeferredKey, StateWrite)>, Box<Reke
     match write {
         StateWrite::AccountState {
             ref account_id,
-            incarnation,
-            lifecycle_generation,
-            credential_generation,
+            generations,
             ..
         } => one(
             DeferredKey::AccountState {
                 account_id: account_id.clone(),
-                incarnation,
-                lifecycle_generation,
-                credential_generation,
+                generations,
             },
             write,
         ),

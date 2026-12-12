@@ -396,12 +396,6 @@ impl Inner {
         snapshot
     }
 
-    /// The rows a landed save carried join `ledger_rows` in their order, which the flush drains once the lock is
-    /// released.
-    pub(crate) fn release_rows(&mut self, rows: Vec<RowAfterSave>) {
-        self.warming.ledger_rows.extend(rows);
-    }
-
     /// Retires what a landed save carried: an entry leaves only while its revision is the one saved, so a change
     /// since the snapshot keeps it dirty for the next flush. The body the save sealed or cleared is the registry's
     /// whatever moved since, while the mark asking for a seal leaves only with its row's entry, since a recipe set
@@ -887,14 +881,14 @@ impl Engine {
         if snapshot.batch.is_empty() {
             let mut inner = self.lock();
             inner.acknowledge(&snapshot);
-            inner.release_rows(rows);
+            inner.warming.ledger_rows.extend(rows);
             return;
         }
         match self.parts.store.save_engine_state(&snapshot.batch) {
             Ok(()) => {
                 let mut inner = self.lock();
                 inner.acknowledge(&snapshot);
-                inner.release_rows(rows);
+                inner.warming.ledger_rows.extend(rows);
                 if std::mem::take(&mut inner.persist_failing) {
                     tracing::info!("the session engine's state reaches the registry again");
                 }

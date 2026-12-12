@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -8088,10 +8088,10 @@ async fn probe_holds_names_a_seat_at_its_spend_cap_under_both_holds_and_a_blocke
         .await;
     let holds = handle.probe_holds().await.unwrap();
     assert_eq!(
-        holds.credits.into_iter().collect::<BTreeSet<_>>(),
+        holds.credits,
         BTreeSet::from(["a".to_string(), "b".to_string()])
     );
-    assert_eq!(holds.spent, ["a"]);
+    assert_eq!(holds.spent, BTreeSet::from(["a".to_string()]));
 }
 
 /// Overage evidence that names no reset stands for the router's own cooldown fallback past its observation, so the
@@ -8126,7 +8126,7 @@ async fn probe_holds_names_an_overage_with_no_reset_until_the_cooldown_fallback_
     now.store(90_999, Ordering::SeqCst);
     assert_eq!(
         handle.probe_holds().await.unwrap().overage,
-        ["a"],
+        BTreeSet::from(["a".to_string()]),
         "89,999 ms past the observation, inside the fallback of 90 s"
     );
     now.store(91_000, Ordering::SeqCst);
@@ -8234,7 +8234,7 @@ async fn probe_holds_list_a_pin_on_a_spent_week_where_a_sibling_holds_a_known_al
     let main = PinKey::new("k", "s1", "main", "claude-sonnet-5");
     assert_eq!(
         (unknown, known, bound),
-        (Vec::new(), vec![main], Vec::new()),
+        (HashSet::new(), HashSet::from([main]), HashSet::new()),
         "a sibling with no reading of the week has an unknown allowance, and the non-portable turn binds the pin"
     );
 }

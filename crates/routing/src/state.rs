@@ -24,7 +24,7 @@ use crate::select::{
     affinity_ttl_ms, lane_with_model, resolved, seconds_ms, Banded, SlowDownRead,
     RATE_LIMIT_REASON, RETRY_AFTER_WINDOW, SLOW_DOWN_WAIT_MS,
 };
-use crate::task::{account_reason, BurnRates, LastRequest};
+use crate::task::{account_reason, BurnRates, Generations, LastRequest};
 use crate::windows::{model_week, window_for, MODEL_WINDOWS};
 use crate::RegistrySnapshot;
 
@@ -402,9 +402,7 @@ pub enum StateWrite {
     AccountState {
         account_id: String,
         state: AccountState,
-        incarnation: u64,
-        lifecycle_generation: u64,
-        credential_generation: u64,
+        generations: Generations,
         cause: StateCause,
         detail: Option<String>,
         /// The ordinal of the funding retry the loop stamped for this mark, carried back on the writer's acknowledgment
@@ -1330,36 +1328,40 @@ pub fn return_to_plan_dwell_ms(pool: &PoolRow) -> i64 {
 #[derive(Default)]
 struct InFlightTable {
     next_id: u64,
-    accounts: Slots,
+    /// The slots taken per account: each slot's id with the instant it was taken.
+    accounts: HashMap<String, HashMap<u64, i64>>,
 }
 
-/// The slots taken per account: each slot's id with the instant it was taken.
-#[derive(Default)]
-struct Slots(HashMap<String, HashMap<u64, i64>>);
-
-impl Slots {
-    fn take(&mut self, owner: &str, id: u64, now: i64) {
-        self.0.entry(owner.to_string()).or_default().insert(id, now);
+impl InFlightTable {
+    /// Answers the id of the slot it takes.
+    fn take(&mut self, account_id: &str, now: i64) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.accounts
+            .entry(account_id.to_string())
+            .or_default()
+            .insert(id, now);
+        id
     }
 
-    fn count(&self, owner: &str) -> u32 {
-        self.0.get(owner).map(HashMap::len).unwrap_or(0) as u32
+    fn count(&self, account_id: &str) -> u32 {
+        self.accounts.get(account_id).map(HashMap::len).unwrap_or(0) as u32
     }
 
-    fn holds(&self, owner: &str, id: u64) -> bool {
-        self.0
-            .get(owner)
+    fn holds(&self, account_id: &str, id: u64) -> bool {
+        self.accounts
+            .get(account_id)
             .is_some_and(|slots| slots.contains_key(&id))
     }
 
-    /// Answers whether the slot was still taken. An owner leaves with its last slot.
-    fn release(&mut self, owner: &str, id: u64) -> bool {
-        let Some(slots) = self.0.get_mut(owner) else {
+    /// Answers whether the slot was still taken. An account leaves with its last slot.
+    fn release(&mut self, account_id: &str, id: u64) -> bool {
+        let Some(slots) = self.accounts.get_mut(account_id) else {
             return false;
         };
         let released = slots.remove(&id).is_some();
         if slots.is_empty() {
-            self.0.remove(owner);
+            self.accounts.remove(account_id);
         }
         released
     }
@@ -1367,12 +1369,12 @@ impl Slots {
     /// Drops the slots older than `IN_FLIGHT_RECLAIM_MS`, answering how many.
     fn reclaim(&mut self, now: i64) -> usize {
         let mut reclaimed = 0;
-        for slots in self.0.values_mut() {
+        for slots in self.accounts.values_mut() {
             let before = slots.len();
             slots.retain(|_, taken_at| now - *taken_at <= IN_FLIGHT_RECLAIM_MS);
             reclaimed += before - slots.len();
         }
-        self.0.retain(|_, slots| !slots.is_empty());
+        self.accounts.retain(|_, slots| !slots.is_empty());
         reclaimed
     }
 }
@@ -1399,10 +1401,7 @@ pub struct InFlight(Arc<InFlightShared>);
 
 impl InFlight {
     pub fn dispatched(&self, account_id: &str, now: i64) -> AccountTicket {
-        let mut table = self.0.table();
-        let id = table.next_id;
-        table.next_id += 1;
-        table.accounts.take(account_id, id, now);
+        let id = self.0.table().take(account_id, now);
         AccountTicket {
             shared: self.0.clone(),
             account_id: account_id.to_string(),
@@ -1411,18 +1410,18 @@ impl InFlight {
     }
 
     pub fn account(&self, account_id: &str) -> u32 {
-        self.0.table().accounts.count(account_id)
+        self.0.table().count(account_id)
     }
 
     /// Whether the ticket `id` still counts on `account_id`: false once its guard dropped or the hour's reclaim
     /// took it.
     pub fn holds(&self, account_id: &str, id: u64) -> bool {
-        self.0.table().accounts.holds(account_id, id)
+        self.0.table().holds(account_id, id)
     }
 
     /// Drops tickets older than `IN_FLIGHT_RECLAIM_MS` (one hour): a guard whose drop never landed.
     pub fn expire(&self, now: i64) -> usize {
-        let reclaimed = self.0.table().accounts.reclaim(now);
+        let reclaimed = self.0.table().reclaim(now);
         if reclaimed > 0 {
             self.0.freed.notify_waiters();
         }
@@ -1484,11 +1483,7 @@ impl AccountTicket {
 
 impl Drop for AccountTicket {
     fn drop(&mut self) {
-        let released = self
-            .shared
-            .table()
-            .accounts
-            .release(&self.account_id, self.id);
+        let released = self.shared.table().release(&self.account_id, self.id);
         if released {
             self.shared.freed.notify_waiters();
         }

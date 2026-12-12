@@ -1289,7 +1289,7 @@ impl Engine {
             router.cooldowns(),
             router.probe_holds()
         );
-        let pins = pins.unwrap_or_default().into_iter().collect();
+        let pins = pins.unwrap_or_default();
         let cooled = cooled
             .unwrap_or_default()
             .into_iter()
@@ -1298,16 +1298,16 @@ impl Engine {
             .collect();
         let holds = holds.unwrap_or_default();
         RouterView {
-            budgets: holds.budgets.into_iter().collect(),
+            budgets: holds.budgets,
             canonical,
             cooled,
-            credits: holds.credits.into_iter().collect(),
-            overage: holds.overage.into_iter().collect(),
+            credits: holds.credits,
+            overage: holds.overage,
             pins,
             policies: pool_policies(&snapshot),
             snapshot,
-            spent: holds.spent.into_iter().collect(),
-            spent_moves: holds.spent_moves.into_iter().collect(),
+            spent: holds.spent,
+            spent_moves: holds.spent_moves,
             spent_windows: holds.spent_windows,
         }
     }

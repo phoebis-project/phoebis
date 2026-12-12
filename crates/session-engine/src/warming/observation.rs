@@ -1201,12 +1201,12 @@ impl WarmingState {
                     if let Some(prior) = &observation.prior {
                         models.insert(prior.model.clone());
                     }
-                    pin_keys.push(PinKey {
-                        key_id: agent.key_id.clone(),
-                        session_id: key.1.clone(),
-                        agent_id: agent.id.clone(),
-                        model: warming.canonical_model.clone(),
-                    });
+                    pin_keys.push(PinKey::new(
+                        &agent.key_id,
+                        &key.1,
+                        &agent.id,
+                        &warming.canonical_model,
+                    ));
                 }
                 if let Some(compaction) = &warming.compaction {
                     models.insert(compaction.canonical_model.clone());

@@ -1188,7 +1188,7 @@ fn confirms_compaction(row: &PinRow, request: &SelectRequest) -> bool {
 pub(crate) fn zeroes_sums(row: Option<&PinRow>, request: &SelectRequest) -> bool {
     zeroes_on(
         request,
-        row.filter(|row| confirms_compaction(row, request))
+        row.filter(|row| row.compacted)
             .map(|row| row.last_input_tokens),
     )
 }
@@ -3707,7 +3707,7 @@ fn fresh_pin(
                 zeroes_sums(Some(row), request),
                 snapshot,
             ),
-            row.compacted && !confirms_compaction(row, request),
+            row.compacted && !reads_mark(request),
             row.last_input_tokens,
             row.bind.as_ref(),
         ),
