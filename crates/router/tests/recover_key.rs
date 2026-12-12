@@ -7,7 +7,7 @@
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
@@ -77,18 +77,57 @@ fn phoebis() -> Command {
     command
 }
 
+/// The cases run on threads of one process, and a child that one case starts holds a copy of each descriptor of the
+/// process until its exec closes it, the lock file of another case's store among them. Where that copy is the last
+/// one, the kernel lets go of the lock only when the child next runs, which can come after `spawn` returns, so a
+/// reopen of the registry in that window reads `Locked`. Each child start, each open of a registry and each drop of an
+/// opened store holds this guard. A store is then still open when a child closes its copy, and the store's own drop
+/// lets go of the lock.
+static STARTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+const STARTS_POISONED: &str = "no start, open or drop panics while it holds the guard";
+
+fn start(command: &mut Command) -> std::io::Result<Child> {
+    let _guard = STARTS.lock().expect(STARTS_POISONED);
+    command.spawn()
+}
+
+/// A store that `open` answered, which its drop closes behind `STARTS`.
+struct Opened(Option<Store>);
+
+impl std::ops::Deref for Opened {
+    type Target = Store;
+
+    fn deref(&self) -> &Store {
+        self.0.as_ref().expect("only the drop takes the store")
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        let _guard = STARTS.lock().expect(STARTS_POISONED);
+        drop(self.0.take());
+    }
+}
+
+fn open(registry: &Path, key: &StorageKey) -> Result<Opened, StoreError> {
+    let _guard = STARTS.lock().expect(STARTS_POISONED);
+    Store::open(registry, key, wall()).map(|store| Opened(Some(store)))
+}
+
 /// `phoebis recover-key <args> --config <config>` with `input` on its stdin.
 fn recover_key(config: &Path, args: &[&str], input: &[u8]) -> Output {
-    let mut child = phoebis()
-        .arg("recover-key")
-        .args(args)
-        .arg("--config")
-        .arg(config)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = start(
+        phoebis()
+            .arg("recover-key")
+            .args(args)
+            .arg("--config")
+            .arg(config)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .unwrap();
     let mut stdin = child.stdin.take().unwrap();
     // A run that refuses before its prompt never reads, so a closed pipe here is no failure of the test.
     let _ = stdin.write_all(input);
@@ -179,7 +218,7 @@ fn agent(agent_id: &str, body: Option<&[u8]>) -> KeepaliveAgentRow {
 /// one with a refresh resolved uncertain, an api_key account with its secret, and a saved session whose two agents
 /// hold one recipe body between them. Answers the accounts as seeded.
 fn seed(registry: &Path, key: &StorageKey) -> Vec<AccountRow> {
-    let store = Store::open(registry, key, wall()).unwrap();
+    let store = open(registry, key).unwrap();
     for (id, kind) in [
         ("claude-a", AccountKind::Oauth),
         ("claude-b", AccountKind::Oauth),
@@ -247,7 +286,7 @@ fn assert_untouched(registry: &Path, key: &StorageKey) {
         Store::read_canary(registry, key).unwrap(),
         CanaryRead::Matches
     );
-    let store = Store::open(registry, key, wall()).unwrap();
+    let store = open(registry, key).unwrap();
     assert!(store.credentials("claude-a").unwrap().is_some());
     assert!(store.api_key_secret("console").unwrap().is_some());
     let agents = store.load_engine_state().unwrap().warming_agents;
@@ -318,7 +357,7 @@ fn the_recovery_refuses_a_registry_another_process_holds_and_writes_no_key() {
     let config = config_file(dir.path());
     let old = key(OLD_KEY);
     seed(&registry(dir.path()), &old);
-    let held = Store::open(&registry(dir.path()), &old, wall()).unwrap();
+    let held = open(&registry(dir.path()), &old).unwrap();
     let out = recover_key(&config, &["--yes"], b"");
     drop(held);
     assert_eq!(out.status.code(), Some(1), "{}", printed(&out));
@@ -362,7 +401,7 @@ fn a_key_file_that_opens_the_rows_of_a_registry_without_a_canary_seals_one_witho
     );
     assert_no_key(&out, &[OLD_KEY]);
     assert_untouched(&registry(dir.path()), &old);
-    let store = Store::open(&registry(dir.path()), &old, wall()).unwrap();
+    let store = open(&registry(dir.path()), &old).unwrap();
     assert!(
         store.credentials("claude-b").unwrap().is_some(),
         "the second bundle is kept as well"
@@ -471,10 +510,10 @@ fn a_missing_key_file_is_generated_at_0600_and_the_recovery_discards_every_seale
         "the run sealed a canary under the new key"
     );
     assert!(matches!(
-        Store::open(&registry(dir.path()), &old, wall()),
+        open(&registry(dir.path()), &old),
         Err(StoreError::KeyMismatch { .. })
     ));
-    let store = Store::open(&registry(dir.path()), &new, wall()).unwrap();
+    let store = open(&registry(dir.path()), &new).unwrap();
     for id in ["claude-a", "claude-b"] {
         assert!(store.credentials(id).unwrap().is_none(), "{id}");
         let attempt = store.last_refresh_attempt(id, 1).unwrap().unwrap();
@@ -691,15 +730,16 @@ fn a_start_that_opened_the_lock_file_before_a_declined_run_exited_still_shuts_ou
     seed(&registry(dir.path()), &old);
     // A registry restored onto a new host comes without the lock file the service's own open leaves beside it.
     std::fs::remove_file(&lock).unwrap();
-    let mut child = phoebis()
-        .arg("recover-key")
-        .arg("--config")
-        .arg(&config)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = start(
+        phoebis()
+            .arg("recover-key")
+            .arg("--config")
+            .arg(&config)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .unwrap();
     let mut stdout = child.stdout.take().unwrap();
     let mut shown = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -734,10 +774,7 @@ fn a_start_that_opened_the_lock_file_before_a_declined_run_exited_still_shuts_ou
         "the first start takes the lock the run released"
     );
     assert!(
-        matches!(
-            Store::open(&registry(dir.path()), &old, wall()),
-            Err(StoreError::Locked)
-        ),
+        matches!(open(&registry(dir.path()), &old), Err(StoreError::Locked)),
         "a second start opens the file the first one holds and is refused"
     );
     assert!(lock.exists(), "{}", String::from_utf8_lossy(&shown));
@@ -945,7 +982,7 @@ fn a_registry_without_a_canary_whose_one_readable_row_follows_32_unreadable_ones
     let dir = tempfile::tempdir().unwrap();
     let config = config_file(dir.path());
     let old = key(OLD_KEY);
-    let store = Store::open(&registry(dir.path()), &old, wall()).unwrap();
+    let store = open(&registry(dir.path()), &old).unwrap();
     for index in 0..33 {
         let id = format!("claude-{index:02}");
         store
@@ -967,7 +1004,7 @@ fn a_registry_without_a_canary_whose_one_readable_row_follows_32_unreadable_ones
         .unwrap();
     assert!(
         matches!(
-            Store::open(&registry(dir.path()), &old, wall()),
+            open(&registry(dir.path()), &old),
             Err(StoreError::KeyMismatch { .. })
         ),
         "the bounded proof refuses the right key at the start"
@@ -986,7 +1023,7 @@ fn a_registry_without_a_canary_whose_one_readable_row_follows_32_unreadable_ones
         CanaryRead::Matches
     );
     assert!(
-        Store::open(&registry(dir.path()), &old, wall()).is_ok(),
+        open(&registry(dir.path()), &old).is_ok(),
         "the start the bounded proof refused passes through the canary"
     );
 }
@@ -996,7 +1033,7 @@ fn a_registry_whose_only_sealed_rows_are_recipe_bodies_is_judged_by_them() {
     let dir = tempfile::tempdir().unwrap();
     let config = config_file(dir.path());
     let old = key(OLD_KEY);
-    let store = Store::open(&registry(dir.path()), &old, wall()).unwrap();
+    let store = open(&registry(dir.path()), &old).unwrap();
     store
         .save_engine_state(&EngineBatch {
             sessions: vec![CompanionSessionRow {
@@ -1030,7 +1067,7 @@ fn a_registry_whose_only_sealed_rows_are_recipe_bodies_is_judged_by_them() {
         "a key the body does not open discards it: {}",
         printed(&out)
     );
-    let store = Store::open(&registry(dir.path()), &key(NEW_KEY), wall()).unwrap();
+    let store = open(&registry(dir.path()), &key(NEW_KEY)).unwrap();
     let agents = store.load_engine_state().unwrap().warming_agents;
     assert!(agents.iter().all(|agent| agent.body.is_none()));
 }
@@ -1101,17 +1138,17 @@ fn store_a_fact_set(store: &Store) -> SessionRowKey {
 fn a_registry_whose_only_sealed_row_is_a_stored_fact_set_refuses_a_second_key() {
     let dir = tempfile::tempdir().unwrap();
     let old = key(OLD_KEY);
-    store_a_fact_set(&Store::open(&registry(dir.path()), &old, wall()).unwrap());
+    store_a_fact_set(&open(&registry(dir.path()), &old).unwrap());
     drop_canary(&registry(dir.path()));
     assert!(
         matches!(
-            Store::open(&registry(dir.path()), &key(NEW_KEY), wall()),
+            open(&registry(dir.path()), &key(NEW_KEY)),
             Err(StoreError::KeyMismatch { .. })
         ),
         "a key the stored set does not open is refused rather than sealing a canary"
     );
     assert!(
-        Store::open(&registry(dir.path()), &old, wall()).is_ok(),
+        open(&registry(dir.path()), &old).is_ok(),
         "the key the set opens under passes"
     );
 }
@@ -1120,8 +1157,7 @@ fn a_registry_whose_only_sealed_row_is_a_stored_fact_set_refuses_a_second_key() 
 fn a_recovery_counts_a_stored_fact_set_and_leaves_no_row_of_it() {
     let dir = tempfile::tempdir().unwrap();
     let config = config_file(dir.path());
-    let session =
-        store_a_fact_set(&Store::open(&registry(dir.path()), &key(OLD_KEY), wall()).unwrap());
+    let session = store_a_fact_set(&open(&registry(dir.path()), &key(OLD_KEY)).unwrap());
     std::fs::write(key_file(dir.path()), NEW_KEY).unwrap();
     let out = recover_key(&config, &["--yes"], b"");
     assert_eq!(out.status.code(), Some(0), "{}", printed(&out));
@@ -1130,7 +1166,7 @@ fn a_recovery_counts_a_stored_fact_set_and_leaves_no_row_of_it() {
         "the summary counts the set: {}",
         printed(&out)
     );
-    let store = Store::open(&registry(dir.path()), &key(NEW_KEY), wall()).unwrap();
+    let store = open(&registry(dir.path()), &key(NEW_KEY)).unwrap();
     assert!(
         store.load_companion_facts(&[session]).unwrap().is_empty(),
         "no row that the new key cannot open stays"
