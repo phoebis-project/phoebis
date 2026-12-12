@@ -21,10 +21,10 @@ pub(crate) struct SessionSpend {
     /// The billed dollars by the account that served them: an object of account id to dollars, a zero entry left out,
     /// empty where no request billed. Its sum is the sum of `billed_usd`.
     pub billed_usd_by_account: BTreeMap<String, f64>,
-    /// The sum of the shares of the Pro 7-day window that the usage of each serving attempt and of each advisor turn
-    /// spends, whatever account tier served it. It can read above the sum of the requests' own `cost_equivalent` on
-    /// `GET /admin/requests`, which leaves an advisor's turn out. Null where a request priced nothing and 0 with no
-    /// plan-funded request.
+    /// The sum of the shares of the Pro 7-day window that the usage of each plan-funded serving attempt and of each
+    /// advisor turn it carries spends, whatever account tier served it. It can read above the sum of the requests' own
+    /// `cost_equivalent` on `GET /admin/requests`, which leaves an advisor's turn out. Null where a request priced
+    /// nothing and 0 with no plan-funded request.
     pub equivalent: Option<f64>,
     /// The shares of each account's own windows under the tier the serving attempt recorded, per account, keyed
     /// `five_hour`, `seven_day`, then `seven_day_<family>`, since a share names one account's plan. A shared window the
