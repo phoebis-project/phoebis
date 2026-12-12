@@ -3656,7 +3656,7 @@ expect('/accounts (lands on the first)', m.text(), ['operator@example.com', 'Ide
     // A monthly limit of 0 leaves the spend no share, so primary's line at 0 of 0 draws the absent meter, which
     // announces nothing.
     const { listAccounts } = api;
-    api.listAccounts = async () => (await listAccounts.call(api)).map((a) => (a.id === 'primary' ? { ...a, extraUsage: { ...a.extraUsage, monthlyLimitCredits: 0, usedCredits: 0 } } : a));
+    api.listAccounts = async () => (await listAccounts.call(api)).map((a) => (a.id === 'primary' ? { ...a, extraUsage: { ...a.extraUsage, credits: { limit: 0, used: 0 } } } : a));
     try {
       const page = await mount('/accounts/primary', { now: CLOCK_ORIGIN });
       const line = [...page.container.querySelectorAll('.detail .card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Usage')?.querySelector('.extra-usage');

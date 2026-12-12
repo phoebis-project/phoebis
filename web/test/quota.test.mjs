@@ -68,7 +68,7 @@ test('a plan word the table lacks reads as sent, a key every plain object carrie
 });
 
 test('the extra usage line reads in use, enabled, disabled or unreported', () => {
-  const extra = (enabled, inUse) => ({ disabledReason: null, enabled, inUse, monthlyLimitCredits: 2000, usedCredits: 612 });
+  const extra = (enabled, inUse) => ({ credits: { limit: 2000, used: 612 }, disabledReason: null, enabled, inUse });
   assert.equal(d.extraUsageState(extra(true, true)), 'in_use');
   assert.equal(d.extraUsageState(extra(true, false)), 'enabled');
   assert.equal(d.extraUsageState({ ...extra(false, false), disabledReason: 'Payment method declined' }), 'disabled');

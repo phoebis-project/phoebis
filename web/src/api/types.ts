@@ -51,9 +51,8 @@ export interface ExtraUsage {
   disabledReason: string | null;
   enabled: boolean;
   inUse: boolean;
-  /** The amounts are the newest polled row's, null while no polled row of the last day carries them. */
-  monthlyLimitCredits: number | null;
-  usedCredits: number | null;
+  /** The newest polled row's amounts, null while no polled row of the last day carries both. */
+  credits: { limit: number; used: number } | null;
 }
 
 /** A usage-based seat's one window: what it has spent of its monthly limit, in its currency at API rates. */

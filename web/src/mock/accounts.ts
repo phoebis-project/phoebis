@@ -197,7 +197,7 @@ const SEEDS = [
     // so it projects past its wall at the reset.
     windows: [win('5h', 0.62, 2 * HOUR + 14 * MINUTE, 40_000, 0.224), win('7d', 0.73, 3 * DAY + 5 * HOUR + 40 * MINUTE, 40_000, 0.006), win('seven_day_opus', 0.08, 3 * DAY + 5 * HOUR + 40 * MINUTE)],
     fableWindow: win('7d_fable', 0.12, 3 * DAY + 5 * HOUR + 40 * MINUTE),
-    extraUsage: { disabledReason: null, enabled: true, inUse: false, monthlyLimitCredits: 5000, usedCredits: 1234 },
+    extraUsage: { credits: { limit: 5000, used: 1234 }, disabledReason: null, enabled: true, inUse: false },
     fastLane: fastLane(1, 0.64, 12 * MINUTE),
     credential: {
       accessTokenExpiresAt: ahead(6 * HOUR + 22 * MINUTE),
@@ -288,7 +288,7 @@ const SEEDS = [
     // The 7-day Fable window reads under all's ceiling, near enough for the morning's Fable session to project it past.
     fableWindow: win('7d_fable', 0.66, 1 * DAY + 18 * HOUR + 12 * MINUTE),
     // No polled row of the day carried the amounts, so the reading the heads wrote names its state alone.
-    extraUsage: { disabledReason: null, enabled: true, inUse: true, monthlyLimitCredits: null, usedCredits: null },
+    extraUsage: { credits: null, disabledReason: null, enabled: true, inUse: true },
     fastLane: null,
     // In plan overage from the first head after its spend cap was raised at 11:30:12, which `requests.ts` dates once
     // the day's requests are drawn. The raise stands in until then.
@@ -412,7 +412,7 @@ const SEEDS = [
     windows: [win('5h', 0.18, -2 * DAY, 2 * DAY + 3 * HOUR, null), win('7d', 0.52, 2 * DAY, 2 * DAY + 3 * HOUR, null)],
     fableWindow: null,
     // Off since the provider stopped funding it, as the last clean poll read it.
-    extraUsage: { disabledReason: 'Payment method declined on 02 Sep. Overage paused by the provider', enabled: false, inUse: false, monthlyLimitCredits: 0, usedCredits: 0 },
+    extraUsage: { credits: { limit: 0, used: 0 }, disabledReason: 'Payment method declined on 02 Sep. Overage paused by the provider', enabled: false, inUse: false },
     fastLane: null,
     credential: {
       accessTokenExpiresAt: ago(2 * DAY + 2 * HOUR),
@@ -531,7 +531,7 @@ const SEEDS = [
       resetsAt: iso(SPEND_RESET_ESTIMATE),
       utilization: 0.41,
     },
-    extraUsage: { disabledReason: null, enabled: true, inUse: false, monthlyLimitCredits: 250_000, usedCredits: 102_500 },
+    extraUsage: { credits: { limit: 250_000, used: 102_500 }, disabledReason: null, enabled: true, inUse: false },
     overage: null,
     fastLane: null,
     credential: {
@@ -615,7 +615,7 @@ const SEEDS = [
       resetsAt: iso(SPEND_RESET_ESTIMATE),
       utilization: 1,
     },
-    extraUsage: { disabledReason: null, enabled: true, inUse: false, monthlyLimitCredits: 100_000, usedCredits: 100_000 },
+    extraUsage: { credits: { limit: 100_000, used: 100_000 }, disabledReason: null, enabled: true, inUse: false },
     overage: null,
     fastLane: null,
     credential: {

@@ -61,7 +61,7 @@ test('an account decodes with its windows, plan, pool, and models', () => {
   assert.deepEqual(a.pool, { poolId: 'main', priority: 0 });
   assert.equal(d.decodeAccount({ ...body, pool: null }).pool, null, 'an account in no pool answers a null pool');
   assert.equal(d.decodeAccount({ ...body, pool: undefined }).pool, null, 'a row without the member reads as in no pool');
-  assert.equal(a.extraUsage.monthlyLimitCredits, 5000);
+  assert.equal(a.extraUsage.credits.limit, 5000);
   assert.equal(a.requests.lifetime, fixture('account').requests.lifetime, 'the lifetime count reads as the route answers it');
   // The fixture seeds one live model-scoped cooldown so the key-models fixture has a row.
   assert.equal(a.status, 'cooldown');
@@ -148,9 +148,11 @@ test('a spend window decodes no limit, a reset a head named, and no amounts or s
 test('an extra usage reading a head wrote decodes its amounts null rather than zero', () => {
   const body = fixture('account');
   const headed = d.decodeAccount({ ...body, extra_usage: { ...body.extra_usage, in_use: true, monthly_limit: null, used_credits: null } }).extraUsage;
-  assert.deepEqual([headed.enabled, headed.inUse, headed.monthlyLimitCredits, headed.usedCredits], [true, true, null, null]);
+  assert.deepEqual([headed.enabled, headed.inUse, headed.credits], [true, true, null]);
   const polled = d.decodeAccount(body).extraUsage;
-  assert.deepEqual([polled.monthlyLimitCredits, polled.usedCredits], [body.extra_usage.monthly_limit, body.extra_usage.used_credits], 'a polled reading keeps its amounts');
+  assert.deepEqual(polled.credits, { limit: body.extra_usage.monthly_limit, used: body.extra_usage.used_credits }, 'a polled reading keeps its amounts');
+  const unlimited = d.decodeAccount({ ...body, extra_usage: { ...body.extra_usage, monthly_limit: null } }).extraUsage;
+  assert.equal(unlimited.credits, null, 'a used amount beside no limit reads no amounts rather than a limit of 0');
 });
 
 test('an account decodes the instant its plan ended, and null while a plan stands', () => {

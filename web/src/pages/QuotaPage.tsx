@@ -168,7 +168,7 @@ function ExtraUsageLine({ extra }: { extra: ExtraUsage | null }) {
       <span className={`chip ${state === 'in_use' ? 'chip--serious' : 'qcard__extra-quiet'}`}>
         <span className="chip__label">Extra usage</span>
         {/* A reading a head wrote carries no amounts, which would read as $0.00 / $0.00. */}
-        {extra && extra.enabled && extra.usedCredits !== null && extra.monthlyLimitCredits !== null && `${fmtCredits(extra.usedCredits)} / ${fmtCredits(extra.monthlyLimitCredits)}`}
+        {extra && extra.enabled && extra.credits !== null && `${fmtCredits(extra.credits.used)} / ${fmtCredits(extra.credits.limit)}`}
         {state === 'in_use' ? <span className="chip__flag">{EXTRA_USAGE_WORD.in_use}</span> : <span>{EXTRA_USAGE_WORD[state]}</span>}
       </span>
       {reason && <span className="qcard__extra-reason ellipsis">{reason}</span>}

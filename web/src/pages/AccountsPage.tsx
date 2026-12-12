@@ -688,13 +688,13 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
                       )}
                     </span>
                     {/* A reading a head wrote carries no amounts, which would read as $0.00 of $0.00. */}
-                    {extra.usedCredits !== null && extra.monthlyLimitCredits !== null && (
+                    {extra.credits !== null && (
                       <span className="num">
-                        {fmtCredits(extra.usedCredits)} of {fmtCredits(extra.monthlyLimitCredits)}
+                        {fmtCredits(extra.credits.used)} of {fmtCredits(extra.credits.limit)}
                       </span>
                     )}
                   </div>
-                  {extra.usedCredits !== null && extra.monthlyLimitCredits !== null && (extra.monthlyLimitCredits > 0 ? <Meter value={extra.usedCredits / extra.monthlyLimitCredits} tone="accent" label="Extra usage spend" /> : <MeterAbsent />)}
+                  {extra.credits !== null && (extra.credits.limit > 0 ? <Meter value={extra.credits.used / extra.credits.limit} tone="accent" label="Extra usage spend" /> : <MeterAbsent />)}
                 </>
               )}
               {extra.disabledReason && (

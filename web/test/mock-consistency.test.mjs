@@ -726,8 +726,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const filed = records.filter((r) => r.requestId !== unread).map((r) => r.candidates.find((c) => c.accountId === 'contract')).map((c) => [c?.tier[0], c?.windows.spend?.utilization, c?.windows.spend?.source]);
     assert.ok(filed.length > 0 && filed.every(([tier, utilization, source]) => tier === 2 && utilization === 0.41 && source === 'estimated'), `the records file the seat in the metered tier with its spend window: ${JSON.stringify(filed)}`);
     assert.ok(s.accounts.filter((a) => !['contract', 'zenith'].includes(a.id)).every((a) => !a.usageBased && a.spend === null), 'no other account reads the class');
-    const headed = s.accounts.filter((a) => a.extraUsage?.enabled && a.extraUsage.usedCredits === null);
-    assert.deepEqual(headed.map((a) => [a.id, a.extraUsage.monthlyLimitCredits, a.extraUsage.inUse]), [['nightly', null, true]], "the plan account whose newest reading a head wrote carries no amounts");
+    const headed = s.accounts.filter((a) => a.extraUsage?.enabled && a.extraUsage.credits === null);
+    assert.deepEqual(headed.map((a) => [a.id, a.extraUsage.inUse]), [['nightly', true]], "the plan account whose newest reading a head wrote carries no amounts");
   });
 
   test(`the story's fleet session is listed with its live pin, which the contract pool and its member count, at ${at}`, async () => {

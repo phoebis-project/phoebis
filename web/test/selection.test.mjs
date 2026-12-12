@@ -29,7 +29,7 @@ const account = (id, over = {}) => ({
   ...over,
 });
 const window7d = (resetsAt, utilization = 0.5) => [{ id: '7d', label: '7-day', observedAt: '2026-09-18T00:00:00.000Z', periodHours: 168, resetsAt, utilization }];
-const extraUsageOn = { disabledReason: null, enabled: true, inUse: true, monthlyLimitCredits: 100, usedCredits: 10 };
+const extraUsageOn = { credits: { limit: 100, used: 10 }, disabledReason: null, enabled: true, inUse: true };
 // The eligibility verdict, the Pace score, the fit and its runway ride on the member, because the router computes them
 // against its own live state. A case states them there rather than re-deriving them from the account.
 const member = (accountId, priority, eligible = 'eligible', paceScore = null) => ({ accountId, eligible, paceScore, priority, regimeFits: null });
