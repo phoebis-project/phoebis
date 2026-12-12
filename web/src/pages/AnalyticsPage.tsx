@@ -360,8 +360,9 @@ export function AnalyticsPage() {
   const series = useGatedRead(sessionId === null, () => api.getAnalyticsSeries(query), [query, sessionId, generation], reload);
   const breakdown = useGatedRead(sessionId === null, () => api.getAnalyticsBreakdown(query), [query, sessionId, generation], reload);
   const byModel = useGatedRead(tab === 'cache' && sessionId === null, () => api.getAnalyticsBreakdown({ ...query, groupBy: 'model' }), [query, sessionId, tab, generation], reload);
-  // The Cache warming tab counts probe rows whatever the toggle says, its by-pool table among its figures.
-  const byPool = useGatedRead(tab === 'cache-warming' && sessionId === null, () => api.getAnalyticsBreakdown({ ...query, groupBy: 'pool', includeProbes: true }), [query, sessionId, tab, generation], reload);
+  // The Cache warming tab counts probe rows whatever the toggle says, its by-pool table among its figures. Under a pool
+  // grouping with the toggle on the request is the page's own, so the table reads the page's breakdown.
+  const byPool = useOwnOrPage(tab === 'cache-warming' && sessionId === null, { ...query, groupBy: 'pool', includeProbes: true }, query, breakdown, (q) => api.getAnalyticsBreakdown(q), [query, sessionId, tab, generation], reload);
   // The log's last answer with the deps it answers, so an auto reload of the same deps reads from the first page until
   // a page meets a held row, and the later pages stand as the walk loaded them. Other deps walk the pages again. The
   // ref names the current deps from the moment a read starts, so a read under earlier deps that settles later keeps
