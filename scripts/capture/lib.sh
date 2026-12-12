@@ -8,8 +8,8 @@
 #
 # Sourced, never run on its own: it reads the sourcing script's own arguments and re-executes that script
 # inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets CAPTURE_MODEL,
-# CLIENT_CWD, STATE, compared_runs, enter_capture_namespace and refuse_output_under_state_root alone, the file
-# returning before its checks and the rest of its state.
+# CAPTURE_PROMPT, CLIENT_CWD, STATE, compared_runs, enter_capture_namespace and refuse_output_under_state_root alone,
+# the file returning before its checks and the rest of its state.
 #
 # What a sourcing script may read from here, since a shell file declares no interface of its own: BINARY,
 # CAPTURE_DIR, CAPTURE_MODEL, CLEAN_DURATION, CLIENT_CWD, CLIENT_ENV, CONNECT_PORT, CONTROL_RECEIVER_PID,

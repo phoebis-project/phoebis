@@ -3917,9 +3917,9 @@ impl Relay {
         }
         let delay = cooldown.wait_from(now);
         let delay = Duration::from_millis(u64::try_from(delay).unwrap_or(0));
-        // The deadline bounds this wait as it bounds the refresh ladder's: the retry a longer wait leads to would
-        // be submitted after the request is due its answer, with its buffers held all the while, so
-        // the request moves on at once instead.
+        // The deadline bounds this wait as it bounds the refresh ladder's: the retry a longer wait leads to would be
+        // submitted after the request is due its answer, with its buffers held all the while, so the request moves on
+        // at once instead.
         let left = ctx.admitted.deadline.map(|deadline| {
             Duration::from_millis(u64::try_from(deadline.saturating_sub(now)).unwrap_or(0))
         });
