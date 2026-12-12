@@ -517,7 +517,7 @@ async fn a_lapsed_lease_marks_the_session_unattended_and_a_same_instance_start_r
         serde_json::to_value(r.engine.recipes()).unwrap(),
         serde_json::to_value(vec![RecipeView {
             agent_state: Lifecycle::Unknown,
-            ..armed[0].clone()
+            ..armed.into_iter().next().unwrap()
         }])
         .unwrap()
     );
