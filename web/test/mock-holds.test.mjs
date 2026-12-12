@@ -29,7 +29,8 @@ for (const [at, branch, answer] of CLOCKS) {
   test(`a request held after its attempts carries every hold they named plus the bound it waited out, at ${at}`, async () => {
     const api = new (await storyAt(at)).MockApi();
     const { requests } = await api.listRequests({ held: true, limit: 1_000 });
-    // The last wait is on an account the request had not tried.
+    // The row's code names only the kind of exhaustion that the relay answered, so the find reads the dialed run-out
+    // from its hold.
     const row = requests.find((r) => r.attempts.length > 0 && r.held.waitedOn.length > 0 && !r.attempts.some((a) => a.accountId === r.held.waitedOn.at(-1)));
     assert.ok(row, 'the story holds a request that waited out its bound after an attempt');
     const traced = [...row.attempts].reverse().find((a) => a.selection?.cohortHold)?.selection.cohortHold ?? null;
