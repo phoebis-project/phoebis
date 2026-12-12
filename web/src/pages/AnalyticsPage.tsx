@@ -357,7 +357,8 @@ export function AnalyticsPage() {
   // since its reload reads each row that landed since its last answer. A preset's end moves to now at a boundary, and
   // that change reads again.
   const reload = { paused, refreshMs: custom ? polledMs : 0 };
-  // A session view answers every section from the request log, so the rollup reads stay home while one is set.
+  // Traffic, Cache, Cost, Latency and Cache warming sum the request log in a session view, so their rollup reads stay
+  // home while one is set.
   const series = useGatedRead(sessionId === null, () => api.getAnalyticsSeries(query), [query, sessionId, generation], reload);
   const breakdown = useGatedRead(sessionId === null, () => api.getAnalyticsBreakdown(query), [query, sessionId, generation], reload);
   const byModel = useGatedRead(tab === 'cache' && sessionId === null, () => api.getAnalyticsBreakdown({ ...query, groupBy: 'model' }), [query, sessionId, tab, generation], reload);
