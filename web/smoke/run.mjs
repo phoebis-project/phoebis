@@ -26124,7 +26124,7 @@ await forView('/analytics', async () => {
     // A session view walks the session's pages once, and on a custom range each auto reload reads the rows that landed
     // since the view's last answer and merges them into the held rows. The laptop session's 502 and its retry fall
     // inside the span, and a page of one row makes them two pages. A session that leaves and comes back on the same
-    // span walks its pages again, since rows may have moved past the first page while the view was away.
+    // span walks its pages again, since the leave changes the log's deps and drops the held answer.
     const name = "/analytics a session view on a custom range capped at the clock walks the session's pages by its session filter, then at each tick reads the rows that landed since its last answer and merges them, and walks the pages again after the session leaves and comes back";
     const FROM = isoAt(CLOCK_ORIGIN - 2 * 3_600_000);
     const TO = isoAt(CLOCK_ORIGIN);
