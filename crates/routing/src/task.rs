@@ -1777,7 +1777,7 @@ pub struct MoveRunway {
     pub runway_ms: Option<i64>,
 }
 
-/// What `RouterHandle::probe_holds` names at the task's clock, each list sorted.
+/// What `RouterHandle::probe_holds` names at the task's clock.
 #[derive(Clone, Debug, Default)]
 pub struct ProbeHolds {
     /// `(pool, account)` of each member whose spend rows refuse it at the task's clock.
@@ -1790,10 +1790,10 @@ pub struct ProbeHolds {
     pub spent: Vec<String>,
     /// `(key, session, agent, canonical model)` of each standard pin that the spent rule would move at the task's
     /// clock, in a pool under `allow` whose spent rule is on. A pin whose session holds account state is left out, and
-    /// so is each pin on an account that `credits` lists. Sorted.
+    /// so is each pin on an account that `credits` lists.
     pub spent_moves: Vec<(String, String, String, String)>,
     /// Each `(account, window)` that reads spent at the task's clock, as the spent rule reads it, with the window's
-    /// reset, `None` where the reading names none. Sorted.
+    /// reset, `None` where the reading names none.
     pub spent_windows: Vec<(String, String, Option<i64>)>,
 }
 
@@ -2247,7 +2247,7 @@ impl RouterHandle {
     /// What the selector's tests read against a probe at the task's clock: the pool members whose spend rows refuse
     /// them, the accounts whose usage credits block the fast lane, the accounts whose overage evidence stands under
     /// each overage policy of their pools, the usage-based seats at their spend cap, the standard pins that the spent
-    /// rule would move and the plan windows that read spent, each list sorted. The selector itself passes a probe on a
+    /// rule would move and the plan windows that read spent. The selector itself passes a probe on a
     /// spent plan window, which the keepalive gate holds. One ask for the six, so a keepalive tick queues no command
     /// per recipe.
     pub async fn probe_holds(&self) -> Result<ProbeHolds, RouterGone> {
@@ -4587,7 +4587,6 @@ impl Task {
                             .push((member.pool_id.clone(), member.account_id.clone()));
                     }
                 }
-                // `RoutingState::overages` answers the list sorted, and the filter keeps that order.
                 holds.overage = self
                     .state
                     .overages()
@@ -4677,11 +4676,6 @@ impl Task {
                             .push((account.id.clone(), window.to_string(), reset));
                     }
                 }
-                holds.budgets.sort();
-                holds.credits.sort();
-                holds.spent.sort();
-                holds.spent_moves.sort();
-                holds.spent_windows.sort();
                 let _ = reply.send(holds);
             }
             Command::ProfileAnswered {

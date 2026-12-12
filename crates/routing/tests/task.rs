@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -8016,7 +8017,10 @@ async fn probe_holds_names_a_seat_at_its_spend_cap_under_both_holds_and_a_blocke
         })
         .await;
     let holds = handle.probe_holds().await.unwrap();
-    assert_eq!(holds.credits, ["a", "b"]);
+    assert_eq!(
+        holds.credits.into_iter().collect::<BTreeSet<_>>(),
+        BTreeSet::from(["a".to_string(), "b".to_string()])
+    );
     assert_eq!(holds.spent, ["a"]);
 }
 
@@ -8093,11 +8097,17 @@ async fn probe_holds_list_each_spent_plan_window_with_its_own_reset_and_none_of_
         ))
         .await;
     assert_eq!(
-        handle.probe_holds().await.unwrap().spent_windows,
-        [
+        handle
+            .probe_holds()
+            .await
+            .unwrap()
+            .spent_windows
+            .into_iter()
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([
             ("a".to_string(), FIVE_HOUR.to_string(), Some(2 * HOUR)),
             ("a".to_string(), SEVEN_DAY_FABLE.to_string(), None),
-        ]
+        ])
     );
 }
 
