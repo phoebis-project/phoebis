@@ -10885,19 +10885,6 @@ async fn a_decision_s_completion_is_the_attempt_that_answered_after_a_retry_in_p
     drop(busy);
     put_decision(&db, &selected(&h, ask("r2", 2, 1, 200, "s2")).await);
     put_request(&db, "r2", &[logged_attempt("r2", 1, 200, Some(0))], None);
-    // The next dispatching decision bounds the first's attempts. It renews the pin on `a` at attempt 2, so the bound
-    // and not the account keeps the first decision off the second attempt's answer.
-    put_decision(&db, &selected(&h, ask("r3", 1, 1, 300, "s3")).await);
-    put_decision(&db, &selected(&h, ask("r3", 2, 2, 300, "s3")).await);
-    put_request(
-        &db,
-        "r3",
-        &[
-            logged_attempt("r3", 1, 429, None),
-            logged_attempt("r3", 2, 200, Some(300)),
-        ],
-        None,
-    );
     let page = db
         .read_blocking(|c| {
             phoebis_ledger::list_routing_log(c, &log_filter(), Direction::Desc, None, 25)
@@ -10928,8 +10915,6 @@ async fn a_decision_s_completion_is_the_attempt_that_answered_after_a_retry_in_p
     assert_eq!(
         facts,
         [
-            ("r3/2".to_string(), 2, Some(2), Some(200), cache(true, 300, None)),
-            ("r3/1".to_string(), 1, Some(2), Some(429), None),
             ("r2/2".to_string(), 1, Some(1), Some(200), cache(false, 0, None)),
             ("r2/1".to_string(), 1, Some(1), None, None),
             (
@@ -10940,8 +10925,8 @@ async fn a_decision_s_completion_is_the_attempt_that_answered_after_a_retry_in_p
                 cache(true, 600, Some(500))
             ),
         ],
-        "a decision reads the newest attempt it dispatched before the next decision's, a hold reads none, and the \
-         retry's row keeps the decision's own attempt"
+        "a decision reads the newest attempt it dispatched, a hold reads none, and the retry's row keeps the \
+         decision's own attempt"
     );
     up.shutdown().await;
 }

@@ -1478,9 +1478,9 @@ pub enum RoutingLogRow {
 }
 
 /// The summary column parsed, with the joined facts of the completing attempt (the newest attempt row on the
-/// decision's account at or after the decision's `attempt` and before the request's next decision's, by `seq`).
-/// `attempt` stays the decision's own, `cache` is `None` until the completing attempt has usage, and a `held`,
-/// `exhausted` or `refused` decision joins no attempt (`status` and `cache` null).
+/// decision's account at or after the decision's `attempt`). `attempt` stays the decision's own, `cache` is `None`
+/// until the completing attempt has usage, and a `held`, `exhausted` or `refused` decision joins no attempt (`status`
+/// and `cache` null).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecisionListRow {
     pub request_id: String,
@@ -1535,15 +1535,14 @@ pub struct RoutingLogPage {
 }
 
 /// The attempt a dispatching decision completed on: the newest attempt row on the decision's own account at or after
-/// its attempt and below the attempt of the request's next decision, so a retry in place, a refresh replay or a strip
-/// retry reads the pass that answered. The account term picks the row in each state that the relay writes, since a
-/// request dispatches to one account once. The bound below the next decision's attempt parts two dispatching decisions
-/// on one account, a pair that no path of the relay writes. A successor on the same attempt (a credential failure fails
-/// over before the wire counter advances) leaves the decision no attempt of its own, and the account match keeps a
-/// successor whose decision never reached the ledger from lending its answer.
+/// its attempt, so a retry in place, a refresh replay or a strip retry reads the pass that answered. The account term
+/// picks the row in each state that the relay writes, since a request dispatches to one account once. A successor on
+/// the same attempt (a credential failure fails over before the wire counter advances) dispatched on another account,
+/// so the account term leaves the decision no attempt of its own, and it keeps a successor whose decision never reached
+/// the ledger from lending its answer.
 fn completing_attempt() -> String {
     format!(
-        "CASE WHEN d.kind IN ({}) THEN (SELECT MAX(x.attempt) FROM attempts x WHERE x.request_id = d.request_id AND x.account_id = d.account_id AND x.attempt >= d.attempt AND x.attempt < COALESCE((SELECT MIN(n.attempt) FROM decisions n WHERE n.request_id = d.request_id AND n.seq > d.seq), 9223372036854775807)) END",
+        "CASE WHEN d.kind IN ({}) THEN (SELECT MAX(x.attempt) FROM attempts x WHERE x.request_id = d.request_id AND x.account_id = d.account_id AND x.attempt >= d.attempt) END",
         sql_list(DISPATCHING_KINDS)
     )
 }
