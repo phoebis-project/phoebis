@@ -1789,6 +1789,7 @@ impl Store {
         at: i64,
         actor: &str,
     ) -> Result<u64, StoreError> {
+        #[cfg(any(test, feature = "debug-hooks"))]
         self.fail_injected_commit()?;
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

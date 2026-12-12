@@ -723,6 +723,7 @@ impl Store {
         attempt_id: Option<u64>,
         bundle: &NewBundle,
     ) -> Result<CredentialBundle, StoreError> {
+        #[cfg(any(test, feature = "debug-hooks"))]
         self.fail_injected_commit()?;
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -754,6 +755,7 @@ impl Store {
         expected_generation: Option<u64>,
         bundle: &NewBundle,
     ) -> Result<u64, StoreError> {
+        #[cfg(any(test, feature = "debug-hooks"))]
         self.fail_injected_commit()?;
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -781,13 +783,12 @@ impl Store {
     }
 
     /// The seam `debug_fail_next_credential_commit` arms, checked before each commit's transaction.
+    #[cfg(any(test, feature = "debug-hooks"))]
     pub(crate) fn fail_injected_commit(&self) -> Result<(), StoreError> {
-        #[cfg(any(test, feature = "debug-hooks"))]
         crate::injected_failure(
             &self.hooks.fail_next_credential_commit,
             "injected credential commit failure",
-        )?;
-        Ok(())
+        )
     }
 
     /// The body of the three credential commits, `commit_credentials`, `commit_pairing` and `create_paired_account`,
