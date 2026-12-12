@@ -2574,10 +2574,10 @@ impl Relay {
     /// its selection and its outcome under two classes. `credit` is the issuer of the body's fallback credit token
     /// that the selection read, `None` for a body without a token or a token the relay does not remember.
     ///
-    /// An OAuth 401 runs the refresh ladder on this account: a refresh, and after one that failed without a
-    /// conclusive answer a second once the account's backoff clears, the ticket held through the wait. The token endpoint's floor is waited out once per request, through `Admitted::floor_held`, since a
-    /// second account's bad minute is the same minute. Every wait ends at `Admitted::deadline`, past which the
-    /// attempt loop answers the exhaustion.
+    /// An OAuth 401 runs the refresh ladder on this account: a refresh, and after one that failed without a conclusive
+    /// answer a second once the account's backoff clears, the ticket held through the wait. The token endpoint's floor
+    /// is waited out once per request, through `Admitted::floor_held`, since a second account's bad minute is the same
+    /// minute. Every wait ends at `Admitted::deadline`, past which the attempt loop answers the exhaustion.
     #[allow(clippy::too_many_arguments)]
     async fn dispatch_to(
         &self,
