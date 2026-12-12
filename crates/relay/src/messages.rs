@@ -593,8 +593,9 @@ impl Relay {
     }
 }
 
-/// The end of a fact's task, which each waiter clones: the handler awaits it, and so does the task of the completion
-/// that the guard's drop publishes. A task that ended in a panic reads as ended.
+/// The end of a fact's task, which each waiter clones: the caller of `Trace::hand_fact`, the handler or the stream
+/// body's task, awaits it, and so does the task of the completion that the guard's drop publishes. A task that ended in
+/// a panic reads as ended.
 pub(crate) type FactLanded = Shared<BoxFuture<'static, ()>>;
 
 /// The bus-facing side of one request: the identity every event of the request carries, and the instant the
