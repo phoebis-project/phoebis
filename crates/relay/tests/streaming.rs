@@ -816,9 +816,9 @@ async fn a_rejection_drained_whole_hands_its_connection_back() {
         .await
         .unwrap();
     assert_eq!(second.status(), 200);
+    let requests = up.requests();
     assert_eq!(
-        up.connections(),
-        1,
+        requests[1].connection, requests[0].connection,
         "the second request rode the connection the drain handed back"
     );
     up.shutdown().await;
