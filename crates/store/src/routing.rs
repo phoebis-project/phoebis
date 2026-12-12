@@ -819,8 +819,7 @@ impl Store {
         self.routing_transaction(|tx| delete_affinity_on(tx, keys))
     }
 
-    /// The later deadline always wins: a short `Retry-After` arriving after a long unified reset must not
-    /// release an account the provider still refuses.
+    /// Writes the row that the routing state merged in place of the account's row under the scope.
     pub fn upsert_cooldown(&self, row: &CooldownRow) -> Result<(), StoreError> {
         self.routing_commit(|conn| upsert_cooldown_on(conn, row))
     }
@@ -1444,19 +1443,26 @@ fn replace_thinking_binding_on(
     Ok(())
 }
 
+static UPSERT_COOLDOWN: LazyLock<String> = LazyLock::new(|| {
+    upsert_sql(
+        "cooldowns",
+        "account_id, scope, until, set_at, reason, window, source_request_id, incarnation, spend_share",
+        &["account_id", "scope"],
+    )
+});
+
 fn upsert_cooldown_on(conn: &Connection, row: &CooldownRow) -> Result<(), StoreError> {
-    conn.prepare_cached("INSERT INTO cooldowns (account_id, scope, until, set_at, reason, window, source_request_id, incarnation, spend_share) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
-         ON CONFLICT(account_id, scope) DO UPDATE SET \
-           set_at = MAX(cooldowns.set_at, excluded.set_at), \
-           spend_share = CASE WHEN cooldowns.until <= excluded.set_at THEN excluded.spend_share \
-                              WHEN cooldowns.spend_share IS NULL THEN excluded.spend_share \
-                              WHEN excluded.spend_share IS NULL THEN cooldowns.spend_share \
-                              ELSE MAX(cooldowns.spend_share, excluded.spend_share) END, \
-           reason = CASE WHEN excluded.until > cooldowns.until THEN excluded.reason ELSE cooldowns.reason END, \
-           window = CASE WHEN excluded.until > cooldowns.until THEN excluded.window ELSE cooldowns.window END, \
-           source_request_id = CASE WHEN excluded.until > cooldowns.until THEN excluded.source_request_id ELSE cooldowns.source_request_id END, \
-           until = MAX(cooldowns.until, excluded.until), \
-           incarnation = excluded.incarnation")?.execute(params![row.account_id, row.scope, row.until, row.set_at, row.reason, row.window, row.source_request_id, row.incarnation as i64, row.spend_share])?;
+    conn.prepare_cached(&UPSERT_COOLDOWN)?.execute(params![
+        row.account_id,
+        row.scope,
+        row.until,
+        row.set_at,
+        row.reason,
+        row.window,
+        row.source_request_id,
+        row.incarnation as i64,
+        row.spend_share
+    ])?;
     Ok(())
 }
 
