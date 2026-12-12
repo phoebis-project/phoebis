@@ -3,8 +3,8 @@
 
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{
-    keepalive_aad, ApiKeyRow, CompanionAgentRow, CompanionPermissions, CompanionSessionRow,
-    EngineBatch, EngineState, FactsKey, FactsKind, FactsRow, IdleReturnsRow, KeepaliveAgentRow,
+    ApiKeyRow, CompanionAgentRow, CompanionPermissions, CompanionSessionRow, EngineBatch,
+    EngineState, FactsKey, FactsKind, FactsRow, IdleReturnsRow, KeepaliveAgentRow,
     KeyFeatureAccounts, PoolRow, RulesMode, SessionRowKey, StorageKey, Store,
 };
 
@@ -158,10 +158,6 @@ fn opened(store: &Store, generation: i64, session: &str, agent: &str) -> Option<
 
 #[test]
 fn the_keepalive_rows_round_trip_and_the_body_is_sealed_at_rest() {
-    assert_eq!(
-        keepalive_aad("k", 12, "s:x", "y"),
-        "1:k2:123:s:x1:y9:keepalive"
-    );
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("router.sqlite");
     let store = Store::open(&path, &StorageKey::generate(), wall()).unwrap();

@@ -230,7 +230,7 @@ fn length_prefixed(parts: &[&str]) -> String {
 /// The identity tuple as length-prefixed text, each component `<byte length>:<bytes>` in this order: `key_id`,
 /// `key_generation` in decimal, `session_id`, `agent_id`, the literal `keepalive`. `crypto::seal` takes the string as
 /// it takes the credentials' AAD.
-pub fn keepalive_aad(
+pub(crate) fn keepalive_aad(
     key_id: &str,
     key_generation: i64,
     session_id: &str,
@@ -696,5 +696,15 @@ mod tests {
             agent_id: "a:b".into(),
         };
         assert_eq!(facts_aad(&key), "3:k:12:123:s:26:agents3:a:b5:facts");
+    }
+
+    /// A body that an earlier build sealed opens only while this text stays the same, and a round trip passes any
+    /// change of it.
+    #[test]
+    fn the_keepalive_aad_is_the_length_prefixed_identity_tuple() {
+        assert_eq!(
+            keepalive_aad("k", 12, "s:x", "y"),
+            "1:k2:123:s:x1:y9:keepalive"
+        );
     }
 }

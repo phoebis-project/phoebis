@@ -198,8 +198,8 @@ pub use credentials::{
     RefreshReadError, ResolvedAttempt, Secret, Settled,
 };
 pub use engine_state::{
-    keepalive_aad, CompanionAgentRow, CompanionSessionRow, EngineBatch, EngineState, FactsKey,
-    FactsKind, FactsRow, IdleReturnsRow, KeepaliveAgentRow, SessionRowKey, StoredFacts,
+    CompanionAgentRow, CompanionSessionRow, EngineBatch, EngineState, FactsKey, FactsKind,
+    FactsRow, IdleReturnsRow, KeepaliveAgentRow, SessionRowKey, StoredFacts,
 };
 pub use memory::{MemoryKey, MemoryRecord, MemoryStore};
 pub use registry::{
