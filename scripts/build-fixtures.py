@@ -81,6 +81,9 @@ BILLING_STAMP = re.compile(rb"cch=[0-9a-f]{5};")
 # billing_line hands back the decoded line, so its stamp is matched as text.
 LINE_STAMP = re.compile(r"cch=[0-9a-f]{5};")
 
+# The line the resign example prints once it compared the captured digits with the computed ones.
+RESIGN_COMPARE = re.compile(r"^captured=[0-9a-f]{5} computed=[0-9a-f]{5}$", re.MULTILINE)
+
 # The field the client writes where its native patch does not run. It claims no hash, and the relay passes such a body
 # unsigned (phoebis_cch::stamp reads it as Stamp::Placeholder), so the builder neither re-signs it nor grades it as
 # drift.
@@ -626,6 +629,7 @@ def _self_test() -> None:
     _self_test_restored_report_reads_billing_line()
     _self_test_resign_written()
     _self_test_check_hashes_placeholder()
+    _self_test_check_hashes_without_a_compare()
     _self_test_control_selection()
     _self_test_control_fails_closed()
     _self_test_control_bytes_refuses_a_duplicate_key()
@@ -1129,6 +1133,44 @@ def _self_test_check_hashes_placeholder() -> None:
         if not trace.exists() or trace.read_text() != line:
             raise AssertionError(f"check_hashes wrote no placeholder line to {trace.name}")
         print("self-test passed: check_hashes traces the unpatched placeholder without grading it")
+
+
+def _self_test_check_hashes_without_a_compare() -> None:
+    """A resign run that exits non-zero and prints no compare line compared nothing, as a build of the example that
+    fails does, so check_hashes answers 2 and reports no drift. A run that printed the compare line and exited 1 stays
+    drift with status 1."""
+    with tempfile.TemporaryDirectory() as tmp:
+        capture = _inference_capture(pathlib.Path(tmp) / "capture")
+        stand_in = pathlib.Path(tmp) / "bin"
+        stand_in.mkdir()
+        cargo = stand_in / "cargo"
+
+        def check_with(script: str) -> tuple[int, str]:
+            cargo.write_text(script)
+            cargo.chmod(0o755)
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                status = check_hashes(capture)
+            return status, report.getvalue()
+
+        saved_path = os.environ.get("PATH")
+        os.environ["PATH"] = str(stand_in)
+        try:
+            failed_build = check_with("#!/bin/sh\nexit 101\n")
+            drifted = check_with("#!/bin/sh\necho captured=4f1c2 computed=9d3e7\nexit 1\n")
+        finally:
+            if saved_path is None:
+                del os.environ["PATH"]
+            else:
+                os.environ["PATH"] = saved_path
+        status, report = failed_build
+        if status != 2 or "hash drift" in report:
+            raise AssertionError(f"check_hashes graded a run that compared nothing with status {status}: {report!r}")
+        print("self-test passed: check_hashes answers 2 for a resign run that compared nothing")
+        status, report = drifted
+        if status != 1 or "hash drift: body_oauth.json" not in report:
+            raise AssertionError(f"check_hashes graded a run that compared and failed with status {status}: {report!r}")
+        print("self-test passed: check_hashes answers 1 with a drift line for a resign run that compared and failed")
 
 
 def _self_test_check_reports_resends() -> None:
@@ -2261,10 +2303,16 @@ def check_hashes(capture_dir: pathlib.Path) -> int:
             text=True,
         )
         if run.returncode != 0:
-            print(f"hash drift: {name}")
+            # A run without the compare line stopped before the comparison, at the build of the example or on a body it
+            # could not read or sign, so its exit says nothing about the hash formula.
+            if RESIGN_COMPARE.search(run.stdout):
+                print(f"hash drift: {name}")
+                status = max(status, 1)
+            else:
+                print(f"hash check did not run: {name}")
+                status = 2
             for output in (run.stdout + run.stderr).splitlines():
                 print(f"  {output}")
-            status = 1
     if trace:
         (capture_dir / "raw-hash-trace.txt").write_text("".join(trace))
     return status
