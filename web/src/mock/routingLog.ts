@@ -3469,13 +3469,14 @@ const REGISTERED_ONLY_AT = NOW - 2 * MINUTE;
 
 /**
  * The events of agents' first reports. The session engine writes one where a report creates an agent's record, so the
- * story holds one for main of each session that a companion mod registered and one for each subagent that holds a
- * record there, and none for a session that no mod registered. Main's event stands at the instant from which the story
- * holds the session's companion: the session's first row, pin or report under its key's generation, since the mod's
- * start report registers the session ahead of each of them. The session that has sent nothing since its registration
- * holds no such instant, so its main's event stands at a written one. A subagent's event stands at the first instant
- * the story holds for that agent. So each event stands at or ahead of each other row of its agent. A row names the key,
- * the session and the agent, and leaves the account, the pool and the model out, as the router writes the kind.
+ * story holds one for main of each session that a companion mod registered and one for each subagent there that holds a
+ * record or whose facts the companion reported, and none for a session that no mod registered. Main's event stands at
+ * the instant from which the story holds the session's companion: the session's first row, pin or report under its
+ * key's generation, since the mod's start report registers the session ahead of each of them. The session that has
+ * sent nothing since its registration holds no such instant, so its main's event stands at a written one. A subagent's
+ * event stands at the first instant the story holds for that agent. So each event stands at or ahead of each other row
+ * of its agent. A row names the key, the session and the agent, and leaves the account, the pool and the model out, as
+ * the router writes the kind.
  */
 function registrations(seeds: readonly EventSeed[]): EventSeed[] {
   const recipesOf = recipeFiler(RECIPES);
@@ -3483,7 +3484,7 @@ function registrations(seeds: readonly EventSeed[]): EventSeed[] {
   const registered = SESSIONS.filter((s) => !s.historical && (s.companion !== 'none' || s.companionSince !== null));
   return registered.flatMap((s) => {
     const recipes = recipesOf(s);
-    const agents = ['main', ...recipes.filter((r) => r.agentId !== 'main').map((r) => r.agentId)];
+    const agents = [...new Set(['main', ...recipes.map((r) => r.agentId), ...s.agentFacts.map((f) => f.agentId)])];
     return agents.map((agentId): EventSeed => {
       const main = agentId === 'main';
       const own = (id: string | null) => main || id === agentId;
