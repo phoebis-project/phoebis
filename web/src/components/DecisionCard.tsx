@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '@/api';
 import type { DecisionRecord, DecisionSummary } from '@/api/types';
@@ -6,7 +6,7 @@ import { ChipView, Chips, chipValue, rowValue } from '@/components/ChipView';
 import { DecisionStrip } from '@/components/DecisionStrip';
 import { EntryChips } from '@/components/EntryChips';
 import { Badge, CopyButton, DescribedCell, ErrorState, KeyValue } from '@/components/ui/primitives';
-import { failedFirst, useAsync, useResizeObserver } from '@/lib/hooks';
+import { failedFirst, useAsync, useMeasure } from '@/lib/hooks';
 import {
   aroundRequest,
   aroundSubject,
@@ -91,10 +91,7 @@ function Card({ now, onWiden, record, row }: { now: number; onWiden: (link: LogL
     const need = wrap.scrollWidth > wrap.clientWidth;
     table.classList.toggle('decision-card__candidates--wrapped', need);
   };
-  useLayoutEffect(() => {
-    measure();
-  });
-  useResizeObserver(wrapRef, measure);
+  useMeasure(wrapRef, measure);
   return (
     <div className="decision-card">
       <div className="decision-card__verdict">

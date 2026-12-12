@@ -176,6 +176,15 @@ export function useResizeObserver(ref: RefObject<Element>, onResize: () => void,
   }, [enabled, latest, ref]);
 }
 
+/** Runs `measure` at each draw, ahead of the paint, and again whenever the element under `ref` changes size while
+ *  `enabled` holds: both take the one function, so a draw and a resize read the same need. */
+export function useMeasure(ref: RefObject<Element>, measure: () => void, enabled = true): void {
+  useLayoutEffect(() => {
+    measure();
+  });
+  useResizeObserver(ref, measure, enabled);
+}
+
 /**
  * A ref to the value of the latest render, for an effect, a listener or a timer that outlives renders. A layout effect
  * writes it, since the hooks lint forbids writing a ref during render, so it is current before the passive effects and

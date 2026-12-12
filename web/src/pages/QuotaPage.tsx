@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '@/api';
 import type { Account, ExtraUsage, LimitResetsRead, QuotaPoll, QuotaSnapshot, RateLimitWindow, Spend, WindowId } from '@/api/types';
 import { useAppSettings } from '@/app/settings';
@@ -15,7 +15,7 @@ import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
 import { Badge, Button, EmptyState, ErrorState, Meter, MeterAbsent, Pill, Segmented, Skeleton } from '@/components/ui/primitives';
 import { QUOTA_CODEC, QUOTA_SORT_KEYS, sortDirOf, type QuotaAddress } from '@/lib/address';
 import { CELL_MIN_PX, cellsFit, fmtAbsolute, fmtCredits, fmtDayShort, fmtEndsIn, fmtMinor, fmtMinute, fmtPct, fmtRelative, fmtShortHour, fmtShortTime, formatIn, getTimeFormat, messageOf, noun, plural, upperFirst } from '@/lib/format';
-import { useAsync, useHashSection, useNow, useQueryFilters, useResizeObserver } from '@/lib/hooks';
+import { useAsync, useHashSection, useMeasure, useNow, useQueryFilters } from '@/lib/hooks';
 import { STATE_WORD, STATUS_LABEL, STATUS_TONE, burnWords, canceledEndOf, endOf, extraUsageState, hasSpendReading, isExpired, isQuotaListed, leadOf, meterTone, noResetWord, onTimeline, paceWords, pollReading, projectionWords, remainingOf, remainingTimeShare, resetOf, shareLeft, slowedOf, soonestResetAt, spendLeftOf, spendResetTitle, stateWordTitle, timelineLanes, windowOf, windowStateOf, type ExtraUsageState, type SlowedDown } from '@/lib/quota';
 import { clearsWords, readsFull, resetChip, resetMarks } from '@/lib/resets';
 import { slowDownChip } from '@/lib/selection';
@@ -800,10 +800,7 @@ function ResetTimeline({ accounts, now, slotOf }: { accounts: Account[]; now: nu
   };
   // Every draw can move a bar or change its words (a mode switch, a period paged, a new reading), so each one measures
   // again, and the observer covers a resize, since the tracks span the cells' width.
-  useLayoutEffect(() => {
-    measure();
-  });
-  useResizeObserver(cellsRef, measure);
+  useMeasure(cellsRef, measure);
 
   const lanes = timelineLanes(accounts, mode === 'session' ? '5h' : '7d');
   const frame: LaneFrame = { cells, now, nowPct, span, stamp, steps, width };

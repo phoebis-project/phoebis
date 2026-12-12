@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { FilterChip } from '@/components/FilterChip';
 import { type Chip, foldChips } from '@/lib/filterBar';
-import { useResizeObserver } from '@/lib/hooks';
+import { useMeasure } from '@/lib/hooks';
 
 /** The chips the line may show before it folds, the most `foldChips` keeps. */
 const MOST = 5;
@@ -78,10 +78,7 @@ export function ChipLine({ addFilterRef, address, chips, editing = null, onClear
     setFit(foldChips(chips, fits).shown.length);
   };
   // Every draw can change a chip's width (an option list loading turns ids into names), so each one measures again.
-  useLayoutEffect(() => {
-    measure();
-  });
-  useResizeObserver(lineRef, measure, chips.length > 0);
+  useMeasure(lineRef, measure, chips.length > 0);
 
   // A chip that leaves with the focus on it (its x, the popover's Remove, Clear all) drops focus to the body, so the
   // chip that stood after it takes the focus, its fold when it is folded, else Add filter. A focused body the fold
