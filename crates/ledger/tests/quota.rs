@@ -2106,6 +2106,12 @@ async fn a_window_restart_between_two_slots_reads_the_profile_alone_and_the_thir
         (1, 1),
         "the restart reads the profile alone before the next slot"
     );
+    // The 600 s poll waits for the restart read, whose answer reloads the router, and the paused steps can reach 599 s
+    // before that reload lands. A poll that leaves more than a second late moves its next slot past 900 s.
+    resumed(wait_for(Duration::from_secs(30), || {
+        h.router.snapshot().tier("a").is_some().then_some(())
+    }))
+    .await;
     step_to(&h, &up, &paused, secs(902)).await;
     assert_eq!(
         (usage_asked(&up, A), profile_asked(&up, A)),
