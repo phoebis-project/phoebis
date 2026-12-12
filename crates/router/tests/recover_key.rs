@@ -78,11 +78,11 @@ fn phoebis() -> Command {
 }
 
 /// The cases run on threads of one process, and a child that one case starts holds a copy of each descriptor of the
-/// process until its exec closes it, the lock file of another case's store among them. Where that copy is the last
-/// one, the kernel lets go of the lock only when the child next runs, which can come after `spawn` returns, so a
-/// reopen of the registry in that window reads `Locked`. Each child start, each open of a registry and each drop of an
-/// opened store holds this guard. A store is then still open when a child closes its copy, and the store's own drop
-/// lets go of the lock.
+/// process until its exec closes it, the lock file of another case's store among them. Where that copy is the last one,
+/// the kernel lets go of the lock only when the child returns to user space after its exec, which can come after
+/// `spawn` returns, so a reopen of the registry in that window reads `Locked`. Each child start, each open of a
+/// registry and each drop of an opened store holds this guard. A store is then still open when a child closes its copy,
+/// and the store's own drop lets go of the lock.
 static STARTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const STARTS_POISONED: &str = "no start, open or drop panics while it holds the guard";
