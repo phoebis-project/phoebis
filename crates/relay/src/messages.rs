@@ -32,7 +32,7 @@ use phoebis_oauth::{AccessToken, AcquireError, Clock, CredentialManager};
 use phoebis_routing::{
     cohort_hold, latest_full_reset, resolve, AccountTicket, AffinityReport, ChainFacts,
     ClientClass, CohortHold, ConversationLookup, CreditAccount, EvidenceSource, Exhaustion,
-    HoldFacts, HoldReason, Holder, JudgedCharge, LaneFacts, OverageEvidence, PinRef,
+    Generations, HoldFacts, HoldReason, Holder, JudgedCharge, LaneFacts, OverageEvidence, PinRef,
     PinnedObstacle, Portability, PredecessorQuery, Presented, Refusal, RefusalFacts,
     RefusedRequest, Report, RequestFlags, ResolveError, RouterHandle, SelectRequest, SelectResult,
     Selection, BUDGET_WINDOW, MAIN_AGENT,
@@ -3359,7 +3359,7 @@ impl Relay {
                 head_at,
             )
             .await;
-        let generations = AttemptGenerations::of(&ctx);
+        let generations = ctx.generations();
         // A mark this head forms carries the upstream's own words for it to the log's row.
         let marked = |(state, cause): (AccountState, StateCause)| {
             (state, cause, text.and_then(error_message))
@@ -3492,9 +3492,7 @@ impl Relay {
                         .report(Report::AccountState {
                             account_id: ctx.account.id.clone(),
                             state: AccountState::Ready,
-                            incarnation: generations.incarnation,
-                            lifecycle_generation: generations.lifecycle,
-                            credential_generation: generations.credential,
+                            generations,
                             cause: StateCause::FundingRetry,
                             detail: None,
                             dispatched_ordinal: ctx.funding_ordinal,
@@ -3848,7 +3846,7 @@ impl Relay {
                 .unwrap_or(DEFAULT_CACHE_TTL_MS),
             fresh: ctx.fresh_pin,
             class: ctx.admitted.class,
-            generations: AttemptGenerations::of(ctx),
+            generations: ctx.generations(),
         })
     }
 
@@ -4914,6 +4912,14 @@ impl Responding<'_> {
         self.selection.judged.as_ref().map(|judged| judged.charge)
     }
 
+    fn generations(&self) -> Generations {
+        Generations {
+            incarnation: self.account.incarnation,
+            lifecycle: self.account.lifecycle_generation,
+            credential: self.credential_generation,
+        }
+    }
+
     /// This pass's outcome under `status`, with the leg's facts stamped on it. The upstream compared this leg's body
     /// even where the account left after the head, so a canceled completion names the member's source as the head's
     /// outcome does, and the beta's beside it.
@@ -5427,27 +5433,8 @@ enum Leg {
 /// message where the verdict read one.
 pub(crate) type Mark = (AccountState, StateCause, Option<String>);
 
-/// The three generations that an attempt ran under, which fence its reports against a later holder of the id, a later
-/// sign-in or a later credential.
-#[derive(Clone, Copy)]
-pub(crate) struct AttemptGenerations {
-    pub incarnation: u64,
-    pub lifecycle: u64,
-    pub credential: u64,
-}
-
-impl AttemptGenerations {
-    fn of(ctx: &Responding<'_>) -> AttemptGenerations {
-        AttemptGenerations {
-            incarnation: ctx.account.incarnation,
-            lifecycle: ctx.account.lifecycle_generation,
-            credential: ctx.credential_generation,
-        }
-    }
-}
-
 /// What a failover verdict tells the router, in order: the cooldown, or without one the end of the pin, then the
-/// mark. `generations` is the attempt's `AttemptGenerations`, whose members `incarnation`, `lifecycle` and `credential`
+/// mark. `generations` is the attempt's `Generations`, whose members `incarnation`, `lifecycle` and `credential`
 /// fence the mark: a verdict about a credential that was replaced, or a holder the id lost, while the request was in
 /// flight lands nowhere. `refused_share` is the spend share that the refused head named, which the cooldown of a
 /// usage-based seat refused at its cap keeps. Between legs no client byte has gone out yet, so the response half awaits
@@ -5461,7 +5448,7 @@ pub(crate) fn failover_reports(
     mark: Option<Mark>,
     pin: Option<PinRef>,
     request_id: &str,
-    generations: AttemptGenerations,
+    generations: Generations,
     set_at: i64,
 ) -> Vec<Report> {
     let mut reports = Vec::new();
@@ -5482,9 +5469,7 @@ pub(crate) fn failover_reports(
             row,
             refused_share,
             pin,
-            incarnation: generations.incarnation,
-            lifecycle_generation: generations.lifecycle,
-            credential_generation: generations.credential,
+            generations,
         });
     } else if let Some(pin) = pin {
         // A mark without a cooldown still ends the pin: the account cannot serve until an operator acts.
@@ -5492,18 +5477,14 @@ pub(crate) fn failover_reports(
             account_id: account_id.to_string(),
             pin,
             mark: mark.as_ref().map(|(state, cause, _)| (*state, *cause)),
-            incarnation: generations.incarnation,
-            lifecycle_generation: generations.lifecycle,
-            credential_generation: generations.credential,
+            generations,
         });
     }
     if let Some((state, cause, detail)) = mark {
         reports.push(Report::AccountState {
             account_id: account_id.to_string(),
             state,
-            incarnation: generations.incarnation,
-            lifecycle_generation: generations.lifecycle,
-            credential_generation: generations.credential,
+            generations,
             cause,
             detail,
             dispatched_ordinal: None,

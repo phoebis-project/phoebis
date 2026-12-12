@@ -8,8 +8,8 @@ use phoebis_oauth::{Clock, ExtraUsage, UsageSnapshot, UsageWindow};
 use phoebis_routing::{
     credits_from_usage, decide, lane_key, resolve, sample_from_usage, shed_dwell_ms, spawn,
     AffinityReport, BandWeight, BurnRates, BurnUnit, ClientClass, ConversationLookup, CreditsState,
-    DecisionRecord, DecisionSummary, Exhaustion, HoldFacts, HoldReason, Holder, Judged,
-    JudgedCharge, KeyRefusal, LongContextRates, MemberSpend, MoveCause, PinRef, PinUsage,
+    DecisionRecord, DecisionSummary, Exhaustion, Generations, HoldFacts, HoldReason, Holder,
+    Judged, JudgedCharge, KeyRefusal, LongContextRates, MemberSpend, MoveCause, PinRef, PinUsage,
     Portability, PredecessorQuery, Presented, RateTable, Rates, Refusal, RefusalFacts, RefusedKey,
     RefusedRequest, RegimeRates, ReloadError, RenewalEnd, Report, ResolveError, RouterConfig,
     RouterHandle, RoutingState, SelectAnswer, SelectRequest, SelectResult, SharePricer,
@@ -636,18 +636,22 @@ async fn shutdown_lands_every_acknowledged_write_before_it_returns() {
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     handle
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::ReauthRequired,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
             cause: StateCause::AuthFailed,
             detail: None,
             dispatched_ordinal: None,
@@ -829,9 +833,11 @@ async fn a_stale_account_state_never_replaces_a_current_pending_one() {
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::ReauthRequired,
-            incarnation: 1,
-            lifecycle_generation: 2,
-            credential_generation: credential,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 2,
+                credential,
+            },
             cause: StateCause::AuthFailed,
             detail: None,
             dispatched_ordinal: None,
@@ -842,9 +848,11 @@ async fn a_stale_account_state_never_replaces_a_current_pending_one() {
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::FundingRequired,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: credential + 2,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: credential + 2,
+            },
             cause: StateCause::FundingRefused,
             detail: None,
             dispatched_ordinal: None,
@@ -878,9 +886,11 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
         Report::AccountState {
             account_id: "a".into(),
             state: AccountState::ReauthRequired,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
             cause: StateCause::AuthFailed,
             detail: None,
             dispatched_ordinal: None,
@@ -933,15 +943,19 @@ async fn every_report_kind_is_named_in_the_drop_counters_list_in_its_order() {
             account_id: "a".into(),
             pin: pin.clone(),
             mark: None,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         },
         Report::PinReleased {
             pin: pin.clone(),
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         },
         renewal(pin, 1_000, PinUsage::default(), false, 0),
         observed("a", sample(1_000)),
@@ -1070,9 +1084,11 @@ async fn a_state_verdict_about_a_replaced_credential_changes_nothing() {
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::ReauthRequired,
-            lifecycle_generation: 1,
-            credential_generation: generation,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: generation,
+            },
             cause: StateCause::AuthFailed,
             detail: None,
             dispatched_ordinal: None,
@@ -1087,9 +1103,11 @@ async fn a_state_verdict_about_a_replaced_credential_changes_nothing() {
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::ReauthRequired,
-            lifecycle_generation: 1,
-            credential_generation: generation + 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: generation + 1,
+            },
             cause: StateCause::AuthFailed,
             detail: None,
             dispatched_ordinal: None,
@@ -1143,9 +1161,11 @@ async fn a_cooldown_survives_a_restart_and_an_expired_row_does_not_revive() {
                 },
                 refused_share: None,
                 pin: None,
-                lifecycle_generation: 1,
-                credential_generation: 1,
-                incarnation: 1,
+                generations: Generations {
+                    incarnation: 1,
+                    lifecycle: 1,
+                    credential: 1,
+                },
             })
             .await;
         wait_for(WRITTEN, || {
@@ -1302,9 +1322,11 @@ async fn a_persisted_resolution_keys_the_dated_pin_after_a_restart_before_any_re
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let cooled = wait_for_async(WRITTEN, || async {
@@ -1336,9 +1358,11 @@ fn model_cooldown(account_id: &str, scope: &str, now: i64) -> Report {
         },
         refused_share: None,
         pin: None,
-        lifecycle_generation: 1,
-        credential_generation: 1,
-        incarnation: 1,
+        generations: Generations {
+            incarnation: 1,
+            lifecycle: 1,
+            credential: 1,
+        },
     }
 }
 
@@ -1717,9 +1741,11 @@ async fn a_delete_arriving_while_the_backlog_holds_the_pins_upsert_never_recreat
     handle
         .report(Report::PinReleased {
             pin,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     wait_for(DRAINED, || {
@@ -1759,9 +1785,11 @@ async fn a_return_arriving_while_the_backlog_holds_the_pins_release_lands_the_re
     handle
         .report(Report::PinReleased {
             pin,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     handle
@@ -1861,9 +1889,11 @@ async fn a_shorter_repeat_rejection_in_the_backlog_keeps_the_standing_deadline_a
         },
         refused_share: None,
         pin: None,
-        lifecycle_generation: 1,
-        credential_generation: 1,
-        incarnation: 1,
+        generations: Generations {
+            incarnation: 1,
+            lifecycle: 1,
+            credential: 1,
+        },
     };
     handle.report(rejection(1_000, 91_000)).await;
     // The loop dates each rejection by its own clock when it handles the report. The clock moves only once the first
@@ -2330,9 +2360,11 @@ async fn a_cooldown_about_a_replaced_credential_is_dropped_and_the_pin_survives(
             },
             refused_share: None,
             pin: Some(pin_of(&handle).await),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     stays_for(NOT_WRITTEN, || {
@@ -2365,9 +2397,11 @@ async fn a_cooldown_about_a_replaced_credential_is_dropped_and_the_pin_survives(
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 2,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 2,
+            },
         })
         .await;
     wait_for(WRITTEN, || store.load_routing().unwrap().cooldowns.pop()).await;
@@ -2415,9 +2449,11 @@ async fn an_account_recreated_under_a_used_id_inherits_none_of_its_routing_state
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     wait_for(WRITTEN, || store.load_routing().unwrap().cooldowns.pop()).await;
@@ -2536,9 +2572,11 @@ async fn a_delayed_verdict_from_the_previous_holder_leaves_the_new_one_alone() {
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::FundingRequired,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
             cause: StateCause::FundingRefused,
             detail: None,
             dispatched_ordinal: None,
@@ -2550,9 +2588,11 @@ async fn a_delayed_verdict_from_the_previous_holder_leaves_the_new_one_alone() {
             row: cooldown_row("a"),
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     // The ask is handled after a drain that holds both reports, so both are applied before this answers.
@@ -2572,9 +2612,11 @@ fn funding_mark(account_id: &str) -> Report {
     Report::AccountState {
         account_id: account_id.into(),
         state: AccountState::FundingRequired,
-        lifecycle_generation: 1,
-        credential_generation: 1,
-        incarnation: 1,
+        generations: Generations {
+            incarnation: 1,
+            lifecycle: 1,
+            credential: 1,
+        },
         cause: StateCause::FundingRefused,
         detail: None,
         dispatched_ordinal: None,
@@ -2693,9 +2735,11 @@ async fn a_funding_refusal_queued_beside_an_older_retry_s_success_keeps_the_acco
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::Ready,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
             cause: StateCause::FundingRetry,
             detail: None,
             dispatched_ordinal: retry.funding_ordinal,
@@ -2782,9 +2826,11 @@ async fn a_superseded_verdicts_refused_write_leaves_the_newer_funding_mark_unack
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::FundingRequired,
-            lifecycle_generation: 1,
-            credential_generation: 2,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 2,
+            },
             cause: StateCause::FundingRefused,
             detail: None,
             dispatched_ordinal: None,
@@ -2856,9 +2902,11 @@ async fn a_verdict_superseded_at_handling_writes_no_stamp_and_its_refused_write_
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::FundingRequired,
-            lifecycle_generation: 1,
-            credential_generation: 0,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 0,
+            },
             cause: StateCause::FundingRefused,
             detail: None,
             dispatched_ordinal: None,
@@ -2945,9 +2993,11 @@ async fn a_funding_marks_acknowledgment_credits_no_later_mark_stamped_at_the_sam
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::Ready,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
             cause: StateCause::FundingRetry,
             detail: None,
             dispatched_ordinal: retry.funding_ordinal,
@@ -3110,9 +3160,11 @@ async fn a_funding_retrys_success_dispatched_under_an_older_mark_clears_nothing_
         .report(Report::AccountState {
             account_id: "a".into(),
             state: AccountState::Ready,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
             cause: StateCause::FundingRetry,
             detail: None,
             dispatched_ordinal: retry.funding_ordinal,
@@ -3225,9 +3277,11 @@ async fn a_pin_mark_from_the_previous_holder_leaves_the_new_holders_pin_alone() 
         account_id: "a".into(),
         pin: pin.clone(),
         mark: None,
-        incarnation,
-        lifecycle_generation: 1,
-        credential_generation: 1,
+        generations: Generations {
+            incarnation,
+            lifecycle: 1,
+            credential: 1,
+        },
     };
     handle.report(mark(1)).await;
     assert_eq!(
@@ -3758,9 +3812,11 @@ async fn a_failovers_entry_past_its_minute_hands_nothing_on_inside_the_pools_ttl
             },
             refused_share: None,
             pin: Some(selection.pin.expect("a session pin")),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     // The ask queues behind the report, so the entry takes its instant before the clock moves.
@@ -5401,9 +5457,11 @@ async fn the_router_broadcasts_pin_cooldown_and_overage_events() {
             },
             refused_share: None,
             pin: Some(pin),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert!(
@@ -5598,9 +5656,11 @@ fn rejection(
         },
         refused_share: None,
         pin,
-        lifecycle_generation: 1,
-        credential_generation: 1,
-        incarnation: 1,
+        generations: Generations {
+            incarnation: 1,
+            lifecycle: 1,
+            credential: 1,
+        },
     }
 }
 
@@ -5903,9 +5963,11 @@ fn cooled(account: &str, scope: &str, until: i64, reason: &str, window: &str) ->
         },
         refused_share: None,
         pin: None,
-        lifecycle_generation: 1,
-        credential_generation: 1,
-        incarnation: 1,
+        generations: Generations {
+            incarnation: 1,
+            lifecycle: 1,
+            credential: 1,
+        },
     }
 }
 
@@ -6563,9 +6625,11 @@ async fn a_fail_over_after_a_cooldown_names_cooldown_in_the_trace() {
             },
             refused_share: None,
             pin: Some(pin),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert!(matches!(
@@ -6654,9 +6718,11 @@ async fn a_fast_row_with_a_pin_invalidates_it_under_fast_lane() {
             },
             refused_share: None,
             pin: Some(pin),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert!(matches!(
@@ -6734,9 +6800,11 @@ async fn a_mark_without_a_cooldown_moves_the_pin_with_the_marks_state_as_its_cau
             account_id: from.clone(),
             pin,
             mark: Some((AccountState::FundingRequired, StateCause::FundingRefused)),
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let second = handle
@@ -6802,9 +6870,11 @@ async fn a_fail_over_after_a_cooldown_lands_on_the_invalidated_pins_own_burn() {
             },
             refused_share: None,
             pin: Some(pin_of(&handle).await),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert_eq!(
@@ -8796,9 +8866,11 @@ async fn a_siblings_fresh_placement_in_the_window_never_consumes_another_agents_
             },
             refused_share: None,
             pin: Some(pin),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert!(matches!(
@@ -9300,9 +9372,11 @@ async fn a_late_fast_429_from_the_lane_the_session_left_never_deletes_its_standa
             },
             refused_share: None,
             pin: Some(fast),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert_eq!(fast_rows(&handle).await, [FAST_RATE_LIMIT_REASON]);
@@ -9357,9 +9431,11 @@ async fn a_cooldown_reported_with_a_bound_pins_ref_leaves_the_pin() {
             },
             refused_share: None,
             pin: Some(pin),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert_eq!(
@@ -12086,9 +12162,11 @@ async fn a_released_and_recreated_pin_s_mark_does_not_survive_a_restart() {
                 effort: None,
                 stamp: None,
             },
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert!(matches!(
@@ -12357,9 +12435,11 @@ async fn a_cooldown_report_naming_a_marked_pin_clears_its_mark_as_released() {
                 effort: None,
                 stamp: None,
             }),
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     handle.cooldowns().await.unwrap();
@@ -15466,9 +15546,11 @@ async fn a_moved_account_state_emits_the_relay_s_cause() {
     let verdict = || Report::AccountState {
         account_id: "a".into(),
         state: AccountState::ReauthRequired,
-        incarnation: 1,
-        lifecycle_generation: 1,
-        credential_generation: 1,
+        generations: Generations {
+            incarnation: 1,
+            lifecycle: 1,
+            credential: 1,
+        },
         cause: StateCause::AuthFailed,
         detail: Some("invalid x-api-key".into()),
         dispatched_ordinal: None,
@@ -19555,9 +19637,11 @@ async fn a_fail_over_whose_landing_was_held_names_the_account_left_on_the_next_r
             },
             refused_share: None,
             pin: Some(pin_of(&handle).await),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let cap = phoebis_store::Failover::default().in_flight_cap;
@@ -19734,9 +19818,11 @@ async fn a_pin_invalidated_report_drops_the_mark_with_the_row() {
             account_id: "b".into(),
             pin: pin_of(&handle).await,
             mark: None,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let answer = handle
@@ -20146,9 +20232,11 @@ async fn a_classifier_call_inside_a_failover_window_reads_no_failover_and_leaves
             },
             refused_share: None,
             pin: Some(pin),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let answer = handle
@@ -20428,9 +20516,11 @@ async fn a_return_after_a_failover_prices_the_last_prompt_less_the_thinking_it_l
             account_id: "a".into(),
             pin: session_pin(&handle, "s1").await,
             mark: None,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let landing = SelectRequest {
@@ -20808,9 +20898,11 @@ async fn a_placement_that_releases_the_pin_off_a_cooled_account_hands_its_sums_o
             },
             refused_share: None,
             pin: None,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert_eq!(
@@ -21483,9 +21575,11 @@ async fn a_failovers_landing_hands_on_no_thinking_of_a_holder_that_left_while_it
             account_id: "a".into(),
             pin: session_pin(&handle, "s1").await,
             mark: None,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     store.delete_account("a", "test").unwrap();
@@ -21574,9 +21668,11 @@ async fn a_failovers_landing_teaches_no_pair_under_a_holder_that_left_while_its_
             account_id: "a".into(),
             pin: session_pin(&handle, "s1").await,
             mark: None,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     store.delete_account("a", "test").unwrap();
@@ -21875,9 +21971,11 @@ async fn a_session_whose_fresh_pin_drew_a_client_error_is_placed_again_with_its_
     handle
         .report(Report::PinReleased {
             pin: session_pin(&handle, "s1").await,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     // Asked behind the release, so the loop has handled it ahead of the subscription.
@@ -21930,9 +22028,11 @@ async fn a_hold_class_request_behind_a_released_pin_returns_to_the_refused_reque
     handle
         .report(Report::PinReleased {
             pin: session_pin(&handle, "s1").await,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     handle.shutdown().await.unwrap();

@@ -1582,13 +1582,15 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .report(phoebis_routing::Report::AccountState {
             account_id: "zero-balance".into(),
             state: AccountState::FundingRequired,
-            incarnation: unfunded.incarnation,
-            lifecycle_generation: unfunded.lifecycle_generation,
-            credential_generation: parts
-                .router
-                .snapshot()
-                .credential_generation("zero-balance")
-                .expect("the zero-balance account holds a secret"),
+            generations: phoebis_routing::Generations {
+                incarnation: unfunded.incarnation,
+                lifecycle: unfunded.lifecycle_generation,
+                credential: parts
+                    .router
+                    .snapshot()
+                    .credential_generation("zero-balance")
+                    .expect("the zero-balance account holds a secret"),
+            },
             cause: StateCause::FundingRefused,
             detail: Some("Your credit balance is too low".into()),
             dispatched_ordinal: None,
@@ -2069,9 +2071,11 @@ async fn every_route_is_captured_and_holds_its_shape() {
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: phoebis_routing::Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     // An answer to a fast request carried the fast lane's two buckets, so the account rows show the pair.
@@ -2949,9 +2953,11 @@ async fn every_route_is_captured_and_holds_its_shape() {
             },
             refused_share: None,
             pin: source_pin,
-            incarnation: direct.incarnation,
-            lifecycle_generation: direct.lifecycle_generation,
-            credential_generation: snapshot.credential_generation("direct").unwrap_or(1),
+            generations: phoebis_routing::Generations {
+                incarnation: direct.incarnation,
+                lifecycle: direct.lifecycle_generation,
+                credential: snapshot.credential_generation("direct").unwrap_or(1),
+            },
         })
         .await;
     let landing = parts
@@ -4413,11 +4419,13 @@ async fn every_route_is_captured_and_holds_its_shape() {
             },
             refused_share: None,
             pin: source_pin,
-            incarnation: spare_row.incarnation,
-            lifecycle_generation: spare_row.lifecycle_generation,
-            credential_generation: spare
-                .credential_generation("spare-plan")
-                .expect("the snapshot holds the credential the seed committed for spare-plan"),
+            generations: phoebis_routing::Generations {
+                incarnation: spare_row.incarnation,
+                lifecycle: spare_row.lifecycle_generation,
+                credential: spare
+                    .credential_generation("spare-plan")
+                    .expect("the snapshot holds the credential the seed committed for spare-plan"),
+            },
         })
         .await;
     let landing = parts
@@ -5485,7 +5493,9 @@ async fn routing_stories(
     baseline: u64,
     planted: &[String],
 ) {
-    use phoebis_routing::{Portability, Report, RouterEvent, SelectRequest, SelectResult};
+    use phoebis_routing::{
+        Generations, Portability, Report, RouterEvent, SelectRequest, SelectResult,
+    };
     let app = &parts.app;
     let now = common::NOW;
     let hour_ago = now - 3_600_000;
@@ -5956,9 +5966,11 @@ async fn routing_stories(
                 },
                 refused_share: None,
                 pin: None,
-                lifecycle_generation: 1,
-                credential_generation: 1,
-                incarnation: 1,
+                generations: Generations {
+                    incarnation: 1,
+                    lifecycle: 1,
+                    credential: 1,
+                },
             })
             .await;
         if account_id == "business" {

@@ -7,8 +7,9 @@ use phoebis_ledger::{
 };
 use phoebis_relay::Accounting;
 use phoebis_routing::{
-    lane_key, resolve, ClientClass, EvidenceSource, OverageEvidence, PinRef, Portability, Report,
-    SelectRequest, SelectResult, UtilizationSample, WindowReading, WindowSource, SEVEN_DAY,
+    lane_key, resolve, ClientClass, EvidenceSource, Generations, OverageEvidence, PinRef,
+    Portability, Report, SelectRequest, SelectResult, UtilizationSample, WindowReading,
+    WindowSource, SEVEN_DAY,
 };
 use phoebis_session_engine::{KeepalivePolicy, KeepaliveTiming, Reason, RecipeState, LEASE_MS};
 use phoebis_store::{
@@ -49,9 +50,11 @@ async fn a_cooled_account_holds_the_probe_until_the_cooldown_clears() {
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     settled(&r, |r| async move {
@@ -1410,9 +1413,11 @@ async fn two_agents_of_one_session_pinned_to_two_accounts_each_probe_their_own_a
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     settled(&r, |r| {
@@ -1484,9 +1489,11 @@ async fn a_pin_the_router_moved_on_the_agents_own_request_holds_the_next_probe_u
                 effort: None,
                 stamp: None,
             }),
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     settled(&r, |r| {
@@ -1719,9 +1726,11 @@ async fn a_hold_counts_one_skipped_probe_however_many_ticks_it_spans() {
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     settled(&r, |r| async move {
@@ -2129,9 +2138,11 @@ async fn cool_account(r: &Rig) {
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     settled(r, |r| async move {
@@ -2241,9 +2252,11 @@ async fn a_recipe_retained_before_its_model_resolved_is_held_by_a_cooldown_under
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     settled(&r, |r| async move {

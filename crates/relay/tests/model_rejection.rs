@@ -352,9 +352,11 @@ async fn the_suffix_is_folded_before_the_cooldown_lookup_and_absent_from_the_wir
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: phoebis_routing::Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let resp = h

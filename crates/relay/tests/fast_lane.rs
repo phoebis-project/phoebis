@@ -12,7 +12,7 @@ use fake_upstream::{FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery};
 use phoebis_ledger::{Assembler, Record};
-use phoebis_routing::{CreditsState, Report};
+use phoebis_routing::{CreditsState, Generations, Report};
 use phoebis_store::{CooldownRow, CooldownScope};
 use tower::ServiceExt;
 
@@ -394,9 +394,11 @@ async fn a_pinned_fast_session_under_a_plan_window_cooldown_is_served_on_its_acc
             },
             refused_share: None,
             pin: None,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     assert_eq!(h.router.cooldowns().await.unwrap().len(), 1);

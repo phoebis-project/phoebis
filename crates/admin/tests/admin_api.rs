@@ -11127,9 +11127,11 @@ async fn across_a_failover_and_a_second_pin_the_row_answers_the_display_pins_mod
             },
             refused_share: None,
             pin: first.pin.clone(),
-            incarnation: business.incarnation,
-            lifecycle_generation: business.lifecycle_generation,
-            credential_generation: snapshot.credential_generation("business").unwrap_or(1),
+            generations: phoebis_routing::Generations {
+                incarnation: business.incarnation,
+                lifecycle: business.lifecycle_generation,
+                credential: snapshot.credential_generation("business").unwrap_or(1),
+            },
         })
         .await;
     for (agent, model, request_id, at) in [
@@ -11778,9 +11780,11 @@ async fn deleting_either_fast_cooldown_clears_its_own_row_and_leaves_the_others(
         },
         refused_share: None,
         pin: None,
-        lifecycle_generation: 1,
-        credential_generation: 1,
-        incarnation: 1,
+        generations: phoebis_routing::Generations {
+            incarnation: 1,
+            lifecycle: 1,
+            credential: 1,
+        },
     };
     parts
         .router

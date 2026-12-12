@@ -914,9 +914,11 @@ async fn a_listing_that_drops_the_dated_entry_keeps_the_dated_id_and_its_denial_
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: phoebis_routing::Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let before = up.requests().len();

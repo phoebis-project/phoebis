@@ -166,9 +166,11 @@ async fn the_held_conditions_come_worst_first_then_oldest_first_in_their_shape()
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: phoebis_routing::Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     for (id, pool, at) in [

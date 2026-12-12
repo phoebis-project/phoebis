@@ -14,7 +14,8 @@ use phoebis_bus::{
 };
 use phoebis_oauth::Clock;
 use phoebis_routing::{
-    AffinityReport, DroppedBlocks, Judged, PinRef, PinUsage, RenewalEnd, Report, RouterHandle,
+    AffinityReport, DroppedBlocks, Generations, Judged, PinRef, PinUsage, RenewalEnd, Report,
+    RouterHandle,
 };
 use phoebis_transport::decode::Decoder;
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
@@ -34,8 +35,7 @@ use crate::errors::{
 use crate::hold::INSPECT_BUFFER;
 use crate::identity::PendingReports;
 use crate::messages::{
-    cut_code, upstream_code, AttemptGenerations, Guards, RelayOutcome, Trace, CANCELED, REFUSED,
-    TRANSPORT_ERROR,
+    cut_code, upstream_code, Guards, RelayOutcome, Trace, CANCELED, REFUSED, TRANSPORT_ERROR,
 };
 use crate::observe::{answer_from_json, is_tool_use_delta, Answer};
 use crate::sse::{SkippingParser, SseEvent};
@@ -205,7 +205,7 @@ pub(crate) struct Renewal {
     /// The request's class, which with the answer's stop reason tells what the answer's end ended.
     pub class: TurnClass,
     /// The attempt's (incarnation, lifecycle, credential) generations, which fence a release.
-    pub generations: AttemptGenerations,
+    pub generations: Generations,
 }
 
 /// The class that a request's `x-claude-code-request-class` header names, which tells a renewal what the answer's
@@ -249,9 +249,7 @@ impl Renewal {
             &self.router,
             Report::PinReleased {
                 pin: self.pin,
-                incarnation: self.generations.incarnation,
-                lifecycle_generation: self.generations.lifecycle,
-                credential_generation: self.generations.credential,
+                generations: self.generations,
             },
         );
     }

@@ -237,9 +237,11 @@ async fn a_member_whose_fetch_fails_contributes_nothing_and_a_cooled_model_still
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: phoebis_routing::Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
 

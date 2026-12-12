@@ -15,8 +15,8 @@ use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_routing::{
-    DecisionRecord, FactValue, HoldOutcome, HoldReason, Report, RouterConfig, RouterEvent,
-    SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
+    DecisionRecord, FactValue, Generations, HoldOutcome, HoldReason, Report, RouterConfig,
+    RouterEvent, SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
 };
 use phoebis_store::{CooldownScope, Failover, SlowDown, SubscriptionRow};
 use tokio::sync::broadcast;
@@ -919,9 +919,11 @@ async fn a_client_reads_a_committed_responses_end_while_its_report_waits_on_a_fu
                         },
                         refused_share: None,
                         pin: None,
-                        incarnation: 1,
-                        lifecycle_generation: 1,
-                        credential_generation: 1,
+                        generations: phoebis_routing::Generations {
+                            incarnation: 1,
+                            lifecycle: 1,
+                            credential: 1,
+                        },
                     })
                     .await
             })
@@ -2681,9 +2683,11 @@ async fn the_forks_commit_alone_releases_the_waiter_and_an_error_event_releases_
             },
             refused_share: None,
             pin: None,
-            incarnation: 1,
-            lifecycle_generation: 1,
-            credential_generation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let turn = sent(&h, request_for(KEY, MODEL, "s1"));

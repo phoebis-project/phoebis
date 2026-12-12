@@ -809,9 +809,11 @@ async fn cooldowns_and_funding_are_cleared_by_an_operator_and_shown_on_the_accou
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: phoebis_routing::Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     // The task records the cooldown in its own state before it queues the write, so a row on disk means the
@@ -908,9 +910,11 @@ async fn an_account_answers_its_funding_retry_while_marked_and_null_once_the_ope
         .report(phoebis_routing::Report::AccountState {
             account_id: "direct".into(),
             state: AccountState::FundingRequired,
-            incarnation: row.incarnation,
-            lifecycle_generation: row.lifecycle_generation,
-            credential_generation: snapshot.credential_generation("direct").unwrap_or(1),
+            generations: phoebis_routing::Generations {
+                incarnation: row.incarnation,
+                lifecycle: row.lifecycle_generation,
+                credential: snapshot.credential_generation("direct").unwrap_or(1),
+            },
             cause: StateCause::FundingRefused,
             detail: None,
             dispatched_ordinal: None,

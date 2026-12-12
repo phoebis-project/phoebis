@@ -457,9 +457,11 @@ async fn every_eligible_account_is_tried_once_and_then_the_exhaustion_answers() 
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: phoebis_routing::Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let resp = h
@@ -652,9 +654,11 @@ async fn every_member_cooled_for_a_rejection_answers_404_model_rejected_without_
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: phoebis_routing::Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     let resp = h
@@ -1372,9 +1376,11 @@ fn funding_mark(h: &Harness, id: &str) -> phoebis_routing::Report {
     phoebis_routing::Report::AccountState {
         account_id: id.into(),
         state: AccountState::FundingRequired,
-        incarnation: account.incarnation,
-        lifecycle_generation: account.lifecycle_generation,
-        credential_generation: snapshot.credential_generation(id).unwrap_or(1),
+        generations: phoebis_routing::Generations {
+            incarnation: account.incarnation,
+            lifecycle: account.lifecycle_generation,
+            credential: snapshot.credential_generation(id).unwrap_or(1),
+        },
         cause: StateCause::FundingRefused,
         detail: None,
         dispatched_ordinal: None,

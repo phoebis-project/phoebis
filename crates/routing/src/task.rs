@@ -876,6 +876,15 @@ pub enum RenewalEnd {
     Compacted,
 }
 
+/// The three generations that an attempt ran under, which fence its reports against a later holder of the id, a later
+/// sign-in or a later credential.
+#[derive(Clone, Copy, Debug)]
+pub struct Generations {
+    pub incarnation: u64,
+    pub lifecycle: u64,
+    pub credential: u64,
+}
+
 /// Every report that names an account names its holder too: an id is reusable, and a report whose
 /// incarnation is not the snapshot account's changes neither memory nor the store.
 #[derive(Clone, Debug)]
@@ -883,9 +892,7 @@ pub enum Report {
     AccountState {
         account_id: String,
         state: AccountState,
-        incarnation: u64,
-        lifecycle_generation: u64,
-        credential_generation: u64,
+        generations: Generations,
         /// Who moved the state, named at the relay's mark site. The fenced write stores it with the state and the
         /// event a moved row emits carries it.
         cause: StateCause,
@@ -916,9 +923,7 @@ pub enum Report {
         /// the row's date.
         refused_share: Option<f64>,
         pin: Option<PinRef>,
-        incarnation: u64,
-        lifecycle_generation: u64,
-        credential_generation: u64,
+        generations: Generations,
     },
     /// The poll's newest extra-usage state of an account, which decides fast eligibility.
     Credits {
@@ -974,17 +979,13 @@ pub enum Report {
         account_id: String,
         pin: PinRef,
         mark: Option<(AccountState, StateCause)>,
-        incarnation: u64,
-        lifecycle_generation: u64,
-        credential_generation: u64,
+        generations: Generations,
     },
     /// A pin the relay releases because the request that created it ended in a client error. The release keeps a
     /// lapsed agent's record of the row, so the session's next request is placed from that record and not moved.
     PinReleased {
         pin: PinRef,
-        incarnation: u64,
-        lifecycle_generation: u64,
-        credential_generation: u64,
+        generations: Generations,
     },
     PinRenewed {
         pin: PinRef,
@@ -1055,9 +1056,11 @@ impl From<&LandedMark> for Report {
         Report::AccountState {
             account_id: mark.account_id.clone(),
             state: mark.state,
-            incarnation: mark.incarnation,
-            lifecycle_generation: mark.lifecycle_generation,
-            credential_generation: mark.credential_generation,
+            generations: Generations {
+                incarnation: mark.incarnation,
+                lifecycle: mark.lifecycle_generation,
+                credential: mark.credential_generation,
+            },
             cause: mark.cause,
             detail: None,
             dispatched_ordinal: None,
@@ -1181,11 +1184,11 @@ impl Report {
         match self {
             Report::AccountState {
                 account_id,
-                incarnation,
+                generations,
                 ..
             } => Some(CoalesceKey::AccountState {
                 account_id: account_id.clone(),
-                incarnation: *incarnation,
+                incarnation: generations.incarnation,
             }),
             Report::Accounting { .. } => Some(CoalesceKey::Accounting),
             Report::Credits {
@@ -1261,20 +1264,18 @@ impl Report {
             (
                 Report::AccountState {
                     state,
-                    lifecycle_generation,
-                    credential_generation,
+                    generations,
                     dispatched_ordinal,
                     ..
                 },
                 Report::AccountState {
                     state: held_state,
-                    lifecycle_generation: held_lifecycle,
-                    credential_generation: held_credential,
+                    generations: held,
                     ..
                 },
             ) => {
-                let generations = (lifecycle_generation, credential_generation);
-                let held_generations = (held_lifecycle, held_credential);
+                let generations = (generations.lifecycle, generations.credential);
+                let held_generations = (held.lifecycle, held.credential);
                 let stale_retry = generations == held_generations
                     && *held_state == AccountState::FundingRequired
                     && *state != AccountState::FundingRequired
@@ -4863,16 +4864,9 @@ impl Task {
                 mut row,
                 refused_share,
                 pin,
-                incarnation,
-                lifecycle_generation,
-                credential_generation,
+                generations,
             } => {
-                if self.superseded(
-                    &account_id,
-                    incarnation,
-                    lifecycle_generation,
-                    credential_generation,
-                ) {
+                if self.superseded(&account_id, generations) {
                     return;
                 }
                 // The router's own clock dates the row, so a sample is compared against the loop's timeline
@@ -4880,7 +4874,7 @@ impl Task {
                 // `record_cooldown`, so the write this pushes and the event it emits carry the same key the
                 // state now holds the row under, whichever spelling the report named.
                 row.set_at = (self.clock)();
-                row.incarnation = incarnation;
+                row.incarnation = generations.incarnation;
                 row.scope = self.state.canonical_scope(&row.scope);
                 // A fast-lane row moves the session for fast mode alone. The name tells the drawer it was no
                 // rate limit on the account's standard traffic.
@@ -5141,16 +5135,9 @@ impl Task {
                 account_id,
                 mut pin,
                 mark,
-                incarnation,
-                lifecycle_generation,
-                credential_generation,
+                generations,
             } => {
-                if self.superseded(
-                    &account_id,
-                    incarnation,
-                    lifecycle_generation,
-                    credential_generation,
-                ) {
+                if self.superseded(&account_id, generations) {
                     return;
                 }
                 let key = self.canonical_pin(&mut pin);
@@ -5166,9 +5153,7 @@ impl Task {
             }
             Report::PinReleased {
                 mut pin,
-                incarnation,
-                lifecycle_generation,
-                credential_generation,
+                generations,
             } => {
                 let key = self.canonical_pin(&mut pin);
                 // The request that created the pin has ended, so a mark its landing set waits for nothing: the
@@ -5195,12 +5180,7 @@ impl Task {
                 else {
                     return;
                 };
-                if self.superseded(
-                    &current.account_id,
-                    incarnation,
-                    lifecycle_generation,
-                    credential_generation,
-                ) {
+                if self.superseded(&current.account_id, generations) {
                     return;
                 }
                 // Nothing enters `invalidated`, since the pin never served. The refusal says nothing about the
@@ -5731,9 +5711,7 @@ impl Task {
             Report::AccountState {
                 account_id,
                 state,
-                incarnation,
-                lifecycle_generation,
-                credential_generation,
+                generations,
                 cause,
                 detail,
                 dispatched_ordinal,
@@ -5752,17 +5730,12 @@ impl Task {
                 // The store keeps no instant for a mark, so the retry is stamped here. A verdict about a holder the
                 // id no longer has moves no retry, as its write moves no state.
                 let mut marked_ordinal = None;
-                if !self.superseded(
-                    &account_id,
-                    incarnation,
-                    lifecycle_generation,
-                    credential_generation,
-                ) {
+                if !self.superseded(&account_id, generations) {
                     if state == AccountState::FundingRequired {
                         let interval = saturating_ms(self.config.funding_retry);
                         marked_ordinal = Some(self.state.funding_marked(
                             &account_id,
-                            incarnation,
+                            generations.incarnation,
                             (self.clock)(),
                             interval,
                         ));
@@ -5779,9 +5752,9 @@ impl Task {
                 self.write(vec![StateWrite::AccountState {
                     account_id,
                     state,
-                    incarnation,
-                    lifecycle_generation,
-                    credential_generation,
+                    incarnation: generations.incarnation,
+                    lifecycle_generation: generations.lifecycle,
+                    credential_generation: generations.credential,
                     cause,
                     detail,
                     marked_ordinal,
@@ -5828,24 +5801,18 @@ impl Task {
     /// The snapshot's credential generation lags a rotation by one reload, so a report naming a generation it
     /// has not seen yet is applied: a false drop loses a cooldown the registry wanted, while a false keep
     /// records one a moment before the reload would have made it obviously right.
-    fn superseded(
-        &self,
-        account_id: &str,
-        incarnation: u64,
-        lifecycle_generation: u64,
-        credential_generation: u64,
-    ) -> bool {
+    fn superseded(&self, account_id: &str, generations: Generations) -> bool {
         let snapshot = self.snapshot();
-        let Some(account) = holder(&snapshot, account_id, incarnation) else {
+        let Some(account) = holder(&snapshot, account_id, generations.incarnation) else {
             return true;
         };
-        if account.lifecycle_generation != lifecycle_generation {
+        if account.lifecycle_generation != generations.lifecycle {
             tracing::debug!(account = %account_id, "a report named a lifecycle the account has moved past");
             return true;
         }
         if snapshot
             .credential_generation(account_id)
-            .is_some_and(|current| current > credential_generation)
+            .is_some_and(|current| current > generations.credential)
         {
             tracing::debug!(account = %account_id, "a report named a credential the account has replaced");
             return true;

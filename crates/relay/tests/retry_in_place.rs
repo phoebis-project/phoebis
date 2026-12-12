@@ -11,8 +11,8 @@ use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event};
 use phoebis_routing::{
-    DecisionRecord, DecisionSummary, HoldOutcome, HoldReason, Report, RouterConfig, RouterEvent,
-    SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
+    DecisionRecord, DecisionSummary, Generations, HoldOutcome, HoldReason, Report, RouterConfig,
+    RouterEvent, SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
 };
 use phoebis_store::{CooldownRow, CooldownScope, Failover, PinKey, SlowDown, SubscriptionRow};
 use tokio::sync::broadcast;
@@ -1437,9 +1437,11 @@ async fn a_slow_down_hold_is_cut_at_the_request_deadline_and_a_slot_wait_after_i
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     h.clock.store(NOW + 22_000, Ordering::SeqCst);
@@ -1605,9 +1607,11 @@ async fn a_slot_that_frees_inside_the_bound_dispatches_the_pin_at_the_admission_
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     h.clock.store(NOW + 22_000, Ordering::SeqCst);

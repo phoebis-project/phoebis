@@ -2,7 +2,7 @@
 mod common;
 
 use common::{get, json, login, NOW};
-use phoebis_routing::{Report, MODEL_REJECTED_REASON};
+use phoebis_routing::{Generations, Report, MODEL_REJECTED_REASON};
 use phoebis_store::{
     ApiKeyRow, CompanionPermissions, CooldownRow, CooldownScope, KeyFeatureAccounts, MemberWrite,
     ModelRule, OveragePolicy, PoolRow, RulesMode, Strategy,
@@ -29,9 +29,11 @@ fn report_cooldown(account_id: &str, scope: &str, until: i64) -> Report {
         },
         refused_share: None,
         pin: None,
-        lifecycle_generation: 1,
-        credential_generation: 1,
-        incarnation: 1,
+        generations: Generations {
+            incarnation: 1,
+            lifecycle: 1,
+            credential: 1,
+        },
     }
 }
 

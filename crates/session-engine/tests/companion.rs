@@ -8,8 +8,8 @@ use phoebis_bus::Bus;
 use phoebis_ledger::{AttemptRecord, Metrics, PriceRevisions, Pricing, Record, RequestRecord};
 use phoebis_oauth::Clock;
 use phoebis_routing::{
-    Report, RouterConfig, SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR,
-    HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
+    Generations, Report, RouterConfig, SharePricer, UtilizationSample, WindowReading, WindowSource,
+    FIVE_HOUR, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use phoebis_session_engine::{companion_router, Engine, EngineParts, KeepalivePolicy};
 use phoebis_store::{
@@ -431,9 +431,11 @@ async fn a_disabled_or_unready_account_is_absent_and_a_cooled_one_present_with_i
             },
             refused_share: None,
             pin: None,
-            lifecycle_generation: 1,
-            credential_generation: 1,
-            incarnation: 1,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
         })
         .await;
     settled(&r, |r| async move {
