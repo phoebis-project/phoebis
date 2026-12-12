@@ -349,8 +349,8 @@ CREATE TABLE IF NOT EXISTS cooldown_segments (
   seconds INTEGER NOT NULL,
   PRIMARY KEY (account_id, scope, hour)
 );
--- A kept-warm credit leaves a mark for a request row that has not landed yet, since the engine credits at completion
--- while the writer batches.
+-- A kept-warm credit leaves a mark for a request row that has not landed yet, since the engine records a credit behind
+-- its next landed save, which can come ahead of the writer's batch.
 CREATE TABLE IF NOT EXISTS kept_warm_marks (
   request_id TEXT PRIMARY KEY,
   marked_at INTEGER NOT NULL
