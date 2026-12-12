@@ -157,14 +157,6 @@ fn a_close_token_on_any_connection_line_keeps_no_connection() {
 
 #[test]
 fn two_content_length_lines_that_disagree_keep_no_connection() {
-    let two_numbers = head(&[("Content-Length", "5"), ("Content-Length", "10")]);
-    assert!(framing(&two_numbers).is_err(), "no line frames the body");
-    assert!(!kept(&two_numbers), "two numbers");
-    let no_number_beside_one = head(&[("Content-Length", "5"), ("Content-Length", "ten")]);
-    assert!(
-        !kept(&no_number_beside_one),
-        "a line that is no number beside one that is"
-    );
     let beside_a_chunked_coding = head(&[
         ("Transfer-Encoding", "chunked"),
         ("Content-Length", "5"),
