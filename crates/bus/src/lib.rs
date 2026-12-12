@@ -161,22 +161,19 @@ impl Bus {
         // The best-effort slots ahead of the durable ones. The sort is stable, so each keeps its registration order.
         slots.sort_by_key(|slot| slot.delivery == Delivery::Durable);
         let readers = slots.len();
-        let mut closed = Vec::new();
+        let mut found_closed = false;
         for (slot, copy) in slots.into_iter().zip(std::iter::repeat_n(event, readers)) {
-            let gone = match slot.delivery {
+            found_closed |= match slot.delivery {
                 Delivery::Durable => slot.events.send(copy).await.is_err(),
                 Delivery::BestEffort => !offer(&slot, copy),
             };
-            if gone {
-                closed.push(slot.events);
-            }
         }
-        if !closed.is_empty() {
+        if found_closed {
             // By the channel, so a subscriber registered again under a closed slot's name keeps its slot.
             self.slots
                 .lock()
                 .expect(LOCK_POISONED)
-                .retain(|slot| !closed.iter().any(|gone| gone.same_channel(&slot.events)));
+                .retain(|slot| !slot.events.is_closed());
         }
     }
 }
