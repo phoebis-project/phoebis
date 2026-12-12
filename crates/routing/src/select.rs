@@ -6793,7 +6793,7 @@ pub(crate) enum Healed {
 /// Whether a marked pin's window reads back at or under the round's test at `now`, the test the window fires on, so a
 /// mark heals in each state in which that test no longer fires, but for a window that reads spent. A 5-hour mark on a
 /// pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies at or
-/// nearer than the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
+/// within the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
 /// projection at the read's horizon less the threshold, or the prediction where that instant has passed, since no
 /// horizon lies ahead to price. Where the stretch reads over the threshold with its horizon ahead, the mark heals when
 /// the stretch test's projection reads at or under the window's ceiling, the line that test fires over, and answers
@@ -6823,11 +6823,11 @@ fn healed(
         if reads_spent(read.utilization) {
             return None;
         }
-        // With the read's horizon at or nearer than the threshold the slow-down alone holds the window to the horizon,
+        // With the read's horizon at or within the threshold the slow-down alone holds the window to the horizon,
         // as the round's test reads it, so the mark has nothing left to shed.
         if read.stretch_ms > read.threshold_ms && read.stretch_horizon() > now {
-            // A stretch record would carry a stretch over its threshold, which the routing log words as a reset nearer
-            // than the threshold, so this heal is recorded as the projection's.
+            // A stretch record would carry a stretch over its threshold, which the routing log words as a reset at or
+            // within the threshold, so this heal is recorded as the projection's.
             let limit = ceiling(pool, window);
             return read
                 .stretch_projection(now)

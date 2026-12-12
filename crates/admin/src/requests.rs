@@ -454,7 +454,7 @@ pub(crate) struct Event {
     ///   `marked_window`, the healing `projection` on `healed`, null where no test reads the window, `stretch_ms` and
     ///   `threshold_ms` where the heal read the stretch (a 5-hour mark of a pool that slows its sessions heals with the
     ///   stretch at or under the threshold, or over it once the window's reset, or the account's end where it comes
-    ///   first, is nearer than the threshold), and `limit`, the line the healing projection read at or under: 1.0 at
+    ///   first, lies at or within the threshold), and `limit`, the line the healing projection read at or under: 1.0 at
     ///   the wall, the pool's ceiling at the five-hour bound and where the stretch test's projection of a 5-hour mark
     ///   read at or under it, null where the heal read the stretch, where no test reads the window on the account any
     ///   more, and under `moved` and `released`, absent on an event of an earlier build.

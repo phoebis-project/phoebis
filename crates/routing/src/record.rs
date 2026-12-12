@@ -575,9 +575,10 @@ pub enum MoveCause {
 
 /// A mark the decision cleared: `healed` when the heal check found the window back at its test's line at the pin's
 /// request (the projection at or under its round's limit, or on a 5-hour mark of a pool that slows its pins the stretch
-/// at or under the threshold, the read's horizon nearer than the threshold or the stretch test's projection at or under
-/// the ceiling) or found that no test reads the window on the account any more, `moved` when the pin left the account
-/// the mark was made on, `released` when the pool's load shedding was off at the pin's request.
+/// at or under the threshold, the read's horizon (the window's reset or the account's end where that comes first) at
+/// or within the threshold or the stretch test's projection at or under the ceiling) or found that no test reads the
+/// window on the account any more, `moved` when the pin left the account the mark was made on, `released` when the
+/// pool's load shedding was off at the pin's request.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct MarkClearedFacts {
     pub reason: &'static str,
