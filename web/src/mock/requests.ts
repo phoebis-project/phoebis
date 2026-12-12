@@ -1,7 +1,7 @@
 import { agentTokenOf, clientLeft, couldNotCache, countDropped, emptySplit, latencyHistogramsOf, plus } from '@/api/fold';
 import type {
   Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, Exhaustion, FeatureCall, InputTransformations, PinMigrationReason, Placement,
-  PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestEvent, RequestKind, RequestLog, RequestOutcome, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
+  PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestEvent, RequestKind, RequestLog, RequestOutcome, RequestShape, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
 } from '@/api/types';
 import type { GuardrailMatch } from '@/api/types';
 import { classLegendOf, keptWarmTokens } from '@/lib/analytics';
@@ -1356,6 +1356,13 @@ const releasedAtRequest = new Set<string>();
 export const RELEASED_AT_REQUEST: ReadonlySet<string> = releasedAtRequest;
 const sessionOf = (prefix: string) => SESSION_IDS.find((id) => id.startsWith(prefix)) ?? prefix;
 
+/** The shape of a request whose body the relay never read: the router's `RequestShape::default()`, each member absent
+ *  and each count 0. */
+const UNREAD_SHAPE: RequestShape = {
+  contextEdits: [], effort: null, maxTokens: null, messageCount: 0, requestedServiceTier: null, requestedSpeed: null,
+  systemBlocks: 0, temperature: null, thinkingBudget: null, thinkingType: null, toolCount: 0,
+};
+
 function storyRow(seed: StorySeed): RequestLog {
   // The relay observes a request whose key it refused with no key, so the row reads no pool and the generation 0.
   const key = seed.keyId === null ? null : keyById.get(seed.keyId)!;
@@ -1468,9 +1475,10 @@ function storyRow(seed: StorySeed): RequestLog {
     requestClass: seed.requestClass,
     responseTruncated: false,
     sessionId,
-    shape: { ...REQUEST_SAMPLE.shape, requestedSpeed: fast ? 'fast' : null },
+    // A refusal on the head is observed with the default shape and as no stream, since the relay read no body.
+    shape: beforeRead ? UNREAD_SHAPE : { ...REQUEST_SAMPLE.shape, requestedSpeed: fast ? 'fast' : null },
     status,
-    transport: kind === 'inference' ? 'sse' : 'json',
+    transport: !beforeRead && kind === 'inference' ? 'sse' : 'json',
     ttfbMs,
     ttftMs,
     // The router reads the origin off the body, which a refusal on the head never reads.
