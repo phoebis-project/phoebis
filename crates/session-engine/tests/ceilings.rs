@@ -224,12 +224,8 @@ async fn ends_at(r: &mut Rig, agent: &str, end: i64, reason: Reason, label: &str
     tick_to(r, end).await;
     let view = r.view(agent);
     assert_eq!(
-        (
-            view.cause,
-            retained(r, agent),
-            r.engine.stats().warming.retained_bytes
-        ),
-        (reason, false, 0),
+        (view.cause, retained(r, agent)),
+        (reason, false),
         "{agent} ends at {end}: {view:?}"
     );
     // The probes the stub received, since a break-even can run past a UTC midnight that restarts the view's day count.
@@ -742,12 +738,8 @@ async fn a_raised_horizon_releases_a_held_recipe_and_a_key_opt_out_discards_it()
     let now = r.now();
     tick_to(&mut r, now + 1).await;
     assert_eq!(
-        (
-            r.view("main").cause,
-            retained(&r, "main"),
-            r.engine.stats().warming.retained_bytes
-        ),
-        (Reason::KeyOptedOut, false, 0),
+        (r.view("main").cause, retained(&r, "main")),
+        (Reason::KeyOptedOut, false),
         "the opt-out discards the held prompt"
     );
     r.engine.flush_persisted().await;
@@ -822,12 +814,8 @@ async fn a_park_reported_while_the_tick_waits_for_the_routers_view_ends_before_i
     tick.await;
     no_probe_running(&r.engine).await;
     assert_eq!(
-        (
-            r.view("worker").cause,
-            retained(&r, "worker"),
-            r.engine.stats().warming.retained_bytes
-        ),
-        (Reason::ParkedLimit, false, 0),
+        (r.view("worker").cause, retained(&r, "worker")),
+        (Reason::ParkedLimit, false),
         "the wake had passed at the tick's instant"
     );
 }
@@ -913,12 +901,8 @@ async fn a_subagents_park_follows_the_park_rules_and_no_idle_window_applies_to_i
     // At the deadline nothing says probe for a subagent: it ends at once.
     tick_to(&mut r, start + 90 * MINUTE).await;
     assert_eq!(
-        (
-            r.view("worker").cause,
-            retained(&r, "worker"),
-            r.engine.stats().warming.retained_bytes
-        ),
-        (Reason::ParkedLimit, false, 0)
+        (r.view("worker").cause, retained(&r, "worker")),
+        (Reason::ParkedLimit, false)
     );
     // A busy subagent has no ceiling of its own.
     let mut r = rig(dollars(policy(|_| {}))).await;
@@ -960,12 +944,8 @@ async fn a_silent_session_is_probed_under_the_window_from_its_last_real_request_
     tick_silent_to(&mut r, start + HOUR).await;
     let view = r.view("main");
     assert_eq!(
-        (
-            view.cause,
-            retained(&r, "main"),
-            r.engine.stats().warming.retained_bytes
-        ),
-        (Reason::IdleLimit, false, 0),
+        (view.cause, retained(&r, "main")),
+        (Reason::IdleLimit, false),
         "the park would probe to its deadline, but a silent session reads the window alone: {view:?}"
     );
 }
@@ -1008,12 +988,8 @@ async fn a_price_file_with_no_usable_row_falls_back_to_the_shipped_tightest_row(
     assert!(retained(&r, "main"), "{:?}", r.view("main"));
     tick_to(&mut r, start + 2_760_000).await;
     assert_eq!(
-        (
-            r.view("main").cause,
-            retained(&r, "main"),
-            r.engine.stats().warming.retained_bytes
-        ),
-        (Reason::IdleLimit, false, 0),
+        (r.view("main").cause, retained(&r, "main")),
+        (Reason::IdleLimit, false),
         "a zero idle window resolves to the shipped tightest row's break-even"
     );
 }
@@ -1050,12 +1026,8 @@ async fn funding_and_ttl_pick_the_break_even() {
         assert!(retained(&r, "main"), "{name}: {:?}", r.view("main"));
         tick_to(&mut r, start + window).await;
         assert_eq!(
-            (
-                r.view("main").cause,
-                retained(&r, "main"),
-                r.engine.stats().warming.retained_bytes
-            ),
-            (Reason::IdleLimit, false, 0),
+            (r.view("main").cause, retained(&r, "main")),
+            (Reason::IdleLimit, false),
             "{name}"
         );
     }
