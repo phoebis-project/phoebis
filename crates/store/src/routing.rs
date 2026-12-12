@@ -204,9 +204,9 @@ pub struct PinRow {
     /// stored before the registry kept it. A round plans the pin under `with_main` at this agent's account, main's for
     /// `None`.
     pub parent_agent_id: Option<String>,
-    /// Whether the pin's last refreshing request passed the cache gate. `None` on a row stored before the registry kept
-    /// it, which a round plans as a request that passed.
-    pub marker: Option<bool>,
+    /// Whether the pin's last refreshing request passed the cache gate. A row stored before the registry kept it holds
+    /// null in the column and loads as `true`.
+    pub marker: bool,
     /// The keepalive stopped the agent's probes at a ceiling, and no request of the agent has stamped a refresh since.
     pub keepalive_stopped: bool,
 }
@@ -677,7 +677,9 @@ impl Store {
                     bind: bind_from(r)?,
                     compacted: r.get("compacted")?,
                     parent_agent_id: r.get("parent_agent_id")?,
-                    marker: r.get("marker")?,
+                    // A row stored ahead of registry step 14 holds no marker. A round plans such a pin as it did before
+                    // the step, as a request that passed the cache gate, until the pin's next request stamps its own.
+                    marker: r.get::<_, Option<bool>>("marker")?.unwrap_or(true),
                     keepalive_stopped: r.get("keepalive_stopped")?,
                 }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,

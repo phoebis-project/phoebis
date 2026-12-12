@@ -7359,7 +7359,7 @@ mod tests {
             bind: None,
             compacted: false,
             parent_agent_id: None,
-            marker: None,
+            marker: true,
             keepalive_stopped: false,
         }
     }

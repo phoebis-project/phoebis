@@ -609,7 +609,7 @@ fn stamp_hashes(pin: &mut PinRow, request: &SelectRequest) {
     pin.static_hash = request.static_hash().cloned();
     pin.tail_hash = request.boundaries.last().cloned();
     pin.parent_agent_id = request.parent_agent_id.clone();
-    pin.marker = Some(request.marker);
+    pin.marker = request.marker;
 }
 
 /// Why a selection landed where it did, for the attempt row and the request drawer. `Serialize` here, so the
@@ -3783,7 +3783,7 @@ fn fresh_pin(
         },
         compacted,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     };
     stamp_hashes(&mut row, request);
@@ -6908,9 +6908,9 @@ pub(crate) fn mark_cleared_of(
 /// stored, no body estimate, since a pin never renewed with usage has no prompt to rewrite, and no candidates, since
 /// the round hands each read the set of the pin's own model and lane. Its static chain is the one boundary its row
 /// names, so the read matches a destination that holds the pin's whole static prefix and no shorter one. Its message
-/// chain is the row's `tail_hash` alone, and its parent and its cache gate are those of the row, `main` and a passed
-/// gate for a row that keeps neither. It reads as portable, since the read answers where the pin's own move lands, and
-/// the request that moves a pin is portable.
+/// chain is the row's `tail_hash` alone, and its parent and its cache gate are those of the row, `main` for a row that
+/// keeps no parent. It reads as portable, since the read answers where the pin's own move lands, and the request that
+/// moves a pin is portable.
 fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRequest {
     if current {
         return request.clone();
@@ -6930,7 +6930,7 @@ fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRe
         entrypoint: pin.entrypoint.clone(),
         boundaries: pin.tail_hash.iter().cloned().collect(),
         static_boundaries: pin.static_hash.iter().cloned().collect(),
-        marker: pin.marker.unwrap_or(true),
+        marker: pin.marker,
         body_tokens: 0,
         request_class: None,
         ..request.clone()
@@ -6940,11 +6940,11 @@ fn pin_request(request: &SelectRequest, pin: &PinRow, current: bool) -> SelectRe
 /// The request a standing pin is read by outside a round at `now`, shaped from the pin's own facts as `pin_request`
 /// shapes another pin of a round: its key and generation, its agent and session, its model, its lane with the lane's
 /// speed, its entrypoint, the one static boundary its row names and its `tail_hash` as the message chain, and its
-/// parent and its cache gate are those of the row, `main` and a passed gate for a row that keeps neither. It reads as
-/// portable, since the read answers where the pin's own move lands, and the request that moves a pin is portable. It
-/// carries the read's instant, at which the rungs read an entry's liveness, since at an instant of 0 every entry would
-/// read live. No request stands behind a standing, so it holds no body estimate and no candidates, and every other
-/// member reads empty.
+/// parent and its cache gate are those of the row, `main` for a row that keeps no parent. It reads as portable, since
+/// the read answers where the pin's own move lands, and the request that moves a pin is portable. It carries the read's
+/// instant, at which the rungs read an entry's liveness, since at an instant of 0 every entry would read live. No
+/// request stands behind a standing, so it holds no body estimate and no candidates, and every other member reads
+/// empty.
 pub(crate) fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
     // Every member is written out, so a member the type gains states its value for a standing too.
     SelectRequest {
@@ -6974,7 +6974,7 @@ pub(crate) fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
         client: ClientClass::Other,
         entrypoint: pin.entrypoint.clone(),
         static_boundaries: pin.static_hash.iter().cloned().collect(),
-        marker: pin.marker.unwrap_or(true),
+        marker: pin.marker,
         parent_agent_id: pin.parent_agent_id.clone(),
         holds: Vec::new(),
         failed_over: None,

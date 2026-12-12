@@ -1579,7 +1579,7 @@ async fn a_pin_the_ledger_has_no_row_for_reads_a_zero_request_count() {
                 bind: None,
                 compacted: false,
                 parent_agent_id: None,
-                marker: None,
+                marker: true,
                 keepalive_stopped: false,
             })
             .unwrap();
@@ -1689,7 +1689,7 @@ async fn the_sessions_route_prices_from_the_snapshots_tier_so_a_failed_store_tie
             bind: None,
             compacted: false,
             parent_agent_id: None,
-            marker: None,
+            marker: true,
             keepalive_stopped: false,
         })
         .unwrap();
@@ -1895,7 +1895,7 @@ async fn a_sessions_placements_count_mains_placements_and_moves_and_no_other_age
                 bind: None,
                 compacted: false,
                 parent_agent_id: None,
-                marker: None,
+                marker: true,
                 keepalive_stopped: false,
             })
             .unwrap();
@@ -7173,7 +7173,7 @@ async fn the_sessions_route_and_a_decision_record_name_why_the_pin_was_stamped()
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     };
     seed.store.upsert_pin(&stamped).unwrap();

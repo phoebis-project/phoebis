@@ -765,7 +765,7 @@ async fn a_session_with_pins_on_two_models_shows_the_one_it_used_last() {
                 bind: None,
                 compacted: false,
                 parent_agent_id: None,
-                marker: None,
+                marker: true,
                 keepalive_stopped: false,
             })
             .unwrap();
@@ -843,7 +843,7 @@ async fn a_main_agents_two_pins_show_whichever_it_used_last_even_when_the_older_
                 bind: None,
                 compacted: false,
                 parent_agent_id: None,
-                marker: None,
+                marker: true,
                 keepalive_stopped: false,
             })
             .unwrap();
@@ -927,7 +927,7 @@ async fn a_main_pin_beside_a_newer_subagent_pin_still_shows_the_main_pin_and_cou
                 bind: None,
                 compacted: false,
                 parent_agent_id: None,
-                marker: None,
+                marker: true,
                 keepalive_stopped: false,
             })
             .unwrap();
@@ -1032,7 +1032,7 @@ async fn sessions_list_live_pins_and_leave_out_a_pin_older_than_the_expiry() {
             bind: None,
             compacted: false,
             parent_agent_id: None,
-            marker: None,
+            marker: true,
             keepalive_stopped: false,
         })
         .unwrap();
@@ -1070,7 +1070,7 @@ async fn sessions_list_live_pins_and_leave_out_a_pin_older_than_the_expiry() {
             bind: None,
             compacted: false,
             parent_agent_id: None,
-            marker: None,
+            marker: true,
             keepalive_stopped: false,
         })
         .unwrap();
@@ -3127,7 +3127,7 @@ async fn the_pool_answer_lists_each_warning_that_holds_and_none_that_does_not() 
                 bind: None,
                 compacted: false,
                 parent_agent_id: None,
-                marker: None,
+                marker: true,
                 keepalive_stopped: false,
             })
             .unwrap();
@@ -3525,7 +3525,7 @@ async fn each_pool_member_answers_the_pins_under_the_pools_keys_on_its_account()
                 bind: None,
                 compacted: false,
                 parent_agent_id: None,
-                marker: None,
+                marker: true,
                 keepalive_stopped: false,
             })
             .unwrap();
@@ -3595,7 +3595,7 @@ fn business_pin(
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     }
 }

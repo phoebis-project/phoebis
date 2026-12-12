@@ -52,7 +52,7 @@ fn pin(key_id: &str, session_id: &str, model: &str, account_id: &str) -> PinRow 
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     }
 }

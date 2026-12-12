@@ -2594,7 +2594,7 @@ async fn a_session_row_on_a_usage_based_seat_reads_its_burn_in_dollars() {
             bind: None,
             compacted: false,
             parent_agent_id: None,
-            marker: None,
+            marker: true,
             keepalive_stopped: false,
         })
         .unwrap();
@@ -2651,7 +2651,7 @@ fn line_pin(session: &str, agent: &str, model: &str, key_generation: i64) -> pho
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     }
 }

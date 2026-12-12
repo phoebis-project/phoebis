@@ -10804,7 +10804,7 @@ fn an_overage_whose_named_reset_has_passed_no_longer_counts_for_the_release_reas
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     };
     // A decision writes into its state and the state is no `Clone`, so each read decides on a state built again.
@@ -12761,7 +12761,7 @@ fn a_placement_writes_the_parent_and_the_cache_gate_of_a_nested_agents_request_o
         .unwrap_or_else(|| panic!("the selection writes sub-2's pin: {writes:?}"));
     assert_eq!(
         (row.parent_agent_id.as_deref(), row.marker),
-        (Some("sub-1"), Some(false)),
+        (Some("sub-1"), false),
         "the row keeps the parent and the cache gate of the request that placed it"
     );
 }
@@ -14458,7 +14458,7 @@ fn seeded_pin(session: &str, account: &str, now: i64) -> PinRow {
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     }
 }
@@ -23062,7 +23062,7 @@ fn a_round_plans_a_pin_whose_last_request_carried_no_marker_at_the_strategys_pic
             agent_id: "sub-1".into(),
             last_input_tokens: 100_000,
             static_hash: Some("y".into()),
-            marker: Some(false),
+            marker: false,
             ..burning("held", "a", 0.4, true, T)
         }],
         &["b", "c"],
@@ -23093,7 +23093,7 @@ fn a_round_behind_a_release_class_request_plans_a_pin_whose_last_request_carried
             agent_id: "sub-1".into(),
             last_input_tokens: 100_000,
             static_hash: Some("y".into()),
-            marker: Some(false),
+            marker: false,
             ..burning("held", "a", 0.4, true, T)
         }],
         &["b", "c"],

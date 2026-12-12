@@ -7055,7 +7055,7 @@ fn burning_opus_pin(
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     }
 }
@@ -9878,7 +9878,7 @@ async fn every_session_row_answers_its_fork_members_and_a_forked_session_names_i
             bind: None,
             compacted: false,
             parent_agent_id: None,
-            marker: None,
+            marker: true,
             keepalive_stopped: false,
         })
         .unwrap();
@@ -9925,7 +9925,7 @@ async fn every_session_row_answers_its_fork_members_and_a_forked_session_names_i
             bind: None,
             compacted: false,
             parent_agent_id: None,
-            marker: None,
+            marker: true,
             keepalive_stopped: false,
         })
         .unwrap();
@@ -10135,7 +10135,7 @@ async fn a_request_groups_under_its_own_session_with_that_sessions_pin() {
             bind: None,
             compacted: false,
             parent_agent_id: None,
-            marker: None,
+            marker: true,
             keepalive_stopped: false,
         })
         .unwrap();

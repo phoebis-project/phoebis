@@ -434,7 +434,7 @@ fn a_registry_before_the_sixteenth_step_keeps_its_bound_pins_bound() {
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     };
     let record = LapsedAgentRow {
@@ -556,7 +556,7 @@ fn a_version_one_registry_opens_at_the_build_s_version_with_the_new_columns_at_t
                 bind: None,
                 compacted: false,
                 parent_agent_id: None,
-                marker: None,
+                marker: true,
                 keepalive_stopped: false,
             })
             .unwrap();
@@ -727,7 +727,7 @@ fn a_registry_before_the_sixth_step_keeps_its_pins_unended_zeroes_a_classifier_c
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     };
     // A classifier call renewed this pin last under the fifth step, so its count is that call's prompt, which the
@@ -1079,7 +1079,7 @@ fn a_pin_with_a_distinct_value_in_every_integer_field_and_every_optional_group_s
         bind: None,
         compacted: false,
         parent_agent_id: None,
-        marker: None,
+        marker: true,
         keepalive_stopped: false,
     };
     store.upsert_pin(&before).unwrap();
