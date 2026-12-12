@@ -27,11 +27,12 @@
 STATE=/tmp/cc-capture
 CLIENT_CWD="$STATE/cwd"
 
-# One model and one prompt for the inference runs of capture-baseline.sh and capture-through-router.sh, so the two
-# captures cannot differ in either. The model is the one of the main turns that the router relays, so a re-pin pins
-# that model's thinking and effort shape. The version suffix samples the UTF-16 code units 4, 7 and 20 of the first
-# user message's text (crates/relay/src/billing.rs), and this ASCII prompt holds three different letters there, so a
-# capture shows which text a client samples.
+# CAPTURE_MODEL is the model of each client run that runcli here or in capture-through-router.sh starts, and
+# CAPTURE_PROMPT the prompt of the four compared runs of capture-baseline.sh and capture-through-router.sh, so the two
+# captures cannot differ in either. The model is the one of the main turns that the router relays, so a re-pin pins that
+# model's thinking and effort shape. The version suffix samples the UTF-16 code units 4, 7 and 20 of the first user
+# message's text (crates/relay/src/billing.rs), and this ASCII prompt holds three different letters there, so a capture
+# shows which text a client samples.
 CAPTURE_MODEL=claude-fable-5-2
 CAPTURE_PROMPT="answer briefly with a single color name"
 
