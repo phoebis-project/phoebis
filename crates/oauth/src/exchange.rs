@@ -13,27 +13,23 @@ const ACCEPT_ENCODING: &str = "gzip, compress, deflate, br";
 const CONTENT_TYPE_JSON: &str = "application/json";
 const USAGE_BETA: &str = "oauth-2025-04-20";
 
-#[derive(thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum OauthError {
     #[error("malformed control response: {0}")]
     Malformed(String),
     #[error("control response is not valid JSON")]
-    Json(#[from] serde_json::Error),
+    Json,
     /// serde's message quotes the value it refused, which a usage body or a claim's answer may show and a token body
     /// must not, so the parses of those two alone build this variant.
     #[error("control response is not valid JSON: {0}")]
     UsageJson(String),
 }
 
-// serde's message quotes the value that it refused, which a token body must never show, so `Debug` hides the inner
-// error as `Display` does.
-impl std::fmt::Debug for OauthError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            OauthError::Malformed(detail) => f.debug_tuple("Malformed").field(detail).finish(),
-            OauthError::Json(_) => f.write_str("Json"),
-            OauthError::UsageJson(detail) => f.debug_tuple("UsageJson").field(detail).finish(),
-        }
+// serde's message quotes the value that it refused, and a token body is made of credentials, so the error keeps no part
+// of the serde error, in its text or as its `source()`.
+impl From<serde_json::Error> for OauthError {
+    fn from(_: serde_json::Error) -> Self {
+        OauthError::Json
     }
 }
 
@@ -377,7 +373,7 @@ mod tests {
         let Err(error) = parse_token_response(body) else {
             panic!("a string lifetime is not a token");
         };
-        assert!(matches!(error, OauthError::Json(_)), "{error}");
+        assert!(matches!(error, OauthError::Json), "{error}");
         let printed = format!("{error:?}");
         assert!(!printed.contains("refused-value-7f3a"), "{printed}");
     }
