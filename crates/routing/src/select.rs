@@ -1180,16 +1180,11 @@ fn reads_mark(request: &SelectRequest) -> bool {
     is_turn_class(request.request_class.as_deref()) && request.probe.is_none() && !request.count
 }
 
-/// Whether `request` is the conversation request that reads the mark of `row`: the row's own agent, of the class
-/// `main` or `subagent`, no probe and no token count. A round reads another pin through the request `pin_request`
-/// shapes for it, which carries no class, so the round takes each other marked pin as stored. No caller pairs a row
-/// with another agent's request of a turn class, so the two identity reads decide nothing, and they stay as the guard
-/// of the doc's contract.
+/// Whether `row` carries the compaction mark and `request` reads it: a request of the class `main` or `subagent` that
+/// is no probe and no token count. A round reads another pin through the request `pin_request` shapes for it, which
+/// carries no class, so the round takes each other marked pin as stored.
 fn confirms_compaction(row: &PinRow, request: &SelectRequest) -> bool {
-    row.compacted
-        && reads_mark(request)
-        && row.session_id == request.session_id
-        && row.agent_id == request.agent_id
+    row.compacted && reads_mark(request)
 }
 
 /// Whether the selection sets the session's thinking sums to zero, on the row the session stood on where one stands: a
