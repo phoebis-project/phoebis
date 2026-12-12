@@ -747,6 +747,48 @@ test("a re-pair of a held account clears the row's limit resets and moves the re
   }
 });
 
+test('a used reset on an account whose last poll failed reads a clean poll at the use', async () => {
+  // Workshop's grant is usable once its block's cooldown passed, 40 minutes after the story's clock, so the case holds
+  // the clock that the mock reads and steps it past the cooldown instead of waiting. The snapshot keeps the error of a
+  // failed poll in the poll's own words and none in `error`, which reads null before and after the use.
+  const wall = Date.now;
+  let now = wall();
+  Date.now = () => now;
+  try {
+    const api = await signedIn();
+    const failed = (await storyAccount(api, 'workshop')).usage;
+    assert.deepEqual([failed.poll.lastOutcome, failed.poll.lastError], ['failed', 'usage request rejected with status 503'], "workshop's last poll failed");
+    now += 41 * 60_000;
+    await api.useLimitReset('workshop', 'rg-workshop-1');
+    const use = new Date(now).toISOString();
+    const { usage } = await storyAccount(api, 'workshop');
+    assert.deepEqual([usage.poll.lastError, usage.fetchedAt, usage.poll.lastOutcome, usage.poll.lastCleanAt], [null, use, 'clean', use], 'the poll behind the claim reads clean at the use');
+  } finally {
+    Date.now = wall;
+  }
+});
+
+test("behind the drop's instant each window of a used reset's account reads the drop's instant", async () => {
+  // The poll one interval behind the use writes the drop of primary's Fable week, so the case holds the clock that the
+  // mock reads and steps it to that poll.
+  const wall = Date.now;
+  let now = wall();
+  Date.now = () => now;
+  try {
+    const api = await signedIn();
+    await api.useLimitReset('primary', 'rg-primary-1');
+    now += 300_000;
+    const drop = new Date(now).toISOString();
+    const primary = await storyAccount(api, 'primary');
+    assert.deepEqual(
+      [...primary.windows, primary.fableWindow].map((w) => [w.id, w.observedAt]),
+      [['5h', drop], ['7d', drop], ['seven_day_opus', drop], ['7d_fable', drop]],
+    );
+  } finally {
+    Date.now = wall;
+  }
+});
+
 test("the first poll behind a rate-limited account's confirm lands a run of one 429 and a hold of two minutes from its attempt and writes the backoff's start", async () => {
   // The case holds the clock the mock reads at a fixed instant and steps it past the first poll's few seconds, so the
   // list read that lands the poll attempts it at 12:00:02.200. Secondary's usage endpoint answers it 429, and the

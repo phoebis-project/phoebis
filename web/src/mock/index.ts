@@ -83,6 +83,16 @@ function cleanPoll(at: string): Pick<QuotaSnapshot, 'error' | 'fetchedAt' | 'hel
   return { error: null, fetchedAt: at, heldUntil: null, poll: cleanPollAt(at) };
 }
 
+/** The standing a clean usage poll at `read` leaves an account, as the router's held sample reads it: the snapshot's
+ *  clean poll, and each plan window and the Fable week observed at `read`. */
+function polledAt(a: Account, read: string): Pick<Account, 'fableWindow' | 'usage' | 'windows'> {
+  return {
+    fableWindow: a.fableWindow && { ...a.fableWindow, observedAt: read },
+    usage: a.usage && { ...a.usage, ...cleanPoll(read) },
+    windows: a.windows.map((w) => ({ ...w, observedAt: read })),
+  };
+}
+
 // The routes' own wording, so a page draws the text the router would have sent.
 const ACCOUNT_STALE = 'the account changed while it was being edited, so reload and try again';
 const ACCOUNT_TAKEN = 'an account with this id exists';
@@ -662,7 +672,8 @@ export class MockApi implements Api {
   /**
    * Writes each waiting drop whose instant the clock reached, and gives its account the standing of the clean usage
    * poll that writes the drop, as the router's poll leaves the row: the snapshot and the poll's attempt and clean read
-   * at the drop's instant, with no error and no hold. The router stamps the poll's send, a round trip ahead of the
+   * at the drop's instant, with no error and no hold, and each window read at that instant, as the accounts route reads
+   * a window's instant off the sample that the poll moved. The router stamps the poll's send, a round trip ahead of the
    * drop, which the mock's poll does not take. It reads the mock's clock, which stamps the use, since a harness runs it
    * apart from the wall clock that the routing log's default range ends at.
    */
@@ -676,7 +687,7 @@ export class MockApi implements Api {
     for (const d of due) {
       this.writeEvent('window_dropped', d.accountId, null, d.at, d.detail);
       const read = iso(d.at);
-      this.accounts = this.accounts.map((a) => (a.id === d.accountId ? { ...a, usage: a.usage && { ...a.usage, ...cleanPoll(read) } } : a));
+      this.accounts = this.accounts.map((a) => (a.id === d.accountId ? { ...a, ...polledAt(a, read) } : a));
     }
   }
 
@@ -1898,7 +1909,10 @@ export class MockApi implements Api {
     const claimed = limitResets?.grants.find((g) => g.id === grantId);
     const readings = entry.answer.outcome === 'used' && claimed ? readingsAfterReset(a, claimed.clears, claimed.kind, at) : null;
     if (readings !== null) for (const drop of dropsAfterReset(a, readings)) this.waitingDrops.push({ accountId: a.id, at: at + POLL_INTERVAL_MS, detail: drop });
-    this.putAccount({ ...a, ...readings, limitResets });
+    // The route polls the account behind a claim that the upstream did not refuse, and that poll reads the readings
+    // after the reset, so a failed poll that stood before the use reads clean at it.
+    const polled = readings === null ? a : { ...a, ...polledAt({ ...a, ...readings }, iso(at)) };
+    this.putAccount({ ...polled, limitResets });
     return latency(decodeResetUse({ ...entry.answer, limit_resets: wire }), 400);
   }
 
