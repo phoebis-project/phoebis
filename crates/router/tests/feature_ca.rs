@@ -18,14 +18,15 @@ use boring::pkey::PKey;
 use boring::x509::extension::BasicConstraints;
 use boring::x509::{X509Builder, X509NameBuilder};
 use fake_upstream::{generate_pair, FakeUpstream};
+use phoebis_router::app::{run_until, ShutdownDeadline};
 use phoebis_router::config::Config;
 use phoebis_router::feature_ca::FeatureCaError;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 
-/// `app::run` reads the admin secret from the process environment. The lock covers each test's write of the variable,
-/// so no two tests write it at once, and each writes the same value.
+/// `app::run_until` reads the admin secret from the process environment. The lock covers each test's write of the
+/// variable, so no two tests write it at once, and each writes the same value.
 static ENV: Mutex<()> = Mutex::new(());
 
 /// How long a boot may take to bind its listeners, generous because it is reached only when the boot never ends.
@@ -102,9 +103,16 @@ struct Running {
 async fn start(dir: &Path, up: &FakeUpstream) -> (Running, u16) {
     let (config, proxy_port) = configured(dir, up);
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stopped.await;
-    }));
+    let mut server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stopped.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let deadline = Instant::now() + SETTLE;
     loop {
         if server.is_finished() {
@@ -129,7 +137,7 @@ async fn refused(dir: &Path, up: &FakeUpstream) -> String {
     let (config, _) = configured(dir, up);
     tokio::time::timeout(
         SETTLE,
-        phoebis_router::app::run(config, std::future::pending()),
+        run_until(config, std::future::pending(), &ShutdownDeadline::default()),
     )
     .await
     .expect("the start served where it had to refuse")
@@ -142,7 +150,7 @@ async fn ca_refusal(dir: &Path, up: &FakeUpstream) -> FeatureCaError {
     let (config, _) = configured(dir, up);
     tokio::time::timeout(
         SETTLE,
-        phoebis_router::app::run(config, std::future::pending()),
+        run_until(config, std::future::pending(), &ShutdownDeadline::default()),
     )
     .await
     .expect("the start served where it had to refuse")

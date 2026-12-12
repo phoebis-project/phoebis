@@ -122,11 +122,6 @@ const FEATURE_RENEWAL_INTERVAL: Duration = Duration::from_secs(3_600);
 const SESSION_ABSOLUTE: Duration = Duration::from_secs(43_200);
 const SESSION_IDLE: Duration = Duration::from_secs(900);
 
-/// `run_until` for a caller whose runtime outlives the run, as an in-process test's does.
-pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> anyhow::Result<()> {
-    run_until(config, shutdown, &ShutdownDeadline::default()).await
-}
-
 /// Builds every component from the configuration, serves the proxy, the admin and the metrics listener, and the
 /// feature listener where the file has its block, until `shutdown` resolves, then drains, the drain's deadline written
 /// to `deadline`.

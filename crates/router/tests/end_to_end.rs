@@ -6,6 +6,7 @@ use phoebis_profile::fixtures::{
     body, control_response, inference_head, with_dangerous_tool_use_beta, with_safeguards,
     BodyFixture, ControlFixture, FixtureKind, SAFEGUARDS_MEMBER,
 };
+use phoebis_router::app::{run_until, ShutdownDeadline};
 use std::net::TcpListener;
 use std::sync::Mutex;
 
@@ -14,12 +15,12 @@ fn wall() -> phoebis_store::Clock {
     std::sync::Arc::new(|| jiff::Timestamp::now().as_millisecond())
 }
 
-/// `app::run` reads the admin secret from the process environment, and the tests in this binary set the same
+/// `app::run_until` reads the admin secret from the process environment, and the tests in this binary set the same
 /// variables to different values, so each holds this across its whole set-then-run sequence.
 static ENV: Mutex<()> = Mutex::new(());
 
 /// The binary reads the keepalive's debug timing once, at its start, so a test that waits for a probe a second
-/// after its request keeps the two variables set from before `app::run` until its admin answers. The two such
+/// after its request keeps the two variables set from before `app::run_until` until its admin answers. The two such
 /// tests may overlap, so the variables are unset only once the last of them has started.
 static PROBE_SOON: Mutex<usize> = Mutex::new(0);
 
@@ -309,9 +310,16 @@ usage:
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -509,7 +517,7 @@ usage:
 #[tokio::test]
 async fn every_new_upstream_connection_logs_its_host_and_its_dial_and_handshake_durations_at_debug()
 {
-    // This thread's subscriber, set before the binary starts: `app::run` installs a global one at INFO, and a
+    // This thread's subscriber, set before the binary starts: `app::run_until` installs a global one at INFO, and a
     // `#[tokio::test]` polls the binary's tasks on this thread, where the thread's own default outranks it.
     let captured = Captured::default();
     let _capture = tracing::subscriber::set_default(
@@ -562,9 +570,16 @@ async fn every_new_upstream_connection_logs_its_host_and_its_dial_and_handshake_
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -614,7 +629,7 @@ async fn every_new_upstream_connection_logs_its_host_and_its_dial_and_handshake_
     );
 }
 
-/// The binary reads its shutdown budget once, at its start, so the case sets the figure before `app::run` and
+/// The binary reads its shutdown budget once, at its start, so the case sets the figure before `app::run_until` and
 /// removes it once the admin answers, as `probe_soon_on` and `probe_soon_off` do for the keepalive's timing.
 const SHUTDOWN_BUDGET_SECONDS: &str = "PHOEBIS_DEBUG_SHUTDOWN_BUDGET_SECONDS";
 
@@ -755,9 +770,16 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_the_session_
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -852,7 +874,7 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_the_session_
     up.shutdown().await;
 
     // The stalled body's task holds the registry until its released stream ends, which it does on this runtime after
-    // `run` returned.
+    // `run_until` returned.
     let give_up = std::time::Instant::now() + SETTLE;
     let store = loop {
         match phoebis_store::Store::open(
@@ -952,9 +974,16 @@ async fn a_shutdown_past_the_drain_window_books_the_cut_stream_and_the_headless_
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -1007,7 +1036,7 @@ async fn a_shutdown_past_the_drain_window_books_the_cut_stream_and_the_headless_
     drop(held);
     let _ = headless.await;
     // The cut's completions are published after the abort and the ledger's phase got no time, so its tasks land the
-    // two rows on this runtime after `run` returned.
+    // two rows on this runtime after `run_until` returned.
     let ledger = phoebis_ledger::LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap();
     let give_up = std::time::Instant::now() + SETTLE;
     let rows = loop {
@@ -1123,9 +1152,16 @@ async fn a_stream_held_past_the_proxy_listeners_own_drain_is_cut_there_and_booke
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -1239,9 +1275,16 @@ async fn a_key_set_off_through_the_admin_api_strips_the_next_request_and_set_bac
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -1447,9 +1490,16 @@ usage:
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     // The listener binds on the server task's first turns, so a connect is retried until it succeeds rather
     // than raced with the boot, the same way `logged_in` waits out the boot elsewhere in this file.
     let give_up = std::time::Instant::now() + SETTLE;
@@ -1518,9 +1568,16 @@ usage:
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let ready = format!("http://127.0.0.1:{proxy_port}/api/ready");
     let give_up = std::time::Instant::now() + SETTLE;
     loop {
@@ -1611,9 +1668,16 @@ usage:
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -1831,9 +1895,16 @@ async fn a_fast_session_is_served_fast_walked_on_a_fast_429_and_refused_locally_
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -2138,9 +2209,16 @@ usage:
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -2420,9 +2498,16 @@ async fn an_overage_with_no_reset_holds_its_pool_member_for_the_configured_coold
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -2694,9 +2779,16 @@ async fn the_binary_ledgers_serves_statistics_and_metrics_and_lands_the_ledger_o
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -2878,7 +2970,7 @@ async fn the_binary_ledgers_serves_statistics_and_metrics_and_lands_the_ledger_o
             .status()
             == 404
     );
-    // A request whose completion is in flight at the stop: the drain lands it before `run` returns.
+    // A request whose completion is in flight at the stop: the drain lands it before `run_until` returns.
     let resp = fixture_request(&client, proxy_port, &secret, "e2e-last")
         .send()
         .await
@@ -3027,9 +3119,16 @@ async fn a_start_after_a_band_threshold_moved_re_prices_the_hour_at_the_new_band
     // The first start writes the band mark, and the request folds under the standard cells.
     let (config, proxy_port, admin_port) = configured(100);
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -3064,9 +3163,16 @@ async fn a_start_after_a_band_threshold_moved_re_prices_the_hour_at_the_new_band
     // The second start loads a threshold of 10, which the twelve-token prompt crosses.
     let (config, _, admin_port) = configured(10);
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -3088,9 +3194,9 @@ async fn a_start_after_a_band_threshold_moved_re_prices_the_hour_at_the_new_band
     up.shutdown().await;
 }
 
-/// One `Ready` OAuth account and its credentials, written before `run` ever opens the store, the way the relay
+/// One `Ready` OAuth account and its credentials, written before `run_until` ever opens the store, the way the relay
 /// harness seeds one for its own tests. The lock this takes on the data directory is released when the
-/// returned `Store` drops at the end of the caller's scope, before `run` opens the same file.
+/// returned `Store` drops at the end of the caller's scope, before `run_until` opens the same file.
 fn seed_oauth_account(db_path: &std::path::Path, key_path: &std::path::Path) {
     let key = phoebis_store::StorageKey::from_file(key_path).unwrap();
     let store = phoebis_store::Store::open(db_path, &key, wall()).unwrap();
@@ -3265,9 +3371,16 @@ async fn a_client_request_folds_the_pins_typed_burn_and_the_sessions_route_price
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -3448,9 +3561,16 @@ async fn a_refresh_left_in_flight_is_quarantined_at_the_start_and_the_routing_lo
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -3633,9 +3753,16 @@ async fn a_changed_listing_lands_a_catalog_row_and_the_released_first_purge_expi
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -3827,9 +3954,16 @@ async fn the_proxy_listener_serves_after_the_startup_fetch_or_its_bound_whicheve
         .unwrap();
         let config = load(&cfg_path);
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(phoebis_router::app::run(config, async {
-            let _ = stop_rx.await;
-        }));
+        let server = tokio::spawn(async move {
+            run_until(
+                config,
+                async {
+                    let _ = stop_rx.await;
+                },
+                &ShutdownDeadline::default(),
+            )
+            .await
+        });
         let elapsed = first_success(proxy_port).await;
         // Well under the 30 s default bound, with room for a loaded build host that delays the first answer past 1 s.
         assert!(
@@ -3891,9 +4025,16 @@ async fn the_proxy_listener_serves_after_the_startup_fetch_or_its_bound_whicheve
         .unwrap();
         let config = load(&cfg_path);
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(phoebis_router::app::run(config, async {
-            let _ = stop_rx.await;
-        }));
+        let server = tokio::spawn(async move {
+            run_until(
+                config,
+                async {
+                    let _ = stop_rx.await;
+                },
+                &ShutdownDeadline::default(),
+            )
+            .await
+        });
         let elapsed = first_success(proxy_port).await;
         assert!(
             elapsed >= std::time::Duration::from_secs(1)
@@ -3945,7 +4086,7 @@ async fn the_proxy_listener_serves_after_the_startup_fetch_or_its_bound_whicheve
     }
 
     // The catalog fetch fails and its retry sleeps `ERROR_HOLD`, sixty seconds: the proxy still serves at the
-    // bound, and the retry does not outlive `run` holding the store and its process lock.
+    // bound, and the retry does not outlive `run_until` holding the store and its process lock.
     {
         let up = FakeUpstream::start(vec![
             Rule {
@@ -3980,9 +4121,16 @@ async fn the_proxy_listener_serves_after_the_startup_fetch_or_its_bound_whicheve
         let config = load(&cfg_path);
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
         let started = std::time::Instant::now();
-        let server = tokio::spawn(phoebis_router::app::run(config, async {
-            let _ = stop_rx.await;
-        }));
+        let server = tokio::spawn(async move {
+            run_until(
+                config,
+                async {
+                    let _ = stop_rx.await;
+                },
+                &ShutdownDeadline::default(),
+            )
+            .await
+        });
         let _ = first_success(proxy_port).await;
         let _ = stop_tx.send(());
         server.await.unwrap().unwrap();
@@ -3991,7 +4139,7 @@ async fn the_proxy_listener_serves_after_the_startup_fetch_or_its_bound_whicheve
             "{:?}",
             started.elapsed()
         );
-        // No retry outlived `run` holding the store and its process lock.
+        // No retry outlived `run_until` holding the store and its process lock.
         drop(
             phoebis_store::Store::open(
                 &db_path,
@@ -4071,7 +4219,7 @@ async fn a_start_whose_proxy_port_is_held_fails_with_no_request_at_the_upstream(
     let _proxy_port_listener = TcpListener::bind(("127.0.0.1", proxy_port)).unwrap();
     let refused = tokio::time::timeout(
         SETTLE,
-        phoebis_router::app::run(config, std::future::pending()),
+        run_until(config, std::future::pending(), &ShutdownDeadline::default()),
     )
     .await
     .expect("the start refused rather than serving")
@@ -4277,9 +4425,16 @@ async fn a_startup_poll_the_endpoint_refuses_routes_the_first_request_from_the_p
             phoebis_router::config::load_unresolved(&cfg_path).unwrap()
         };
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(phoebis_router::app::run(config, async {
-            let _ = stop_rx.await;
-        }));
+        let server = tokio::spawn(async move {
+            run_until(
+                config,
+                async {
+                    let _ = stop_rx.await;
+                },
+                &ShutdownDeadline::default(),
+            )
+            .await
+        });
         (admin_port, proxy_port, stop_tx, server)
     };
     async fn first_answer(proxy_port: u16) -> std::time::Duration {
@@ -4467,9 +4622,16 @@ async fn the_binary_retains_a_session_probes_it_and_serves_the_keepalive_views()
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -4745,9 +4907,16 @@ usage:
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -4837,9 +5006,16 @@ async fn the_ui_passes_the_browser_pass_over_every_view_in_both_themes() {
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -5121,9 +5297,16 @@ async fn the_reference_page_and_its_document_are_served_by_the_merged_app() {
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()
@@ -5309,9 +5492,16 @@ usage:
         phoebis_router::config::load_unresolved(&cfg_path).unwrap()
     };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(phoebis_router::app::run(config, async {
-        let _ = stop_rx.await;
-    }));
+    let server = tokio::spawn(async move {
+        run_until(
+            config,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     let client = reqwest::Client::builder()
         .cookie_store(true)
         .build()

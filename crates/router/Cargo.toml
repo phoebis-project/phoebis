@@ -14,8 +14,8 @@ name = "phoebis"
 path = "src/main.rs"
 
 [features]
-# The shutdown budget's and the listener drain's debug figures, see `app::run`. The router's own dev-dependency below
-# turns it on for a test build, so a release build never reads them.
+# The shutdown budget's and the listener drain's debug figures, see `app::run_until`. The router's own dev-dependency
+# below turns it on for a test build, so a release build never reads them.
 debug-hooks = []
 
 [dependencies]

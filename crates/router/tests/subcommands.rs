@@ -13,11 +13,12 @@ use fake_upstream::{
 };
 use hyper::Method;
 use phoebis_router::admin_client::{AdminClient, Common};
+use phoebis_router::app::{run_until, ShutdownDeadline};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
-/// `app::run` and `from_flags` read the admin secret from the process environment, so each test holds this across
+/// `app::run_until` and `from_flags` read the admin secret from the process environment, so each test holds this across
 /// its set-then-read sequence.
 static ENV: Mutex<()> = Mutex::new(());
 
@@ -165,9 +166,16 @@ upstream:
         phoebis_router::config::load_unresolved(&config).unwrap()
     };
     let (stop, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(phoebis_router::app::run(loaded, async {
-        let _ = stop_rx.await;
-    }));
+    let mut server = tokio::spawn(async move {
+        run_until(
+            loaded,
+            async {
+                let _ = stop_rx.await;
+            },
+            &ShutdownDeadline::default(),
+        )
+        .await
+    });
     tokio::select! {
         ended = &mut server => panic!("the router ended before it listened: {ended:?}"),
         _ = fake_upstream::wait_for_async(SETTLE, || async {
