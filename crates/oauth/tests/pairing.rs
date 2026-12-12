@@ -107,7 +107,7 @@ fn a_pasted_callback_url_is_validated_against_the_session() {
             CallbackInput::Url(String::new()),
             1_001
         ),
-        Err(PairingError::Forbidden)
+        Err(PairingError::NotFound)
     ));
     let embedded_mismatch = format!(
         "http://localhost:4567/callback?code=abc%23nope&state={}",
@@ -231,7 +231,7 @@ fn a_session_walks_from_a_code_through_the_exchange_to_confirmed() {
 
     assert!(matches!(
         s.mark_exchanged(&sess.id, "admin-2", pending(), 1_002),
-        Err(PairingError::Forbidden)
+        Err(PairingError::NotFound)
     ));
     s.mark_exchanged(&sess.id, "admin-1", pending(), 1_002)
         .unwrap();
@@ -253,7 +253,7 @@ fn a_session_walks_from_a_code_through_the_exchange_to_confirmed() {
 
     assert!(matches!(
         s.claim_confirm(&sess.id, "admin-2", 1_003),
-        Err(PairingError::Forbidden)
+        Err(PairingError::NotFound)
     ));
     assert!(matches!(
         s.claim_confirm("not-a-session", "admin-1", 1_003),

@@ -111,8 +111,6 @@ pub enum PairingError {
     Busy,
     #[error("pairing session not found")]
     NotFound,
-    #[error("admin session does not own this pairing session")]
-    Forbidden,
     #[error("pairing session expired")]
     Expired,
     #[error("state does not match the pairing session")]
@@ -353,8 +351,10 @@ fn owned_session<'a>(
     now: i64,
 ) -> Result<&'a mut PairingSession, PairingError> {
     let session = sessions.get_mut(id).ok_or(PairingError::NotFound)?;
+    // A pairing session id is an unguessable handle, so an answer other than "not found" would tell a non-owner that
+    // the handle they hold is real.
     if session.admin_session_id != admin_session_id {
-        return Err(PairingError::Forbidden);
+        return Err(PairingError::NotFound);
     }
     expire_if_stale(session, now);
     if matches!(session.status, PairingStatus::Expired) {

@@ -3892,11 +3892,7 @@ fn pairing_failure(error: PairingError) -> Response {
         error @ (PairingError::AlreadyConsumed | PairingError::Busy | PairingError::Expired) => {
             (StatusCode::CONFLICT, error)
         }
-        // A pairing session id is an unguessable handle; answering a non-owner with anything but "not
-        // found" would tell them the handle they hold is real.
-        PairingError::Forbidden | PairingError::NotFound => {
-            (StatusCode::NOT_FOUND, PairingError::NotFound)
-        }
+        error @ PairingError::NotFound => (StatusCode::NOT_FOUND, error),
         error @ (PairingError::Invalid(_)
         | PairingError::RedirectMismatch
         | PairingError::StateMismatch) => (StatusCode::BAD_REQUEST, error),
