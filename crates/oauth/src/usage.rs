@@ -1,6 +1,6 @@
 //! Parses the OAuth usage payload and caches it per account, coalescing concurrent fetches.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -846,10 +846,10 @@ struct Inner {
     landed_marks: Mutex<HashMap<String, LandedMark>>,
     /// The limit resets read each account's poll slot decides by, beside the holder it was written for.
     resets_memory: Mutex<HolderMap<LimitResetsMemory>>,
-    /// The accounts whose reload of the router behind a profile read failed, until a reload lands. The scheduler's
-    /// reads and the admin's share the service, so they share the debt. A removed account's id stays, since no read
-    /// asks for it.
-    owed_reloads: Mutex<HashSet<String>>,
+    /// Whether a reload of the router behind a profile read failed and none has been asked since. A reload loads the
+    /// whole registry, so the debt is the router's, and one flag serves every account. The scheduler's reads and the
+    /// admin's share the service, so they share the debt.
+    owed_reload: AtomicBool,
     /// One lock over the kept request ids and the claims on their way, so `invalidate` and a claim's settling never
     /// interleave.
     claim_memory: Mutex<ClaimMemory>,
@@ -1078,7 +1078,7 @@ impl UsageService {
                 resets_inflight: Mutex::new(HashMap::new()),
                 landed_marks: Mutex::new(HashMap::new()),
                 resets_memory: Mutex::new(HolderMap::default()),
-                owed_reloads: Mutex::new(HashSet::new()),
+                owed_reload: AtomicBool::new(false),
                 claim_memory: Mutex::new(ClaimMemory::default()),
                 on_backoff: Mutex::new(None),
                 semaphore: Semaphore::new(concurrency),
@@ -1158,31 +1158,19 @@ impl UsageService {
         }
     }
 
-    /// Notes that a reload of the router behind the account's profile read failed, so the account owes one.
-    pub fn note_failed_reload(&self, account_id: &str) {
-        self.inner
-            .owed_reloads
-            .lock()
-            .expect(LOCK_POISONED)
-            .insert(account_id.to_string());
+    /// Notes that a reload of the router behind a profile read failed, so the router owes one.
+    pub fn note_failed_reload(&self) {
+        self.inner.owed_reload.store(true, Ordering::SeqCst);
     }
 
-    /// Clears the reload the account owes, for a reload of the router that landed.
-    pub fn clear_failed_reload(&self, account_id: &str) {
-        self.inner
-            .owed_reloads
-            .lock()
-            .expect(LOCK_POISONED)
-            .remove(account_id);
+    /// Clears the reload the router owes, for a reload that is about to be asked.
+    pub fn clear_failed_reload(&self) {
+        self.inner.owed_reload.store(false, Ordering::SeqCst);
     }
 
-    /// Whether the account owes a reload of the router that failed behind one of its profile reads.
-    pub fn owes_reload(&self, account_id: &str) -> bool {
-        self.inner
-            .owed_reloads
-            .lock()
-            .expect(LOCK_POISONED)
-            .contains(account_id)
+    /// Whether the router owes a reload that failed behind a profile read.
+    pub fn owes_reload(&self) -> bool {
+        self.inner.owed_reload.load(Ordering::SeqCst)
     }
 
     /// How much longer the account waits out its backoff, measured on the service's monotonic clock. `None` when it may

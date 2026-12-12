@@ -703,10 +703,10 @@ impl QuotaPoll {
     /// row beside its warning, and a reauth mark its acquisition landed reaches the router as `poll_account` reports
     /// one. A stored tier or class the profile changes asks the router to reload, since the snapshot's tier prices the
     /// router's own use of the account's windows and the class places the account among the paid sources. A reload that
-    /// failed is owed and asked again at the account's next read, ahead of that read's report. A profile that reports
-    /// no plan is stored and flags the account plan ended, and one that reports a plan clears a flag that stands. A
-    /// stored Team or Enterprise document whose tier `tables` holds no capacity row for logs one warning per account
-    /// and tier. A read that answers, with a plan or with none, tells the router through
+    /// failed is owed and asked again at the next read of any account, ahead of that read's report. A profile that
+    /// reports no plan is stored and flags the account plan ended, and one that reports a plan clears a flag that
+    /// stands. A stored Team or Enterprise document whose tier `tables` holds no capacity row for logs one warning per
+    /// account and tier. A read that answers, with a plan or with none, tells the router through
     /// `RouterHandle::profile_answered` behind its store and its reload, so a weekly fall that waits on the read is
     /// written at the next poll.
     pub async fn refresh_profile(&self, account: &AccountRow) {
@@ -842,8 +842,11 @@ impl QuotaPoll {
     }
 
     /// Asks the router to reload for `why`, answering whether it reloaded. A failed reload stays owed in the usage
-    /// service until one lands, so the account's next profile read asks for it again.
+    /// service until one lands, so the next profile read of any account asks for it again.
     async fn reload_router(&self, account: &AccountRow, why: &str) -> bool {
+        // Cleared ahead of the ask: the load behind the ask begins after it and reads every write ahead of the clear,
+        // so a landed reload that resumes late clears no debt that another read's failed reload set meanwhile.
+        self.usage.clear_failed_reload();
         let reloaded = self
             .router
             .reload()
@@ -852,10 +855,8 @@ impl QuotaPoll {
                 tracing::debug!(account = %account.id, %error, "the router did not reload for {why}");
             })
             .is_ok();
-        if reloaded {
-            self.usage.clear_failed_reload(&account.id);
-        } else {
-            self.usage.note_failed_reload(&account.id);
+        if !reloaded {
+            self.usage.note_failed_reload();
         }
         reloaded
     }
@@ -863,7 +864,7 @@ impl QuotaPoll {
     /// Reloads the router unless the stored term is `unchanged` and no failed reload is owed, answering whether no
     /// reload was due or the reload landed.
     async fn reload_if_due(&self, account: &AccountRow, unchanged: bool) -> bool {
-        (unchanged && !self.usage.owes_reload(&account.id))
+        (unchanged && !self.usage.owes_reload())
             || self
                 .reload_router(account, "a new tier, class or plan")
                 .await
