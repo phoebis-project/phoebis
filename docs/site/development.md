@@ -653,10 +653,15 @@ its release build with the next dry run or release, and `Tests` covers it until 
 2. Set `[workspace.package].version` in `Cargo.toml` to the version (`X.Y.Z`, or `X.Y.Z-rc.1` for a prerelease), and
    rename the changelog's `## Unreleased` heading to `## X.Y.Z` or write that section where no change opened one. The
    version change moves `Cargo.lock` too: run `cargo update --workspace` to write it and commit both files with the
-   changelog, since each build runs with `--locked`. Then merge that one commit to `main`. The changelog's heading and
-   the release's tag are the version exactly as this step sets it, a suffix included: `## X.Y.Z-rc.1` and the tag
-   `X.Y.Z-rc.1` for a prerelease. A version with a suffix is a prerelease: its image takes none of the tags `X.Y`, `X`
-   and `latest`, and step 3 creates its release as a prerelease.
+   changelog, since each build runs with `--locked`. The captured answers of `GET /admin/settings` and
+   `GET /admin/system` hold the version as well, so run the admin capture,
+   `PHOEBIS_WRITE_FIXTURES=1 cargo test -p phoebis-admin --test fixtures`, and after it the mock sync,
+   `npm run sync-mock` from `web/`, as [The fixtures](#the-fixtures) describes. Add the three files that the two runs
+   move to that commit: `web/src/mock/generated/fixtures.ts`, `web/test/fixtures/settings.json` and
+   `web/test/fixtures/system.json`. Then merge that one commit to `main`. The changelog's heading and the release's tag
+   are the version exactly as this step sets it, a suffix included: `## X.Y.Z-rc.1` and the tag `X.Y.Z-rc.1` for a
+   prerelease. A version with a suffix is a prerelease: its image takes none of the tags `X.Y`, `X` and `latest`, and
+   step 3 creates its release as a prerelease.
 3. Run the manual dispatch below as a dry run on the head of `main` once the changes of steps 1 and 2 are on it, and run
    it for a release with no moved pin too. Then create the release on GitHub with the tag `X.Y.Z`, no `v` prefix, at the
    commit that the dry run proved, with the version as its title and a link to the changelog page in its notes. Create
