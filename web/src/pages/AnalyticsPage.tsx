@@ -794,10 +794,14 @@ export function AnalyticsPage() {
           </p>
         )}
 
-        <SectionBar sections={SECTIONS} shown={tab} onChoose={chooseTab} offset={filtersHeight} panelDrawn={shown} />
+        <SectionBar sections={SECTIONS} shown={tab} onChoose={chooseTab} offset={filtersHeight} />
 
+        {/* The shown tab names this panel, so a screen reader reads the failure as that tab's content. The panel takes
+            no class, which leaves the failure's box where the page's stack puts it. */}
         {failure !== null && (
-          <ErrorState title="Could not load the analytics for these filters" body={failure} retry={retry} />
+          <div {...sectionPanel(tab)}>
+            <ErrorState title="Could not load the analytics for these filters" body={failure} retry={retry} />
+          </div>
         )}
         {empty && <div className="empty">No traffic in this range.</div>}
 

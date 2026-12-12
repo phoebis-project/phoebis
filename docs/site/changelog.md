@@ -31,6 +31,8 @@ the first release, 0.1.0.
   off.
 - A session view of the Analytics view on a custom range under auto reload raises the notice of a failed call once
   while the second or a later page of its request log keeps failing, where each reload raised one.
+- Under a failure of the Analytics view's own reads the selected section tab names the panel that holds the failure, so
+  a screen reader reads the failure as that tab's panel, where the tab named no panel.
 
 ## 0.3.1
 

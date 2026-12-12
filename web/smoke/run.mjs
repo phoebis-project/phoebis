@@ -21310,9 +21310,13 @@ await forView('/analytics', async () => {
   };
   const tableRows = (title) => [...page.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === title)?.querySelectorAll('tbody td.mono').length ?? 0;
   const downText = page.text();
-  // The failed page mounts no panel, so its selected tab has none to name.
+  // The failure stands in the shown section's panel, so the selected tab names an element of the page that holds it.
   const downTab = page.container.querySelector('.section-bar [role="tab"][aria-selected="true"]');
   const downControls = downTab?.getAttribute('aria-controls') ?? null;
+  const downPanel = downControls === null ? null : page.container.querySelector(`#${downControls}`);
+  const downRole = downPanel?.getAttribute('role') ?? null;
+  const downFault = panelTabFault(downPanel);
+  const downHolds = downPanel?.textContent?.includes('Could not load the analytics for these filters') ?? false;
   const downChoices = await choices();
   outage.recover();
   [...page.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Try again')?.click();
@@ -21348,9 +21352,9 @@ await forView('/analytics', async () => {
     missing: [`down ${downChoices.join(',')}`, `up ${upChoices.join(',')}`, `traffic ${traffic}`, `also mounted ${others.join(',')}`, `Traffic by key ${trafficRows}`, JSON.stringify(reads), `rollups on Accounts ${rollupsOnAccounts}`, `Accounts in range ${accountRows}`],
   });
   results.push({
-    name: '/analytics under a page-wide outage the selected section tab names no panel',
-    ok: downTab !== null && downControls === null,
-    missing: [`selected tab ${downTab?.id ?? 'none'} controls ${downControls ?? 'nothing'}`],
+    name: '/analytics under a page-wide outage the selected section tab names the panel that holds the failure',
+    ok: downRole === 'tabpanel' && downFault === null && downHolds,
+    missing: [`selected tab ${downTab?.id ?? 'none'} controls ${downControls ?? 'nothing'}`, `role ${downRole ?? 'none'}`, downFault, `holds the failure ${downHolds}`],
   });
   page.unmount();
 });
