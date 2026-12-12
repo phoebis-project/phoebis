@@ -2769,13 +2769,14 @@ test('a session fold labels the model grouping\'s empty key "no model", as the b
 
 test('a session view folds every page the cursor names', () => {
   const page = d.decodeRequestPage(fixture('requests'));
-  const pages = [{ nextCursor: 'c1', requests: page.requests.slice(0, 2) }, { nextCursor: null, requests: page.requests.slice(2) }];
+  const pages = [{ landedThrough: 10, nextCursor: 'c1', requests: page.requests.slice(0, 2) }, { landedThrough: 20, nextCursor: null, requests: page.requests.slice(2) }];
   let calls = 0;
   const load = async (cursor) => { calls += 1; return cursor === undefined ? pages[0] : pages[1]; };
-  return d.loadSessionRequests(load, 20).then(({ partial, requests }) => {
+  return d.loadSessionRequests(load, 20).then(({ landedThrough, partial, requests }) => {
     assert.equal(calls, 2);
     assert.equal(requests.length, 21, 'both pages folded');
     assert.equal(partial, false);
+    assert.equal(landedThrough, 10, "the first page's stamp, since a row written between the pages stamps above it");
     return d.loadSessionRequests(async () => ({ nextCursor: 'more', requests: page.requests }), 2);
   }).then(({ partial, requests }) => {
     assert.equal(partial, true, 'the page bound marks the result partial');
@@ -2783,46 +2784,54 @@ test('a session view folds every page the cursor names', () => {
   });
 });
 
+test("a reload over a held whole log reads the rows that landed behind its stamp to the log's end and merges one older by receipt than each held row", () => {
+  const rows = d.decodeRequestPage(fixture('requests')).requests;
+  // The fixture's rows stand in the log's order of receipt, so row 5 was received before each held row and landed
+  // after the held stamp, behind a first page that a held row written again fills.
+  const held = { landedThrough: 1_000, partial: false, requests: rows.slice(0, 3) };
+  const calls = [];
+  const load = async (cursor, landedAfter) => {
+    calls.push([cursor, landedAfter]);
+    return cursor === undefined ? { landedThrough: 2_000, nextCursor: 'c1', requests: [{ ...rows[1] }] } : { landedThrough: 2_100, nextCursor: null, requests: [rows[5]] };
+  };
+  return d.loadSessionRequests(load, 20, held).then(({ landedThrough, partial, requests }) => {
+    assert.deepEqual(calls, [[undefined, 1_000], ['c1', 1_000]], 'both pages read behind the held stamp');
+    assert.deepEqual([partial, landedThrough, requests.map((r) => r.id)], [false, 2_000, [rows[0].id, rows[1].id, rows[2].id, rows[5].id]]);
+  });
+});
+
 test('a session view given its held rows reads the first page alone, replacing the held rows by id and keeping the rest', () => {
   const rows = d.decodeRequestPage(fixture('requests')).requests;
-  // The walk held four rows over two pages of two. A request that landed since heads the first page, which pushes a
-  // held row past its edge, and a held row the first page answers again replaces its held copy.
-  const held = { partial: false, requests: rows.slice(1, 5) };
+  // A request that landed since and a held row written again behind the held stamp answer the reload, and the page's
+  // copy of the held row replaces it.
+  const held = { landedThrough: 1_000, partial: false, requests: rows.slice(1, 5) };
   const answered = { ...rows[1], status: 500 };
-  const cursors = [];
-  const load = async (cursor) => {
-    cursors.push(cursor);
-    return cursor === undefined ? { nextCursor: 'c1', requests: [rows[0], answered] } : { nextCursor: null, requests: rows.slice(3, 5) };
+  const calls = [];
+  const load = async (cursor, landedAfter) => {
+    calls.push([cursor, landedAfter]);
+    return { landedThrough: 2_000, nextCursor: null, requests: [rows[0], answered] };
   };
   return d.loadSessionRequests(load, 20, held).then(({ partial, requests }) => {
-    assert.deepEqual(cursors, [undefined], 'one read, of the first page');
-    assert.deepEqual(requests.map((r) => r.id), rows.slice(0, 5).map((r) => r.id), "the first page's rows, then the held rows it did not answer, in the held order");
-    assert.equal(requests[1].status, 500, "the first page's copy of a held row replaces it");
+    assert.deepEqual(calls, [[undefined, 1_000]], 'one read, of the first page behind the held stamp');
+    assert.deepEqual(requests.map((r) => r.id), rows.slice(0, 5).map((r) => r.id), "the page's rows and the held rows it did not answer, in the order of receipt");
+    assert.equal(requests[1].status, 500, "the page's copy of a held row replaces it");
     assert.equal(partial, false, "a whole log's mark stands");
   });
 });
 
 test('a held partial log merged with a first page of new rows keeps its count and drops its oldest held row', () => {
   const rows = d.decodeRequestPage(fixture('requests')).requests;
-  const held = { partial: true, requests: rows.slice(1, 5) };
-  return d.loadSessionRequests(async () => ({ nextCursor: 'c1', requests: rows.slice(0, 2) }), 20, held).then(({ partial, requests }) => {
+  const held = { landedThrough: 1_000, partial: true, requests: rows.slice(1, 5) };
+  return d.loadSessionRequests(async () => ({ landedThrough: 2_000, nextCursor: null, requests: rows.slice(0, 2) }), 20, held).then(({ partial, requests }) => {
     assert.deepEqual([partial, requests.map((r) => r.id)], [true, rows.slice(0, 4).map((r) => r.id)]);
   });
 });
 
-test('a held log follows the cursor until a page meets a held row, so its merge holds no gap', () => {
+test("a reload that meets the page bound cuts its merged rows to its pages' count and marks the log partial", () => {
   const rows = d.decodeRequestPage(fixture('requests')).requests;
-  const held = { partial: false, requests: rows.slice(3, 7) };
-  const load = async (cursor) => (cursor === undefined ? { nextCursor: 'c1', requests: rows.slice(0, 2) } : { nextCursor: 'c2', requests: rows.slice(2, 4) });
-  return d.loadSessionRequests(load, 20, held).then(({ partial, requests }) => {
-    assert.deepEqual([partial, requests.map((r) => r.id)], [false, rows.slice(0, 7).map((r) => r.id)]);
-  });
-});
-
-test('a held log whose reload meets no held row within its bound answers its own pages as a partial log', () => {
-  const rows = d.decodeRequestPage(fixture('requests')).requests;
-  const held = { partial: false, requests: rows.slice(6, 7) };
-  const load = async (cursor) => (cursor === undefined ? { nextCursor: 'c1', requests: rows.slice(0, 2) } : { nextCursor: 'c2', requests: rows.slice(2, 4) });
+  // Two pages of the bound 2 leave row 5 unread, so held row 6 stands behind a row that the reload did not read.
+  const held = { landedThrough: 1_000, partial: false, requests: [rows[0], rows[6]] };
+  const load = async (cursor) => (cursor === undefined ? { landedThrough: 2_000, nextCursor: 'c1', requests: rows.slice(1, 3) } : { landedThrough: 2_000, nextCursor: 'c2', requests: rows.slice(3, 5) });
   return d.loadSessionRequests(load, 2, held).then(({ partial, requests }) => {
     assert.deepEqual([partial, requests.map((r) => r.id)], [true, rows.slice(0, 4).map((r) => r.id)]);
   });

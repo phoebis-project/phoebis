@@ -353,8 +353,9 @@ export function AnalyticsPage() {
   // The Cache warming tab counts probe rows whatever the toggle says, in a session view as without one.
   const warmingFoldOptions = useMemo<FoldOptions>(() => ({ agentGroups, includeProbes: true }), [agentGroups]);
   // A custom span holds its end, so no dependency moves at the interval: its window's reads poll at it instead, and the
-  // figures stay drawn until the new answer lands, where a request that finished late shows, in the session log when it
-  // falls on a page that the reload reads. A preset's end moves to now at a boundary, and that change reads again.
+  // figures stay drawn until the new answer lands, where a request that finished late shows, in the session log too,
+  // since its reload reads each row that landed since its last answer. A preset's end moves to now at a boundary, and
+  // that change reads again.
   const reload = { paused, refreshMs: custom ? polledMs : 0 };
   // A session view answers every section from the request log, so the rollup reads stay home while one is set.
   const series = useGatedRead(sessionId === null, () => api.getAnalyticsSeries(query), [query, sessionId, generation], reload);
@@ -363,11 +364,11 @@ export function AnalyticsPage() {
   // The Cache warming tab counts probe rows whatever the toggle says, its by-pool table among its figures. Under a pool
   // grouping with the toggle on the request is the page's own, so the table reads the page's breakdown.
   const byPool = useOwnOrPage(tab === 'cache-warming' && sessionId === null, { ...query, groupBy: 'pool', includeProbes: true }, query, breakdown, (q) => api.getAnalyticsBreakdown(q), [query, sessionId, tab, generation], reload);
-  // The log's last answer with the deps it answers, so an auto reload of the same deps reads from the first page until
-  // a page meets a held row, and the later pages stand as the walk loaded them. Other deps walk the pages again. The
-  // ref names the current deps from the moment a read starts, so a read under earlier deps that settles later keeps
-  // nothing. The log lists the probe rows whatever the toggle says and the folds apply it, so a flip folds the held
-  // rows again and walks no page.
+  // The log's last answer with the deps it answers, so an auto reload of the same deps reads the rows that landed
+  // behind the answer's stamp and merges them into the held rows. Other deps walk the pages again. The ref names the
+  // current deps from the moment a read starts, so a read under earlier deps that settles later keeps nothing. The log
+  // lists the probe rows whatever the toggle says and the folds apply it, so a flip folds the held rows again and walks
+  // no page.
   const heldLog = useRef<{ answer: SessionRequests | null; deps: string } | null>(null);
   const logKey = [sessionAgent, logClient, filters, fromIso, sessionId, sessionKey, toIso, generation];
   const logDeps = JSON.stringify(logKey);
@@ -376,14 +377,14 @@ export function AnalyticsPage() {
   const log = useAsync(
     () => {
       if (heldLog.current?.deps !== logDeps) heldLog.current = { answer: null, deps: logDeps };
-      if (sessionId === null) return Promise.resolve({ partial: false, requests: [] as RequestLog[] });
+      if (sessionId === null) return Promise.resolve({ landedThrough: 0, partial: false, requests: [] as RequestLog[] });
       const held = heldLog.current.answer ?? undefined;
       // Each page after the first starts behind the answer to the one before it, once the context the load started in
       // has closed, so each page's read re-opens that context whole.
       const context = currentContext();
       return loadSessionRequests(
-        (cursor) =>
-          within(context, () => api.listRequests({ accountIds: filters.accountId, agentId: sessionAgent ?? undefined, client: logClient, cursor, from: fromIso, includeProbes: true, keyIds: sessionKey && filters.keyId.length === 0 ? [sessionKey] : filters.keyId, limit: SESSION_PAGE_SIZE, models: filters.model, poolIds: filters.poolId, session: sessionId, to: toIso })),
+        (cursor, landedAfter) =>
+          within(context, () => api.listRequests({ accountIds: filters.accountId, agentId: sessionAgent ?? undefined, client: logClient, cursor, fixedEnd: true, from: fromIso, includeProbes: true, keyIds: sessionKey && filters.keyId.length === 0 ? [sessionKey] : filters.keyId, landedAfter, limit: SESSION_PAGE_SIZE, models: filters.model, poolIds: filters.poolId, session: sessionId, to: toIso })),
         SESSION_PAGE_LIMIT,
         held,
       ).then((answer) => {
@@ -565,7 +566,8 @@ export function AnalyticsPage() {
   // dependency list for a ref's.
   const logRows = log.current?.requests ?? NO_REQUESTS;
   // The route reads one key list, so a lifetime beside a key filter is applied here as well. The log keeps the route's
-  // rows, since the loader cuts a partial log at its count and ends a reload at a page that meets a held row.
+  // rows, since the loader's cuts count them: a partial log at its held count, a reload that meets the page bound at
+  // its pages' rows.
   const rows = useMemo(() => logRows.filter((r) => sessionKey === null || (r.keyId !== null && keyLifetime(r.keyId, r.keyGeneration) === sessionKey)), [logRows, sessionKey]);
   // The folds below share one pass of the pattern filter, and the key generations come from every row, since the kept
   // rows alone would label an earlier key holder as the live key.

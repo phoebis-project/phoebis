@@ -26121,11 +26121,11 @@ await forView('/analytics', async () => {
     });
   }
   {
-    // A session view walks the session's pages once, and on a custom range each auto reload reads from the first page
-    // until a page meets a held row, the later pages standing as loaded. The laptop session's 502 and its retry fall
+    // A session view walks the session's pages once, and on a custom range each auto reload reads the rows that landed
+    // since the view's last answer and merges them into the held rows. The laptop session's 502 and its retry fall
     // inside the span, and a page of one row makes them two pages. A session that leaves and comes back on the same
     // span walks its pages again, since rows may have moved past the first page while the view was away.
-    const name = "/analytics a session view on a custom range capped at the clock walks the session's pages by its session filter, then at each tick reads from the first page until a page meets a held row and keeps the later rows, and walks the pages again after the session leaves and comes back";
+    const name = "/analytics a session view on a custom range capped at the clock walks the session's pages by its session filter, then at each tick reads the rows that landed since its last answer and merges them, and walks the pages again after the session leaves and comes back";
     const FROM = isoAt(CLOCK_ORIGIN - 2 * 3_600_000);
     const TO = isoAt(CLOCK_ORIGIN);
     const total = (page) => Number(/^([\d,]+) requests/.exec(page.container.querySelector('#traffic .analytics-section__meta')?.textContent ?? '')?.[1].replace(/,/g, '') ?? -1);
@@ -26138,11 +26138,13 @@ await forView('/analytics', async () => {
     await page.settle();
     const walk = spy.calls.map(([q]) => q);
     const loaded = total(page);
+    // The stamp of the walk's first page, read by the walk's first query once more ahead of the late row's push.
+    const stamp = (await listRequests.call(api, walk[0])).landedThrough;
     await chooseInterval(page, '5 s');
     spy.calls.length = 0;
-    // A session row the ledger wrote since the walk, the newest inside the span, so the tick's first page brings it and
-    // the count moves only where the page merges the tick's answer.
-    const late = sessionRows.length === 0 ? null : { ...sessionRows[0], at: isoAt(CLOCK_ORIGIN - 1_000), durationMs: 0, id: 'req_late-session-row' };
+    // A session row received inside the span that the ledger wrote after the walk: the mock lands a pushed row at its
+    // receipt plus its duration, two seconds past the clock the walk read at and inside the tick's five.
+    const late = sessionRows.length === 0 ? null : { ...sessionRows[0], at: isoAt(CLOCK_ORIGIN - 1_000), durationMs: 3_000, id: 'req_late-session-row' };
     if (late !== null) requests.push(late);
     tick(5_000);
     await page.settle();
@@ -26166,16 +26168,16 @@ await forView('/analytics', async () => {
       ok:
         sessionRows.length > 1 &&
         walked(walk) &&
-        // The late row fills the tick's first page of one row, so the tick reads a second page, whose row is held.
-        ticked.length === 2 &&
-        JSON.stringify(ticked[0]) === JSON.stringify(walk[0]) &&
+        // One tick read, the walk's first query behind the stamp: the late row alone landed past it.
+        walk[0]?.fixedEnd === true &&
+        JSON.stringify(ticked) === JSON.stringify([{ ...walk[0], landedAfter: stamp }]) &&
         loaded === sessionRows.length &&
         late !== null &&
         after === sessionRows.length + 1 &&
         !left.includes('session=') &&
         walked(back) &&
         returned === sessionRows.length,
-      missing: [`${sessionRows.length} rows of the session ${sessionId ?? 'none'} in the span`, `walk ${JSON.stringify(walk)}`, `tick ${JSON.stringify(ticked)}`, `${loaded} requests loaded, ${after} after the tick`, `left at ${left}`, `back ${JSON.stringify(back)}`, `${returned} requests after the return`],
+      missing: [`${sessionRows.length} rows of the session ${sessionId ?? 'none'} in the span`, `walk ${JSON.stringify(walk)}`, `stamp ${stamp}`, `tick ${JSON.stringify(ticked)}`, `${loaded} requests loaded, ${after} after the tick`, `left at ${left}`, `back ${JSON.stringify(back)}`, `${returned} requests after the return`],
     });
   }
   {

@@ -6,6 +6,7 @@ import { earlierHolderLabel, keyLifetime, tokensTotal } from '@/lib/format';
 import { emptyHistogram, histogramOf, mergeHistograms, quartet } from '@/lib/histogram';
 import { accountBound } from '@/lib/inputTransformations';
 import { matchesPattern } from '@/lib/pattern';
+import { compareRequests } from '@/lib/requests';
 import { iso } from './decode';
 import type { AnalyticsGroup, AnalyticsGroupBy, AnalyticsPoint, CostSplit, FundingFilter, InputTransformations, LatencyHistograms, RequestLog, RequestPage } from './types';
 
@@ -412,38 +413,43 @@ export function foldRequests(rows: RequestLog[], bucketMs: number, from: string,
   return buckets.map((inBucket, i) => ({ at: iso(start + i * bucketMs), groups: foldGroups(inBucket, by, options, latest) }));
 }
 
-/** A session's requests as the log answered them, partial where the page bound stopped the walk short of the end. */
+/** A session's requests as the log answered them, partial where the page bound stopped a read short of the end. */
 export interface SessionRequests {
+  /** The stamp of the answer's first page, behind which the next reload reads the rows that landed. */
+  landedThrough: number;
   partial: boolean;
   requests: RequestLog[];
 }
 
 /**
- * Every page of a session's requests, following the cursor to its end or to `maxPages`, which marks the result partial.
- * Given the session's held answer, it follows the cursor from the first page until a page meets a held row, so a
- * re-read behind fewer new rows than a page costs one request. The pages' rows replace the held rows by id, since a
- * request that landed since pushes a held row past a page's edge, and the held rows the pages did not answer stand as
- * loaded, the partial mark with them, up to the count of a partial log: the walk that marked it held each page whole,
- * so that count is the walk's bound, and the cut keeps the newest rows. A walk that meets no held row within `maxPages`
- * answers its own pages as a partial log.
+ * A session's requests, read from the first page and following the cursor to the log's end or to `maxPages`, which
+ * marks the answer partial. With no held answer the read walks the session's pages by receipt. Given the held answer,
+ * it reads the rows that landed behind the held stamp, so a request that landed late behind a page of newer rows
+ * reaches the answer. Those rows replace the held rows by id, the held rows they did not answer stand, and the merge
+ * runs in the log's order of receipt. A partial log keeps its newest rows up to its held count, since the walk that
+ * marked it held each page whole. A reload that meets the bound keeps its pages' count of the newest rows, a partial
+ * log's held count where that is lower: its pages run newest first by receipt, so each row it keeps is newer than each
+ * row it left unread, and the first page's stamp passes no row that the log keeps. The answer keeps the first page's
+ * stamp, since a row written between two pages stamps above it.
  */
-export async function loadSessionRequests(load: (cursor: string | undefined) => Promise<RequestPage>, maxPages: number, held: SessionRequests = { partial: false, requests: [] }): Promise<SessionRequests> {
-  const heldIds = new Set(held.requests.map((r) => r.id));
-  const fresh: RequestLog[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < maxPages; page += 1) {
-    const answer = await load(cursor);
+export async function loadSessionRequests(load: (cursor: string | undefined, landedAfter: number | undefined) => Promise<RequestPage>, maxPages: number, held?: SessionRequests): Promise<SessionRequests> {
+  const after = held?.landedThrough;
+  const first = await load(undefined, after);
+  const fresh = [...first.requests];
+  let cursor = first.nextCursor;
+  for (let page = 1; page < maxPages && cursor !== null; page += 1) {
+    const answer = await load(cursor, after);
     fresh.push(...answer.requests);
-    // A page that reaches a held row, or the log's end, closes the gap between the new rows and the held ones.
-    if (answer.nextCursor === null || answer.requests.some((r) => heldIds.has(r.id))) {
-      const answered = new Set(fresh.map((r) => r.id));
-      const merged = [...fresh, ...held.requests.filter((r) => !answered.has(r.id))];
-      return { partial: held.partial, requests: held.partial ? merged.slice(0, held.requests.length) : merged };
-    }
     cursor = answer.nextCursor;
   }
-  // The walk met no held row within its bound, so its pages are the newest rows, as a fresh walk reads them.
-  return { partial: true, requests: fresh };
+  const bounded = cursor !== null;
+  if (held === undefined) return { landedThrough: first.landedThrough, partial: bounded, requests: fresh };
+  const answered = new Set(fresh.map((r) => r.id));
+  const merged = [...fresh, ...held.requests.filter((r) => !answered.has(r.id))].sort(compareRequests);
+  let kept = merged.length;
+  if (held.partial) kept = Math.min(kept, held.requests.length);
+  if (bounded) kept = Math.min(kept, fresh.length);
+  return { landedThrough: first.landedThrough, partial: held.partial || bounded, requests: merged.slice(0, kept) };
 }
 
 /** Figures summed with a null on either side reading null, so no partial sum reads as the whole. */

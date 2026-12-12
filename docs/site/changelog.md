@@ -33,6 +33,9 @@ the first release, 0.1.0.
   while the second or a later page of its request log keeps failing, where each reload raised one.
 - Under a failure of the Analytics view's own reads the selected section tab names the panel that holds the failure, so
   a screen reader reads the failure as that tab's panel, where the tab named no panel.
+- The auto reload of a session view of the Analytics view reads each request that landed since its last answer, where a
+  request that landed late behind a page of newer rows stayed out of the view's figures until the view was entered
+  again.
 
 ## 0.3.1
 
