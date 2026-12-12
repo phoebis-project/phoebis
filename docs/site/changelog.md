@@ -19,6 +19,8 @@ the first release, 0.1.0.
   the operator to pair the account again.
 - A `PATCH /admin/accounts/{id}` whose body names no field answers 200 with the account and starts no reload of the
   router, where the releases up to 0.3.1 answer 503 while the router is gone or the registry fails to load.
+  `POST /admin/keys/{id}/rotate` answers the key as the rotation wrote it with the new secret, where the releases up to
+  0.3.1 answer `404 key not found` when a delete of the key lands between the rotation's write and its answer.
 
 ## 0.3.1
 

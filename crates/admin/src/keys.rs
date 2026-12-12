@@ -743,28 +743,27 @@ pub(crate) async fn rotate(
     Path(id): Path<String>,
 ) -> Response {
     let (secret, digest, prefix) = new_secret(&state);
-    let written = {
-        let id = id.clone();
-        on_store(&state, move |state| {
-            let row = match api_key(state, &id) {
-                Ok(row) => row,
-                Err(refusal) => return Ok(Err(refusal)),
-            };
-            if row.revoked_at.is_some() {
-                return Ok(Err(failure(
-                    StatusCode::CONFLICT,
-                    "a revoked key cannot be rotated",
-                )));
-            }
-            let now = (state.clock)();
-            state
-                .store
-                .rotate_api_key(&id, &digest, &prefix, now, ACTOR)?;
-            Ok(Ok((now, state.start_reload())))
-        })
-        .await
-    };
-    let (now, reload) = match written {
+    let written = on_store(&state, move |state| {
+        let row = match api_key(state, &id) {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        if row.revoked_at.is_some() {
+            return Ok(Err(failure(
+                StatusCode::CONFLICT,
+                "a revoked key cannot be rotated",
+            )));
+        }
+        let now = (state.clock)();
+        state
+            .store
+            .rotate_api_key(&id, &digest, &prefix, now, ACTOR)?;
+        // Ahead of the read, so a read that fails still publishes the rotation.
+        let reload = state.start_reload();
+        Ok(api_key(state, &id).map(|row| (row, now, reload)))
+    })
+    .await;
+    let (row, now, reload) = match written {
         Ok(Ok(written)) => written,
         Ok(Err(refusal)) => return refusal,
         Err(error) => return store_failure(error),
@@ -772,11 +771,6 @@ pub(crate) async fn rotate(
     if let Err(refusal) = reload_or_refuse(reload).await {
         return refusal;
     }
-    let row = match on_store(&state, move |state| Ok(api_key(state, &id))).await {
-        Ok(Ok(row)) => row,
-        Ok(Err(refusal)) => return refusal,
-        Err(error) => return store_failure(error),
-    };
     match key_view(&state, &row, now).await {
         Ok(key) => Json(with_secret(key, &secret)).into_response(),
         Err(refusal) => refusal,
