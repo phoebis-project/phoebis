@@ -201,7 +201,6 @@ pub(crate) fn claim_request(
     }
 }
 
-#[derive(Debug)]
 pub struct TokenResponse {
     pub access_token: Secret,
     pub refresh_token: Option<Secret>,
@@ -347,20 +346,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_token_response_never_prints_its_secrets() {
-        let parsed = parse_token_response(phoebis_profile::fixtures::control_response(
-            phoebis_profile::fixtures::ControlFixture::Token,
-        ))
-        .unwrap();
-        let printed = format!("{parsed:?}");
-        assert!(!printed.contains("sk-ant-oat01"), "{printed}");
-        assert!(!printed.contains("sk-ant-ort01"), "{printed}");
-    }
-
-    #[test]
     fn a_token_parse_failure_never_quotes_the_value_it_refused() {
         let body = br#"{"access_token":"a","expires_in":"sk-ant-oat01-PLACEHOLDER"}"#;
-        let error = parse_token_response(body).expect_err("a string lifetime is not a token");
+        let Err(error) = parse_token_response(body) else {
+            panic!("a string lifetime is not a token");
+        };
         assert!(
             !error.to_string().contains("sk-ant-oat01-PLACEHOLDER"),
             "{error}"

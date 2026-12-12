@@ -31,7 +31,7 @@ const STATE_POISONED: &str = "attention state mutex poisoned by a prior panic";
 
 /// One listener's pair as the running router serves it: what the two certificate conditions read. Declared here
 /// so the reader never names the router crate. The days left are the reader's to compute at each read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct PairFacts {
     /// The listener key, `proxy.tls` or `admin.tls`.
     pub key: String,

@@ -162,7 +162,7 @@ struct Failed {
 type RefreshFuture = Joined<Result<AccessToken, Failed>>;
 
 /// A backoff the manager armed on an account, on the manager's clock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub struct Backoff {
     /// The instant before which no refresh of the account runs.
     pub until: i64,
@@ -1742,7 +1742,7 @@ mod tests {
         // A past entry, which stays while no refresh job of the account has started since the instant passed and no
         // `invalidate` has run since its arming.
         arm(now - 1);
-        assert_eq!(manager.backoff("a"), None);
+        assert!(manager.backoff("a").is_none());
         up.shutdown().await;
     }
 

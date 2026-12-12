@@ -800,15 +800,28 @@ mod tests {
         );
         let acceptor = live.acceptor();
         let served = acceptor.current();
-        let facts = |not_after: i64, loaded_at: i64, failed: Option<(i64, String)>| PairFacts {
-            key: "proxy.tls".to_owned(),
-            cert_file: cert.clone(),
-            key_file: key.clone(),
-            not_after_ms: not_after * 1_000,
-            loaded_at,
-            failed,
+        let fields = |pair: PairFacts| {
+            let PairFacts {
+                key,
+                cert_file,
+                key_file,
+                not_after_ms,
+                loaded_at,
+                failed,
+            } = pair;
+            (key, cert_file, key_file, not_after_ms, loaded_at, failed)
         };
-        assert_eq!(live.facts(), facts(first, 1_000, None));
+        let facts = |not_after: i64, loaded_at: i64, failed: Option<(i64, String)>| {
+            (
+                "proxy.tls".to_owned(),
+                cert.clone(),
+                key.clone(),
+                not_after * 1_000,
+                loaded_at,
+                failed,
+            )
+        };
+        assert_eq!(fields(live.facts()), facts(first, 1_000, None));
 
         std::fs::write(&key, generate_pair(&["localhost"]).key_pem).unwrap();
         let line = live.reload(2_000).unwrap_err();
@@ -824,7 +837,10 @@ mod tests {
             Arc::ptr_eq(&served, &acceptor.current()),
             "the acceptor stays"
         );
-        assert_eq!(live.facts(), facts(first, 1_000, Some((2_000, line))));
+        assert_eq!(
+            fields(live.facts()),
+            facts(first, 1_000, Some((2_000, line)))
+        );
 
         let second = first + 86_400;
         generate_pair_valid_until(&["localhost"], second).write_to(dir.path(), "proxy");
@@ -834,7 +850,7 @@ mod tests {
             !Arc::ptr_eq(&served, &acceptor.current()),
             "the acceptor is the new pair's"
         );
-        assert_eq!(live.facts(), facts(second, 3_000, None));
+        assert_eq!(fields(live.facts()), facts(second, 3_000, None));
     }
 
     #[test]
