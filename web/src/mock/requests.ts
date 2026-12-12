@@ -2808,7 +2808,7 @@ function seedDrawerBranches() {
 
 /** The ms that a hold in place waits on a request's pool before its bound runs out. The seeded holds, the run-out's
  *  answer and the routing log's held records read this one bound, so their instants agree. */
-export const boundOf = (r: RequestLog) => (poolById.get(r.poolId ?? '')?.retryInPlaceSeconds ?? 60) * 1_000;
+export const holdBoundOf = (r: RequestLog) => (poolById.get(r.poolId ?? '')?.retryInPlaceSeconds ?? 60) * 1_000;
 
 /**
  * The hold a request waited through is its own fact, as the router writes it at completion: the one its serving
@@ -2836,7 +2836,7 @@ function seedHolds() {
   if (atCap) {
     const first = LANES.find((l) => l.keyId === atCap.keyId)?.accountIds.find(servableFor(atCap, Date.parse(atCap.at)));
     const waitedOn = first === undefined ? [] : [first];
-    const heldMs = boundOf(atCap);
+    const heldMs = holdBoundOf(atCap);
     keepAttempts(atCap, 0);
     // No body went upstream, so none carried a diagnostics member.
     Object.assign(atCap, { accountId: null, costUsd: 0, diagnosticsSource: null, durationMs: heldMs, errorCode: 'accounts_at_cap', held: slotHold(null, heldMs, waitedOn) });
@@ -2864,7 +2864,7 @@ function seedHolds() {
   // The router's one builder sums every hold into the row, so the row keeps the hold its last attempt's trace
   // already named, whichever turn the clock drew, and adds the bound's wait.
   const before = afterAttempt.held;
-  const bound = boundOf(afterAttempt);
+  const bound = holdBoundOf(afterAttempt);
   const lastKept = afterAttempt.attempts[afterAttempt.attempts.length - 1];
   // The router takes a request's account from its last attempt. The answer waits for `answerRunOut`, which reads the
   // members' obstacles at the end of the bound.
@@ -3322,7 +3322,7 @@ function answerRunOut() {
   const r = REQUESTS.find(ranOutAfterAttempts);
   if (!r) return;
   const pool = poolById.get(r.poolId ?? '')!;
-  const at = attemptEnd(r.attempts[r.attempts.length - 1]) + boundOf(r);
+  const at = attemptEnd(r.attempts[r.attempts.length - 1]) + holdBoundOf(r);
   const fast = r.shape.requestedSpeed === 'fast';
   const { kind } = exhaustionOf(membersAt(pool, at).map(({ account }) => ({ obstacle: obstacleOf(account, pool, at, r.canonicalModel, fast, []) })));
   Object.assign(r, EXHAUSTION_ANSWERS[kind]);
