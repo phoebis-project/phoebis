@@ -38,7 +38,7 @@ the first release, 0.1.0.
   again.
 - Each row of the Add filter list of the console's filter bar speaks `aria-selected="false"` to a screen reader, where
   the row spoke no selected state.
-- A refused write from a row menu of the Guardrails or the Keys page shows as one failure toast that stays 6 s with
+- A refused write from a row menu of the Guardrails or the Keys view shows as one failure toast that stays 6 s with
   Dismiss, where it showed as a confirmation for 2.4 s. A refused delete, revoke or rotate no longer shows a second
   failure toast that names its route.
 - While the Keys view's pool list is out, the key dialog's Inherit options of Server-side auto mode and Capture read

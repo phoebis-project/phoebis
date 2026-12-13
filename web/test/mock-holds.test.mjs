@@ -18,8 +18,9 @@ const storyAt = async (at) => {
 
 // In UTC, the first minute draws a turn whose attempt's trace already held; the second draws no failed turn with one
 // attempt, so a turn that failed over takes the story. Behind its dialed legs the relay answers the turn by the kind of
-// exhaustion that its pool's members name where the bound ran out (`exhaustion_code`, `exhaustion_status` and
-// `exhaustion_class` in crates/relay/src/exhaustion.rs): untimed at the first minute and timed at the second.
+// exhaustion that its pool's members name where the bound ran out (`exhaustion_code` and `exhaustion_class` in
+// crates/relay/src/exhaustion.rs, `exhaustion_status` in crates/routing/src/select.rs): untimed at the first minute and
+// timed at the second.
 const CLOCKS = [
   ['2026-09-28T21:35:00Z', 'a traced hold', ['accounts_unavailable', 503, 'exhausted']],
   ['2026-09-29T04:39:00Z', 'a failover', ['accounts_exhausted', 429, 'exhausted']],
