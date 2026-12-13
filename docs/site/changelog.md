@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.3.2
 
 - A request under a method that the path does not serve on `/v1/usage`, `/v0/companion/allowance`,
   `/v0/companion/events` or `/v0/companion/session` answers 405 with the Anthropic-shaped error body, the code
