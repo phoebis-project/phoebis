@@ -8,6 +8,8 @@ the first release, 0.1.0.
 - A refused write of the Accounts view's detail and a refused pool delete on the Pools view show one failure toast with
   the router's reason, which stays 6 s with Dismiss, where the releases up to 0.3.2 show the route's failure toast and
   then the reason as a confirmation for 2.4 s, and a write refused with 404 the confirmation alone.
+- A row write of the Keys, Guardrails, Accounts or Pools view that the router refuses with 401 at the end of a session
+  shows no toast after the next login, where the releases up to 0.3.2 show its refusal there.
 
 ## 0.3.2
 

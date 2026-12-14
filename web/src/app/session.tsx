@@ -85,9 +85,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // The server's own wording: the origin check is what answers this status, and its message names the cause.
       onForbidden: notifyFailure,
       onRecovered: dismiss,
-      // The queue belongs to the session that ended, so the next login starts with none of its toasts.
       onUnauthorized: () => {
-        setQueue([]);
         setNotice('Your session ended, so log in again.');
         setProbe('none');
       },
@@ -99,7 +97,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       await api.logout();
     } finally {
-      setQueue([]);
       setNotice(null);
       setProbe('none');
     }
@@ -122,6 +119,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       <LoginScreen
         notice={notice}
         onLoggedIn={(s) => {
+          // The queue belongs to the session that ended, so the next login starts with none of its toasts.
+          setQueue([]);
           setNotice(null);
           setProbe(s);
         }}

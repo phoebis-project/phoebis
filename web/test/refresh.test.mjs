@@ -536,16 +536,22 @@ test('a reload settles when its read lands and not before', async () => {
   assert.equal(seen.at(-1).data, 'second', "the reload's read lands its answer in the data");
 });
 
-/** Under the session provider: the toast queue at each render, beside the session's `notify` and a row's `useRun`. */
+/**
+ * Under the session provider: the toast queue at each render, beside the session's id, its `notify` and a row's
+ * `useRun`.
+ */
 function QueueProbe({ seen }) {
-  seen.push({ notify: useSession().notify, queue: useToastQueue(), run: useRun(() => undefined) });
+  const { notify, sessionId } = useSession();
+  seen.push({ notify, queue: useToastQueue(), run: useRun(() => undefined), sessionId });
   return null;
 }
 
+const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+
 /**
  * `QueueProbe` under the session provider, its session read answered: the queue's messages and kinds, the id of the
- * toast on screen, a page's confirmation through `notify`, a row's write through `useRun`, and a failed call of a
- * route, which the provider's transport hooks queue.
+ * toast on screen, a page's confirmation through `notify`, a row's write through `useRun`, a failed call of a route,
+ * which the provider's transport hooks queue, and a login through the login screen, with the session it starts.
  */
 async function toastQueue() {
   api.getSession = async () => ({ persistent: false, sessionId: 'session' });
@@ -563,6 +569,16 @@ async function toastQueue() {
       await settled();
       await failing;
     },
+    // As the smoke's login fills the field: React reads the value through the input's own setter and an input event.
+    logIn: async (secret) => {
+      const input = container.querySelector('.login__card input[type="password"]');
+      act(() => {
+        setValue.call(input, secret);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      act(() => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Log in').click());
+      await settled();
+    },
     messages: () => seen.at(-1).queue.map((t) => t.message),
     notify: (message) => act(() => seen.at(-1).notify(message)),
     pairs: () => seen.at(-1).queue.map((t) => [t.kind, t.message]),
@@ -571,19 +587,21 @@ async function toastQueue() {
       await settled();
       await running;
     },
+    sessionId: () => seen.at(-1).sessionId,
     showing: () => seen.at(-1).queue[0].id,
   };
 }
 
-/** Runs `steps` on a mounted `toastQueue()` and puts back the session read and the fetch that it stages. */
+/** Runs `steps` on a mounted `toastQueue()` and puts back the session read, the login and the fetch that it stages. */
 async function withToastQueue(steps) {
   const { fetch: wire } = globalThis;
-  const { getSession } = api;
+  const { getSession, login } = api;
   try {
     await steps(await toastQueue());
   } finally {
     globalThis.fetch = wire;
     api.getSession = getSession;
+    api.login = login;
   }
 }
 
@@ -639,6 +657,16 @@ test('a write that useRun sees refused queues one failure, and the words of one 
     assert.deepEqual(queue.pairs(), [['failure', 'a revoked key cannot be rotated']], 'the refusal shows once, as a failure that names no route');
     await queue.run(() => Promise.resolve(), 'Key revoked');
     assert.deepEqual(queue.pairs(), [['failure', 'a revoked key cannot be rotated'], ['confirmation', 'Key revoked']], "a landed write's words confirm, behind the failure on screen");
+  }));
+
+test('a write that useRun sees refused with 401 leaves no toast for the session that the next login starts', () =>
+  withToastQueue(async (queue) => {
+    globalThis.fetch = async () => new Response('{"error":"no admin session"}', { status: 401 });
+    // The 401 runs the session's end ahead of the throw, so the runner's catch queues its refusal behind that end.
+    await queue.run(() => call('POST', '/admin/keys/ci/rotate'));
+    api.login = async () => ({ persistent: false, sessionId: 'next' });
+    await queue.logIn('admin');
+    assert.deepEqual([queue.sessionId(), queue.pairs()], ['next', []], 'the session that the login starts shows none of the toasts queued for the one that ended');
   }));
 
 test('the frozen harness clock fires timers only on tick, each at its deadline', async () => {
