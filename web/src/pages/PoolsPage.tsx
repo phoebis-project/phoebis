@@ -4,7 +4,7 @@ import { Bar, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } 
 import { api, ApiError, CACHE_TTL_DEFAULTS, KEEPALIVE_DEFAULTS } from '@/api';
 import { POOL_AFFINITY_DEFAULTS, POOL_ENGINE_DEFAULTS, type CreatePoolInput, type OverviewRange, type PoolEngineFields } from '@/api/client';
 import { oneOf, perFeature } from '@/api/decode';
-import { isStaleEdit, slug } from '@/api/http';
+import { isStaleEdit, quietly, slug } from '@/api/http';
 import type {
   Account, AffinityMode, ApiKey, AttentionItem, CacheTtl, CreatedApiKey, FeatureAccountIds, KeepaliveOverview, MemberEligibility, ModelRule, OveragePolicy, Pool, PoolCacheTtl, PoolMember, PoolStrategy, PoolWarning, Range, ReturnToPlan,
   SessionPlacement, SubagentPlacement, TtlRules, WarmSessions,
@@ -264,7 +264,7 @@ export function PoolsPage() {
   const attention = useAttention();
   const now = useNow();
   const pageRef = useRef<HTMLDivElement>(null);
-  const { notify } = useSession();
+  const { notify, notifyFailure } = useSession();
 
   // The dialog reads both lists, so the address's edit waits for the accounts too.
   useAddressEdit(accounts.data ? pools.data : null, 'Pool', (pool, group) => setDialog({ initialGroup: oneOf(POOL_GROUPS, group) ?? 'identity', pool }));
@@ -294,10 +294,11 @@ export function PoolsPage() {
   };
   const removePool = async (p: Pool) => {
     try {
-      await api.deletePool(p.id);
+      // Quiet, so the refusal shows once, as the failure below, with no report of the route ahead of it.
+      await quietly(() => api.deletePool(p.id));
       notify('Pool deleted');
     } catch (e) {
-      notify(e instanceof ApiError && e.status === 409 ? 'Move or revoke its keys first' : messageOf(e));
+      notifyFailure(e instanceof ApiError && e.status === 409 ? 'Move or revoke its keys first' : messageOf(e));
     }
     reloadPoolsAndKeys();
   };

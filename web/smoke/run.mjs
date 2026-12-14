@@ -7693,10 +7693,11 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   expect('/pools Delete confirms and names the key rule', confirm?.textContent ?? '', ['Delete pool', 'keys must be moved or revoked first']);
   [...(confirm?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Delete')?.click();
   await m.settle(500);
+  const toast = m.container.querySelector('.toast');
   results.push({
     name: '/pools a pool with keys refuses to delete and says so',
-    ok: m.text().includes('Move or revoke its keys first') && [...m.container.querySelectorAll('.pool .card__title')].some((h) => h.textContent?.trim() === 'all'),
-    missing: [m.container.querySelector('.toast')?.textContent ?? 'no toast'],
+    ok: toast?.textContent === 'Move or revoke its keys first' && toast.querySelector('button[aria-label="Dismiss"]') !== null && [...m.container.querySelectorAll('.pool .card__title')].some((h) => h.textContent?.trim() === 'all'),
+    missing: [toast?.outerHTML ?? 'no toast'],
   });
 }
 {
@@ -10129,6 +10130,22 @@ m.unmount();
 }
 m.unmount();
 localStorage.removeItem('phoebis.expertView');
+});
+
+// The lever reports the route's failure as the transport does, which the mock's own refusal never does. A page of its
+// own, so no toast of an earlier check stands ahead of the refusal's.
+await forView('/pools', async () => {
+  const outage = failCalls({ deletePool: '/admin/pools/all' }, 'the pool store is unavailable');
+  const p = await mount('/pools');
+  [...p.container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Delete pool all')?.click();
+  await p.settle(250);
+  const confirm = [...p.container.querySelectorAll('dialog[open]')].pop();
+  [...(confirm?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Delete')?.click();
+  await p.settle(500);
+  const toast = p.container.querySelector('.toast')?.textContent ?? 'no toast';
+  outage.restore();
+  p.unmount();
+  results.push({ name: "/pools a refused delete shows the router's words in the toast, with no failure of the route ahead of them", ok: toast === 'the pool store is unavailable', missing: [toast] });
 });
 
 // Until the key list is read, an empty list says nothing about a pool's keys: the count line and the Keys tile wait

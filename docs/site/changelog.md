@@ -3,6 +3,12 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- A refused write of the Accounts view's detail and a refused pool delete on the Pools view show one failure toast with
+  the router's reason, which stays 6 s with Dismiss, where the releases up to 0.3.2 show the route's failure toast and
+  then the reason as a confirmation for 2.4 s, and a write refused with 404 the confirmation alone.
+
 ## 0.3.2
 
 - A request under a method that the path does not serve on `/v1/usage`, `/v0/companion/allowance`,

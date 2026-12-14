@@ -25,7 +25,7 @@ window.HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new window.Event('close'));
 };
 after(() => window.close());
-const { AccountsPage, act, api, AppSettingsProvider, createElement: h, createMemoryRouter, createRoot, fakeClock, installClock, RouterProvider, SessionProvider } = await import('./dist/ui.js');
+const { AccountsPage, act, api, AppSettingsProvider, createElement: h, createMemoryRouter, createRoot, fakeClock, installClock, RouterProvider, SessionProvider, useToastQueue } = await import('./dist/ui.js');
 const { MockApi } = await import('./dist/api.js');
 
 // A subscription account that draws the allowance card, as the input shape the page lists. No figure of it is read.
@@ -62,15 +62,21 @@ async function settled() {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 }
 
-/** The Accounts view on `account`'s detail, under the providers the shell mounts it in. */
-async function mountDetail() {
+/** The Accounts view on `account`'s detail, under the providers the shell mounts it in, with `beside` next to it. */
+async function mountDetail(beside = null) {
   const router = createMemoryRouter([{ path: '/accounts/:accountId', element: h(AccountsPage) }], { initialEntries: [`/accounts/${account.id}`] });
   const container = document.body.appendChild(document.createElement('div'));
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(h(SessionProvider, null, h(AppSettingsProvider, null, h(RouterProvider, { router })))));
+  act(() => root.render(h(SessionProvider, null, beside, h(AppSettingsProvider, null, h(RouterProvider, { router })))));
   await settled();
   return container;
+}
+
+/** The session's toast queue at each render, which the shell would draw: the harness mounts no shell. */
+function QueueProbe({ seen }) {
+  seen.push(useToastQueue());
+  return null;
 }
 
 const allowanceCard = (container) => [...container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Allowance left at reset');
@@ -96,5 +102,26 @@ test('a settings read that fails once, then Try again, draws the allowance card 
     [card?.querySelector('.empty__title')?.textContent ?? null, card?.querySelector(':scope > p.muted')?.textContent ?? null],
     [null, "No weekly reset recorded yet. The first shows once this account's week ends."],
     "Try again reads the settings again, and the card draws from that answer's cost model",
+  );
+});
+
+test("a write of the detail's menu that the router refuses queues one failure with the router's words, naming no route", async () => {
+  api.getSettings = async () => ({ subscriptionCosts: { problem: null } });
+  api.listAccounts = async () => [{ ...account, status: 'funding_required' }];
+  const seen = [];
+  const container = await mountDetail(h(QueueProbe, { seen }));
+  const { fetch: wire } = globalThis;
+  globalThis.fetch = async () => new Response('{"error":"the account is not waiting on funding"}', { status: 409 });
+  try {
+    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Clear funding flag')?.click());
+    act(() => [...(container.querySelector('dialog[open]')?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Clear')?.click());
+    await settled();
+  } finally {
+    globalThis.fetch = wire;
+  }
+  assert.deepEqual(
+    seen.at(-1).map((t) => [t.kind, t.message]),
+    [['failure', 'the account is not waiting on funding']],
+    "the refusal shows once, as a failure in the router's words, with no failure of the route ahead of it",
   );
 });

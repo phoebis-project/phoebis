@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, type Location, type To } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, ApiError } from '@/api';
-import { isStaleEdit } from '@/api/http';
+import { isStaleEdit, quietly } from '@/api/http';
 import type { Account, AllowanceAccount, AllowanceReset, AllowanceWindow, PairingConfirmed, PairingPreview, PairingSession, QuotaHistory, ReconciliationsAnswer, Settings, SubscriptionCosts } from '@/api/types';
 import { useSession } from '@/app/session';
 import { useAppSettings } from '@/app/settings';
@@ -70,7 +70,7 @@ export function AccountsPage() {
   // account a detail opens, and the block's Try again reads it again.
   const settings = useAsync(() => api.getSettings(), []);
   const now = useNow();
-  const { notify } = useSession();
+  const { notify, notifyFailure } = useSession();
   const refresh = () => {
     setGeneration((g) => g + 1);
     void accounts.reload();
@@ -224,7 +224,7 @@ export function AccountsPage() {
             <Descriptions>
               {/* Keyed by the account, so a save still running when the operator moves on answers into its own
                   unmounted detail and never moves the token of an editor another account opened. */}
-              <AccountDetail key={selected.id} account={selected} awaitingReading={awaiting?.id === selected.id} generation={generation} now={now} onToast={notify} onPair={(repair) => setPairing({ start: { accountId: selected.id }, label: selected.label, repair })} onChanged={accounts.reload} onDeleted={() => setDeleted({ id: selected.id, left: false, revision: selected.revision })} afterDelete={() => leaveDeleted(selected.id)} settings={settings} />
+              <AccountDetail key={selected.id} account={selected} awaitingReading={awaiting?.id === selected.id} generation={generation} now={now} onFailure={notifyFailure} onToast={notify} onPair={(repair) => setPairing({ start: { accountId: selected.id }, label: selected.label, repair })} onChanged={accounts.reload} onDeleted={() => setDeleted({ id: selected.id, left: false, revision: selected.revision })} afterDelete={() => leaveDeleted(selected.id)} settings={settings} />
             </Descriptions>
           ) : loaded === null ? (
             <Skeleton height={400} />
@@ -290,7 +290,7 @@ function AccountRow({ account, active, now }: { account: Account; active: boolea
   );
 }
 
-function AccountDetail({ account, afterDelete, awaitingReading, generation, now, onToast, onPair, onChanged, onDeleted, settings }: { account: Account; afterDelete: () => void; awaitingReading: boolean; generation: number; now: number; onChanged: () => Promise<void>; onDeleted: () => void; onPair: (repair: boolean) => void; onToast: (m: string) => void; settings: Loaded<Settings> }) {
+function AccountDetail({ account, afterDelete, awaitingReading, generation, now, onFailure, onToast, onPair, onChanged, onDeleted, settings }: { account: Account; afterDelete: () => void; awaitingReading: boolean; generation: number; now: number; onChanged: () => Promise<void>; onDeleted: () => void; onFailure: (m: string) => void; onPair: (repair: boolean) => void; onToast: (m: string) => void; settings: Loaded<Settings> }) {
   const { week } = useAppSettings();
   // An API-key account and a usage-based seat report no plan window, so neither draws the allowance block or the trend,
   // nor reads their routes.
@@ -366,13 +366,15 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
   const trendEmptyBody = trendWithheld ? noWindowSentence(account, now) : 'Quota samples appear after the first successful quota fetch.';
   /**
    * The router's answer once it took the change, null once it refused. An editor's refusal reaches its own callout, or
-   * the shell's toast naming the account once the operator left it, since the callout left with the detail. A `next`
-   * step runs once the list has been read again, with the detail busy until then.
+   * the failure toast naming the account once the operator left it, since the callout left with the detail. The action
+   * runs quietly, so the API layer reports none of its calls. The quiet window closes at the action's first await, so
+   * each action starts its write ahead of it. A `next` step runs once the list has been read again, with the detail
+   * busy until then.
    */
   const run = async <T,>(action: () => Promise<T>, done: string | ((result: T) => string), onRefused?: (refusal: EditorRefusal) => void, next?: () => void): Promise<{ answer: T } | null> => {
     setBusy(true);
     try {
-      const answer = await action();
+      const answer = await quietly(action);
       onToast(typeof done === 'string' ? done : done(answer));
       if (next === undefined) void onChanged();
       else {
@@ -384,9 +386,9 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
       const message = messageOf(e);
       // A stale refusal says the row moved under the editor: the edit is about values that are gone, so the operator
       // reloads and re-applies it rather than saving over what someone else wrote.
-      if (onRefused && !mounted.current) onToast(`Save on ${account.label} refused: ${message}`);
+      if (onRefused && !mounted.current) onFailure(`Save on ${account.label} refused: ${message}`);
       else if (onRefused) onRefused({ message, stale: isStaleEdit(e) });
-      else onToast(message);
+      else onFailure(message);
       return null;
     } finally {
       setBusy(false);
