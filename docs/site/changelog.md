@@ -10,7 +10,9 @@ the first release, 0.1.0.
   window's reset alone.
 - A refused write of the Accounts view's detail and a refused pool delete on the Pools view show one failure toast with
   the router's reason, which stays 6 s with Dismiss, where the releases up to 0.3.2 show the route's failure toast and
-  then the reason as a confirmation for 2.4 s, and a write refused with 404 the confirmation alone.
+  then the reason as a confirmation for 2.4 s, and a write refused with 404 the confirmation alone. A Verify of an
+  API-key account whose upstream answers other than 200 shows the upstream's status in such a failure toast, where the
+  releases up to 0.3.2 show it as a confirmation for 2.4 s.
 - A row write of the Keys, Guardrails, Accounts or Pools view that the router refuses with 401 at the end of a session
   shows no toast after the next login, where the releases up to 0.3.2 show its refusal there.
 - The Quota view's Sort control loses "7-day Fable recovery" and the Accounts view's loses "7-day Fable reset", since a
