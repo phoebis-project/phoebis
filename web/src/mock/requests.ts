@@ -2822,11 +2822,12 @@ function seedHolds() {
   for (const r of REQUESTS) if (!STORY_IDS.has(r.id)) r.held = [...r.attempts].reverse().find((a) => a.selection?.cohortHold)?.selection?.cohortHold ?? null;
   // The attempts the draws made, before any a 429 added for the members it left untried.
   const drawnPart = (r: RequestLog) => r.attempts.slice(0, CHAIN_FROM.get(r.id) ?? r.attempts.length);
-  // An attempt that never ran takes the failover that led to it along.
+  // An attempt that never ran takes along the failover that led to it, which lands at the attempt's start, and its
+  // refusal of the model, which lands at its end and so is found by the attempt number that it names.
   const keepAttempts = (r: RequestLog, kept: number) => {
     const gone = new Set(r.attempts.slice(kept).map((a) => a.startedAt));
     r.attempts = r.attempts.slice(0, kept);
-    const events = (REQUEST_EVENTS.get(r.id) ?? []).filter((e) => !(e.kind === 'pin_migrated' && gone.has(e.at)));
+    const events = (REQUEST_EVENTS.get(r.id) ?? []).filter((e) => !(e.kind === 'pin_migrated' && gone.has(e.at)) && !(e.kind === 'model_rejected' && Number(e.detail?.attempt) > kept));
     if (events.length) REQUEST_EVENTS.set(r.id, events);
     else REQUEST_EVENTS.delete(r.id);
   };

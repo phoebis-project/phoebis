@@ -2026,6 +2026,15 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
   });
 
+  test(`a model_rejected event names an attempt that its request holds, on that attempt's account, at ${at}`, async () => {
+    const s = await story;
+    const rejected = (await logOf(s)).filter((x) => x.type === 'event' && x.kind === 'model_rejected');
+    assert.ok(rejected.length > 0, 'the log holds a model rejection');
+    // The ledger writes the event from the head of a dialed leg, and its detail counts the attempts from one.
+    const stray = rejected.filter((e) => s.requests.find((r) => r.id === e.requestId)?.attempts[e.detail.attempt - 1]?.accountId !== e.accountId);
+    assert.deepEqual(stray.map((e) => `${e.requestId}/${e.detail.attempt} on ${e.accountId}`), []);
+  });
+
   test(`nightly's 5-hour window reads spent, cleared on its first reading under the limit and spent again under one reset, as the engine's edges announce them, at ${at}`, async () => {
     const s = await story;
     const events = (await logOf(s)).filter((x) => x.type === 'event' && x.accountId === 'nightly' && x.detail.window === 'five_hour' && (x.kind === 'window_spent' || x.kind === 'window_cleared')).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
