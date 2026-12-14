@@ -963,7 +963,7 @@ impl Rig {
     }
 
     /// A second observation whose class, static hash, and boundary chain a guard test drives directly, rather
-    /// than the ones `observed` infers from the body alone.
+    /// than the class `main`, no static hash, and the empty chain that `observed` gives each observation.
     #[allow(clippy::too_many_arguments)]
     pub fn observed_with(
         &self,
