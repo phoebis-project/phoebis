@@ -1209,10 +1209,11 @@ pub(crate) struct PoolMemberView {
     /// The pins under the pool's keys on that member's account, one per agent and model.
     pub active_pins: usize,
     /// The score Pace ranks the member by under this pool's settings, whatever its kind: the spare rate on the 7-day
-    /// window for an OAuth member (the share it can spend an hour until the window resets, less its pins' burn, where
-    /// for a member that holds a Fable reading the room first loses its Fable reservation and the burn counts its
-    /// non-Fable pins alone), the room its worst live bucket leaves for an api_key member. A member's score reads no
-    /// model, and the 7-day window is the one every model draws. Null while the router does not answer.
+    /// window for an OAuth member (the share it can spend an hour until the earlier of the window's reset and the
+    /// account's end, less its pins' burn, where for a member that holds a Fable reading the room first loses its Fable
+    /// reservation and the burn counts its non-Fable pins alone), the room its worst live bucket leaves for an api_key
+    /// member. A member's score reads no model, and the 7-day window is the one every model draws. Null while the
+    /// router does not answer.
     pub pace_score: Option<f64>,
     /// The share of the member's 7-day room Pace holds back for its expected Fable use, the reservation `pace_score`
     /// subtracts. A pool with `fable_reservation_shedding` on sheds the member's non-Fable sessions while the room

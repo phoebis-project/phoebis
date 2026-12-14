@@ -5,6 +5,9 @@ the first release, 0.1.0.
 
 ## Unreleased
 
+- The description of a pool member's `pace_score` in the [API reference](api-reference.md) names the earlier of the
+  window's reset and the account's end as the span that the score runs to, where the releases up to 0.3.2 name the
+  window's reset alone.
 - A refused write of the Accounts view's detail and a refused pool delete on the Pools view show one failure toast with
   the router's reason, which stays 6 s with Dismiss, where the releases up to 0.3.2 show the route's failure toast and
   then the reason as a confirmation for 2.4 s, and a write refused with 404 the confirmation alone.
