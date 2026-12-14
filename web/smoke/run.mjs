@@ -5754,11 +5754,12 @@ await forView('/accounts', async () => {
   held.release();
   await page.settle(600);
   held.restore();
-  const read = { path: left, stored: (await api.listAccounts()).find((a) => a.id === 'primary')?.canceled, toast: page.container.querySelector('.toast')?.textContent ?? '' };
+  const toast = page.container.querySelector('.toast');
+  const read = { dismiss: toast !== null && toast.querySelector('button[aria-label="Dismiss"]') !== null, path: left, stored: (await api.listAccounts()).find((a) => a.id === 'primary')?.canceled, toast: toast?.textContent ?? '' };
   results.push({
     name: '/accounts a save refused after the operator left the account raises the toast',
-    ok: read.path === '/accounts/secondary' && read.toast === 'Save on primary refused: the account changed while it was being edited, so reload and try again' && read.stored === false,
-    missing: [`path ${read.path}`, read.toast || 'no toast', `stored canceled ${read.stored}`],
+    ok: read.path === '/accounts/secondary' && read.toast === 'Save on primary refused: the account changed while it was being edited, so reload and try again' && read.dismiss && read.stored === false,
+    missing: [`path ${read.path}`, read.toast || 'no toast', `dismiss ${read.dismiss}`, `stored canceled ${read.stored}`],
   });
   page.unmount();
 });
