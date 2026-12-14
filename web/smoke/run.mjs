@@ -25358,22 +25358,61 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
     results.push({ name: '/analytics a section whose tab is not chosen makes none of its own reads, and the page reads the cost model once whatever the tab', ok: shell === 2 && Object.entries(wanted).every(([id, delta]) => steps[id] === delta), missing: [`shell and page settings ${shell}`, ...Object.entries(steps).map(([id, delta]) => `${id} ${delta}`)] });
     m.unmount();
     {
-      // With Include probes on under Native the page's own breakdown and series count the probes with no funding, so
-      // the Cache warming tab sends no read of its own that asks one of their addresses again. A query's JSON text
-      // leaves out a member that is undefined, as the request's address does.
-      const asked = failCalls({ getAnalyticsBreakdown: '/admin/analytics/breakdown', getAnalyticsSeries: '/admin/analytics/series' }, 'counted');
-      asked.recover();
+      // With Include probes on under Native the page's own breakdown and series count the probes with no funding. Under
+      // a pool grouping a read by pool asks what a read beside it asks: the whole by pool is the page's breakdown with
+      // the toggle on and the tab's breakdown with it off, and the billed side by pool is Native's billed read and the
+      // tab's breakdown under Billed dollars. So the Cache warming tab sends no read that asks one of their addresses
+      // again, and each of its two reads by pool once. A query's JSON text leaves out a member that is undefined, as the
+      // request's address does.
+      const addresses = [
+        ['/analytics?probes=1#cache-warming', 'native'],
+        ['/analytics?by=pool&probes=1#cache-warming', 'native'],
+        ['/analytics?by=pool&probes=1#cache-warming', 'usd'],
+        ['/analytics?by=pool#cache-warming', 'native'],
+      ];
+      const wrong = [];
+      for (const [address, unit] of addresses) {
+        const asked = failCalls({ getAnalyticsBreakdown: '/admin/analytics/breakdown', getAnalyticsSeries: '/admin/analytics/series' }, 'counted');
+        asked.recover();
+        localStorage.setItem('phoebis.unit', unit);
+        const page = await mount(address, { now: CLOCK_ORIGIN });
+        await page.settle(900);
+        asked.restore();
+        const breakdowns = asked.calls.getAnalyticsBreakdown.map(([q]) => q);
+        const twice = (method) => asked.calls[method].map(([q]) => JSON.stringify(q)).filter((text, i, all) => all.indexOf(text) !== i);
+        const repeats = { breakdown: twice('getAnalyticsBreakdown'), series: twice('getAnalyticsSeries') };
+        const byPool = [undefined, 'billed'].map((funding) => breakdowns.filter((q) => q.groupBy === 'pool' && q.includeProbes === true && q.funding === funding).length);
+        // The mock's reads by pool at the page's range, read while the clock still stands at the page's instant. A side
+        // breakdown carries the page's query, where a filter's option read carries the range alone.
+        const pageQuery = breakdowns.find((q) => q.keyIds !== undefined);
+        const poolsOf = async (funding) => (pageQuery === undefined ? [] : await api.getAnalyticsBreakdown({ ...pageQuery, funding, groupBy: 'pool', includeProbes: true }));
+        const pools = (await poolsOf(undefined)).map((g) => g.label).sort();
+        const billedAll = (await poolsOf('billed')).find((g) => g.key === 'all');
+        const card = [...page.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cache warming by pool');
+        // The cells skip the label column, so a column's cell sits one before its head.
+        const savedAt = [...(card?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent?.trim() ?? '').indexOf('Saved') - 1;
+        const rows = [...(card?.querySelectorAll('tbody tr') ?? [])].map((tr) => ({ label: tr.children[0]?.textContent?.trim() ?? '', saved: tr.querySelectorAll('td.num')[savedAt]?.textContent?.trim() ?? '' }));
+        page.unmount();
+        const listed = rows.map((r) => r.label).sort();
+        const fails = [
+          ...(breakdowns.length === 0 || asked.calls.getAnalyticsSeries.length === 0 ? [`${breakdowns.length} breakdowns and ${asked.calls.getAnalyticsSeries.length} series`] : []),
+          ...(repeats.breakdown.length > 0 || repeats.series.length > 0 ? [`repeated ${JSON.stringify(repeats)}`] : []),
+          ...(byPool.some((n) => n !== 1) ? [`reads by pool, the whole and the billed side, ${byPool.join(' and ')}`] : []),
+          ...(listed.length === 0 || JSON.stringify(listed) !== JSON.stringify(pools) ? [`pools ${listed.join(',')} against ${pools.join(',')}`] : []),
+        ];
+        if (unit === 'usd') {
+          // The pool all holds the range's one billed saving above zero.
+          const want = fmtUsd(billedAll?.savingUsd ?? 0);
+          const saved = rows.find((r) => r.label === 'all')?.saved ?? 'no row';
+          if (want === fmtUsd(0) || saved !== want) fails.push(`the pool all saved ${saved} against ${want}`);
+        }
+        wrong.push(...fails.map((f) => `${address} under ${unit}: ${f}`));
+      }
       localStorage.removeItem('phoebis.unit');
-      const page = await mount('/analytics?probes=1#cache-warming', { now: CLOCK_ORIGIN });
-      await page.settle(900);
-      page.unmount();
-      asked.restore();
-      const twice = (method) => asked.calls[method].map(([q]) => JSON.stringify(q)).filter((text, i, all) => all.indexOf(text) !== i);
-      const repeats = { breakdown: twice('getAnalyticsBreakdown'), series: twice('getAnalyticsSeries') };
       results.push({
-        name: '/analytics with Include probes on under Native the Cache warming tab sends no breakdown query and no series query twice',
-        ok: asked.calls.getAnalyticsBreakdown.length > 0 && asked.calls.getAnalyticsSeries.length > 0 && repeats.breakdown.length === 0 && repeats.series.length === 0,
-        missing: [`${asked.calls.getAnalyticsBreakdown.length} breakdowns and ${asked.calls.getAnalyticsSeries.length} series`, `repeated ${JSON.stringify(repeats)}`],
+        name: "/analytics the Cache warming tab sends no breakdown query and no series query twice, each of its two reads by pool once, and lists the range's pools, at /analytics?probes=1 under Native, /analytics?by=pool&probes=1 under Native and under Billed dollars, where the pool all's Saved cell reads its billed saving, and /analytics?by=pool under Native",
+        ok: wrong.length === 0,
+        missing: wrong,
       });
     }
     {

@@ -225,11 +225,20 @@ function useGatedRead<T>(reads: boolean, load: () => Promise<T>, deps: readonly 
   return useAsync(() => (reads ? load() : Promise.resolve(null)), [...deps, reads], { paused: reload.paused || !reads, refreshMs: reload.refreshMs });
 }
 
-/** A gated read that answers from the page's own read where its request is the page's, so it never goes out twice. */
-function useOwnOrPage<Q, T>(reads: boolean, q: Q, pageQuery: Q, page: Loaded<T | null>, load: (q: Q) => Promise<T>, deps: readonly unknown[], reload: { paused: boolean; refreshMs: number }): Loaded<T | null> {
-  const same = JSON.stringify(q) === JSON.stringify(pageQuery);
-  const own = useGatedRead(reads && !same, () => load(q), deps, reload);
-  return reads && same ? page : own;
+/** A read that may answer another one: the gate under which it reads, its query and its answer. */
+interface Source<Q, T> {
+  answer: Loaded<T | null>;
+  query: Q;
+  reads: boolean;
+}
+
+/** A gated read that answers from the first of `sources` that reads and whose request is its own, so no request goes
+ *  out twice, and reads for itself where none does. */
+function useOwnOrPage<Q, T>(reads: boolean, q: Q, sources: readonly Source<Q, T>[], load: (q: Q) => Promise<T>, deps: readonly unknown[], reload: { paused: boolean; refreshMs: number }): Loaded<T | null> {
+  const text = JSON.stringify(q);
+  const source = reads ? sources.find((s) => s.reads && JSON.stringify(s.query) === text) : undefined;
+  const own = useGatedRead(reads && source === undefined, () => load(q), deps, reload);
+  return source === undefined ? own : source.answer;
 }
 
 /**
@@ -359,12 +368,10 @@ export function AnalyticsPage() {
   const reload = { paused, refreshMs: custom ? polledMs : 0 };
   // Traffic, Cache, Cost, Latency and Cache warming sum the request log in a session view, so their rollup reads stay
   // home while one is set.
-  const series = useGatedRead(sessionId === null, () => api.getAnalyticsSeries(query), [query, sessionId, generation], reload);
-  const breakdown = useGatedRead(sessionId === null, () => api.getAnalyticsBreakdown(query), [query, sessionId, generation], reload);
+  const unscoped = sessionId === null;
+  const series = useGatedRead(unscoped, () => api.getAnalyticsSeries(query), [query, sessionId, generation], reload);
+  const breakdown = useGatedRead(unscoped, () => api.getAnalyticsBreakdown(query), [query, sessionId, generation], reload);
   const byModel = useGatedRead(tab === 'cache' && sessionId === null, () => api.getAnalyticsBreakdown({ ...query, groupBy: 'model' }), [query, sessionId, tab, generation], reload);
-  // The Cache warming tab counts probe rows whatever the toggle says, its by-pool table among its figures. Under a pool
-  // grouping with the toggle on the request is the page's own, so the table reads the page's breakdown.
-  const byPool = useOwnOrPage(tab === 'cache-warming' && sessionId === null, { ...query, groupBy: 'pool', includeProbes: true }, query, breakdown, (q) => api.getAnalyticsBreakdown(q), [query, sessionId, tab, generation], reload);
   // The log's last answer with the deps it answers, so an auto reload of the same deps reads the rows that landed
   // behind the answer's stamp and merges them into the held rows. Other deps walk the pages again. The ref names the
   // current deps from the moment a read starts, so a read under earlier deps that settles later keeps nothing. The log
@@ -469,36 +476,56 @@ export function AnalyticsPage() {
   // positions add up only when all three keep it. So this breakdown answers them, with no funding under the whole.
   const warming = sessionId === null && tab === 'cache-warming';
   // With the toggle on and no dollar side the tab's request is the page's own, so it reads the page's breakdown.
-  const costBreakdown = useOwnOrPage(
-    (funded && fundedTab) || warming,
-    { ...query, funding, includeProbes: query.includeProbes || warming },
-    query,
-    breakdown,
+  const costReads = (funded && fundedTab) || warming;
+  const costQuery: AnalyticsQuery = { ...query, funding, includeProbes: query.includeProbes || warming };
+  const costBreakdown = useOwnOrPage(costReads, costQuery, [{ answer: breakdown, query, reads: unscoped }], (q) => api.getAnalyticsBreakdown(q), [query, funding, fundedTab, warming, generation], reload);
+  // The Cache warming tab counts probe rows whatever the toggle says, its by-pool table among its figures. Under a pool
+  // grouping the request is the page's own with the toggle on, and the tab's breakdown's with it off under native and
+  // All in dollars, so the table reads that answer.
+  const byPool = useOwnOrPage(
+    tab === 'cache-warming' && sessionId === null,
+    { ...query, groupBy: 'pool', includeProbes: true },
+    [
+      { answer: breakdown, query, reads: unscoped },
+      { answer: costBreakdown, query: costQuery, reads: costReads },
+    ],
     (q) => api.getAnalyticsBreakdown(q),
-    [query, funding, fundedTab, warming, generation],
+    [query, sessionId, tab, generation],
     reload,
   );
   // The Saved by probes chart's series twin of that breakdown, counting probes under the same funding: the page's
   // series counts them only when the address asks, and a bucket left with plan probes alone would draw no probe cost
   // there. With the toggle on and no dollar side it is the page's own series.
-  const warmingSeries = useOwnOrPage(warming, { ...query, funding, includeProbes: true }, query, series, (q) => api.getAnalyticsSeries(q), [query, funding, warming, generation], reload);
+  const warmingSeries = useOwnOrPage(warming, { ...query, funding, includeProbes: true }, [{ answer: series, query, reads: unscoped }], (q) => api.getAnalyticsSeries(q), [query, funding, warming, generation], reload);
   // Probes by outcome counts the probes of both sides. Under native and All in dollars the tab's breakdown and series
   // carry no funding and answer it, and under a dollar side, whose reads keep that side's rows, the chart reads the
   // whole once more, which is the page's own series with the Probes toggle on.
-  const probeSeries = useOwnOrPage(warming && funded, { ...query, includeProbes: true }, query, series, (q) => api.getAnalyticsSeries(q), [query, funded, warming, generation], reload);
+  const probeSeries = useOwnOrPage(warming && funded, { ...query, includeProbes: true }, [{ answer: series, query, reads: unscoped }], (q) => api.getAnalyticsSeries(q), [query, funded, warming, generation], reload);
   // Native pairs the whole read's plan probes with the billed probes' dollars, which no member of the whole carries, so
   // the Cache warming tab reads the billed rows once more, counting probes as the whole read does.
   const nativeWarming = warming && unit === 'native';
-  const billedBreakdown = useGatedRead(nativeWarming, () => api.getAnalyticsBreakdown({ ...query, funding: 'billed', includeProbes: true }), [query, nativeWarming, generation], reload);
+  const billedQuery: AnalyticsQuery = { ...query, funding: 'billed', includeProbes: true };
+  const billedBreakdown = useGatedRead(nativeWarming, () => api.getAnalyticsBreakdown(billedQuery), [query, nativeWarming, generation], reload);
   // And the chart's billed twin, whose dollars the native tooltip pairs with the plan side's equivalents.
   const billedWarmingSeries = useGatedRead(nativeWarming, () => api.getAnalyticsSeries({ ...query, funding: 'billed', includeProbes: true }), [query, nativeWarming, generation], reload);
   // A dollar side narrows Cache by model's two cost cells alone, its token columns reading every row, so the side's
   // rows by model come from a read of their own beside the page's.
   const byModelFunded = useGatedRead(tab === 'cache' && funded, () => api.getAnalyticsBreakdown({ ...query, funding, groupBy: 'model' }), [query, funding, funded, tab, generation], reload);
   // The by-pool table's Probe cost cell reads a dollar side's probes, and under native the billed probes beside the
-  // whole read's equivalent. Probes count, so a pool left with probe rows alone on that side keeps its figure.
+  // whole read's equivalent. Probes count, so a pool left with probe rows alone on that side keeps its figure. Under a
+  // pool grouping the request is the billed read's under native and the tab's breakdown's under a dollar side.
   const poolFunding = nativeWarming ? 'billed' : warming && funded ? funding : undefined;
-  const fundedByPool = useGatedRead(poolFunding !== undefined, () => api.getAnalyticsBreakdown({ ...query, funding: poolFunding, groupBy: 'pool', includeProbes: true }), [query, poolFunding, generation], reload);
+  const fundedByPool = useOwnOrPage(
+    poolFunding !== undefined,
+    { ...query, funding: poolFunding, groupBy: 'pool', includeProbes: true },
+    [
+      { answer: billedBreakdown, query: billedQuery, reads: nativeWarming },
+      { answer: costBreakdown, query: costQuery, reads: costReads },
+    ],
+    (q) => api.getAnalyticsBreakdown(q),
+    [query, poolFunding, generation],
+    reload,
+  );
   const placements = useGatedRead(
     tab === 'cache' && sessionId === null,
     () => api.analyticsPlacements({ accountIds: filters.accountId, clients: a.clients, from: fromIso, keyIds: filters.keyId, models: filters.model, poolIds: filters.poolId, to: toIso, userAgents: a.userAgents }),
