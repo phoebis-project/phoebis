@@ -903,7 +903,8 @@ impl Rig {
 
     /// The model is the body's, as the relay would report it, so a test observes a request on another model by
     /// changing the body alone. The headers are the ones a probe replays, so they carry the user agent and the
-    /// session the router requires of a Claude Code client.
+    /// session the router requires of a Claude Code client. The class is a main turn's, so a second observation on
+    /// one agent re-arms its recipe through the class, since the observation carries no chain.
     pub fn observed(&self, id: &str, agent: &str, body: &str) -> BusEvent {
         self.observed_under("desktop", id, agent, body)
     }
@@ -945,7 +946,10 @@ impl Rig {
             static_hash: None,
             boundaries: Vec::new().into(),
             marked: Vec::new().into(),
-            client: phoebis_bus::ClientFacts::default(),
+            client: phoebis_bus::ClientFacts {
+                request_class: Some("main".into()),
+                ..phoebis_bus::ClientFacts::default()
+            },
             auto_mode: None,
             fork: phoebis_bus::Fork::default(),
             presented_retired: false,

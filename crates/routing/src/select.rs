@@ -3257,7 +3257,7 @@ fn run(
             epoch,
             lane: row.lane.clone(),
             refresh_stamped: true,
-            hashes_stamped: request.static_hash().is_some() || !request.boundaries.is_empty(),
+            hashes_stamped: true,
         });
         replace_expired(state, expired.take().or(outlived.take()), &mut writes);
         state.put_pin(row.clone());
@@ -8310,9 +8310,7 @@ fn fast_credits_row<'a>(
 /// cold one stamps both as well, since it rewrites the prefix it read cold, so the pin reads warm from that turn on
 /// while the request's own record reads the row as step 1 found it, and a foreign one leaves both alone. The stamp of a
 /// request that is no probe ends the keepalive's stop. Either verdict ends the pin's auxiliary-only state for a request
-/// that carries the conversation, and a cold helper call leaves it. A request that carries no chain has no hashes to
-/// stamp, so the pin keeps the last conversation it was judged against; its lane is stamped all the same, or a
-/// chainless body on a new lane would leave the pin cold for good. A request that carries the conversation writes the
+/// that carries the conversation, and a cold helper call leaves it. A request that carries the conversation writes the
 /// bind through `stated_bind`, which keeps the start of a bind of the request's own class, and a count, a probe and an
 /// auxiliary call leave the bind. `previous_landing` is the account step 1 read the session's previous request landed
 /// on, which the selection names as `left` where it is another account than the pin's: a return to the pin after a turn
@@ -8332,7 +8330,6 @@ fn renew(
     rec: &mut Recorder,
 ) -> Selection {
     let (now, fallback_ms) = (request.now, request.fallback_ms);
-    let chained = request.static_hash().is_some() || !request.boundaries.is_empty();
     let refresh_stamped = verdict != Warmth::Untouched;
     // The stored row is `current` itself: a move and a credit placed elsewhere take it off the state, and neither
     // reaches a renewal.
@@ -8357,9 +8354,7 @@ fn renew(
         }
         renewed.lane.clone_from(&request.lane);
         renewed.effort.clone_from(&request.effort);
-        if chained {
-            stamp_hashes(renewed, request);
-        }
+        stamp_hashes(renewed, request);
     }
     // A probe replays another request's headers and body, so the row keeps the entrypoint its own requests stamped.
     if request.probe.is_none() {
@@ -8371,7 +8366,6 @@ fn renew(
         renewed.compacted = false;
     }
     let renewed = renewed.clone();
-    let hashes_stamped = refresh_stamped && chained;
     // Raised inside the closure, so a request that leaves the pin alone raises no count.
     let handed = pin_ref(&renewed, refresh_stamped.then(|| state.raise_stamp(key)));
     rec.renewal = Some(Renewal {
@@ -8386,7 +8380,7 @@ fn renew(
             account_fact(&current.account_id),
             Fact::text("lane", handed.lane.as_str()),
             Fact::bool("refresh_stamped", refresh_stamped),
-            Fact::bool("hashes_stamped", hashes_stamped),
+            Fact::bool("hashes_stamped", refresh_stamped),
         ],
     );
     rec.pin_written = Some(PinWritten {
@@ -8394,7 +8388,7 @@ fn renew(
         epoch: current.epoch,
         lane: handed.lane.clone(),
         refresh_stamped,
-        hashes_stamped,
+        hashes_stamped: refresh_stamped,
     });
     state.mark_renewed(key);
     writes.push(StateWrite::UpsertPin(renewed));

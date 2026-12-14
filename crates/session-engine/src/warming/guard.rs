@@ -41,9 +41,6 @@ pub fn guard(
     let Some((recipe_static, recipe_tail)) = recipe else {
         return Guard::Rearm;
     };
-    if static_hash.is_none() && boundaries.is_empty() {
-        return Guard::Rearm;
-    }
     if boundaries.iter().any(|boundary| boundary == recipe_tail) {
         return Guard::Rearm;
     }
@@ -101,14 +98,6 @@ mod tests {
     fn a_first_observation_with_no_recipe_rearms_whatever_it_says() {
         assert_eq!(
             guard(None, Some("s"), &["t".to_string()], None, false),
-            Guard::Rearm
-        );
-    }
-
-    #[test]
-    fn a_body_without_a_chain_rearms_every_request() {
-        assert_eq!(
-            guard(None, None, &[], Some(("s", "t")), false),
             Guard::Rearm
         );
     }

@@ -79,7 +79,7 @@ pub struct PrefixAnchor {
 /// shape the canonical form does not restore and the message before it held, and when an interrupted turn's next
 /// request dropped both and kept the marked boundary the upstream reads the cache through. The chain is the only
 /// evidence, and the request's class is none: a refreshing class whose chain holds none of them answers false where
-/// `guard` re-arms it, as do a request with no chain and an absent anchor.
+/// `guard` re-arms it, as does an absent anchor.
 pub fn continues_prefix(anchor: Option<&PrefixAnchor>, boundaries: &[String]) -> bool {
     anchor.is_some_and(|anchor| {
         boundaries.iter().any(|boundary| {

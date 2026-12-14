@@ -19548,7 +19548,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "epoch": 20,
           "lane": "claude-sonnet-5|standard|none|-",
           "refresh_stamped": true,
-          "hashes_stamped": false
+          "hashes_stamped": true
         },
         "pin_events": [
           {

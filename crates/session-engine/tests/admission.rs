@@ -2235,23 +2235,3 @@ async fn the_same_static_prefix_on_a_fresh_chain_restarts_the_recipe() {
         "the restart replaced the body"
     );
 }
-
-#[tokio::test]
-async fn without_a_chain_every_request_re_arms() {
-    let mut r = rig(RigSpec::default()).await;
-    r.observe("main").await;
-    r.engine.observe(r.observed_with(
-        "no-chain",
-        "main",
-        None,
-        None,
-        &[],
-        BODY.as_bytes(),
-        "claude-sonnet-4-5",
-    ));
-    assert_eq!(
-        r.view("main").cause,
-        Reason::AwaitingSelection,
-        "a body without a chain re-arms on every request, the routing crate's own warmth fallback"
-    );
-}
