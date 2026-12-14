@@ -1841,8 +1841,8 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   }
   const { gateFits, gateReads, movedAmong, steps: moveSteps } = moveWalkOf(spec, candidates, pool, pin, portable);
   walk.push(...moveSteps);
-  // A renewal stamps the refresh on each turn that touches the pin, a cold one included since it rewrites the prefix
-  // it read cold, and the hashes on such a turn that carries a chain. A probe and a token count leave both.
+  // A renewal stamps the refresh and the hashes on each turn that touches the pin, a cold one included since it
+  // rewrites the prefix it read cold. A probe and a token count leave both.
   const warmth = typeof spec.pin === 'object' ? spec.pin.warmth : null;
   const stamps = { hashes: warmth !== 'untouched' && r.kind === 'inference', refresh: warmth !== 'untouched' };
   if (spec.kind === 'renewed') {
