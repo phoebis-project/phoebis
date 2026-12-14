@@ -1997,8 +1997,8 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
 {
   // The bar's sort control on a bare /quota. The recovery orders are written from the story's accounts (`SEEDS` in
   // `web/src/mock/accounts.ts`) at the mount's frozen clock: their resets still ahead of it, reserve's 5-hour window
-  // run out, zephyr's not open, no Fable window on secondary, reserve or zephyr, no 5-hour window on workshop, and
-  // contract and zenith usage-based seats with no plan window. An account without the key's reset reads after every
+  // run out, zephyr's not open, no 5-hour window on workshop, and contract and zenith usage-based seats with no plan
+  // window. An account without the key's reset reads after every
   // one with it under either direction, by label, the seats among them. Default order has no direction, so its button
   // draws no arrow and both direction rows stand disabled and unchecked.
   const name = "/quota the sort control reads Default order with no direction, and each recovery order files the cards by that window's reset, the soonest first, its address read back on a reload";
@@ -2024,7 +2024,6 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
   const picks = {};
   for (const [key, label] of [
     ['reset7d', '7-day recovery'],
-    ['resetFable', '7-day Fable recovery'],
     ['reset5h', '5-hour recovery'],
     ['reset5hDesc', 'Descending'],
   ]) {
@@ -2043,12 +2042,11 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
   const descending = shown('down', ['nightly', 'primary', 'studio', 'secondary', 'contract', 'reserve', 'workshop', 'zenith', 'zephyr'], '?sort=reset5h&dir=desc', '5-hour recovery', 'descending');
   const wantPicks = {
     reset7d: { ...shown('up', ['nightly', 'reserve', 'primary', 'workshop', 'studio', 'secondary', 'zephyr', 'contract', 'zenith'], '?sort=reset7d', '7-day recovery', 'ascending'), open: false },
-    resetFable: { ...shown('up', ['nightly', 'primary', 'workshop', 'studio', 'contract', 'reserve', 'secondary', 'zenith', 'zephyr'], '?sort=resetFable', '7-day Fable recovery', 'ascending'), open: false },
     reset5h: { ...shown('up', ['secondary', 'studio', 'primary', 'nightly', 'contract', 'reserve', 'workshop', 'zenith', 'zephyr'], '?sort=reset5h', '5-hour recovery', 'ascending'), open: false },
     reset5hDesc: { ...descending, open: false },
   };
   const wantRadios = [
-    ['Default order true', '5-hour pace false', '7-day pace false', '7-day Fable pace false', '5-hour recovery false', '7-day recovery false', '7-day Fable recovery false'],
+    ['Default order true', '5-hour pace false', '7-day pace false', '7-day Fable pace false', '5-hour recovery false', '7-day recovery false'],
     ['Ascending false disabled', 'Descending false disabled'],
   ];
   results.push({
@@ -27960,8 +27958,6 @@ await forView('/accounts', async () => {
     status: ordered(accounts, (a, b) => a.status.localeCompare(b.status)),
     reset5h: ['secondary', 'studio', 'primary', 'nightly', 'contract', 'legacy', 'youngest', 'overflow', 'research', 'reserve', 'annex', 'sunset', 'workshop', 'zenith', 'zephyr'],
     reset7d: ['nightly', 'reserve', 'primary', 'workshop', 'studio', 'secondary', 'zephyr', 'contract', 'legacy', 'youngest', 'overflow', 'research', 'annex', 'sunset', 'zenith'],
-    resetFable: ['nightly', 'primary', 'workshop', 'studio', 'contract', 'legacy', 'youngest', 'overflow', 'research', 'reserve', 'secondary', 'annex', 'sunset', 'zenith', 'zephyr'],
-    resetFableDesc: ['studio', 'workshop', 'primary', 'nightly', 'contract', 'legacy', 'youngest', 'overflow', 'research', 'reserve', 'secondary', 'annex', 'sunset', 'zenith', 'zephyr'],
   };
   // Each order moves rows past the label order, and ties stand on usage and on status, so a sort left out or a tie
   // broken any other way than by label fails.
@@ -27992,8 +27988,6 @@ await forView('/accounts', async () => {
     ['status', 'Status'],
     ['reset5h', '5-hour reset'],
     ['reset7d', '7-day reset'],
-    ['resetFable', '7-day Fable reset'],
-    ['resetFableDesc', 'Descending'],
   ]) {
     button()?.click();
     await page.settle(100);
@@ -28008,11 +28002,9 @@ await forView('/accounts', async () => {
     status: { ...shown('up', want.status, '?sort=status', 'Status', 'ascending'), open: false },
     reset5h: { ...shown('up', want.reset5h, '?sort=reset5h', '5-hour reset', 'ascending'), open: false },
     reset7d: { ...shown('up', want.reset7d, '?sort=reset7d', '7-day reset', 'ascending'), open: false },
-    resetFable: { ...shown('up', want.resetFable, '?sort=resetFable', '7-day Fable reset', 'ascending'), open: false },
-    resetFableDesc: { ...shown('down', want.resetFableDesc, '?sort=resetFable&dir=desc', '7-day Fable reset', 'descending'), open: false },
   };
   const wantRadios = [
-    ['Name true', '5-hour reset false', '7-day reset false', '7-day Fable reset false', 'Most used false', 'Status false'],
+    ['Name true', '5-hour reset false', '7-day reset false', 'Most used false', 'Status false'],
     ['Ascending true', 'Descending false'],
   ];
   results.push({
@@ -28024,7 +28016,7 @@ await forView('/accounts', async () => {
 await forView('/accounts', async () => {
   // The sort control from the keyboard. jsdom moves no focus on Tab and fires no click for Enter on a button, so a Tab
   // here is the focus moved to the next stop in the bar's or the popover's order, and an Enter on a button its click.
-  const name = '/accounts the sort control walks from the keyboard: its stop follows Add filter, Enter opens onto the first key, Tab moves through the eight radios, Enter on one picks and closes onto the button, and Escape closes onto the button';
+  const name = '/accounts the sort control walks from the keyboard: its stop follows Add filter, Enter opens onto the first key, Tab moves through the seven radios, Enter on one picks and closes onto the button, and Escape closes onto the button';
   const TABBABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
   const page = await mount('/accounts', { now: CLOCK_ORIGIN });
   const button = page.container.querySelector('.filter-bar button[aria-label="Sort"]');
@@ -28056,7 +28048,7 @@ await forView('/accounts', async () => {
   await page.settle(100);
   const escaped = state();
   page.unmount();
-  const wantWalk = ['Name', '5-hour reset', '7-day reset', '7-day Fable reset', 'Most used', 'Status', 'Ascending', 'Descending'].map((label) => `${label} open`);
+  const wantWalk = ['Name', '5-hour reset', '7-day reset', 'Most used', 'Status', 'Ascending', 'Descending'].map((label) => `${label} open`);
   results.push({
     name,
     ok:

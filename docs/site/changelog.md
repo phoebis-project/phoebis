@@ -10,6 +10,10 @@ the first release, 0.1.0.
   then the reason as a confirmation for 2.4 s, and a write refused with 404 the confirmation alone.
 - A row write of the Keys, Guardrails, Accounts or Pools view that the router refuses with 401 at the end of a session
   shows no toast after the next login, where the releases up to 0.3.2 show its refusal there.
+- The Quota view's Sort control loses "7-day Fable recovery" and the Accounts view's loses "7-day Fable reset", since a
+  Fable week resets at its account's 7-day reset, and an address that names `sort=resetFable` opens the Quota view in
+  Default order and the Accounts list by Name ([Quota](console.md#quota), [Accounts](console.md#accounts)), where the
+  releases up to 0.3.2 offer both orders and open each view in its Fable order.
 
 ## 0.3.2
 

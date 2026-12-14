@@ -266,10 +266,10 @@ reading it held before, so no view draws one for it.
 
 Accounts draws a card per account. The Accounts section's cards sort by the bar's Sort control: Default order (the
 route's order, no direction), 5-hour pace, 7-day pace and 7-day Fable pace (each descending, an account without that
-window last), or 5-hour recovery, 7-day recovery and 7-day Fable recovery (each ascending, the soonest reset first, an
-account without that window's reset ahead and a usage-based seat among them by name under either direction). Every card
-holds the same slots in the same order: the header with the label (the email on hover) and the status badge, one row per
-window ("5h", "7d" and "Fable"), the Extra usage line, the chips and the poll reading. A usage-based seat's card draws
+window last), or 5-hour recovery and 7-day recovery (each ascending, the soonest reset first, an account without that
+window's reset ahead and a usage-based seat among them by name under either direction). Every card holds the same slots
+in the same order: the header with the label (the email on hover) and the status badge, one row per window ("5h", "7d"
+and "Fable"), the Extra usage line, the chips and the poll reading. A usage-based seat's card draws
 one Spend row in the windows' place and no Extra usage line. The pace orders read the lead the router answers for each
 window, how far its used share runs past the share of the window elapsed, and file an account whose window expired or
 carries no lead with the accounts without that window. Each live window's meter reads the share left and its pace,
@@ -411,9 +411,9 @@ compete for the same days."
 
 The bar above the list and the detail offers "Search accounts", Add filter with the Status filter ("All statuses" and
 the six status labels, its chip reading such as "status: Paused"), the Sort control with Name (ascending by default),
-5-hour reset, 7-day reset and 7-day Fable reset (each ascending, an account without that window's reset ahead last under
-either direction), Most used (descending, an account with no plan window last under either direction) or Status
-(ascending), and "Add account", and at the right edge the split Refresh button and the count of the rows the list shows,
+5-hour reset and 7-day reset (each ascending, an account without that window's reset ahead last under either
+direction), Most used (descending, an account with no plan window last under either direction) or Status (ascending),
+and "Add account", and at the right edge the split Refresh button and the count of the rows the list shows,
 `{n} accounts`. The search, the sort with its direction and the status live in the page's address, so a link or a reload
 keeps them, and they stay while an account opens. Auto reload starts at 5 s and waits while a dialog or an editor of the
 detail is open, or while its save runs, and while it is off the page reads the list every 2 s after a pairing's confirm,

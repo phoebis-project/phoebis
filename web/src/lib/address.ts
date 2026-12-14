@@ -513,7 +513,6 @@ export const QUOTA_SORT_KEYS = [
   { defaultDir: 'desc', id: 'paceFable', label: '7-day Fable pace' },
   { defaultDir: 'asc', id: 'reset5h', label: '5-hour recovery' },
   { defaultDir: 'asc', id: 'reset7d', label: '7-day recovery' },
-  { defaultDir: 'asc', id: 'resetFable', label: '7-day Fable recovery' },
 ] as const satisfies readonly SortKey[];
 
 export const QUOTA_CODEC = codecOf<QuotaAddress>(sortSpecs(QUOTA_SORT_KEYS, 'default'));
@@ -559,8 +558,8 @@ export const editHref = (path: string, id: string, group: string, search: string
 
 export interface AccountsAddress extends SortFields<(typeof ACCOUNT_SORT_KEYS)[number]['id']> {
   search: string;
-  /** The list's order: `name` the default, `reset5h`, `reset7d` and `resetFable` a window's reset, `usage` the most
-   *  used, `status`. */
+  /** The list's order: `name` the default, `reset5h` and `reset7d` a window's reset, `usage` the most used,
+   *  `status`. */
   sort: (typeof ACCOUNT_SORT_KEYS)[number]['id'];
   /** `all` the default, else an account status. */
   status: 'all' | Account['status'];
@@ -570,7 +569,6 @@ export const ACCOUNT_SORT_KEYS = [
   NAME_KEY,
   { defaultDir: 'asc', id: 'reset5h', label: '5-hour reset' },
   { defaultDir: 'asc', id: 'reset7d', label: '7-day reset' },
-  { defaultDir: 'asc', id: 'resetFable', label: '7-day Fable reset' },
   { defaultDir: 'desc', id: 'usage', label: 'Most used' },
   { defaultDir: 'asc', id: 'status', label: 'Status' },
 ] as const satisfies readonly SortKey[];

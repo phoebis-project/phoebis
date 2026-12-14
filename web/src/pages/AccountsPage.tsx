@@ -96,7 +96,6 @@ export function AccountsPage() {
     const keyOf = (a: Account): SortFigure => {
       if (sort === 'reset5h') return resetOf(a, '5h', now);
       if (sort === 'reset7d') return resetOf(a, '7d', now);
-      if (sort === 'resetFable') return resetOf(a, '7d_fable', now);
       // Most used reads the plan windows alone, so the Fable week's share stays out of it.
       return sort === 'usage' ? largestShare(a.windows) : sort === 'status' ? a.status : a.label;
     };

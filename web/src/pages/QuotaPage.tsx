@@ -59,7 +59,6 @@ export function QuotaPage() {
       paceFable: (a) => leadOf(a, '7d_fable', now),
       reset5h: (a) => resetOf(a, '5h', now),
       reset7d: (a) => resetOf(a, '7d', now),
-      resetFable: (a) => resetOf(a, '7d_fable', now),
     };
     return orderRows(subscriptions, figures[sort], dir, (a) => a.label);
   }, [subscriptions, filters, dir, now]);
