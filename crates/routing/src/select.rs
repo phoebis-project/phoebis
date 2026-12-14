@@ -4823,15 +4823,6 @@ fn fit_read(
             every_fits = false;
         }
     }
-    // Each held window that the loop left with no word gets one, `spent` where its reading is spent and else `fits`, so
-    // the answer words each window that `held` names.
-    if words {
-        for window in held() {
-            read.words
-                .entry(window.to_string())
-                .or_insert_with(|| spent_or(window, FitWord::Fits));
-        }
-    }
     let readout = |all: &[(&'static str, i64, bool)], shown: &[(&'static str, i64, bool)]| {
         (binding_of(all).map(|(_, ms)| ms), binding_of(shown))
     };
