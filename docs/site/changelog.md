@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.3.3
 
 - The description of a pool member's `pace_score` in the [API reference](api-reference.md) names the earlier of the
   window's reset and the account's end as the span that the score runs to, where the releases up to 0.3.2 name the
