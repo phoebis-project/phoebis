@@ -1998,9 +1998,9 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
   // The bar's sort control on a bare /quota. The recovery orders are written from the story's accounts (`SEEDS` in
   // `web/src/mock/accounts.ts`) at the mount's frozen clock: their resets still ahead of it, reserve's 5-hour window
   // run out, zephyr's not open, no 5-hour window on workshop, and contract and zenith usage-based seats with no plan
-  // window. An account without the key's reset reads after every
-  // one with it under either direction, by label, the seats among them. Default order has no direction, so its button
-  // draws no arrow and both direction rows stand disabled and unchecked.
+  // window. An account without the key's reset reads after every one with it under either direction, by label, the
+  // seats among them. Default order has no direction, so its button draws no arrow and both direction rows stand
+  // disabled and unchecked.
   const name = "/quota the sort control reads Default order with no direction, and each recovery order files the cards by that window's reset, the soonest first, its address read back on a reload";
   const page = await mount('/quota', { now: CLOCK_ORIGIN });
   const button = () => page.container.querySelector('.filter-bar button[aria-label="Sort"]');
