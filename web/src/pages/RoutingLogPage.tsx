@@ -259,11 +259,7 @@ function AccountCell({ row }: { row: RoutingLogRow }) {
 }
 
 /** A catalog change that names one model draws it as the row's model. */
-const modelOf = (row: RoutingLogRow) => {
-  // The router records an empty model for a request it refused before it resolved one, which names no model to draw.
-  const model = row.model === '' ? null : row.model;
-  return model ?? catalogModel(row);
-};
+const modelOf = (row: RoutingLogRow) => row.model ?? catalogModel(row);
 
 function LogRow({ isNew, now, onToggle, open, row, rows }: { isNew: boolean; now: number; onToggle: () => void; open: boolean; row: RoutingLogRow; rows: RoutingLogRow[] }) {
   const by = byOf(row, rows);
