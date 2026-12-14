@@ -152,7 +152,7 @@ the approved Ultra account's own Accounts page (mock pass, at 1280 by 800 after 
 slot reading "no 5-hour window" muted in the share's place, the words on its title, read as the triples' absent slots
 are), the plan badges' words on the seat's row and the plan-ended account's row against the first other row's, the
 Accounts bar's sort control (its button in the height, top edge, type size, weight and ink of the Add filter button
-beside it, and once opened its popover inside the window under the button, its eight radio rows one height, a mark on
+beside it, and once opened its popover inside the window under the button, its seven radio rows one height, a mark on
 the checked key and direction alone, and Escape closing it with the focus back on the button), the Quota bar's sort
 control at rest on Default order (its button on the top edge and in the height of the Refresh all pill beside it,
 reading "Sort: Default order" titled "Sorted by Default order" with no arrow, and once opened its two direction rows
