@@ -13491,7 +13491,7 @@ expect('/requests', m.text(), ['Rows', 'Details', 'Client', 'claude-code/cli', '
   // switch keeps the held rows alone. The wait reads in whole seconds under a minute, and the hover names each wait's
   // reason in its order and the account it waited on.
   const servedHeld = requests.find((r) => r.held?.heldMs === 1250 && r.attempts.length === 1);
-  const heldAtCap = requests.find((r) => r.held !== null && r.attempts.length === 0 && r.errorCode === 'accounts_at_cap');
+  const heldAtCap = requests.find((r) => r.held !== null && r.attempts.length === 0);
   results.push({ name: 'fixture: a request served after a hold and one held with nothing dispatched', ok: servedHeld !== undefined && heldAtCap !== undefined, missing: [String(servedHeld?.id), String(heldAtCap?.id)] });
   const heldSearch = barSearch(m);
   /** The one row a search by id leaves, with the count of rows it left for the message when that is not one. */

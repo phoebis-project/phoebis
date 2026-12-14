@@ -1870,6 +1870,13 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       if (blocked) assert.notEqual(r.outcome.exhaustion?.kind, 'untimed', `${id}: ${named}`);
       else assert.equal(r.outcome.exhaustion?.kind, 'untimed', `${id}: ${named}`);
     }
+    // With no leg dialed the relay answers an untimed exhaustion as the cap and each other kind by its own code and
+    // status, with the outcome at attempt 0, where the fast credits read rejected (`FailureClass::outcome` in
+    // crates/relay/src/errors.rs).
+    const ANSWERED = { 'req_151f3e2e-d99': ['fast_credits_unavailable', 429, 'rejected'], 'req_77634945-72b': ['accounts_at_cap', 429, 'exhausted'] };
+    const undialed = s.requests.find((r) => ranOutRow(r) && r.attempts.length === 0);
+    assert.ok(undialed?.id in ANSWERED, `the run-out with no attempt: ${undialed?.id}`);
+    assert.deepEqual([undialed.errorCode, undialed.status, undialed.outcome], ANSWERED[undialed.id], `${undialed.id}'s answer`);
   });
 
   test(`a candidate the operator took out reads the operator obstacle with no reason, its state or its routing flag left on the candidate, at ${at}`, async () => {
@@ -3270,16 +3277,21 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     // The relay ends a run-out's booking as exhausted whatever kind of exhaustion it answered.
     const causeOf = (r) =>
       ranOutRow(r) ? 'exhausted' : r.outcome === 'canceled' ? 'canceled' : r.outcome === 'exhausted' ? 'exhausted' : r.outcome === 'incomplete' || r.errorCode === 'stream_undecodable' ? 'transport_error' : 'refused';
-    // A request the relay rejected before any attempt ends at its placement.
+    // A request the relay rejected before any attempt ends at its placement, and a run-out at the end of its hold.
     const want = s.requests.filter((r) => r.outcome !== 'succeeded' && booked.get(r.id)).map((r) => {
       const last = r.attempts[r.attempts.length - 1];
-      const ended = last === undefined ? Date.parse(booked.get(r.id).request.at) : Date.parse(last.startedAt) + (last.durationMs ?? 0);
+      const ended = ranOutRow(r) ? Date.parse(r.at) + r.durationMs : last === undefined ? Date.parse(booked.get(r.id).request.at) : Date.parse(last.startedAt) + (last.durationMs ?? 0);
       return [r.id, ended, booked.get(r.id).request.attempt, causeOf(r)];
     });
     const read = expired.map((e) => [e.requestId, Date.parse(e.at), e.detail.attempt, e.detail.cause]);
     const order = (x, y) => x[0].localeCompare(y[0]);
     assert.deepEqual(read.sort(order), want.sort(order));
     assert.ok(new Set(read.map((x) => x[3])).size > 1, `the causes read ${[...new Set(read.map((x) => x[3]))].join(', ')}`);
+    // The clock's dialed run-out held nothing ahead of its one attempt, which ended at 20:50:06.391 and at
+    // 14:51:28.034, so its booking ends with the request, a bound of 60 s later.
+    const ENDS = { '2026-09-16T14:30:00Z': ['req_48db1b37-495', '2026-09-15T20:51:06.391Z'], '2026-09-20T03:40:00Z': ['req_05945d59-178', '2026-09-19T14:52:28.034Z'] };
+    const [runOut, endedAt] = ENDS[at];
+    assert.equal(expired.find((e) => e.requestId === runOut)?.at, endedAt, `${runOut}'s booking ends with the request`);
   });
 
   test(`the story's shed move stamps its pin with the round and its failed-over pin with the cooldown, which the next request's record reads, at ${at}`, async () => {

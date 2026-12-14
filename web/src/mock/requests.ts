@@ -2806,16 +2806,17 @@ function seedDrawerBranches() {
   );
 }
 
-/** The ms that a hold in place waits on a request's pool before its bound runs out. The seeded holds, the run-out's
- *  answer and the routing log's held records read this one bound, so their instants agree. */
-export const holdBoundOf = (r: RequestLog) => (poolById.get(r.poolId ?? '')?.retryInPlaceSeconds ?? 60) * 1_000;
+/** The ms from a request's first hold in place to its hold deadline, which its pool's bound sets. The run-out's answer
+ *  and the routing log's held records read the row that the seeded holds write from it, so their instants agree. */
+const holdBoundOf = (r: RequestLog) => (poolById.get(r.poolId ?? '')?.retryInPlaceSeconds ?? 60) * 1_000;
 
 /**
  * The hold a request waited through is its own fact, as the router writes it at completion: the one its serving
  * attempt followed, and on the newest exhausted desktop turn a hold that ran its pool's bound out with every
  * account still at its cap, answered without a dispatch, so the log shows a hold no attempt names. One more failed
- * turn failed over from its attempts and then waited on an account of its lane it had not tried until the bound ran
- * out, so no attempt's trace names the whole wait. Nothing is drawn, so every seeded stream keeps its values.
+ * turn failed over from its attempts and then waited on an account of its lane it had not tried until the deadline of
+ * its first hold, so no attempt's trace names the whole wait. Nothing is drawn, so every seeded stream keeps its
+ * values.
  */
 function seedHolds() {
   for (const r of REQUESTS) if (!STORY_IDS.has(r.id)) r.held = [...r.attempts].reverse().find((a) => a.selection?.cohortHold)?.selection?.cohortHold ?? null;
@@ -2838,8 +2839,8 @@ function seedHolds() {
     const waitedOn = first === undefined ? [] : [first];
     const heldMs = holdBoundOf(atCap);
     keepAttempts(atCap, 0);
-    // No body went upstream, so none carried a diagnostics member.
-    Object.assign(atCap, { accountId: null, costUsd: 0, diagnosticsSource: null, durationMs: heldMs, errorCode: 'accounts_at_cap', held: slotHold(null, heldMs, waitedOn) });
+    // No body went upstream, so none carried a diagnostics member. The answer waits for `answerRunOut`.
+    Object.assign(atCap, { accountId: null, costUsd: 0, diagnosticsSource: null, durationMs: heldMs, held: slotHold(null, heldMs, waitedOn) });
   }
   const heldAt = (r: RequestLog) => {
     const drawnAttempts = drawnPart(r);
@@ -2862,16 +2863,21 @@ function seedHolds() {
   if (!afterAttempt || !next) return;
   keepAttempts(afterAttempt, drawnPart(afterAttempt).length);
   // The router's one builder sums every hold into the row, so the row keeps the hold its last attempt's trace
-  // already named, whichever turn the clock drew, and adds the bound's wait.
+  // already named, whichever turn the clock drew, and adds the last wait.
   const before = afterAttempt.held;
-  const bound = holdBoundOf(afterAttempt);
   const lastKept = afterAttempt.attempts[afterAttempt.attempts.length - 1];
+  const lastEnd = attemptEnd(lastKept);
+  // The relay sets a request's hold deadline at its first hold and shares it with each later hold. A hold ahead of the
+  // first attempt starts at the arrival, which `holdFirst` moved to it, and otherwise the wait behind the attempts is
+  // the first hold.
+  const deadline = (before === null ? lastEnd : Date.parse(afterAttempt.at)) + holdBoundOf(afterAttempt);
+  const lastWait = deadline - lastEnd;
   // The router takes a request's account from its last attempt. The answer waits for `answerRunOut`, which reads the
-  // members' obstacles at the end of the bound.
+  // members' obstacles at the deadline.
   Object.assign(afterAttempt, {
     accountId: lastKept.accountId,
-    durationMs: attemptEnd(lastKept) - Date.parse(afterAttempt.at) + bound,
-    held: { cohort: null, heldMs: (before?.heldMs ?? 0) + bound, waitedOn: [...(before?.waitedOn ?? []), next], waits: [...(before?.waits ?? []), { heldMs: bound, reason: 'cap' }] },
+    durationMs: deadline - Date.parse(afterAttempt.at),
+    held: { cohort: null, heldMs: (before?.heldMs ?? 0) + lastWait, waitedOn: [...(before?.waitedOn ?? []), next], waits: [...(before?.waits ?? []), { heldMs: lastWait, reason: 'cap' }] },
   });
 }
 
@@ -3303,8 +3309,10 @@ export const ranOutAfterAttempts = (r: RequestLog): boolean => {
   return r.attempts.length > 0 && last !== undefined && !r.attempts.some((a) => a.accountId === last);
 };
 
-/** What the relay answers an exhaustion with behind a dialed leg, by kind: `exhaustion_code`, `exhaustion_status`
- *  and the outcome of `exhaustion_class` at an attempt past 0. */
+/** What the relay answers an exhaustion with, by kind: `exhaustion_code`, `exhaustion_status` and the outcome of
+ *  `exhaustion_class` at an attempt past 0, as the run-out behind a dialed leg reads it. The run-out with no attempt
+ *  reads the outcome at attempt 0, where the refused class of the fast credits and the fast lane reads `rejected` in
+ *  place of `failed`, and reads the cap's answer for `untimed`. */
 export const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | 'outcome'> & { status: number }> = {
   fast_credits: { errorCode: 'fast_credits_unavailable', outcome: 'failed', status: 429 },
   fast_lane: { errorCode: 'fast_lane_exhausted', outcome: 'failed', status: 429 },
@@ -3314,18 +3322,24 @@ export const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | '
 };
 
 /**
- * The answer of the turn that ran its hold out after its attempts, as the relay gives it behind a dialed leg: the kind
- * that its pool's members' obstacles name where the bound ran out, the instant that the turn's exhausted record reads.
- * The cap's own answer belongs to a request that no leg dialed.
+ * The answers of the two turns that ran a hold out, as the relay gives them: each reads the kind that its pool's
+ * members' obstacles name at the request's end, the deadline of its hold and the instant of its exhausted record.
+ * Behind a dialed leg the turn takes the kind's answer. With no leg dialed an untimed exhaustion takes the cap's
+ * answer, and each other kind keeps its code and its status and reads its outcome at attempt 0.
  */
 function answerRunOut() {
-  const r = REQUESTS.find(ranOutAfterAttempts);
-  if (!r) return;
-  const pool = poolById.get(r.poolId ?? '')!;
-  const at = attemptEnd(r.attempts[r.attempts.length - 1]) + holdBoundOf(r);
-  const fast = r.shape.requestedSpeed === 'fast';
-  const { kind } = exhaustionOf(membersAt(pool, at).map(({ account }) => ({ obstacle: obstacleOf(account, pool, at, r.canonicalModel, fast, []) })));
-  Object.assign(r, EXHAUSTION_ANSWERS[kind]);
+  // Each hand-written row that names a hold carries an attempt, so the run-out with no attempt is the one that
+  // `seedHolds` wrote.
+  for (const r of REQUESTS.filter((x) => ranOutAfterAttempts(x) || (x.attempts.length === 0 && x.held !== null))) {
+    const pool = poolById.get(r.poolId ?? '')!;
+    const at = Date.parse(r.at) + (r.durationMs ?? 0);
+    const fast = r.shape.requestedSpeed === 'fast';
+    const { kind } = exhaustionOf(membersAt(pool, at).map(({ account }) => ({ obstacle: obstacleOf(account, pool, at, r.canonicalModel, fast, []) })));
+    const answer = EXHAUSTION_ANSWERS[kind];
+    if (r.attempts.length > 0) Object.assign(r, answer);
+    else if (kind === 'untimed') Object.assign(r, { errorCode: 'accounts_at_cap', outcome: 'exhausted', status: 429 });
+    else Object.assign(r, { ...answer, outcome: answer.outcome === 'failed' ? 'rejected' : answer.outcome });
+  }
 }
 
 answerRunOut();

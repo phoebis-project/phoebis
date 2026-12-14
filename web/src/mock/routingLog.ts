@@ -21,7 +21,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holdBoundOf, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, requestById, resentInPlace, stateAt, sweepAfter } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, requestById, resentInPlace, stateAt, sweepAfter } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -2114,13 +2114,16 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // The row's hold sums every wait, and a wait before the first attempt already has its one record, however many
     // accounts it named.
     const waitedOn = (r.held?.waitedOn ?? []).slice(waitsRecorded);
-    const bound = holdBoundOf(r);
+    // Each wait lasts what the row names for it, so the last one runs out at the request's end, the one deadline that
+    // its first hold set.
+    const waits = (r.held?.waits ?? []).slice(waitsRecorded).map((w) => w.heldMs);
+    const heldFor = (count: number) => waits.slice(0, count).reduce((sum, ms) => sum + ms, 0);
     // One held record per re-selection the hold made, each carrying the in-flight facts a held row reads.
     waitedOn.forEach((accountId, i) => {
-      specs.push({ ...base, accountId, at: onAt + i * bound, attempt, attempted, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + i });
-      holds.push({ accountId, attempt, cohort: null, heldMs: bound, ranOut: i === waitedOn.length - 1 });
+      specs.push({ ...base, accountId, at: onAt + heldFor(i), attempt, attempted, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + i });
+      holds.push({ accountId, attempt, cohort: null, heldMs: waits[i], ranOut: i === waitedOn.length - 1 });
     });
-    const answeredAt = onAt + waitedOn.length * bound;
+    const answeredAt = onAt + heldFor(waits.length);
     // Past the bound the relay passes each account it could hold on over and selects again, so the selection that
     // answers finds every one of them attempted and nothing left to place on. A Fable request's spent member drops
     // before the cap, so it takes no hold and is never passed over. The windows are the ones the answering record
@@ -2132,7 +2135,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
     const servable = pool === undefined ? [] : pool.members.map((m) => m.accountId).filter((id) => obstacleOf(accountById.get(id)!, pool, answeredAt, r.canonicalModel, fast, []) === null && (!spent(id) || funded(id)));
     const passedOver = [...new Set([...attempted, ...waitedOn, ...servable])];
     // The builder names the exhaustion off the members' obstacles, which a block among them dates or explains.
-    specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: passedOver, fact: [summaryFact('held', bound, 'ms')], holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length });
+    specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: passedOver, fact: [summaryFact('held', waits[waits.length - 1], 'ms')], holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length });
   };
   // A probe that found no live pin sent nothing: the selector answers the pinned obstacle `no_pin` at its selection.
   const noPinDraws = NO_PIN_DRAWS.get(r.id);
@@ -2142,7 +2145,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
     return specs;
   }
   if (r.attempts.length === 0) {
-    if (r.errorCode === 'accounts_at_cap') ranOut(1, 1, at, []);
+    if (r.held !== null) ranOut(1, 1, at, []);
     else specs.push({ ...base, accountId: null, at, attempt: 1, kind: 'exhausted', pin: noPin, seq: 1 });
     return specs;
   }
@@ -3175,7 +3178,8 @@ const endCauseOf = (r: RequestLog) => (ranOutAfterAttempts(r) || r.outcome === '
 /**
  * The bookings a request's end released with no usage to replace them, one per request at its end. A later placement
  * or move, a failover's among them, replaces the request's booking, and a renewal books none and leaves it. A request
- * the relay rejected before any attempt ends at its placement.
+ * the relay rejected before any attempt ends at its placement, and a turn that ran its hold out after its attempts at
+ * the deadline of its hold, its exhausted record's instant.
  */
 function expiredReservations(): EventSeed[] {
   const booked = new Map<string, DecisionRecord | null>();
@@ -3187,7 +3191,7 @@ function expiredReservations(): EventSeed[] {
     const r = record ? requestById.get(record.requestId) : undefined;
     if (!record || !booking || !r || r.outcome === 'succeeded') return [];
     const last = servingAttempt(r);
-    const ended = last === null ? Date.parse(record.request.at) : attemptEnd(last);
+    const ended = ranOutAfterAttempts(r) ? Date.parse(r.at) + (r.durationMs ?? 0) : last === null ? Date.parse(record.request.at) : attemptEnd(last);
     const detail = { age_ms: ended - Date.parse(record.request.at), attempt: record.request.attempt, cause: endCauseOf(r), shares: booking.rewrite };
     return [{ accountId: booking.accountId, at: iso(ended), detail, kind: 'reservation_expired', requestId: record.requestId }];
   });
