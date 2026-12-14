@@ -21,7 +21,7 @@ import { Badge, Button, Card, ConfirmDialog, CopyButton, Descriptions, Dialog, E
 import { WindowTriple } from '@/components/ui/QuotaBars';
 import { SpeedChip } from '@/components/ui/SpeedChip';
 import { accountUses, type AccountUse } from '@/lib/accountUses';
-import { accountHref, accountMeterHref, ACCOUNTS_CODEC, ACCOUNT_SORT_KEYS, REQUESTS_CODEC, requestsHref, sortDirOf } from '@/lib/address';
+import { accountHref, accountMeterHref, ACCOUNTS_CODEC, ACCOUNT_SORT_KEYS, REQUESTS_CODEC, requestsHref, sortDirOf, type AccountsAddress } from '@/lib/address';
 import { ALLOWANCE_SUBTITLE, FREE_NOTE, allowanceFigure, allowanceSpan, allowanceWindows, drawnInstant, drawnRows, drawsFreeNote, newestResets, ownShareHover, pairOf, pollAwaited, resetHover, resetInstant, weeklyResetsKey, weeksFigure, type AllowanceFigure } from '@/lib/allowance';
 import { hintPlan } from '@/lib/analytics';
 import { clock } from '@/lib/clock';
@@ -93,13 +93,15 @@ export function AccountsPage() {
       const q = search.trim().toLowerCase();
       return !q || a.label.toLowerCase().includes(q) || (a.email ?? '').toLowerCase().includes(q) || (a.plan ?? '').toLowerCase().includes(q);
     });
-    const keyOf = (a: Account): SortFigure => {
-      if (sort === 'reset5h') return resetOf(a, '5h', now);
-      if (sort === 'reset7d') return resetOf(a, '7d', now);
+    const figures: Record<AccountsAddress['sort'], (a: Account) => SortFigure> = {
+      name: (a) => a.label,
+      reset5h: (a) => resetOf(a, '5h', now),
+      reset7d: (a) => resetOf(a, '7d', now),
+      status: (a) => a.status,
       // Most used reads the plan windows alone, so the Fable week's share stays out of it.
-      return sort === 'usage' ? largestShare(a.windows) : sort === 'status' ? a.status : a.label;
+      usage: (a) => largestShare(a.windows),
     };
-    return orderRows(rows, keyOf, dir, (a) => a.label);
+    return orderRows(rows, figures[sort], dir, (a) => a.label);
   }, [loaded, dir, filters, now]);
 
   const selected = loaded?.find((a) => a.id === accountId) ?? null;

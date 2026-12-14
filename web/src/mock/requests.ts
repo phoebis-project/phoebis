@@ -671,11 +671,11 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
       selection: null,
       // An answer's usage names the tier it ran on, and a token count's answer carries no usage. Every drawn answer ran
       // on the standard tier.
-      serviceTier: upstreamStatus === 200 && !count ? 'standard' : null,
+      serviceTier: answered && !count ? 'standard' : null,
       startedAt: iso(cursor),
       tier: accountTier(accountId),
       // The upstream names its request on every answer, an error document included, and a message on a 200 alone.
-      upstreamMessageId: upstreamStatus === 200 ? upstreamId('msg_01') : null,
+      upstreamMessageId: answered ? upstreamId('msg_01') : null,
       upstreamRequestId: upstreamId('req_011C'),
       upstreamStatus,
       usageBased: usageBasedOf(accountId),
@@ -1071,6 +1071,8 @@ export const failsOver = (a: Attempt) => a.upstreamStatus === 429 || a.cooldownS
 export const resentInPlace = (r: Pick<RequestLog, 'attempts'>, i: number): boolean => i > 0 && r.attempts[i - 1].upstreamStatus === null && r.attempts[i - 1].accountId === r.attempts[i].accountId;
 /** The instant an attempt's answer lands, which its cooldown, its events and its completion date from. */
 export const attemptEnd = (a: Pick<Attempt, 'durationMs' | 'startedAt'>): number => Date.parse(a.startedAt) + (a.durationMs ?? 0);
+/** The instant a request ends, which its completion and the records at its end date from. */
+export const requestEnd = (r: Pick<RequestLog, 'at' | 'durationMs'>): number => Date.parse(r.at) + (r.durationMs ?? 0);
 
 /** The rejection story's refused attempt: an account refuses a model it does not serve before any inference runs. */
 const REJECTION_MS = 180;
@@ -2240,7 +2242,7 @@ let landings: Map<string, number> | null = null;
  */
 export function landedAt(row: RequestLog): number {
   if (landings === null) {
-    const finish = (r: RequestLog) => (r.id === LATE_REQUEST_ID ? NOW + LATE_LANDING_MS : Date.parse(r.at) + (r.durationMs ?? 0));
+    const finish = (r: RequestLog) => (r.id === LATE_REQUEST_ID ? NOW + LATE_LANDING_MS : requestEnd(r));
     let previous = 0;
     landings = new Map(
       [...REQUESTS]
@@ -2251,7 +2253,7 @@ export function landedAt(row: RequestLog): number {
         }),
     );
   }
-  return landings.get(row.id) ?? Date.parse(row.at) + (row.durationMs ?? 0);
+  return landings.get(row.id) ?? requestEnd(row);
 }
 
 // A key whose seed leaves its last use to the rows reads its newest request, since a send that the key check refuses
@@ -2557,7 +2559,7 @@ function buildRequestEvents(): Map<string, RequestEvent[]> {
     const events: RequestEvent[] = [
       ...(out.get(story.id) ?? []),
       { ...pin, accountId: refused.accountId, at: iso(attemptEnd(refused)), detail: { attempt: 1, ...detail }, kind: 'model_rejected' },
-      { ...pin, accountId: served.accountId, at: iso(Date.parse(story.at) + (story.durationMs ?? 0)), detail: { attempt: story.attempts.length, rejected_by: [refused.accountId], ...detail }, kind: 'model_permitted' },
+      { ...pin, accountId: served.accountId, at: iso(requestEnd(story)), detail: { attempt: story.attempts.length, rejected_by: [refused.accountId], ...detail }, kind: 'model_permitted' },
     ];
     out.set(story.id, events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)));
   }
@@ -2926,7 +2928,7 @@ function costFiguresOf(r: RequestLog): Pick<RequestLog, 'costEquivalent' | 'cost
   if (!planPaid(r)) return { costEquivalent: null, costShares: null, shareReason: null };
   const serving = servingAttempt(r)!;
   const tier = accountById.get(serving.accountId)?.subscription?.rateLimitTier;
-  const finishedMs = Date.parse(r.at) + (r.durationMs ?? 0);
+  const finishedMs = requestEnd(r);
   const windows = shareWindowsOf(serving.accountId, r.canonicalModel);
   const tables = tablesFor(r.client);
   if (freeCall(r.classifier, serving)) {
@@ -3313,10 +3315,14 @@ export const ranOutAfterAttempts = (r: RequestLog): boolean => {
   return r.attempts.length > 0 && last !== undefined && !r.attempts.some((a) => a.accountId === last);
 };
 
+/** Whether a request waited out its pool's bound with no attempt. Each hand-written row that names a hold carries an
+ *  attempt, so this run-out is the one that `seedHolds` wrote. */
+export const ranOutBeforeAttempts = (r: RequestLog): boolean => r.attempts.length === 0 && r.held !== null;
+
 /** What the relay answers an exhaustion with, by kind: `exhaustion_code`, `exhaustion_status` and the outcome of
  *  `exhaustion_class` at an attempt past 0, as the run-out behind a dialed leg reads it. The run-out with no attempt
  *  reads the outcome at attempt 0, where the refused class of the fast credits and the fast lane reads `rejected` in
- *  place of `failed`, and reads the cap's answer for `untimed`. */
+ *  place of `failed`. */
 export const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | 'outcome'> & { status: number }> = {
   fast_credits: { errorCode: 'fast_credits_unavailable', outcome: 'failed', status: 429 },
   fast_lane: { errorCode: 'fast_lane_exhausted', outcome: 'failed', status: 429 },
@@ -3324,6 +3330,8 @@ export const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | '
   timed: { errorCode: 'accounts_exhausted', outcome: 'exhausted', status: 429 },
   untimed: { errorCode: 'accounts_unavailable', outcome: 'exhausted', status: 503 },
 };
+/** The cap's answer, which the run-out with no attempt reads for `untimed` in place of the table's. */
+export const CAP_ANSWER: Pick<RequestLog, 'errorCode' | 'outcome'> & { status: number } = { errorCode: 'accounts_at_cap', outcome: 'exhausted', status: 429 };
 
 /**
  * The answers of the two turns that ran a hold out, as the relay gives them: each reads the kind that its pool's
@@ -3332,16 +3340,14 @@ export const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | '
  * answer, and each other kind keeps its code and its status and reads its outcome at attempt 0.
  */
 function answerRunOut() {
-  // Each hand-written row that names a hold carries an attempt, so the run-out with no attempt is the one that
-  // `seedHolds` wrote.
-  for (const r of REQUESTS.filter((x) => ranOutAfterAttempts(x) || (x.attempts.length === 0 && x.held !== null))) {
+  for (const r of REQUESTS.filter((x) => ranOutAfterAttempts(x) || ranOutBeforeAttempts(x))) {
     const pool = poolById.get(r.poolId ?? '')!;
-    const at = Date.parse(r.at) + (r.durationMs ?? 0);
+    const at = requestEnd(r);
     const fast = r.shape.requestedSpeed === 'fast';
     const { kind } = exhaustionOf(membersAt(pool, at).map(({ account }) => ({ obstacle: obstacleOf(account, pool, at, r.canonicalModel, fast, []) })));
     const answer = EXHAUSTION_ANSWERS[kind];
     if (r.attempts.length > 0) Object.assign(r, answer);
-    else if (kind === 'untimed') Object.assign(r, { errorCode: 'accounts_at_cap', outcome: 'exhausted', status: 429 });
+    else if (kind === 'untimed') Object.assign(r, CAP_ANSWER);
     else Object.assign(r, { ...answer, outcome: answer.outcome === 'failed' ? 'rejected' : answer.outcome });
   }
 }
@@ -3622,7 +3628,7 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
         cost: freed ? sumSplit([]) : sumSplit(partRows.map((r) => costSplitOf(r.model, r.usage, servingResponse(r)?.speed === 'fast', r.at))),
         // At each answer's completion, the instant its own shares price it at. A part of freed classifier calls prices
         // nothing and reads zero.
-        ...hourShares(accountId, partRows[0].canonicalModel, client, freed ? [] : partRows.map((r) => ({ at: Date.parse(r.at) + (r.durationMs ?? 0), usage: r.usage }))),
+        ...hourShares(accountId, partRows[0].canonicalModel, client, freed ? [] : partRows.map((r) => ({ at: requestEnd(r), usage: r.usage }))),
         tier: accountTier(accountId),
         histograms: latencyHistogramsOf(served),
         keptWarm: { requests: keptHere.length, tokens1h: sumOf(keptHere, (r) => keptOf(r).tokens1h), tokens5m: sumOf(keptHere, (r) => keptOf(r).tokens5m) },
@@ -3924,7 +3930,7 @@ const HOUR_PROBE_LEAD = 55 * MINUTE;
 function idleWarming(rows: RequestLog[]): HourlyRollup[] {
   const r = rows.find((x) => x.id === IDLE_NOTEBOOK_REQUEST_ID);
   if (r === undefined || r.accountId === null) return [];
-  const at = Date.parse(r.at) + (r.durationMs ?? 0) + HOUR_PROBE_LEAD;
+  const at = requestEnd(r) + HOUR_PROBE_LEAD;
   const prefix = r.usage.cacheRead + r.usage.cacheWrite5m + r.usage.cacheWrite1h;
   const usage: Usage = { cacheRead: 0, cacheWrite1h: prefix, cacheWrite5m: 0, input: 0, output: 1, ...NO_ANSWER_FACTS };
   const costUsd = costOf(r.model, usage, false, at);
