@@ -246,6 +246,27 @@ test("the story's funding retry reads funding retried", async () => {
   assert.deepEqual(read(retry, page.rows), { by: 'funding retried', facts: ['state ready'] });
 });
 
+test("the story's cold renewal stamps the refresh and the hashes, and a probe's renewal stamps neither", async () => {
+  // The mock draws its story from the clock it loads at, so the case reads a copy of the bundle loaded at NOW.
+  const wall = Date.now;
+  Date.now = () => NOW;
+  let pinned;
+  try {
+    pinned = await import(`./dist/api.js?at=${NOW}`);
+  } finally {
+    Date.now = wall;
+  }
+  const api = new pinned.MockApi();
+  const stampsOf = async (requestId) => {
+    const record = await api.getDecision(requestId, 1);
+    const renew = record.walk.find((s) => s.step === 'renew').facts;
+    const { hashesStamped, refreshStamped } = record.outcome.pinWritten;
+    return { pinWritten: [refreshStamped, hashesStamped], renew: ['refresh_stamped', 'hashes_stamped'].map((key) => renew.find((f) => f.key === key).value), warmth: record.pin.warmth };
+  };
+  assert.deepEqual(await stampsOf('req_31f0b7c2-6e1'), { pinWritten: [true, true], renew: [true, true], warmth: 'cold' }, 'the cold turn rewrites the prefix it read cold');
+  assert.deepEqual(await stampsOf('req_6d0b3f85-a14'), { pinWritten: [false, false], renew: [false, false], warmth: 'untouched' }, "a probe leaves the pin's warmth untouched");
+});
+
 test('a pin created with no placement beside it reads the placement word', () => {
   assert.equal(d.byOf(event('pin_created', { agent_id: 'main', epoch: 52 }, { sessionId: 's-created' }), []).value, 'placement');
 });
