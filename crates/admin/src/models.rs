@@ -79,7 +79,7 @@ fn cooldown_json(row: &CooldownRow) -> ModelCooldown {
 pub(crate) async fn key_models(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     let read = on_store_answer(&state, move |state| {
         let key = api_key(state, &id)?;
         // A key's pool is a foreign key the store enforces (a pool with keys refuses deletion), so a missing pool
@@ -89,13 +89,10 @@ pub(crate) async fn key_models(
         Ok((key, pool, members))
     })
     .await;
-    let (key, pool, members) = match read {
-        Ok(read) => read,
-        Err(refusal) => return refusal,
-    };
+    let (key, pool, members) = read?;
     let cooldowns = match state.router.cooldowns().await {
         Ok(rows) => rows,
-        Err(_) => return router_unavailable(),
+        Err(_) => return Err(router_unavailable()),
     };
     let now = (state.clock)();
     // Sorted once and stably, so each entry's filter keeps the order a filter and then a stable sort would give it.
@@ -126,12 +123,12 @@ pub(crate) async fn key_models(
             }
         })
         .collect();
-    Json(KeyModels {
+    Ok(Json(KeyModels {
         key_id: key.id,
         pool_id: key.pool_id,
         model_rules_mode: key.model_rules_mode.as_str().to_string(),
         long_context_twins: key.long_context_twins,
         rules: rule_rows,
     })
-    .into_response()
+    .into_response())
 }

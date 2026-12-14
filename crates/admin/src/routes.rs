@@ -618,7 +618,7 @@ async fn whoami(Extension(caller): Extension<Caller>) -> Response {
         (status = 500, response = StorageFailure),
     ),
 )]
-async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
+async fn list_accounts(State(state): State<Arc<AdminState>>) -> Result<Response, Response> {
     // One read, so a row and its extras are one state of the registry.
     let read = on_store(&state, |state| match state.store.accounts_with_extras() {
         Ok(pairs) => {
@@ -633,10 +633,7 @@ async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
         }),
     })
     .await;
-    let (rows, extras, failed) = match read {
-        Ok(read) => read,
-        Err(error) => return store_failure(error),
-    };
+    let (rows, extras, failed) = read.map_err(store_failure)?;
     if let Some(error) = failed {
         warn_extras_unread(&error, None);
     }
@@ -647,7 +644,7 @@ async fn list_accounts(State(state): State<Arc<AdminState>>) -> Response {
         .zip(&extras)
         .map(|(row, extras)| account_view(&state, row, extras, &ctx))
         .collect();
-    Json(AccountList { accounts }).into_response()
+    Ok(Json(AccountList { accounts }).into_response())
 }
 
 /// Show an account.
@@ -825,12 +822,12 @@ fn poll_standing(
 // `GET .../usage`: the poll's latest snapshot and standing, with no read of the endpoint. A snapshot with no
 // windows gives way to the windows the router holds, persisted from the last run or read since, so a card
 // never reads as an error while windows exist, and the error answers only when none do.
-async fn usage_latest(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
+async fn usage_latest(
+    State(state): State<Arc<AdminState>>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
     let account_id = id.clone();
-    let row = match on_store_answer(&state, move |state| account(state, &account_id)).await {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
+    let row = on_store_answer(&state, move |state| account(state, &account_id)).await?;
     let (poll, unread) = poll_standing(&row, state.usage.poll_status(&row.id));
     let latest = state.usage.latest_for(&row);
     let held = match &latest {
@@ -843,12 +840,12 @@ async fn usage_latest(State(state): State<Arc<AdminState>>, Path(id): Path<Strin
     };
     // The usage answer carries no lead, so it reads no term for one.
     let answer = compose_usage(&id, latest, held.as_ref(), None, (state.clock)());
-    Json(usage_json(
+    Ok(Json(usage_json(
         &id,
         answer.as_ref().ok_or(unread),
         poll.as_ref(),
     ))
-    .into_response()
+    .into_response())
 }
 
 /// Read the usage endpoint now.
@@ -880,17 +877,17 @@ async fn usage_latest(State(state): State<Arc<AdminState>>, Path(id): Path<Strin
 // recorded to the ledger and handed to the router as a scheduled read is, and the answer is that reading, its
 // error set when the read failed or the account is backing off. The hold, the concurrency cap and the coalescing
 // bound it, so a held-down refresh button cannot turn into a stream of requests against a per-account rate limit.
-async fn usage_refresh(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
+async fn usage_refresh(
+    State(state): State<Arc<AdminState>>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
     let account_id = id.clone();
     let read = on_store_answer(&state, move |state| {
         account(state, &account_id)
             .map(|row| (row, QuotaPoll::plan_paused(&state.store, &account_id)))
     })
     .await;
-    let (row, paused) = match read {
-        Ok(read) => read,
-        Err(refusal) => return refusal,
-    };
+    let (row, paused) = read?;
     let poll = state.quota_poll();
     // An account whose plan ended sends no usage request until a profile read finds a plan, so the button reads the
     // profile first and, with no plan back, answers the standing as the `GET` does.
@@ -907,9 +904,9 @@ async fn usage_refresh(State(state): State<Arc<AdminState>>, Path(id): Path<Stri
             // either way.
             let _ = poll.read_limit_resets(&row).await;
             let poll = state.usage.poll_status(&id);
-            Json(usage_json(&id, Ok(&snapshot), poll.as_ref())).into_response()
+            Ok(Json(usage_json(&id, Ok(&snapshot), poll.as_ref())).into_response())
         }
-        Err(error) => failure(StatusCode::SERVICE_UNAVAILABLE, &error.to_string()),
+        Err(error) => Err(failure(StatusCode::SERVICE_UNAVAILABLE, &error.to_string())),
     }
 }
 
@@ -957,13 +954,9 @@ const NOT_USABLE: &str = "this reset is not usable now";
 async fn limit_resets_read(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     let account_id = id.clone();
-    let row =
-        match on_store_answer(&state, move |state| limit_reset_account(state, &account_id)).await {
-            Ok(row) => row,
-            Err(refusal) => return refusal,
-        };
+    let row = on_store_answer(&state, move |state| limit_reset_account(state, &account_id)).await?;
     // A read that fails or that the hold refuses still opens the dialog, on the stored block and its age. One the
     // plan's pause refused answers no block, since the view reads none for a plan that ended.
     let error = state
@@ -978,12 +971,12 @@ async fn limit_resets_read(
     })
     .await
     {
-        Ok(limit_resets) => Json(LimitResetsRead {
+        Ok(limit_resets) => Ok(Json(LimitResetsRead {
             error,
             limit_resets,
         })
-        .into_response(),
-        Err(error) => store_failure(error),
+        .into_response()),
+        Err(error) => Err(store_failure(error)),
     }
 }
 
@@ -1089,23 +1082,14 @@ async fn limit_reset_use(
     State(state): State<Arc<AdminState>>,
     Path((id, grant)): Path<(String, String)>,
     body: Bytes,
-) -> Response {
-    let row = match on_store_answer(&state, move |state| limit_reset_account(state, &id)).await {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
+) -> Result<Response, Response> {
+    let row = on_store_answer(&state, move |state| limit_reset_account(state, &id)).await?;
     let sent = if body.is_empty() {
         None
     } else {
-        match parse_object::<LimitResetUseInput>(&body) {
-            Ok(input) => input.expected_revision,
-            Err(refusal) => return refusal,
-        }
+        parse_object::<LimitResetUseInput>(&body)?.expected_revision
     };
-    let expected_revision = match fence_revision(sent.as_ref()) {
-        Ok(token) => token,
-        Err(refusal) => return refusal,
-    };
+    let expected_revision = fence_revision(sent.as_ref())?;
     let (answer, answered) = tokio::sync::oneshot::channel();
     // Joined here and handed to the task. A task joins nothing until it first runs, and a stop that began in
     // between would find the set empty and close the ledger under the claim.
@@ -1120,12 +1104,12 @@ async fn limit_reset_use(
         first_stage,
         answer,
     )));
-    answered.await.unwrap_or_else(|_| {
+    Ok(answered.await.unwrap_or_else(|_| {
         upstream_failure(
             "limit_reset_unanswered",
             "no answer was read before the claim ended",
         )
-    })
+    }))
 }
 
 /// The claim's work from the request to the answer the route waits for: the first stage (the request, the fold and
@@ -1343,27 +1327,32 @@ async fn claim_response(
 )]
 // Answers whether an API key still works, by asking the cheapest authenticated endpoint there is: the
 // catalog discovery, which goes to the account's own host over the pool that host belongs to.
-async fn verify(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    let row = match on_store_answer(&state, move |state| account(state, &id)).await {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
+async fn verify(
+    State(state): State<Arc<AdminState>>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
+    let row = on_store_answer(&state, move |state| account(state, &id)).await?;
     if row.kind != AccountKind::ApiKey {
-        return failure(
+        return Err(failure(
             StatusCode::BAD_REQUEST,
             "only an API-key account is verified this way",
-        );
+        ));
     }
     let (ok, status) = match state.catalog.discover(&row).await {
         Ok(_) => (true, 200),
         Err(DiscoveryError::Unauthorized) => (false, 401),
         Err(DiscoveryError::Status(status)) => (false, status),
         Err(DiscoveryError::NoCredential) => {
-            return failure(StatusCode::CONFLICT, "account holds no API key")
+            return Err(failure(StatusCode::CONFLICT, "account holds no API key"))
         }
-        Err(error) => return failure(StatusCode::BAD_GATEWAY, &format!("upstream: {error}")),
+        Err(error) => {
+            return Err(failure(
+                StatusCode::BAD_GATEWAY,
+                &format!("upstream: {error}"),
+            ))
+        }
     };
-    Json(Verify { ok, status }).into_response()
+    Ok(Json(Verify { ok, status }).into_response())
 }
 
 /// Exactly one of `account_id` or `new`, and the login kind.
@@ -1479,7 +1468,7 @@ async fn pairing_start(
     State(state): State<Arc<AdminState>>,
     Extension(caller): Extension<Caller>,
     body: Bytes,
-) -> Response {
+) -> Result<Response, Response> {
     let malformed = || {
         failure(
             StatusCode::BAD_REQUEST,
@@ -1487,59 +1476,55 @@ async fn pairing_start(
         )
     };
     let Ok(input) = serde_json::from_slice::<PairingStartInput>(&body) else {
-        return malformed();
+        return Err(malformed());
     };
     let (account_id, new_account) = match (input.account_id, input.new_account) {
         (Some(account_id), None) => (account_id, None),
         (None, Some(new_account)) => (new_account.id.clone(), Some(new_account)),
-        _ => return malformed(),
+        _ => return Err(malformed()),
     };
     let kind = match input.login.as_deref() {
         None | Some("claude_ai") => LoginKind::ClaudeAi,
         Some("console") => LoginKind::Console,
         Some(_) => {
-            return failure(
+            return Err(failure(
                 StatusCode::BAD_REQUEST,
                 "login must be claude_ai or console",
-            )
+            ))
         }
     };
     // The lifecycle the pairing starts from, and the row a start with `new` leaves for the confirm to write.
     let (lifecycle_generation, new_account) = match new_account {
         None => {
             let read = account_id.clone();
-            let row = match on_store_answer(&state, move |state| account(state, &read)).await {
-                Ok(row) => row,
-                Err(refusal) => return refusal,
-            };
+            let row = on_store_answer(&state, move |state| account(state, &read)).await?;
             // An API-key slot has no login to run: committing an OAuth bundle onto it would leave a credential
             // the relay never reaches for, since it picks the credential by the account's kind.
             if row.kind != AccountKind::Oauth {
-                return failure(
+                return Err(failure(
                     StatusCode::BAD_REQUEST,
                     "only an OAuth account is paired this way",
-                );
+                ));
             }
             (row.lifecycle_generation, None)
         }
         Some(new_account) => {
-            if let Err(refusal) = accounts::check_slug(&new_account.id) {
-                return refusal;
-            }
-            if let Err(refusal) = accounts::within_text_bound("label", Some(&new_account.label)) {
-                return refusal;
-            }
+            accounts::check_slug(&new_account.id)?;
+            accounts::within_text_bound("label", Some(&new_account.label))?;
             let label = new_account.label.trim().to_string();
             if label.is_empty() {
-                return failure(StatusCode::BAD_REQUEST, "a new account needs a label");
+                return Err(failure(
+                    StatusCode::BAD_REQUEST,
+                    "a new account needs a label",
+                ));
             }
             // No row is written until the confirm, so a held id is refused here. A create that lands in between
             // meets the store's constraint at the confirm instead.
             let read = new_account.id.clone();
             match on_store(&state, move |state| state.store.account(&read)).await {
                 Ok(None) => {}
-                Ok(Some(_)) => return failure(StatusCode::CONFLICT, accounts::DUPLICATE_ID),
-                Err(error) => return store_failure(error),
+                Ok(Some(_)) => return Err(failure(StatusCode::CONFLICT, accounts::DUPLICATE_ID)),
+                Err(error) => return Err(store_failure(error)),
             }
             // A row born at the confirm starts its lifecycle at 1, as a created row does.
             (
@@ -1559,13 +1544,10 @@ async fn pairing_start(
     let Started {
         session,
         superseded,
-    } = match state
+    } = state
         .pairing
         .start(&account_id, &caller.session_id, &redirect_uri, now)
-    {
-        Ok(started) => started,
-        Err(error) => return pairing_failure(error),
-    };
+        .map_err(pairing_failure)?;
     // The replaced pairing can never be confirmed, so its bundle leaves memory now rather than at the sweep.
     if let Some(id) = superseded {
         state.vault.discard(&id, now);
@@ -1599,7 +1581,7 @@ async fn pairing_start(
     response
         .extensions_mut()
         .insert(CreatedId(session.id.clone()));
-    response
+    Ok(response)
 }
 
 /// Read a pairing session.
@@ -1681,7 +1663,7 @@ async fn pairing_callback(
     Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
     body: Bytes,
-) -> Response {
+) -> Result<Response, Response> {
     let now = (state.clock)();
     let malformed = || {
         failure(
@@ -1690,25 +1672,22 @@ async fn pairing_callback(
         )
     };
     let Ok(input) = serde_json::from_slice::<PairingCallbackInput>(&body) else {
-        return malformed();
+        return Err(malformed());
     };
     let callback = match (input.url, input.code, input.state) {
         (Some(url), _, _) => CallbackInput::Url(url),
         (None, Some(code), Some(state)) => CallbackInput::Code { code, state },
-        _ => return malformed(),
+        _ => return Err(malformed()),
     };
-    let session = match state
+    let session = state
         .pairing
         .accept_callback(&id, &caller.session_id, callback, now)
-    {
-        Ok(session) => session,
-        Err(error) => return pairing_failure(error),
-    };
+        .map_err(pairing_failure)?;
     let PairingStatus::CodeReceived { code } = &session.status else {
-        return failure(
+        return Err(failure(
             StatusCode::CONFLICT,
             "pairing session did not accept the callback",
-        );
+        ));
     };
     let exchanged = exchange(&state, &session, code).await;
     // The exchange is a call to the upstream, so what follows it is dated by a clock read behind it.
@@ -1722,7 +1701,7 @@ async fn pairing_callback(
         Err(detail) => {
             state.vault.discard(&id, now);
             let _ = state.pairing.fail(&id, &caller.session_id, &detail, now);
-            return failure(StatusCode::BAD_GATEWAY, &detail);
+            return Err(failure(StatusCode::BAD_GATEWAY, &detail));
         }
     };
     // The pairing session moves first: it is what the confirmation is checked against, so a bundle must
@@ -1732,18 +1711,18 @@ async fn pairing_callback(
         .mark_exchanged(&id, &caller.session_id, identity.clone(), now)
     {
         state.vault.discard(&id, now);
-        return pairing_failure(error);
+        return Err(pairing_failure(error));
     }
     if !state
         .vault
         .record_exchange(&id, identity.clone(), bundle, profile)
     {
-        return failure(
+        return Err(failure(
             StatusCode::CONFLICT,
             "the pairing session was closed while the code was being exchanged",
-        );
+        ));
     }
-    Json(Exchanged {
+    Ok(Json(Exchanged {
         status: "exchanged".into(),
         pending: PendingIdentityView {
             account_uuid: identity.account_uuid,
@@ -1752,7 +1731,7 @@ async fn pairing_callback(
             organization_uuid: identity.organization_uuid,
         },
     })
-    .into_response()
+    .into_response())
 }
 
 /// Confirm the pairing into a credential.

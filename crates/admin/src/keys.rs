@@ -482,17 +482,14 @@ fn sessions_on_retired_secret(
         (status = 500, response = StorageFailure),
     ),
 )]
-pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
+pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Result<Response, Response> {
     let read = on_store(&state, |state| {
         let rows = state.store.api_keys()?;
         let (_, index) = AttachmentIndex::read(&state.store)?;
         Ok((rows, index))
     })
     .await;
-    let (rows, index) = match read {
-        Ok(read) => read,
-        Err(error) => return store_failure(error),
-    };
+    let (rows, index) = read.map_err(store_failure)?;
     let (week, lifetime) = totals(&state).await;
     let now = (state.clock)();
     let activity = recent_activity(&state, &rows, now).await;
@@ -510,7 +507,7 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
             )
         })
         .collect();
-    Json(KeyList { keys }).into_response()
+    Ok(Json(KeyList { keys }).into_response())
 }
 
 /// Create a key.
@@ -529,24 +526,25 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
-    let input: KeyInput = match parse_object(&body) {
-        Ok(input) => input,
-        Err(response) => return response,
-    };
+pub(crate) async fn create(
+    State(state): State<Arc<AdminState>>,
+    body: Bytes,
+) -> Result<Response, Response> {
+    let input: KeyInput = parse_object(&body)?;
     // A new key starts with none of its own, and its pool's list never passes the bound, so a create counts nothing.
     if input.guardrails.is_some() {
-        return failure(StatusCode::BAD_REQUEST, "guardrails applies on edit");
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "guardrails applies on edit",
+        ));
     }
     let (Some(id), Some(_), Some(pool_id)) = (&input.id, &input.label, &input.pool_id) else {
-        return failure(
+        return Err(failure(
             StatusCode::BAD_REQUEST,
             "id, label, and pool_id are required",
-        );
+        ));
     };
-    if let Err(refusal) = check_slug(id) {
-        return refusal;
-    }
+    check_slug(id)?;
     let (id, pool_id) = (id.clone(), pool_id.clone());
     let (secret, digest, prefix) = new_secret(&state);
     let written = on_store_answer(&state, move |state| {
@@ -595,10 +593,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         }
     })
     .await;
-    let (row, now, reload) = match written {
-        Ok(written) => written,
-        Err(refusal) => return refusal,
-    };
+    let (row, now, reload) = written?;
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = match reload_or_refuse(reload).await {
         Err(refusal) => refusal,
@@ -608,7 +603,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         },
     };
     response.extensions_mut().insert(CreatedId(row.id));
-    response
+    Ok(response)
 }
 
 /// Edit a key.
@@ -636,11 +631,8 @@ pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     body: Bytes,
-) -> Response {
-    let input: KeyInput = match parse_object(&body) {
-        Ok(input) => input,
-        Err(response) => return response,
-    };
+) -> Result<Response, Response> {
+    let input: KeyInput = parse_object(&body)?;
     let written = on_store_answer(&state, move |state| {
         let mut row = api_key(state, &id)?;
         // A pool the edit names is read first, so an edit onto a missing pool answers that ahead of a stale stamp:
@@ -686,17 +678,10 @@ pub(crate) async fn patch(
         Ok((row, state.start_reload()))
     })
     .await;
-    let (row, reload) = match written {
-        Ok(written) => written,
-        Err(refusal) => return refusal,
-    };
-    if let Err(refusal) = reload_or_refuse(reload).await {
-        return refusal;
-    }
-    match key_view(&state, &row, (state.clock)()).await {
-        Ok(key) => Json(key).into_response(),
-        Err(refusal) => refusal,
-    }
+    let (row, reload) = written?;
+    reload_or_refuse(reload).await?;
+    let key = key_view(&state, &row, (state.clock)()).await?;
+    Ok(Json(key).into_response())
 }
 
 /// Rotate a key's secret.
@@ -717,7 +702,7 @@ pub(crate) async fn patch(
 pub(crate) async fn rotate(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     let (secret, digest, prefix) = new_secret(&state);
     let written = on_store_answer(&state, move |state| {
         let row = api_key(state, &id)?;
@@ -737,17 +722,10 @@ pub(crate) async fn rotate(
         api_key(state, &id).map(|row| (row, now, reload))
     })
     .await;
-    let (row, now, reload) = match written {
-        Ok(written) => written,
-        Err(refusal) => return refusal,
-    };
-    if let Err(refusal) = reload_or_refuse(reload).await {
-        return refusal;
-    }
-    match key_view(&state, &row, now).await {
-        Ok(key) => Json(with_secret(key, &secret)).into_response(),
-        Err(refusal) => refusal,
-    }
+    let (row, now, reload) = written?;
+    reload_or_refuse(reload).await?;
+    let key = key_view(&state, &row, now).await?;
+    Ok(Json(with_secret(key, &secret)).into_response())
 }
 
 /// Revoke a key.

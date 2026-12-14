@@ -150,42 +150,45 @@ fn checked_secret(value: &str) -> Result<Secret, Response> {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
+pub(crate) async fn create(
+    State(state): State<Arc<AdminState>>,
+    body: Bytes,
+) -> Result<Response, Response> {
     // `IgnoredAny` reads any value, so the check refuses a non-object alone, and an object the struct read refuses
     // keeps the create's own sentence.
-    if let Err(refusal) = parse_object::<serde::de::IgnoredAny>(&body) {
-        return refusal;
-    }
+    parse_object::<serde::de::IgnoredAny>(&body)?;
     let Ok(input) = serde_json::from_slice::<CreateAccountInput>(&body) else {
-        return failure(
+        return Err(failure(
             StatusCode::BAD_REQUEST,
             "body must carry id, kind, and label",
-        );
+        ));
     };
-    if let Err(refusal) = check_slug(&input.id) {
-        return refusal;
-    }
-    if let Err(refusal) = within_text_bound("label", Some(&input.label)) {
-        return refusal;
-    }
+    check_slug(&input.id)?;
+    within_text_bound("label", Some(&input.label))?;
     let Some(kind) = AccountKind::parse(&input.kind) else {
-        return failure(StatusCode::BAD_REQUEST, "kind must be oauth or api_key");
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "kind must be oauth or api_key",
+        ));
     };
     match (kind, &input.secret) {
         (AccountKind::Oauth, Some(_)) => {
-            return failure(
+            return Err(failure(
                 StatusCode::BAD_REQUEST,
                 "an oauth account is paired, not keyed",
-            )
+            ))
         }
         (AccountKind::ApiKey, None) => {
-            return failure(StatusCode::BAD_REQUEST, "an api_key account needs a secret")
+            return Err(failure(
+                StatusCode::BAD_REQUEST,
+                "an api_key account needs a secret",
+            ))
         }
         _ => {}
     }
     let taken = input.id.clone();
     if let Ok(Some(_)) = on_store(&state, move |state| state.store.account(&taken)).await {
-        return failure(StatusCode::CONFLICT, DUPLICATE_ID);
+        return Err(failure(StatusCode::CONFLICT, DUPLICATE_ID));
     }
     let now = (state.clock)();
     let row = AccountRow {
@@ -204,15 +207,10 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         state_cause: StateCause::Operator,
         state_detail: None,
     };
-    let secret = match input.secret.as_deref().map(checked_secret).transpose() {
-        Ok(secret) => secret,
-        Err(refusal) => return refusal,
-    };
+    let secret = input.secret.as_deref().map(checked_secret).transpose()?;
     // The key is verified before the row exists, so a refused creation leaves nothing behind.
     if let Some(secret) = &secret {
-        if let Err(refusal) = verify_staged(&state, &row, secret).await {
-            return refusal;
-        }
+        verify_staged(&state, &row, secret).await?;
     }
     let id = row.id.clone();
     let written = on_store(&state, move |state| {
@@ -227,8 +225,8 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         Ok(reload) => reload,
         // The check above is a read, and discovery runs between it and this insert, so a creation that lost a
         // race for the id arrives here.
-        Err(StoreError::IdTaken(_)) => return failure(StatusCode::CONFLICT, DUPLICATE_ID),
-        Err(error) => return store_failure(error),
+        Err(StoreError::IdTaken(_)) => return Err(failure(StatusCode::CONFLICT, DUPLICATE_ID)),
+        Err(error) => return Err(store_failure(error)),
     };
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = match reload_or_refuse(reload).await {
@@ -236,7 +234,7 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         Ok(()) => account_answer(&state, id.clone(), StatusCode::CREATED).await,
     };
     response.extensions_mut().insert(CreatedId(id));
-    response
+    Ok(response)
 }
 
 /// A discovery request with the staged secret against the staged account is the key check. A clean discovery
@@ -287,14 +285,9 @@ pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     body: Bytes,
-) -> Response {
-    let input = match parse_object::<PatchAccountInput>(&body) {
-        Ok(input) => input,
-        Err(refusal) => return refusal,
-    };
-    if let Err(refusal) = within_text_bound("label", input.label.as_deref()) {
-        return refusal;
-    }
+) -> Result<Response, Response> {
+    let input = parse_object::<PatchAccountInput>(&body)?;
+    within_text_bound("label", input.label.as_deref())?;
     let read = {
         let id = id.clone();
         let expected_revision = input.expected_revision.clone();
@@ -351,15 +344,9 @@ pub(crate) async fn patch(
         })
         .await
     };
-    let (row, sent_token, cancellation) = match read {
-        Ok(read) => read,
-        Err(refusal) => return refusal,
-    };
+    let (row, sent_token, cancellation) = read?;
     let label = input.label.as_deref().unwrap_or(&row.label);
-    let secret = match input.secret.as_deref().map(checked_secret).transpose() {
-        Ok(secret) => secret,
-        Err(refusal) => return refusal,
-    };
+    let secret = input.secret.as_deref().map(checked_secret).transpose()?;
     if let Some(secret) = &secret {
         // Staged, never written: the row the store holds is untouched until discovery has passed, and the
         // verification below has to see what the patch would land, not what is stored now.
@@ -367,9 +354,7 @@ pub(crate) async fn patch(
             label: label.to_string(),
             ..row.clone()
         };
-        if let Err(refusal) = verify_staged(&state, &staged, secret).await {
-            return refusal;
-        }
+        verify_staged(&state, &staged, secret).await?;
     }
     // A body naming no field moves no revision, so nothing that watches the revision is told the account changed.
     let edits = input.label.is_some()
@@ -378,7 +363,7 @@ pub(crate) async fn patch(
         || cancellation.is_some();
     if edits {
         if sent_token.is_some_and(|token| !row.answers_edit_token(token)) {
-            return stale_edit(STALE_EDIT);
+            return Err(stale_edit(STALE_EDIT));
         }
         let written = {
             let (id, label, enabled) = (id.clone(), label.to_string(), input.enabled);
@@ -414,14 +399,12 @@ pub(crate) async fn patch(
         };
         let reload = match written {
             Ok(reload) => reload,
-            Err(StoreError::Stale) => return stale_edit(STALE_EDIT),
-            Err(error) => return account_write_failure(error),
+            Err(StoreError::Stale) => return Err(stale_edit(STALE_EDIT)),
+            Err(error) => return Err(account_write_failure(error)),
         };
-        if let Err(refusal) = reload_or_refuse(reload).await {
-            return refusal;
-        }
+        reload_or_refuse(reload).await?;
     }
-    account_answer(&state, id, StatusCode::OK).await
+    Ok(account_answer(&state, id, StatusCode::OK).await)
 }
 
 /// Delete an account.
@@ -510,11 +493,8 @@ pub(crate) async fn catalog(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     AdminQuery(q): AdminQuery<CatalogQuery>,
-) -> Response {
-    let row = match on_store_answer(&state, move |state| account(state, &id)).await {
-        Ok(row) => row,
-        Err(refusal) => return refusal,
-    };
+) -> Result<Response, Response> {
+    let row = on_store_answer(&state, move |state| account(state, &id)).await?;
     let refresh = q.refresh.as_deref() == Some("1");
     let fetched = if refresh {
         state.catalog.refresh(&row).await
@@ -523,7 +503,7 @@ pub(crate) async fn catalog(
     };
     let mut models = fetched.models;
     models.sort_by(|a, b| a.id.cmp(&b.id));
-    Json(Catalog {
+    Ok(Json(Catalog {
         models: models
             .into_iter()
             .map(|m| CatalogModel {
@@ -538,7 +518,7 @@ pub(crate) async fn catalog(
         fetched_at: fetched.fetched_at,
         error: fetched.error,
     })
-    .into_response()
+    .into_response())
 }
 
 /// Clear a cooldown.
@@ -562,21 +542,19 @@ pub(crate) async fn catalog(
 pub(crate) async fn clear_cooldown(
     State(state): State<Arc<AdminState>>,
     Path((id, scope)): Path<(String, String)>,
-) -> Response {
+) -> Result<Response, Response> {
     let read = id.clone();
-    if let Err(refusal) = on_store_answer(&state, move |state| account(state, &read)).await {
-        return refusal;
-    }
+    on_store_answer(&state, move |state| account(state, &read)).await?;
     let Some(scope) = CooldownScope::parse(&scope) else {
-        return failure(
+        return Err(failure(
             StatusCode::BAD_REQUEST,
             "scope is account, fast, fast_credits or model:<canonical>",
-        );
+        ));
     };
     match state.router.clear_cooldown(&id, scope).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => failure(StatusCode::NOT_FOUND, "no such cooldown"),
-        Err(_) => router_unavailable(),
+        Ok(true) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Ok(false) => Err(failure(StatusCode::NOT_FOUND, "no such cooldown")),
+        Err(_) => Err(router_unavailable()),
     }
 }
 
@@ -689,17 +667,11 @@ pub(crate) async fn quota(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     AdminQuery(q): AdminQuery<QuotaQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let read = id.clone();
-    if let Err(refusal) = on_store_answer(&state, move |state| account(state, &read)).await {
-        return refusal;
-    }
+    on_store_answer(&state, move |state| account(state, &read)).await?;
     let now = (state.clock)();
-    let (from, to) = match crate::analytics::range_of(Some(q.range.as_deref().unwrap_or("7d")), now)
-    {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
+    let (from, to) = crate::analytics::range_of(Some(q.range.as_deref().unwrap_or("7d")), now)?;
     let (from_bucket, to_bucket) = (from / 1_000, to / 1_000 + 300);
     let (quota, extra) = match (
         state
@@ -714,7 +686,7 @@ pub(crate) async fn quota(
             .await,
     ) {
         (Ok(q), Ok(e)) => (q, e),
-        (Err(e), _) | (_, Err(e)) => return crate::analytics::ledger_failure(e),
+        (Err(e), _) | (_, Err(e)) => return Err(crate::analytics::ledger_failure(e)),
     };
     let mut windows: BTreeMap<String, Vec<QuotaSample>> = BTreeMap::new();
     for s in quota {
@@ -728,7 +700,7 @@ pub(crate) async fn quota(
                 source: s.source.as_str().into(),
             });
     }
-    Json(Quota {
+    Ok(Json(Quota {
         account_id: id,
         from,
         to,
@@ -752,5 +724,5 @@ pub(crate) async fn quota(
             })
             .collect(),
     })
-    .into_response()
+    .into_response())
 }

@@ -626,17 +626,14 @@ fn switch(value: Option<bool>, refusal: &str) -> Result<bool, Response> {
         (status = 500, response = StorageFailure),
     ),
 )]
-pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
-    let context = match pool_context(&state, None).await {
-        Ok(context) => context,
-        Err(error) => return store_failure(error),
-    };
+pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Result<Response, Response> {
+    let context = pool_context(&state, None).await.map_err(store_failure)?;
     let pools = context
         .pools
         .iter()
         .map(|row| pool_json_from(&context, row))
         .collect();
-    Json(PoolList { pools }).into_response()
+    Ok(Json(PoolList { pools }).into_response())
 }
 
 /// The field refusals the create's and the edit's `400`s list alike.
@@ -663,21 +660,25 @@ macro_rules! pool_field_refusals {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
-    let input: PoolInput = match parse_object(&body) {
-        Ok(input) => input,
-        Err(response) => return response,
-    };
+pub(crate) async fn create(
+    State(state): State<Arc<AdminState>>,
+    body: Bytes,
+) -> Result<Response, Response> {
+    let input: PoolInput = parse_object(&body)?;
     // A new pool starts with no guardrail, so the create's transaction writes the pool and its members alone.
     if input.guardrails.is_some() {
-        return failure(StatusCode::BAD_REQUEST, "guardrails applies on edit");
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "guardrails applies on edit",
+        ));
     }
     let (Some(id), Some(_)) = (&input.id, &input.label) else {
-        return failure(StatusCode::BAD_REQUEST, "id and label are required");
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "id and label are required",
+        ));
     };
-    if let Err(refusal) = check_slug(id) {
-        return refusal;
-    }
+    check_slug(id)?;
     let id = id.clone();
     let written = on_store_answer(&state, move |state| {
         if let Ok(Some(_)) = state.store.pool(&id) {
@@ -704,14 +705,11 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         }
     })
     .await;
-    let (row, reload) = match written {
-        Ok(written) => written,
-        Err(refusal) => return refusal,
-    };
+    let (row, reload) = written?;
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = publish(&state, reload, &row, StatusCode::CREATED).await;
     response.extensions_mut().insert(CreatedId(row.id));
-    response
+    Ok(response)
 }
 
 /// The refusals a membership write shares: a member account that does not exist, or one another pool holds, and the
@@ -772,11 +770,8 @@ pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     body: Bytes,
-) -> Response {
-    let input: PoolInput = match parse_object(&body) {
-        Ok(input) => input,
-        Err(response) => return response,
-    };
+) -> Result<Response, Response> {
+    let input: PoolInput = parse_object(&body)?;
     let written = on_store_answer(&state, move |state| {
         let mut row = pool(state, &id)?;
         let read_at = fence_token(
@@ -816,11 +811,8 @@ pub(crate) async fn patch(
         Ok((row, state.start_reload()))
     })
     .await;
-    let (row, reload) = match written {
-        Ok(written) => written,
-        Err(refusal) => return refusal,
-    };
-    publish(&state, reload, &row, StatusCode::OK).await
+    let (row, reload) = written?;
+    Ok(publish(&state, reload, &row, StatusCode::OK).await)
 }
 
 /// Delete a pool.
@@ -876,18 +868,21 @@ pub(crate) async fn set_members(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     body: Bytes,
-) -> Response {
+) -> Result<Response, Response> {
     // The list is checked on the parsed object, so `members` stays required in the published input schema.
-    let object: serde_json::Map<String, Value> = match parse_object(&body) {
-        Ok(object) => object,
-        Err(response) => return response,
-    };
+    let object: serde_json::Map<String, Value> = parse_object(&body)?;
     if !object.get("members").is_some_and(Value::is_array) {
-        return failure(StatusCode::BAD_REQUEST, "body must carry a members list");
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "body must carry a members list",
+        ));
     }
     // Read from the bytes, where the derive refuses a repeated member that the object keeps at its last occurrence.
     let Ok(input) = serde_json::from_slice::<MembersInput>(&body) else {
-        return failure(StatusCode::BAD_REQUEST, "body must be a JSON object");
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "body must be a JSON object",
+        ));
     };
     let written = on_store_answer(&state, move |state| {
         let mut row = pool(state, &id)?;
@@ -899,11 +894,8 @@ pub(crate) async fn set_members(
         Ok((row, state.start_reload()))
     })
     .await;
-    let (row, reload) = match written {
-        Ok(written) => written,
-        Err(refusal) => return refusal,
-    };
-    publish(&state, reload, &row, StatusCode::OK).await
+    let (row, reload) = written?;
+    Ok(publish(&state, reload, &row, StatusCode::OK).await)
 }
 
 /// The pools, one row each.
@@ -1747,16 +1739,11 @@ pub(crate) async fn traffic(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     AdminQuery(q): AdminQuery<TrafficQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let read = id.clone();
-    if let Err(refusal) = on_store_answer(&state, move |state| pool(state, &read)).await {
-        return refusal;
-    }
+    on_store_answer(&state, move |state| pool(state, &read)).await?;
     let now = (state.clock)();
-    let (from, to) = match crate::analytics::range_of(q.range.as_deref(), now) {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
+    let (from, to) = crate::analytics::range_of(q.range.as_deref(), now)?;
     let bucket = phoebis_ledger::bucket_seconds(from, to);
     match phoebis_ledger::pool_traffic(
         state.ledger.db(),
@@ -1770,15 +1757,15 @@ pub(crate) async fn traffic(
     )
     .await
     {
-        Ok(buckets) => Json(PoolTraffic {
+        Ok(buckets) => Ok(Json(PoolTraffic {
             pool_id: id,
             from,
             to,
             bucket_seconds: bucket,
             buckets,
         })
-        .into_response(),
-        Err(e) => crate::analytics::ledger_failure(e),
+        .into_response()),
+        Err(e) => Err(crate::analytics::ledger_failure(e)),
     }
 }
 
@@ -1796,11 +1783,12 @@ pub(crate) async fn traffic(
         (status = 503, response = RouterUnavailable),
     ),
 )]
-pub(crate) async fn pins(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
+pub(crate) async fn pins(
+    State(state): State<Arc<AdminState>>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
     let read = id.clone();
-    if let Err(refusal) = on_store_answer(&state, move |state| pool(state, &read)).await {
-        return refusal;
-    }
+    on_store_answer(&state, move |state| pool(state, &read)).await?;
     let pins_read = async {
         (
             state.router.pool_pins_standing(&id).await,
@@ -1810,7 +1798,7 @@ pub(crate) async fn pins(State(state): State<Arc<AdminState>>, Path(id): Path<St
     let ((standings, snapshot), reported) =
         tokio::join!(pins_read, crate::routes::reported_samples(&state));
     let Ok(standings) = standings else {
-        return router_unavailable();
+        return Err(router_unavailable());
     };
     let now = (state.clock)();
     let pricing = BurnPricing::new(
@@ -1847,5 +1835,5 @@ pub(crate) async fn pins(State(state): State<Arc<AdminState>>, Path(id): Path<St
             }
         })
         .collect();
-    Json(PoolPinList { pins }).into_response()
+    Ok(Json(PoolPinList { pins }).into_response())
 }

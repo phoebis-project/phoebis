@@ -631,23 +631,24 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
-    let input: GuardrailInput = match parse_object(&body) {
-        Ok(input) => input,
-        Err(response) => return response,
-    };
+pub(crate) async fn create(
+    State(state): State<Arc<AdminState>>,
+    body: Bytes,
+) -> Result<Response, Response> {
+    let input: GuardrailInput = parse_object(&body)?;
     // A new guardrail takes its stamp from `preset`, so the member that moves the stamp applies to a saved one.
     if input.preset_version.is_some() {
-        return failure(StatusCode::BAD_REQUEST, "preset_version applies on edit");
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "preset_version applies on edit",
+        ));
     }
     let Some(id) = &input.id else {
-        return failure(StatusCode::BAD_REQUEST, "id is required");
+        return Err(failure(StatusCode::BAD_REQUEST, "id is required"));
     };
-    if let Err(refusal) = check_slug(id) {
-        return refusal;
-    }
+    check_slug(id)?;
     if RESERVED_IDS.contains(&id.as_str()) {
-        return failure(StatusCode::BAD_REQUEST, "id is reserved");
+        return Err(failure(StatusCode::BAD_REQUEST, "id is reserved"));
     }
     let id = id.clone();
     let written = {
@@ -714,14 +715,11 @@ pub(crate) async fn create(State(state): State<Arc<AdminState>>, body: Bytes) ->
         })
         .await
     };
-    let reload = match written {
-        Ok(reload) => reload,
-        Err(refusal) => return refusal,
-    };
+    let reload = written?;
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = publish(&state, reload, &id, StatusCode::CREATED).await;
     response.extensions_mut().insert(CreatedId(id));
-    response
+    Ok(response)
 }
 
 /// List the presets this build ships.
@@ -763,11 +761,11 @@ pub(crate) async fn presets() -> Response {
         (status = 500, description = "- `storage failure`\n- `ledger failure`", body = ErrorBody, example = json!({"error": "storage failure"})),
     ),
 )]
-pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> Response {
-    let input: GuardrailTestInput = match parse_object(&body) {
-        Ok(input) => input,
-        Err(response) => return response,
-    };
+pub(crate) async fn test(
+    State(state): State<Arc<AdminState>>,
+    body: Bytes,
+) -> Result<Response, Response> {
+    let input: GuardrailTestInput = parse_object(&body)?;
     /// The definition the test evaluates: a saved guardrail's id or an unsaved list.
     enum Definition {
         Saved(String),
@@ -775,31 +773,39 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
     }
     let definition = match (input.guardrail, input.conditions) {
         (Some(_), Some(_)) => {
-            return failure(
+            return Err(failure(
                 StatusCode::BAD_REQUEST,
                 "guardrail and conditions are exclusive",
-            )
+            ))
         }
         (None, None) => {
-            return failure(
+            return Err(failure(
                 StatusCode::BAD_REQUEST,
                 "guardrail or conditions is required",
-            )
+            ))
         }
         (Some(id), None) => Definition::Saved(id),
         (None, Some(views)) => Definition::Unsaved(views),
     };
     let subject = match (input.pool_id, input.key_id) {
         (Some(_), Some(_)) => {
-            return failure(StatusCode::BAD_REQUEST, "pool_id and key_id are exclusive")
+            return Err(failure(
+                StatusCode::BAD_REQUEST,
+                "pool_id and key_id are exclusive",
+            ))
         }
         (Some(id), None) => AttachmentSubject::Pool(id),
         (None, Some(id)) => AttachmentSubject::Key(id),
-        (None, None) => return failure(StatusCode::BAD_REQUEST, "pool_id or key_id is required"),
+        (None, None) => {
+            return Err(failure(
+                StatusCode::BAD_REQUEST,
+                "pool_id or key_id is required",
+            ))
+        }
     };
     let limit = input.limit.unwrap_or(200);
     if !(1..=500).contains(&limit) {
-        return failure(StatusCode::BAD_REQUEST, "limit is 1 to 500");
+        return Err(failure(StatusCode::BAD_REQUEST, "limit is 1 to 500"));
     }
     let checked = {
         let subject = subject.clone();
@@ -836,10 +842,7 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
         })
         .await
     };
-    let compiled = match checked {
-        Ok(compiled) => compiled,
-        Err(refusal) => return refusal,
-    };
+    let compiled = checked?;
     // A definition with no body or message condition reads no body, so its sample asks only whether each body is
     // held and copies none out.
     let reads_body = compiled
@@ -910,7 +913,7 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
             .await;
         let (verdicts, next) = match read {
             Ok(page) => page,
-            Err(error) => return ledger_failure(error),
+            Err(error) => return Err(ledger_failure(error)),
         };
         sampled.extend(verdicts);
         match next {
@@ -954,7 +957,7 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
         AttachmentSubject::Key(id) => (None, Some(id)),
         AttachmentSubject::Pool(id) => (Some(id), None),
     };
-    Json(GuardrailTestResult {
+    Ok(Json(GuardrailTestResult {
         sample: GuardrailTestSample {
             pool_id,
             key_id,
@@ -964,7 +967,7 @@ pub(crate) async fn test(State(state): State<Arc<AdminState>>, body: Bytes) -> R
         totals,
         requests,
     })
-    .into_response()
+    .into_response())
 }
 
 /// Read a guardrail.
@@ -1009,11 +1012,8 @@ pub(crate) async fn patch(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
     body: Bytes,
-) -> Response {
-    let input: GuardrailInput = match parse_object(&body) {
-        Ok(input) => input,
-        Err(response) => return response,
-    };
+) -> Result<Response, Response> {
+    let input: GuardrailInput = parse_object(&body)?;
     let written = {
         let id = id.clone();
         on_store_answer(&state, move |state| {
@@ -1065,11 +1065,8 @@ pub(crate) async fn patch(
         })
         .await
     };
-    let reload = match written {
-        Ok(reload) => reload,
-        Err(refusal) => return refusal,
-    };
-    publish(&state, reload, &id, StatusCode::OK).await
+    let reload = written?;
+    Ok(publish(&state, reload, &id, StatusCode::OK).await)
 }
 
 /// Delete a guardrail.
