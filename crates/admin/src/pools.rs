@@ -1,7 +1,6 @@
 //! Pool routes: the record every field of which the spec's pool table names, and its membership.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -20,7 +19,7 @@ use phoebis_store::{
 use serde_json::{json, Value};
 use utoipa::ToSchema;
 
-use crate::accounts::{check_slug, within_text_bound, ACTOR};
+use crate::accounts::{check_slug, within, within_text_bound, ACTOR};
 use crate::guardrails::{attachment_refusal, distinct_ids, AttachmentIndex, GuardrailRef};
 use crate::openapi::{
     chart_refusal, range_refusal, ErrorBody, RegistryUnavailable, RouterUnavailable, StorageFailure,
@@ -28,7 +27,7 @@ use crate::openapi::{
 use crate::routes::{
     double_option, failure, feature_account_refusal, fence_token, parse_object, pool, present,
     reload_or_no_content, reload_or_refuse, router_unavailable, stale_edit, store_failure,
-    AdminQuery, CreatedId,
+    AdminQuery, CreatedId, NOT_AN_OBJECT,
 };
 use crate::rules::{parse_rules, RuleInput};
 use crate::sessions::{agent_line, BurnPricing, SessionMark};
@@ -596,19 +595,6 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
     Ok(())
 }
 
-/// `value` where `bounds` holds it, else the 400 with `refusal`.
-fn within<T: PartialOrd>(
-    value: T,
-    bounds: RangeInclusive<T>,
-    refusal: &str,
-) -> Result<T, Response> {
-    if bounds.contains(&value) {
-        Ok(value)
-    } else {
-        Err(failure(StatusCode::BAD_REQUEST, refusal))
-    }
-}
-
 /// The switch's state, else the 400 with `refusal`. A null names neither state of the switch, so it is refused rather
 /// than read as one of them.
 fn switch(value: Option<bool>, refusal: &str) -> Result<bool, Response> {
@@ -680,7 +666,7 @@ pub(crate) async fn create(
     };
     check_slug(id)?;
     let id = id.clone();
-    let written = on_store_answer(&state, move |state| {
+    let (row, reload) = on_store_answer(&state, move |state| {
         if let Ok(Some(_)) = state.store.pool(&id) {
             return Err(failure(StatusCode::CONFLICT, DUPLICATE_ID));
         }
@@ -704,8 +690,7 @@ pub(crate) async fn create(
             Err(error) => Err(membership_failure(error)),
         }
     })
-    .await;
-    let (row, reload) = written?;
+    .await?;
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = publish(&state, reload, &row, StatusCode::CREATED).await;
     response.extensions_mut().insert(CreatedId(row.id));
@@ -772,7 +757,7 @@ pub(crate) async fn patch(
     body: Bytes,
 ) -> Result<Response, Response> {
     let input: PoolInput = parse_object(&body)?;
-    let written = on_store_answer(&state, move |state| {
+    let (row, reload) = on_store_answer(&state, move |state| {
         let mut row = pool(state, &id)?;
         let read_at = fence_token(
             input.expected_revision.as_ref(),
@@ -810,8 +795,7 @@ pub(crate) async fn patch(
         }
         Ok((row, state.start_reload()))
     })
-    .await;
-    let (row, reload) = written?;
+    .await?;
     Ok(publish(&state, reload, &row, StatusCode::OK).await)
 }
 
@@ -879,12 +863,9 @@ pub(crate) async fn set_members(
     }
     // Read from the bytes, where the derive refuses a repeated member that the object keeps at its last occurrence.
     let Ok(input) = serde_json::from_slice::<MembersInput>(&body) else {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "body must be a JSON object",
-        ));
+        return Err(failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT));
     };
-    let written = on_store_answer(&state, move |state| {
+    let (row, reload) = on_store_answer(&state, move |state| {
         let mut row = pool(state, &id)?;
         let writes = member_writes(&input.members)?;
         row.updated_at = state
@@ -893,8 +874,7 @@ pub(crate) async fn set_members(
             .map_err(membership_failure)?;
         Ok((row, state.start_reload()))
     })
-    .await;
-    let (row, reload) = written?;
+    .await?;
     Ok(publish(&state, reload, &row, StatusCode::OK).await)
 }
 
@@ -1745,7 +1725,7 @@ pub(crate) async fn traffic(
     let now = (state.clock)();
     let (from, to) = crate::analytics::range_of(q.range.as_deref(), now)?;
     let bucket = phoebis_ledger::bucket_seconds(from, to);
-    match phoebis_ledger::pool_traffic(
+    let buckets = phoebis_ledger::pool_traffic(
         state.ledger.db(),
         &id,
         phoebis_ledger::hour_of(from),
@@ -1756,17 +1736,15 @@ pub(crate) async fn traffic(
         now,
     )
     .await
-    {
-        Ok(buckets) => Ok(Json(PoolTraffic {
-            pool_id: id,
-            from,
-            to,
-            bucket_seconds: bucket,
-            buckets,
-        })
-        .into_response()),
-        Err(e) => Err(crate::analytics::ledger_failure(e)),
-    }
+    .map_err(crate::analytics::ledger_failure)?;
+    Ok(Json(PoolTraffic {
+        pool_id: id,
+        from,
+        to,
+        bucket_seconds: bucket,
+        buckets,
+    })
+    .into_response())
 }
 
 /// Read the pins under the pool's keys.
@@ -1797,9 +1775,7 @@ pub(crate) async fn pins(
     };
     let ((standings, snapshot), reported) =
         tokio::join!(pins_read, crate::routes::reported_samples(&state));
-    let Ok(standings) = standings else {
-        return Err(router_unavailable());
-    };
+    let standings = standings.map_err(|_| router_unavailable())?;
     let now = (state.clock)();
     let pricing = BurnPricing::new(
         &state,

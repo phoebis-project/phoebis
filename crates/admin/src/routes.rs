@@ -882,12 +882,11 @@ async fn usage_refresh(
     Path(id): Path<String>,
 ) -> Result<Response, Response> {
     let account_id = id.clone();
-    let read = on_store_answer(&state, move |state| {
+    let (row, paused) = on_store_answer(&state, move |state| {
         account(state, &account_id)
             .map(|row| (row, QuotaPoll::plan_paused(&state.store, &account_id)))
     })
-    .await;
-    let (row, paused) = read?;
+    .await?;
     let poll = state.quota_poll();
     // An account whose plan ended sends no usage request until a profile read finds a plan, so the button reads the
     // profile first and, with no plan back, answers the standing as the `GET` does.
@@ -897,17 +896,15 @@ async fn usage_refresh(
             return usage_latest(State(state), Path(id)).await;
         }
     }
-    match poll.poll_account(&row).await {
-        Ok(snapshot) => {
-            // After the usage reading and under its hold, so the list the console loads next carries the block. The
-            // service logs a failed read and the poll's method a refused one, and this answer is the usage reading's
-            // either way.
-            let _ = poll.read_limit_resets(&row).await;
-            let poll = state.usage.poll_status(&id);
-            Ok(Json(usage_json(&id, Ok(&snapshot), poll.as_ref())).into_response())
-        }
-        Err(error) => Err(failure(StatusCode::SERVICE_UNAVAILABLE, &error.to_string())),
-    }
+    let snapshot = poll
+        .poll_account(&row)
+        .await
+        .map_err(|error| failure(StatusCode::SERVICE_UNAVAILABLE, &error.to_string()))?;
+    // After the usage reading and under its hold, so the list the console loads next carries the block. The service
+    // logs a failed read and the poll's method a refused one, and this answer is the usage reading's either way.
+    let _ = poll.read_limit_resets(&row).await;
+    let poll = state.usage.poll_status(&id);
+    Ok(Json(usage_json(&id, Ok(&snapshot), poll.as_ref())).into_response())
 }
 
 /// Whether the account's ended plan pauses its usage reads, read on the blocking pool. A hop the runtime could not run
@@ -966,18 +963,16 @@ async fn limit_resets_read(
         .err()
         .map(|error| error.to_string());
     let uses = reset_uses_of(&state, &id).await;
-    match on_store(&state, move |state| {
+    let limit_resets = on_store(&state, move |state| {
         current_limit_resets(state, &row, &uses)
     })
     .await
-    {
-        Ok(limit_resets) => Ok(Json(LimitResetsRead {
-            error,
-            limit_resets,
-        })
-        .into_response()),
-        Err(error) => Err(store_failure(error)),
-    }
+    .map_err(store_failure)?;
+    Ok(Json(LimitResetsRead {
+        error,
+        limit_resets,
+    })
+    .into_response())
 }
 
 /// The account's `limit_resets` member at the route's clock, from the extras read now.
@@ -3964,21 +3959,19 @@ fn login_refusal(error: LoginError) -> Response {
     failure(error.status(), &error.to_string())
 }
 
+pub(crate) const NOT_AN_OBJECT: &str = "body must be a JSON object";
+
 /// A JSON array deserializes into a struct whose members all default, so a route would answer `id is required` to
 /// `[]` in place of the sentence every route gives a body that is no object. The shape is checked on the parsed value
 /// before any member check, and the struct is read from the bytes, where the derive refuses a repeated member that a
 /// value would keep at its last occurrence.
 pub(crate) fn parse_object<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, Response> {
     let value: serde_json::Value = serde_json::from_slice(body)
-        .map_err(|_| failure(StatusCode::BAD_REQUEST, "body must be a JSON object"))?;
+        .map_err(|_| failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT))?;
     if !value.is_object() {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "body must be a JSON object",
-        ));
+        return Err(failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT));
     }
-    serde_json::from_slice(body)
-        .map_err(|_| failure(StatusCode::BAD_REQUEST, "body must be a JSON object"))
+    serde_json::from_slice(body).map_err(|_| failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT))
 }
 
 /// The reports of one member, any period: what `phoebis_routing::budget_deadline` reads, so the routes answer the

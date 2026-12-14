@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
-use crate::accounts::{check_slug, within_text_bound, ACTOR};
+use crate::accounts::{check_slug, within, within_text_bound, ACTOR};
 use crate::analytics::ledger_failure;
 use crate::openapi::{ConditionView, ErrorBody, RegistryUnavailable, StorageFailure};
 use crate::routes::{
@@ -651,7 +651,7 @@ pub(crate) async fn create(
         return Err(failure(StatusCode::BAD_REQUEST, "id is reserved"));
     }
     let id = id.clone();
-    let written = {
+    let reload = {
         let id = id.clone();
         on_store_answer(&state, move |state| {
             if let Ok(Some(_)) = state.store.guardrail(&id) {
@@ -713,9 +713,8 @@ pub(crate) async fn create(
                 Err(error) => Err(attachment_refusal(error)),
             }
         })
-        .await
+        .await?
     };
-    let reload = written?;
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = publish(&state, reload, &id, StatusCode::CREATED).await;
     response.extensions_mut().insert(CreatedId(id));
@@ -803,11 +802,8 @@ pub(crate) async fn test(
             ))
         }
     };
-    let limit = input.limit.unwrap_or(200);
-    if !(1..=500).contains(&limit) {
-        return Err(failure(StatusCode::BAD_REQUEST, "limit is 1 to 500"));
-    }
-    let checked = {
+    let limit = within(input.limit.unwrap_or(200), 1..=500, "limit is 1 to 500")?;
+    let compiled = {
         let subject = subject.clone();
         on_store_answer(&state, move |state| {
             let (id, conditions) = match definition {
@@ -840,9 +836,8 @@ pub(crate) async fn test(
                 )),
             }
         })
-        .await
+        .await?
     };
-    let compiled = checked?;
     // A definition with no body or message condition reads no body, so its sample asks only whether each body is
     // held and copies none out.
     let reads_body = compiled
@@ -911,10 +906,7 @@ pub(crate) async fn test(
                 Ok((out, next))
             })
             .await;
-        let (verdicts, next) = match read {
-            Ok(page) => page,
-            Err(error) => return Err(ledger_failure(error)),
-        };
+        let (verdicts, next) = read.map_err(ledger_failure)?;
         sampled.extend(verdicts);
         match next {
             Some(next) if sampled.len() < limit_rows => cursor = Some(next),
@@ -1014,7 +1006,7 @@ pub(crate) async fn patch(
     body: Bytes,
 ) -> Result<Response, Response> {
     let input: GuardrailInput = parse_object(&body)?;
-    let written = {
+    let reload = {
         let id = id.clone();
         on_store_answer(&state, move |state| {
             let mut row = found(state.store.guardrail(&id), "guardrail not found")?;
@@ -1063,9 +1055,8 @@ pub(crate) async fn patch(
                 Err(error) => Err(attachment_refusal(error)),
             }
         })
-        .await
+        .await?
     };
-    let reload = written?;
     Ok(publish(&state, reload, &id, StatusCode::OK).await)
 }
 

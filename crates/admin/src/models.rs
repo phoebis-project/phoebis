@@ -80,7 +80,7 @@ pub(crate) async fn key_models(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Result<Response, Response> {
-    let read = on_store_answer(&state, move |state| {
+    let (key, pool, members) = on_store_answer(&state, move |state| {
         let key = api_key(state, &id)?;
         // A key's pool is a foreign key the store enforces (a pool with keys refuses deletion), so a missing pool
         // here would be the same broken reference a missing key already answers.
@@ -88,12 +88,12 @@ pub(crate) async fn key_models(
         let members = state.store.pool_members(&pool.id).map_err(store_failure)?;
         Ok((key, pool, members))
     })
-    .await;
-    let (key, pool, members) = read?;
-    let cooldowns = match state.router.cooldowns().await {
-        Ok(rows) => rows,
-        Err(_) => return Err(router_unavailable()),
-    };
+    .await?;
+    let cooldowns = state
+        .router
+        .cooldowns()
+        .await
+        .map_err(|_| router_unavailable())?;
     let now = (state.clock)();
     // Sorted once and stably, so each entry's filter keeps the order a filter and then a stable sort would give it.
     let mut live: Vec<(&CooldownRow, &str)> = cooldowns

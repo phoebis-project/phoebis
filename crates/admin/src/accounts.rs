@@ -2,6 +2,7 @@
 //! operator actions that clear a cooldown or a funding hold.
 
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -95,6 +96,19 @@ pub(crate) fn within_text_bound(field: &str, value: Option<&str>) -> Result<(), 
             &format!("{field} is at most {TEXT_MAX_BYTES} bytes"),
         )),
         _ => Ok(()),
+    }
+}
+
+/// `value` where `bounds` holds it, else the 400 with `refusal`.
+pub(crate) fn within<T: PartialOrd>(
+    value: T,
+    bounds: RangeInclusive<T>,
+    refusal: &str,
+) -> Result<T, Response> {
+    if bounds.contains(&value) {
+        Ok(value)
+    } else {
+        Err(failure(StatusCode::BAD_REQUEST, refusal))
     }
 }
 
@@ -288,7 +302,7 @@ pub(crate) async fn patch(
 ) -> Result<Response, Response> {
     let input = parse_object::<PatchAccountInput>(&body)?;
     within_text_bound("label", input.label.as_deref())?;
-    let read = {
+    let (row, sent_token, cancellation) = {
         let id = id.clone();
         let expected_revision = input.expected_revision.clone();
         let (keyed, canceled, subscription_ends_at) = (
@@ -342,9 +356,8 @@ pub(crate) async fn patch(
             };
             Ok((row, sent_token, cancellation))
         })
-        .await
+        .await?
     };
-    let (row, sent_token, cancellation) = read?;
     let label = input.label.as_deref().unwrap_or(&row.label);
     let secret = input.secret.as_deref().map(checked_secret).transpose()?;
     if let Some(secret) = &secret {
@@ -673,21 +686,18 @@ pub(crate) async fn quota(
     let now = (state.clock)();
     let (from, to) = crate::analytics::range_of(Some(q.range.as_deref().unwrap_or("7d")), now)?;
     let (from_bucket, to_bucket) = (from / 1_000, to / 1_000 + 300);
-    let (quota, extra) = match (
-        state
-            .ledger
-            .db()
-            .quota_samples(&id, from_bucket, to_bucket)
-            .await,
-        state
-            .ledger
-            .db()
-            .extra_usage_samples(&id, from_bucket, to_bucket)
-            .await,
-    ) {
-        (Ok(q), Ok(e)) => (q, e),
-        (Err(e), _) | (_, Err(e)) => return Err(crate::analytics::ledger_failure(e)),
-    };
+    let quota = state
+        .ledger
+        .db()
+        .quota_samples(&id, from_bucket, to_bucket)
+        .await
+        .map_err(crate::analytics::ledger_failure)?;
+    let extra = state
+        .ledger
+        .db()
+        .extra_usage_samples(&id, from_bucket, to_bucket)
+        .await
+        .map_err(crate::analytics::ledger_failure)?;
     let mut windows: BTreeMap<String, Vec<QuotaSample>> = BTreeMap::new();
     for s in quota {
         windows

@@ -547,7 +547,7 @@ pub(crate) async fn create(
     check_slug(id)?;
     let (id, pool_id) = (id.clone(), pool_id.clone());
     let (secret, digest, prefix) = new_secret(&state);
-    let written = on_store_answer(&state, move |state| {
+    let (row, now, reload) = on_store_answer(&state, move |state| {
         if let Ok(Some(_)) = state.store.api_key(&id) {
             return Err(failure(StatusCode::CONFLICT, DUPLICATE_ID));
         }
@@ -592,8 +592,7 @@ pub(crate) async fn create(
             Err(error) => Err(feature_account_refusal(error)),
         }
     })
-    .await;
-    let (row, now, reload) = written?;
+    .await?;
     // The row exists from here on, so every answer, a refusal included, names it to the mutation log.
     let mut response = match reload_or_refuse(reload).await {
         Err(refusal) => refusal,
@@ -633,7 +632,7 @@ pub(crate) async fn patch(
     body: Bytes,
 ) -> Result<Response, Response> {
     let input: KeyInput = parse_object(&body)?;
-    let written = on_store_answer(&state, move |state| {
+    let (row, reload) = on_store_answer(&state, move |state| {
         let mut row = api_key(state, &id)?;
         // A pool the edit names is read first, so an edit onto a missing pool answers that ahead of a stale stamp:
         // the reload a 409 asks for would open the same missing pool.
@@ -677,8 +676,7 @@ pub(crate) async fn patch(
         }
         Ok((row, state.start_reload()))
     })
-    .await;
-    let (row, reload) = written?;
+    .await?;
     reload_or_refuse(reload).await?;
     let key = key_view(&state, &row, (state.clock)()).await?;
     Ok(Json(key).into_response())
@@ -704,7 +702,7 @@ pub(crate) async fn rotate(
     Path(id): Path<String>,
 ) -> Result<Response, Response> {
     let (secret, digest, prefix) = new_secret(&state);
-    let written = on_store_answer(&state, move |state| {
+    let (row, now, reload) = on_store_answer(&state, move |state| {
         let row = api_key(state, &id)?;
         if row.revoked_at.is_some() {
             return Err(failure(
@@ -721,8 +719,7 @@ pub(crate) async fn rotate(
         let reload = state.start_reload();
         api_key(state, &id).map(|row| (row, now, reload))
     })
-    .await;
-    let (row, now, reload) = written?;
+    .await?;
     reload_or_refuse(reload).await?;
     let key = key_view(&state, &row, now).await?;
     Ok(Json(with_secret(key, &secret)).into_response())
