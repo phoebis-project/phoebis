@@ -4008,6 +4008,20 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(answered.filter((a) => a.kind === 'inference' && a.tier === null).map((a) => a.id), [], 'an answered inference names its tier');
   });
 
+  test(`no attempt answered other than 200 carries a stop reason, a speed or a geography, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
+    const s = await story;
+    const facts = (a) => [a.response.stopReason, a.response.speed, a.response.inferenceGeo];
+    const attempts = s.requests.flatMap((r) => r.attempts.map((a) => ({ a, r })));
+    const named = (list) => list.map(({ a, r }) => `${r.id}/${a.index + 1}`);
+    // The ledger fills the three from the message that an answer completed, and an error document completes none.
+    assert.deepEqual(named(attempts.filter(({ a }) => a.upstreamStatus !== 200 && facts(a).some((f) => f !== null))), []);
+    // A token count, a stream cut behind its head and a canceled stream complete no message either, so the drawn turns
+    // that succeeded are the answers that carry the three.
+    const completed = attempts.filter(({ a, r }) => a.upstreamStatus === 200 && r.kind === 'inference' && r.outcome === 'succeeded' && !s.lib.STORY_IDS.has(r.id));
+    assert.ok(completed.length > 0, 'the log holds a drawn answer that completed its message');
+    assert.deepEqual(named(completed.filter(({ a }) => facts(a).some((f) => f === null))), []);
+  });
+
   test(`the story's lanes file their funding by the answer that served them, an API key account's history under billed and a request no attempt served under plan, at ${at}`, async () => {
     const s = await story;
     const laneOf = (hour, keyId, poolId, accountId, model, kind, sessionId) => [hour, keyId, poolId, accountId, model, kind, sessionId].join('|');

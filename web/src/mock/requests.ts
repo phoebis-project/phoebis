@@ -648,6 +648,9 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // A head reads the account's windows as they stand, a 429's as much as any other.
     const windows = accountId === drawnId ? drawnWindows : oauthWindows(accountId, cursor, () => SERVED_FACTOR);
     const rateLimitHit = upstreamStatus === 429;
+    // The stop reason, the speed and the geography come with the message of an answer, and an error document carries
+    // none of them.
+    const answered = upstreamStatus === 200;
     const kind = kindOf(accountId);
     const attempt: Attempt = {
       accountId,
@@ -663,7 +666,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
       overageInUse: kind === 'oauth' ? false : null,
       // Read off the day's rows once each stands as it ends (`walkSessionTurns`).
       previousInputTokens: null,
-      response: { clearedInputTokens: null, inferenceGeo: 'us', inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: 'standard', stopReason: 'end_turn', stopSequence: null },
+      response: { clearedInputTokens: null, inferenceGeo: answered ? 'us' : null, inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: answered ? 'standard' : null, stopReason: answered ? 'end_turn' : null, stopSequence: null },
       // Drawn once the events exist, since a trace names the move an event records.
       selection: null,
       // An answer's usage names the tier it ran on, and a token count's answer carries no usage. Every drawn answer ran
@@ -923,12 +926,12 @@ function buildRequests(): RequestLog[] {
   if (unsampled) {
     unsampled.attempts = unsampled.attempts.map((a) => ({ ...a, windows: a.windows.map((w) => (w.id === '7d' ? { ...w, utilization: null } : w)) }));
   }
-  // Fast mode is the client's own toggle and serves Opus: the desktop key's Opus turns asked for it and were
-  // answered fast by whichever account served them.
+  // Fast mode is the client's own toggle and serves Opus: the desktop key's Opus turns asked for it, and each one that
+  // an account answered was answered fast by that account.
   for (const r of rows) {
     if (!fastTurn(r.keyId, r.model, r.kind)) continue;
     r.shape = { ...r.shape, requestedSpeed: 'fast' };
-    r.attempts = onServing(r.attempts, (a) => ({ ...a, response: { ...a.response, speed: 'fast' } }));
+    r.attempts = onServing(r.attempts, (a) => (a.upstreamStatus === 200 ? { ...a, response: { ...a.response, speed: 'fast' } } : a));
     r.costUsd = round(costOf(r.model, r.usage, true, r.at), 4);
   }
   // A stream the client closed: its 200 head went out and no upstream error followed, so the request ends canceled

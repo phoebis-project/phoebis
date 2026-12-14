@@ -13459,7 +13459,7 @@ expect('/requests', m.text(), ['Rows', 'Details', 'Client', 'claude-code/cli', '
   });
   await removeChip(m, 'agent type');
 
-  const speedCheck = '/requests the speed filter keeps the requests whose serving attempt answered fast or that asked for fast and made no attempt';
+  const speedCheck = '/requests the speed filter keeps the requests whose serving attempt answered fast or that asked for fast where no answer named a speed';
   if (!(await addFilter(m, 'Speed'))) controlMissing(speedCheck, 'Speed');
   const speedOptions = boxOptions().map((o) => o.textContent?.trim());
   results.push({ name: '/requests the Speed control offers fast and standard', ok: JSON.stringify(speedOptions) === JSON.stringify(['fast', 'standard']), missing: speedOptions });
@@ -13467,7 +13467,8 @@ expect('/requests', m.text(), ['Rows', 'Details', 'Client', 'claude-code/cli', '
   await m.settle(700);
   await closeBoxes(m);
   // Each row opens its drawer in turn, so the check reads the serving attempt's Answer row rather than the story's
-  // rule. A request refused before any attempt draws no Answer row and files under the speed its shape asked for.
+  // rule. A request refused before any attempt draws no Answer row, and an error document names no speed, so both file
+  // under the speed the shape asked for.
   const servedAs = [];
   for (const tr of [...m.container.querySelectorAll('.requests__table tbody tr')]) {
     tr.click();
@@ -13476,10 +13477,10 @@ expect('/requests', m.text(), ['Rows', 'Details', 'Client', 'claude-code/cli', '
     const asked = drawerRowOf(m, 'Speed, service tier')?.querySelector('dd')?.textContent?.trim() ?? '';
     // The speed chip names itself on its title, since a bare word could be read as the service tier.
     const fast = [...(answer?.querySelectorAll('.chip') ?? [])].find((chip) => chip.textContent?.trim() === 'fast');
-    // The row's own attempts say whether one was made, so a drawer that drew no Answer row for one fails.
+    // The row's own serving attempt says whether it named a speed, so a drawer that drew no speed chip for one fails.
     const rowId = tr.querySelector('td .sub.mono')?.textContent ?? '';
-    const attempted = requests.some((r) => r.attempts.length > 0 && r.id === rowId);
-    servedAs.push(fast ? (fast.getAttribute('title') === "The answer's speed" ? 'fast' : `fast titled ${fast.getAttribute('title')}`) : !attempted && asked.startsWith('fast,') ? 'fast' : (answer?.textContent ?? `no Answer row, asked ${asked}`));
+    const named = requests.find((r) => r.id === rowId)?.attempts.at(-1)?.response.speed != null;
+    servedAs.push(fast ? (fast.getAttribute('title') === "The answer's speed" ? 'fast' : `fast titled ${fast.getAttribute('title')}`) : !named && asked.startsWith('fast,') ? 'fast' : (answer?.textContent ?? `no Answer row, asked ${asked}`));
   }
   const fastDay = (await api.listRequests({ from: new Date(Date.now() - 24 * 3_600_000).toISOString(), limit: 25, speeds: ['fast'], to: new Date().toISOString() })).requests.length;
   results.push({ name: speedCheck, ok: servedAs.length > 0 && servedAs.length === fastDay && servedAs.every((s) => s === 'fast'), missing: [`${servedAs.length} rows against ${fastDay}`, ...new Set(servedAs)] });
