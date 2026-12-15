@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use phoebis_ledger::{funding_of, Speed};
-use phoebis_routing::{seconds_ms, Holder, RegistrySnapshot};
+use phoebis_routing::{seconds_ms, Holder, Line, LineWindow, RegistrySnapshot};
 use phoebis_store::{AccountState, CooldownScope, OveragePolicy, PinKey, PoolRow};
 
 use crate::sessions::state::Agent;
@@ -34,6 +34,13 @@ pub(crate) struct RouterView {
     /// blocks the account's extra usage, so in a pool under `allow` a spent plan window holds a standard probe pinned
     /// there whatever `spent_moves` names.
     pub credits: BTreeSet<String>,
+    /// Each window at which a line of a pool closes a member to a standard request, as the router's selection reads
+    /// it. With the pool's spent rule on, the gate holds a standard probe pinned on such a member of the key's pool
+    /// under `Reason::Spent`, the reason of a spent window, where the line binds the probe's model (a ceiling window
+    /// that the model draws, or the Fable line for a model with no week of its own) and the window resets past the last
+    /// instant up to which the agent is probed or names no reset: at a refusing line whatever `spent_moves` names, and
+    /// at a steering line only while `spent_moves` names the pin.
+    pub line_windows: Vec<LineWindow>,
     pub overage: BTreeSet<String>,
     /// The `PinKey` of each retained pin, under its canonical model, to the pinned account's id and the incarnation the
     /// pin was made on: the holder a probe would actually run on, so a sibling's pin never overwrites an agent's own.
@@ -269,18 +276,38 @@ pub(crate) fn gate(
     // turn in overage unless the spent rule moves the pin, so there the window holds a pin that `spent_moves` names or
     // one on an account whose extra usage reads as blocked. A window that names no reset holds under each ceiling, and
     // a dated one only where such an instant stands. Read live like the holds above, and the pin stays.
+    let past_probes =
+        |reset: &Option<i64>| reset.is_none_or(|reset| probes_until.is_some_and(|end| reset > end));
+    let draws = |window: &str| {
+        phoebis_routing::plan_windows(&warming.canonical_model).any(|name| name == window)
+    };
     let spent_past_probes = !fast
         && pool.shedding.migrate_when_spent
         && (pool.overage_policy != OveragePolicy::Allow
             || view.credits.contains(&account.id)
             || view.spent_moves.contains(&pin_key))
-        && view.spent_windows.iter().any(|(id, window, reset)| {
-            id == &account.id
-                && phoebis_routing::plan_windows(&warming.canonical_model)
-                    .any(|name| name == window)
-                && reset.is_none_or(|reset| probes_until.is_some_and(|end| reset > end))
+        && view
+            .spent_windows
+            .iter()
+            .any(|(id, window, reset)| id == &account.id && draws(window) && past_probes(reset));
+    // No overage policy lifts a line of the key's pool. A refusing line holds the probe as a spent window does under a
+    // policy other than `allow`, since the returning turn leaves this account or is refused. At a steering line a
+    // session that the spent rule cannot move is served on its account, so there the line holds a pin that
+    // `spent_moves` names alone.
+    let at_line_past_probes = !fast
+        && pool.shedding.migrate_when_spent
+        && view.line_windows.iter().any(|line| {
+            line.pool_id == pool.id
+                && line.account_id == account.id
+                && match line.line {
+                    Line::Ceiling => draws(&line.window),
+                    // A model with a week of its own is judged in it, and the Fable line binds the other models.
+                    Line::Fable => phoebis_routing::model_week(&warming.canonical_model).is_none(),
+                }
+                && (line.refuses || view.spent_moves.contains(&pin_key))
+                && past_probes(&line.reset)
         });
-    if spent_past_probes {
+    if spent_past_probes || at_line_past_probes {
         return Err(Reason::Spent);
     }
     Ok(holder.clone())
@@ -371,6 +398,7 @@ mod tests {
             canonical: HashMap::new(),
             cooled: BTreeMap::new(),
             credits: BTreeSet::new(),
+            line_windows: Vec::new(),
             overage: if o_in_overage {
                 BTreeSet::from(["o".to_string()])
             } else {
@@ -775,6 +803,51 @@ revisions:
             ),
             (Err(Gate::Hold(Reason::Spent)), Err(Gate::Hold(Reason::Spent))),
             "neither blocked extra usage nor a pool under `never` serves the turn on `o` in overage"
+        );
+    }
+
+    #[test]
+    fn a_line_holds_a_probe_by_its_kind() {
+        let end = 1_800_000;
+        // `o` at the Fable line of `main` until past `end`, refusing where `refuses` says so, with the pin of main on
+        // `model` named among the pins that the spent rule would move where `moved` says so.
+        let at_line = |refuses: bool, moved: bool, model: &str| RouterView {
+            line_windows: vec![LineWindow {
+                pool_id: "main".into(),
+                account_id: "o".into(),
+                window: "seven_day".into(),
+                reset: Some(end + 1),
+                line: Line::Fable,
+                refuses,
+            }],
+            spent_moves: if moved {
+                HashSet::from([PinKey::new("k", "s", "main", model)])
+            } else {
+                HashSet::new()
+            },
+            ..pool_view(false)
+        };
+        let opus = "claude-opus-5-5";
+        let fable = "claude-fable-5-1";
+        let on_o = |model: &str| {
+            let mut warming = holding(Some(holder("o", 1)));
+            warming.canonical_model = model.into();
+            warming
+        };
+        assert_eq!(
+            (
+                gate_until(&at_line(false, true, opus), &mut on_o(opus), Some(end)),
+                gate_until(&at_line(false, false, opus), &mut on_o(opus), Some(end)),
+                gate_until(&at_line(true, false, opus), &mut on_o(opus), Some(end)),
+                gate_until(&at_line(true, true, fable), &mut on_o(fable), Some(end))
+            ),
+            (
+                Err(Gate::Hold(Reason::Spent)),
+                Ok(holder("o", 1)),
+                Err(Gate::Hold(Reason::Spent)),
+                Ok(holder("o", 1))
+            ),
+            "a steering line holds a pin that the spent rule moves, a refusing line each pin, and no Fable line a Fable pin"
         );
     }
 

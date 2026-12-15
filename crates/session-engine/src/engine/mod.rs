@@ -1302,6 +1302,7 @@ impl Engine {
             canonical,
             cooled,
             credits: holds.credits,
+            line_windows: holds.line_windows,
             overage: holds.overage,
             pins,
             policies: pool_policies(&snapshot),
