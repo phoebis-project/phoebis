@@ -297,6 +297,10 @@ pub struct WindowReading {
 /// The width a head's figure is cut to: a head names the whole percent its window stands in.
 pub const HEAD_PERCENT: f64 = 0.01;
 
+/// Half the width a poll's figure is rounded to: a poll names the whole percent nearest its window's figure, which lies
+/// within half a point of it to either side.
+pub(crate) const HALF_PERCENT: f64 = 0.005;
+
 /// The fast lane's two buckets, per organization and shared by every fast-capable model, so the names carry no
 /// model suffix and neither `worst_bucket`'s prefixes nor the plan-window persistence match them.
 pub const FAST_INPUT: &str = "fast_input";

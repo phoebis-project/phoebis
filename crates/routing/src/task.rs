@@ -45,7 +45,7 @@ use crate::state::{
     CreditsState, DroppedBlocks, EvidenceSource, InFlight, MemberSpend, Observation,
     OverageEvidence, PinRef, PinUsage, RateTable, Recorded, ResetHold, RoutingState, SharePricer,
     SlowDownEdge, SlowDownTotals, SpendWindow, StateWrite, UtilizationSample, WindowReading,
-    WindowSource, FIVE_HOUR, HEAD_PERCENT, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
+    WindowSource, FIVE_HOUR, HALF_PERCENT, HEAD_PERCENT, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use crate::windows::MODEL_WINDOWS;
 use crate::{model_week, resolve, term, window_length_ms, Candidate, Presented, RegistrySnapshot};
@@ -5448,12 +5448,14 @@ impl Task {
                         Some((window.clone(), reading.utilization))
                     })
                     .collect();
-                // Read ahead of `held_at_the_wall`, which gives a reading with no reset the stored one's.
+                // Read ahead of `held_at_the_wall`, which gives a reading with no reset the stored one's and moves a
+                // poll's figure inside its rounded percent.
                 let unnamed = sample.poll
                     && sample
                         .windows
                         .get(FIVE_HOUR)
                         .is_some_and(|reading| reading.reset.is_none());
+                let polled = sample.poll.then(|| sample.windows.clone());
                 let sample = self.held_at_the_wall(&account_id, sample, &stored, now);
                 // A cooled account sends no requests, so a window the upstream reset ahead of the deadline it
                 // announced reaches the router here and nowhere else. Only a sample newer than the stored one
@@ -5479,10 +5481,14 @@ impl Task {
                         let Some(reading) = sample.windows.get(window) else {
                             continue;
                         };
+                        // The restart and the drop count the whole points a poll named, and a head's as it lands.
+                        let counted = polled
+                            .as_ref()
+                            .map_or(reading, |polled| &polled[window.as_str()]);
                         restarted |= stored.get(window).is_some_and(|stored| {
                             Self::restarted_ahead_of_turn(
                                 stored,
-                                reading,
+                                counted,
                                 unnamed && window.as_str() == FIVE_HOUR,
                             )
                         });
@@ -5499,7 +5505,7 @@ impl Task {
                             &account_id,
                             window,
                             stored.get(window),
-                            reading,
+                            counted,
                             sample.poll,
                             now,
                         );
@@ -6336,9 +6342,10 @@ impl Task {
     /// reset lies more than `RESET_SLACK_MS` past the reading's own instant, the figure fell by a whole point or more,
     /// and the reading names a reset more than `RESET_SLACK_MS` after the stored one or, as a poll's reading of the
     /// 5-hour window, named none (`unnamed`). A poll taken ahead of the account's first request on a restarted window
-    /// names no reset. `unnamed` carries what the poll delivered, since `held_at_the_wall` gives a reading with no
-    /// reset the stored one's before this test reads it. `window_edges` reads a later reset as a slide with no reset
-    /// event, and the fall tells a plan change or a used limit reset from an idle 5-hour window's slide at 0.
+    /// names no reset. A poll's reading comes as the poll delivered it, ahead of `held_at_the_wall`, which moves its
+    /// figure inside the poll's rounded percent, so the fall counts the whole points the poll named. `window_edges`
+    /// reads a later reset as a slide with no reset event, and the fall tells a plan change or a used limit reset from
+    /// an idle 5-hour window's slide at 0.
     fn restarted_ahead_of_turn(
         stored: &WindowReading,
         reading: &WindowReading,
@@ -6585,10 +6592,11 @@ impl Task {
     /// and lands at its own utilization, so `window_edges` reads the window cleared and forgets the announcement, and
     /// the next crossing announces anew. A reading of another cycle lands as read. Only a reading newer than the stored
     /// one counts, since the fold drops any other: an older reading, or one of the stored instant, goes to the fold as
-    /// read. Then a head truncates the percent a poll rounds, so a head's reading under the stored reading's reset
-    /// takes the stored figure plus the charges booked since where that figure lies inside the head's percent, else the
-    /// nearer edge of that percent, and the fold stores it as it comes. A head that reads a stored figure at the wall,
-    /// or more, a raised one among them, keeps its figure, and so does a poll.
+    /// read. Then a reading under the stored reading's reset takes the router's own figure, the stored figure plus the
+    /// charges booked since, where that figure lies inside the span the reading's percent names, else the nearer edge of
+    /// that span, and the fold stores it as it comes. A head truncates its percent, so its span runs from its figure to
+    /// `HEAD_PERCENT` over it, and a poll rounds its percent, so its span runs `HALF_PERCENT` to each side of its
+    /// figure. A reading of a stored figure at the wall, or more, a raised one among them, keeps its figure.
     fn held_at_the_wall(
         &self,
         account_id: &str,
@@ -6619,11 +6627,10 @@ impl Task {
                 }
             }
             let one_reset = stored.reset.is_some_and(|held| stands_under(held, reading));
-            // A head inside the margin was just raised to a stored figure at the wall, which its own percent reaches at
-            // most, so the raised figure stands as the stored one. A real head that reads that figure or more stands
-            // as read too, which leaves out at most a point of charges on a figure past the wall.
-            if poll
-                || !one_reset
+            // The hold just raised a reading inside the margin to a stored figure at the wall, so the raised figure
+            // stands as the stored one. A real reading of that figure or more stands as read too, which leaves out at
+            // most a point of charges on a figure past the wall.
+            if !one_reset
                 || (stored.utilization >= 1.0 && reading.utilization >= stored.utilization)
             {
                 continue;
@@ -6635,8 +6642,15 @@ impl Task {
                     stored.observed_at,
                     reading.observed_at,
                 );
-            reading.utilization =
-                own.clamp(reading.utilization, reading.utilization + HEAD_PERCENT);
+            let (low, high) = if poll {
+                (
+                    reading.utilization - HALF_PERCENT,
+                    reading.utilization + HALF_PERCENT,
+                )
+            } else {
+                (reading.utilization, reading.utilization + HEAD_PERCENT)
+            };
+            reading.utilization = own.clamp(low, high);
         }
         sample
     }

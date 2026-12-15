@@ -4067,8 +4067,7 @@ async fn a_fable_completions_hour_reaches_the_reservation_of_the_next_starts_non
 }
 
 #[tokio::test]
-async fn inside_one_reset_a_head_keeps_the_routers_own_figure_within_its_percent_and_a_poll_lands_as_read(
-) {
+async fn inside_one_reset_a_head_and_a_poll_keep_the_routers_own_figure_within_their_percents() {
     let store = seeded_oauth(&["a"]);
     with_tier(&store, "a");
     let now = Arc::new(AtomicI64::new(1_000));
@@ -4149,9 +4148,95 @@ async fn inside_one_reset_a_head_keeps_the_routers_own_figure_within_its_percent
         .await;
     let figure = read(&handle, "a", FIVE_HOUR).await;
     assert!(
-        close(figure, 0.40),
-        "a poll under the same reset lands as read, not {figure:?}"
+        close(figure, 0.405),
+        "the router's 0.48 lies over the poll's rounded percent from 0.40, so its nearer edge stands, not {figure:?}"
     );
+}
+
+#[tokio::test]
+async fn a_polls_reading_takes_the_own_figure_inside_its_rounded_percent() {
+    use phoebis_routing::RouterEvent;
+    // Per account, the input tokens whose charge takes a stored 0.90 to the router's own figure, at a tenth of the
+    // window per million, and where a poll of 1.00 then lands: the own figures 0.98, 0.998, 1.003 and 1.02 against the
+    // poll's span from 0.995 to 1.005.
+    let cases = [
+        ("a", 800_000, 0.995),
+        ("b", 980_000, 0.998),
+        ("c", 1_030_000, 1.003),
+        ("d", 1_200_000, 1.005),
+    ];
+    let store = seeded_oauth(&["a", "b", "c", "d"]);
+    for (account, _, _) in cases {
+        with_tier(&store, account);
+    }
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(
+        store,
+        clock(&now),
+        RouterConfig {
+            share: a_tenth_per_million(),
+            ..RouterConfig::default()
+        },
+    )
+    .unwrap();
+    let mut events = handle.subscribe_events();
+    let reset = Some(7 * 24 * HOUR);
+    for (account, _, _) in cases {
+        handle
+            .report(observed(
+                account,
+                as_poll(sample_with(1_000, SEVEN_DAY, 0.90, reset)),
+            ))
+            .await;
+    }
+    handle.samples().await.unwrap();
+    now.store(1_500, Ordering::SeqCst);
+    for (account, input, _) in cases {
+        handle
+            .report(Report::Usage {
+                account_id: account.into(),
+                at: 1_500,
+                canonical_model: "claude-sonnet-5".into(),
+                incarnation: 1,
+                usage: PinUsage {
+                    input,
+                    ..PinUsage::default()
+                },
+                fast: false,
+                judged: None,
+                request_id: format!("r-{account}"),
+                attempt: 1,
+                entrypoint: None,
+            })
+            .await;
+    }
+    handle.samples().await.unwrap();
+    now.store(2_000, Ordering::SeqCst);
+    for (account, _, _) in cases {
+        handle
+            .report(observed(
+                account,
+                as_poll(sample_with(2_000, SEVEN_DAY, 1.00, reset)),
+            ))
+            .await;
+    }
+    for (account, _, landed) in cases {
+        let figure = read(&handle, account, SEVEN_DAY).await;
+        assert!(
+            close(figure, landed),
+            "{account}'s poll of 1.00 lands at {landed}, not {figure:?}"
+        );
+    }
+    // The charges past 1.0 announce c and d, and no poll announces a wall the own figure does not reach.
+    let spent: Vec<String> = drained(&mut events)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RouterEvent::WindowSpent { account_id, .. } => Some(account_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(spent, ["c", "d"]);
 }
 
 #[tokio::test]
@@ -14220,9 +14305,10 @@ async fn a_poll_that_writes_no_drop_clears_the_figure_a_head_found() {
         .await;
     handle.samples().await.unwrap();
     let event = next_event(&mut events).await;
+    // The poll at 3,000 stores 0.575, the edge of its rounded percent nearest the 0.01 that the head stored.
     assert_eq!(
         dropped_of(&event),
-        Some(("a", SEVEN_DAY, 0.58, 0.40, reset)),
+        Some(("a", SEVEN_DAY, 0.575, 0.40, reset)),
         "the poll at 0.40 compares the figure the poll before it stored: {event:?}"
     );
     no_further_event(&mut events).await;
@@ -17143,17 +17229,12 @@ async fn a_wall_of_the_next_reset_cycle_is_announced_again() {
     handle
         .report(observed(
             "a",
-            as_poll(sample_with(
-                next_cycle + 1_000,
-                FIVE_HOUR,
-                1.0,
-                Some(20 * HOUR),
-            )),
+            sample_with(next_cycle + 1_000, FIVE_HOUR, 1.0, Some(20 * HOUR)),
         ))
         .await;
     match next_event(&mut events).await {
         RouterEvent::WindowSpent { reset, source, .. } => {
-            assert_eq!((reset, source), (Some(20 * HOUR), WindowSource::Poll))
+            assert_eq!((reset, source), (Some(20 * HOUR), WindowSource::Head))
         }
         other => panic!("the next cycle's wall, not {other:?}"),
     }
@@ -17290,7 +17371,7 @@ async fn the_spent_state_reads_the_raised_reading_through_a_head_within_the_marg
 }
 
 #[tokio::test]
-async fn a_head_under_the_margin_after_a_wall_lets_the_next_poll_announce_it_again() {
+async fn a_head_under_the_margin_after_a_wall_lets_the_next_head_at_the_wall_announce_it_again() {
     use phoebis_routing::RouterEvent;
     let store = seeded_oauth(&["a"]);
     let now = Arc::new(AtomicI64::new(2_000));
@@ -17323,12 +17404,7 @@ async fn a_head_under_the_margin_after_a_wall_lets_the_next_poll_announce_it_aga
         "a head under the margin reads the window cleared: {event:?}"
     );
     now.store(4_000, Ordering::SeqCst);
-    handle
-        .report(observed(
-            "a",
-            as_poll(sample_with(4_000, FIVE_HOUR, 1.0, reset)),
-        ))
-        .await;
+    handle.report(head_reading(4_000, 1.0, reset, "r-2")).await;
     // The next edge is the wall itself, so the head cleared the window once.
     match next_window_edge(&mut events).await {
         RouterEvent::WindowSpent {
@@ -17338,13 +17414,13 @@ async fn a_head_under_the_margin_after_a_wall_lets_the_next_poll_announce_it_aga
             ..
         } => assert_eq!(
             (spent_reset, source, at),
-            (reset, WindowSource::Poll, 4_000),
+            (reset, WindowSource::Head, 4_000),
             "a head under the margin is a real clear, so the next wall is announced"
         ),
         other => panic!("{other:?}"),
     }
     now.store(5_000, Ordering::SeqCst);
-    handle.report(head_reading(5_000, 0.99, reset, "r-2")).await;
+    handle.report(head_reading(5_000, 0.99, reset, "r-3")).await;
     handle.samples().await.unwrap();
     no_further_event(&mut events).await;
 }

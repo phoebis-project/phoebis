@@ -2204,13 +2204,15 @@ async fn the_reading_after_a_claim_is_one_sent_after_it() {
         .iter()
         .find(|window| window["id"] == "five_hour")
         .and_then(|window| window["utilization"].as_f64());
+    // The second poll's 0 under the first one's reset lands at 0.005, the edge of its rounded percent nearest the 1.0
+    // that the first one stored.
     assert_eq!(
         (
             used["outcome"].as_str(),
             sent(&h.up, "GET /api/oauth/usage "),
             five_hour_now
         ),
-        (Some("used"), 2, Some(0.0)),
+        (Some("used"), 2, Some(0.005)),
         "the reading the claim joined was sent before its answer, so a second one is the router's: {account}"
     );
 }
